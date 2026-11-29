@@ -94,5 +94,24 @@ export const config = {
   // route only that much, so a report carrying its pictures (five of 10 MB each) arrived cut. The
   // route needs nothing from here: it reads the session itself, and a report sent is not a visit
   // whose lease should move.
-  matcher: ["/((?!api/auth|api/feedback|_next/static|_next/image|favicon.ico).*)"],
+  //
+  // **Every other body that may pass 10 MB is kept off it for the same reason** (#2735):
+  //
+  // - **any `multipart/form-data` request**, by its `content-type` (`missing` below). Every upload
+  //   in the app is one — photos (200 MB), a sale's or a conversation entry's files, album pictures,
+  //   the Colnect list import — and each was cut to its first 10 MB and refused as unreadable. An
+  //   upload is a write the screen made, not a visit: the screen it was sent from, and the reads
+  //   after it, still renew. Browsers write the header in lower case, which is what Next matches.
+  // - **`/api/v1` and `/api/mcp`**, which carry files as base64 inside JSON, so a 7.5 MB picture is
+  //   already over the limit. Both take a bearer token and nothing else, so neither the renewal nor
+  //   the screen header has anything to do there.
+  //
+  // Raising `proxyClientMaxBodySize` instead would make the proxy hold a second in-memory copy of
+  // every upload up to that size, and a request carrying several files could still pass it.
+  matcher: [
+    {
+      source: "/((?!api/auth|api/feedback|api/v1|api/mcp|_next/static|_next/image|favicon.ico).*)",
+      missing: [{ type: "header", key: "content-type", value: "multipart/form-data.*" }],
+    },
+  ],
 };
