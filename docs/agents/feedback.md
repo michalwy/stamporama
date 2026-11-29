@@ -32,7 +32,9 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   pictures may still be plain JSON. A refused picture refuses the whole report (`400` too many,
   `413` too large, `422` not a picture), and nothing is stored. **`/api/feedback` is out of the
   proxy's matcher** (`src/proxy.ts`): Next buffers a body for the proxy only up to
-  `proxyClientMaxBodySize`, 10 MB by default, and hands the route the cut copy. The rows are
+  `proxyClientMaxBodySize`, 10 MB by default, and hands the route the cut copy — every other
+  upload is kept off it by its `multipart/form-data` type since #2735
+  ([`platform-auth.md`](platform-auth.md)). The rows are
   `FeedbackAttachment`, shaped like a sale's files and prepared by the same
   `prepareConversationAttachment` (thumbnail, cleaned name), but **owned by no collection**: bytes
   under `feedback/<uuid>/`, written before the rows and removed on a failure, not counted in any

@@ -264,7 +264,7 @@ describe("the middleware that renews the lease", () => {
   it("stays off Better Auth's own routes, so signing out is not undone", () => {
     // `/api/auth/sign-out` answers with a cookie-clearing `Set-Cookie`; a renewal added to the same
     // response would be a second one for the same name with no guaranteed ordering.
-    const matcher = new RegExp(`^${config.matcher[0]}$`);
+    const matcher = new RegExp(`^${config.matcher[0].source}$`);
     assert.equal(matcher.test("/api/auth/sign-out"), false);
     assert.equal(matcher.test("/api/auth/get-session"), false);
     assert.equal(matcher.test("/c/main/inventory"), true);
@@ -272,5 +272,37 @@ describe("the middleware that renews the lease", () => {
     assert.equal(matcher.test("/sign-in"), true);
     assert.equal(matcher.test("/api/collections/abc/offers"), true);
     assert.equal(matcher.test("/_next/static/chunk.js"), false);
+  });
+
+  it("stays off a request whose body may pass the 10 MB Next buffers for it", () => {
+    // #2735 — Next hands a route only the first `proxyClientMaxBodySize` (10 MB) of a body the proxy
+    // ran on, so a larger upload arrived cut and was refused as unreadable. This evaluates the
+    // matcher the way Next does (`getMiddlewareRouteMatcher` and `matchHas`): the source against the
+    // path, and each `missing` value anchored, against the header.
+    const [matcher] = config.matcher;
+    const runs = (path: string, headers: Record<string, string> = {}) =>
+      new RegExp(`^${matcher.source}$`).test(path) &&
+      !matcher.missing.some((item) => {
+        const value = headers[item.key.toLowerCase()];
+        return value !== undefined && new RegExp(`^${item.value}$`).test(value);
+      });
+
+    const multipart = { "content-type": "multipart/form-data; boundary=----stamporama" };
+    for (const upload of [
+      "/api/collections/abc/photos/uploads",
+      "/api/collections/abc/sales/def/attachments",
+      "/api/collections/abc/conversation-entries/def/attachments",
+      "/api/collections/abc/album-pictures",
+      "/api/collections/abc/colnect/list-import",
+    ]) {
+      assert.equal(runs(upload, multipart), false, upload);
+    }
+    assert.equal(runs("/api/v1/sales/abc/attachments", { "content-type": "application/json" }), false);
+    assert.equal(runs("/api/mcp", { "content-type": "application/json" }), false);
+
+    // A screen, and the reads and JSON writes a screen makes, still renew.
+    assert.equal(runs("/c/main/inventory"), true);
+    assert.equal(runs("/api/collections/abc/offers"), true);
+    assert.equal(runs("/api/collections/abc/offers", { "content-type": "application/json" }), true);
   });
 });
