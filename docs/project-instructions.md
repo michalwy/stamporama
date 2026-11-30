@@ -63,10 +63,22 @@ The issue is the brief; do not restate it. Tell each thread:
   closes the issue — and if a guardrail is crossed without your recorded decision in the issue, it
   does not merge and reports to you;
 - that it **never deploys** and cannot reach the Raspberry Pi or the production database;
+- that infrastructure changes are not made here but requested as described under *Infrastructure
+  changes*, and that nothing in the public repository may reveal infrastructure details;
 - that a change a person looks at is checked by the owner later, locally or on the live instance
   after a release, and the pull request says so;
 - that its **final reply to you is at most 5 lines** — the result, the link, a question if there is
   one; details go in the pull request.
+
+## Infrastructure changes
+
+`michalwy/stamporama` is a **public** repository: nothing in it — code, docs, issues, pull
+requests, comments — may reveal infrastructure details (hosts, IPs, network layout, DNS internals,
+credentials, server configuration). From 2026-11-30 (the owner), every change to infrastructure —
+the Raspberry Pi, deployment host, network, DNS, reverse proxy, backups, secrets on the host — is
+**filed as an issue titled "Infra request: …" in `michalwy/homelab`**, not done or described in
+this repository. A thread that needs an infrastructure change opens that issue (or reports it to you
+to open) and carries on with what it can do without it.
 
 ## Merges
 
