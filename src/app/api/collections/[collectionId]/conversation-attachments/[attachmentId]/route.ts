@@ -11,5 +11,7 @@ export async function GET(
   { params }: { params: Promise<{ collectionId: string; attachmentId: string }> }
 ) {
   const { collectionId, attachmentId } = await params;
-  return serveAttachment(request, collectionId, () => getConversationAttachmentForServing(collectionId, attachmentId));
+  return serveAttachment(request, collectionId, (ownerId) =>
+    getConversationAttachmentForServing(ownerId, collectionId, attachmentId)
+  );
 }

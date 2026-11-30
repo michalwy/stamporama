@@ -151,13 +151,15 @@ export async function resolveAlbumPictures(
   return new Map(rows.map((r) => [r.id, toRef(r)]));
 }
 
-/** One picture for serving, scoped by its collection so an id cannot be read through another. */
+/** One picture for serving, scoped by its collection and that collection's owner, so an id cannot be
+ *  read through another collection or by another account (#2742). */
 export async function getAlbumPictureForServing(
+  ownerId: string,
   collectionId: string,
   pictureId: string
 ): Promise<AlbumPictureRef | null> {
   const row = await prisma.albumPicture.findFirst({
-    where: { id: pictureId, collectionId },
+    where: { id: pictureId, collectionId, collection: { ownerId } },
     select: PICTURE_SELECT,
   });
   return row ? toRef(row) : null;

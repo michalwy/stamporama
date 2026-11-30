@@ -2,6 +2,7 @@ import "server-only";
 import { headers } from "next/headers";
 import type { NextRequest } from "next/server";
 import { auth } from "./auth";
+import { prisma } from "./db";
 import { verifyAssistantToken } from "./api-tokens";
 import { findReachableCollection, verifyOAuthAccessToken } from "./oauth-server";
 import { pinnedReach, type McpReach } from "./agent-api/mcp";
@@ -15,20 +16,41 @@ import type { AssistantTokenScope } from "./assistant-token-scope";
 
 /**
  * Resolve the owner id authorized to act on `collectionId` for this request, or `null` when
- * unauthorized. A Better Auth session wins when present; otherwise a valid Assistant bearer token is
- * accepted **only** when it was issued for this exact collection. Session callers still have their
- * ownership verified downstream by the domain layer (`assertCollectionOwner`); token callers are
- * pinned to their collection here.
+ * unauthorized. A Better Auth session wins when present, and is accepted **only** when its account
+ * owns `collectionId`; otherwise a valid Assistant bearer token is accepted **only** when it was
+ * issued for this exact collection.
+ *
+ * **Ownership is decided here, for both kinds of caller, so that no route can forget it** (#2742).
+ * The domain layer still takes the owner id first and scopes by it, but a route that reads by
+ * `collectionId` alone — a file served by id, say — is no longer the only thing between one account
+ * and another's collection.
  */
 export async function resolveCollectionOwner(
   request: NextRequest,
   collectionId: string
 ): Promise<string | null> {
   const session = await auth.api.getSession({ headers: await headers() });
-  if (session) return session.user.id;
+  return authorizeCollectionCaller(session?.user.id ?? null, request.headers.get("authorization"), collectionId);
+}
 
-  const authHeader = request.headers.get("authorization") ?? "";
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+/**
+ * The decision behind {@link resolveCollectionOwner}, with the session already read — split out so
+ * an integration test can hold it without a request scope for `headers()`.
+ */
+export async function authorizeCollectionCaller(
+  sessionUserId: string | null,
+  authorization: string | null,
+  collectionId: string
+): Promise<string | null> {
+  if (sessionUserId) {
+    const owned = await prisma.collection.findFirst({
+      where: { id: collectionId, ownerId: sessionUserId },
+      select: { id: true },
+    });
+    return owned ? sessionUserId : null;
+  }
+
+  const match = (authorization ?? "").match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
 
   const verified = await verifyAssistantToken(match[1]);
