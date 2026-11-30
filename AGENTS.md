@@ -88,6 +88,15 @@ not restate that reasoning here; add it to the topic file instead.
   thread has a fresh clone of its own. Either way more than one session runs at once, so **treat
   `main` as moving underneath you**.
 
+## Infrastructure changes
+
+Do not change hosting, DNS, access rules or the servers this app runs on yourself. They are
+managed by the owner in a separate private repository, `michalwy/homelab`. When this app needs
+such a change, open an issue there (template "Infra request", label `infra-request`) instead of
+changing anything by hand, and keep all details in that issue, never in this public repository:
+no addresses, ports, hostnames or access details in code, docs, issues, PRs or commit messages
+here. Never put secrets in the issue.
+
 ## Topic Map
 
 Read the file for the area you are touching. Each carries the decisions and the reasoning, with issue
