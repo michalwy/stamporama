@@ -34,11 +34,12 @@ function disposition(kind: "inline" | "attachment", fileName: string): string {
   return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
-/** The whole GET: who may read, the lookup scoped to the URL's collection, and the bytes. */
+/** The whole GET: who may read, the lookup scoped to the URL's collection and its owner, and the
+ *  bytes. The lookup is handed the authorized owner and must scope by it (#2742). */
 export async function serveAttachment(
   request: NextRequest,
   collectionId: string,
-  lookup: () => Promise<ServedAttachment | null>
+  lookup: (ownerId: string) => Promise<ServedAttachment | null>
 ): Promise<Response> {
   let ownerId: string | null;
   if (request.headers.has("authorization")) {
@@ -49,7 +50,7 @@ export async function serveAttachment(
   }
   if (!ownerId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  return streamAttachment(request, await lookup());
+  return streamAttachment(request, await lookup(ownerId));
 }
 
 /**

@@ -182,13 +182,15 @@ export async function removeSaleAttachment(ownerId: string, attachmentId: string
   return { saleId: row.saleId };
 }
 
-/** One file for serving, scoped by its collection so an id cannot be read through another. */
+/** One file for serving, scoped by its collection and that collection's owner, so an id cannot be
+ *  read through another collection or by another account (#2742). */
 export async function getSaleAttachmentForServing(
+  ownerId: string,
   collectionId: string,
   attachmentId: string
 ): Promise<{ fileName: string; contentType: string; storageBackend: string; storageKey: string; thumbKey: string | null } | null> {
   return prisma.saleAttachment.findFirst({
-    where: { id: attachmentId, collectionId },
+    where: { id: attachmentId, collectionId, collection: { ownerId } },
     select: { fileName: true, contentType: true, ...REF_SELECT },
   });
 }

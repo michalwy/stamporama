@@ -254,13 +254,15 @@ export async function removeConversationAttachment(ownerId: string, attachmentId
   return { entryId: row.entryId };
 }
 
-/** One attachment for serving, scoped by its collection so an id cannot be read through another. */
+/** One attachment for serving, scoped by its collection and that collection's owner, so an id cannot
+ *  be read through another collection or by another account (#2742). */
 export async function getConversationAttachmentForServing(
+  ownerId: string,
   collectionId: string,
   attachmentId: string
 ): Promise<{ fileName: string; contentType: string; storageBackend: string; storageKey: string; thumbKey: string | null } | null> {
   return prisma.conversationAttachment.findFirst({
-    where: { id: attachmentId, collectionId },
+    where: { id: attachmentId, collectionId, collection: { ownerId } },
     select: { fileName: true, contentType: true, ...REF_SELECT },
   });
 }

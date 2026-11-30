@@ -24,7 +24,7 @@ export async function GET(
   const ownerId = await resolveCollectionOwner(request, collectionId);
   if (!ownerId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const picture = await getAlbumPictureForServing(collectionId, pictureId);
+  const picture = await getAlbumPictureForServing(ownerId, collectionId, pictureId);
   if (!picture) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   if (picture.drawing) {
