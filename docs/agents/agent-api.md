@@ -280,7 +280,7 @@ covers every collection its user owns, so a session caller would have no way to 
 it meant and the id would have to come back into the path. A browser that wants this surface mints a
 token like any other agent.
 
-`resolveCollectionOwner` is untouched and the screen routes go on accepting both.
+`resolveCollectionOwner` is untouched and the screen routes go on accepting both. *(Since #2742 it also checks a session's ownership of the collection itself, and since #2743 it refuses a `read` token on a request that writes, so a token's scope means the same on every surface that takes it.)*
 
 ### `/api/mcp` takes a second credential: the connector's sign-in (#2715)
 

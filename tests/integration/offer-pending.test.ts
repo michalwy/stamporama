@@ -164,7 +164,7 @@ describe("the Pending offer state (#1778)", () => {
   it("fills in a blank link the Assistant captures for a pending offer, without approving it", async () => {
     const offerId = await readyOffer([await newItem()]);
     await setOfferState(userId, offerId, "pending");
-    assert.equal(await recordOfferListed(userId, offerId, "https://example.com/pending/4"), "url-recorded");
+    assert.equal(await recordOfferListed(userId, collectionId, offerId, "https://example.com/pending/4"), "url-recorded");
     const offer = await read(offerId);
     assert.equal(offer.state, "pending");
     assert.equal(offer.url, "https://example.com/pending/4");
