@@ -7,7 +7,7 @@ import { verifyAssistantToken } from "./api-tokens";
 import { findReachableCollection, verifyOAuthAccessToken } from "./oauth-server";
 import { pinnedReach, type McpReach } from "./agent-api/mcp";
 import { assertOperationScope, type ScopedOperation } from "./agent-api/scope";
-import type { AssistantTokenScope } from "./assistant-token-scope";
+import { scopeAllowsWrite, type AssistantTokenScope } from "./assistant-token-scope";
 
 // Shared authorization for collection API routes that both a signed-in user (Better Auth session)
 // and the Stamporama Assistant extension (bearer token, #253) may call. The extension runs
@@ -24,30 +24,61 @@ import type { AssistantTokenScope } from "./assistant-token-scope";
  * The domain layer still takes the owner id first and scopes by it, but a route that reads by
  * `collectionId` alone — a file served by id, say — is no longer the only thing between one account
  * and another's collection.
+ *
+ * **So is a token's scope** (#2743): a request that writes — anything but `GET` or `HEAD` — is
+ * refused to a `read` token, here, as `assertAgentApiScope` refuses one on `/api/v1` and `/api/mcp`.
+ * A route whose writing depends on its body rather than its method (the Colnect matcher's `dryRun`)
+ * asks {@link resolveCollectionCaller} instead and decides with `canWrite` once it has read it.
  */
 export async function resolveCollectionOwner(
   request: NextRequest,
   collectionId: string
 ): Promise<string | null> {
+  const caller = await resolveCollectionCaller(request, collectionId);
+  if (!caller) return null;
+  if (requestWrites(request.method) && !caller.canWrite) return null;
+  return caller.ownerId;
+}
+
+/** Who may act on a collection route, and whether the credential may write. */
+export interface CollectionCaller {
+  readonly ownerId: string;
+  /** A session always may; a token only when its scope is `read_write` (#707, #2743). */
+  readonly canWrite: boolean;
+}
+
+/**
+ * {@link resolveCollectionOwner} without the method rule — for a route that only knows whether it
+ * writes once it has read its body. Such a route must refuse a write when `canWrite` is false.
+ */
+export async function resolveCollectionCaller(
+  request: NextRequest,
+  collectionId: string
+): Promise<CollectionCaller | null> {
   const session = await auth.api.getSession({ headers: await headers() });
   return authorizeCollectionCaller(session?.user.id ?? null, request.headers.get("authorization"), collectionId);
 }
 
+/** Whether a request with this method writes, for the scope rule above. */
+export function requestWrites(method: string): boolean {
+  return method !== "GET" && method !== "HEAD";
+}
+
 /**
- * The decision behind {@link resolveCollectionOwner}, with the session already read — split out so
+ * The decision behind {@link resolveCollectionCaller}, with the session already read — split out so
  * an integration test can hold it without a request scope for `headers()`.
  */
 export async function authorizeCollectionCaller(
   sessionUserId: string | null,
   authorization: string | null,
   collectionId: string
-): Promise<string | null> {
+): Promise<CollectionCaller | null> {
   if (sessionUserId) {
     const owned = await prisma.collection.findFirst({
       where: { id: collectionId, ownerId: sessionUserId },
       select: { id: true },
     });
-    return owned ? sessionUserId : null;
+    return owned ? { ownerId: sessionUserId, canWrite: true } : null;
   }
 
   const match = (authorization ?? "").match(/^Bearer\s+(.+)$/i);
@@ -55,7 +86,7 @@ export async function authorizeCollectionCaller(
 
   const verified = await verifyAssistantToken(match[1]);
   if (!verified || verified.collectionId !== collectionId) return null;
-  return verified.ownerId;
+  return { ownerId: verified.ownerId, canWrite: scopeAllowsWrite(verified.scope) };
 }
 
 /** Who a `/api/v1` call is acting as, on which collection, and how far its token reaches. */

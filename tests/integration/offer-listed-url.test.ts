@@ -99,7 +99,7 @@ describe("recording a listing's URL (#412)", () => {
   it("takes a ready offer live with the URL and today's listing date", async () => {
     const offerId = await readyOffer();
     const url = saleUrl();
-    assert.equal(await recordOfferListed(userId, offerId, url), "activated");
+    assert.equal(await recordOfferListed(userId, collectionId, offerId, url), "activated");
 
     const row = await offerRow(offerId);
     assert.equal(row.state, "active");
@@ -115,13 +115,13 @@ describe("recording a listing's URL (#412)", () => {
   it("is a no-op the second time — the two deliverers must not collide", async () => {
     const offerId = await readyOffer();
     const url = saleUrl();
-    await recordOfferListed(userId, offerId, url);
+    await recordOfferListed(userId, collectionId, offerId, url);
 
     // The other deliverer arrives with the same URL: nothing to do, and nothing refused.
-    assert.equal(await recordOfferListed(userId, offerId, url), "unchanged");
+    assert.equal(await recordOfferListed(userId, collectionId, offerId, url), "unchanged");
     // And a *different* URL does not overwrite a record that already carries one: whatever is there
     // was put there by the collector or by this same capture.
-    assert.equal(await recordOfferListed(userId, offerId, URL_TWO), "unchanged");
+    assert.equal(await recordOfferListed(userId, collectionId, offerId, URL_TWO), "unchanged");
     assert.equal((await offerRow(offerId)).url, url);
   });
 
@@ -131,7 +131,7 @@ describe("recording a listing's URL (#412)", () => {
     assert.equal((await offerRow(offerId)).url, null);
 
     const url = saleUrl();
-    assert.equal(await recordOfferListed(userId, offerId, url), "url-recorded");
+    assert.equal(await recordOfferListed(userId, collectionId, offerId, url), "url-recorded");
     const row = await offerRow(offerId);
     assert.equal(row.url, url);
     assert.equal(row.state, "active");
@@ -142,7 +142,7 @@ describe("recording a listing's URL (#412)", () => {
     const offerId = await readyOffer();
     await setOfferState(userId, offerId, "preparing");
     await assert.rejects(
-      () => recordOfferListed(userId, offerId, saleUrl()),
+      () => recordOfferListed(userId, collectionId, offerId, saleUrl()),
       (e: unknown) =>
         e instanceof OfferActionBlockedError && e.reason === "bad-transition"
     );
@@ -152,7 +152,7 @@ describe("recording a listing's URL (#412)", () => {
   it("refuses a blank URL — the URL is the record", async () => {
     const offerId = await readyOffer();
     await assert.rejects(
-      () => recordOfferListed(userId, offerId, "   "),
+      () => recordOfferListed(userId, collectionId, offerId, "   "),
       (e: unknown) => e instanceof OfferActionBlockedError && e.reason === "no-url"
     );
     assert.equal((await offerRow(offerId)).state, "ready");
@@ -164,16 +164,29 @@ describe("recording a listing's URL (#412)", () => {
   it("refuses a second offer claiming a Colnect listing another one already is", async () => {
     const first = await readyOffer();
     const url = saleUrl();
-    await recordOfferListed(userId, first, url);
+    await recordOfferListed(userId, collectionId, first, url);
 
     const second = await readyOffer();
     await assert.rejects(
-      () => recordOfferListed(userId, second, url),
+      () => recordOfferListed(userId, collectionId, second, url),
       (e: unknown) => e instanceof OfferActionBlockedError && e.reason === "duplicate-listing"
     );
     // Refused *before* the transition, so the second offer is untouched — a live listing with no
     // address recorded on it is the state the URL-after-transition order exists to prevent.
     const row = await offerRow(second);
+    assert.equal(row.state, "ready");
+    assert.equal(row.url, null);
+  });
+
+  // #2743: the route's caller was authorized for the collection in its URL, so an offer is reached
+  // only through that collection — not through another one of the same owner.
+  it("refuses an offer of another collection, even the same owner's", async () => {
+    const offerId = await readyOffer();
+    const other = await prisma.collection.create({
+      data: { slug: `col-listedurl-other-${Date.now()}`, name: "Other", baseCurrency: "EUR", ownerId: userId },
+    });
+    await assert.rejects(() => recordOfferListed(userId, other.id, offerId, saleUrl()));
+    const row = await offerRow(offerId);
     assert.equal(row.state, "ready");
     assert.equal(row.url, null);
   });

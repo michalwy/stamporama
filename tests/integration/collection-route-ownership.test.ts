@@ -6,7 +6,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
-import { authorizeCollectionCaller } from "../../src/lib/route-auth";
+import { authorizeCollectionCaller, requestWrites } from "../../src/lib/route-auth";
 import { createConversationEntries } from "../../src/lib/conversation-log";
 import { addConversationAttachments, getConversationAttachmentForServing } from "../../src/lib/conversation-attachments";
 import { addSaleAttachments, getSaleAttachmentForServing } from "../../src/lib/sale-attachments";
@@ -21,6 +21,9 @@ process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 // signed-in caller as well as for a token, so no route can forget it. Its decision is
 // `authorizeCollectionCaller`, held here with a real second account; the request half only reads the
 // session, which needs a request scope these tests do not have.
+//
+// Since #2743 the same decision carries the token's scope: `canWrite` is false for a *read only*
+// token, and `resolveCollectionOwner` refuses such a caller on any request that writes.
 //
 // The file-serving lookups are held too, each with the second account: they are scoped by owner as
 // well as by collection, so even a caller that got past the route would be served nothing.
@@ -43,12 +46,13 @@ async function createUser(suffix: string): Promise<string> {
   return id;
 }
 
-describe("collection ownership on collection API routes (#2742)", () => {
+describe("collection ownership and token scope on collection API routes (#2742, #2743)", () => {
   let ownerId: string;
   let otherId: string;
   let collectionId: string;
   let otherCollectionId: string;
   let token: string;
+  let readOnlyToken: string;
 
   before(async () => {
     ownerId = await createUser("owner");
@@ -65,6 +69,8 @@ describe("collection ownership on collection API routes (#2742)", () => {
     ).id;
     token = (await createAssistantToken(ownerId, collectionId, { label: "ownership", scope: "read_write", kind: "extension" }))
       .token;
+    readOnlyToken = (await createAssistantToken(ownerId, collectionId, { label: "read only", scope: "read", kind: "extension" }))
+      .token;
   });
 
   after(async () => {
@@ -76,8 +82,8 @@ describe("collection ownership on collection API routes (#2742)", () => {
 
   describe("authorizeCollectionCaller", () => {
     it("accepts a session only on a collection its account owns", async () => {
-      assert.equal(await authorizeCollectionCaller(ownerId, null, collectionId), ownerId);
-      assert.equal(await authorizeCollectionCaller(otherId, null, otherCollectionId), otherId);
+      assert.deepEqual(await authorizeCollectionCaller(ownerId, null, collectionId), { ownerId, canWrite: true });
+      assert.deepEqual(await authorizeCollectionCaller(otherId, null, otherCollectionId), { ownerId: otherId, canWrite: true });
       assert.equal(await authorizeCollectionCaller(otherId, null, collectionId), null);
       assert.equal(await authorizeCollectionCaller(ownerId, null, otherCollectionId), null);
       assert.equal(await authorizeCollectionCaller(ownerId, null, "no-such-collection"), null);
@@ -88,10 +94,25 @@ describe("collection ownership on collection API routes (#2742)", () => {
     });
 
     it("accepts a token only on the collection it was issued for", async () => {
-      assert.equal(await authorizeCollectionCaller(null, `Bearer ${token}`, collectionId), ownerId);
+      assert.deepEqual(await authorizeCollectionCaller(null, `Bearer ${token}`, collectionId), { ownerId, canWrite: true });
       assert.equal(await authorizeCollectionCaller(null, `Bearer ${token}`, otherCollectionId), null);
       assert.equal(await authorizeCollectionCaller(null, "Bearer not-a-token", collectionId), null);
       assert.equal(await authorizeCollectionCaller(null, null, collectionId), null);
+    });
+  });
+
+  describe("a token's scope on collection routes (#2743)", () => {
+    it("lets a read_write token write and a read only token only read", async () => {
+      assert.deepEqual(await authorizeCollectionCaller(null, `Bearer ${readOnlyToken}`, collectionId), {
+        ownerId,
+        canWrite: false,
+      });
+      assert.equal(await authorizeCollectionCaller(null, `Bearer ${readOnlyToken}`, otherCollectionId), null);
+    });
+
+    it("counts every method but GET and HEAD as a write", () => {
+      for (const method of ["GET", "HEAD"]) assert.equal(requestWrites(method), false, method);
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"]) assert.equal(requestWrites(method), true, method);
     });
   });
 

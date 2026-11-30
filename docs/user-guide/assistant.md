@@ -67,7 +67,9 @@ from another; it does not change what the token may do.
   the Assistant needs in order to do its work — nothing about connecting has changed.
 - **Read only** can look at this collection and nothing more. Anything that would change something
   is refused, and the refusal says which kind of token would have been needed. It cannot widen
-  itself: you are the only one who can hand out a token that writes.
+  itself: you are the only one who can hand out a token that writes. Given to the Assistant, a read
+  only token can look things up and preview Colnect matches, and anything that would write is
+  refused as unauthorized.
 
 **Read only is the one to hand to an AI agent you are still trying out**, or to anything you want to
 show your collection to without letting it touch anything.

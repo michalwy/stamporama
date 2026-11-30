@@ -5210,6 +5210,7 @@ export type OfferListedOutcome = "activated" | "url-recorded" | "unchanged";
  */
 export async function recordOfferListed(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   url: string
 ): Promise<OfferListedOutcome> {
@@ -5218,6 +5219,9 @@ export async function recordOfferListed(
     throw new OfferActionBlockedError("no-url", "A listing URL is required.");
   }
   const ref = await assertOfferOwner(ownerId, offerId);
+  // The route's caller was authorized for one collection; an offer of another is not reached through
+  // it, even the same owner's (#2743).
+  if (ref.collectionId !== collectionId) throw new Error("Offer not found or access denied.");
 
   if (ref.state === "ready") {
     await publishOffer(ownerId, offerId, trimmed);

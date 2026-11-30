@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveCollectionOwner } from "@/lib/route-auth";
+import { resolveCollectionCaller } from "@/lib/route-auth";
 import { matchColnectItems, type ColnectMatchItemInput } from "@/lib/colnect";
 import { parseColnectAttributes } from "@/lib/colnect-attributes";
 
@@ -74,8 +74,10 @@ export async function POST(
   { params }: { params: Promise<{ collectionId: string }> }
 ) {
   const { collectionId } = await params;
-  const ownerId = await resolveCollectionOwner(request, collectionId);
-  if (!ownerId) {
+  // A dry run writes nothing, so a *read only* token may ask for one; a run that writes needs a
+  // token that may (#2743). Decided once the body says which.
+  const caller = await resolveCollectionCaller(request, collectionId);
+  if (!caller) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -90,9 +92,12 @@ export async function POST(
   if (!parsed) {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
+  if (!parsed.dryRun && !caller.canWrite) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   try {
-    const results = await matchColnectItems(ownerId, collectionId, parsed.items, {
+    const results = await matchColnectItems(caller.ownerId, collectionId, parsed.items, {
       dryRun: parsed.dryRun,
       backfill: parsed.backfill,
       issueDate: parsed.issueDate,

@@ -35,7 +35,7 @@ export async function POST(
   }
 
   try {
-    const outcome = await recordOfferListed(ownerId, offerId, url);
+    const outcome = await recordOfferListed(ownerId, collectionId, offerId, url);
     return NextResponse.json({ outcome });
   } catch (e) {
     // A refusal is the offer's own state saying no — a paused or sold offer is not taken live by a
