@@ -76,7 +76,8 @@ The issue is the brief; do not restate it. Tell each thread:
 requests, comments — may reveal infrastructure details (hosts, IPs, network layout, DNS internals,
 credentials, server configuration). From 2026-11-30 (the owner), every change to infrastructure —
 the Raspberry Pi, deployment host, network, DNS, reverse proxy, backups, secrets on the host — is
-**filed as an issue titled "Infra request: …" in `michalwy/homelab`**, not done or described in
+**filed as an issue in `michalwy/homelab`** with its "Infra request" issue template (title
+prefix `[infra] `, label `infra-request`), not done or described in
 this repository. A thread that needs an infrastructure change opens that issue (or reports it to you
 to open) and carries on with what it can do without it.
 
