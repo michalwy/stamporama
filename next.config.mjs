@@ -1,3 +1,5 @@
+import { securityHeaders } from "./src/lib/security-headers.mjs";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -15,20 +17,12 @@ const nextConfig = {
   // measurable either: `Static checks` finishes 50–190 s under `Integration tests`, which sets a
   // required run's wall clock. Reopen it only when that ceiling has moved below this job.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
-  // The OAuth consent screen (#2715, ADR-0084) must never be drawn inside another site's frame: a
-  // page that could frame it could put its own picture over everything but the Allow button. Both
-  // headers, because the older one is still the only one some browsers read.
+  // Every response carries the defence-in-depth headers (#2745); `securityHeaders` in
+  // `src/lib/security-headers.mjs` is the list and the reasoning. No route of this app is meant to
+  // be drawn inside another site's frame — the OAuth consent screen (#2715, ADR-0084) least of all.
   async headers() {
-    return [
-      {
-        source: "/oauth/authorize",
-        headers: [
-          { key: "X-Frame-Options", value: "DENY" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
-        ],
-      },
-    ];
-  }
+    return [{ source: "/:path*", headers: securityHeaders }];
+  },
 };
 
 export default nextConfig;

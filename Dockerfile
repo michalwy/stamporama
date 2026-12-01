@@ -65,10 +65,15 @@ ENV STAMPORAMA_VERSION=$STAMPORAMA_VERSION
 # nothing rather than claiming a date, exactly as an unset version reads as "dev".
 ARG STAMPORAMA_BUILD_DATE=
 ENV STAMPORAMA_BUILD_DATE=$STAMPORAMA_BUILD_DATE
+# The app runs as the base image's unprivileged `node` user (#2745); the entrypoint below hands it
+# the data directory and drops to it with su-exec. `/data` is created here, owned by `node`, so a
+# fresh named volume mounted over it starts out as `node`'s too.
+RUN apk add --no-cache su-exec && mkdir -p /data && chown node:node /data
 
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
-COPY --from=builder /app/.next ./.next
+# `node`'s, because `next start` writes its cache (optimised images) under `.next/cache`.
+COPY --from=builder --chown=node:node /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma
@@ -79,6 +84,9 @@ COPY --from=builder /app/src ./src
 # migration, #138: `pnpm photos:migrate:gcs`). tsx is present because node_modules ships devDeps.
 COPY --from=builder /app/scripts ./scripts
 
+COPY --chmod=0755 scripts/docker-entrypoint.sh /usr/local/bin/stamporama-entrypoint
+
 EXPOSE 3000
 
+ENTRYPOINT ["stamporama-entrypoint"]
 CMD ["pnpm", "start"]

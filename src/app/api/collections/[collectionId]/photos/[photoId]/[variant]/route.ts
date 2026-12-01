@@ -32,6 +32,19 @@ function safeDownloadName(requested: string | null, photoId: string, mime: strin
   return `${photoId}.${MIME_EXTENSION[mime] ?? "bin"}`;
 }
 
+/**
+ * On every answer this route gives (#2745), as the attachment routes send it: the bytes are whatever
+ * was uploaded, and a browser must never be allowed to decide they are something other than the
+ * stored `Content-Type` says. `next.config.mjs` sends it on every route as well; it is spelled here
+ * too so the route does not depend on that list to stay safe.
+ */
+const NOSNIFF = { "X-Content-Type-Options": "nosniff" } as const;
+
+/** A JSON error with `NOSNIFF`, for the refusals below. */
+function refuse(error: string, status: number): NextResponse {
+  return NextResponse.json({ error }, { status, headers: NOSNIFF });
+}
+
 // Collection-scoped photo serving (#112). Authorizes by the photo's owning `collectionId`
 // (same pattern as the rest of the app) — files never sit under `public/`. Serves both the
 // thumbnail and full-size variants. `resolveUrl` returns a discriminated result so a future
@@ -54,11 +67,11 @@ export async function GET(
   // image (#282) and cannot put a token in an `<img src>`, so it fetches the bytes with a header.
   const ownerId = await resolveCollectionOwner(request, collectionId);
   if (!ownerId) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return refuse("Unauthorized", 401);
   }
 
   if (!VALID_VARIANTS.has(variant as PhotoVariant)) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return refuse("Not found", 404);
   }
 
   const photo = await getPhotoForServing(photoId);
@@ -69,7 +82,7 @@ export async function GET(
     photo.collectionId !== collectionId ||
     photo.ownerId !== ownerId
   ) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return refuse("Not found", 404);
   }
 
   const storage = getStorage(photo.storageBackend);
@@ -96,11 +109,12 @@ export async function GET(
     try {
       object = await storage.get(key, photo.mime, "delivery");
     } catch {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
+      return refuse("Not found", 404);
     }
     return new Response(toWebStream(object.stream), {
       status: 200,
       headers: {
+        ...NOSNIFF,
         "Content-Type": object.mime,
         "Content-Length": String(object.sizeBytes),
         "Cache-Control": "private, max-age=31536000, immutable",
@@ -116,12 +130,13 @@ export async function GET(
       // objects it exists for and fill it with pictures nobody will ask the server about again.
       object = await storage.get(key, photo.mime, "delivery");
     } catch {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
+      return refuse("Not found", 404);
     }
     const fileName = safeDownloadName(download, photoId, object.mime);
     return new Response(toWebStream(object.stream), {
       status: 200,
       headers: {
+        ...NOSNIFF,
         "Content-Type": object.mime,
         "Content-Length": String(object.sizeBytes),
         // Both forms: the plain one for old clients, the RFC 5987 one for anything non-ASCII the
@@ -136,16 +151,19 @@ export async function GET(
   try {
     resolved = await storage.resolveUrl(key, photo.mime);
   } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return refuse("Not found", 404);
   }
 
   if (resolved.kind === "redirect") {
-    return NextResponse.redirect(resolved.url);
+    const redirect = NextResponse.redirect(resolved.url);
+    redirect.headers.set("X-Content-Type-Options", "nosniff");
+    return redirect;
   }
 
   return new Response(toWebStream(resolved.object.stream), {
     status: 200,
     headers: {
+      ...NOSNIFF,
       "Content-Type": resolved.object.mime,
       "Content-Length": String(resolved.object.sizeBytes),
       // Bytes are immutable per key (permanent keys are content-addressed by photo id); allow
