@@ -1,4 +1,5 @@
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { isAdminEmail } from "./admin-rules";
 
 /**
  * Whether new accounts may be created on this instance (#2713).
@@ -30,17 +31,46 @@ export function resolveRegistrationSwitch(adminSetting: boolean | null, envDefau
   return adminSetting ?? envDefault;
 }
 
+export const ADMIN_ADDRESS_REFUSED_MESSAGE =
+  "This email address cannot be used to create a new account on this instance.";
+
+/**
+ * Whether a sign-up with this email must be refused because the address is an administrator's
+ * (#2748). An address listed in `ADMIN_EMAILS` makes whoever holds its account an administrator,
+ * and the instance never verifies an address — so a new account may take a listed address only
+ * while the instance has no account at all (first-run setup). Otherwise an administrator is an
+ * account that already existed when its address was listed: the operator lists it on purpose.
+ */
+export function refusesAdminSignUp(
+  email: unknown,
+  instanceHasAccounts: boolean,
+  adminEmails: string | undefined
+): boolean {
+  if (!instanceHasAccounts) return false;
+  return typeof email === "string" && isAdminEmail(email, adminEmails);
+}
+
 /** Better Auth's path for creating an account with an email and a password. */
 export const SIGN_UP_PATH = "/sign-up/email";
 
 /**
  * The server-side half: a Better Auth `before` hook that refuses the sign-up endpoint with 403
- * while registration is closed. Hiding the form is only the courtesy; this is the rule.
+ * while registration is closed, and — open or not — a sign-up with an administrator's address on
+ * an instance that already has accounts (#2748, `refusesAdminSignUp`). Hiding the form is only the
+ * courtesy; this is the rule. `ADMIN_EMAILS` is read on every call, like `isAdmin` reads it.
  */
-export function signUpGuard(isRegistrationOpen: () => Promise<boolean>) {
+export function signUpGuard(
+  isRegistrationOpen: () => Promise<boolean>,
+  instanceHasAccounts: () => Promise<boolean>
+) {
   return createAuthMiddleware(async (ctx) => {
     if (ctx.path !== SIGN_UP_PATH) return;
-    if (await isRegistrationOpen()) return;
-    throw new APIError("FORBIDDEN", { message: REGISTRATION_CLOSED_MESSAGE });
+    if (!(await isRegistrationOpen())) {
+      throw new APIError("FORBIDDEN", { message: REGISTRATION_CLOSED_MESSAGE });
+    }
+    const email = (ctx.body as { email?: unknown } | undefined)?.email;
+    if (refusesAdminSignUp(email, await instanceHasAccounts(), process.env.ADMIN_EMAILS)) {
+      throw new APIError("FORBIDDEN", { message: ADMIN_ADDRESS_REFUSED_MESSAGE });
+    }
   });
 }

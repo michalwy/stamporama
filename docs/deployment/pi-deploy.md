@@ -285,6 +285,11 @@ Who may open `/admin` and use the admin MCP tools is named in the configuration,
 first account (#2729): the accounts whose **email address is listed in `ADMIN_EMAILS`**. With it
 unset, nobody is an administrator.
 
+**List an address only once its account exists** (#2748): on an instance that already has accounts, a
+sign-up with a listed address is refused, open registration or not, because the instance never
+verifies an address. A fresh instance is the exception: its first account may take a listed
+address, so the operator can list their own address before signing up.
+
 1. In the repository, **Settings → Environments → prod → Environment variables**: add the
    **variable** `ADMIN_EMAILS` with the addresses of the administrators' accounts, comma-separated —
    for example `owner@example.com` or `owner@example.com,second@example.com`. Letter case and spaces

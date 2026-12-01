@@ -12,7 +12,16 @@ registration switch. Read this before touching `src/lib/admin*.ts`, `src/app/adm
   nothing: first-account auto-admin (`claimFirstAdmin`, #2719) is gone. `emailVerified` is not
   required — the instance never verifies an address, so every account's is `false`; emails are
   unique, and registration is closed by default (#2713), so the listed address belongs to whoever
-  holds that account. `isAdmin()` reads the variable on every call, nothing is cached. The panel
+  holds that account. **An administrator is an established account** (#2748): since the address is
+  never verified, a *new* account may take a listed address only while the instance has no account
+  at all (first-run setup); otherwise `signUpGuard` (`registration.ts`, `refusesAdminSignUp`)
+  answers the sign-up with 403, open registration or not, and the listed address keeps belonging to
+  whoever already holds it — or to nobody until the operator lists an existing account's address.
+  Refusing the sign-up was chosen over requiring `emailVerified`: the instance sends no mail, so a
+  verification requirement would leave every administrator, the owner included, without rights.
+  "No account at all" is `instanceHasAccounts()` in `registration-server.ts`, the same fact the
+  empty-instance registration rule reads. Tested in `tests/unit/registration.test.ts` and
+  `tests/integration/admin-sign-up.test.ts`. `isAdmin()` reads the variable on every call, nothing is cached. The panel
   does not grant or revoke administrators. **`user.isAdmin` is no longer read or written**; the
   column stays only because dropping it would be a destructive migration. On the owner's Pi the
   variable comes from the `prod` environment with each deploy
