@@ -4,6 +4,12 @@ import { prisma } from "./db";
 import { SESSION_OPTIONS } from "./session-lifetime";
 import { signUpGuard } from "./registration";
 import { instanceHasAccounts, isRegistrationOpen } from "./registration-server";
+import { configuredClientIpHeader } from "./rate-limit";
+
+// The header the instance's trusted reverse proxy sets (#2747): the app's own limiters key on it
+// (`clientAddress`), and so does Better Auth's sign-in limiter, so the two agree. Unset, Better Auth
+// keeps its default (`x-forwarded-for`, trusted only when it carries a single address).
+const clientIpHeader = configuredClientIpHeader();
 
 export const auth = betterAuth({
   database: prismaAdapter(prisma, { provider: "postgresql" }),
@@ -19,4 +25,5 @@ export const auth = betterAuth({
   // New accounts only while registration is open (#2713), and an administrator's address only for
   // the instance's first account (#2748): refused server-side, whatever the UI shows.
   hooks: { before: signUpGuard(isRegistrationOpen, instanceHasAccounts) },
+  ...(clientIpHeader ? { advanced: { ipAddress: { ipAddressHeaders: [clientIpHeader] } } } : {}),
 });

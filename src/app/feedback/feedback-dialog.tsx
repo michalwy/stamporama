@@ -11,6 +11,7 @@ import {
   FEEDBACK_CONTACT_MAX,
   FEEDBACK_KINDS,
   FEEDBACK_MESSAGE_MAX,
+  FEEDBACK_SHARED_PAGE_HEADER,
   type FeedbackKind,
 } from "@/lib/feedback-rules";
 import type { FeedbackLabels } from "@/lib/feedback-labels";
@@ -123,7 +124,8 @@ export function FeedbackDialog({
       ...collectFeedbackContext(),
     };
     let body: BodyInit;
-    const headers: Record<string, string> = {};
+    // A shared page's dialog says so up front, so the server can refuse anyone else unread (#2746).
+    const headers: Record<string, string> = anonymous ? { [FEEDBACK_SHARED_PAGE_HEADER]: "1" } : {};
     if (pictures.length > 0) {
       const form = new FormData();
       form.append("report", JSON.stringify(report));

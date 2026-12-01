@@ -103,6 +103,14 @@ needed. What is worth checking is the opposite: a proxy configured **below 512 K
 fewer, larger requests. Copy photos still upload in a single request — a few megabytes, comfortably
 inside every default.
 
+The second thing worth telling the app, since #2747, is **which header carries the client's
+address**. The per-address rate limits — anonymous *Report a problem*, the share pages, OAuth client
+registration, token and revoke — and Better Auth's sign-in limiter key on it. `STAMPORAMA_CLIENT_IP_HEADER`
+names a header the proxy sets itself, replacing whatever the client sent; Better Auth's
+`advanced.ipAddress.ipAddressHeaders` is set from the same setting, so both limiters agree. Unset,
+the app takes the **last** entry of `X-Forwarded-For` — what the nearest proxy appended — and never
+the first, which is whatever the client chose to send (`clientAddress`, `src/lib/rate-limit.ts`).
+
 ## Docker Image
 
 The `Dockerfile` uses five stages:
@@ -857,6 +865,7 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 | `STAMPORAMA_BUILD_DATE` | build-time | When the image was built, ISO-8601 UTC; baked in and shown beside the version (#507). Unset means no date is shown |
 | `STAMPORAMA_DATA_DIR` | no | Directory for uploaded photo bytes (default `/data` in prod, `./.data` in dev). Backed by the `stamporama-data` Docker volume (#112) |
 | `STAMPORAMA_PHOTO_UPLOAD_TTL_HOURS` | no | Hours a staged, unsaved photo upload survives before the orphan-GC sweep (default `3`). Since #590 it covers a chunked card-scan upload that stopped arriving as well — the same kind of bytes, swept in the same pass |
+| `STAMPORAMA_CLIENT_IP_HEADER` | no | The header the reverse proxy sets to the client's address, replacing the client's own (#2747). The per-address rate limits and Better Auth's sign-in limiter key on it. Unset: the last `X-Forwarded-For` entry. See *Behind a reverse proxy* |
 | `STAMPORAMA_UPLOAD_CHUNK_KB` | no | How large a piece of a card scan may be, in KB (#590; default `512`). **A reverse proxy in front of the app must pass this size, not the size of the file** — the default is under every proxy default we know of, so an unconfigured proxy needs nothing done to it. Lower it behind something stricter; raise it to make fewer, larger requests |
 | `STAMPORAMA_STORAGE_CACHE_MAX_MB` | no | How much local disk the cache of **remote** storage objects may use, in MB (#591; default `2048`). Only reads and writes that feed a server-side operation populate it — a card scan about to be cut, an offer's copy scans about to be composed — never bytes on their way to a browser. One cap for the **instance**, because the disk it protects is one disk; clearing is per collection, from Settings → Photos & storage. `0` / `off` disables it. A no-op on the filesystem backend, where the bytes are already local |
 | `STAMPORAMA_CLOSED_OFFER_PHOTO_TTL_DAYS` | no | The **instance default** for how long a sold / withdrawn offer keeps its **generated** listing images before the purge sweep deletes them (#512; default `7`), counted for a sold offer from its sale being delivered (#2457). `0` purges at the next sweep; `off` / `never` keeps them for ever. A collection that sets its own period in Settings → Photos & storage overrides this (#577); one that does not follows it. Originals are never in scope |

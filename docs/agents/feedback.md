@@ -22,6 +22,15 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   five an hour per address and sixty an hour for all anonymous senders together (`429`); and the
   message is capped at 4,000 characters, context trimmed. A hidden field a person never sees is
   answered `200` and stored nowhere. A signed-in sender has thirty an hour.
+  **Everything that can refuse without the body does so before reading it** (#2746): no
+  `Content-Length` is `411`, a declared length over `MAX_FEEDBACK_REQUEST_BYTES` is `413`, an
+  anonymous request without the `x-feedback-shared-page` header (`FEEDBACK_SHARED_PAGE_HEADER`, sent
+  by the shared pages' dialog) is `401`, and the rate limits answer `429` — all unread. The body is
+  then read from the stream by `readBoundedBody` (`bounded-body.ts`) with a hard cap of the declared
+  length, so a body that sends more than it said is cut off at `413`, not buffered; never
+  `request.json()` or `request.formData()` on the raw request. The header decides nothing alone:
+  the body's route must still be a shared page. The address the limits key on is `clientAddress`'s
+  (`STAMPORAMA_CLIENT_IP_HEADER`, #2747; `docs/architecture/overview.md` § *Behind a reverse proxy*).
 - **Pictures ride along, from anyone who may send** (#2727; the owner, 2026-11-28): images only —
   PNG, JPEG, WebP, read from the bytes (`sniffFeedbackAttachment`, the conversation log's reader with
   PDF refused) — **at most 5 per report, 10 MB each**, for an anonymous visitor of a shared page as

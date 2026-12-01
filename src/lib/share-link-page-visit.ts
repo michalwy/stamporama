@@ -7,7 +7,7 @@ import type { ShareLinkKind } from "./share-link-visit-rules";
 
 /**
  * Record the opening of a share link's page (#2557), from the request in hand: the address the proxy
- * passed on (`clientAddress`'s reading — `x-forwarded-for`'s first entry), the browser's own string,
+ * passed on (`clientAddress`'s reading — the configured header's last entry, #2747), the browser's own string,
  * and whether the collection's owner is signed in, which makes it their own visit.
  *
  * Each buyer page calls this once per load — a reload is a visit — and before it verifies the token,
