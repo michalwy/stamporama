@@ -80,19 +80,47 @@ export function resetRateLimits(): void {
   windows.clear();
 }
 
+/** The environment setting naming the header the instance's trusted reverse proxy sets (#2747). */
+export const CLIENT_IP_HEADER_SETTING = "STAMPORAMA_CLIENT_IP_HEADER";
+
+/** Read when no header is configured: the one every common reverse proxy appends to. */
+const DEFAULT_CLIENT_IP_HEADER = "x-forwarded-for";
+
+/** A header name as HTTP allows one (an RFC 9110 token), lower-cased; anything else is ignored. */
+function headerName(value: string | undefined): string | null {
+  const name = value?.trim().toLowerCase();
+  return name && /^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(name) ? name : null;
+}
+
 /**
- * The caller's address as best this deployment can tell, for use as part of a limiter key.
- *
- * `x-forwarded-for`'s **first** entry, which is the client as the nearest trusted proxy saw it; this
- * app is served behind one. A header that is absent yields `"unknown"`, and everything without an
- * address then shares one bucket — coarse, but a shared bucket is a limit and no bucket is not.
- *
- * Never used to identify or authorise anybody: an address is trivially forged, so this decides how
- * fast someone may knock and nothing else.
+ * The header `STAMPORAMA_CLIENT_IP_HEADER` names, or `null` when it is unset (or not a header name).
+ * Read on every call rather than once, so a test can switch it; it is one `process.env` lookup.
  */
-export function clientAddress(headers: Headers): string {
-  const forwarded = headers.get("x-forwarded-for");
-  const first = forwarded?.split(",")[0]?.trim();
-  if (first) return first;
-  return headers.get("x-real-ip")?.trim() || "unknown";
+export function configuredClientIpHeader(env: Record<string, string | undefined> = process.env): string | null {
+  return headerName(env[CLIENT_IP_HEADER_SETTING]);
+}
+
+/**
+ * The caller's address as best this deployment can tell, for use as part of a limiter key (#2747).
+ *
+ * It comes from **one header, chosen per instance**: the one named by `STAMPORAMA_CLIENT_IP_HEADER`,
+ * which should be a header the instance's trusted reverse proxy sets itself — overwriting whatever the
+ * client sent — or `x-forwarded-for` when nothing is configured. Of that header the **last** entry is
+ * taken: a proxy that appends to a list writes the address it saw at the end, and everything before it
+ * is whatever the client chose to send, so a client cannot pick its own bucket by prefixing the list.
+ * A header set to one address is the same either way. No other header is consulted.
+ *
+ * A header that is absent yields `"unknown"`, and everything without an address then shares one
+ * bucket — coarse, but a shared bucket is a limit and no bucket is not.
+ *
+ * Never used to identify or authorise anybody: this decides how fast someone may knock and nothing
+ * else (and the share-link visit history records it as it arrived).
+ */
+export function clientAddress(headers: Headers, header: string | null = configuredClientIpHeader()): string {
+  const value = headers.get(header ?? DEFAULT_CLIENT_IP_HEADER);
+  const entries = (value ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  return entries.at(-1) ?? "unknown";
 }

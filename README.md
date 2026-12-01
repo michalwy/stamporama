@@ -42,6 +42,8 @@ therefore uploaded in **chunks** so no single request carries the whole file. Th
 the **chunk** size (512 KB by default), not the file size, which every common default already does —
 so there is usually nothing to configure. Only a proxy set *below* that needs anything: lower
 `STAMPORAMA_UPLOAD_CHUNK_KB` to match it.
+Worth setting too: `STAMPORAMA_CLIENT_IP_HEADER`, naming the header your proxy sets to the
+client's address, which the rate limits key on (see `.env.prod.example`).
 
 Alternatively, photos can be stored in **Google Cloud Storage** — the installer asks for the bucket and service-account key and sets it up for you (or configure it by hand via the GCS section of `.env.prod.example`). Photos are served via short-lived signed URLs so bytes bypass the app. Switching is safe at any time — existing filesystem photos keep serving from the volume while new photos write to GCS, and the optional `pnpm photos:migrate:gcs` command moves old photos across so the volume can be retired.
 

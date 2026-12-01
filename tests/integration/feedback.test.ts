@@ -18,7 +18,12 @@ import {
   listFeedbackReports,
   updateFeedbackReport,
 } from "../../src/lib/feedback";
-import { ANONYMOUS_PER_ADDRESS, parseFeedbackSubmission } from "../../src/lib/feedback-rules";
+import {
+  ANONYMOUS_PER_ADDRESS,
+  FEEDBACK_SHARED_PAGE_HEADER,
+  parseFeedbackSubmission,
+} from "../../src/lib/feedback-rules";
+import { MAX_FEEDBACK_REQUEST_BYTES } from "../../src/lib/feedback-attachment-rules";
 import { resetRateLimits } from "../../src/lib/rate-limit";
 import { resetFeedbackNotify } from "../../src/lib/feedback-notify";
 import { deleteAccountAsAdmin } from "../../src/lib/admin";
@@ -55,12 +60,52 @@ async function createUser(suffix: string) {
   });
 }
 
-function feedbackRequest(body: unknown, address = "203.0.113.7"): NextRequest {
+/** A report sent as the shared pages' dialog sends it: JSON, its length declared, the page named
+ *  in the header (#2746). `shared: false` leaves the header off, as a caller that is not the dialog. */
+function feedbackRequest(body: unknown, address = "203.0.113.7", { shared = true } = {}): NextRequest {
+  const text = typeof body === "string" ? body : JSON.stringify(body);
   return new NextRequest("http://localhost/api/feedback", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-forwarded-for": address },
-    body: typeof body === "string" ? body : JSON.stringify(body),
+    headers: {
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(text)),
+      "x-forwarded-for": address,
+      ...(shared ? { [FEEDBACK_SHARED_PAGE_HEADER]: "1" } : {}),
+    },
+    body: text,
   });
+}
+
+/** A body that arrives a chunk at a time and records how much of it was ever pulled. */
+function trackedStream(chunks: number, chunkBytes: number) {
+  const state = { pulled: 0 };
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (state.pulled >= chunks) return controller.close();
+      state.pulled += 1;
+      controller.enqueue(new Uint8Array(chunkBytes).fill(0x20));
+    },
+  });
+  return { stream, state };
+}
+
+function streamedRequest(
+  stream: ReadableStream<Uint8Array>,
+  headers: Record<string, string>,
+  address: string,
+  { shared = true } = {}
+): NextRequest {
+  return new NextRequest("http://localhost/api/feedback", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-forwarded-for": address,
+      ...(shared ? { [FEEDBACK_SHARED_PAGE_HEADER]: "1" } : {}),
+      ...headers,
+    },
+    body: stream,
+    duplex: "half",
+  } as ConstructorParameters<typeof NextRequest>[1]);
 }
 
 const ownReports = () => prisma.feedbackReport.findMany({ where: { message: { contains: RUN } }, orderBy: { createdAt: "asc" } });
@@ -85,11 +130,23 @@ async function picture(width: number, height: number, red = 200): Promise<Buffer
 }
 
 /** A report sent the way the dialog sends one with pictures: the report as JSON, the files beside. */
-function multipartRequest(report: unknown, files: { name: string; bytes: Buffer; type?: string }[], address = "203.0.113.7"): NextRequest {
+async function multipartRequest(report: unknown, files: { name: string; bytes: Buffer; type?: string }[], address = "203.0.113.7"): Promise<NextRequest> {
   const form = new FormData();
   form.append("report", JSON.stringify(report));
   for (const file of files) form.append("file", new Blob([new Uint8Array(file.bytes)], { type: file.type ?? "image/png" }), file.name);
-  return new NextRequest("http://localhost/api/feedback", { method: "POST", headers: { "x-forwarded-for": address }, body: form });
+  // Serialised the way a browser sends it: the boundary in the type and the length declared.
+  const encoded = new Response(form);
+  const bytes = new Uint8Array(await encoded.arrayBuffer());
+  return new NextRequest("http://localhost/api/feedback", {
+    method: "POST",
+    headers: {
+      "content-type": encoded.headers.get("content-type") ?? "",
+      "content-length": String(bytes.byteLength),
+      "x-forwarded-for": address,
+      [FEEDBACK_SHARED_PAGE_HEADER]: "1",
+    },
+    body: bytes,
+  });
 }
 
 async function mcp(token: string, method: string, params?: unknown) {
@@ -184,6 +241,10 @@ describe("in-app feedback", () => {
         feedbackRequest({ kind: "problem", message: `${RUN} not allowed`, route: "/c/somebody/stamps" })
       );
       assert.equal(response.status, 401);
+      const unmarked = await postFeedback(
+        feedbackRequest({ kind: "problem", message: `${RUN} not allowed either`, route: "/p/tok" }, "203.0.113.8", { shared: false })
+      );
+      assert.equal(unmarked.status, 401, "a caller that is not a shared page's dialog");
       assert.equal((await ownReports()).filter((row) => row.message.includes("not allowed")).length, 0);
     });
 
@@ -215,6 +276,66 @@ describe("in-app feedback", () => {
       );
       assert.equal(response.status, 200);
       assert.equal((await ownReports()).filter((row) => row.message.includes("honeypot")).length, 0);
+    });
+  });
+
+  describe("refusing before the body is read (#2746)", () => {
+    it("refuses a request that does not declare its length, unread", async () => {
+      const { stream, state } = trackedStream(3, 16);
+      const response = await postFeedback(streamedRequest(stream, {}, "203.0.113.40"));
+      assert.equal(response.status, 411);
+      assert.equal(state.pulled, 0, "nothing was read");
+    });
+
+    it("refuses a declared length over the limit, unread", async () => {
+      const { stream, state } = trackedStream(3, 16);
+      const response = await postFeedback(
+        streamedRequest(stream, { "content-length": String(MAX_FEEDBACK_REQUEST_BYTES + 1) }, "203.0.113.41")
+      );
+      assert.equal(response.status, 413);
+      assert.equal(state.pulled, 0, "nothing was read");
+    });
+
+    it("stops reading a body that sends more than it declared, without buffering it whole", async () => {
+      const chunkBytes = 64 * 1024;
+      const { stream, state } = trackedStream(1000, chunkBytes);
+      const response = await postFeedback(
+        streamedRequest(stream, { "content-length": String(2 * chunkBytes) }, "203.0.113.42")
+      );
+      assert.equal(response.status, 413);
+      assert.ok(state.pulled <= 4, `read ${state.pulled} of 1000 chunks`);
+    });
+
+    it("stops reading a body past the request limit even when it declares the limit", async () => {
+      const chunkBytes = 1024 * 1024;
+      const chunks = Math.ceil(MAX_FEEDBACK_REQUEST_BYTES / chunkBytes) + 40;
+      const { stream, state } = trackedStream(chunks, chunkBytes);
+      const response = await postFeedback(
+        streamedRequest(stream, { "content-length": String(MAX_FEEDBACK_REQUEST_BYTES) }, "203.0.113.43")
+      );
+      assert.equal(response.status, 413);
+      assert.ok(state.pulled < chunks - 30, `read ${state.pulled} of ${chunks} chunks`);
+    });
+
+    it("refuses an anonymous caller that is not a shared page's dialog, unread", async () => {
+      const { stream, state } = trackedStream(3, 16);
+      const request = streamedRequest(stream, { "content-length": "48" }, "203.0.113.44", { shared: false });
+      assert.equal((await postFeedback(request)).status, 401);
+      assert.equal(state.pulled, 0, "nothing was read");
+    });
+
+    it("refuses a rate-limited caller before reading its body", async () => {
+      const address = "203.0.113.46";
+      for (let n = 0; n < ANONYMOUS_PER_ADDRESS; n += 1) {
+        const sent = await postFeedback(
+          feedbackRequest({ kind: "idea", message: `${RUN} early limit ${n}`, route: "/p/tok" }, address)
+        );
+        assert.equal(sent.status, 200, `report ${n}`);
+      }
+      const { stream, state } = trackedStream(3, 16);
+      const response = await postFeedback(streamedRequest(stream, { "content-length": "48" }, address));
+      assert.equal(response.status, 429);
+      assert.equal(state.pulled, 0, "nothing was read");
     });
   });
 
@@ -328,7 +449,7 @@ describe("in-app feedback", () => {
 
     it("stores what an anonymous visitor attaches, and the admin tools list and hand over each picture", async () => {
       const response = await postFeedback(
-        multipartRequest({ kind: "problem", message: `${RUN} with pictures`, route: "/s/SECRET" }, [
+        await multipartRequest({ kind: "problem", message: `${RUN} with pictures`, route: "/s/SECRET" }, [
           { name: "screen.png", bytes: await picture(320, 200) },
           // What Chrome calls a pasted screenshot.
           { name: "image.png", bytes: await picture(2400, 1200, 20) },
@@ -398,20 +519,20 @@ describe("in-app feedback", () => {
       const png = await picture(40, 40);
       const before = (await ownReports()).length;
       const tooMany = await postFeedback(
-        multipartRequest({ kind: "problem", message: `${RUN} six`, route: "/s/x" }, Array.from({ length: 6 }, (_, i) => ({ name: `${i}.png`, bytes: png })), "203.0.113.30")
+        await multipartRequest({ kind: "problem", message: `${RUN} six`, route: "/s/x" }, Array.from({ length: 6 }, (_, i) => ({ name: `${i}.png`, bytes: png })), "203.0.113.30")
       );
       assert.equal(tooMany.status, 400);
       assert.match((await tooMany.json()).message, /at most 5/);
 
       const big = Buffer.concat([png, Buffer.alloc(10 * 1024 * 1024)]);
       const tooLarge = await postFeedback(
-        multipartRequest({ kind: "problem", message: `${RUN} big`, route: "/s/x" }, [{ name: "big.png", bytes: big }], "203.0.113.31")
+        await multipartRequest({ kind: "problem", message: `${RUN} big`, route: "/s/x" }, [{ name: "big.png", bytes: big }], "203.0.113.31")
       );
       assert.equal(tooLarge.status, 413);
       assert.match((await tooLarge.json()).message, /10 MB/);
 
       const pdf = await postFeedback(
-        multipartRequest({ kind: "problem", message: `${RUN} pdf`, route: "/s/x" }, [{ name: "a.png", bytes: Buffer.from("%PDF-1.7\n"), type: "image/png" }], "203.0.113.32")
+        await multipartRequest({ kind: "problem", message: `${RUN} pdf`, route: "/s/x" }, [{ name: "a.png", bytes: Buffer.from("%PDF-1.7\n"), type: "image/png" }], "203.0.113.32")
       );
       assert.equal(pdf.status, 422);
       assert.match((await pdf.json()).message, /Only pictures/);

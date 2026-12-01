@@ -182,3 +182,11 @@ export const ANONYMOUS_PER_ADDRESS = 5;
 /** …and all anonymous visitors together this many, so a spread-out flood is bounded too. */
 export const ANONYMOUS_TOTAL = 60;
 export const ANONYMOUS_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * The request header the shared pages' dialog sends (#2746), so `POST /api/feedback` can tell a
+ * visitor of a shared page from any other caller without a session **before it reads the body**:
+ * an anonymous request without it is refused unread. It decides nothing alone — the body's own
+ * address must still be a shared page — it only lets the refusal come first.
+ */
+export const FEEDBACK_SHARED_PAGE_HEADER = "x-feedback-shared-page";
