@@ -85,7 +85,7 @@ function trackedStream(chunks: number, chunkBytes: number) {
       state.pulled += 1;
       controller.enqueue(new Uint8Array(chunkBytes).fill(0x20));
     },
-  });
+  }, { highWaterMark: 0 }); // pulled only when somebody reads, so `pulled` counts real reads
   return { stream, state };
 }
 
