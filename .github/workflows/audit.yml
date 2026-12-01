@@ -1,0 +1,46 @@
+name: Dependency audit
+
+# A signal, not a gate (#2744). This workflow is NOT one of the five required checks and must never
+# become one: an advisory published tomorrow against a dependency nobody touched would turn every
+# open pull request red. It runs weekly, on demand, and on a pull request that changes the lockfile
+# or package.json, and it is allowed to fail visibly.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - pnpm-lock.yaml
+      - package.json
+      - .github/workflows/audit.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: pnpm audit (production)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6.1.1
+        with:
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.3
+
+      # The audit reads the lockfile only; nothing is installed or executed.
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level moderate
