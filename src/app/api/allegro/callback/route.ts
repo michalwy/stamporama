@@ -5,14 +5,18 @@ import {
   peekAllegroCodeFlow,
 } from "@/lib/allegro-connection";
 import { prisma } from "@/lib/db";
+import { auth } from "@/lib/auth";
 
 // Where Allegro sends the collector back after the authorization code flow (#476; ADR-0023).
 //
-// Deliberately **not** collection-scoped in the URL, and it reads no session: the redirect URI is
-// registered once with the Allegro application and has to be one fixed string, while the collection
-// is carried by the `state` this instance minted when it started the flow. That state is the entire
-// authorization — this is a URL a third party can make a browser visit, so nothing else in the
-// query is trusted, and a state that was not minted here (or was already spent) is refused.
+// Deliberately **not** collection-scoped in the URL: the redirect URI is registered once with the
+// Allegro application and has to be one fixed string, while the collection is carried by the
+// `state` this instance minted when it started the flow. This is a URL a third party can make a
+// browser visit, so nothing else in the query is trusted, and a state that was not minted here (or
+// was already spent) is refused. **Since #2745 the state is also bound to the sign-in session that
+// started the flow**: the callback reads the session, and a state arriving in any other browser —
+// or in none — is treated exactly as one that was never minted. The session cookie survives the
+// round trip because Allegro sends the browser back with a top-level `GET`.
 //
 // The device flow needs none of this, which is why it is the default: an instance with no public
 // address has no working redirect URI to register at all.
@@ -47,13 +51,18 @@ export async function GET(request: NextRequest) {
 
   if (!state) return back(request, null, {});
 
-  // Read the collection before the state is spent, so both outcomes can land on the right tab.
-  const pending = peekAllegroCodeFlow(state);
-  const collectionId = pending?.collectionId ?? null;
+  const session = await auth.api.getSession({ headers: request.headers });
+  const sessionId = session?.session.id ?? null;
+
+  // Read the collection before the state is spent, so both outcomes can land on the right tab. A
+  // state from another session reads as unknown, and lands on the root with nothing said.
+  const pending = peekAllegroCodeFlow(state, sessionId);
+  if (!pending) return back(request, null, {});
+  const collectionId = pending.collectionId;
 
   // Allegro answers a refusal on this same URL.
   if (error) {
-    abandonAllegroCodeFlow(state);
+    abandonAllegroCodeFlow(state, sessionId);
     return back(request, collectionId, {
       allegro: "error",
       message: params.get("error_description") ?? error,
@@ -61,7 +70,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (!code) {
-    abandonAllegroCodeFlow(state);
+    abandonAllegroCodeFlow(state, sessionId);
     return back(request, collectionId, {
       allegro: "error",
       message: "Allegro sent no authorization code.",
@@ -69,7 +78,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const completed = await completeAllegroCodeFlow(state, code);
+    const completed = await completeAllegroCodeFlow(state, code, sessionId);
     return back(request, completed.collectionId, { allegro: "connected" });
   } catch (err) {
     return back(request, collectionId, {

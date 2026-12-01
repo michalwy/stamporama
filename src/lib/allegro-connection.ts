@@ -61,6 +61,8 @@ interface PendingDevice {
 interface PendingState {
   collectionId: string;
   ownerId: string;
+  /** The sign-in session that started the flow (#2745): only that browser may complete it. */
+  sessionId: string;
   expiresAt: number;
 }
 
@@ -502,7 +504,8 @@ export async function pollAllegroDeviceFlow(
  *  install the device flow exists for. */
 export async function startAllegroCodeFlow(
   ownerId: string,
-  collectionId: string
+  collectionId: string,
+  sessionId: string
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
   const base = appBaseUrl();
@@ -518,7 +521,7 @@ export async function startAllegroCodeFlow(
   prunePending(now);
   // Ten minutes: long enough to sign in and confirm on Allegro, short enough that a state left
   // behind by an abandoned attempt is not a lasting entry.
-  pendingState.set(state, { collectionId, ownerId, expiresAt: now + 600_000 });
+  pendingState.set(state, { collectionId, ownerId, sessionId, expiresAt: now + 600_000 });
 
   return authorizationUrl({
     clientId: credentials.clientId,
@@ -528,35 +531,54 @@ export async function startAllegroCodeFlow(
   });
 }
 
+/**
+ * The pending flow `state` names, but only for the browser session that started it (#2745). A state
+ * is a bearer secret in a URL; binding it to the session as well means a state that escaped — a
+ * link forwarded, a URL in a log — completes nothing in another browser. `null` when the session is
+ * missing or another one's: such a caller is told nothing, and the flow is left for its owner.
+ */
+function pendingFor(state: string, sessionId: string | null): PendingState | null {
+  const pending = pendingState.get(state);
+  if (!pending || !sessionId || pending.sessionId !== sessionId) return null;
+  return pending;
+}
+
 /** Which collection a pending state belongs to, without spending it — the callback needs this to
  *  land the collector back on the right Settings tab even when Allegro refused, and a refusal has
- *  no code to exchange. Returns null for a state that was never minted here or has expired. */
-export function peekAllegroCodeFlow(state: string): { collectionId: string } | null {
+ *  no code to exchange. Returns null for a state that was never minted here, has expired, or was
+ *  started by another browser session (#2745). */
+export function peekAllegroCodeFlow(
+  state: string,
+  sessionId: string | null
+): { collectionId: string } | null {
   prunePending(Date.now());
-  const pending = pendingState.get(state);
+  const pending = pendingFor(state, sessionId);
   return pending ? { collectionId: pending.collectionId } : null;
 }
 
 /** Drop a pending state without completing it. The failure path spends it too: the attempt is over
- *  either way, and leaving it live would let the same link be replayed. */
-export function abandonAllegroCodeFlow(state: string): void {
-  pendingState.delete(state);
+ *  either way, and leaving it live would let the same link be replayed. Only the session that
+ *  started the flow can drop it (#2745), so another browser cannot cancel someone's sign-in. */
+export function abandonAllegroCodeFlow(state: string, sessionId: string | null): void {
+  if (pendingFor(state, sessionId)) pendingState.delete(state);
 }
 
 /**
  * Complete the code flow from the callback route.
  *
- * `state` is the whole authorization: this is a URL a third party can make the collector's browser
- * visit, so the callback trusts nothing in the query but the state it minted itself — which is also
- * where the collection and the owner come from, rather than from anything the caller supplies.
+ * This is a URL a third party can make the collector's browser visit, so the callback trusts nothing
+ * in the query but the state it minted itself — which is also where the collection and the owner
+ * come from, rather than from anything the caller supplies — and since #2745 the state counts only
+ * in the browser session that started the flow.
  */
 export async function completeAllegroCodeFlow(
   state: string,
-  code: string
+  code: string,
+  sessionId: string | null
 ): Promise<{ collectionId: string }> {
   const now = Date.now();
   prunePending(now);
-  const pending = pendingState.get(state);
+  const pending = pendingFor(state, sessionId);
   if (!pending) throw new Error("This sign-in link is no longer valid. Start again from Settings.");
   // Single use: a replayed callback is not a second connection.
   pendingState.delete(state);

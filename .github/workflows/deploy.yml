@@ -49,7 +49,7 @@ jobs:
       # Only the script. Its copy is the one at the ref this run is for: the release's tag, or the
       # branch a manual run was started from (the `prod` environment limits which, see the runbook).
       - name: Check out the deploy script
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: scripts/deploy.sh
           sparse-checkout-cone-mode: false

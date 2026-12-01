@@ -62,7 +62,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # No `setup-node` and no `pnpm install`: the script has no dependencies, and the runner ships
       # both Node and `gh`. Installing a toolchain to run one dependency-free file is a minute spent

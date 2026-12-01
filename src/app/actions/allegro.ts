@@ -107,7 +107,7 @@ export async function startAllegroCodeFlowAction(
 ): Promise<{ status: "success"; url: string } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", url: await startAllegroCodeFlow(session.user.id, collectionId) };
+    return { status: "success", url: await startAllegroCodeFlow(session.user.id, collectionId, session.session.id) };
   } catch (err) {
     return failure(err, "Could not start the Allegro sign-in.");
   }
