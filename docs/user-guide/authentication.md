@@ -11,6 +11,11 @@ and after that nobody can create another one: the sign-in form shows no **Sign u
 `STAMPORAMA_ALLOW_REGISTRATION` in its `.env` (read at start). Existing accounts sign in as
 always.
 
+An address listed as an administrator's (`ADMIN_EMAILS`, see the [administrator's
+panel](admin.md#who-is-an-administrator)) can be used for a new account **only as the instance's
+first account**. Once any account exists, signing up with such an address is refused even while
+registration is open.
+
 While registration is open:
 
 1. Open Stamporama in your browser. If you are not signed in, you will be redirected to the sign-in page.

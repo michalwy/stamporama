@@ -8,7 +8,17 @@ account, what they keep, how much storage it takes, and whether new accounts can
 The administrators are named by whoever runs the instance: an account is an administrator when its
 **email address is listed in `ADMIN_EMAILS`** in the instance's `.env` — several addresses separated
 by commas, in any letter case. With the variable unset, nobody is an administrator. Being the first
-or the oldest account makes no difference. A changed list takes effect when the app is restarted; on
+or the oldest account makes no difference.
+
+The instance never checks that someone owns the address they sign up with, so an administrator's
+address cannot be used to **create** an account once the instance has any: the sign-up is refused,
+even while registration is open. An administrator is therefore established in one of two ways:
+
+- **On a new instance**, list your address in `ADMIN_EMAILS` and sign up with it as the first
+  account.
+- **On an instance that already has accounts**, the person signs up (or already has an account) with
+  their address first, and whoever runs the instance then adds that address to `ADMIN_EMAILS` and
+  restarts the app. A changed list takes effect when the app is restarted; on
 the owner's Raspberry Pi it is set in GitHub and arrives with the next release
 ([deployment runbook](../deployment/pi-deploy.md#administrators)).
 

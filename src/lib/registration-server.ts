@@ -37,5 +37,10 @@ export async function getRegistrationSwitch(): Promise<RegistrationSwitch> {
  */
 export async function isRegistrationOpen(): Promise<boolean> {
   if ((await getRegistrationSwitch()).open) return true;
-  return (await prisma.user.count()) === 0;
+  return !(await instanceHasAccounts());
+}
+
+/** Whether any account exists yet: until one does, the instance is in first-run setup (#2713, #2748). */
+export async function instanceHasAccounts(): Promise<boolean> {
+  return (await prisma.user.findFirst({ select: { id: true } })) !== null;
 }
