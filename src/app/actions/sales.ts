@@ -717,12 +717,14 @@ function parseShareExpiry(raw: string): Date | null {
  *  sale has one link and asking for a new one is asking for the old one to stop working. */
 export async function createSaleShareLinkAction(
   saleId: string,
-  rawExpiresAt: string
+  rawExpiresAt: string,
+  language: string | null
 ): Promise<SaleShareLinkActionState> {
   const session = await getSession();
   try {
     const { token } = await createSaleShareToken(session.user.id, saleId, {
       expiresAt: parseShareExpiry(rawExpiresAt),
+      language,
     });
     return { status: "success", token };
   } catch (e) {
@@ -734,12 +736,14 @@ export async function createSaleShareLinkAction(
  *  halfway through answering must not break it. */
 export async function setSaleShareOptionsAction(
   saleId: string,
-  rawExpiresAt: string
+  rawExpiresAt: string,
+  language: string | null
 ): Promise<SaleActionState> {
   const session = await getSession();
   try {
     await setSaleShareOptions(session.user.id, saleId, {
       expiresAt: parseShareExpiry(rawExpiresAt),
+      language,
     });
     return { status: "success" };
   } catch (e) {

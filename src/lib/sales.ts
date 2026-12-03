@@ -1,4 +1,5 @@
 import "server-only";
+import { buyerMaterialLanguage } from "./languages";
 import { searchTextFilter } from "./search-fields";
 import { catalogVendorWhere } from "./catalog-search-scope";
 import { lotCostInputs } from "./cost-basis";
@@ -3373,6 +3374,8 @@ export interface SaleShareState {
   createdAt: string;
   /** When the buyer last opened it, or null. The only sign the question reached anybody. */
   lastUsedAt: string | null;
+  /** The language the page opens in (#2759), or null for a link made before the choice. */
+  language: string | null;
 }
 
 /** One packing-supply line of a sale (#1898). */
@@ -3513,6 +3516,9 @@ export interface SaleDetail {
    *  rather than behind a second fetch, so the header can say a question is out there — and whether
    *  it has been opened — without the seller opening a dialog to find out. */
   share: SaleShareState | null;
+  /** The language a new buyer link opens in unless the seller picks another (#2759): the buyer
+   *  contact's, else the platform's listing language, else the collection's. Null when none is set. */
+  shareLanguageDefault: string | null;
   /** The *to review* marker (#1948), off the columns the list's chip reads, or null when nothing
    * waits. Cleared only by {@link confirmSaleReview}. */
   apiReview: SaleApiReviewMark | null;
@@ -3639,13 +3645,19 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
       apiReviewActions: true,
       createdAt: true,
       proposals: { orderBy: { proposalNo: "asc" }, select: { id: true, proposalNo: true } },
-      collection: { select: { ownerId: true, baseCurrency: true } },
-      platform: { select: { name: true } },
-      buyer: { select: { name: true } },
+      collection: { select: { ownerId: true, baseCurrency: true, defaultLanguage: true } },
+      platform: { select: { name: true, titleLanguage: true } },
+      buyer: { select: { name: true, language: true } },
       // The buyer's link (#699). Metadata only — the address is sealed, and `readShareAddress` says
       // why it cannot be opened where it cannot.
       shareToken: {
-        select: { tokenSealed: true, expiresAt: true, createdAt: true, lastUsedAt: true },
+        select: {
+          tokenSealed: true,
+          expiresAt: true,
+          createdAt: true,
+          lastUsedAt: true,
+          language: true,
+        },
       },
       lines: {
         select: {
@@ -3874,8 +3886,16 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
           expiresAt: sale.shareToken.expiresAt?.toISOString() ?? null,
           createdAt: sale.shareToken.createdAt.toISOString(),
           lastUsedAt: sale.shareToken.lastUsedAt?.toISOString() ?? null,
+          language: sale.shareToken.language,
         }
       : null,
+    // What a new link's language selector opens on (#2759): the buyer's, else the platform's listing
+    // language, else the collection's — the order summary's own rule (#2604).
+    shareLanguageDefault: buyerMaterialLanguage(
+      sale.buyer?.language,
+      sale.platform.titleLanguage,
+      sale.collection.defaultLanguage
+    ),
     apiReview: readSaleApiReviewMark(sale),
     note: sale.note,
     createdAt: sale.createdAt,

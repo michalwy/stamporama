@@ -10,6 +10,7 @@ import {
   type SaleShareRefusal,
 } from "./sale-share-rules";
 import type { SaleStatus } from "./sale-status";
+import { normalizeLanguage } from "./languages";
 
 // **The buyer's link** (#699; ADR-0013 §7). The database half: what mints one, what a raw token
 // resolves to, and what a resolved one stands for.
@@ -69,12 +70,18 @@ export interface SaleShareLinkData {
   /** When the buyer last opened it, or null if they never have. The only read receipt there is, and
    *  the one thing that tells a seller whether the question actually reached anybody. */
   lastUsedAt: string | null;
+  /** The language the page opens in (#2759), or null for a link made before the choice existed,
+   *  which opens in English. The buyer can switch it on the page. */
+  language: string | null;
 }
 
 export interface SaleShareOptions {
   /** Null is "no expiry", which is the default and the common case — the question closes when the
    *  parcel is packed anyway. */
   expiresAt: Date | null;
+  /** The language the page opens in (#2759); null leaves it to English. A code is normalised, and
+   *  whether the page has words in it is the seller's dialog's warning, not a refusal here. */
+  language?: string | null;
 }
 
 /** The columns the seller's side reads. One constant, so the reads here cannot come to disagree
@@ -84,6 +91,7 @@ const LINK_SELECT = {
   expiresAt: true,
   createdAt: true,
   lastUsedAt: true,
+  language: true,
 } as const;
 
 /** The link on a sale, or null when it has none. */
@@ -104,12 +112,14 @@ function toLinkData(row: {
   expiresAt: Date | null;
   createdAt: Date;
   lastUsedAt: Date | null;
+  language: string | null;
 }): SaleShareLinkData {
   return {
     address: readShareAddress(row.tokenSealed),
     expiresAt: row.expiresAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+    language: row.language,
   };
 }
 
@@ -137,13 +147,20 @@ export async function createSaleShareToken(
     await recordShareLinkMinted(tx, { collectionId, kind: "sale", subjectId: saleId, tokenHash });
     return tx.saleShareToken.upsert({
       where: { saleId },
-      create: { saleId, tokenHash, tokenSealed, expiresAt: options.expiresAt },
+      create: {
+        saleId,
+        tokenHash,
+        tokenSealed,
+        expiresAt: options.expiresAt,
+        language: normalizeLanguage(options.language),
+      },
       update: {
         tokenHash,
         // Written on every regeneration, null included: a stale seal would show the seller the address
         // of the link they have just replaced.
         tokenSealed,
         expiresAt: options.expiresAt,
+        language: normalizeLanguage(options.language),
         // A regenerated link has never been opened. Carrying the old receipt over would have the
         // dialog report that a buyer had read a question they cannot reach.
         lastUsedAt: null,
@@ -175,7 +192,13 @@ export async function setSaleShareOptions(
   if (!existing) throw new Error("This sale has no buyer link.");
   const row = await prisma.saleShareToken.update({
     where: { saleId },
-    data: { expiresAt: options.expiresAt },
+    // The language is saved with the expiry and leaves the address alone, which is why it is here
+    // and not behind a new link: the buyer reads whichever language they switch to anyway, so a
+    // change of default breaks nothing they hold. Left out, it stays as it was.
+    data: {
+      expiresAt: options.expiresAt,
+      ...(options.language === undefined ? {} : { language: normalizeLanguage(options.language) }),
+    },
     select: LINK_SELECT,
   });
   return toLinkData(row);
@@ -209,6 +232,8 @@ export interface SaleShareAccess {
   /** What decides whether the buyer may still answer (`canChooseSaleSet`), read at resolve time so
    *  the page and the write behind it cannot disagree about the parcel. */
   status: SaleStatus;
+  /** The language stored on the link (#2759), or null. The page's own choice comes first. */
+  language: string | null;
 }
 
 /**
@@ -236,6 +261,7 @@ export async function verifySaleShareToken(
       id: true,
       tokenHash: true,
       expiresAt: true,
+      language: true,
       sale: {
         select: {
           id: true,
@@ -261,6 +287,7 @@ export async function verifySaleShareToken(
       ownerId: row.sale.collection.ownerId,
       collectionId: row.sale.collectionId,
       status: row.sale.status as SaleStatus,
+      language: row.language,
     },
   };
 }

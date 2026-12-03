@@ -2,11 +2,8 @@
 
 import { useState } from "react";
 import type { SaleShareLineView } from "@/lib/sale-share-choice";
-import {
-  SALE_CHOICE_HINT,
-  SALE_CHOICE_PICKED_LABEL,
-  saleChoicePrompt,
-} from "@/lib/sale-share-rules";
+import { saleChoicePrompt } from "@/lib/sale-share-rules";
+import type { SaleShareLabels } from "@/lib/sale-share-labels";
 import { SharePhotos } from "@/app/share/share-photos";
 
 // **Which of these copies would you like?** (#699) — the buyer's half, and the only client code on
@@ -34,14 +31,21 @@ type SaveState =
   | { kind: "saved" }
   | { kind: "error"; message: string };
 
-async function postChoice(token: string, lineId: string, offerSetId: string): Promise<string> {
+async function postChoice(
+  token: string,
+  lineId: string,
+  offerSetId: string,
+  failed: string
+): Promise<string> {
   const res = await fetch(`/api/s/${encodeURIComponent(token)}/choice`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ lineId, offerSetId }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error ?? "That could not be saved.");
+  // The server's reasons are English; the buyer reads the page's own words (#2759), and a closed
+  // question is already said on the page by its notice.
+  if (!res.ok) throw new Error(failed);
   return data.offerSetId as string;
 }
 
@@ -50,9 +54,14 @@ export function LineSetChoice({
   line,
   open,
   closedMessage,
+  language,
+  labels,
 }: {
   token: string;
   line: SaleShareLineView;
+  /** The page's language, for the prompt's wording. */
+  language: string;
+  labels: SaleShareLabels;
   open: boolean;
   closedMessage: string | null;
 }) {
@@ -67,7 +76,7 @@ export function LineSetChoice({
     setPicked(offerSetId);
     setState({ kind: "saving" });
     try {
-      const saved = await postChoice(token, line.lineId, offerSetId);
+      const saved = await postChoice(token, line.lineId, offerSetId, labels.saveFailed);
       setPicked(saved);
       setState({ kind: "saved" });
     } catch (error) {
@@ -75,7 +84,7 @@ export function LineSetChoice({
       setPicked(previous);
       setState({
         kind: "error",
-        message: error instanceof Error ? error.message : "That could not be saved.",
+        message: error instanceof Error ? error.message : labels.saveFailed,
       });
     }
   }
@@ -83,8 +92,8 @@ export function LineSetChoice({
   return (
     <div className="ts-choice">
       <p className="ts-choice-prompt">
-        {saleChoicePrompt(line.options.length)}
-        <span className="ts-choice-hint">{open ? SALE_CHOICE_HINT : closedMessage}</span>
+        {saleChoicePrompt(line.options.length, language)}
+        <span className="ts-choice-hint">{open ? labels.hint : closedMessage}</span>
       </p>
 
       <div className="ts-choice-opts">
@@ -104,7 +113,7 @@ export function LineSetChoice({
                 {option.photoIds.length === 0 && (
                   // Said rather than left as a gap: a copy with no scan is a copy the buyer cannot
                   // judge, and knowing that is itself worth knowing.
-                  <span className="ts-choice-nopic">No scan</span>
+                  <span className="ts-choice-nopic">{labels.noScan}</span>
                 )}
               </div>
               <label className="ts-choice-pick">
@@ -118,7 +127,7 @@ export function LineSetChoice({
                 {option.label}
               </label>
               {isPicked && (
-                <span className="ts-choice-badge ss-answered">{SALE_CHOICE_PICKED_LABEL}</span>
+                <span className="ts-choice-badge ss-answered">{labels.picked}</span>
               )}
             </div>
           );
@@ -130,8 +139,8 @@ export function LineSetChoice({
           {state.kind === "error"
             ? state.message
             : state.kind === "saving"
-              ? "Saving…"
-              : "Saved"}
+              ? labels.saving
+              : labels.saved}
         </span>
       )}
     </div>

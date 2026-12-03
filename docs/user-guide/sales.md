@@ -717,6 +717,13 @@ copies' numbers or where they are filed.
   often — **Visit history** lists every opening ([Who opened a share link](share-links.md)) — and
   carries **New link** (the old address stops working) and **Withdraw**. An optional expiry date is
   there if you want one; left blank, the link lives until you withdraw it.
+- **The page speaks the buyer's language.** The dialog has a **Language** selector, which starts on
+  the language of the sale's buyer contact (else the platform's listing language, else your
+  collection's) and is saved with the link. The page opens in it, and the buyer can switch to another
+  language from the list at the bottom of the page. It is translated into English, Polish, Spanish,
+  German, French, Italian, Dutch, Portuguese and Czech; a buyer whose language is not among them
+  gets English, and the dialog says so. The page is written in your voice (*I have more than one
+  copy of what you bought…*) and shows the marketplace and order number, never your collection's name.
 
 ## Message to the buyer
 
