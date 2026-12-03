@@ -7,6 +7,9 @@ import {
   normalizeLanguage,
   languageLabel,
   COMMON_LANGUAGES,
+  ISO_639_1_LANGUAGES,
+  contactLanguageChoices,
+  languageMatches,
 } from "../../src/lib/languages";
 
 describe("normalizeLanguage", () => {
@@ -67,5 +70,42 @@ describe("a material's language choice (#2603)", () => {
     assert.equal(isLanguageCode("german"), false);
     assert.equal(isLanguageCode("d1"), false);
     assert.equal(isLanguageCode(null), false);
+  });
+});
+
+describe("a contact's language may be any ISO 639-1 language (#2755)", () => {
+  it("lists every ISO 639-1 code once, two lower-case letters each", () => {
+    const codes = ISO_639_1_LANGUAGES.map((l) => l.code);
+    assert.equal(codes.length, 183);
+    assert.equal(new Set(codes).size, codes.length);
+    for (const c of codes) assert.match(c, /^[a-z]{2}$/);
+  });
+
+  it("names the platform picker's languages as it always did", () => {
+    for (const { code, label } of COMMON_LANGUAGES) assert.equal(languageLabel(code), `${label} (${code})`);
+    assert.equal(languageLabel("ja"), "Japanese (ja)");
+  });
+
+  it("offers the collection's languages first, then every other one by name", () => {
+    const { used, others } = contactLanguageChoices("pl", ["en", "de"]);
+    assert.deepEqual(used, ["pl", "en", "de"]);
+    assert.equal(used.length + others.length, ISO_639_1_LANGUAGES.length);
+    assert.ok(others.includes("es"));
+    assert.ok(!others.includes("pl") && !others.includes("en"));
+    assert.deepEqual(others.slice(0, 3), ["ab", "aa", "af"]); // Abkhazian, Afar, Afrikaans
+  });
+
+  it("keeps a saved code outside the ISO list among the others", () => {
+    const { used, others } = contactLanguageChoices("pl", [], ["ces"]);
+    assert.deepEqual(used, ["pl"]);
+    assert.ok(others.includes("ces"));
+  });
+
+  it("finds a language by name or code, ignoring case and accents", () => {
+    assert.equal(languageMatches("es", "span"), true);
+    assert.equal(languageMatches("es", "(es)"), true);
+    assert.equal(languageMatches("nb", "bokmal"), true);
+    assert.equal(languageMatches("es", "german"), false);
+    assert.equal(languageMatches("es", "  "), true);
   });
 });

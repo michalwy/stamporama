@@ -55,9 +55,16 @@ re-judges every result already recorded — nothing is stored on the results.
 
 ### Language
 
-Any contact can have a **Language** — the one they read. It is empty until you set it, and offers the
-languages your collection already uses: its own language, your platforms' listing languages and your
-albums' languages. To use another, give a platform or an album that language first.
+Any contact can have a **Language** — the one they read. It is empty until you set it, and offers
+**every language** (all of ISO 639-1): first the ones your collection already uses — its own language,
+your platforms' listing languages and your albums' languages — then all the others by name. Click the
+field to see the list, or type part of a name or code (*span*, *es*) to narrow it. Leaving the field
+without picking keeps the language it had; clearing it sets *not known*.
+
+A language your collection does not use still works for a buyer: their proposal opens in it, each lot's
+title is written with your own wording wherever there is no translation into it, the page's own words
+are in English where it has none, and the message is empty unless the Direct platform has a message in
+that language.
 
 What you send a buyer opens in their language: a [proposal](offers.md#the-language)'s message,
 document and link, a sale's [order summary](sales.md#the-order-summarys-language), and a [trade's shared

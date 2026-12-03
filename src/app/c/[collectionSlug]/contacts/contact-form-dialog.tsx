@@ -13,10 +13,10 @@ import {
 import { Icon } from "@/app/icons";
 import { COMMON_CURRENCIES } from "@/lib/currencies";
 import { COMMON_MARKETS } from "@/lib/market-anchoring";
-import { languageChoices, languageLabel } from "@/lib/languages";
 import { useTitleLanguages } from "../shared/use-title-languages";
 import type { ContactListItem } from "@/lib/contacts";
 import { CONTACT_ROLES } from "./contact-roles";
+import { ContactLanguageSelect } from "./contact-language-select";
 import { NumericInput } from "../shared/numeric-input";
 import { InfoHint } from "../shared/info-hint";
 import { TextArea, TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
@@ -161,9 +161,8 @@ export function ContactFormDialog({
   const [requestedTab, setRequestedTab] = useState<TabKey>("contact");
 
   const isAuctionSide = isSeller || isAuctionHouse;
-  // The languages the collection uses (#2603), the contact's own kept even where nothing uses it now.
+  // The languages the collection uses (#2603), offered first; any ISO 639-1 language after them (#2755).
   const { titleLanguages, defaultLanguage } = useTitleLanguages(collectionId);
-  const languages = languageChoices(defaultLanguage, titleLanguages, [contact?.language]);
   const tabs: { key: TabKey; label: string }[] = [
     { key: "contact", label: "Contact" },
     ...(isAuctionSide ? ([{ key: "auction", label: "Auction defaults" }] as const) : []),
@@ -372,24 +371,17 @@ export function ContactFormDialog({
                       material for a buyer with a language choice — opens in. Any role may have one. */}
                   <div style={FIELD_GAP}>
                     <LabelWithError htmlFor="contact-language">Language</LabelWithError>
-                    <select
-                      // Remounted once the collection's languages arrive, so the saved one is selected.
-                      key={languages.join(",")}
-                      id="contact-language"
+                    <ContactLanguageSelect
                       name="language"
-                      defaultValue={contact?.language ?? ""}
+                      inputId="contact-language"
+                      initialLanguage={contact?.language}
+                      defaultLanguage={defaultLanguage}
+                      usedLanguages={titleLanguages}
                       disabled={isPending}
-                      style={{ ...INPUT_STYLE, cursor: "pointer" }}
-                    >
-                      <option value="">— not known —</option>
-                      {languages.map((code) => (
-                        <option key={code} value={code}>
-                          {languageLabel(code)}
-                        </option>
-                      ))}
-                    </select>
+                      inputStyle={INPUT_STYLE}
+                    />
                     <p style={{ fontSize: "0.6875rem", color: "var(--color-text-muted)", margin: "0.25rem 0 0" }}>
-                      What a proposal for them opens in. Choosing another on a proposal saves it here.
+                      Any language; type to search. What a proposal for them opens in. Choosing another on a proposal saves it here.
                     </p>
                   </div>
 
