@@ -144,6 +144,9 @@ export interface AutocompleteProps<T> {
   /** A key the dropdown did not consume — Enter with no row highlighted, Backspace, … — for a call
    *  site whose input means more than a search (the tag field commits a chip on Enter, #1192). */
   onKeyDown?: (e: ReactKeyboardEvent<HTMLInputElement>) => void;
+  /** Open the list on a click into the input too (#2755), for a field that is a searchable select
+   *  over a fixed list rather than a search: clicking it shows the choices, as a `<select>` would. */
+  openOnClick?: boolean;
 }
 
 export function Autocomplete<T>({
@@ -161,6 +164,7 @@ export function Autocomplete<T>({
   zIndex = 30,
   canOpen = (v) => v.trim().length > 0,
   onKeyDown,
+  openOnClick = false,
 }: AutocompleteProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -330,6 +334,7 @@ export function Autocomplete<T>({
         // No open-on-focus: the dropdown opens only when the user types (or presses ↓), so a
         // pre-filled/auto-focused field never pops its suggestions unprompted.
         onKeyDown={handleKeyDown}
+        onClick={openOnClick ? () => setIsOpen(canOpen(value)) : undefined}
         style={inputStyle ?? SEARCH_INPUT_STYLE}
       />
       {showDropdown &&

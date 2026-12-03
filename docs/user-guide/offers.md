@@ -3652,7 +3652,9 @@ press **Mark sent** once it has gone to the buyer.
 
 The message, the document and the link are in **one language**, chosen with **Language** at the top
 of the card. It opens in the [contact's language](contacts.md#language), else in the Direct platform's
-listing language, else in your collection's. It offers the languages your collection already uses.
+listing language, else in your collection's. It offers the languages your collection already uses,
+and the contact's own language even when nothing else uses it — the contact's Language field offers
+[any language](contacts.md#language).
 
 - **Choosing another saves it on the contact**, so the next proposal for that buyer opens in it. It
   also changes the **link the buyer already holds**: the page follows the language as it follows the
