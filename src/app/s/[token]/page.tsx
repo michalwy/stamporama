@@ -71,7 +71,7 @@ export default async function SaleSharePage({ params }: SharePageProps) {
       <main className="ts-page">
         <h1 className="ts-title">Choose your copy</h1>
         <p className="ts-parties">
-          {view.sellerName} · {view.platformName}
+          {view.platformName}
           {view.orderRef ? ` · order ${view.orderRef}` : ""}
         </p>
 
@@ -85,9 +85,9 @@ export default async function SaleSharePage({ params }: SharePageProps) {
         ) : (
           <>
             <p className="ts-note">
-              {view.sellerName} has more than one of what you bought, and the copies are not
-              identical — the centring, the perforation and the cancel differ. Pick the one you would
-              like and it is the one that gets packed.
+              I have more than one copy of what you bought, and they are not identical: the
+              centring, the perforation and the cancel differ. Pick the one you would like, and that
+              is the one I will pack.
             </p>
             <hr className="ts-rule" />
             {view.lines.map((line) => (
