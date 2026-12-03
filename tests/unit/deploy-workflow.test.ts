@@ -70,12 +70,18 @@ describe("deploy workflow", () => {
     const secrets = lines.filter((line) => /\bsecrets\./.test(line));
     assert.deepEqual(
       secrets.map((line) => line.trim()),
-      ["FEEDBACK_NOTIFY_TOKEN: ${{ secrets.FEEDBACK_NOTIFY_TOKEN }}"]
+      [
+        "FEEDBACK_NOTIFY_TOKEN: ${{ secrets.FEEDBACK_NOTIFY_TOKEN }}",
+        "ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}",
+      ]
     );
   });
 
-  it("hands the administrators' addresses over as a plain variable (#2729)", () => {
-    assert.ok(has(/^ {10}ADMIN_EMAILS: \$\{\{ vars\.ADMIN_EMAILS \}\}$/));
+  it("hands the administrators' addresses over as a secret, never a variable (#2761)", () => {
+    // A step's env: values are printed in its log header: a variable's in the clear, a secret's
+    // masked. The log is public and the addresses are personal data (the owner, 2026-12-03).
+    assert.ok(has(/^ {10}ADMIN_EMAILS: \$\{\{ secrets\.ADMIN_EMAILS \}\}$/));
+    assert.ok(!lines.some((line) => /vars\.ADMIN_EMAILS/.test(line)));
   });
 
   it("puts no expression inside a run: script, where a version string could become shell", () => {

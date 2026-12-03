@@ -54,11 +54,6 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
-# node_modules is baked into this image; do not let pnpm's verify-deps-before-run
-# check auto-run `pnpm install` when starting scripts. That install would fail with
-# ERR_PNPM_IGNORED_BUILDS since the build-scripts allowlist lives in pnpm-workspace.yaml.
-# Disable the check and ship the workspace file as a safety net.
-ENV npm_config_verify_deps_before_run=false
 ARG STAMPORAMA_VERSION=dev
 ENV STAMPORAMA_VERSION=$STAMPORAMA_VERSION
 # When this image was built, ISO-8601 UTC (#507). Empty by default: an unstamped build says
@@ -85,6 +80,14 @@ COPY --from=builder /app/src ./src
 COPY --from=builder /app/scripts ./scripts
 
 COPY --chmod=0755 scripts/docker-entrypoint.sh /usr/local/bin/stamporama-entrypoint
+
+# `pnpm` in this image is a stand-in that runs a package.json script with `node --run` (#2761).
+# node_modules is baked in, so nothing is installed at run time — but the real pnpm, through the
+# corepack shim the base stage enables, downloaded itself on every start and then re-installed the
+# dependencies into /app, which the unprivileged `node` user cannot write to: 1.5.0 never came up.
+# The name stays because installed compose files and the docs call `pnpm <script>`.
+RUN rm -f /usr/local/bin/pnpm /usr/local/bin/pnpx
+COPY --chmod=0755 scripts/docker-pnpm.sh /usr/local/bin/pnpm
 
 EXPOSE 3000
 

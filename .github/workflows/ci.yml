@@ -522,6 +522,16 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ env.PLATFORM_PAIR }}
           outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
 
+      # Start what was just built, the way an installation does (#2761): 1.5.0 was published with
+      # an image that could not start, and the first thing to run it was the deploy. A failure here
+      # leaves this platform without a digest, so `Publish container image` never tags the release.
+      - name: Smoke-test the image
+        env:
+          IMAGE_REF: ${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker pull --quiet "$IMAGE_REF"
+          scripts/ci/smoke-image.sh "$IMAGE_REF"
+
       - name: Export digest
         run: |
           mkdir -p "${{ runner.temp }}/digests"

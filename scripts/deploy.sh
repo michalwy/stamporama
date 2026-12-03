@@ -253,7 +253,8 @@ write_notify_settings() {
 # --- 1c. The administrators (#2729) -------------------------------------------------------------
 
 # Who may open /admin: the accounts whose email is in ADMIN_EMAILS. Kept in GitHub (the `prod`
-# environment's variable) like the feedback notification's address, and handled the same way: when
+# environment's secret, #2761: a variable's value is printed in the public log) like the feedback
+# notification's settings, and handled the same way: when
 # given and different from what .env holds, it is written there in step 4 and the container is
 # recreated to read it; when missing, .env is left as it is. Whitespace is dropped first (the app
 # trims each entry anyway), and the rest is held to the characters an address list has. Not

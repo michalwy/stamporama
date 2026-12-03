@@ -140,10 +140,11 @@ restart is needed, because the runner runs the file anew for every job.
   | `STAMPORAMA_DIR` | yes | Absolute path of the installation directory on the Pi — the one holding `.env` and `docker-compose.prod.yml` |
   | `STAMPORAMA_BACKUP_DIR` | no | Where dumps go; default `<STAMPORAMA_DIR>/backups` |
   | `STAMPORAMA_BACKUP_KEEP` | no | How many dumps are kept; default `14` |
-  | `ADMIN_EMAILS` | no, but nobody can open `/admin` without it | The administrators' email addresses, comma-separated — see [Administrators](#administrators) |
   | `FEEDBACK_NOTIFY_URL` | no | The routine trigger a stored feedback report fires — see [The feedback notification](#the-feedback-notification) |
 
-- **Environment secrets**: `FEEDBACK_NOTIFY_TOKEN`, optional, the token of that trigger.
+- **Environment secrets**: `FEEDBACK_NOTIFY_TOKEN`, optional, the token of that trigger; and
+  `ADMIN_EMAILS`, optional — but nobody can open `/admin` without it — the administrators' email
+  addresses, comma-separated: see [Administrators](#administrators).
 
 No other secret is needed: the configuration stays in the installation's `.env`, and the image on
 GHCR is public. (If the package is ever made private, run `docker login ghcr.io` once on the Pi as the
@@ -290,16 +291,19 @@ sign-up with a listed address is refused, open registration or not, because the 
 verifies an address. A fresh instance is the exception: its first account may take a listed
 address, so the operator can list their own address before signing up.
 
-1. In the repository, **Settings → Environments → prod → Environment variables**: add the
-   **variable** `ADMIN_EMAILS` with the addresses of the administrators' accounts, comma-separated —
+1. In the repository, **Settings → Environments → prod → Environment secrets**: add the
+   **secret** `ADMIN_EMAILS` with the addresses of the administrators' accounts, comma-separated —
    for example `owner@example.com` or `owner@example.com,second@example.com`. Letter case and spaces
-   do not matter. It is a variable, not a secret.
+   do not matter. **A secret, not a variable** (#2761): a deploy run's log is public and prints
+   every variable a step is handed, in the clear, while a secret's value is masked. A variable of
+   that name is no longer read — delete it.
 2. Nothing on the Pi. The next deploy — a release, or a manual run of **Deploy to Pi** with the
    version that is already running — writes it into the installation's `.env` and recreates the
    container so it reads it. The script does not print it.
 
-To change the list, change the variable and deploy again. With the variable deleted, a deploy
-leaves `.env` as it is; to remove every administrator, also delete `ADMIN_EMAILS` from `.env` on the
+To change the list, change the secret and deploy again. With the secret missing, a deploy
+leaves `.env` as it is — so a list a deploy has already written stays in force; to remove every
+administrator, also delete `ADMIN_EMAILS` from `.env` on the
 Pi and restart the app (`docker compose up -d`). An instance not deployed by the workflow sets
 `ADMIN_EMAILS` in its `.env` by hand and restarts.
 
