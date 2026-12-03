@@ -1,4 +1,5 @@
 import { SALE_STATUS_ORDER, type SaleStatus } from "./sale-status";
+import { fillCount, saleShareLabels } from "./sale-share-labels";
 
 // **What the buyer's link is allowed to do** (#699; ADR-0013 §7) — the pure half, with no database
 // and no `server-only`, so the rules can be reasoned about and tested on their own.
@@ -28,9 +29,16 @@ export function isSaleShareTokenShape(raw: string): boolean {
 export type SaleShareRefusal = "unknown" | "expired";
 
 export const SALE_SHARE_REFUSAL_MESSAGE: Record<SaleShareRefusal, string> = {
-  unknown: "This link is not valid. It may have been withdrawn, or replaced by a newer one.",
-  expired: "This link has expired. Ask the seller for a new one.",
+  unknown: saleShareLabels("en").refusalUnknown,
+  expired: saleShareLabels("en").refusalExpired,
 };
+
+/** The refusal in a language (#2759). A refused link has no stored language, so the page passes the
+ *  one the buyer's address asks for, or English. */
+export function saleShareRefusalMessage(reason: SaleShareRefusal, language?: string | null): string {
+  const labels = saleShareLabels(language);
+  return reason === "expired" ? labels.refusalExpired : labels.refusalUnknown;
+}
 
 /**
  * Whether a verified token may still be served, given the sale it names.
@@ -72,17 +80,14 @@ export function canChooseSaleSet(status: SaleStatus): boolean {
 /** Said in place of the picker once the window has closed, so a buyer is told why rather than left
  *  looking for a control that is not there. Names the step that closed it, since *packed* and *sent*
  *  are different news about the same parcel. */
-export function describeSaleChoiceClosed(status: SaleStatus): string {
-  if (status === "packed") {
-    return "This parcel has been packed, so the copies are settled. Message the seller if something needs to change.";
-  }
-  if (status === "sent" || status === "received") {
-    return "This parcel is on its way, so the copies are settled.";
-  }
+export function describeSaleChoiceClosed(status: SaleStatus, language?: string | null): string {
+  const labels = saleShareLabels(language);
+  if (status === "packed") return labels.closedPacked;
+  if (status === "sent" || status === "received") return labels.closedSent;
   // Not reachable while `canChooseSaleSet` and this function agree on the lifecycle, and stated
   // rather than left to a cast: a status added later should read as closed until somebody decides
   // otherwise.
-  return "The copies on this order are settled.";
+  return labels.closedSettled;
 }
 
 /**
@@ -93,21 +98,20 @@ export function describeSaleChoiceClosed(status: SaleStatus): string {
  * and are kept out of the payload rather than merely left undrawn. What the buyer is choosing
  * between is pictures, and the label is only there so a radio has something to say.
  */
-export function saleChoiceOptionLabel(index: number): string {
-  return `Copy ${index + 1}`;
+export function saleChoiceOptionLabel(index: number, language?: string | null): string {
+  return `${saleShareLabels(language).copy} ${index + 1}`;
 }
 
 /** The question, asked once per line and worded by how many answers there are. */
-export function saleChoicePrompt(count: number): string {
-  return count === 1
-    ? "One copy is still available for this stamp. Confirm it and the seller will pack it."
-    : `The seller has ${count} of this stamp. Which one would you like?`;
+export function saleChoicePrompt(count: number, language?: string | null): string {
+  const labels = saleShareLabels(language);
+  return count === 1 ? labels.promptOne : fillCount(labels.promptMany, count);
 }
 
 /** Said under the picker: a pick is not final until the parcel is packed, which is the one thing a
  *  buyer cannot tell from the page. */
-export const SALE_CHOICE_HINT = "You can change this until the seller packs the parcel.";
+export const SALE_CHOICE_HINT = saleShareLabels("en").hint;
 
 /** What a line the buyer has already answered says. The picture is still the statement; this is the
  *  word beside it. */
-export const SALE_CHOICE_PICKED_LABEL = "Your choice";
+export const SALE_CHOICE_PICKED_LABEL = saleShareLabels("en").picked;

@@ -40,6 +40,10 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
 /* The choice sits directly under the stamps it is about, so the rule down its side is not needed to
    tie it to anything — on this page the card already does that. */
 .ss-line .ts-choice { border-left: 0; padding-left: 0; }
+/* The language switcher: plain links, so the page needs no script to change language. */
+.ss-lang { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; margin-top: 0.75rem; font-size: 0.8125rem; color: var(--color-text-muted); }
+.ss-lang a { color: var(--color-text-secondary); }
+.ss-lang [aria-current="true"] { font-weight: 600; color: var(--color-text-primary); text-decoration: none; }
 /* Said once the buyer has answered, beside the option they chose. */
 .ss-answered { color: var(--color-success); font-weight: 600; }
 `;

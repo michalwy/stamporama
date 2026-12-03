@@ -92,7 +92,10 @@ export interface SaleShareView {
  * One read for the order, one per open line for its candidates (there are one or two of those on a
  * real order), and one for every scan on the page.
  */
-export async function readSaleShareView(access: SaleShareAccess): Promise<SaleShareView | null> {
+export async function readSaleShareView(
+  access: SaleShareAccess,
+  language: string = "en"
+): Promise<SaleShareView | null> {
   const sale = await prisma.sale.findUnique({
     where: { id: access.saleId },
     select: {
@@ -137,7 +140,7 @@ export async function readSaleShareView(access: SaleShareAccess): Promise<SaleSh
       options: choice.sets.map((set, index) => ({
         offerSetId: set.offerSetId,
         photoIds: [],
-        label: saleChoiceOptionLabel(index),
+        label: saleChoiceOptionLabel(index, language),
         // Only ever true where the buyer answered: an automatic pick is not an answer, and marking
         // it as one would ask them to un-choose something they never chose.
         chosen: line.setChosenByBuyerAt !== null && set.offerSetId === choice.currentSetId,
@@ -161,7 +164,7 @@ export async function readSaleShareView(access: SaleShareAccess): Promise<SaleSh
     soldAt: sale.soldAt.toISOString(),
     lines,
     open,
-    closedMessage: open ? null : describeSaleChoiceClosed(access.status),
+    closedMessage: open ? null : describeSaleChoiceClosed(access.status, language),
   };
 }
 

@@ -1461,6 +1461,7 @@ export function SaleDetailPanel({
           collectionId={collectionId}
           saleId={sale.id}
           share={sale.share}
+          defaultLanguage={sale.shareLanguageDefault}
           pendingCount={pendingSetCount}
           onClose={() => {
             if (!isPending) {

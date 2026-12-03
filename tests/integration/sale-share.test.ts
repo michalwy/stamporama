@@ -185,6 +185,25 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.deepEqual(await verifySaleShareToken(token), { ok: false, reason: "expired" });
     });
 
+    it("keeps the language the seller chose, and the buyer's page can read it back (#2759)", async () => {
+      const { saleId } = await saleWithPendingLine();
+      const { token } = await createSaleShareToken(userId, saleId, { expiresAt: null, language: "PL-pl" });
+      assert.equal((await readSaleShareLink(userId, saleId))?.language, "pl");
+      const verified = await verifySaleShareToken(token);
+      assert.equal(verified.ok && verified.access.language, "pl");
+
+      // Saved with the expiry and leaving the address alone; left out, it stays.
+      await setSaleShareOptions(userId, saleId, { expiresAt: null, language: "es" });
+      assert.equal((await readSaleShareLink(userId, saleId))?.language, "es");
+      await setSaleShareOptions(userId, saleId, { expiresAt: null });
+      assert.equal((await readSaleShareLink(userId, saleId))?.language, "es");
+      assert.equal((await verifySaleShareToken(token)).ok, true);
+
+      // A link made without one reads as none, which opens in English.
+      await createSaleShareToken(userId, saleId, { expiresAt: null });
+      assert.equal((await readSaleShareLink(userId, saleId))?.language, null);
+    });
+
     it("has one address at a time, and withdrawing means the old one stops working", async () => {
       const { saleId } = await saleWithPendingLine();
       const first = await createSaleShareToken(userId, saleId, { expiresAt: null });

@@ -18,6 +18,8 @@ import {
 } from "@/app/actions/sales";
 import { formControl, multiLineFormControl } from "@/app/control-style";
 import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-visits";
+import { languageLabel, normalizeLanguage } from "@/lib/languages";
+import { hasSaleShareLabels, SALE_SHARE_LANGUAGES } from "@/lib/sale-share-labels";
 
 // The seller's end of the buyer's link (#699; ADR-0013 §7) — the trade share dialog's shape (#640,
 // #681), one screen over, and the differences are the interesting part.
@@ -85,6 +87,7 @@ export function SaleShareDialog({
   collectionId,
   saleId,
   share,
+  defaultLanguage,
   pendingCount,
   onClose,
   onChanged,
@@ -93,6 +96,9 @@ export function SaleShareDialog({
   saleId: string;
   /** The link this sale already has, or null. */
   share: SaleShareState | null;
+  /** What the language selector opens on for a new link (#2759): the buyer contact's language, else
+   *  the platform's, else the collection's. */
+  defaultLanguage: string | null;
   /** How many lines are still waiting for a set to be chosen — what the buyer would be asked. */
   pendingCount: number;
   onClose: () => void;
@@ -107,6 +113,16 @@ export function SaleShareDialog({
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | undefined>();
+  // The language the page opens in (#2759): the link's own once it has one, else the default for this
+  // buyer. The buyer can switch on the page; this is only where it starts.
+  const [language, setLanguage] = useState<string>(
+    normalizeLanguage(share?.language) ?? normalizeLanguage(defaultLanguage) ?? "en"
+  );
+  // A language the page has no words in opens in English, which the seller is told rather than left
+  // to find out from a buyer.
+  const languageOptions = hasSaleShareLabels(language)
+    ? SALE_SHARE_LANGUAGES
+    : [language, ...SALE_SHARE_LANGUAGES];
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -117,7 +133,7 @@ export function SaleShareDialog({
     const mint = !share || confirmRegenerate;
     startTransition(async () => {
       if (mint) {
-        const result = await createSaleShareLinkAction(saleId, expiresAt);
+        const result = await createSaleShareLinkAction(saleId, expiresAt, language);
         if (result.status === "success") {
           setMinted(`${window.location.origin}/s/${result.token}`);
           setConfirmRegenerate(false);
@@ -126,7 +142,7 @@ export function SaleShareDialog({
         } else setError(result.message);
         return;
       }
-      const result = await setSaleShareOptionsAction(saleId, expiresAt);
+      const result = await setSaleShareOptionsAction(saleId, expiresAt, language);
       if (result.status === "success") {
         onChanged();
         onClose();
@@ -210,6 +226,29 @@ export function SaleShareDialog({
               subjectId={saleId}
               createdAt={share?.createdAt ?? null}
             />
+
+            <div>
+              <LabelWithError htmlFor="sale-share-language">Language</LabelWithError>
+              <select
+                id="sale-share-language"
+                value={language}
+                disabled={isPending}
+                onChange={(e) => setLanguage(e.target.value)}
+                style={INPUT_STYLE}
+              >
+                {languageOptions.map((code) => (
+                  <option key={code} value={code}>
+                    {languageLabel(code)}
+                  </option>
+                ))}
+              </select>
+              <p style={HINT}>
+                The language the page opens in. It starts on the language of the buyer contact when the sale
+                has a buyer with one, and the buyer can switch it on the page.
+                {!hasSaleShareLabels(language) &&
+                  " The page has no words in this language yet, so it opens in English."}
+              </p>
+            </div>
 
             <div>
               <LabelWithError htmlFor="sale-share-expires">Expires (optional)</LabelWithError>
