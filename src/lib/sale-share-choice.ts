@@ -68,9 +68,6 @@ export interface SaleShareLineView {
 }
 
 export interface SaleShareView {
-  /** Whose sale it is, by collection name — how the buyer knows the link is the one they were sent.
-   *  Nothing else about the collection is on the page. */
-  sellerName: string;
   /** Where they bought it and, where the seller recorded one, the marketplace's own order number —
    *  the two things a buyer matches a link against their own inbox by. */
   platformName: string;
@@ -101,7 +98,6 @@ export async function readSaleShareView(access: SaleShareAccess): Promise<SaleSh
     select: {
       soldAt: true,
       externalRef: true,
-      collection: { select: { name: true } },
       platform: { select: { name: true } },
       lines: {
         where: { OR: [{ setChoicePending: true }, { setChosenByBuyerAt: { not: null } }] },
@@ -160,7 +156,6 @@ export async function readSaleShareView(access: SaleShareAccess): Promise<SaleSh
   }
 
   return {
-    sellerName: sale.collection.name,
     platformName: sale.platform.name,
     orderRef: sale.externalRef,
     soldAt: sale.soldAt.toISOString(),
