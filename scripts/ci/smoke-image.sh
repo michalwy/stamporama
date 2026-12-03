@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Start a built release image the way an installation does, and fail unless it comes up (#2761).
+#
+#   scripts/ci/smoke-image.sh <image reference>
+#
+# The image is run with docker-compose.prod.yml itself — its command and its health check — against
+# an empty PostgreSQL in the same compose project, so what is tested is what an installation runs:
+# the entrypoint, the drop to the unprivileged user, `prisma migrate deploy` over every migration,
+# and `next start`. It passes when the container is healthy, has not restarted, and the app's
+# process belongs to `node`. On a failure the container's log is printed; it holds nothing but this
+# throwaway instance's own output.
+#
+# The release build runs it after pushing an image by digest and before the version tag is put on
+# it. Locally: build the image (`docker build -t stamporama:local .`) and pass that name.
+set -euo pipefail
+
+[ $# -eq 1 ] || { echo "usage: $0 <image reference>" >&2; exit 2; }
+image="$1"
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+project="stamporama-smoke-$$"
+tag="smoke-$$"
+# docker-compose.prod.yml names the image itself and takes only its tag from the environment.
+compose_image="$(sed -n 's/^ *image: *\(.*\):\${TAG:-latest}$/\1/p' "$root/docker-compose.prod.yml")"
+[ -n "$compose_image" ] || { echo "smoke: could not read the image name from docker-compose.prod.yml" >&2; exit 2; }
+work="$(mktemp -d)"
+timeout_s="${SMOKE_TIMEOUT:-240}"
+
+compose() {
+  TAG="$tag" STAMPORAMA_HTTP_PORT="${SMOKE_HTTP_PORT:-39417}" \
+    docker compose -p "$project" --project-directory "$work" \
+    -f "$work/docker-compose.prod.yml" -f "$work/smoke.yml" "$@"
+}
+
+cleanup() {
+  compose down -v --remove-orphans >/dev/null 2>&1 || true
+  docker image rm "$compose_image:$tag" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+cp "$root/docker-compose.prod.yml" "$work/docker-compose.prod.yml"
+cat >"$work/smoke.yml" <<'YAML'
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: stamporama
+      POSTGRES_PASSWORD: stamporama
+      POSTGRES_DB: stamporama
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stamporama -d stamporama"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  app:
+    depends_on:
+      db:
+        condition: service_healthy
+    # The point of the run is whether it starts at all, so a crash must stay a crash.
+    restart: "no"
+    healthcheck:
+      interval: 5s
+      start_period: 5s
+YAML
+# Throwaway values for a throwaway instance; nothing here is used anywhere else.
+cat >"$work/.env" <<'ENV'
+DATABASE_URL=postgresql://stamporama:stamporama@db:5432/stamporama
+BETTER_AUTH_URL=http://localhost:3000
+BETTER_AUTH_SECRET=smoke-test-only-auth-secret-0123456789abcdef
+STAMPORAMA_SECRET_KEY=smoke-test-only-secret-key-0123456789abcdef
+ENV
+
+docker tag "$image" "$compose_image:$tag"
+
+fail() {
+  echo "smoke: $1" >&2
+  echo "----- app container log -----" >&2
+  compose logs --no-color --tail 200 app >&2 || true
+  exit 1
+}
+
+echo "smoke: starting $image with docker-compose.prod.yml"
+compose up -d --quiet-pull || fail "docker compose up failed."
+
+container="$(compose ps -a -q app)"
+[ -n "$container" ] || fail "the app container was not created."
+
+deadline=$((SECONDS + timeout_s))
+while :; do
+  read -r state health restarts < <(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}}' "$container")
+  [ "$restarts" = "0" ] || fail "the container restarted."
+  [ "$state" = "running" ] || fail "the container stopped (state $state)."
+  [ "$health" != "healthy" ] || break
+  [ "$SECONDS" -lt "$deadline" ] || fail "the container was not healthy after ${timeout_s}s (health $health)."
+  sleep 3
+done
+
+# The app must not run as root (#2745): every Next.js server process belongs to `node`. Compared
+# by number, because `docker top` names users from the host's passwd, not the image's.
+node_uid="$(docker exec "$container" id -u node)"
+uids="$(docker top "$container" -eo pid,uid,args | awk 'NR > 1 && /next/ { print $2 }' | sort -u | tr '\n' ' ')"
+[ "$uids" = "$node_uid " ] || fail "the app's process should belong to node (uid $node_uid), found uid: ${uids:-no process}"
+
+echo "smoke: healthy, no restarts, running as node"
