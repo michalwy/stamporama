@@ -86,7 +86,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     nothingLeft:
       "Nie ma już nic do wyboru w tym zamówieniu. Sprzedawca sam wybrał, które egzemplarze trafią do paczki. Możesz zamknąć tę stronę.",
     intro:
-      "Mam więcej niż jeden egzemplarz tego, co kupiono w tym zamówieniu, i nie są identyczne: różnią się centrowaniem, zębowaniem i stemplem. Wybierz ten, który chcesz dostać, a ten spakuję.",
+      "Mam więcej niż jeden egzemplarz tego, co kupiłeś, i nie są identyczne: różnią się centrowaniem, ząbkowaniem i stemplem. Wybierz ten, który chcesz dostać, a właśnie ten spakuję.",
     promptOne: "Dla tego znaczka dostępny jest jeszcze jeden egzemplarz. Potwierdź go, a sprzedawca go spakuje.",
     promptMany: "Sprzedawca ma {n} egzemplarzy tego znaczka. Który chcesz dostać?",
     hint: "Możesz to zmienić, dopóki sprzedawca nie spakuje paczki.",
@@ -112,7 +112,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     nothingLeft:
       "No queda nada por elegir en este pedido. El vendedor ya ha escogido qué ejemplares van en el paquete. Puedes cerrar esta página.",
     intro:
-      "Tengo más de un ejemplar de lo que has comprado, y no son idénticos: el centrado, la dentellación y el matasellos son distintos. Elige el que prefieras y ese es el que empaquetaré.",
+      "Tengo más de un ejemplar de lo que has comprado, y no son idénticos: el centrado, el dentado y el matasellos son distintos. Elige el que prefieras y ese es el que empaquetaré.",
     promptOne: "Queda un ejemplar disponible de este sello. Confírmalo y el vendedor lo empaquetará.",
     promptMany: "El vendedor tiene {n} de este sello. ¿Cuál prefieres?",
     hint: "Puedes cambiarlo hasta que el vendedor empaquete el paquete.",
@@ -242,7 +242,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     nothingLeft:
       "Não há mais nada a escolher nesta encomenda. O vendedor já escolheu que exemplares vão na embalagem. Pode fechar esta página.",
     intro:
-      "Tenho mais de um exemplar do que comprou, e não são idênticos: a centragem, a denteação e a obliteração diferem. Escolha o que preferir, e é esse que vou embalar.",
+      "Tenho mais de um exemplar do que comprou, e não são idênticos: a centragem, o denteado e a obliteração diferem. Escolha o que preferir, e é esse que vou embalar.",
     promptOne: "Resta um exemplar disponível deste selo. Confirme-o e o vendedor embala-o.",
     promptMany: "O vendedor tem {n} exemplares deste selo. Qual prefere?",
     hint: "Pode alterar a escolha até o vendedor embalar a encomenda.",
