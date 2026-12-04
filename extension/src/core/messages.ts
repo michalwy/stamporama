@@ -167,6 +167,18 @@ export type OrderLookupResponse =
  *  be marked on. What the instance decides *from*, and deliberately not a decision itself (#409). */
 export type ReportedOrder = Omit<PlatformOrder, "anchor">;
 
+// content script → background service worker: "the order's page now states the buyer rating as
+// given" (#2788). Sent only after the collector pressed the marketplace's own button — the Assistant
+// fills the rating form and stops — and carrying the page's own word, verbatim, for the instance to
+// read and record on the sale.
+export interface OrderRatingRequest {
+  type: "order-rating";
+  module: string;
+  orderId: string;
+  ratingText: string;
+}
+export type OrderRatingResponse = { ok: true; sale: OrderSaleTarget } | { ok: false; error: string };
+
 // content script → background service worker: "record this order as a sale" (#612). The one message
 // from a marketplace page that **writes**, and it writes nothing itself: it reports what the row
 // printed and the instance decides which offers those items are, whether the order can be recorded
@@ -609,6 +621,7 @@ export type BackgroundMessage =
   | LotLookupRequest
   | OrderLookupRequest
   | OrderImportRequest
+  | OrderRatingRequest
   | ColnectApplyRequest
   | ColnectExportRequest
   | ColnectCloseRequest

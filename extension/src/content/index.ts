@@ -21,7 +21,9 @@ import { isAssistantNode } from "../core/marker-shell";
 import {
   orderNeedsMark,
   renderOrderMark,
+  renderRateBuyerMark,
   type OrderSaleTarget,
+  type RateBuyerMarkState,
 } from "../core/order-marker";
 import { showOrderDialog, type OrderDialogState } from "../core/order-dialog";
 import { renderLotMarker, type LotMarkerTarget } from "../core/lot-marker";
@@ -47,6 +49,8 @@ import type {
   OrderImportResponse,
   OrderLookupRequest,
   OrderLookupResponse,
+  OrderRatingRequest,
+  OrderRatingResponse,
   ColnectWriteRequest,
   ColnectWriteResponse,
   ColnectCondQtyRequest,
@@ -473,7 +477,7 @@ function drawOrderMark(module: string, order: PlatformOrder, refusal?: string): 
       : refusal
         ? ({ kind: "refused", message: refusal } as const)
         : ({ kind: "importable" } as const);
-  renderOrderMark(
+  const mark = renderOrderMark(
     order.anchor,
     order.orderId,
     state,
@@ -483,6 +487,79 @@ function drawOrderMark(module: string, order: PlatformOrder, refusal?: string): 
     },
     order.markPlacement
   );
+  if (mark && sale) drawRatingControl(module, order, sale, mark);
+}
+
+// ── The buyer rating on an order's own page (#2788) ─────────────────────────
+
+/** Orders whose page-stated rating has been sent to the instance from this page, so a re-scan of a
+ *  page that redraws itself reports it once. */
+const ratingsReported = new Set<string>();
+/** What the rating control said after it was pressed on this page, by order id. */
+const ratingFillState = new Map<string, RateBuyerMarkState>();
+
+/**
+ * Beside a recorded order, on the order's own page: record a rating the page states as given, or
+ * offer to **fill** the page's rating form with what the instance proposes (#2788).
+ *
+ * The Assistant fills and stops (the owner, 2026-12-04). The collector reads the form, edits it if
+ * they want and presses the marketplace's own button; the page then states the rating, and the next
+ * reading of it — this function, on the page that loads after the submit — reports it to the
+ * instance. Nothing here submits, clicks or posts anything to the marketplace.
+ *
+ * Silent wherever it has nothing to say: a module without the rating part, a list screen
+ * (`canImport: false` — only the order's own page carries the form), an instance that proposes
+ * nothing, a page without a form it knows.
+ */
+function drawRatingControl(
+  module: string,
+  order: PlatformOrder,
+  sale: OrderSaleTarget,
+  mark: Element
+): void {
+  const rating = findOrdersModuleForUrl(location.href)?.orders.rating;
+  if (!rating || !order.canImport) return;
+
+  const given = rating.readGiven(document);
+  if (given) {
+    if (!sale.buyerRating && !ratingsReported.has(order.orderId)) {
+      ratingsReported.add(order.orderId);
+      void reportRating(module, order, given);
+    }
+    return;
+  }
+
+  const draft = sale.ratingDraft;
+  if (!draft) return;
+  const form = rating.findForm(document);
+  if (!form) return;
+
+  renderRateBuyerMark(mark, ratingFillState.get(order.orderId) ?? "ready", () => {
+    const filled = rating.fill(form, draft);
+    ratingFillState.set(order.orderId, filled ? "filled" : "failed");
+    // Instant, not smooth: the extension's one motion is the reduced-motion-aware one (#1038).
+    if (filled) form.scrollIntoView({ block: "center" });
+    drawOrderMark(module, order);
+  });
+}
+
+/** Send the page's own rating word to the instance and redraw the mark from its answer. A failure is
+ *  silent: the next visit to the page reads it again. */
+async function reportRating(module: string, order: PlatformOrder, ratingText: string): Promise<void> {
+  let res: OrderRatingResponse;
+  try {
+    res = (await chrome.runtime.sendMessage({
+      type: "order-rating",
+      module,
+      orderId: order.orderId,
+      ratingText,
+    } satisfies OrderRatingRequest)) as OrderRatingResponse;
+  } catch {
+    return;
+  }
+  if (!res?.ok) return;
+  knownOrders.set(order.orderId, res.sale);
+  drawOrderMark(module, order);
 }
 
 /**

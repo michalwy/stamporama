@@ -20,6 +20,7 @@ import type {
   OfferLookupResponse,
   OrderImportResponse,
   OrderLookupResponse,
+  OrderRatingResponse,
   ReportedOrder,
   OpenMatchResponse,
   OverwriteDateResponse,
@@ -41,7 +42,7 @@ import { callCapture } from "./capture-client";
 import { callSearch } from "./search-client";
 import { callOfferLookup } from "./offer-lookup-client";
 import { callLotLookup } from "./lot-lookup-client";
-import { callOrderImport, callOrderLookup } from "./order-client";
+import { callOrderImport, callOrderLookup, callOrderRating } from "./order-client";
 import { findCaptureModuleForUrl } from "../platform/modules";
 import { instancePatterns, syncInstanceContentScripts } from "./instance-scripts";
 import {
@@ -331,6 +332,20 @@ async function importOrder(module: string, order: ReportedOrder): Promise<OrderI
   return callOrderImport(profile, module, order);
 }
 
+/**
+ * Record the buyer rating an order's page states as given (#2788). No active profile is an error, as
+ * for the import: the page asked because something happened that the sale should know.
+ */
+async function recordOrderRating(
+  module: string,
+  orderId: string,
+  ratingText: string
+): Promise<OrderRatingResponse> {
+  const profile = await getActiveProfile();
+  if (!profile) return { ok: false, error: "No active profile. Set one in the extension options." };
+  return callOrderRating(profile, module, orderId, ratingText);
+}
+
 chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendResponse) => {
   // Fire-and-forget page report from a content script: show what's there, then refine the badge
   // into "work to do" once the dry-run comes back. No response expected.
@@ -444,6 +459,20 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
           error: e instanceof Error ? e.message : String(e),
           problems: [],
         } satisfies OrderImportResponse)
+      );
+    return true;
+  }
+
+  // "The buyer is rated now" (#2788) — the order's own page, after the collector submitted the rating
+  // the Assistant filled in.
+  if (msg?.type === "order-rating") {
+    recordOrderRating(msg.module, msg.orderId, msg.ratingText)
+      .then(sendResponse)
+      .catch((e) =>
+        sendResponse({
+          ok: false,
+          error: e instanceof Error ? e.message : String(e),
+        } satisfies OrderRatingResponse)
       );
     return true;
   }

@@ -10,6 +10,12 @@ import { matchShippingOption } from "./allegro-sale-rules";
 import { parseSaleDate } from "./sale-rules";
 import { saleImportSummary, type ImportedSaleSummary } from "./order-import-summary";
 import {
+  parseReportedBuyerRating,
+  proposeBuyerRating,
+  type BuyerRating,
+  type BuyerRatingDraft,
+} from "./buyer-rating-rules";
+import {
   describeColnectOrderProblems,
   planColnectOrderSale,
   type ColnectOrderCandidate,
@@ -67,6 +73,28 @@ export interface ColnectOrderSaleMatch {
   /** The sale's fulfillment status (#191) — the collector's own workflow, worth seeing beside a
    *  Colnect ladder that says something different. */
   status: string;
+  /** The rating the collector gave the buyer on Colnect, once the Assistant has seen it given
+   *  (#2788); null until then. */
+  buyerRating: BuyerRating | null;
+  /** What the Assistant would fill into Colnect's rating form, or null when nothing should be
+   *  proposed — before payment, for a cancelled sale, or once a rating is recorded (#2788). */
+  ratingDraft: BuyerRatingDraft | null;
+}
+
+function saleMatch(
+  slug: string,
+  sale: { id: string; saleNo: number; externalRef: string; status: string; buyerRating: string | null }
+): ColnectOrderSaleMatch {
+  const buyerRating = parseReportedBuyerRating(sale.buyerRating);
+  return {
+    orderId: sale.externalRef,
+    saleId: sale.id,
+    saleNo: sale.saleNo,
+    path: `/c/${encodeURIComponent(slug)}/sales/${sale.id}`,
+    status: sale.status,
+    buyerRating,
+    ratingDraft: proposeBuyerRating({ status: sale.status, buyerRating }),
+  };
 }
 
 /** How many transactions one lookup may ask about. The transaction list shows a page of them, never
@@ -110,21 +138,57 @@ export async function findSalesForColnectOrders(
 
   const sales = await prisma.sale.findMany({
     where: { collectionId, platformId: platform.id, externalRef: { in: ids } },
-    select: { id: true, saleNo: true, externalRef: true, status: true },
+    select: { id: true, saleNo: true, externalRef: true, status: true, buyerRating: true },
   });
   return sales.flatMap((sale) =>
-    sale.externalRef
-      ? [
-          {
-            orderId: sale.externalRef,
-            saleId: sale.id,
-            saleNo: sale.saleNo,
-            path: `/c/${encodeURIComponent(collection.slug)}/sales/${sale.id}`,
-            status: sale.status,
-          },
-        ]
-      : []
+    sale.externalRef ? [saleMatch(collection.slug, { ...sale, externalRef: sale.externalRef })] : []
   );
+}
+
+/**
+ * Record the rating the collector gave a Colnect transaction's buyer, as the transaction page now
+ * states it (#2788).
+ *
+ * The Assistant only ever reports this after the collector pressed **Colnect's own** submit button:
+ * it filled the form and stopped. The page's words arrive verbatim and `parseReportedBuyerRating`
+ * decides what they are; words it cannot read are a refusal, never a guess.
+ *
+ * **Written once.** Colnect does not let a marketplace rating change, so a sale that already carries
+ * one keeps it and the call answers with what is recorded — the page is re-read on every visit, and
+ * the second visit is not news.
+ */
+export async function recordColnectBuyerRating(
+  ownerId: string,
+  collectionId: string,
+  orderId: string,
+  ratingText: string
+): Promise<ColnectOrderSaleMatch> {
+  const collection = await collectionOf(ownerId, collectionId);
+  const rating = parseReportedBuyerRating(ratingText);
+  if (!rating) throw new ColnectOrderError("That page states no rating this build can read.");
+
+  const platform = await getModulePlatform(collectionId, COLNECT_PLATFORM_MODULE);
+  if (!platform) throw new ColnectOrderError("This collection has no Colnect platform.");
+
+  const sale = await prisma.sale.findFirst({
+    where: { collectionId, platformId: platform.id, externalRef: orderId.trim() },
+    select: { id: true, saleNo: true, externalRef: true, status: true, buyerRating: true },
+  });
+  if (!sale?.externalRef) {
+    throw new ColnectOrderError("That Colnect transaction is not recorded as a sale here.");
+  }
+  if (sale.buyerRating) return saleMatch(collection.slug, { ...sale, externalRef: sale.externalRef });
+
+  // `buyerRating: null` in the filter makes the write-once rule hold under two tabs reporting at once.
+  await prisma.sale.updateMany({
+    where: { id: sale.id, buyerRating: null },
+    data: { buyerRating: rating, buyerRatedAt: new Date() },
+  });
+  const stored = await prisma.sale.findUniqueOrThrow({
+    where: { id: sale.id },
+    select: { id: true, saleNo: true, externalRef: true, status: true, buyerRating: true },
+  });
+  return saleMatch(collection.slug, { ...stored, externalRef: sale.externalRef });
 }
 
 /** What one import produced: the sale, and whether this call is what created it. */
@@ -167,15 +231,18 @@ export async function importColnectOrder(
   // pressed *Import* on a page whose mark had not caught up, or on the same page twice.
   const existing = await prisma.sale.findFirst({
     where: { collectionId, platformId: platform.id, externalRef: orderId },
-    select: { id: true, saleNo: true, status: true },
+    select: { id: true, saleNo: true, status: true, buyerRating: true },
   });
   if (existing) {
+    const buyerRating = parseReportedBuyerRating(existing.buyerRating);
     return {
       orderId,
       saleId: existing.id,
       saleNo: existing.saleNo,
       path: salePath(existing.id),
       status: existing.status,
+      buyerRating,
+      ratingDraft: proposeBuyerRating({ status: existing.status, buyerRating }),
       created: false,
       summary: await saleImportSummary(collectionId, existing.id),
     };
@@ -276,6 +343,8 @@ export async function importColnectOrder(
     saleNo: sale?.saleNo ?? 0,
     path: salePath(saleId),
     status: sale?.status ?? "ordered",
+    buyerRating: null,
+    ratingDraft: proposeBuyerRating({ status: sale?.status ?? "ordered", buyerRating: null }),
     created: true,
     summary: await saleImportSummary(collectionId, saleId),
   };

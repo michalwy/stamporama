@@ -715,6 +715,21 @@ Nothing is recorded in the second case: a transaction goes in whole or not at al
 with **✕**, **Escape**, or a click outside it; the mark in the header then reads either the sale's
 link or **Not imported**.
 
+### Rating the buyer
+
+Once the buyer has paid — the sale here is **paid**, **packed**, **sent** or **received** — the same
+transaction page gains **Fill rating** beside the sale's link, as long as Colnect still shows its own
+*Rate the buyer* form. Press it and the Assistant fills that form for you: **Positive**, and a short
+comment (*Smooth transaction and prompt payment. Thank you!*), then scrolls to it.
+
+**Nothing is sent.** Read the form, change the rating or the comment if you want to, and press
+**Colnect's own button** to submit it — or leave the page and nothing happens. Colnect does not let a
+marketplace rating be changed once given, which is why the last step is always yours.
+
+After you submit, the page states the rating under *Rating by seller*, and the Assistant records it on
+the sale: its screen shows **Buyer rated: Positive** (or whatever you gave). If the form is not there,
+or looks different from what the Assistant knows, it fills nothing and you rate on Colnect as before.
+
 ### What it needs from you
 
 - The platform named under **Settings → Colnect**, with a **currency** set on it.

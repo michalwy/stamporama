@@ -58,6 +58,7 @@ import { RemoveSaleSetsDialog } from "./remove-sale-sets-dialog";
 import { saleMoveSourceRefusal } from "@/lib/sale-move-rules";
 import { soldUnitsSummary } from "@/lib/sold-units-summary";
 import { saleLineHeading } from "@/lib/sale-line-name";
+import { BUYER_RATING_LABELS, isBuyerRating } from "@/lib/buyer-rating-rules";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { ConversationButton } from "@/app/c/[collectionSlug]/shared/conversation-panel";
 import { SALE_STATUS_ORDER, SALE_STATUS_META, type SaleStatus } from "../sale-status";
@@ -132,6 +133,12 @@ function todayIso(): string {
   const now = new Date();
   const tz = now.getTimezoneOffset() * 60000;
   return new Date(now.getTime() - tz).toISOString().slice(0, 10);
+}
+
+/** The word a recorded buyer rating (#2788) is shown as; a value this build does not know is shown
+ *  as stored rather than hidden. */
+function buyerRatingLabel(rating: string): string {
+  return isBuyerRating(rating) ? BUYER_RATING_LABELS[rating] : rating;
 }
 
 function formatDate(d: Date | string): string {
@@ -611,6 +618,18 @@ export function SaleDetailPanel({
           {sale.externalRef && (
             <Tooltip content="Order number in the marketplace">
               <span style={CHIP}># {sale.externalRef}</span>
+            </Tooltip>
+          )}
+          {/* The buyer rating given on the marketplace (#2788), recorded by the Assistant after the
+              collector submitted it on Colnect's own transaction page. Read-only: it cannot be
+              changed there, so it is not edited here either. */}
+          {sale.buyerRating && (
+            <Tooltip
+              content={`Buyer rated on ${sale.platformName}${
+                sale.buyerRatedAt ? ` · recorded ${formatDate(sale.buyerRatedAt)}` : ""
+              }`}
+            >
+              <span style={CHIP}>Buyer rated: {buyerRatingLabel(sale.buyerRating)}</span>
             </Tooltip>
           )}
           {/* Transaction link (#292): the order page on the marketplace. Editable whatever the

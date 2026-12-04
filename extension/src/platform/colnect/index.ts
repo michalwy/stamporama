@@ -2,6 +2,7 @@ import type { PlatformModule } from "../module";
 import { extractColnect, matchesColnectUrl } from "./parse";
 import { colnectListing } from "./listing";
 import { matchesColnectTransactionUrl, readColnectOrders } from "./orders";
+import { colnectBuyerRating } from "./rating";
 
 // The Colnect platform module (#249): the first module plugged into the neutral shell (#253), and
 // the one that carries every half a catalogue-and-shop marketplace has — DOM extraction
@@ -14,5 +15,10 @@ export const colnectModule: PlatformModule = {
   name: "Colnect",
   extraction: { matches: matchesColnectUrl, extract: extractColnect },
   listing: colnectListing,
-  orders: { matches: matchesColnectTransactionUrl, read: readColnectOrders },
+  // The buyer rating on a transaction's own page (#2788): filled for the collector, never submitted.
+  orders: {
+    matches: matchesColnectTransactionUrl,
+    read: readColnectOrders,
+    rating: colnectBuyerRating,
+  },
 };

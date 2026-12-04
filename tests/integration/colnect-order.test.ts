@@ -8,6 +8,7 @@ import {
   ColnectOrderError,
   findSalesForColnectOrders,
   importColnectOrder,
+  recordColnectBuyerRating,
 } from "../../src/lib/colnect-order";
 import type { ColnectOrderInput } from "../../src/lib/colnect-order-rules";
 
@@ -383,5 +384,62 @@ describe("Colnect transaction import (#698)", () => {
       (err: unknown) => err instanceof ColnectOrderError && /priced in USD/.test(err.message)
     );
     assert.equal(await prisma.sale.count({ where: { collectionId, externalRef: "hflVE09" } }), 0);
+  });
+
+  // The buyer rating the Assistant prepares and then records (#2788).
+
+  it("proposes a rating only once the buyer has paid", async () => {
+    await listedOffer("Poland 1972", "5.00", "rAtEa10");
+    const recorded = await importColnectOrder(
+      userId,
+      collectionId,
+      transaction("hflVE10", [{ saleCode: "rAtEa10" }])
+    );
+    assert.equal(recorded.buyerRating, null);
+    assert.equal(recorded.ratingDraft, null);
+
+    await prisma.sale.update({ where: { id: recorded.saleId }, data: { status: "paid" } });
+    const [match] = await findSalesForColnectOrders(userId, collectionId, ["hflVE10"]);
+    assert.equal(match.ratingDraft?.rating, "positive");
+    assert.ok(match.ratingDraft?.comment);
+  });
+
+  it("records the rating the page states once, and never overwrites it", async () => {
+    await listedOffer("Poland 1973", "5.00", "rAtEb11");
+    const recorded = await importColnectOrder(
+      userId,
+      collectionId,
+      transaction("hflVE11", [{ saleCode: "rAtEb11" }])
+    );
+    await prisma.sale.update({ where: { id: recorded.saleId }, data: { status: "received" } });
+
+    const first = await recordColnectBuyerRating(
+      userId,
+      collectionId,
+      "hflVE11",
+      "Positive Smooth transaction and prompt payment. Thank you!"
+    );
+    assert.equal(first.buyerRating, "positive");
+    assert.equal(first.ratingDraft, null);
+    const stored = await prisma.sale.findUniqueOrThrow({ where: { id: recorded.saleId } });
+    assert.equal(stored.buyerRating, "positive");
+    assert.ok(stored.buyerRatedAt);
+
+    const again = await recordColnectBuyerRating(userId, collectionId, "hflVE11", "Negative");
+    assert.equal(again.buyerRating, "positive");
+    const after = await prisma.sale.findUniqueOrThrow({ where: { id: recorded.saleId } });
+    assert.equal(after.buyerRating, "positive");
+    assert.equal(after.buyerRatedAt?.getTime(), stored.buyerRatedAt?.getTime());
+  });
+
+  it("refuses words that state no rating, and a transaction that is not a sale here", async () => {
+    await assert.rejects(
+      () => recordColnectBuyerRating(userId, collectionId, "hflVE11", "Rate now"),
+      (err: unknown) => err instanceof ColnectOrderError
+    );
+    await assert.rejects(
+      () => recordColnectBuyerRating(userId, collectionId, "noSuchTx", "Positive"),
+      (err: unknown) => err instanceof ColnectOrderError && /not recorded/.test(err.message)
+    );
   });
 });
