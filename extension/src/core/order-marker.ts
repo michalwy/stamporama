@@ -30,6 +30,7 @@
 // Pure DOM: no `chrome.*`, so it is unit-tested against `linkedom` like the platform modules.
 
 import { ORDER_MARK_ATTR as MARK_ATTR } from "./marker-shell";
+import type { BuyerRatingDraft, BuyerRatingValue } from "../platform/orders";
 
 /** Records **which order** an anchor has already been answered for, on the marketplace's own
  *  element. It carries the id rather than being a bare flag for #466's reason: a row element reused
@@ -46,6 +47,12 @@ export interface OrderSaleTarget {
   /** Where the sale has got to in the collector's own fulfillment workflow (#191). Shown because
    *  Delcampe's phase and this one are two different things, and the row already states Delcampe's. */
   status: string;
+  /** The rating the collector gave this order's buyer, as the instance recorded it (#2788), or null
+   *  / absent when none is — an older instance answers without it. */
+  buyerRating?: BuyerRatingValue | null;
+  /** What the instance proposes for rating the buyer, or null / absent when it proposes nothing —
+   *  before payment, for a cancelled sale, or once a rating is recorded (#2788). */
+  ratingDraft?: BuyerRatingDraft | null;
 }
 
 /**
@@ -205,4 +212,61 @@ export function renderOrderMark(
   if (placement === "inside") anchor.appendChild(mark);
   else parent.insertBefore(mark, anchor.nextSibling);
   return mark;
+}
+
+/**
+ * What the buyer-rating control beside a recorded order says (#2788).
+ *
+ * `ready`: the page offers its rating form and the instance proposes a rating — pressing fills the
+ * form. `filled`: it has been filled, and the collector is to read it and press the page's own
+ * button; nothing was sent. `failed`: the form was not one this build can fill, so the collector
+ * rates by hand as before.
+ */
+export type RateBuyerMarkState = "ready" | "filled" | "failed";
+
+/**
+ * Draw the buyer-rating control right after `mark` — the order's own mark — and return it.
+ *
+ * It **fills the marketplace's form and stops** (the owner, 2026-12-04): the label says *Fill
+ * rating*, and once pressed it says what is left to do — review and submit on the page itself. It is
+ * drawn as part of the order's mark (`MARK_ATTR`), so a redraw of the mark takes it away with it and
+ * the page watcher never mistakes it for the page's own markup.
+ */
+export function renderRateBuyerMark(
+  mark: Element,
+  state: RateBuyerMarkState,
+  onRate: () => void
+): Element | null {
+  const doc = mark.ownerDocument;
+  const parent = mark.parentNode;
+  if (!doc || !parent) return null;
+
+  let control: Element;
+  if (state === "ready") {
+    const button = doc.createElement("a");
+    button.setAttribute("role", "button");
+    button.tabIndex = 0;
+    button.title =
+      "Fill the buyer rating below with what Stamporama proposes. Nothing is sent: you review it and submit it yourself.";
+    button.style.cssText = markStyle("#2563eb", true);
+    button.textContent = "Fill rating";
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onRate();
+    });
+    control = button;
+  } else {
+    const span = doc.createElement("span");
+    span.style.cssText = markStyle(state === "filled" ? "#15803d" : "#b45309", false);
+    if (state === "filled") {
+      span.textContent = "Rating filled — review it and submit it below";
+    } else {
+      span.textContent = "Rating form not recognised — rate by hand";
+    }
+    control = span;
+  }
+  control.setAttribute(MARK_ATTR, "");
+  parent.insertBefore(control, mark.nextSibling);
+  return control;
 }

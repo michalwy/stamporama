@@ -2,6 +2,7 @@ import { normalizeBaseUrl, type Profile } from "../core/profile";
 import type { OrderSaleTarget } from "../core/order-marker";
 import type { OrderImportSummary } from "../core/order-dialog";
 import type { ReportedOrder } from "../core/messages";
+import type { BuyerRatingDraft, BuyerRatingValue } from "../platform/orders";
 
 // The two calls a marketplace's own **sold-order** screens make of the instance (#612), run from the
 // background service worker for the offer lookup's reasons: `host_permissions` exempts a fetch here
@@ -29,6 +30,9 @@ interface OrderSaleMatch {
   saleNo: number;
   path: string;
   status: string;
+  /** The recorded buyer rating and the proposed one (#2788); absent from an older instance. */
+  buyerRating?: unknown;
+  ratingDraft?: unknown;
 }
 
 export type OrderLookupResult =
@@ -63,7 +67,24 @@ function saleTarget(base: string, match: OrderSaleMatch): OrderSaleTarget {
     url: `${base}${match.path}`,
     saleNo: match.saleNo,
     status: match.status,
+    buyerRating: ratingValue(match.buyerRating),
+    ratingDraft: ratingDraft(match.ratingDraft),
   };
+}
+
+const RATING_VALUES: readonly string[] = ["positive", "neutral", "negative"];
+
+function ratingValue(value: unknown): BuyerRatingValue | null {
+  return typeof value === "string" && RATING_VALUES.includes(value) ? (value as BuyerRatingValue) : null;
+}
+
+/** The instance's proposal, taken only whole: a rating without a comment, or one this build does not
+ *  know, is no proposal, and the page is then left for the collector to rate by hand (#2788). */
+function ratingDraft(value: unknown): BuyerRatingDraft | null {
+  if (!value || typeof value !== "object") return null;
+  const { rating, comment } = value as { rating?: unknown; comment?: unknown };
+  const known = ratingValue(rating);
+  return known && typeof comment === "string" ? { rating: known, comment } : null;
 }
 
 /**
@@ -147,6 +168,8 @@ export async function callOrderImport(
     saleId?: string;
     created?: boolean;
     summary?: OrderImportSummary | null;
+    buyerRating?: unknown;
+    ratingDraft?: unknown;
   };
   if (!res.ok || typeof body.path !== "string") {
     const error = body.error ?? `The import failed (HTTP ${res.status}).`;
@@ -165,8 +188,56 @@ export async function callOrderImport(
       saleNo: body.saleNo ?? 0,
       path: body.path,
       status: body.status ?? "ordered",
+      buyerRating: body.buyerRating,
+      ratingDraft: body.ratingDraft,
     }),
     summary: body.summary ?? null,
     created: body.created !== false,
+  };
+}
+
+export type OrderRatingResult = { ok: true; sale: OrderSaleTarget } | { ok: false; error: string };
+
+/**
+ * Tell `profile`'s instance the rating the order's page now states as given (#2788).
+ *
+ * Sent only after the collector pressed the marketplace's own button — the Assistant filled the form
+ * and stopped. The page's word goes verbatim; what it means is the instance's answer, and so is the
+ * rule that a recorded rating is never overwritten.
+ */
+export async function callOrderRating(
+  profile: Profile,
+  module: string,
+  orderId: string,
+  ratingText: string
+): Promise<OrderRatingResult> {
+  const base = normalizeBaseUrl(profile.apiBaseUrl);
+  const url = `${orderEndpoints(profile, module).import}/rating`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${profile.token}` },
+      body: JSON.stringify({ orderId, ratingText }),
+    });
+  } catch {
+    return { ok: false, error: "Could not reach the instance." };
+  }
+  if (res.status === 401) return { ok: false, error: "Unauthorized — check the profile token." };
+  const body = (await res.json().catch(() => ({}))) as Partial<OrderSaleMatch> & { error?: string };
+  if (!res.ok || typeof body.path !== "string") {
+    return { ok: false, error: body.error ?? `Recording the rating failed (HTTP ${res.status}).` };
+  }
+  return {
+    ok: true,
+    sale: saleTarget(base, {
+      orderId: body.orderId ?? orderId,
+      saleId: body.saleId ?? "",
+      saleNo: body.saleNo ?? 0,
+      path: body.path,
+      status: body.status ?? "ordered",
+      buyerRating: body.buyerRating,
+      ratingDraft: body.ratingDraft,
+    }),
   };
 }

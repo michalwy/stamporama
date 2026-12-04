@@ -1,7 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
-import { orderNeedsMark, removeOrderMarks, renderOrderMark } from "./order-marker";
+import {
+  orderNeedsMark,
+  removeOrderMarks,
+  renderOrderMark,
+  renderRateBuyerMark,
+} from "./order-marker";
 import { isAssistantNode } from "./marker-shell";
 
 // The mark on a sold order (#612). What is worth asserting is not how it looks but that a row can be
@@ -109,3 +114,34 @@ describe("removeOrderMarks", () => {
     assert.equal(doc.body.innerHTML.replace(/ data-stamporama-order-answered="[^"]*"/, ""), before);
   });
 });
+
+describe("renderRateBuyerMark (#2788)", () => {
+  it("offers to fill the rating beside the order's mark, calls back, and goes with the mark", () => {
+    const doc = rowDoc();
+    const mark = renderOrderMark(anchorOf(doc), ORDER, { kind: "recorded", sale: SALE }, null, () => {})!;
+    let asked = 0;
+    const control = renderRateBuyerMark(mark, "ready", () => {
+      asked += 1;
+    })!;
+
+    assert.equal(control.textContent, "Fill rating");
+    assert.equal(mark.nextSibling, control);
+    assert.ok(isAssistantNode(control));
+    control.dispatchEvent(new (doc.defaultView as unknown as { Event: typeof Event }).Event("click"));
+    assert.equal(asked, 1);
+
+    removeOrderMarks(doc);
+    assert.equal(doc.querySelectorAll("[data-stamporama-order]").length, 0);
+  });
+
+  it("says the rating is filled and is to be submitted on the page, and offers nothing more", () => {
+    const doc = rowDoc();
+    const mark = renderOrderMark(anchorOf(doc), ORDER, { kind: "recorded", sale: SALE }, null, () => {})!;
+    const control = renderRateBuyerMark(mark, "filled", () => {
+      throw new Error("not a button");
+    })!;
+    assert.match(control.textContent ?? "", /review it and submit it/);
+    assert.equal(control.getAttribute("role"), null);
+  });
+});
+

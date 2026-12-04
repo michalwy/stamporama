@@ -199,6 +199,9 @@ transaction starts at `ordered`, where every sale starts. Nothing here confirms 
 tracking number, or rates the buyer — the Assistant reads these screens and clicks none of their
 buttons.
 
+> **Amended by #2788** for the buyer rating: the Assistant now **fills** Colnect's own rating form —
+> and still clicks none of its buttons. See §12.
+
 ### 11. The act reports in a window, on both marketplaces
 
 ADR-0038 gave the click no surface of its own: the mark said `Sale #34` or `Not imported`, with the
@@ -225,6 +228,35 @@ This applies to **Delcampe too**, and deliberately: one act with two behaviours 
 answer than the one it replaces. The instance therefore states an `ImportedSaleSummary`
 (`src/lib/order-import-summary.ts`) on both imports, and the extension carries the refusals through
 as a list rather than only as the joined sentence.
+
+### 12. The buyer rating is filled, never submitted (#2788)
+
+After a sale Colnect lets the seller rate the buyer on the transaction's details page — *Positive*,
+*Neutral* or *Negative* (radio `transaction_comment[rating]` = `1` / `0` / `-1`) and a comment of up
+to 4000 characters (`transaction_comment[comment]`), posted to `/<lang>/transaction/comment/id/<id>`
+(read on the owner's live transaction on 2026-12-04, nothing submitted). Colnect's help states that a
+marketplace rating **cannot be changed once given**.
+
+The owner decided on 2026-12-04, and approved crossing the marketplace guardrail for exactly this:
+**the Assistant fills Colnect's own form and stops; the collector submits it with Colnect's button.**
+One-click or automatic submission from Stamporama was offered and rejected. It is #409's contract for
+the sale form — fill, stop before Save — applied to a form whose consequence cannot be undone, which
+is the strongest case for leaving the last press to a person. Stamporama **proposes** the content
+(the owner, "Niech proponuje"): *Positive* and a short English comment once the sale is paid, nothing
+before payment or for a cancelled sale (`buyer-rating-rules.ts`). Sales only; swap ratings for trades
+are out of scope (the owner, same day).
+
+- The extension's `platform/colnect/rating.ts` finds the form by its **field names**, fills the radio
+  and the textarea with `input`/`change` events, and has no submit path at all; a unit test asserts
+  that filling fires no `submit` and no `click`.
+- After the collector submits, the page states the rating under *Rating by seller*; the next reading
+  of the page reports the page's own word to `POST …/sales/colnect-order/rating`, and the instance
+  stores it on the sale (`Sale.buyerRating`, `buyerRatedAt`) **once** — a later report never
+  overwrites it, as Colnect never changes it.
+- The shape of a *given* rating was not seen (the one eligible transaction was unrated while this was
+  written), so the reading takes Colnect's word from the value's text, an `alt`/`title`, or a class
+  token, and records nothing when none of the three words is there. The worst case is a rating left
+  unrecorded here, never one recorded wrong.
 
 ## Consequences
 

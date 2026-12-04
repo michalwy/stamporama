@@ -118,6 +118,37 @@ export interface PlatformOrder {
   markPlacement: "after" | "inside";
 }
 
+/** The ratings a marketplace lets a seller give a buyer, by the instance's own names (#2788). */
+export type BuyerRatingValue = "positive" | "neutral" | "negative";
+
+/** What the Assistant fills into a marketplace's own rating form: proposed by the instance, editable
+ *  there before the collector submits it. */
+export interface BuyerRatingDraft {
+  rating: BuyerRatingValue;
+  comment: string;
+}
+
+/**
+ * The buyer-rating part of an order's own page (#2788): the form the marketplace offers the seller
+ * for rating the buyer, and the rating the page states once it is given.
+ *
+ * **It fills and stops.** The owner decided on 2026-12-04 that the Assistant prepares the rating and
+ * the collector submits it with the marketplace's own button: a marketplace rating is public and,
+ * on Colnect, cannot be changed once given. So there is a `fill` and deliberately no `submit` — not
+ * a flag, not an option, no code path that presses the page's button or posts the form.
+ */
+export interface PlatformBuyerRating {
+  /** The page's own form for rating the buyer, or null where the page offers none — already rated,
+   *  not eligible, or markup this build does not recognise. */
+  findForm(doc: Document): Element | null;
+  /** Select `draft.rating` and write `draft.comment` into `form`, exactly as typing would, and submit
+   *  nothing. False where the form lacks a control this build expects; nothing is half-filled then. */
+  fill(form: Element, draft: BuyerRatingDraft): boolean;
+  /** The rating the seller gave the buyer, as the page states it — its own word, verbatim — or null
+   *  where the page states none. The instance decides what the word means. */
+  readGiven(doc: Document): string | null;
+}
+
 /** The orders half of a module: recognise a seller's order screen, and read the orders on it. */
 export interface PlatformOrders {
   /** True when `url` is a page of this marketplace's own **sold** orders. */
@@ -130,4 +161,7 @@ export interface PlatformOrders {
    * both leave the page exactly as they found it.
    */
   read(doc: Document, pageUrl: string): PlatformOrder[];
+  /** The buyer rating on an order's own page (#2788). Absent = a marketplace whose ratings the
+   *  Assistant does not prepare. */
+  rating?: PlatformBuyerRating;
 }

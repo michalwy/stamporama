@@ -6446,6 +6446,12 @@ model Sale {
   // (a blank write stores null). **Private**: no share link, printout or generated message reads it.
   // Not copied from the offer's `privateNote`; merging two sales appends the other's below this one.
   note          String?
+  // The rating the collector gave the buyer on the marketplace (#2788) — `positive`, `neutral` or
+  // `negative` (`buyer-rating-rules.ts`), as the Assistant read it off the transaction page after the
+  // collector submitted it there, and when it was read. Null until then. Written once: a Colnect
+  // marketplace rating cannot be changed after it is given, so a later report never overwrites it.
+  buyerRating   String?
+  buyerRatedAt  DateTime?
   createdAt     DateTime @default(now())
 
   collection    Collection        @relation(fields: [collectionId], references: [id], onDelete: Cascade)

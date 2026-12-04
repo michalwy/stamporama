@@ -3463,6 +3463,11 @@ export interface SaleDetail {
   externalRef: string | null;
   /** Link to the transaction on the marketplace (#292), or null. Editable in place in any status. */
   transactionUrl: string | null;
+  /** The rating the collector gave the buyer on the marketplace (#2788) — `positive`, `neutral` or
+   *  `negative` — as the Assistant read it off the transaction page, or null when none is recorded. */
+  buyerRating: string | null;
+  /** When that rating was recorded, or null. */
+  buyerRatedAt: Date | null;
   baseCurrency: string;
   soldAt: Date;
   currency: string;
@@ -3645,6 +3650,8 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
       buyerId: true,
       externalRef: true,
       transactionUrl: true,
+      buyerRating: true,
+      buyerRatedAt: true,
       note: true,
       soldAt: true,
       currency: true,
@@ -3857,6 +3864,8 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
     proposals: sale.proposals.map((p) => ({ proposalId: p.id, proposalNo: p.proposalNo })),
     externalRef: sale.externalRef,
     transactionUrl: sale.transactionUrl,
+    buyerRating: sale.buyerRating,
+    buyerRatedAt: sale.buyerRatedAt,
     baseCurrency,
     soldAt: sale.soldAt,
     currency: sale.currency,
