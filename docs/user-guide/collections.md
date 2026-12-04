@@ -4,7 +4,7 @@ A **collection** is the top-level organizing unit in Stamporama. All your stamps
 
 ## Creating a collection
 
-1. Sign in and open the **Your Collections** page at `/collections`.
+1. Open the **Your Collections** page at `/collections` — **All collections** at the bottom of a collection's sidebar. (Signing in opens the collection you used last; see [Where signing in takes you](authentication.md#where-signing-in-takes-you).)
 2. Click **New collection**.
 3. Enter a name (up to 100 characters).
 4. Select a **base currency** (EUR, USD, GBP, PLN, CHF, CZK, DKK, SEK, or NOK). This is the currency used for all reports, valuations, and price summaries. It cannot be changed after creation.
@@ -16,7 +16,7 @@ After creation, you are taken directly to the new collection.
 
 ## Viewing your collections
 
-The **Your Collections** page lists all collections you own, sorted by creation date. Click any collection name to open it.
+The **Your Collections** page lists all collections you own, sorted by creation date. Click any collection name to open it. The collection you open is the one signing in takes you to next time.
 
 ## Navigating inside a collection
 

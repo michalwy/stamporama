@@ -17,13 +17,14 @@
 export const RETURN_TO_PARAM = "next";
 
 /**
- * Where signing in lands with nowhere to return to — today's behaviour, kept.
+ * Where signing in lands with nowhere to return to: the app's start, which opens the collection last
+ * used at the desk, or the collections list when none is remembered (#2765, `src/app/page.tsx`).
  *
  * It is also the answer whenever a destination is unusable. That is a deliberate choice over
  * telling the collector their return address was rejected: they did not type it, they cannot act on
  * it, and the collections list is one click from everywhere.
  */
-export const SIGN_IN_LANDING = "/collections";
+export const SIGN_IN_LANDING = "/";
 
 /**
  * The request header `src/proxy.ts` writes the current screen onto.
@@ -60,8 +61,9 @@ export function screenPath(pathname: string, search: string): string {
  *   a value that arrived percent-encoded has already been decoded by the time it reaches here.
  * - **The sign-in and sign-up screens themselves**, which would send the collector back to a form
  *   they have just finished with.
- * - **The collections list**, because it is where signing in lands anyway; saying so twice would
- *   put a return address on the sign-in URL that changes nothing.
+ * - **The app's start**, because it is where signing in lands anyway; saying so twice would put a
+ *   return address on the sign-in URL that changes nothing. The collections list itself is a screen
+ *   like any other since #2765 — signing in no longer lands there by default.
  */
 export function isReturnableScreen(value: string | null | undefined): value is string {
   if (!value) return false;

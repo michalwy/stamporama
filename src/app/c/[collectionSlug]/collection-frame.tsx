@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useSelectedLayoutSegment } from "next/navigation";
+import { DeskCollectionMemory } from "./desk-collection-memory";
 
 /**
  * The collection's chrome: the desktop sidebar beside the screen — except under `phone/`, whose
@@ -14,12 +15,17 @@ import { useSelectedLayoutSegment } from "next/navigation";
  *
  * The phone screens still sit inside the layout's providers: one query client and the same
  * collection checks, rather than a second copy of them on a path of their own.
+ *
+ * It is also where a desk screen remembers its collection as the one signing in opens (#2765), for
+ * the same reason: this is the one place that knows a screen is the desk's and not the phone's.
  */
 export function CollectionFrame({
+  collectionSlug,
   sidebar,
   corner,
   children,
 }: {
+  collectionSlug: string;
   sidebar: ReactNode;
   /** What floats over every desktop screen — the panel of card scans being added (#2099). Not on a
    * phone screen, which adds no card scans. */
@@ -36,6 +42,7 @@ export function CollectionFrame({
         background: "var(--color-bg-page)",
       }}
     >
+      <DeskCollectionMemory collectionSlug={collectionSlug} />
       {sidebar}
       <main style={{ flex: 1, minWidth: 0 }}>{children}</main>
       {corner}
