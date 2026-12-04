@@ -44,6 +44,21 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
 .ss-lang { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; margin-top: 0.75rem; font-size: 0.8125rem; color: var(--color-text-muted); }
 .ss-lang a { color: var(--color-text-secondary); }
 .ss-lang [aria-current="true"] { font-weight: 600; color: var(--color-text-primary); text-decoration: none; }
+/* The copies' scans, large enough to compare side by side (#2774): the centring, the perforation
+   and the cancel are what the buyer is choosing between, and at the trade page's 4rem none of it
+   shows without opening every copy. 10rem is about 160 CSS px, which the 320 px \`thumb\` variant
+   draws sharply on a 2x screen; on a phone the size follows the width so an option with a front and
+   a back still fits one line, and options wrap rather than scroll. */
+.ss-line .ts-thumb { width: min(10rem, 36vw); height: min(10rem, 36vw); }
+.ss-line .ts-choice-pics { min-height: min(10rem, 36vw); }
+.ss-line .ts-choice-nopic { width: min(10rem, 36vw); height: min(10rem, 36vw); }
+.ss-line .ts-choice-opts { gap: 1.25rem; }
+.ss-line .ts-thumb-more { font-size: 0.8125rem; }
+@media (max-width: 40rem) {
+  .ts-page { padding: 1.5rem 1rem 4rem; }
+  .ss-line { padding: 0.75rem; }
+  .ss-line .ts-choice-opts { gap: 0.75rem; }
+}
 /* Said once the buyer has answered, beside the option they chose. */
 .ss-answered { color: var(--color-success); font-weight: 600; }
 `;
