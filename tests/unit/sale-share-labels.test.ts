@@ -77,9 +77,8 @@ describe("the buyer's copy-choice page words (#2759)", () => {
     assert.equal(pickSaleShareLanguage(undefined, null), "en");
   });
 
-  it("words the prompts and option labels in the language", () => {
-    assert.equal(saleChoiceOptionLabel(1, "pl"), "Egzemplarz 2");
-    assert.equal(saleChoiceOptionLabel(0), "Copy 1");
+  it("words the prompts in the language, and labels options by copy number in every one", () => {
+    assert.equal(saleChoiceOptionLabel([7]), "#7");
     assert.match(saleChoicePrompt(1, "es") ?? "", /Queda un ejemplar/);
     assert.equal(saleChoicePrompt(3, "es"), null);
     assert.equal(fillCount("{n} x", 4), "4 x");
