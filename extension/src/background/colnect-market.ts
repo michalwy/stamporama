@@ -6,6 +6,7 @@ import type {
 } from "../core/messages";
 import { COLNECT_MARKET_INTERVAL_MS } from "../platform/colnect/market";
 import { colnectTab } from "./colnect-tab";
+import { TimeLimitError, withTimeLimit } from "./time-limit";
 
 // **Reading Colnect's market for an offer** (#2454) — one item after another, from one Colnect tab.
 //
@@ -21,6 +22,12 @@ const inFlight = new Set<string>();
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
+
+/** How long one item's read may take in the Colnect tab (#2786). A read is a second a page and ten
+ *  pages at most, each fetch bounded on its own (`COLNECT_MARKET_FETCH_TIMEOUT_MS`); a tab that has
+ *  not answered by then is not going to, and waiting on it held the offer's card on *Reading Colnect…*
+ *  and this run's in-flight guard with it. Mirrored by the page's own wait. */
+export const COLNECT_MARKET_ITEM_TIMEOUT_MS = 60_000;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -42,11 +49,21 @@ export async function runColnectMarket(task: MarketTask): Promise<ColnectMarketR
       if (i > 0) await pause(COLNECT_MARKET_INTERVAL_MS);
       let res: ColnectMarketFetchResponse;
       try {
-        res = (await chrome.tabs.sendMessage(tabId, {
-          type: "colnect-market-fetch",
-          colnectId: item.colnectId,
-        } satisfies ColnectMarketFetchRequest)) as ColnectMarketFetchResponse;
+        res = (await withTimeLimit(
+          chrome.tabs.sendMessage(tabId, {
+            type: "colnect-market-fetch",
+            colnectId: item.colnectId,
+          } satisfies ColnectMarketFetchRequest),
+          COLNECT_MARKET_ITEM_TIMEOUT_MS,
+          `The Colnect page did not answer while reading ${item.label}.`
+        )) as ColnectMarketFetchResponse;
       } catch (e) {
+        if (e instanceof TimeLimitError) {
+          return {
+            ok: false,
+            error: `${e.message} Reload or close your open Colnect tabs, then try again.`,
+          };
+        }
         return { ok: false, error: `The Assistant lost touch with the Colnect page while reading ${item.label} (${message(e)}).` };
       }
       if (!res?.ok) {

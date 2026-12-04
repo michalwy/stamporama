@@ -586,6 +586,11 @@ The listings go back to the offer's screen, which keeps them and draws the strip
 something other than its market list — you are signed out, its protection page is in the way — the
 card says the read failed and keeps the last one, rather than claiming nobody is selling the stamp.
 
+A Colnect tab that has stopped answering — one left frozen in the background, for example — is
+passed over for another tab or a fresh one, and a read that still gets no answer stops after about a
+minute a stamp with a message saying which stamp it was on. Reload or close your Colnect tabs and
+press the button again.
+
 ## Clickable Stamporama links
 
 If you put the [`{offerUrl}` token](contacts.md) in a platform's **private note** template, your

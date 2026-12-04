@@ -22,8 +22,12 @@ const MESSAGE_ATTRIBUTE = "data-market-message";
 const RESULT_ATTRIBUTE = "data-market-result";
 
 /** How long a read may go unanswered before the page stops waiting: a Colnect tab may take thirty
- *  seconds to open (`colnect-tab.ts`), and a read is a second a page after that. */
-const MARKET_TIMEOUT_MS = 120_000;
+ *  seconds to open and ten more to take the script (`colnect-tab.ts`), and the Assistant gives each
+ *  item a minute of its own (`COLNECT_MARKET_ITEM_TIMEOUT_MS`, #2786) — so the Assistant's own error,
+ *  which names the item and what to do, normally arrives first. */
+export function marketTimeoutMs(itemCount: number): number {
+  return 60_000 + 65_000 * Math.max(1, itemCount);
+}
 
 /** How far a read has got — the extension's own vocabulary, mirrored. `done` carries the read. */
 export type MarketHandoffState = "running" | "done" | "error";
@@ -42,6 +46,15 @@ export interface MarketHandoff {
   message: string | null;
   /** The read, parsed off `data-market-result`, once the state is `done`. */
   result: unknown;
+}
+
+function taskItemCount(payload: string): number {
+  try {
+    const items = (JSON.parse(payload) as { task?: { items?: unknown } }).task?.items;
+    return Array.isArray(items) ? items.length : 0;
+  } catch {
+    return 0;
+  }
 }
 
 function isMarketState(state: string | null): state is MarketHandoffState {
@@ -93,6 +106,7 @@ export function useAssistantMarket() {
   // A read nobody answers is an Assistant older than #2454, which ignores the node, or one that has
   // stopped. It ends here rather than spinning.
   const running = handoff?.state === "running";
+  const itemCount = handoff ? taskItemCount(handoff.payload) : 0;
   useEffect(() => {
     if (!requestId || !running) return;
     const timer = setTimeout(() => {
@@ -101,13 +115,14 @@ export function useAssistantMarket() {
           ? {
               ...current,
               state: "error",
-              message: "The Assistant did not answer. Check that it is up to date, then try again.",
+              message:
+                "The Assistant did not answer. Reload or close your open Colnect tabs, check that the Assistant is up to date, then try again.",
             }
           : current
       );
-    }, MARKET_TIMEOUT_MS);
+    }, marketTimeoutMs(itemCount));
     return () => clearTimeout(timer);
-  }, [requestId, running]);
+  }, [requestId, running, itemCount]);
 
   /** Ask for one read. A fresh request id per press, which is what a refresh is. */
   const start = useCallback((task: MarketTask) => {

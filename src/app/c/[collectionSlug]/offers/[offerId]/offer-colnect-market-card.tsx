@@ -549,16 +549,23 @@ export function OfferColnectMarketCard({
   useEffect(() => {
     if (!handoff || handoff.state !== "done" || recorded.current === handoff.requestId) return;
     recorded.current = handoff.requestId;
-    void recordColnectMarketReadAction(offerId, handoff.result).then((result) => {
-      if (result.status === "success") {
-        setError(null);
-        onRecorded();
-        dismiss();
-      } else {
-        setError(result.message);
+    void recordColnectMarketReadAction(offerId, handoff.result).then(
+      (result) => {
+        if (result.status === "success") {
+          setError(null);
+          onRecorded();
+          dismiss();
+        } else {
+          setError(result.message);
+          dismiss();
+        }
+      },
+      // A call that never got an answer (#2786) ends here too, rather than on *Reading Colnect…*.
+      () => {
+        setError("The read could not be saved. Try again.");
         dismiss();
       }
-    });
+    );
   }, [handoff, offerId, onRecorded, dismiss]);
 
   const running = handoff?.state === "running" || handoff?.state === "done";
