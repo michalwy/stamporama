@@ -57,7 +57,7 @@ describe("the buyer's copy-choice page words (#2759)", () => {
       new RegExp(`(?<!\\p{L})(${banned[code].words.join("|")}|${banned[code].seller})(?!\\p{L})`, "iu");
     for (const code of SALE_SHARE_LANGUAGES) {
       const labels = saleShareLabels(code);
-      for (const key of ["nothingLeft", "intro", "promptOne", "promptMany", "hint"] as const) {
+      for (const key of ["nothingLeft", "intro", "promptOne", "hint"] as const) {
         assert.doesNotMatch(labels[key], pattern(code), `${code}.${key}`);
       }
     }
@@ -80,7 +80,8 @@ describe("the buyer's copy-choice page words (#2759)", () => {
   it("words the prompts and option labels in the language", () => {
     assert.equal(saleChoiceOptionLabel(1, "pl"), "Egzemplarz 2");
     assert.equal(saleChoiceOptionLabel(0), "Copy 1");
-    assert.match(saleChoicePrompt(3, "es"), /3 ejemplares disponibles de este sello/);
+    assert.match(saleChoicePrompt(1, "es") ?? "", /Queda un ejemplar/);
+    assert.equal(saleChoicePrompt(3, "es"), null);
     assert.equal(fillCount("{n} x", 4), "4 x");
   });
 });

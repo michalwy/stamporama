@@ -115,7 +115,10 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
           <p className="ts-note">{labels.nothingLeft}</p>
         ) : (
           <>
+            {/* The question and the hint, said once for every line (#2770); once the question is
+                closed, the closed notice takes the hint's place. */}
             <p className="ts-note">{labels.intro}</p>
+            <p className="ts-note">{view.open ? labels.hint : view.closedMessage}</p>
             <hr className="ts-rule" />
             {view.lines.map((line) => (
               <section key={line.lineId} className="ss-line">
@@ -124,7 +127,6 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
                   token={token}
                   line={line}
                   open={view.open}
-                  closedMessage={view.closedMessage}
                   language={language}
                   labels={labels}
                 />

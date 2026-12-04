@@ -1,5 +1,5 @@
 import { SALE_STATUS_ORDER, type SaleStatus } from "./sale-status";
-import { fillCount, saleShareLabels } from "./sale-share-labels";
+import { saleShareLabels } from "./sale-share-labels";
 
 // **What the buyer's link is allowed to do** (#699; ADR-0013 §7) — the pure half, with no database
 // and no `server-only`, so the rules can be reasoned about and tested on their own.
@@ -102,13 +102,14 @@ export function saleChoiceOptionLabel(index: number, language?: string | null): 
   return `${saleShareLabels(language).copy} ${index + 1}`;
 }
 
-/** The question, asked once per line and worded by how many answers there are. */
-export function saleChoicePrompt(count: number, language?: string | null): string {
-  const labels = saleShareLabels(language);
-  return count === 1 ? labels.promptOne : fillCount(labels.promptMany, count);
+/** What a line says above its copies: only a line with one copy left says anything, since that is
+ *  a confirmation rather than a choice. A line with several copies says nothing of its own; the page
+ *  asks once, at the top (#2770). */
+export function saleChoicePrompt(count: number, language?: string | null): string | null {
+  return count === 1 ? saleShareLabels(language).promptOne : null;
 }
 
-/** Said under the picker: a pick is not final until the parcel is packed, which is the one thing a
+/** Said once at the top of the page: a pick is not final until the parcel is packed, which is the one thing a
  *  buyer cannot tell from the page. */
 export const SALE_CHOICE_HINT = saleShareLabels("en").hint;
 

@@ -9,6 +9,7 @@ import {
   saleChoiceOptionLabel,
 } from "./sale-share-rules";
 import type { SaleShareAccess } from "./sale-share";
+import { loadTradeShareNames } from "./trade-share-translation";
 
 // **Which of these copies would you like?** (#699; ADR-0013 §7) — the question the buyer's link
 // asks, and the answer on its way back.
@@ -56,7 +57,8 @@ export interface SaleShareOptionView {
 export interface SaleShareLineView {
   lineId: string;
   /** What the line is about, as a buyer would read it: the catalogue numbers with their vendors and
-   *  the stamp's name. Enough to tell one line of an order from another, and nothing about where the
+   *  the stamp's name — its own, else its series' (#2770), in the page's language where the
+   *  collection has a translation. Enough to tell one line of an order from another, and nothing about where the
    *  copies live. */
   stamps: { numbers: string[]; name: string | null }[];
   /** How many copies leave on this line — a set can be a series, and choosing between two sets is
@@ -102,6 +104,7 @@ export async function readSaleShareView(
       soldAt: true,
       externalRef: true,
       platform: { select: { name: true } },
+      collection: { select: { defaultLanguage: true } },
       lines: {
         where: { OR: [{ setChoicePending: true }, { setChosenByBuyerAt: { not: null } }] },
         select: { id: true, setChosenByBuyerAt: true },
@@ -114,6 +117,9 @@ export async function readSaleShareView(
   const labeller = await makeOfferLabeller(access.collectionId);
 
   const lines: SaleShareLineView[] = [];
+  // Each line's stamps as read, named once every line is in: the translations are one read for the
+  // whole page.
+  const stampsByLine = new Map<string, SetStampRow[]>();
   // Which copies each option is made of, kept from the pass that built the options so the scans can
   // be fetched for the whole page in one query afterwards rather than a query per option.
   const itemsBySet = new Map<string, string[]>();
@@ -129,12 +135,10 @@ export async function readSaleShareView(
     const stampRows = await readSetStamps(current?.itemIds ?? []);
     for (const set of choice.sets) itemsBySet.set(set.offerSetId, set.itemIds);
 
+    stampsByLine.set(line.id, stampRows);
     lines.push({
       lineId: line.id,
-      stamps: stampRows.map((stamp) => ({
-        numbers: labeller.catalogNumbers(stamp),
-        name: stamp.name,
-      })),
+      stamps: [],
       copyCount: current?.itemIds.length ?? 0,
       answered: line.setChosenByBuyerAt !== null,
       options: choice.sets.map((set, index) => ({
@@ -145,6 +149,29 @@ export async function readSaleShareView(
         // it as one would ask them to un-choose something they never chose.
         chosen: line.setChosenByBuyerAt !== null && set.offerSetId === choice.currentSetId,
       })),
+    });
+  }
+
+  // A stamp's name, else its series' (#2770): most stamps carry no name of their own — the name is
+  // the series' — and a line named by its catalogue numbers alone reads as nothing to a buyer. Both
+  // in the page's language where the collection has it, the partner page's rule (#2606).
+  const allStamps = [...stampsByLine.values()].flat();
+  const names = await loadTradeShareNames([], sale.collection.defaultLanguage, language, {
+    stampIds: allStamps.map((stamp) => stamp.id),
+    issueIds: allStamps.flatMap((stamp) => stamp.issueMemberships.map((m) => m.issueId)),
+    conditionIds: [],
+    certificateStatusIds: [],
+    formatIds: [],
+  });
+  for (const line of lines) {
+    line.stamps = (stampsByLine.get(line.lineId) ?? []).map((stamp) => {
+      const membership = stamp.issueMemberships[0];
+      return {
+        numbers: labeller.catalogNumbers(stamp),
+        name:
+          names.stamp(stamp.id, stamp.name) ??
+          (membership ? names.issue(membership.issueId, membership.issue.name) : null),
+      };
     });
   }
 
@@ -170,11 +197,26 @@ export async function readSaleShareView(
 
 /** What the line is about, in the buyer's terms. The copies of the set the line names today — every
  *  set of one quantity listing holds the same stamps, which is why it is one listing. */
-async function readSetStamps(itemIds: string[]): Promise<StampLabelRow[]> {
+type SetStampRow = StampLabelRow & {
+  id: string;
+  issueMemberships: { issueId: string; issue: { name: string | null } }[];
+};
+
+async function readSetStamps(itemIds: string[]): Promise<SetStampRow[]> {
   if (itemIds.length === 0) return [];
   const rows = await prisma.item.findMany({
     where: { id: { in: itemIds } },
-    select: { id: true, ...STAMP_LABEL_SELECT },
+    select: {
+      id: true,
+      stamp: {
+        select: {
+          ...STAMP_LABEL_SELECT.stamp.select,
+          id: true,
+          // The series, for the name a stamp without its own is known by (#2770).
+          issueMemberships: { select: { issueId: true, issue: { select: { name: true } } }, take: 1 },
+        },
+      },
+    },
   });
   // Back into the set's own order (#306), which the candidate read already resolved: a series listed
   // as one set reads as a series or it reads as a bag.
