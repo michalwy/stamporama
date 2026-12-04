@@ -576,6 +576,9 @@ interface SoldUnitsViewProps {
   onMove: (lineIds: string[]) => void;
   /** *Remove* (#2315) for the ticked sold sets in view. */
   onRemoveTicked: (lineIds: string[]) => void;
+  /** *Reset choice* (#2776): put these lines back to *Set not chosen* — one card's, or the ticked
+   *  ones in view that sold through an offer. */
+  onResetChoice: (lineIds: string[]) => void;
   /** *Take off the sale* (#2420) for one copy of a line on no offer. */
   onRemoveCopy: (itemId: string, label: string) => void;
 }
@@ -599,6 +602,7 @@ export function SoldUnitsView({
   onChooseSet,
   onMove,
   onRemoveTicked,
+  onResetChoice,
   onRemoveCopy,
 }: SoldUnitsViewProps) {
   const hydrated = useHydrated();
@@ -635,6 +639,12 @@ export function SoldUnitsView({
   const tickedInView = useMemo(
     () => (primary === "lot" ? visibleLines.filter((l) => ticked.has(l.id)).map((l) => l.id) : []),
     [primary, visibleLines, ticked]
+  );
+  // The ticked sets a reset can reach (#2776): only a set sold through an offer has another set to
+  // be, so a set on no offer or the free extras simply do not count towards it.
+  const resettableTicked = useMemo(
+    () => visibleLines.filter((l) => tickedInView.includes(l.id) && l.offerSetId !== null && l.offerId !== null).map((l) => l.id),
+    [visibleLines, tickedInView]
   );
   function toggleTicked(lineId: string) {
     setTicked((prev) => {
@@ -804,6 +814,17 @@ export function SoldUnitsView({
               <Icon name="move" size="sm" /> Move to another sale…
             </button>
           </Tooltip>
+          {resettableTicked.length > 0 && (
+            <Tooltip content="Put these sets back to Set not chosen — clears your choice and the buyer's, so you or the buyer can choose again">
+              <button
+                type="button"
+                onClick={() => onResetChoice(resettableTicked)}
+                style={{ ...TOOLBAR_CHIP, cursor: "pointer", fontWeight: 600 }}
+              >
+                <Icon name="restore" size="sm" /> Reset choice
+              </button>
+            </Tooltip>
+          )}
           <Tooltip content="Take these sets off the sale, each as its own ⋮ → Remove does — their copies become available again">
             <button
               type="button"
@@ -835,6 +856,7 @@ export function SoldUnitsView({
               onRemove={() => onRemove(line.id, line.setLabel)}
               onEditPrice={(price) => onEditPrice(line.id, price)}
               onChooseSet={() => onChooseSet(line.id)}
+              onResetChoice={() => onResetChoice([line.id])}
             />
           ))}
         </div>
@@ -1079,6 +1101,7 @@ function SoldUnitCard({
   onRemove,
   onEditPrice,
   onChooseSet,
+  onResetChoice,
 }: {
   currency: string;
   line: SaleDetailLine;
@@ -1094,6 +1117,7 @@ function SoldUnitCard({
   onRemove: () => void;
   onEditPrice: (price: string) => void;
   onChooseSet: () => void;
+  onResetChoice: () => void;
 }) {
   const { collectionSlug } = useParams<{ collectionSlug: string }>();
   const { sentinelRef, stuck } = useStuck(0);
@@ -1114,11 +1138,17 @@ function SoldUnitCard({
   // same buyer — the one-set form of the bar's action.
   const remove: RowAction = { key: "remove", label: "Remove", icon: "remove", danger: true, onSelect: onRemove };
   const move: RowAction = { key: "move-sale", label: "Move to another sale…", icon: "move", onSelect: onMove };
+  //
+  // *Reset choice* (#2776) undoes a choice made by mistake — the buyer's through the link or the
+  // seller's through *Choose set* — putting the line back to *Set not chosen*. Not offered while the
+  // line is already there, where it would change nothing.
+  const reset: RowAction = { key: "reset-choice", label: "Reset choice", icon: "restore", onSelect: onResetChoice };
   const actions: RowAction[] =
     line.offerSetId === null
       ? [move, { ...remove, separatorBefore: true }]
       : [
           { key: "choose-set", label: "Choose set", icon: "move", onSelect: onChooseSet },
+          ...(line.setChoicePending || line.offerId === null ? [] : [reset]),
           move,
           { ...remove, separatorBefore: true },
         ];

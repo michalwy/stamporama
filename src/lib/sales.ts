@@ -2594,6 +2594,50 @@ export async function swapSaleLineSet(
   }
 }
 
+/**
+ * Take back which set left on these lines (#2776) — the line goes back to **Set not chosen**.
+ *
+ * The undo of a choice made by mistake, whoever made it: the buyer through the share link (#699) or
+ * the seller through *Choose set* (#697). Both are cleared in one write — `setChoicePending` back on,
+ * `setChosenByBuyerAt` off — so the line reappears on the buyer's page with no option marked and
+ * the sale offers *Ask the buyer* again.
+ *
+ * **Nothing moves.** The line keeps naming the set it names today, which is exactly what the flag
+ * has always meant: *picked, not chosen*. The price stands and so do the packed marks, because the
+ * copies on the line are the same copies; the next choice is what moves them, as it always was.
+ *
+ * Only a line on an offer can be reset: a set of copies on no offer (#2021) and the free extras
+ * (#2408) have no other set to be. All or nothing, and the ownership check covers every line before
+ * anything is written. Returns how many lines were reset.
+ */
+export async function resetSaleLineSetChoices(ownerId: string, lineIds: string[]): Promise<number> {
+  const ids = [...new Set(lineIds)];
+  if (ids.length === 0) return 0;
+  const lines = await prisma.saleLine.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true,
+      offerId: true,
+      offerSetId: true,
+      sale: { select: { collection: { select: { ownerId: true } } } },
+    },
+  });
+  if (lines.length !== ids.length || lines.some((l) => l.sale.collection.ownerId !== ownerId)) {
+    throw new Error("Sale line not found or access denied.");
+  }
+  if (lines.some((l) => !l.offerId || !l.offerSetId)) {
+    throw new SaleActionBlockedError(
+      "no-offer",
+      "Only a set sold through an offer has a choice to reset — copies on no offer have no other set to be."
+    );
+  }
+  const result = await prisma.saleLine.updateMany({
+    where: { id: { in: ids } },
+    data: { setChoicePending: true, setChosenByBuyerAt: null },
+  });
+  return result.count;
+}
+
 /** Remove a sold set from a sale (ADR-0013). Its copies become available again (their sold state
  * is derived), and if the line's offer had been flipped to `sold` but is no longer fully sold, the
  * offer reverts to `active` — with its generated images queued again if the sweep had cleaned them

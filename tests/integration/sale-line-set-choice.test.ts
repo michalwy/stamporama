@@ -11,6 +11,7 @@ import {
   listSaleLineSetOptions,
   setSaleLineItemPacked,
   swapSaleLineSet,
+  resetSaleLineSetChoices,
   SaleActionBlockedError,
 } from "../../src/lib/sales";
 
@@ -437,5 +438,93 @@ describe("choosing which set left on a sale line (#697)", () => {
     assert.ok(titles.includes("🇵🇱 Polska: Zestaw kasowany — set 1 of 3"));
     assert.ok(titles.includes("🇵🇱 Polska: Zestaw kasowany — set 3 of 3"));
     assert.equal(titles.filter((t) => !t.includes(" — set ")).length, 2);
+  });
+
+  // ── Reset (#2776) ───────────────────────────────────────────────────────────────────────────────
+
+  it("resets the buyer's pick back to not chosen, without moving copies, price or packing", async () => {
+    const { offerId, setIds } = await quantityOffer(2);
+    const saleId = await sale();
+    const items = (await setItemIds(setIds[0])).map((r) => r.itemId);
+    await addSaleLines(userId, saleId, [
+      { offerId, offerSetId: setIds[0], price: "4.25", itemIds: items, setChoicePending: true },
+    ]);
+    const line = await lineOf(saleId);
+    await swapSaleLineSet(userId, line.id, setIds[1], { byBuyer: true });
+    const picked = (await setItemIds(setIds[1])).map((r) => r.itemId);
+    await setSaleLineItemPacked(userId, picked[0], true);
+
+    assert.equal(await resetSaleLineSetChoices(userId, [line.id]), 1);
+
+    const after = await prisma.saleLine.findUniqueOrThrow({
+      where: { id: line.id },
+      select: {
+        offerSetId: true,
+        price: true,
+        setChoicePending: true,
+        setChosenByBuyerAt: true,
+        items: { select: { itemId: true, packed: true } },
+      },
+    });
+    assert.equal(after.setChoicePending, true);
+    assert.equal(after.setChosenByBuyerAt, null, "the buyer's pick is gone");
+    assert.equal(after.offerSetId, setIds[1], "the line keeps naming the set it names today");
+    assert.equal(Number(after.price).toFixed(2), "4.25");
+    assert.deepEqual(after.items.map((i) => [i.itemId, i.packed]), [[picked[0], true]]);
+  });
+
+  it("resets the seller's own choice too, several lines at once", async () => {
+    const a = await quantityOffer(2);
+    const b = await quantityOffer(2);
+    const saleId = await sale();
+    await addSaleLines(userId, saleId, [
+      {
+        offerId: a.offerId,
+        offerSetId: a.setIds[0],
+        price: "5.00",
+        itemIds: (await setItemIds(a.setIds[0])).map((r) => r.itemId),
+      },
+      {
+        offerId: b.offerId,
+        offerSetId: b.setIds[0],
+        price: "5.00",
+        itemIds: (await setItemIds(b.setIds[0])).map((r) => r.itemId),
+      },
+    ]);
+    const lines = await prisma.saleLine.findMany({ where: { saleId }, select: { id: true } });
+    await swapSaleLineSet(userId, lines[0].id, a.setIds[1]);
+
+    assert.equal(await resetSaleLineSetChoices(userId, lines.map((l) => l.id)), 2);
+    const after = await prisma.saleLine.findMany({ where: { saleId }, select: { setChoicePending: true } });
+    assert.deepEqual(after.map((l) => l.setChoicePending), [true, true]);
+  });
+
+  it("refuses a line of another collector's sale, and writes nothing", async () => {
+    const { offerId, setIds } = await quantityOffer(2);
+    const saleId = await sale();
+    await addSaleLines(userId, saleId, [
+      {
+        offerId,
+        offerSetId: setIds[0],
+        price: "5.00",
+        itemIds: (await setItemIds(setIds[0])).map((r) => r.itemId),
+      },
+    ]);
+    const line = await lineOf(saleId);
+    await assert.rejects(resetSaleLineSetChoices("someone-else", [line.id]), /access denied/);
+    assert.equal((await lineOf(saleId)).setChoicePending, false);
+  });
+
+  it("refuses a set of copies on no offer — it has no other set to be", async () => {
+    const saleId = await sale();
+    const itemId = await copy();
+    const line = await prisma.saleLine.create({
+      data: { saleId, price: "1.00", items: { create: [{ itemId }] } },
+      select: { id: true },
+    });
+    await assert.rejects(
+      resetSaleLineSetChoices(userId, [line.id]),
+      (e: unknown) => e instanceof SaleActionBlockedError && e.reason === "no-offer"
+    );
   });
 });

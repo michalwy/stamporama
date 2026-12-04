@@ -22,6 +22,7 @@ import {
   removeSaleLines,
   SaleLinesGoneError,
   swapSaleLineSet,
+  resetSaleLineSetChoices,
   deleteSale,
   cancelSale,
   countBuyerCancelledSales,
@@ -426,6 +427,18 @@ export async function swapSaleLineSetAction(
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to change which set left on this line.");
+  }
+}
+
+/** Put these lines back to **Set not chosen** (#2776) — the undo of a choice made by mistake, the
+ * buyer's or the seller's. Nothing moves; the next choice does. */
+export async function resetSaleLineSetChoicesAction(lineIds: string[]): Promise<SaleActionState> {
+  const session = await getSession();
+  try {
+    await resetSaleLineSetChoices(session.user.id, lineIds);
+    return { status: "success" };
+  } catch (e) {
+    return fail(e, "Failed to reset the set choice.");
   }
 }
 
