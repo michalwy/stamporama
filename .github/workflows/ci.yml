@@ -187,11 +187,26 @@ jobs:
       - name: Run unit tests
         run: pnpm test:unit
 
-  integration:
-    name: Integration tests
+  # The integration suite runs as **four shards in parallel**, each on its own runner with its own
+  # Postgres (#2780). By 2026-12-04 it had grown to 439 files and ~2,700 s of worker time, which one
+  # four-core runner needs ~9.5 min for — the wall clock of every run. Split four ways, each shard
+  # finishes under `Static checks`. Node's `--test-shard=i/n` divides the sorted file list, so the
+  # four shards together run every file exactly once.
+  #
+  # The shards are **not** the required check: their contexts are `Integration tests (shard i/4)`.
+  # The required context `Integration tests` is the job below them, which keeps its name so `main`'s
+  # ruleset is untouched, and passes only when every shard succeeded.
+  integration-shard:
+    name: Integration tests (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+
+    strategy:
+      # Every shard runs to the end, so one red run reports every failing file, not a quarter of them.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     services:
       postgres:
@@ -249,7 +264,31 @@ jobs:
       # check that silently stopped running 141 files looks exactly like a fast one.
       # `scripts/e2e-db.sh` quotes its own copy for this reason; the two now agree.
       - name: Run integration tests
-        run: pnpm exec tsx --tsconfig tests/integration/tsconfig.json --test 'tests/integration/**/*.test.ts'
+        run: pnpm exec tsx --tsconfig tests/integration/tsconfig.json --test --test-shard=${{ matrix.shard }}/4 'tests/integration/**/*.test.ts'
+
+  # The required `Integration tests` context (#2780). It passes only when the shard matrix as a whole
+  # succeeded — `needs.<matrix>.result` is `success` only if every shard was — and fails on anything
+  # else, **a skipped shard included**: it runs under the same condition as the shards, so a shard
+  # skipped while this job runs means the suite did not run, and that must not read as green. When
+  # `Detect changes` answers `code=false` this job is skipped with the shards, exactly as the single
+  # job was.
+  integration:
+    name: Integration tests
+    runs-on: ubuntu-latest
+    needs: [changes, integration-shard]
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    timeout-minutes: 5
+
+    steps:
+      - name: Require every integration shard to have passed
+        env:
+          SHARDS: ${{ needs.integration-shard.result }}
+        run: |
+          if [ "$SHARDS" != "success" ]; then
+            echo "::error::The integration shards ended '$SHARDS', not 'success' — see the 'Integration tests (shard i/4)' jobs."
+            exit 1
+          fi
+          echo "All four integration shards passed."
 
   # The extension is a separate workspace package, excluded from the app's lint/typecheck. Its own
   # checks run here — notably the packaging tests (#288), whose output would otherwise only fail
