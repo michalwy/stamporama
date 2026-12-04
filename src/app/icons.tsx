@@ -136,6 +136,9 @@ import {
   ShoppingCart,
   Smartphone,
   Monitor,
+  Moon,
+  Sun,
+  SunMoon,
   SquareDashedMousePointer,
   Highlighter,
   SquarePlus,
@@ -232,6 +235,11 @@ const GLYPHS = {
   phone: Smartphone,
   /** The full app, seen from a phone screen (#2002) — the way back to the desk's screens. */
   desk: Monitor,
+  /** The sidebar's theme switch (#2778), one icon per mode it is in: always light, always dark,
+   *  and following the system (`Auto`), which is both. */
+  themeLight: Sun,
+  themeDark: Moon,
+  themeAuto: SunMoon,
   /** Taking a picture with the phone's camera (#2011). Not `snapshot`, which keeps the view on
    * screen as a photo. */
   camera: Camera,

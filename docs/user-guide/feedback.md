@@ -5,8 +5,7 @@ say so from where you are.
 
 ## From inside a collection
 
-Choose **Report a problem** at the bottom of the sidebar (the speech-bubble icon when the sidebar is
-folded). Pick what it is — a **problem**, an **idea** or a **question** — and write what you did,
+Choose **Report a problem** — the speech-bubble icon in the row at the bottom of the sidebar. Pick what it is — a **problem**, an **idea** or a **question** — and write what you did,
 what you expected and what happened.
 
 Sent with your words, so you do not have to describe your own machine: the address of the screen

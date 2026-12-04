@@ -67,7 +67,7 @@ interface TooltipProps {
   delay?: number;
 }
 
-type TooltipPlacement = "top" | "bottom" | "right";
+export type TooltipPlacement = "top" | "bottom" | "right";
 
 /** Gap between the trigger and the tooltip, in pixels (~0.4rem). */
 const GAP = 6;
