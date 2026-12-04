@@ -59,6 +59,7 @@ import type {
 } from "../core/messages";
 import { colnectCloseSaleBody, colnectCloseSalePath } from "../platform/colnect/sale-close";
 import {
+  COLNECT_MARKET_FETCH_TIMEOUT_MS,
   COLNECT_MARKET_INTERVAL_MS,
   COLNECT_MARKET_MAX_PAGES,
   colnectMarketPath,
@@ -846,7 +847,18 @@ async function readColnectMarket(colnectId: string): Promise<ColnectMarketFetchR
   let page = 1;
   for (; page <= Math.min(lastPage, COLNECT_MARKET_MAX_PAGES); page++) {
     if (page > 1) await new Promise((resolve) => setTimeout(resolve, COLNECT_MARKET_INTERVAL_MS));
-    const res = await fetch(colnectMarketPath(colnectId, page), { credentials: "include" });
+    let res: Response;
+    try {
+      res = await fetch(colnectMarketPath(colnectId, page), {
+        credentials: "include",
+        signal: AbortSignal.timeout(COLNECT_MARKET_FETCH_TIMEOUT_MS),
+      });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "TimeoutError") {
+        return { ok: false, error: `Colnect did not answer within ${COLNECT_MARKET_FETCH_TIMEOUT_MS / 1000} seconds` };
+      }
+      throw e;
+    }
     if (!res.ok) return { ok: false, error: `Colnect answered HTTP ${res.status}` };
     const doc = new DOMParser().parseFromString(await res.text(), "text/html");
     const read = readColnectMarketPage(doc);

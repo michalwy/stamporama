@@ -464,7 +464,10 @@ async function pumpMarket(): Promise<void> {
     );
     return;
   }
-  if (res.ok) {
+  // No answer at all (#2786) is a worker that went away mid-read; reported rather than left running.
+  if (!res) {
+    reportMarket(handoff.requestId, "error", "The Assistant stopped before the read finished. Try again.");
+  } else if (res.ok) {
     reportMarket(handoff.requestId, "done", describeMarketRead(res.read), JSON.stringify(res.read));
   } else reportMarket(handoff.requestId, "error", res.error);
 }

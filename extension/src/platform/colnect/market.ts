@@ -39,6 +39,10 @@ export const COLNECT_MARKET_MAX_PAGES = 10;
 /** The pause between two pages, or two items, of one read — a person paging through, not a burst. */
 export const COLNECT_MARKET_INTERVAL_MS = 1_000;
 
+/** How long one page of the read may take to arrive (#2786). Colnect answers in well under a second;
+ *  a fetch with no limit was one of the ways a read could wait for ever. */
+export const COLNECT_MARKET_FETCH_TIMEOUT_MS = 15_000;
+
 /**
  * Where one page of an item's listings is. Relative, for `list-write.ts`'s reason: a content script
  * that built an absolute address would be one edit away from asking some other site. Throws on an id

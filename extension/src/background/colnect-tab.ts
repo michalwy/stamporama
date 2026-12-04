@@ -1,3 +1,5 @@
+import { withTimeLimit } from "./time-limit";
+
 // Finding a Colnect page to act from — shared by the apply run (#689), the export refresh (#690) and
 // closing a listing (#729).
 //
@@ -13,6 +15,11 @@
 // fails with nothing on the other end — which is how closing a listing failed on the day it shipped.
 // So every tab handed back here has had `content.js` injected, as the popup and the listing fill do;
 // the script guards itself against running twice.
+
+/** How long a tab may take to accept the content script (#2786). Injecting answers in milliseconds
+ *  on a live page; a tab that takes longer has stopped answering — frozen in the background, or hung —
+ *  and every message sent to it would wait just as long, so it is passed over like a refusing one. */
+export const COLNECT_INJECT_TIMEOUT_MS = 10_000;
 
 /** Where a tab is opened when none is open. Colnect's own home, in English; the language of the page
  *  that ends up being used is read back off its URL where it matters (`list-export.ts`). */
@@ -40,10 +47,15 @@ export async function colnectTab(): Promise<number | null> {
 }
 
 /** Put the content script into a tab. False where the browser will not — a tab showing an error
- *  page, or one closed in the meantime — so the caller moves on to another tab. */
+ *  page, or one closed in the meantime — or does not within {@link COLNECT_INJECT_TIMEOUT_MS}, so the
+ *  caller moves on to another tab. */
 async function withContentScript(tabId: number): Promise<boolean> {
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+    await withTimeLimit(
+      chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] }),
+      COLNECT_INJECT_TIMEOUT_MS,
+      "The Colnect tab did not answer."
+    );
     return true;
   } catch {
     return false;

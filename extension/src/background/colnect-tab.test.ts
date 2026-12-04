@@ -1,6 +1,6 @@
-import { afterEach, describe, it } from "node:test";
+import { afterEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { colnectTab } from "./colnect-tab";
+import { COLNECT_INJECT_TIMEOUT_MS, colnectTab } from "./colnect-tab";
 
 // #1292: a Colnect tab open from before the Assistant was loaded has no content script, and a message
 // to it has nobody to answer. What is asserted is that no tab is handed back without the script having
@@ -12,7 +12,7 @@ interface FakeTab {
   discarded?: boolean;
 }
 
-function installChrome(open: FakeTab[], refuse: number[] = []) {
+function installChrome(open: FakeTab[], refuse: number[] = [], hang: number[] = []) {
   const seen = { injected: [] as number[], created: 0 };
   (globalThis as unknown as { chrome: unknown }).chrome = {
     tabs: {
@@ -27,6 +27,7 @@ function installChrome(open: FakeTab[], refuse: number[] = []) {
     scripting: {
       executeScript: async ({ target }: { target: { tabId: number } }) => {
         if (refuse.includes(target.tabId)) throw new Error("Cannot access contents of the page.");
+        if (hang.includes(target.tabId)) return new Promise(() => {});
         seen.injected.push(target.tabId);
         return [];
       },
@@ -36,6 +37,7 @@ function installChrome(open: FakeTab[], refuse: number[] = []) {
 }
 
 afterEach(() => {
+  mock.timers.reset();
   delete (globalThis as unknown as { chrome?: unknown }).chrome;
 });
 
@@ -66,5 +68,17 @@ describe("colnectTab (#1292)", () => {
   it("hands back no tab at all rather than one nothing is listening in", async () => {
     installChrome([], [99]);
     assert.equal(await colnectTab(), null);
+  });
+
+  // #2786: a tab whose renderer has stopped answering never settles the injection, and a run that
+  // waited on it waited for ever. It is passed over like a refusing one once the limit is up.
+  it("passes over a tab that does not take the script in time", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    const seen = installChrome([{ id: 5, status: "complete" }, { id: 6, status: "complete" }], [], [5]);
+    const found = colnectTab();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    mock.timers.tick(COLNECT_INJECT_TIMEOUT_MS);
+    assert.equal(await found, 6);
+    assert.deepEqual(seen.injected, [6]);
   });
 });
