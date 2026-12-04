@@ -1088,6 +1088,14 @@ export function SaleDetailPanel({
           setError(undefined);
           setDialog({ kind: "removeSets", lineIds });
         }}
+        onResetChoice={(lineIds) =>
+          // Back to *Set not chosen* (#2776). No confirmation: nothing moves, and choosing again is
+          // one click on the chip it brings back.
+          run(async () => {
+            const { resetSaleLineSetChoicesAction } = await import("@/app/actions/sales");
+            return resetSaleLineSetChoicesAction(lineIds);
+          })
+        }
         onRemoveCopy={(itemId, label) => {
           setError(undefined);
           setDialog({ kind: "removeCopy", itemId, label });
