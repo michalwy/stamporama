@@ -722,8 +722,8 @@ copies' numbers or where they are filed.
   collection's) and is saved with the link. The page opens in it, and the buyer can switch to another
   language from the list at the bottom of the page. It is translated into English, Polish, Spanish,
   German, French, Italian, Dutch, Portuguese and Czech; a buyer whose language is not among them
-  gets English, and the dialog says so. The page is written in your voice (*I have more than one
-  copy of what you bought…*) and shows the marketplace and order number, never your collection's name.
+  gets English, and the dialog says so. The page is worded neutrally (*Several copies are available…
+  Choose the one that should go in the parcel*), never in your first person, and shows the marketplace and order number, never your collection's name.
 
 ## Message to the buyer
 

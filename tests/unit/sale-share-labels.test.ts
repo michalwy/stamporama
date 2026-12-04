@@ -37,9 +37,29 @@ describe("the buyer's copy-choice page words (#2759)", () => {
     }
   });
 
-  it("says the intro in the seller's first person in English", () => {
-    assert.match(english.intro, /^I have more than one copy of what you bought/);
-    assert.match(english.intro, /I will pack\.$/);
+  it("words the choice neutrally, with no seller's first person and no 'the seller has' (#2766)", () => {
+    assert.match(english.intro, /^Several copies are available/);
+    // The seller's first-person words and *the seller has / will pack*, per language; a word matches
+    // only whole (letters on neither side), which `\b` cannot do for ę, í or ò.
+    const banned: Record<string, { words: string[]; seller: string }> = {
+      en: { words: ["I", "I'll", "me", "my"], seller: "the seller (has|will)" },
+      pl: { words: ["mam", "spakuję", "wyślę"], seller: "sprzedawca (ma|spakuje)" },
+      es: { words: ["tengo", "empaquetaré"], seller: "vendedor (tiene|empaquetará)" },
+      de: { words: ["ich", "packe"], seller: "Verkäufer (hat|packt)" },
+      fr: { words: ["j'ai", "j'emballerai"], seller: "vendeur (a|emballera)" },
+      it: { words: ["ho", "imballerò"], seller: "venditore (ha|imballerà)" },
+      nl: { words: ["ik", "heb"], seller: "verkoper (heeft|pakt)" },
+      pt: { words: ["tenho", "vou embalar"], seller: "vendedor (tem|embala)" },
+      cs: { words: ["mám", "zabalím"], seller: "prodávající (má|zabalí)" },
+    };
+    const pattern = (code: string) =>
+      new RegExp(`(?<!\\p{L})(${banned[code].words.join("|")}|${banned[code].seller})(?!\\p{L})`, "iu");
+    for (const code of SALE_SHARE_LANGUAGES) {
+      const labels = saleShareLabels(code);
+      for (const key of ["nothingLeft", "intro", "promptOne", "promptMany", "hint"] as const) {
+        assert.doesNotMatch(labels[key], pattern(code), `${code}.${key}`);
+      }
+    }
   });
 
   it("falls back to English for a language it has no words in", () => {
@@ -59,7 +79,7 @@ describe("the buyer's copy-choice page words (#2759)", () => {
   it("words the prompts and option labels in the language", () => {
     assert.equal(saleChoiceOptionLabel(1, "pl"), "Egzemplarz 2");
     assert.equal(saleChoiceOptionLabel(0), "Copy 1");
-    assert.match(saleChoicePrompt(3, "es"), /3 de este sello/);
+    assert.match(saleChoicePrompt(3, "es"), /3 ejemplares disponibles de este sello/);
     assert.equal(fillCount("{n} x", 4), "4 x");
   });
 });
