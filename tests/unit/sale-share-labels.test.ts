@@ -39,6 +39,7 @@ describe("the buyer's copy-choice page words (#2759)", () => {
 
   it("words the choice neutrally, with no seller's first person and no 'the seller has' (#2766)", () => {
     assert.match(english.intro, /^Several copies are available/);
+    assert.doesNotMatch(english.intro, /centring|perforation|cancel/, "the intro does not list differences");
     // The seller's first-person words and *the seller has / will pack*, per language; a word matches
     // only whole (letters on neither side), which `\b` cannot do for ę, í or ò.
     const banned: Record<string, { words: string[]; seller: string }> = {
