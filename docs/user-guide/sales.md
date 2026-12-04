@@ -715,7 +715,8 @@ prices, not the rest of your collection, not where the copies are filed.
 - **You always have the last word.** Opening **Choose set** and picking something else replaces
   their answer with yours, and the *Buyer chose* chip goes with it.
 - **A choice made by mistake can be taken back.** **Reset choice** in a sold unit's **⋮** menu — or
-  in the bar above the units for every ticked one — puts the unit back to **⚠ Set not chosen**,
+  in the bar above the units for every ticked one, or **Reset all choices** in the toolbar for the
+  whole sale at once — puts the unit back to **⚠ Set not chosen**,
   whoever chose: the buyer through the link or you through **Choose set**. Nothing moves: the copies,
   the price and your packing stay as they are, and the next choice is what moves them. The unit
   reappears on the buyer's page with nothing marked (until the sale is packed), and **Ask the buyer**

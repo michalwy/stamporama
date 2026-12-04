@@ -623,6 +623,13 @@ export function SoldUnitsView({
   // fewer units than it holds — which reads as a sale that lost a line, not as a filter.
   const [setFilterRaw, setSetFilter] = useState<SetChoiceFilter>("all");
   const pendingCount = useMemo(() => lines.filter((l) => l.setChoicePending).length, [lines]);
+  // Every unit whose set somebody chose — the buyer through the link or the seller through *Choose
+  // set* — for the sale-wide *Reset all choices* (#2782). Only a set sold through an offer has a
+  // choice to take back.
+  const chosenLineIds = useMemo(
+    () => lines.filter((l) => !l.setChoicePending && l.offerSetId !== null && l.offerId !== null).map((l) => l.id),
+    [lines]
+  );
   // Self-clearing: settle the last outstanding line and there is nothing left to select, so the
   // filter stops selecting rather than emptying the screen under the collector who just settled it.
   const setFilter: SetChoiceFilter = pendingCount > 0 ? setFilterRaw : "all";
@@ -772,6 +779,20 @@ export function SoldUnitsView({
               onClick={() => setSetFilter("pending")}
             />
           </div>
+        )}
+
+        {/* The whole sale at once (#2782): ticking every card to reach the bar's *Reset choice* read as
+            no such action at all. Shown in every grouping, and only while there is a choice to undo. */}
+        {chosenLineIds.length > 0 && (
+          <Tooltip content="Put every unit sold through an offer back to Set not chosen — clears your choices and the buyer's; copies, prices and packing stay">
+            <button
+              type="button"
+              onClick={() => onResetChoice(chosenLineIds)}
+              style={{ ...TOOLBAR_CHIP, cursor: "pointer", fontWeight: 600 }}
+            >
+              <Icon name="restore" size="sm" /> Reset all choices ({chosenLineIds.length})
+            </button>
+          </Tooltip>
         )}
 
         {primary === "lot" && (
