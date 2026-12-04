@@ -7,7 +7,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { signInPathFrom } from "@/lib/sign-in-return";
 import { phoneHomePath } from "@/lib/phone";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { ActionItemsBell } from "./action-items-bell";
 import { QuickJumpBox } from "./quick-jump-box";
 import { Icon, type IconName } from "@/app/icons";
@@ -17,7 +16,7 @@ import { useEscapeLayer } from "@/app/escape-stack";
 import { useAnchoredPlacement } from "@/app/use-anchored-placement";
 import { useSidebarFold } from "./shared/use-sidebar-fold";
 import { isSidebarFoldShortcut } from "./sidebar-fold";
-import { railIconButtonStyle } from "./sidebar-rail-style";
+import { FOOTER_BUTTON_SIZE, railIconButtonStyle } from "./sidebar-rail-style";
 import { ReportProblem } from "@/app/feedback/report-problem";
 import {
   SECTION_ICONS,
@@ -37,7 +36,8 @@ import {
   type NavNode,
 } from "./nav-entries";
 import { useSidebarPins } from "./shared/use-sidebar-pins";
-import { Tooltip } from "./shared/tooltip";
+import { Tooltip, type TooltipPlacement } from "./shared/tooltip";
+import { ThemeCycleButton } from "./theme-cycle-button";
 import { dragStyle, InsertionLine, showLineAt, useReorderList } from "./shared/reorder-list";
 import {
   movePinIds,
@@ -562,12 +562,17 @@ function RailLink({
   label,
   tint,
   active,
+  placement = "right",
+  size,
 }: {
   href: string;
   icon: IconName;
   label: string;
   tint: string | null;
   active: boolean;
+  /** Where the hint opens: beside the rail, or above the expanded sidebar's footer row (#2778). */
+  placement?: TooltipPlacement;
+  size?: string;
 }) {
   const router = useRouter();
   const [hovered, setHovered] = useState(false);
@@ -575,7 +580,7 @@ function RailLink({
   const activeColor = tint ? `var(--color-tag-${tint})` : "var(--color-accent)";
 
   return (
-    <Tooltip content={label} placement="right">
+    <Tooltip content={label} placement={placement}>
       <Link
         href={href}
         prefetch={false}
@@ -588,7 +593,7 @@ function RailLink({
         }}
         onMouseLeave={() => setHovered(false)}
         style={{
-          ...railIconButtonStyle(false),
+          ...railIconButtonStyle(false, size),
           color: active ? activeColor : tint ? `var(--color-tag-${tint})` : "var(--color-text-secondary)",
           background: active
             ? tint
@@ -1090,6 +1095,7 @@ export function CollectionSidebar({
             tint={null}
             active={false}
           />
+          <ThemeCycleButton placement="right" />
           <ReportProblem collectionSlug={collectionSlug}>
             {(open) => (
               <Tooltip content="Report a problem" placement="right">
@@ -1225,7 +1231,9 @@ export function CollectionSidebar({
         ))}
       </nav>
 
-      {/* Footer */}
+      {/* Footer (#2778): the rarely used account actions as one row of icons, each named by its
+          hint and its accessible name, rather than six full-width rows. The same buttons as the
+          folded rail's foot, in the same order. */}
       <div
         style={{
           padding: "0.5rem",
@@ -1235,80 +1243,68 @@ export function CollectionSidebar({
           gap: "0.125rem",
         }}
       >
-        {/* The way out of this collection. A link, not a switcher: changing collection happens
-            rarely enough that a dropdown in the header was a permanent control for an occasional
-            act, and the collections page already lists them all. Never `active` — it is not one of
-            this collection's screens. */}
-        <NavItem
-          href="/collections"
-          icon={<Icon name="collections" />}
-          label="All collections"
-          active={false}
-        />
-        <NavItem
-          href={`${base}/settings`}
-          icon={<Icon name="settings" />}
-          label="Settings"
-          active={isNavScreenActive(pathname, base, { path: "/settings" })}
-        />
-        {/* The way to the phone start screen (#2002, ADR-0072 §3), for a desk page opened on a phone
-            — there is no redirect by device. Never `active`: a phone screen has no sidebar. */}
-        <NavItem
-          href={phoneHomePath(collectionSlug)}
-          icon={<Icon name="phone" />}
-          label="Phone screens"
-          active={false}
-        />
-        <div style={{ padding: "0.375rem 0.75rem" }}>
-          <ThemeToggle />
-        </div>
-        {/* "Report a problem" (#2720): sends a remark about the app itself, with the screen's
-            address and the browser attached. */}
-        <ReportProblem collectionSlug={collectionSlug}>
-          {(open) => (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          {/* The way out of this collection. A link, not a switcher: changing collection happens
+              rarely enough that a dropdown in the header was a permanent control for an occasional
+              act, and the collections page already lists them all. Never `active` — it is not one
+              of this collection's screens. */}
+          <RailLink
+            href="/collections"
+            icon="collections"
+            label="All collections"
+            tint={null}
+            active={false}
+            placement="top"
+            size={FOOTER_BUTTON_SIZE}
+          />
+          <RailLink
+            href={`${base}/settings`}
+            icon="settings"
+            label="Settings"
+            tint={null}
+            active={isNavScreenActive(pathname, base, { path: "/settings" })}
+            placement="top"
+            size={FOOTER_BUTTON_SIZE}
+          />
+          {/* The way to the phone start screen (#2002, ADR-0072 §3), for a desk page opened on a
+              phone — there is no redirect by device. Never `active`: a phone screen has no sidebar. */}
+          <RailLink
+            href={phoneHomePath(collectionSlug)}
+            icon="phone"
+            label="Phone screens"
+            tint={null}
+            active={false}
+            placement="top"
+            size={FOOTER_BUTTON_SIZE}
+          />
+          <ThemeCycleButton placement="top" size={FOOTER_BUTTON_SIZE} />
+          {/* "Report a problem" (#2720): sends a remark about the app itself, with the screen's
+              address and the browser attached. */}
+          <ReportProblem collectionSlug={collectionSlug}>
+            {(open) => (
+              <Tooltip content="Report a problem">
+                <button
+                  type="button"
+                  aria-label="Report a problem"
+                  onClick={open}
+                  style={railIconButtonStyle(false, FOOTER_BUTTON_SIZE)}
+                >
+                  <Icon name="feedback" />
+                </button>
+              </Tooltip>
+            )}
+          </ReportProblem>
+          <Tooltip content="Sign out" align="end">
             <button
               type="button"
-              onClick={open}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                padding: "0.5rem 0.75rem",
-                borderRadius: "0.375rem",
-                fontSize: "0.875rem",
-                color: "var(--color-text-secondary)",
-                background: "transparent",
-                border: "none",
-                cursor: "pointer",
-                width: "100%",
-                textAlign: "left",
-              }}
+              aria-label="Sign out"
+              onClick={() => void signOut()}
+              style={railIconButtonStyle(false, FOOTER_BUTTON_SIZE)}
             >
-              <Icon name="feedback" />
-              Report a problem
+              <Icon name="signOut" />
             </button>
-          )}
-        </ReportProblem>
-        <button
-          onClick={() => void signOut()}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "0.5rem",
-            padding: "0.5rem 0.75rem",
-            borderRadius: "0.375rem",
-            fontSize: "0.875rem",
-            color: "var(--color-text-secondary)",
-            background: "transparent",
-            border: "none",
-            cursor: "pointer",
-            width: "100%",
-            textAlign: "left",
-          }}
-        >
-          <Icon name="signOut" />
-          Sign out
-        </button>
+          </Tooltip>
+        </div>
         <p
           style={{
             margin: 0,

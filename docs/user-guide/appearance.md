@@ -10,7 +10,7 @@ Stamporama supports light and dark themes.
 
 ## Changing the theme
 
-Use the theme toggle to switch between Light, Dark, and Auto. On collection pages, the toggle is in the sidebar. On the collections list page, it is in the top header bar.
+Use the theme toggle to switch between Light, Dark, and Auto. On collection pages it is one icon in the sidebar's footer — a sun for Light, a moon for Dark, sun and moon together for Auto — and each click switches to the next mode, Light → Dark → Auto; hover it to see which mode is on and which comes next. On the collections list page, it is the Light / Dark / Auto switch in the top header bar.
 
 Your choice is saved in the browser and persists across sessions. It does not require an account setting — each browser remembers its own preference independently.
 
