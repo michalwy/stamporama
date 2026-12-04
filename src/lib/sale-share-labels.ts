@@ -4,8 +4,8 @@ import { normalizeLanguage } from "./languages";
 // which the buyer can switch on the page itself.
 //
 // The wording is neutral and impersonal (the owner, 2026-12-04, #2766): no seller's first person
-// (*I have more than one copy…*) and no *the seller has…*; copies *are available* and *go in the
-// parcel*. The seller is named only where the buyer is told to contact them. Every
+// (*I have more than one copy…*) and no *the seller has…*; copies *are available*. The intro does
+// not list how the copies differ (the owner, 2026-12-04). The seller is named only where the buyer is told to contact them. Every
 // word the buyer can read is here: the heading, the subtitle, the intro, the questions and hints, the
 // save states, the notices about a closed question and the refusals a dead link gives. What is **not**
 // here is data: the stamp names and catalogue numbers come from the sale as they always did.
@@ -59,7 +59,7 @@ const EN: SaleShareLabels = {
   nothingLeft:
     "There is nothing left to choose on this order. The copies for the parcel have already been chosen. You can close this page.",
   intro:
-    "Several copies are available, and they are not identical: the centring, the perforation and the cancel differ. Choose the one that should go in the parcel.",
+    "Several copies are available. Choose the ones you like best.",
   promptOne: "One copy of this stamp is still available. Confirm it and it will go in the parcel.",
   promptMany: "{n} copies of this stamp are available. Which one would you like?",
   hint: "You can change this until the parcel is packed.",
@@ -88,7 +88,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     nothingLeft:
       "Nie ma już nic do wyboru w tym zamówieniu. Egzemplarze do paczki zostały już wybrane. Możesz zamknąć tę stronę.",
     intro:
-      "Dostępnych jest kilka egzemplarzy i nie są identyczne: różnią się centrowaniem, ząbkowaniem i stemplem. Wybierz ten, który ma trafić do paczki.",
+      "Dostępnych jest kilka egzemplarzy. Wybierz te, które najbardziej Ci odpowiadają.",
     promptOne: "Dla tego znaczka dostępny jest jeszcze jeden egzemplarz. Potwierdź go, a trafi do paczki.",
     promptMany: "Dostępne egzemplarze tego znaczka: {n}. Który chcesz dostać?",
     hint: "Możesz to zmienić do czasu spakowania paczki.",
@@ -114,7 +114,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     nothingLeft:
       "No queda nada por elegir en este pedido. Los ejemplares del paquete ya están elegidos. Puedes cerrar esta página.",
     intro:
-      "Hay varios ejemplares disponibles y no son idénticos: el centrado, el dentado y el matasellos son distintos. Elige el que debe ir en el paquete.",
+      "Hay varios ejemplares disponibles. Elige los que más te gusten.",
     promptOne: "Queda un ejemplar disponible de este sello. Confírmalo e irá en el paquete.",
     promptMany: "Hay {n} ejemplares disponibles de este sello. ¿Cuál prefieres?",
     hint: "Puedes cambiarlo mientras el paquete no esté preparado.",
@@ -140,7 +140,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     nothingLeft:
       "Bei dieser Bestellung gibt es nichts mehr auszuwählen. Die Exemplare für das Paket stehen bereits fest. Sie können diese Seite schließen.",
     intro:
-      "Es sind mehrere Exemplare verfügbar, und sie sind nicht identisch: Zentrierung, Zähnung und Stempel unterscheiden sich. Wählen Sie das Exemplar, das in das Paket kommen soll.",
+      "Es sind mehrere Exemplare verfügbar. Wählen Sie die aus, die Ihnen am besten gefallen.",
     promptOne: "Für diese Marke ist noch ein Exemplar verfügbar. Bestätigen Sie es, und es kommt in das Paket.",
     promptMany: "Von dieser Marke sind {n} Exemplare verfügbar. Welches möchten Sie?",
     hint: "Sie können das ändern, bis das Paket gepackt ist.",
@@ -166,7 +166,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     nothingLeft:
       "Il n'y a plus rien à choisir sur cette commande. Les exemplaires du colis sont déjà choisis. Vous pouvez fermer cette page.",
     intro:
-      "Plusieurs exemplaires sont disponibles, et ils ne sont pas identiques : le centrage, la dentelure et l'oblitération diffèrent. Choisissez celui qui doit partir dans le colis.",
+      "Plusieurs exemplaires sont disponibles. Choisissez ceux qui vous conviennent le mieux.",
     promptOne: "Un exemplaire est encore disponible pour ce timbre. Confirmez-le et il partira dans le colis.",
     promptMany: "{n} exemplaires de ce timbre sont disponibles. Lequel souhaitez-vous ?",
     hint: "Vous pouvez modifier ce choix jusqu'à ce que le colis soit emballé.",
@@ -192,7 +192,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     nothingLeft:
       "Non c'è più nulla da scegliere in questo ordine. Gli esemplari per il pacco sono già stati decisi. Puoi chiudere questa pagina.",
     intro:
-      "Sono disponibili più esemplari e non sono identici: centratura, dentellatura e annullo differiscono. Scegli quello che deve andare nel pacco.",
+      "Sono disponibili più esemplari. Scegli quelli che preferisci.",
     promptOne: "Per questo francobollo è ancora disponibile un esemplare. Confermalo e andrà nel pacco.",
     promptMany: "Di questo francobollo sono disponibili {n} esemplari. Quale preferisci?",
     hint: "Puoi cambiare la scelta finché il pacco non viene imballato.",
@@ -218,7 +218,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     nothingLeft:
       "Er valt niets meer te kiezen bij deze bestelling. De exemplaren voor het pakket liggen al vast. U kunt deze pagina sluiten.",
     intro:
-      "Er zijn meerdere exemplaren beschikbaar en ze zijn niet identiek: de centrering, de tanding en de afstempeling verschillen. Kies het exemplaar dat in het pakket moet.",
+      "Er zijn meerdere exemplaren beschikbaar. Kies de exemplaren die u het meest aanspreken.",
     promptOne: "Van deze postzegel is nog één exemplaar beschikbaar. Bevestig het en het gaat in het pakket.",
     promptMany: "Van deze postzegel zijn {n} exemplaren beschikbaar. Welke wilt u?",
     hint: "U kunt dit wijzigen totdat het pakket is ingepakt.",
@@ -244,7 +244,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     nothingLeft:
       "Não há mais nada a escolher nesta encomenda. Os exemplares para a encomenda já foram escolhidos. Pode fechar esta página.",
     intro:
-      "Há vários exemplares disponíveis, e não são idênticos: a centragem, o denteado e a obliteração diferem. Escolha o que deve seguir na encomenda.",
+      "Há vários exemplares disponíveis. Escolha os que mais lhe agradam.",
     promptOne: "Resta um exemplar disponível deste selo. Confirme-o e seguirá na encomenda.",
     promptMany: "Há {n} exemplares disponíveis deste selo. Qual prefere?",
     hint: "Pode alterar a escolha até a encomenda ser embalada.",
@@ -270,7 +270,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     nothingLeft:
       "V této objednávce už není co vybírat. Kusy do zásilky jsou už určeny. Tuto stránku můžete zavřít.",
     intro:
-      "K dispozici je více kusů a nejsou stejné: liší se centrací, zoubkováním a razítkem. Vyberte ten, který má jít do zásilky.",
+      "K dispozici je více kusů. Vyberte si ty, které vám nejvíce vyhovují.",
     promptOne: "Pro tuto známku zbývá ještě jeden kus. Potvrďte ho a půjde do zásilky.",
     promptMany: "Počet dostupných kusů této známky: {n}. Který chcete?",
     hint: "Můžete to změnit, dokud zásilka nebude zabalená.",
