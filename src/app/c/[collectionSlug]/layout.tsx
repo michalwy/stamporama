@@ -74,6 +74,7 @@ export default async function CollectionLayout({
           <CatalogSearchScopeProvider collectionId={collection.id} vendors={catalogVendors}>
             {/* The sidebar beside the screen, or no sidebar on a phone screen (#2002). */}
             <CollectionFrame
+              collectionSlug={collectionSlug}
               sidebar={
                 <CollectionSidebar
                   collectionSlug={collectionSlug}

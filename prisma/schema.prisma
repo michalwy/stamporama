@@ -26,6 +26,12 @@ model User {
   // remembered, and again once that collection is deleted.
   phoneCollectionId String?
   phoneCollection   Collection?  @relation("PhoneCollection", fields: [phoneCollectionId], references: [id], onDelete: SetNull)
+  // The collection signing in opens (#2765): the last one a desk screen was opened in, kept for the
+  // account so it holds on another computer and across signing in again. Only a desk screen sets it —
+  // the phone keeps its own above. Null when none is remembered, and again once that collection is
+  // deleted.
+  deskCollectionId  String?
+  deskCollection    Collection?  @relation("DeskCollection", fields: [deskCollectionId], references: [id], onDelete: SetNull)
   // Unused since #2729: administrators are the accounts whose email is listed in `ADMIN_EMAILS`
   // (`admin-access.ts`). The column, added by #2719, stays because dropping it would be a
   // destructive migration; nothing reads or writes it.
@@ -166,6 +172,8 @@ model Collection {
   owner           User              @relation("CollectionOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   // The accounts whose phone opens here (#2574) — the owner's at most.
   phoneUsers      User[]            @relation("PhoneCollection")
+  // The accounts whose sign-in opens here (#2765) — the owner's at most.
+  deskUsers       User[]            @relation("DeskCollection")
   defaultScanningProfile ScanningProfile? @relation("CollectionDefaultScanningProfile", fields: [defaultScanningProfileId], references: [id], onDelete: NoAction)
   scanningProfiles ScanningProfile[] @relation("CollectionScanningProfiles")
   collectionAreas CollectionArea[]

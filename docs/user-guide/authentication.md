@@ -35,9 +35,11 @@ If your credentials are incorrect, an error message is shown and you can try aga
 
 **Back to the screen you came from.** If being sent to the sign-in page interrupted you — on an intake sheet, an offer, an album page — signing in returns you there rather than to your collections page, so you do not have to find it again through the sidebar. This works whether you signed out yourself or the session ended for one of the reasons below.
 
-You are taken to your **collections page** instead when there is no screen to return to: you opened `/sign-in` deliberately, or you were signed out by something happening in the background rather than by a screen you were looking at.
+**Otherwise, into the collection you used last.** When there is no screen to return to — you opened `/sign-in` deliberately, or you were signed out by something happening in the background rather than by a screen you were looking at — signing in opens the collection you last worked in at the desk, straight on its home screen. It is remembered for your account, so it holds on another computer too. Opening Stamporama's address while already signed in does the same.
 
-Only a screen of Stamporama itself is ever returned to. An address on the sign-in URL pointing anywhere else is ignored — you are taken to your collections page, with nothing to read and nothing to do.
+You are taken to your **collections page** instead when no collection is remembered yet, or the one remembered has since been deleted. **All collections** at the bottom of a collection's sidebar always leads to that page, so switching takes one click. The [phone screens](phone.md) remember a collection of their own: what you open on the phone does not change where the desk starts, and the other way round.
+
+Only a screen of Stamporama itself is ever returned to. An address on the sign-in URL pointing anywhere else is ignored — you are taken where signing in goes without one, with nothing to read and nothing to do.
 
 ## Staying signed in
 

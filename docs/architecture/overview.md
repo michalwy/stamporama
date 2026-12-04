@@ -82,6 +82,12 @@ http and https. Every other screen is desktop-only, with no breakpoints (`docs/a
 has several: the last one a phone screen was opened in, kept on the account and set only from a
 phone screen.
 
+`User.deskCollectionId?` (#2765, FK `SetNull`) is the desk's counterpart: the collection signing in
+opens when there is no screen to return to — the last one a desk screen was opened in, set only from
+a desk screen (`CollectionFrame` mounts `DeskCollectionMemory`). `/` (`src/app/page.tsx`, the
+`SIGN_IN_LANDING`) redirects to it, or to `/collections` when none is remembered (`deskStartPath`,
+`src/lib/desk-collection.ts`, pure).
+
 ### Behind a reverse proxy
 
 Nearly every self-hosted deployment sits behind one — nginx, Caddy, a Cloudflare tunnel — and there
