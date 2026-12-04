@@ -1,13 +1,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  countOwnShareLinkVisits,
   describeUserAgent,
   hasShareLinkVisits,
   isShareLinkKind,
   shareLinkStatus,
   shareLinkVisitCutoff,
+  shownShareLinks,
   summarizeShareLinkVisits,
   visitCountText,
+  type ShareLinkHistory,
   type ShareLinkVisitData,
 } from "../../src/lib/share-link-visit-rules";
 
@@ -115,5 +118,63 @@ describe("the 90 days", () => {
   it("ends exactly 90 days before now", () => {
     const now = new Date("2026-11-17T12:00:00.000Z");
     assert.equal(shareLinkVisitCutoff(now).toISOString(), "2026-08-19T12:00:00.000Z");
+  });
+});
+
+describe("the Visit history window's filter (#2784)", () => {
+  const visit = (id: string, own: boolean): ShareLinkVisitData => ({
+    id,
+    at: "2026-12-04T18:00:00.000Z",
+    ipAddress: "203.0.113.1",
+    userAgent: null,
+    own,
+  });
+  const history: ShareLinkHistory = {
+    links: [
+      {
+        id: "current",
+        createdAt: "2026-12-04T10:00:00.000Z",
+        endedAt: null,
+        status: "current",
+        visits: [visit("a", true), visit("b", false), visit("c", true)],
+      },
+      {
+        id: "replaced",
+        createdAt: "2026-12-03T10:00:00.000Z",
+        endedAt: "2026-12-04T10:00:00.000Z",
+        status: "replaced",
+        visits: [visit("d", true)],
+      },
+      { id: "withdrawn", createdAt: "2026-12-01T10:00:00.000Z", endedAt: null, status: "withdrawn", visits: [] },
+    ],
+  };
+
+  it("hides the collector's own visits and says how many per link, keeping every link", () => {
+    const shown = shownShareLinks(history, false);
+    assert.deepEqual(
+      shown.map((s) => [s.link.id, s.visits.map((v) => v.id), s.hiddenOwn]),
+      [
+        ["current", ["b"], 2],
+        ["replaced", [], 1],
+        ["withdrawn", [], 0],
+      ]
+    );
+  });
+
+  it("shows everything, in order, once the switch is on", () => {
+    const shown = shownShareLinks(history, true);
+    assert.deepEqual(
+      shown.map((s) => [s.link.id, s.visits.map((v) => v.id), s.hiddenOwn]),
+      [
+        ["current", ["a", "b", "c"], 0],
+        ["replaced", ["d"], 0],
+        ["withdrawn", [], 0],
+      ]
+    );
+  });
+
+  it("counts the collector's own visits across every link", () => {
+    assert.equal(countOwnShareLinkVisits(history), 3);
+    assert.equal(countOwnShareLinkVisits({ links: [] }), 0);
   });
 });

@@ -2,13 +2,21 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { DialogBody, DialogFooter, DialogPrimaryButton, DialogSecondaryButton, DialogShell } from "@/app/dialog-shell";
+import {
+  DialogFooter,
+  DialogPrimaryButton,
+  DialogSecondaryButton,
+  DialogShell,
+  PICKER_DIALOG_HEIGHT,
+} from "@/app/dialog-shell";
 import { Tooltip } from "./tooltip";
 import {
+  countOwnShareLinkVisits,
   currentShareLink,
   describeUserAgent,
   hasShareLinkVisits,
   SHARE_LINK_VISIT_RETENTION_DAYS,
+  shownShareLinks,
   summarizeShareLinkVisits,
   visitCountText,
   type ShareLinkHistory,
@@ -146,6 +154,10 @@ const HEAD_CELL: React.CSSProperties = {
   fontSize: "0.75rem",
   fontWeight: 600,
   color: "var(--color-text-muted)",
+  // The column names stay over the rows while a long list scrolls under them (#2784).
+  position: "sticky",
+  top: 0,
+  background: "var(--color-bg-elevated)",
 };
 
 const YOU_CHIP: React.CSSProperties = {
@@ -160,7 +172,15 @@ const YOU_CHIP: React.CSSProperties = {
   border: "1px solid var(--color-border)",
 };
 
-/** Every visit of every link the subject has had, one row each, newest first, grouped by link. */
+/**
+ * Every visit of every link the subject has had, one row each, newest first, grouped by link.
+ *
+ * A large window of fixed size whose list scrolls inside it (#2784): with dozens of visits the window
+ * used to grow past the screen. The explanation, the filter and *Close* stay in view. The collector's
+ * own visits are **hidden until the switch shows them** (the owner, 2026-12-04) — the window is opened
+ * to see who else read the link, and the collector's own checks of it are most of the rows. The
+ * switch is not remembered: every opening starts with them hidden.
+ */
 export function ShareLinkVisitHistoryDialog({
   collectionId,
   kind,
@@ -175,25 +195,75 @@ export function ShareLinkVisitHistoryDialog({
   onClose: () => void;
 }) {
   const { data, isLoading, isError } = useShareLinkHistory(collectionId, kind, subjectId, version);
+  const [showOwn, setShowOwn] = useState(false);
+  const ownCount = data ? countOwnShareLinkVisits(data) : 0;
+  const shown = data ? shownShareLinks(data, showOwn) : [];
 
   return (
-    <DialogShell title="Visit history" onClose={onClose} maxWidth="48rem" zIndexBase={200}>
-      <DialogBody>
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+    <DialogShell title="Visit history" onClose={onClose} maxWidth="64rem" height={PICKER_DIALOG_HEIGHT} zIndexBase={200}>
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          gap: "1rem",
+          padding: "1.5rem 1.5rem 0",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "1.5rem", flexShrink: 0 }}>
           <p style={META}>
             Every opening of the page, a reload included, kept for {SHARE_LINK_VISIT_RETENTION_DAYS} days. The
             address is shown as it arrived. Times are in your time zone.
           </p>
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.5rem",
+              flexShrink: 0,
+              fontSize: "0.8125rem",
+              fontWeight: 500,
+              whiteSpace: "nowrap",
+              color: ownCount === 0 ? "var(--color-text-muted)" : "var(--color-text-primary)",
+              cursor: ownCount === 0 ? "default" : "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={showOwn}
+              disabled={ownCount === 0}
+              onChange={(e) => setShowOwn(e.target.checked)}
+              style={{ cursor: ownCount === 0 ? "default" : "pointer" }}
+            />
+            Show my own visits ({ownCount})
+          </label>
+        </div>
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: "auto",
+            display: "flex",
+            flexDirection: "column",
+            gap: "1.25rem",
+            paddingBottom: "1.5rem",
+          }}
+        >
           {isLoading && <p style={META}>Loading…</p>}
           {isError && <p style={{ ...META, color: "var(--color-error)" }}>Could not read the visits. Please try again.</p>}
-          {data?.links.map((link) => (
+          {shown.map(({ link, visits, hiddenOwn }) => (
             <section key={link.id}>
               <h3 style={{ margin: 0, fontSize: "0.875rem", fontWeight: 600, color: "var(--color-text-primary)" }}>
                 {STATUS_HEADING[link.status]}
                 <span style={{ fontWeight: 400, color: "var(--color-text-muted)" }}> · {linkSubheading(link)}</span>
               </h3>
-              {link.visits.length === 0 ? (
-                <p style={{ ...META, marginTop: "0.375rem" }}>Not opened yet.</p>
+              {visits.length === 0 ? (
+                <p style={{ ...META, marginTop: "0.375rem" }}>
+                  {hiddenOwn > 0
+                    ? `Opened only by you (${hiddenOwn} ${hiddenOwn === 1 ? "visit" : "visits"}, hidden).`
+                    : "Not opened yet."}
+                </p>
               ) : (
                 <table style={{ width: "100%", borderCollapse: "collapse", marginTop: "0.375rem", fontSize: "0.8125rem" }}>
                   <thead>
@@ -204,7 +274,7 @@ export function ShareLinkVisitHistoryDialog({
                     </tr>
                   </thead>
                   <tbody>
-                    {link.visits.map((visit) => (
+                    {visits.map((visit) => (
                       <tr key={visit.id}>
                         <td style={{ ...CELL, whiteSpace: "nowrap" }}>
                           {visitTimeText(visit.at)}
@@ -230,7 +300,7 @@ export function ShareLinkVisitHistoryDialog({
             </section>
           ))}
         </div>
-      </DialogBody>
+      </div>
       <DialogFooter>
         <DialogPrimaryButton type="button" onClick={onClose}>
           Close

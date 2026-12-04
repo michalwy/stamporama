@@ -163,3 +163,32 @@ export function visitCountText(summary: ShareLinkVisitSummary): string {
   const buyers = `${summary.visits} ${summary.visits === 1 ? "visit" : "visits"}`;
   return summary.ownVisits > 0 ? `${buyers} + ${summary.ownVisits} yours` : buyers;
 }
+
+// ── What the *Visit history* window shows ────────────────────────────────────────────────────────
+
+/** One link as the *Visit history* window draws it: the visits shown, and how many of the collector's
+ *  own the filter hid. */
+export interface ShownShareLink {
+  link: ShareLinkHistoryEntry;
+  visits: ShareLinkVisitData[];
+  hiddenOwn: number;
+}
+
+/**
+ * The window's links with the collector's own visits left out unless `showOwn` (#2784). Own visits
+ * are hidden by default — the owner, 2026-12-04 — because a link is usually checked many times by
+ * the collector and the window is opened to see who *else* read it. Every link stays, so one whose
+ * visits were all the collector's can say so rather than vanish.
+ */
+export function shownShareLinks(history: ShareLinkHistory, showOwn: boolean): ShownShareLink[] {
+  return history.links.map((link) => {
+    if (showOwn) return { link, visits: link.visits, hiddenOwn: 0 };
+    const visits = link.visits.filter((visit) => !visit.own);
+    return { link, visits, hiddenOwn: link.visits.length - visits.length };
+  });
+}
+
+/** The collector's own visits across every link of a history — the count beside the switch. */
+export function countOwnShareLinkVisits(history: ShareLinkHistory): number {
+  return history.links.reduce((sum, link) => sum + link.visits.filter((visit) => visit.own).length, 0);
+}

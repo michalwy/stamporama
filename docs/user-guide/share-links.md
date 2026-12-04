@@ -24,6 +24,14 @@ visitor's **IP address** exactly as it arrived (no lookup of who or where it is)
 system** it came from — *Chrome · Android*, *Safari · iOS*, *Facebook app · Android*. Hover the browser
 to see the full text the browser sent.
 
+The window is large and the list scrolls inside it, so a long history never pushes it off the screen.
+
+**Your own visits are hidden when the window opens.** Each time you check the link yourself — *Open as
+the buyer sees it*, or opening the address while signed in — the visit is recorded and marked *You*,
+and those checks would otherwise be most of the list. Tick **Show my own visits** (the number beside it
+says how many there are) to see them among the others; the next time you open the window they are
+hidden again. A link that only you have opened says so instead of showing an empty table.
+
 - **A visit is an opening of the page**, a reload included. The photos and files the page loads are
   not visits, and moving around inside a page already open (the grouping chips on a trade's page) is
   not a new one.
