@@ -33,6 +33,7 @@ export function SelectableStampNode({
   primaryVendorId,
   isLast,
   onPick,
+  onEdit,
   onNewVariant,
   onNewVariantRange,
   narrowed,
@@ -48,6 +49,9 @@ export function SelectableStampNode({
   primaryVendorId: string | null;
   isLast: boolean;
   onPick: (node: StampNodeData, unknownVariant: boolean) => void;
+  /** Open this stamp's own edit dialog over the picker (#2790) — a mistake spotted while picking is
+   *  fixed where it was seen. A button of its own: the row's press picks, and edit never does. */
+  onEdit?: (node: StampNodeData) => void;
   onNewVariant?: (parentStampId: string) => void;
   /** Adds a whole lettered run under this stamp in one save (#722) — the same addition as
    *  `onNewVariant`, for the case where the catalogue splits the stamp into `240a`…`240f`. Offered
@@ -219,6 +223,25 @@ export function SelectableStampNode({
                     Xay → XayI` by design (#54), so `3a` takes `3a1` exactly as `3` takes `3a`. The
                     issue list's own "Add child stamp" has always allowed this — only the picker
                     stopped at the first level. */}
+                {/* Before the creates: correcting the stamp in front of you comes before adding
+                    to it (#2790). */}
+                {onEdit && (
+                  <Tooltip content="Edit this stamp" style={{ flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      aria-label="Edit this stamp"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEdit(node);
+                      }}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      style={{ ...CREATE_LINK_STYLE, padding: "0.15rem 0.45rem" }}
+                    >
+                      <Icon name="edit" size="xs" /> edit
+                    </button>
+                  </Tooltip>
+                )}
+
                 {onNewVariant && (
                   <Tooltip content="Add a variant under this stamp" style={{ flexShrink: 0 }}>
                     <button
@@ -294,6 +317,7 @@ export function SelectableStampNode({
             primaryVendorId={primaryVendorId}
             isLast={isLast && i === children.length - 1}
             onPick={onPick}
+            onEdit={onEdit}
             onNewVariant={onNewVariant}
             onNewVariantRange={onNewVariantRange}
             narrowed={narrowed}

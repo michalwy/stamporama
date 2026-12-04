@@ -43,7 +43,9 @@ import {
   createIssueAction,
   addStampToIssueAction,
   addVariantRangeAction,
+  updateIssueAction,
 } from "@/app/actions/issues";
+import { updateStampWithCatalogAction } from "@/app/actions/stamps";
 import { ListFilterSidebar } from "@/app/c/[collectionSlug]/shared/list-filter-sidebar";
 import { useCollectionFilterStore } from "@/app/c/[collectionSlug]/shared/use-collection-filter-store";
 import { usePersistedSearch } from "@/app/c/[collectionSlug]/shared/use-persisted-search";
@@ -103,6 +105,7 @@ import { SelectableStampNode } from "./selectable-stamp-node";
 import { usePickerTreeState, type PickerTree } from "./use-picker-tree-state";
 import { PhotoThumb } from "./photo-thumb";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
+import { Icon } from "@/app/icons";
 import { IssueFormatFilter } from "@/app/c/[collectionSlug]/shared/issue-format-filter";
 import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collectionSlug]/shared/umbrella-prices-question";
 import { CaretCell } from "@/app/c/[collectionSlug]/shared/cell-target";
@@ -118,7 +121,11 @@ import {
 type CreateState =
   | { kind: "issue"; areaId: string | null }
   | { kind: "stamp"; issue: IssueListItem; parent?: StampNodeData }
-  | { kind: "variant-range"; issue: IssueListItem; parent: StampNodeData };
+  | { kind: "variant-range"; issue: IssueListItem; parent: StampNodeData }
+  // Correcting what is already there, over the picker as the creates are (#2790): the stamp or the
+  // issue in front of the collector, through the very dialogs the Issues list edits them with.
+  | { kind: "edit-stamp"; issue: IssueListItem; stamp: StampNodeData }
+  | { kind: "edit-issue"; issue: IssueListItem };
 
 // ── Styles ──────────────────────────────────────────────────────────────────
 
@@ -302,7 +309,7 @@ export function StampPickerBrowser({
   const pickerTree = usePickerTreeState(collectionId);
   const [isPending, startTransition] = useTransition();
   const askUmbrella = useUmbrellaPricesQuestion();
-  const { invalidatePickerData } = useInvalidateInventory();
+  const { invalidatePickerData, invalidateList } = useInvalidateInventory();
   const { invalidateStampsAndIssues } = useInvalidateStampsAndIssues();
   const router = useRouter();
 
@@ -502,6 +509,37 @@ export function StampPickerBrowser({
     });
   }
 
+  /** An edit from the picker landed (#2790). The picker's own rows re-read, as after a create, and
+   * so does everything else that names the stamp or issue — the Issues and Stamps lists (#918), the
+   * copies that carry it, and the server-rendered page behind the dialog. The picker stays open on
+   * the tree it was left on: the collector was in the middle of picking. */
+  function afterEdit() {
+    setCreate(null);
+    setCreateError(undefined);
+    invalidatePickerData(collectionId);
+    void invalidateStampsAndIssues(collectionId);
+    void invalidateList(collectionId);
+    router.refresh();
+  }
+
+  function handleEditStamp(stampId: string, fd: FormData) {
+    startTransition(async () => {
+      const result = await askUmbrella((answer) =>
+        updateStampWithCatalogAction(stampId, withUmbrellaAnswer(fd, answer))
+      );
+      if (result.status === "success") afterEdit();
+      else if (result.status === "error") setCreateError(result.message);
+    });
+  }
+
+  function handleEditIssue(issueId: string, fd: FormData) {
+    startTransition(async () => {
+      const result = await updateIssueAction(collectionId, issueId, fd);
+      if (result.status === "success") afterEdit();
+      else if (result.status === "error") setCreateError(result.message);
+    });
+  }
+
   // The parent item-form dialog panel uses `transform` for centering, which makes
   // it the containing block for `position: fixed` descendants — so an un-portaled
   // popup gets clipped to that dialog's box. Portal to <body> to escape it. The
@@ -582,6 +620,8 @@ export function StampPickerBrowser({
               onCompare={onCompare}
               onNewIssue={(a) => openCreate({ kind: "issue", areaId: a })}
               onNewStamp={(issue) => openCreate({ kind: "stamp", issue })}
+              onEditIssue={(issue) => openCreate({ kind: "edit-issue", issue })}
+              onEditStamp={(issue, stamp) => openCreate({ kind: "edit-stamp", issue, stamp })}
               onNewVariant={(issue, parent) => openCreate({ kind: "stamp", issue, parent })}
               onNewVariantRange={(issue, parent) =>
                 openCreate({ kind: "variant-range", issue, parent })
@@ -671,6 +711,57 @@ export function StampPickerBrowser({
                 />
               );
             })()}
+
+          {create.kind === "edit-stamp" &&
+            (() => {
+              const { issue, stamp } = create;
+              return (
+                <StampFormDialog
+                  mode="edit"
+                  aside={aside}
+                  asideWidth={asideWidth}
+                  stampId={stamp.stampId}
+                  collectionId={collectionId}
+                  stamp={{
+                    ...stamp,
+                    // The issue's checklists, each ticked where this stamp is on it (#531) — what
+                    // the Issues list's stamp row hands the same dialog.
+                    issues: [
+                      {
+                        issueId: issue.id,
+                        checklists: issue.checklists.map((c) => ({
+                          id: c.id,
+                          name: c.name,
+                          kind: c.kind,
+                          on: stamp.checklistIds.includes(c.id),
+                        })),
+                      },
+                    ],
+                  }}
+                  // Through the issue, so a per-issue prefix override (#377) labels the inputs.
+                  areaVendors={[...vendorMapFor(issue.collectionAreaId, issue.id).values()]}
+                  isPending={isPending}
+                  error={createError}
+                  onClose={closeCreate}
+                  onSubmit={(fd) => handleEditStamp(stamp.stampId, fd)}
+                />
+              );
+            })()}
+
+          {create.kind === "edit-issue" && (
+            <IssueDialog
+              mode="edit"
+              aside={aside}
+              asideWidth={asideWidth}
+              collectionId={collectionId}
+              areas={areas}
+              issue={create.issue}
+              isPending={isPending}
+              error={createError}
+              onClose={closeCreate}
+              onSubmit={(fd) => handleEditIssue(create.issue.id, fd)}
+            />
+          )}
         </div>
       )}
 
@@ -721,6 +812,8 @@ function IssueBrowser({
   onCompare,
   onNewIssue,
   onNewStamp,
+  onEditIssue,
+  onEditStamp,
   onNewVariant,
   onNewVariantRange,
 }: {
@@ -763,6 +856,9 @@ function IssueBrowser({
   onCompare?: (stamp: { stampId: string; issueId: string }) => void;
   onNewIssue: (areaId: string | null) => void;
   onNewStamp: (issue: IssueListItem) => void;
+  /** Edit an issue, or one of its stamps, over the picker (#2790). */
+  onEditIssue: (issue: IssueListItem) => void;
+  onEditStamp: (issue: IssueListItem, stamp: StampNodeData) => void;
   onNewVariant: (issue: IssueListItem, parent: StampNodeData) => void;
   onNewVariantRange: (issue: IssueListItem, parent: StampNodeData) => void;
 }) {
@@ -1004,6 +1100,8 @@ function IssueBrowser({
                   : undefined
               }
               onNewStamp={() => onNewStamp(issue)}
+              onEditIssue={() => onEditIssue(issue)}
+              onEditStamp={(stamp) => onEditStamp(issue, stamp)}
               onNewVariant={(parent) => onNewVariant(issue, parent)}
               onNewVariantRange={(parent) => onNewVariantRange(issue, parent)}
             />
@@ -1150,6 +1248,8 @@ function PickIssueRow({
   marked,
   onCompare,
   onNewStamp,
+  onEditIssue,
+  onEditStamp,
   onNewVariant,
   onNewVariantRange,
 }: {
@@ -1192,6 +1292,9 @@ function PickIssueRow({
   /** Open the reference comparison on a stamp (#1005). */
   onCompare?: (stamp: { stampId: string; issueId: string }) => void;
   onNewStamp: () => void;
+  /** Edit the issue itself, or one of its stamps, over the picker (#2790). */
+  onEditIssue: () => void;
+  onEditStamp: (stamp: StampNodeData) => void;
   onNewVariant: (parent: StampNodeData) => void;
   onNewVariantRange: (parent: StampNodeData) => void;
 }) {
@@ -1318,6 +1421,7 @@ function PickIssueRow({
         primaryVendorId={primaryVendorId}
         isLast={lastIsLast && i === nodes.length - 1}
         onPick={(node, unknownVariant) => onPick(node, unknownVariant, issue)}
+        onEdit={onEditStamp}
         // The create dialog prefills from the parent's own numbers and year (#386/#360),
         // so it takes the node rather than its id — the row holds the tree it came from.
         onNewVariant={(parentStampId) => {
@@ -1417,6 +1521,22 @@ function PickIssueRow({
           >
             <IssueTitle name={issue.name} year={issue.year} />
           </span>
+
+          {/* The issue's own edit (#2790), its stamps' being on their rows. A press of its own: the
+              header's press opens and closes the tree. */}
+          <Tooltip content="Edit this issue" align="end" style={{ flexShrink: 0 }}>
+            <button
+              type="button"
+              aria-label="Edit this issue"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditIssue();
+              }}
+              style={{ ...CREATE_LINK_STYLE, padding: "0.15rem 0.45rem" }}
+            >
+              <Icon name="edit" size="xs" /> edit
+            </button>
+          </Tooltip>
 
           {/* The press this picker is open for when a run of tiles is being identified (#1220):
               the checklist it is built on (#1225). On every row, a new issue included — one with no

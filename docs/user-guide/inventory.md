@@ -928,6 +928,15 @@ laid out the same way.
      through `240f` — the same as **Add variant range…** on the Issues list. The run appears in the
      tree ready to pick, and nothing is selected for you: which of the six the copy is, is the
      question you opened the picker to answer.
+
+   If a stamp or issue you are looking at has a mistake — a wrong catalog number, name or date —
+   fix it without leaving the browser either:
+   - **edit** (on any stamp row) opens the same stamp dialog as **Edit** on the Issues list.
+   - **edit** (on an issue's header) opens the issue's own edit dialog.
+
+   Saving updates the tree in place; the browser stays open with your area, year, search and
+   open issues as they were, and nothing is selected for you. Pressing **edit** never picks the
+   stamp.
 3. Choose the **condition** (required) and, optionally, a **certificate status**. Both
    come from your collection's configurable sets.
    Under them, pick the copy's **faults** — a thin, a crease, a missing tooth — if it has any. See
