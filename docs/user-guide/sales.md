@@ -723,7 +723,9 @@ copies' numbers or where they are filed.
   language from the list at the bottom of the page. It is translated into English, Polish, Spanish,
   German, French, Italian, Dutch, Portuguese and Czech; a buyer whose language is not among them
   gets English, and the dialog says so. The page is worded neutrally (*Several copies are available. Choose the ones you
-  like best.*), never in your first person, and shows the marketplace and order number, never your collection's name.
+  like best.*), says once at the top that the choice can be changed until the parcel is
+  packed, names each stamp by its own name or, where it has none, its series' name (translated where
+  you have a translation), never speaks in your first person, and shows the marketplace and order number, never your collection's name.
 
 ## Message to the buyer
 

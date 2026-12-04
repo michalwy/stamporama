@@ -254,6 +254,29 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.equal(JSON.stringify(view).includes("4.25"), false);
     });
 
+    it("names a stamp by its own name, else by its series', in the page's language (#2770)", async () => {
+      const { saleId } = await saleWithPendingLine();
+      const { access: a } = await access(saleId);
+      assert.equal((await readSaleShareView(a))?.lines[0].stamps[0].name, "Stamp Q");
+
+      const areaId = (await prisma.collectionArea.create({ data: { collectionId, name: "Poland" } })).id;
+      const issue = await prisma.issue.create({
+        data: { collectionId, issueNo: 92770, collectionAreaId: areaId, name: "Olympic Games" },
+      });
+      await prisma.issueMember.create({ data: { issueId: issue.id, stampId } });
+      await prisma.issueTranslation.create({
+        data: { issueId: issue.id, language: "pl", name: "Igrzyska Olimpijskie" },
+      });
+      await prisma.stamp.update({ where: { id: stampId }, data: { name: null } });
+      try {
+        assert.equal((await readSaleShareView(a, "en"))?.lines[0].stamps[0].name, "Olympic Games");
+        assert.equal((await readSaleShareView(a, "pl"))?.lines[0].stamps[0].name, "Igrzyska Olimpijskie");
+      } finally {
+        await prisma.stamp.update({ where: { id: stampId }, data: { name: "Stamp Q" } });
+        await prisma.issueMember.deleteMany({ where: { issueId: issue.id } });
+      }
+    });
+
     it("never shows the collector's private note (#2379)", async () => {
       const { saleId } = await saleWithPendingLine();
       await updateSaleNote(userId, saleId, "Buyer haggled hard — PRIVATE-NOTE-2379");

@@ -24,11 +24,10 @@ export interface SaleShareLabels {
   nothingLeft: string;
   /** The intro, neutral and impersonal (#2766). */
   intro: string;
-  /** The question when one copy is left; `{n}` is not used. */
+  /** Said on a line where only one copy is left; `{n}` is not used. A line with several copies says
+   *  nothing of its own: the intro and the hint at the top of the page ask once (#2770). */
   promptOne: string;
-  /** The question when several copies are offered; `{n}` is how many. */
-  promptMany: string;
-  /** Under the picker, while the buyer may still answer. */
+  /** Once at the top of the page, under the intro, while the buyer may still answer (#2770). */
   hint: string;
   /** The badge on the copy the buyer picked. */
   picked: string;
@@ -61,8 +60,7 @@ const EN: SaleShareLabels = {
   intro:
     "Several copies are available. Choose the ones you like best.",
   promptOne: "One copy of this stamp is still available. Confirm it and it will go in the parcel.",
-  promptMany: "{n} copies of this stamp are available. Which one would you like?",
-  hint: "You can change this until the parcel is packed.",
+  hint: "You can change your choice until the parcel is packed.",
   picked: "Your choice",
   copy: "Copy",
   noScan: "No scan",
@@ -90,8 +88,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     intro:
       "Dostępnych jest kilka egzemplarzy. Wybierz te, które najbardziej Ci odpowiadają.",
     promptOne: "Dla tego znaczka dostępny jest jeszcze jeden egzemplarz. Potwierdź go, a trafi do paczki.",
-    promptMany: "Dostępne egzemplarze tego znaczka: {n}. Który chcesz dostać?",
-    hint: "Możesz to zmienić do czasu spakowania paczki.",
+    hint: "Wybór możesz zmienić do czasu spakowania paczki.",
     picked: "Twój wybór",
     copy: "Egzemplarz",
     noScan: "Brak skanu",
@@ -116,8 +113,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     intro:
       "Hay varios ejemplares disponibles. Elige los que más te gusten.",
     promptOne: "Queda un ejemplar disponible de este sello. Confírmalo e irá en el paquete.",
-    promptMany: "Hay {n} ejemplares disponibles de este sello. ¿Cuál prefieres?",
-    hint: "Puedes cambiarlo mientras el paquete no esté preparado.",
+    hint: "Puedes cambiar tu elección mientras el paquete no esté preparado.",
     picked: "Tu elección",
     copy: "Ejemplar",
     noScan: "Sin escaneo",
@@ -142,8 +138,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     intro:
       "Es sind mehrere Exemplare verfügbar. Wählen Sie die aus, die Ihnen am besten gefallen.",
     promptOne: "Für diese Marke ist noch ein Exemplar verfügbar. Bestätigen Sie es, und es kommt in das Paket.",
-    promptMany: "Von dieser Marke sind {n} Exemplare verfügbar. Welches möchten Sie?",
-    hint: "Sie können das ändern, bis das Paket gepackt ist.",
+    hint: "Sie können Ihre Wahl ändern, bis das Paket gepackt ist.",
     picked: "Ihre Wahl",
     copy: "Exemplar",
     noScan: "Kein Scan",
@@ -168,8 +163,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     intro:
       "Plusieurs exemplaires sont disponibles. Choisissez ceux qui vous conviennent le mieux.",
     promptOne: "Un exemplaire est encore disponible pour ce timbre. Confirmez-le et il partira dans le colis.",
-    promptMany: "{n} exemplaires de ce timbre sont disponibles. Lequel souhaitez-vous ?",
-    hint: "Vous pouvez modifier ce choix jusqu'à ce que le colis soit emballé.",
+    hint: "Vous pouvez modifier votre choix jusqu'à ce que le colis soit emballé.",
     picked: "Votre choix",
     copy: "Exemplaire",
     noScan: "Pas de scan",
@@ -194,7 +188,6 @@ const LABELS: Record<string, SaleShareLabels> = {
     intro:
       "Sono disponibili più esemplari. Scegli quelli che preferisci.",
     promptOne: "Per questo francobollo è ancora disponibile un esemplare. Confermalo e andrà nel pacco.",
-    promptMany: "Di questo francobollo sono disponibili {n} esemplari. Quale preferisci?",
     hint: "Puoi cambiare la scelta finché il pacco non viene imballato.",
     picked: "La tua scelta",
     copy: "Esemplare",
@@ -220,8 +213,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     intro:
       "Er zijn meerdere exemplaren beschikbaar. Kies de exemplaren die u het meest aanspreken.",
     promptOne: "Van deze postzegel is nog één exemplaar beschikbaar. Bevestig het en het gaat in het pakket.",
-    promptMany: "Van deze postzegel zijn {n} exemplaren beschikbaar. Welke wilt u?",
-    hint: "U kunt dit wijzigen totdat het pakket is ingepakt.",
+    hint: "U kunt uw keuze wijzigen totdat het pakket is ingepakt.",
     picked: "Uw keuze",
     copy: "Exemplaar",
     noScan: "Geen scan",
@@ -246,7 +238,6 @@ const LABELS: Record<string, SaleShareLabels> = {
     intro:
       "Há vários exemplares disponíveis. Escolha os que mais lhe agradam.",
     promptOne: "Resta um exemplar disponível deste selo. Confirme-o e seguirá na encomenda.",
-    promptMany: "Há {n} exemplares disponíveis deste selo. Qual prefere?",
     hint: "Pode alterar a escolha até a encomenda ser embalada.",
     picked: "A sua escolha",
     copy: "Exemplar",
@@ -272,8 +263,7 @@ const LABELS: Record<string, SaleShareLabels> = {
     intro:
       "K dispozici je více kusů. Vyberte si ty, které vám nejvíce vyhovují.",
     promptOne: "Pro tuto známku zbývá ještě jeden kus. Potvrďte ho a půjde do zásilky.",
-    promptMany: "Počet dostupných kusů této známky: {n}. Který chcete?",
-    hint: "Můžete to změnit, dokud zásilka nebude zabalená.",
+    hint: "Svou volbu můžete změnit, dokud zásilka nebude zabalená.",
     picked: "Vaše volba",
     copy: "Kus",
     noScan: "Bez skenu",

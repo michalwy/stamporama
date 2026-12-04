@@ -79,8 +79,8 @@ describe("the buyer's link (#699)", () => {
     });
 
     it("asks a different question when there is only one copy left", () => {
-      assert.match(saleChoicePrompt(1), /One copy/);
-      assert.match(saleChoicePrompt(3), /3 copies of this stamp/);
+      assert.match(saleChoicePrompt(1) ?? "", /One copy/);
+      assert.equal(saleChoicePrompt(3), null, "a line with several copies asks nothing of its own (#2770)");
     });
   });
 });

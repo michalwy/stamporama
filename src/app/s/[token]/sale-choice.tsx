@@ -18,7 +18,7 @@ import { SharePhotos } from "@/app/share/share-photos";
 //
 // **What it saves is the swap itself**, unlike the trade page's proposal (#658): the copies move and
 // the line stops being pending the moment this lands. The buyer may change it until the parcel is
-// packed, which is what the hint under the question says, and the seller can override it afterwards
+// packed, which is what the hint at the top of the page says (#2770), and the seller can override it afterwards
 // — the parcel is still theirs to pack.
 //
 // **Nothing is picked until the buyer picks.** While nobody has chosen, the line names a set an
@@ -53,7 +53,6 @@ export function LineSetChoice({
   token,
   line,
   open,
-  closedMessage,
   language,
   labels,
 }: {
@@ -63,7 +62,6 @@ export function LineSetChoice({
   language: string;
   labels: SaleShareLabels;
   open: boolean;
-  closedMessage: string | null;
 }) {
   const answered = line.options.find((option) => option.chosen) ?? null;
   const [picked, setPicked] = useState<string | null>(answered?.offerSetId ?? null);
@@ -89,12 +87,13 @@ export function LineSetChoice({
     }
   }
 
+  // The question and the hint are said once, at the top of the page (#2770); a row speaks only when
+  // it has a single copy to confirm.
+  const prompt = saleChoicePrompt(line.options.length, language);
+
   return (
     <div className="ts-choice">
-      <p className="ts-choice-prompt">
-        {saleChoicePrompt(line.options.length, language)}
-        <span className="ts-choice-hint">{open ? labels.hint : closedMessage}</span>
-      </p>
+      {prompt && <p className="ts-choice-prompt">{prompt}</p>}
 
       <div className="ts-choice-opts">
         {line.options.map((option) => {
