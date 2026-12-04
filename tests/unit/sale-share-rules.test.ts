@@ -73,9 +73,9 @@ describe("the buyer's link (#699)", () => {
   });
 
   describe("wording", () => {
-    it("numbers the copies from one", () => {
-      assert.equal(saleChoiceOptionLabel(0), "Copy 1");
-      assert.equal(saleChoiceOptionLabel(2), "Copy 3");
+    it("names an option by its copies' own numbers (#2772)", () => {
+      assert.equal(saleChoiceOptionLabel([1234]), "#1234");
+      assert.equal(saleChoiceOptionLabel([12, 13]), "#12 · #13");
     });
 
     it("asks a different question when there is only one copy left", () => {

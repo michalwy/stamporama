@@ -702,8 +702,9 @@ hand the decision over.
 While a sale has a unit waiting on a set choice, the detail header carries **Ask the buyer**. It
 generates a link — no account, no sign-in — that you send with your usual message. The page behind
 it shows the units nobody has chosen a set for, each with **photos of your actual copies**, and a
-radio under each. Nothing else is on it: not the prices, not the rest of your collection, not the
-copies' numbers or where they are filed.
+radio under each, labelled with the copy's own number as you see it in the app (`#1234`), so the
+buyer can name the copy they mean when they ask you something. Nothing else is on it: not the
+prices, not the rest of your collection, not where the copies are filed.
 
 - The buyer's pick **moves the copies straight away**, exactly as your own **Choose set** does: the
   price stands, the flag clears, and the unit card gains a green **Buyer chose** chip so you know at

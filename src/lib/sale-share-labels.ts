@@ -31,8 +31,6 @@ export interface SaleShareLabels {
   hint: string;
   /** The badge on the copy the buyer picked. */
   picked: string;
-  /** The word before an option's number: *Copy 2*. */
-  copy: string;
   noScan: string;
   saving: string;
   saved: string;
@@ -62,7 +60,6 @@ const EN: SaleShareLabels = {
   promptOne: "One copy of this stamp is still available. Confirm it and it will go in the parcel.",
   hint: "You can change your choice until the parcel is packed.",
   picked: "Your choice",
-  copy: "Copy",
   noScan: "No scan",
   saving: "Saving…",
   saved: "Saved",
@@ -90,7 +87,6 @@ const LABELS: Record<string, SaleShareLabels> = {
     promptOne: "Dla tego znaczka dostępny jest jeszcze jeden egzemplarz. Potwierdź go, a trafi do paczki.",
     hint: "Wybór możesz zmienić do czasu spakowania paczki.",
     picked: "Twój wybór",
-    copy: "Egzemplarz",
     noScan: "Brak skanu",
     saving: "Zapisywanie…",
     saved: "Zapisano",
@@ -115,7 +111,6 @@ const LABELS: Record<string, SaleShareLabels> = {
     promptOne: "Queda un ejemplar disponible de este sello. Confírmalo e irá en el paquete.",
     hint: "Puedes cambiar tu elección mientras el paquete no esté preparado.",
     picked: "Tu elección",
-    copy: "Ejemplar",
     noScan: "Sin escaneo",
     saving: "Guardando…",
     saved: "Guardado",
@@ -140,7 +135,6 @@ const LABELS: Record<string, SaleShareLabels> = {
     promptOne: "Für diese Marke ist noch ein Exemplar verfügbar. Bestätigen Sie es, und es kommt in das Paket.",
     hint: "Sie können Ihre Wahl ändern, bis das Paket gepackt ist.",
     picked: "Ihre Wahl",
-    copy: "Exemplar",
     noScan: "Kein Scan",
     saving: "Wird gespeichert…",
     saved: "Gespeichert",
@@ -165,7 +159,6 @@ const LABELS: Record<string, SaleShareLabels> = {
     promptOne: "Un exemplaire est encore disponible pour ce timbre. Confirmez-le et il partira dans le colis.",
     hint: "Vous pouvez modifier votre choix jusqu'à ce que le colis soit emballé.",
     picked: "Votre choix",
-    copy: "Exemplaire",
     noScan: "Pas de scan",
     saving: "Enregistrement…",
     saved: "Enregistré",
@@ -190,7 +183,6 @@ const LABELS: Record<string, SaleShareLabels> = {
     promptOne: "Per questo francobollo è ancora disponibile un esemplare. Confermalo e andrà nel pacco.",
     hint: "Puoi cambiare la scelta finché il pacco non viene imballato.",
     picked: "La tua scelta",
-    copy: "Esemplare",
     noScan: "Nessuna scansione",
     saving: "Salvataggio…",
     saved: "Salvato",
@@ -215,7 +207,6 @@ const LABELS: Record<string, SaleShareLabels> = {
     promptOne: "Van deze postzegel is nog één exemplaar beschikbaar. Bevestig het en het gaat in het pakket.",
     hint: "U kunt uw keuze wijzigen totdat het pakket is ingepakt.",
     picked: "Uw keuze",
-    copy: "Exemplaar",
     noScan: "Geen scan",
     saving: "Opslaan…",
     saved: "Opgeslagen",
@@ -240,7 +231,6 @@ const LABELS: Record<string, SaleShareLabels> = {
     promptOne: "Resta um exemplar disponível deste selo. Confirme-o e seguirá na encomenda.",
     hint: "Pode alterar a escolha até a encomenda ser embalada.",
     picked: "A sua escolha",
-    copy: "Exemplar",
     noScan: "Sem digitalização",
     saving: "A guardar…",
     saved: "Guardado",
@@ -265,7 +255,6 @@ const LABELS: Record<string, SaleShareLabels> = {
     promptOne: "Pro tuto známku zbývá ještě jeden kus. Potvrďte ho a půjde do zásilky.",
     hint: "Svou volbu můžete změnit, dokud zásilka nebude zabalená.",
     picked: "Vaše volba",
-    copy: "Kus",
     noScan: "Bez skenu",
     saving: "Ukládání…",
     saved: "Uloženo",

@@ -243,7 +243,14 @@ describe("the buyer's copy choice link (#699)", () => {
         [...setIds].sort(),
         "all three copies of the listing, the one pencilled in included"
       );
-      assert.deepEqual(view.lines[0].options.map((o) => o.label), ["Copy 1", "Copy 2", "Copy 3"]);
+      // Each option is named by its copy's own number, as the seller sees it in the app (#2772).
+      const itemNos = await Promise.all(
+        view.lines[0].options.map(async (o) => {
+          const [itemId] = await setItemIds(o.offerSetId);
+          return (await prisma.item.findUniqueOrThrow({ where: { id: itemId }, select: { itemNo: true } })).itemNo;
+        })
+      );
+      assert.deepEqual(view.lines[0].options.map((o) => o.label), itemNos.map((no) => `#${no}`));
       // Nothing is marked as chosen while nobody has chosen: the set the line names was picked, not
       // chosen, and marking it would present an automatic pick as the buyer's own decision.
       assert.deepEqual(view.lines[0].options.map((o) => o.chosen), [false, false, false]);

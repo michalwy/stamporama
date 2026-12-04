@@ -1,5 +1,6 @@
 import { SALE_STATUS_ORDER, type SaleStatus } from "./sale-status";
 import { saleShareLabels } from "./sale-share-labels";
+import { formatItemNo } from "./item-number";
 
 // **What the buyer's link is allowed to do** (#699; ADR-0013 §7) — the pure half, with no database
 // and no `server-only`, so the rules can be reasoned about and tested on their own.
@@ -91,15 +92,15 @@ export function describeSaleChoiceClosed(status: SaleStatus, language?: string |
 }
 
 /**
- * What one copy is called on the buyer's page.
+ * What one option is called on the buyer's page: its copies' own numbers, `#1234`, as the seller
+ * sees them in the app (#2772), so a buyer can name the copy they mean in a question. A set of
+ * several copies lists each, in the set's order.
  *
- * `Copy 1`, `Copy 2` — the trade page's own wording (`tradeProposalOptionLabel`), and for its
- * reason: the seller's set titles, offer numbers and shelf positions are not the buyer's business
- * and are kept out of the payload rather than merely left undrawn. What the buyer is choosing
- * between is pictures, and the label is only there so a radio has something to say.
+ * The number is the one fact about a copy the page adds (the owner, 2026-12-04): the seller's set
+ * titles, offer numbers, shelf positions and costs stay out of the payload, as they always did.
  */
-export function saleChoiceOptionLabel(index: number, language?: string | null): string {
-  return `${saleShareLabels(language).copy} ${index + 1}`;
+export function saleChoiceOptionLabel(itemNos: readonly number[]): string {
+  return itemNos.map(formatItemNo).join(" · ");
 }
 
 /** What a line says above its copies: only a line with one copy left says anything, since that is

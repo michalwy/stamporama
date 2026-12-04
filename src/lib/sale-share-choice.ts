@@ -23,10 +23,11 @@ import { loadTradeShareNames } from "./trade-share-translation";
 // Three properties hold this module together.
 //
 // **The payload is what is printed, and only what is printed** (`trade-share.ts`'s rule). A
-// candidate is a copy the collection knows a great deal about — its number, where it is filed, what
-// it cost, what the listing was titled — and none of that is the buyer's business; the surest way to
-// keep it out of the page is for it never to be in the payload. What travels per option is an opaque
-// set id, the scans, and *Copy 2*.
+// candidate is a copy the collection knows a great deal about — where it is filed, what it cost,
+// what the listing was titled — and none of that is the buyer's business; the surest way to keep it
+// out of the page is for it never to be in the payload. What travels per option is an opaque set id,
+// the scans, and the copies' own numbers (`#1234`, #2772: the owner wants the buyer able to name a
+// copy in a question).
 //
 // **Every read and write takes the token's own `SaleShareAccess`.** The sale id comes from the
 // token's row, never from the request, so the worst a tampered body can name is a line that is not
@@ -46,6 +47,7 @@ export interface SaleShareOptionView {
   /** Addressed through the token's own photo route, which serves this order's candidates and not one
    *  image further. */
   photoIds: string[];
+  /** The set's copy numbers, `#1234` (#2772). */
   label: string;
   /** The buyer's own standing answer. Absent from every option while nobody has chosen: the set the
    *  line happens to name then was **picked, not chosen** (#697), and marking it would present an
@@ -141,10 +143,10 @@ export async function readSaleShareView(
       stamps: [],
       copyCount: current?.itemIds.length ?? 0,
       answered: line.setChosenByBuyerAt !== null,
-      options: choice.sets.map((set, index) => ({
+      options: choice.sets.map((set) => ({
         offerSetId: set.offerSetId,
         photoIds: [],
-        label: saleChoiceOptionLabel(index, language),
+        label: "",
         // Only ever true where the buyer answered: an automatic pick is not an answer, and marking
         // it as one would ask them to un-choose something they never chose.
         chosen: line.setChosenByBuyerAt !== null && set.offerSetId === choice.currentSetId,
@@ -175,10 +177,18 @@ export async function readSaleShareView(
     });
   }
 
-  // Every scan on the page in one query, never one per option.
-  const photos = await photoIdsFor(new Set([...itemsBySet.values()].flat()));
+  // Every scan on the page in one query, never one per option; the copies' numbers likewise.
+  const allItemIds = new Set([...itemsBySet.values()].flat());
+  const photos = await photoIdsFor(allItemIds);
+  const itemNos = await itemNosFor(allItemIds);
   for (const line of lines) {
     for (const option of line.options) {
+      option.label = saleChoiceOptionLabel(
+        (itemsBySet.get(option.offerSetId) ?? []).flatMap((itemId) => {
+          const no = itemNos.get(itemId);
+          return no === undefined ? [] : [no];
+        })
+      );
       option.photoIds = (itemsBySet.get(option.offerSetId) ?? []).flatMap(
         (itemId) => photos.get(itemId) ?? []
       );
@@ -225,6 +235,16 @@ async function readSetStamps(itemIds: string[]): Promise<SetStampRow[]> {
     const stamp = byItem.get(itemId);
     return stamp ? [stamp] : [];
   });
+}
+
+/** The copies' own numbers (#2772), the one fact about a copy the buyer's page names. */
+async function itemNosFor(itemIds: Set<string>): Promise<Map<string, number>> {
+  if (itemIds.size === 0) return new Map();
+  const rows = await prisma.item.findMany({
+    where: { id: { in: [...itemIds] } },
+    select: { id: true, itemNo: true },
+  });
+  return new Map(rows.map((row) => [row.id, row.itemNo]));
 }
 
 /** The scans of a set of copies, in the app's own order — front, back, then the extras. One query
