@@ -5,6 +5,7 @@ import {
   isBuyerRating,
   parseReportedBuyerRating,
   proposeBuyerRating,
+  saleBuyerRatingDraft,
 } from "../../src/lib/buyer-rating-rules";
 
 // The buyer rating the Assistant prepares on Colnect and records afterwards (#2788).
@@ -55,5 +56,33 @@ describe("isBuyerRating", () => {
     assert.equal(isBuyerRating("positive"), true);
     assert.equal(isBuyerRating("Positive"), false);
     assert.equal(isBuyerRating(1), false);
+  });
+});
+
+describe("saleBuyerRatingDraft (#2792)", () => {
+  const sale = {
+    platformModule: "colnect",
+    transactionUrl: "https://colnect.com/en/transaction/show/id/hflVE",
+    status: "paid",
+    buyerRating: null,
+  };
+
+  it("offers the proposal on a paid Colnect sale with a transaction link", () => {
+    assert.deepEqual(saleBuyerRatingDraft(sale), {
+      rating: "positive",
+      comment: DEFAULT_BUYER_RATING_COMMENT,
+    });
+  });
+
+  it("offers nothing on another platform or without a transaction link to open", () => {
+    assert.equal(saleBuyerRatingDraft({ ...sale, platformModule: "delcampe" }), null);
+    assert.equal(saleBuyerRatingDraft({ ...sale, platformModule: null }), null);
+    assert.equal(saleBuyerRatingDraft({ ...sale, transactionUrl: null }), null);
+    assert.equal(saleBuyerRatingDraft({ ...sale, transactionUrl: "  " }), null);
+  });
+
+  it("offers nothing where proposeBuyerRating proposes nothing", () => {
+    assert.equal(saleBuyerRatingDraft({ ...sale, status: "ordered" }), null);
+    assert.equal(saleBuyerRatingDraft({ ...sale, buyerRating: "positive" }), null);
   });
 });

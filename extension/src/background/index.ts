@@ -58,6 +58,7 @@ import { forgetLinkTab, getLinkTab, linkTabFinished, rememberLinkTab } from "./l
 import { resumeColnectApply, runColnectApply } from "./colnect-apply";
 import { runColnectExport } from "./colnect-export";
 import { runColnectClose } from "./colnect-close";
+import { runRateBuyer } from "./rate-buyer";
 import { runColnectMarket } from "./colnect-market";
 
 // Background service worker: routes match/confirm requests from the popup to the active profile's
@@ -506,6 +507,15 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
   // It answers as soon as it is under way, because Colnect takes its time building a long list.
   if (msg?.type === "colnect-export") {
     runColnectExport(msg.task, msg.requestId, sender.tab)
+      .then(sendResponse)
+      .catch((e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+    return true;
+  }
+
+  // "Open this sale's transaction and fill the buyer rating" (#2792) — answered once the form is
+  // filled or the run gave up. Fill and stop: the collector submits on the marketplace's own page.
+  if (msg?.type === "rate-buyer") {
+    runRateBuyer(msg.task, sender.tab)
       .then(sendResponse)
       .catch((e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }));
     return true;

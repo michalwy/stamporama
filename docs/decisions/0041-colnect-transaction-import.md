@@ -257,6 +257,16 @@ are out of scope (the owner, same day).
   written), so the reading takes Colnect's word from the value's text, an `alt`/`title`, or a class
   token, and records nothing when none of the three words is there. The worst case is a rating left
   unrecorded here, never one recorded wrong.
+- **Started from the sale, not from Colnect's page** (#2792, the owner, 2026-12-05). A *Fill rating*
+  control drawn on the transaction page beside Colnect's own *Rate now* was redundant; what the owner
+  wanted was to start it from the sale in Stamporama. The sale's screen offers **Rate buyer on
+  Colnect** (a Colnect sale with a transaction link and a proposal — `SaleDetail.buyerRatingDraft`),
+  which hands the transaction URL and the proposal to the Assistant over an eighth handoff node
+  (`#stamporama-assistant-buyer-rating`). The worker opens the transaction beside Stamporama, rides
+  out Colnect's anti-bot reload (#419) as the listing fill does, and has the content script there fill
+  the form with the same `rating.fill` — and stop. The control on Colnect's page was removed; the
+  reading and reporting of a given rating there stays. What reaches Colnect is unchanged: the form is
+  filled, the collector submits.
 
 ## Consequences
 

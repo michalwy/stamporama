@@ -70,6 +70,7 @@ import { resolveShippingOptionForPlatform } from "./shipping-options";
 import { markListingContentChanged } from "./offer-listing-sync";
 import { LISTED_OFFER_STATES } from "./offer-listing-drift";
 import { DIRECT_PLATFORM_MODULE } from "./platform-modules";
+import { saleBuyerRatingDraft, type BuyerRatingDraft } from "./buyer-rating-rules";
 import { regenerateCleanedUpOfferPhotos } from "./offer-photo-generation";
 import { assertCarrierInCollection, assertCarrierServiceInCollection } from "./carriers";
 import { deleteConversationAttachmentBytes } from "./conversation-attachments";
@@ -3468,6 +3469,10 @@ export interface SaleDetail {
   buyerRating: string | null;
   /** When that rating was recorded, or null. */
   buyerRatedAt: Date | null;
+  /** What **Rate buyer on Colnect** would fill into Colnect's rating form (#2792), or null where the
+   *  button is not offered: not a Colnect sale, no transaction link to open, or nothing to propose
+   *  (unpaid, cancelled, already rated — `proposeBuyerRating`). */
+  buyerRatingDraft: BuyerRatingDraft | null;
   baseCurrency: string;
   soldAt: Date;
   currency: string;
@@ -3697,7 +3702,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
       createdAt: true,
       proposals: { orderBy: { proposalNo: "asc" }, select: { id: true, proposalNo: true } },
       collection: { select: { ownerId: true, baseCurrency: true, defaultLanguage: true } },
-      platform: { select: { name: true, titleLanguage: true } },
+      platform: { select: { name: true, titleLanguage: true, platformModule: true } },
       buyer: { select: { name: true, language: true } },
       // The buyer's link (#699). Metadata only — the address is sealed, and `readShareAddress` says
       // why it cannot be opened where it cannot.
@@ -3866,6 +3871,12 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
     transactionUrl: sale.transactionUrl,
     buyerRating: sale.buyerRating,
     buyerRatedAt: sale.buyerRatedAt,
+    buyerRatingDraft: saleBuyerRatingDraft({
+      platformModule: sale.platform.platformModule,
+      transactionUrl: sale.transactionUrl,
+      status: sale.status,
+      buyerRating: sale.buyerRating,
+    }),
     baseCurrency,
     soldAt: sale.soldAt,
     currency: sale.currency,

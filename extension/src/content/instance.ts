@@ -60,6 +60,16 @@ import {
   parseMarketHandoff,
   type MarketHandoffState,
 } from "../core/colnect-market-handoff";
+import {
+  RATING_ELEMENT_ID,
+  RATING_MESSAGE_ATTRIBUTE,
+  RATING_REQUEST_ATTRIBUTE,
+  RATING_STATE_ATTRIBUTE,
+  describeRatingFailure,
+  describeRatingFilled,
+  parseRatingHandoff,
+  type RatingHandoffState,
+} from "../core/rating-handoff";
 import type {
   ColnectMarketRequest,
   ColnectMarketResponse,
@@ -78,6 +88,8 @@ import type {
   MatchedNotice,
   OpenMatchRequest,
   OpenMatchResponse,
+  RateBuyerRequest,
+  RateBuyerResponse,
 } from "../core/messages";
 
 // The content script that runs on a **registered instance's own origin** (#409) — registered
@@ -414,6 +426,63 @@ async function pumpClose(): Promise<void> {
   else reportClose(handoff.requestId, "error", res.error);
 }
 
+// ── The buyer-rating handoff (#2792) ─────────────────────────────────────────
+// The close's two motions on an eighth node. The worker opens the sale's transaction page and fills
+// the marketplace's own rating form there; what lands here is only whether it was filled. Nothing is
+// submitted — the collector does that on the marketplace's page.
+
+const ratingsHandled = new Set<string>();
+let lastRatingPayload: string | null = null;
+
+function ratingElement(): HTMLElement | null {
+  return document.getElementById(RATING_ELEMENT_ID);
+}
+
+function reportRating(requestId: string, state: RatingHandoffState, message: string): void {
+  const el = ratingElement();
+  if (!el) return; // the collector navigated on; the form is filled (or not) on its own tab regardless
+  el.setAttribute(RATING_REQUEST_ATTRIBUTE, requestId);
+  el.setAttribute(RATING_STATE_ATTRIBUTE, state);
+  el.setAttribute(RATING_MESSAGE_ATTRIBUTE, message);
+}
+
+async function pumpRating(): Promise<void> {
+  const el = ratingElement();
+  if (!el) return;
+  const raw = el.textContent;
+  if (raw === lastRatingPayload) return;
+  lastRatingPayload = raw;
+  const handoff = parseRatingHandoff(raw);
+  if (!handoff || ratingsHandled.has(handoff.requestId)) return;
+  ratingsHandled.add(handoff.requestId);
+
+  reportRating(handoff.requestId, "running", "Opening the transaction…");
+
+  let res: RateBuyerResponse | undefined;
+  try {
+    res = (await chrome.runtime.sendMessage({
+      type: "rate-buyer",
+      task: handoff.task,
+      requestId: handoff.requestId,
+    } satisfies RateBuyerRequest)) as RateBuyerResponse | undefined;
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    reportRating(
+      handoff.requestId,
+      "error",
+      describeRatingFailure(`The Assistant could not be reached from this page (${why}). Reload this page first`)
+    );
+    return;
+  }
+  if (!res) {
+    reportRating(handoff.requestId, "error", describeRatingFailure("The Assistant stopped before the form was filled"));
+  } else if (res.ok) {
+    reportRating(handoff.requestId, "filled", describeRatingFilled(handoff.task, res.moduleName));
+  } else {
+    reportRating(handoff.requestId, "error", res.error);
+  }
+}
+
 // ── The Colnect market handoff (#2454) ───────────────────────────────────────
 // The close's two motions on a seventh node. A read of a few pages and one answer: `running`, then the
 // read itself on `data-market-result` for the page to record — this script records nothing.
@@ -560,6 +629,7 @@ if (!window.__stamporamaAssistantInstanceLoaded) {
   void pumpExport();
   void pumpClose();
   void pumpMarket();
+  void pumpRating();
 
   // The elements are written by a click inside a client-rendered screen, so they appear (and are
   // rewritten for the next offer) long after load. Watching the whole document is the cheap, obvious
@@ -584,6 +654,7 @@ if (!window.__stamporamaAssistantInstanceLoaded) {
       void pumpExport();
       void pumpClose();
       void pumpMarket();
+      void pumpRating();
     });
   }).observe(document.documentElement, {
     childList: true,

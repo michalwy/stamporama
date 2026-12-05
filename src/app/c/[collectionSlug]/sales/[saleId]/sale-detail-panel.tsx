@@ -49,6 +49,7 @@ import { UnpackedCopiesDialog } from "./unpacked-copies-dialog";
 import { SaleSuppliesCard } from "./sale-supplies-card";
 import { SaleAttachmentsCard } from "./sale-attachments-card";
 import { SaleNoteCard } from "./sale-note-card";
+import { RateBuyerViaAssistant } from "./rate-buyer-via-assistant";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import type { SaleAttachmentData } from "@/lib/sale-attachments";
 import { MergeSalesDialog } from "./merge-sales-dialog";
@@ -632,6 +633,9 @@ export function SaleDetailPanel({
               <span style={CHIP}>Buyer rated: {buyerRatingLabel(sale.buyerRating)}</span>
             </Tooltip>
           )}
+          {/* Rating the buyer (#2792): started here, prepared by the Assistant on the transaction's own
+              Colnect page — filled, never submitted; the collector presses Colnect's button. */}
+          {!sale.buyerRating && <RateBuyerViaAssistant sale={sale} style={SECONDARY_BTN} />}
           {/* Transaction link (#292): the order page on the marketplace. Editable whatever the
               fulfillment status is — the order page is most often what you come back to *after* the
               sale completed (#213). When set, the link opens on click and a separate pencil edits

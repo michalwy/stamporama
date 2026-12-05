@@ -7,6 +7,8 @@
 // 2026-12-04, #2788). Afterwards the page states the rating, the Assistant reads it, and the instance
 // records it on the sale — which is the other half of this module: reading what the page printed.
 
+import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
+
 export const BUYER_RATINGS = ["positive", "neutral", "negative"] as const;
 export type BuyerRating = (typeof BUYER_RATINGS)[number];
 
@@ -55,6 +57,22 @@ export function proposeBuyerRating(sale: {
   if (sale.buyerRating) return null;
   if (!PAID_STATUSES.has(sale.status)) return null;
   return { rating: "positive", comment: DEFAULT_BUYER_RATING_COMMENT };
+}
+
+/**
+ * What the sale's screen offers to have the Assistant fill on Colnect (#2792), or null where it
+ * offers nothing: a sale on another platform, one with no transaction link to open, or one
+ * {@link proposeBuyerRating} proposes nothing for.
+ */
+export function saleBuyerRatingDraft(sale: {
+  platformModule: string | null;
+  transactionUrl: string | null;
+  status: string;
+  buyerRating: string | null;
+}): BuyerRatingDraft | null {
+  if (sale.platformModule !== COLNECT_PLATFORM_MODULE) return null;
+  if (!sale.transactionUrl?.trim()) return null;
+  return proposeBuyerRating(sale);
 }
 
 /**
