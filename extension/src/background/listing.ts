@@ -19,6 +19,7 @@ import {
 } from "./pending-listings";
 import { postListedUrl, profileForListing } from "./listing-client";
 import { closeFinishedTab } from "./finished-tab";
+import { waitForLoad, watchNextLoad } from "./tab-loads";
 
 // The wiring around `listing-run.ts` (#409): the half that has a browser to drive.
 //
@@ -28,17 +29,6 @@ import { closeFinishedTab } from "./finished-tab";
 // reuses every line of this unchanged, because nothing here names one.
 //
 // Nothing is submitted, here or below: the collector clicks the platform's own button.
-
-/** How long to wait for the sale form to load before giving up. Generous — a marketplace form is a
- *  heavy page and the collector may be signing in — but finite, so a tab that never settles reports
- *  a timeout instead of leaving the offer card spinning for ever. */
-const LOAD_TIMEOUT_MS = 90_000;
-
-/** How long to wait for a page that is **not the form yet** to turn into it (#419) — an anti-bot
- *  interstitial reloads itself after a moment, and a sign-in page never does. Short, because this is
- *  a wait the collector is watching, and the error the page already has is the honest answer once it
- *  runs out. */
-const RELOAD_TIMEOUT_MS = 20_000;
 
 /** How many times a listing is filled again after the page reloaded under it (#419). A challenge
  *  page may serve a second one; a loop that never gives up would fill the same form for ever. */
@@ -81,7 +71,7 @@ export async function runListingTask(
   }
 
   try {
-    await waitForLoad(tab.id);
+    await waitForLoad(tab.id, { closed: "The listing tab was closed.", timeout: "The listing form did not finish loading." });
 
     // The wait for a Save is written down **before** the fill (#412/#719), not after it. The pictures
     // now go in during the fill rather than after it (Allegro's form refuses to be filled past them),
@@ -394,74 +384,6 @@ function originOf(url: string | undefined): string | null {
   } catch {
     return null;
   }
-}
-
-/** Resolve once the tab has finished loading a document. Rejects when the collector closes it, and
- *  when nothing has settled inside {@link LOAD_TIMEOUT_MS} — both being answers the page can state,
- *  unlike a promise that never resolves. */
-function waitForLoad(tabId: number): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const done = (fn: () => void) => {
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-      chrome.tabs.onRemoved.removeListener(onRemoved);
-      clearTimeout(timer);
-      fn();
-    };
-    const onUpdated = (id: number, change: chrome.tabs.OnUpdatedInfo) => {
-      if (id === tabId && change.status === "complete") done(resolve);
-    };
-    const onRemoved = (id: number) => {
-      if (id === tabId) done(() => reject(new Error("The listing tab was closed.")));
-    };
-    const timer = setTimeout(
-      () => done(() => reject(new Error("The listing form did not finish loading."))),
-      LOAD_TIMEOUT_MS
-    );
-    chrome.tabs.onUpdated.addListener(onUpdated);
-    chrome.tabs.onRemoved.addListener(onRemoved);
-    // The tab may already have settled between `create` and this listener going on.
-    void chrome.tabs.get(tabId).then(
-      (t) => {
-        if (t.status === "complete") done(resolve);
-      },
-      () => done(() => reject(new Error("The listing tab was closed.")))
-    );
-  });
-}
-
-/**
- * Watch for the tab finishing a **further** document load: `settled` resolves `true` when one lands,
- * and `false` when nothing does inside {@link RELOAD_TIMEOUT_MS} or the collector closes the tab
- * (#419).
- *
- * Deliberately without {@link waitForLoad}'s "it may already be complete" shortcut: the page this is
- * armed on is *already* complete and is exactly the one being waited out, so reading its state would
- * answer instantly and turn the retry into a spin. Deliberately not a rejection either — a page that
- * stays put is the normal outcome here, and the caller has the page's own error to report.
- *
- * `cancel()` is what a run that no longer needs it calls, so a listing that filled first time leaves
- * no listener and no timer behind in a worker that goes on serving other work.
- */
-function watchNextLoad(tabId: number): { settled: Promise<boolean>; cancel: () => void } {
-  let finish: (value: boolean) => void = () => {};
-  const settled = new Promise<boolean>((resolve) => {
-    finish = (value: boolean) => {
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-      chrome.tabs.onRemoved.removeListener(onRemoved);
-      clearTimeout(timer);
-      resolve(value);
-    };
-    const onUpdated = (id: number, change: chrome.tabs.OnUpdatedInfo) => {
-      if (id === tabId && change.status === "complete") finish(true);
-    };
-    const onRemoved = (id: number) => {
-      if (id === tabId) finish(false);
-    };
-    const timer = setTimeout(() => finish(false), RELOAD_TIMEOUT_MS);
-    chrome.tabs.onUpdated.addListener(onUpdated);
-    chrome.tabs.onRemoved.addListener(onRemoved);
-  });
-  return { settled, cancel: () => finish(false) };
 }
 
 function message(e: unknown): string {

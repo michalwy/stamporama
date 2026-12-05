@@ -12,7 +12,8 @@ import type { OfferMarkerTarget } from "./offer-marker";
 import type { LotMarkerTarget } from "./lot-marker";
 import type { OrderSaleTarget } from "./order-marker";
 import type { OrderImportSummary } from "./order-dialog";
-import type { PlatformOrder } from "../platform/orders";
+import type { BuyerRatingDraft, PlatformOrder } from "../platform/orders";
+import type { RatingTask } from "./rating-handoff";
 import type { SearchAnswer } from "./search";
 import type {
   ApplyDirection,
@@ -178,6 +179,29 @@ export interface OrderRatingRequest {
   ratingText: string;
 }
 export type OrderRatingResponse = { ok: true; sale: OrderSaleTarget } | { ok: false; error: string };
+
+// instance content script (on a sale's own screen) → background: "open this sale's transaction and
+// fill the buyer rating" (#2792). Answered in this one message once the form is filled or the run
+// gave up. `ok: true` means the form on the opened page holds the proposal, and nothing more: the
+// collector submits it there with the marketplace's own button.
+export interface RateBuyerRequest {
+  type: "rate-buyer";
+  task: RatingTask;
+  /** The handoff this is, echoed back so the page can tell an answer from a leftover. */
+  requestId: string;
+}
+export type RateBuyerResponse = { ok: true; moduleName: string } | { ok: false; error: string };
+
+// background → content script on the transaction's own marketplace page: "fill the rating form with
+// this" (#2792). Fill and stop — the content script submits nothing. `retry` marks a page that is not
+// the form yet (an anti-bot page that reloads itself, #419), which the worker waits out.
+export interface RatingFillRequest {
+  type: "rating-fill";
+  draft: BuyerRatingDraft;
+}
+export type RatingFillResponse =
+  | { ok: true }
+  | { ok: false; error: string; retry?: boolean };
 
 // content script → background service worker: "record this order as a sale" (#612). The one message
 // from a marketplace page that **writes**, and it writes nothing itself: it reports what the row
@@ -622,6 +646,7 @@ export type BackgroundMessage =
   | OrderLookupRequest
   | OrderImportRequest
   | OrderRatingRequest
+  | RateBuyerRequest
   | ColnectApplyRequest
   | ColnectExportRequest
   | ColnectCloseRequest

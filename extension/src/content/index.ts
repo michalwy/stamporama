@@ -21,15 +21,13 @@ import { isAssistantNode } from "../core/marker-shell";
 import {
   orderNeedsMark,
   renderOrderMark,
-  renderRateBuyerMark,
   type OrderSaleTarget,
-  type RateBuyerMarkState,
 } from "../core/order-marker";
 import { showOrderDialog, type OrderDialogState } from "../core/order-dialog";
 import { renderLotMarker, type LotMarkerTarget } from "../core/lot-marker";
 import { getProfileStore } from "../core/profile";
 import { markIconUrl as iconUrl } from "../core/mark";
-import type { PlatformOrder } from "../platform/orders";
+import type { BuyerRatingDraft, PlatformOrder } from "../platform/orders";
 import type {
   ListingPhotoPayload,
   DetectedNotice,
@@ -51,6 +49,8 @@ import type {
   OrderLookupResponse,
   OrderRatingRequest,
   OrderRatingResponse,
+  RatingFillRequest,
+  RatingFillResponse,
   ColnectWriteRequest,
   ColnectWriteResponse,
   ColnectCondQtyRequest,
@@ -487,7 +487,7 @@ function drawOrderMark(module: string, order: PlatformOrder, refusal?: string): 
     },
     order.markPlacement
   );
-  if (mark && sale) drawRatingControl(module, order, sale, mark);
+  if (mark && sale) reportGivenRating(module, order, sale);
 }
 
 // ── The buyer rating on an order's own page (#2788) ─────────────────────────
@@ -495,28 +495,18 @@ function drawOrderMark(module: string, order: PlatformOrder, refusal?: string): 
 /** Orders whose page-stated rating has been sent to the instance from this page, so a re-scan of a
  *  page that redraws itself reports it once. */
 const ratingsReported = new Set<string>();
-/** What the rating control said after it was pressed on this page, by order id. */
-const ratingFillState = new Map<string, RateBuyerMarkState>();
-
 /**
- * Beside a recorded order, on the order's own page: record a rating the page states as given, or
- * offer to **fill** the page's rating form with what the instance proposes (#2788).
+ * Beside a recorded order, on the order's own page: record a rating the page states as given (#2788).
  *
- * The Assistant fills and stops (the owner, 2026-12-04). The collector reads the form, edits it if
- * they want and presses the marketplace's own button; the page then states the rating, and the next
- * reading of it — this function, on the page that loads after the submit — reports it to the
- * instance. Nothing here submits, clicks or posts anything to the marketplace.
+ * The rating itself is prepared from the sale's own screen in Stamporama (#2792): the Assistant opens
+ * this page and fills its form (`rating-fill` below), and the collector presses the marketplace's own
+ * button. The page then states the rating, and the next reading of it — this function, on the page
+ * that loads after the submit — reports it to the instance. Nothing here submits, clicks or posts.
  *
  * Silent wherever it has nothing to say: a module without the rating part, a list screen
- * (`canImport: false` — only the order's own page carries the form), an instance that proposes
- * nothing, a page without a form it knows.
+ * (`canImport: false`), a page that states no rating.
  */
-function drawRatingControl(
-  module: string,
-  order: PlatformOrder,
-  sale: OrderSaleTarget,
-  mark: Element
-): void {
+function reportGivenRating(module: string, order: PlatformOrder, sale: OrderSaleTarget): void {
   const rating = findOrdersModuleForUrl(location.href)?.orders.rating;
   if (!rating || !order.canImport) return;
 
@@ -526,21 +516,40 @@ function drawRatingControl(
       ratingsReported.add(order.orderId);
       void reportRating(module, order, given);
     }
-    return;
   }
+}
 
-  const draft = sale.ratingDraft;
-  if (!draft) return;
+/**
+ * Fill this page's rating form with the draft the sale's screen handed over (#2792), scroll to it,
+ * and **stop** — the collector reviews it and presses the marketplace's own button.
+ *
+ * A page that states the rating as given is a refusal, not a retry: a rating cannot be given twice.
+ * A page without the form is a **retry** — the usual cause is Colnect's anti-bot page, which reloads
+ * itself into the real one (#419) — and the worker waits that out, bounded.
+ */
+function fillRatingHere(draft: BuyerRatingDraft): RatingFillResponse {
+  const module = findOrdersModuleForUrl(location.href);
+  const rating = module?.orders.rating;
+  if (!module || !rating) {
+    return { ok: false, error: "This page is not an order page the Assistant can rate from", retry: true };
+  }
+  if (rating.readGiven(document)) {
+    return { ok: false, error: `The buyer is already rated on ${module.name}` };
+  }
   const form = rating.findForm(document);
-  if (!form) return;
-
-  renderRateBuyerMark(mark, ratingFillState.get(order.orderId) ?? "ready", () => {
-    const filled = rating.fill(form, draft);
-    ratingFillState.set(order.orderId, filled ? "filled" : "failed");
-    // Instant, not smooth: the extension's one motion is the reduced-motion-aware one (#1038).
-    if (filled) form.scrollIntoView({ block: "center" });
-    drawOrderMark(module, order);
-  });
+  if (!form) {
+    return {
+      ok: false,
+      error: `${module.name} shows no rating form on this transaction (not signed in, not yet eligible, or a page this Assistant does not recognise)`,
+      retry: true,
+    };
+  }
+  if (!rating.fill(form, draft)) {
+    return { ok: false, error: `${module.name}'s rating form has changed and could not be filled` };
+  }
+  // Instant, not smooth: the extension's one motion is the reduced-motion-aware one (#1038).
+  form.scrollIntoView({ block: "center" });
+  return { ok: true };
 }
 
 /** Send the page's own rating word to the instance and redraw the mark from its answer. A failure is
@@ -660,6 +669,19 @@ if (!window.__stamporamaAssistantLoaded) {
       // walked there first (#493), it may be filled a step at a time (#719), and both are waits on
       // the site rather than DOM passes.
       return true;
+    }
+  );
+
+  // The buyer rating, started from the sale's screen in Stamporama (#2792): the worker opened this
+  // transaction page and asks it to fill the rating form. Fill and stop — nothing is submitted.
+  chrome.runtime.onMessage.addListener(
+    (msg: RatingFillRequest, _sender, sendResponse: (r: RatingFillResponse) => void) => {
+      if (msg?.type !== "rating-fill") return;
+      try {
+        sendResponse(fillRatingHere(msg.draft));
+      } catch (e) {
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
     }
   );
 
