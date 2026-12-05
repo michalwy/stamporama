@@ -719,13 +719,15 @@ link or **Not imported**.
 
 Rating the buyer starts from the **sale's own screen** in Stamporama. Once the buyer has paid — the
 sale is **paid**, **packed**, **sent** or **received** — a Colnect sale with a transaction link shows
-**Rate buyer on Colnect** beside its other details. Press it and the Assistant opens the transaction
+**Rate buyer on Colnect** under **Next**, beside the status. Press it and the Assistant opens the transaction
 on Colnect in a tab beside Stamporama and fills Colnect's own rating form for you: **Positive**, and a
 short comment (*Smooth transaction and prompt payment. Thank you!*), then scrolls to it.
 
 **Nothing is sent.** Read the form, change the rating or the comment if you want to, and press
 **Colnect's own button** to submit it — or close the tab and nothing happens. Colnect does not let a
-marketplace rating be changed once given, which is why the last step is always yours.
+marketplace rating be changed once given, which is why the last step is always yours. If the
+Assistant cannot fill the form, the reason is shown in a bar under the status row — **✕** closes
+it — and nothing was sent.
 
 After you submit, the page states the rating under *Rating by seller*, and the Assistant records it on
 the sale: its screen shows **Buyer rated: Positive** (or whatever you gave) the next time you open it.
