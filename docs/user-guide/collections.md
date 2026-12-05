@@ -65,8 +65,8 @@ Once inside a collection at `/c/[slug]`, the left sidebar shows:
 Hover over any entry of the sidebar — a sub-entry such as *Prepare*, *Facebook* or *Lot Builder*
 included — and a **pin** appears at its end: click it and the entry is added to **Pinned** at the
 top of the sidebar, in a framed panel above *Dashboard*. A record can be pinned too, from its own screen: an opening balance, a purchase,
-an offer, a Facebook post, a sale, an issue or a contact has a **Pin to sidebar** button in its
-header. A pinned record shows its list's icon and the name it goes by, such as *Opening balance #3 ·
+an offer, a Facebook post, an issue or a contact has a **Pin to sidebar** button in its
+header, and a sale a **pin** beside its name. A pinned record shows its list's icon and the name it goes by, such as *Opening balance #3 ·
 Klaser 1*; rename the record and the pin follows the next time you open it.
 
 - **Click** a pinned entry to open it. It is highlighted when you are on it, exactly as the same

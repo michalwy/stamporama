@@ -49,7 +49,7 @@ import { UnpackedCopiesDialog } from "./unpacked-copies-dialog";
 import { SaleSuppliesCard } from "./sale-supplies-card";
 import { SaleAttachmentsCard } from "./sale-attachments-card";
 import { SaleNoteCard } from "./sale-note-card";
-import { RateBuyerViaAssistant } from "./rate-buyer-via-assistant";
+import { RateBuyerViaAssistant, RatingOutcomeNotice, useAssistantRating } from "./rate-buyer-via-assistant";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import type { SaleAttachmentData } from "@/lib/sale-attachments";
 import { MergeSalesDialog } from "./merge-sales-dialog";
@@ -110,6 +110,15 @@ const PRIMARY_BTN: React.CSSProperties = {
   borderRadius: "0.375rem",
   padding: "0.375rem 0.875rem",
   fontSize: "0.8125rem",
+};
+
+/** The small capitals that name a group in the header's last row: *Status*, *Next*. */
+const SECTION_LABEL: React.CSSProperties = {
+  fontSize: "0.75rem",
+  fontWeight: 600,
+  color: "var(--color-text-muted)",
+  textTransform: "uppercase",
+  letterSpacing: "0.04em",
 };
 
 const SECONDARY_BTN: React.CSSProperties = {
@@ -281,6 +290,10 @@ export function SaleDetailPanel({
   // How many units still have nobody's decision on which set left (#697) — what the buyer's link
   // (#699) would be asking about, and what decides whether the header offers one.
   const pendingSetCount = sale.lines.filter((l) => l.setChoicePending).length;
+  // The buyer-rating handoff (#2792) lives here rather than in its button, because its outcome is drawn
+  // as a notice under the header's last row (#2800), away from the button.
+  const rating = useAssistantRating();
+  const offerRating = !sale.buyerRating && !!sale.buyerRatingDraft && !!sale.transactionUrl?.trim();
 
   /** Both controls that move the status come through here (#973): the inline select and the
    *  advance button. A guard added to one and not the other is a guard the button walks past. */
@@ -426,9 +439,8 @@ export function SaleDetailPanel({
               from proposal #{p.proposalNo}
             </Link>
           ))}
-          {/* The header's buttons sit on the right, whichever of them are drawn. */}
-          <span style={{ marginLeft: "auto" }} />
-          {/* Kept at the top of the sidebar while it is being worked on (#2504). */}
+          {/* Kept at the top of the sidebar while it is being worked on (#2504) — a bare pin beside the
+              name since #2800, so the buttons on the right are the sale's tools alone. */}
           <PinToSidebarButton
             collectionId={collectionId}
             kind="sale"
@@ -437,7 +449,13 @@ export function SaleDetailPanel({
             label={[`Sale ${formatEntityNo(sale.saleNo)}`, sale.buyerName ?? sale.platformName]
               .filter(Boolean)
               .join(" · ")}
+            iconOnly
           />
+          {/* **The header's tools** (#2800): the conversation, then three menus by what they are for —
+              talking to the buyer, printing, and the sale itself — instead of a button per action. An
+              entry the sale's state rules out is disabled with the reason (#273), not hidden, so each
+              menu reads the same on every sale. */}
+          <span style={{ marginLeft: "auto" }} />
           {/* What was said with the buyer (#2149), in a panel at the side (#2153) — kept on the buyer,
               so a sale with none has no log. */}
           {sale.buyerId && (
@@ -449,109 +467,105 @@ export function SaleDetailPanel({
               buttonStyle={SECONDARY_BTN}
             />
           )}
-          {/* **Ask the buyer** (#699): a link that lets them pick which of the interchangeable copies
-              they get. Drawn while there is something to ask about — or while a link is already out
-              there, since a seller who has sent one needs a way back to it to check or withdraw it
-              even after the last unit has been settled. */}
-          {/* **Message to buyer** (#1815): what to pay, where, and what happens next, from the
-              platform's template — offered only where the platform has one (#1692). */}
-          {buyerMessage && (
-            <Tooltip content="Read and copy the message for the buyer — what to pay and what happens next">
-              <button
-                type="button"
-                onClick={() => {
+          <RowActionsMenu
+            ariaLabel="Buyer"
+            trigger={{
+              icon: "contacts",
+              label: "Buyer",
+              style: SECONDARY_BTN,
+              hint: "Write to the buyer, or let them choose their copies",
+            }}
+            actions={[
+              // **Message to buyer** (#1815): what to pay, where, and what happens next, from the
+              // platform's template — there only where the platform has one (#1692).
+              {
+                key: "buyer-message",
+                label: "Message to buyer",
+                icon: "copy",
+                disabled: isPending || !buyerMessage,
+                hint: buyerMessage ? undefined : `${sale.platformName} has no message template for buyers`,
+                onSelect: () => {
                   setError(undefined);
                   setDialog({ kind: "buyerMessage" });
-                }}
-                disabled={isPending}
-                style={SECONDARY_BTN}
-              >
-                <Icon name="copy" size="sm" /> Message to buyer
-              </button>
-            </Tooltip>
-          )}
-          {(pendingSetCount > 0 || sale.share) && (
-            <Tooltip
-              content={
-                pendingSetCount > 0
-                  ? "Send the buyer a link and let them choose which copy they get"
-                  : "This sale has a buyer link out — open it to check or withdraw it"
-              }
-            >
-              <button
-                type="button"
-                onClick={() => {
+                },
+              },
+              // **Ask the buyer** (#699): a link that lets them pick which of the interchangeable copies
+              // they get. Open while there is something to ask about — or while a link is already out
+              // there, since a seller who has sent one needs a way back to it to check or withdraw it
+              // even after the last unit has been settled.
+              {
+                key: "share",
+                label: "Ask the buyer…",
+                icon: "share",
+                disabled: isPending || !(pendingSetCount > 0 || sale.share),
+                hint:
+                  pendingSetCount > 0 || sale.share
+                    ? undefined
+                    : "No set on this sale is waiting for the buyer to choose a copy",
+                onSelect: () => {
                   setError(undefined);
                   setDialog({ kind: "share" });
-                }}
-                disabled={isPending}
-                style={SECONDARY_BTN}
-              >
-                <Icon name="share" size="sm" /> Ask the buyer
-              </button>
-            </Tooltip>
-          )}
-          {/* Printable packing list (#330) — a paper checklist of the sold copies, in shelf order. */}
-          <Link
-            href={`/c/${params.collectionSlug}/sales/${sale.id}/packing-list`}
-            style={{
-              ...SECONDARY_BTN,
-              textDecoration: "none",
-              display: "inline-block",
+                },
+              },
+            ]}
+          />
+          <RowActionsMenu
+            ariaLabel="Print"
+            trigger={{
+              icon: "print",
+              label: "Print",
+              style: SECONDARY_BTN,
+              hint: "Print-friendly pages for this sale",
             }}
-            title="Open a print-friendly packing list for this sale"
-          >
-            <Icon name="print" size="sm" /> Packing list
-          </Link>
-          {/* The buyer's order summary (#2512) — the sets and totals, written for the buyer, to save as
-              PDF and send. */}
-          <Tooltip content="A print-friendly summary of the order for the buyer — sets and totals, to save as PDF">
-            <Link
-              href={`/c/${params.collectionSlug}/sales/${sale.id}/order-summary`}
-              style={{
-                ...SECONDARY_BTN,
-                textDecoration: "none",
-                display: "inline-block",
-              }}
-            >
-              <Icon name="print" size="sm" /> Order summary
-            </Link>
-          </Tooltip>
-          <button
-            type="button"
-            onClick={() => {
-              setError(undefined);
-              setDialog({ kind: "editHeader" });
-            }}
-            disabled={isPending}
-            style={SECONDARY_BTN}
-          >
-            Edit header
-          </button>
-          {/* **Merge with…** (#2041): another open sale on this platform and currency becomes one
-              with this one. A sent parcel is merged with nothing. */}
-          {!isSaleSent(sale.status) && (
-            <Tooltip content="Make this sale and another open one on the same platform into one sale">
-              <button
-                type="button"
-                onClick={() => {
-                  setError(undefined);
-                  setDialog({ kind: "merge" });
-                }}
-                disabled={isPending}
-                style={SECONDARY_BTN}
-              >
-                <Icon name="merge" size="sm" /> Merge with…
-              </button>
-            </Tooltip>
-          )}
+            actions={[
+              // A paper checklist of the sold copies, in shelf order (#330).
+              {
+                key: "packing-list",
+                label: "Packing list",
+                icon: "print",
+                href: `/c/${params.collectionSlug}/sales/${sale.id}/packing-list`,
+              },
+              // The buyer's order summary (#2512) — the sets and totals, written for the buyer, to save
+              // as PDF and send.
+              {
+                key: "order-summary",
+                label: "Order summary",
+                icon: "print",
+                href: `/c/${params.collectionSlug}/sales/${sale.id}/order-summary`,
+              },
+            ]}
+          />
           <RowActionsMenu
             ariaLabel="Sale actions"
             actions={[
               {
+                key: "edit-header",
+                label: "Edit header",
+                icon: "edit",
+                disabled: isPending,
+                onSelect: () => {
+                  setError(undefined);
+                  setDialog({ kind: "editHeader" });
+                },
+              },
+              // **Merge with…** (#2041): another open sale on this platform and currency becomes one
+              // with this one. A sent parcel is merged with nothing.
+              {
+                key: "merge",
+                label: "Merge with…",
+                icon: "merge",
+                disabled: isPending || isSaleSent(sale.status),
+                hint: isSaleSent(sale.status) ? "A sent parcel is not merged with another sale" : undefined,
+                onSelect: () => {
+                  setError(undefined);
+                  setDialog({ kind: "merge" });
+                },
+              },
+              {
                 key: "add-attachments",
                 label: "Add attachments",
                 icon: "attachment",
+                separatorBefore: true,
                 disabled: isPending,
                 onSelect: () => {
                   setError(undefined);
@@ -593,29 +607,9 @@ export function SaleDetailPanel({
           <span style={CHIP}>{soldDate}</span>
           <span style={CHIP}>{sale.currency}</span>
           {/* Recorded through the agent API, not yet confirmed (#1948) — the list row's chip, off
-              the same columns. *Confirm* beside it is the only thing that takes it off: editing
-              anything on this screen leaves it standing. */}
+              the same columns. *Confirm*, under *Next* in the status row, is the only thing that
+              takes it off: editing anything on this screen leaves it standing. */}
           <SaleApiReviewChip mark={sale.apiReview} chipStyle={CHIP} />
-          {sale.apiReview && (
-            <Tooltip content="You have reviewed what the agent API recorded — remove the To review mark from this sale.">
-              <button
-                type="button"
-                onClick={() =>
-                  run(
-                    async () => {
-                      const { confirmSaleReviewAction } = await import("@/app/actions/sales");
-                      return confirmSaleReviewAction(sale.id);
-                    },
-                    () => toast({ message: `Sale s${sale.saleNo} confirmed` })
-                  )
-                }
-                disabled={isPending}
-                style={SECONDARY_BTN}
-              >
-                <Icon name="check" size="sm" /> Confirm
-              </button>
-            </Tooltip>
-          )}
           {sale.externalRef && (
             <Tooltip content="Order number in the marketplace">
               <span style={CHIP}># {sale.externalRef}</span>
@@ -633,9 +627,6 @@ export function SaleDetailPanel({
               <span style={CHIP}>Buyer rated: {buyerRatingLabel(sale.buyerRating)}</span>
             </Tooltip>
           )}
-          {/* Rating the buyer (#2792): started here, prepared by the Assistant on the transaction's own
-              Colnect page — filled, never submitted; the collector presses Colnect's button. */}
-          {!sale.buyerRating && <RateBuyerViaAssistant sale={sale} style={SECONDARY_BTN} />}
           {/* Transaction link (#292): the order page on the marketplace. Editable whatever the
               fulfillment status is — the order page is most often what you come back to *after* the
               sale completed (#213). When set, the link opens on click and a separate pencil edits
@@ -775,9 +766,7 @@ export function SaleDetailPanel({
             flexWrap: "wrap",
           }}
         >
-          <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-            Status
-          </span>
+          <span style={SECTION_LABEL}>Status</span>
           <select
             aria-label="Sale fulfillment status"
             value={sale.status}
@@ -811,23 +800,63 @@ export function SaleDetailPanel({
               </button>
             </Tooltip>
           )}
-          {showPackedHint && (
-            <Tooltip content="Every copy on this sale is packed">
+          {/* **Next** (#2800): the steps this sale's state calls for, beside the status they follow
+              from — not among the facts in the row above. */}
+          {(offerRating || sale.apiReview || showPackedHint) && (
+            <>
               <span
-                style={{
-                  fontSize: "0.75rem",
-                  color: "var(--color-accent)",
-                  background: "var(--color-accent-soft, var(--color-bg-page))",
-                  border: "1px solid var(--color-accent-border, var(--color-border))",
-                  borderRadius: "0.375rem",
-                  padding: "0.125rem 0.5rem",
-                }}
-              >
-                All copies packed — advance to Packed?
-              </span>
-            </Tooltip>
+                aria-hidden
+                style={{ width: 1, alignSelf: "stretch", background: "var(--color-border)", margin: "0 0.25rem" }}
+              />
+              <span style={SECTION_LABEL}>Next</span>
+              {/* Rating the buyer (#2792): started here, prepared by the Assistant on the transaction's
+                  own Colnect page — filled, never submitted; the collector presses Colnect's button. */}
+              {offerRating && (
+                <RateBuyerViaAssistant sale={sale} style={SECONDARY_BTN} rating={rating} />
+              )}
+              {/* Recorded through the agent API, not yet confirmed (#1948): *Confirm* is the only thing
+                  that takes the chip above off — editing anything on this screen leaves it standing. */}
+              {sale.apiReview && (
+                <Tooltip content="You have reviewed what the agent API recorded — remove the To review mark from this sale.">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      run(
+                        async () => {
+                          const { confirmSaleReviewAction } = await import("@/app/actions/sales");
+                          return confirmSaleReviewAction(sale.id);
+                        },
+                        () => toast({ message: `Sale s${sale.saleNo} confirmed` })
+                      )
+                    }
+                    disabled={isPending}
+                    style={SECONDARY_BTN}
+                  >
+                    <Icon name="check" size="sm" /> Confirm
+                  </button>
+                </Tooltip>
+              )}
+              {showPackedHint && (
+                <Tooltip content="Every copy on this sale is packed">
+                  <span
+                    style={{
+                      fontSize: "0.75rem",
+                      color: "var(--color-accent)",
+                      background: "var(--color-accent-soft, var(--color-bg-page))",
+                      border: "1px solid var(--color-accent-border, var(--color-border))",
+                      borderRadius: "0.375rem",
+                      padding: "0.125rem 0.5rem",
+                    }}
+                  >
+                    All copies packed — advance to Packed?
+                  </span>
+                </Tooltip>
+              )}
+            </>
           )}
         </div>
+        {/* What the last *Rate buyer on Colnect* came to (#2800), as a bar of its own. */}
+        <RatingOutcomeNotice rating={rating} />
       </div>
 
       {/* Amounts summary — at the top so the proceeds are visible at a glance. Gross + net are

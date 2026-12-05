@@ -133,7 +133,20 @@ export function RowActionsMenu({
    * smaller box for the checkbox gutter it sits in. A `⋮` acting on rows other than its own would be
    * the one ambiguity this menu must never carry, so a second kind of menu says so on its face.
    */
-  trigger?: { icon: IconName; accent?: boolean; size?: string };
+  trigger?: {
+    icon: IconName;
+    accent?: boolean;
+    size?: string;
+    /**
+     * A **labelled** trigger (#2800): a header button that names its group (*Print*, *Buyer*) and
+     * opens the group's entries, drawn with a caret after the label. `style` is the button style of
+     * the header it sits in, so the menu button looks like its neighbours; the tooltip then carries
+     * `hint` only, since the label already says what the button is.
+     */
+    label?: string;
+    style?: React.CSSProperties;
+    hint?: string;
+  };
   /** Which edge of the trigger the menu hangs from. `end` (the default) extends it leftwards from a
    * trigger at a row's right end; `start` extends it rightwards from one at the left edge, which
    * would otherwise open off screen. */
@@ -189,12 +202,23 @@ export function RowActionsMenu({
 
   if (actions.length === 0) return null;
 
+  const labelled = trigger?.label !== undefined;
+  // The `border` shorthand is split into its parts: the hover and open states set `borderColor`, and
+  // React warns when a longhand and its shorthand meet on one element.
+  const labelledStyle: React.CSSProperties = { ...trigger?.style };
+  const labelledBackground = labelledStyle.background;
+  delete labelledStyle.border;
+  delete labelledStyle.background;
   const restBorder = trigger?.accent ? "var(--color-accent)" : "var(--color-border-strong)";
-  const restBackground = trigger?.accent ? "var(--color-bg-elevated)" : "var(--color-bg-page)";
+  const restBackground = trigger?.accent
+    ? "var(--color-bg-elevated)"
+    : labelled && typeof labelledBackground === "string"
+      ? labelledBackground
+      : "var(--color-bg-page)";
 
   return (
     <>
-      <Tooltip content={ariaLabel} align={align}>
+      <Tooltip content={labelled ? (trigger?.hint ?? "") : ariaLabel} align={align}>
         <button
           ref={triggerRef}
           type="button"
@@ -218,7 +242,18 @@ export function RowActionsMenu({
             }
           }}
           style={{
-            ...triggerStyle,
+            ...(labelled
+              ? {
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.375rem",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  ...labelledStyle,
+                  borderStyle: "solid",
+                  borderWidth: "1px",
+                }
+              : triggerStyle),
             ...(trigger?.size ? { width: trigger.size, height: trigger.size } : {}),
             ...(trigger?.accent ? { color: "var(--color-accent)" } : {}),
             background: open ? "var(--color-bg-row-hover)" : restBackground,
@@ -226,6 +261,12 @@ export function RowActionsMenu({
           }}
         >
           <Icon name={trigger?.icon ?? "rowActions"} size={trigger ? "sm" : "lg"} />
+          {labelled && (
+            <>
+              {trigger?.label}
+              <Icon name="caret" size="sm" />
+            </>
+          )}
         </button>
       </Tooltip>
       {open &&

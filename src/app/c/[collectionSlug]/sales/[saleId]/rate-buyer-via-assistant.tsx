@@ -118,17 +118,29 @@ export function useAssistantRating() {
     });
   }, []);
 
-  return { handoff, nodeRef, start };
+  /** Put the outcome away (#2800): the notice's ✕. A run still going is not dismissed. */
+  const dismiss = useCallback(() => {
+    setHandoff((current) => (current?.state === "running" ? current : null));
+  }, []);
+
+  return { handoff, nodeRef, start, dismiss };
 }
+
+export type AssistantRating = ReturnType<typeof useAssistantRating>;
 
 /**
  * **Rate buyer on Colnect** (#2792) — offered on a Colnect sale with a transaction link for which the
  * instance proposes a rating (`SaleDetail.buyerRatingDraft`: paid, not cancelled, not yet rated).
  * A missing Assistant disables it with the reason, as every other Assistant button does.
+ *
+ * The handoff is owned by the caller (`useAssistantRating`), because the outcome is not drawn beside
+ * the button: the sale header shows it as a notice bar of its own under the row (#2800), through
+ * `RatingOutcomeNotice`.
  */
 export function RateBuyerViaAssistant({
   sale,
   style,
+  rating,
 }: {
   sale: {
     id: string;
@@ -139,9 +151,10 @@ export function RateBuyerViaAssistant({
     buyerRatingDraft: BuyerRatingDraft | null;
   };
   style: React.CSSProperties;
+  rating: AssistantRating;
 }) {
   const present = useAssistantPresence();
-  const { handoff, nodeRef, start } = useAssistantRating();
+  const { handoff, nodeRef, start } = rating;
   const draft = sale.buyerRatingDraft;
   const orderUrl = sale.transactionUrl?.trim();
   if (!draft || !orderUrl) return null;
@@ -177,22 +190,60 @@ export function RateBuyerViaAssistant({
           {running ? "Opening Colnect…" : "Rate buyer on Colnect"}
         </button>
       </Tooltip>
-      {handoff && handoff.state !== "running" && handoff.message && (
-        <span
-          role="status"
-          style={{
-            fontSize: "0.75rem",
-            color: handoff.state === "error" ? "var(--color-error)" : "var(--color-text-secondary)",
-          }}
-        >
-          {handoff.message}
-        </span>
-      )}
       {handoff && (
         <div ref={nodeRef} id={RATING_ELEMENT_ID} hidden>
           {handoff.payload}
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * What the last rating handoff came to (#2800) — a bar of its own across the header, under the row
+ * the button is in, rather than a sentence squeezed between the chips. Dismissed with ✕; nothing is
+ * drawn while the run is still going or when it said nothing.
+ */
+export function RatingOutcomeNotice({ rating }: { rating: AssistantRating }) {
+  const { handoff, dismiss } = rating;
+  if (!handoff || handoff.state === "running" || !handoff.message) return null;
+  const failed = handoff.state === "error";
+  return (
+    <div
+      role="status"
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: "0.5rem",
+        marginTop: "0.75rem",
+        padding: "0.5rem 0.75rem",
+        borderRadius: "0.5rem",
+        fontSize: "0.8125rem",
+        border: `1px solid ${failed ? "var(--color-error-border)" : "var(--color-border)"}`,
+        background: failed ? "var(--color-error-soft)" : "var(--color-bg-page)",
+        color: failed ? "var(--color-error)" : "var(--color-text-secondary)",
+      }}
+    >
+      <Icon name={failed ? "warning" : "info"} size="sm" />
+      <span style={{ flex: 1 }}>
+        {failed && <strong>Rating the buyer failed: </strong>}
+        {handoff.message}
+      </span>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        onClick={dismiss}
+        style={{
+          border: "none",
+          background: "none",
+          padding: 0,
+          cursor: "pointer",
+          color: "var(--color-text-muted)",
+          lineHeight: 1,
+        }}
+      >
+        <Icon name="close" size="sm" />
+      </button>
+    </div>
   );
 }

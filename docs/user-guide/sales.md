@@ -348,7 +348,7 @@ yet, click **Add transaction link** and type one. You can set or change it whate
 what you go back to once a sale is done.
 
 You can revise the header (platform, buyer, date, buyer handling, commission) any time with
-**Edit header** — though the platform is locked once units are recorded, since a sale stays on one
+**⋮ → Edit header** — though the platform is locked once units are recorded, since a sale stays on one
 platform. The currency stays fixed as a permanent record: editing a sale never rewrites it, and
 changing the platform's currency later leaves existing sales untouched.
 
@@ -478,6 +478,33 @@ With **All dates**, the sales figures are exactly the ones on the Overview tile.
 Added up over every sale, these are the figures the [Overview](overview.md)'s **Realized profit and
 loss** tile shows. A copy [traded away](trades.md) is not a sale and has no profit here.
 
+## The sale's screen header
+
+The top of a sale's screen is laid out in three rows, each with one job:
+
+- **The sale and its tools.** The platform and the buyer, a **pin** beside them that keeps the sale
+  in the sidebar's Pinned section (highlighted while pinned; click again to unpin), and on the right
+  four controls:
+  - **Conversation (N)** — [the conversation with the buyer](#the-conversation-with-the-buyer);
+  - **Buyer ▾** — [**Message to buyer**](#message-to-the-buyer) and
+    [**Ask the buyer…**](#letting-the-buyer-choose);
+  - **Print ▾** — the [**Packing list**](#printing-a-packing-list) and the
+    [**Order summary**](#printing-an-order-summary-for-the-buyer);
+  - **⋮** — **Edit header**, [**Merge with…**](#merging-two-sales),
+    [**Add attachments**](#attachments), [**Add note**](#note) and
+    [**Cancel sale…**](#cancelling-a-sale-the-buyer-never-paid-for).
+
+  An entry the sale's state rules out stays in its menu, greyed out, with a line saying why — for
+  example **Merge with…** on a sent sale, or **Ask the buyer…** when no set is waiting for a choice.
+- **The facts.** Date, currency, the marketplace's order number, the **Transaction** link, the
+  parcel's tracking number, the frozen exchange rate and — on the right — the net proceeds. Marks
+  such as *To review · API* and *Buyer rated* are here too.
+- **What to do now.** The [**Status**](#fulfillment-status) control and the button that advances
+  it, then, under **Next**, whatever this sale's state calls for: **Rate buyer on Colnect**
+  ([Assistant](assistant.md#rating-the-buyer)), **Confirm** for a sale an assistant recorded, the
+  *All copies packed* hint. When rating the buyer has finished or failed, what happened is shown in
+  a bar of its own under this row; **✕** closes it.
+
 ## Fulfillment status
 
 A sale carries a **fulfillment status** that tracks its progress through a fixed sequence:
@@ -603,7 +630,7 @@ the fifty sales you opened most recently.
 Each copy row has a **packed** checkbox on its left. Tick it as you physically pack that piece —
 packing happens copy by copy, so this is tracked **per copy**, independent of the sale's overall
 [status](#fulfillment-status). When every copy on the sale is packed, the header shows a gentle
-**"All copies packed — advance to Packed?"** hint next to the status control; it's only a reminder —
+**"All copies packed — advance to Packed?"** hint under **Next**, beside the status control; it's only a reminder —
 you still advance the status yourself, it never changes on its own.
 
 **Packing a copy takes it off its location.** The tick clears the copy's location and ref, so the box
@@ -699,7 +726,8 @@ three copies are the same thing only as far as the listing was concerned — the
 perf and the exact shade differ, and the person who is going to own it has an opinion. So you can
 hand the decision over.
 
-While a sale has a unit waiting on a set choice, the detail header carries **Ask the buyer**. It
+While a sale has a unit waiting on a set choice, the detail header's **Buyer ▾** menu offers
+**Ask the buyer…**. It
 generates a link — no account, no sign-in — that you send with your usual message. The page behind
 it shows the units nobody has chosen a set for, each with **photos of your actual copies**, and a
 radio under each, labelled with the copy's own number as you see it in the app (`#1234`), so the
@@ -719,8 +747,8 @@ prices, not the rest of your collection, not where the copies are filed.
   whole sale at once — puts the unit back to **⚠ Set not chosen**,
   whoever chose: the buyer through the link or you through **Choose set**. Nothing moves: the copies,
   the price and your packing stay as they are, and the next choice is what moves them. The unit
-  reappears on the buyer's page with nothing marked (until the sale is packed), and **Ask the buyer**
-  is back in the header.
+  reappears on the buyer's page with nothing marked (until the sale is packed), and **Ask the buyer…**
+  can be chosen again in the header's **Buyer ▾** menu.
 - The dialog shows the link's address whenever it can, says when the buyer last opened it and how
   often — **Visit history** lists every opening ([Who opened a share link](share-links.md)) — and
   carries **New link** (the old address stops working) and **Withdraw**. An optional expiry date is
@@ -739,7 +767,7 @@ prices, not the rest of your collection, not where the copies are filed.
 
 After a sale you write the buyer how much to pay, where to pay it and what happens next. The sale
 already knows the figures, so the platform can write that message for you from a template:
-**Message to buyer** in the detail header shows it, rendered for this sale, and **Copy message**
+**Buyer ▾ → Message to buyer** in the detail header shows it, rendered for this sale, and **Copy message**
 copies it — plain text, ready to paste into the chat — with a confirmation at the edge of the
 screen.
 
@@ -784,7 +812,7 @@ and the message follows.
 
 ## Printing a packing list
 
-If you'd rather pack from paper than from the screen, the header's **🖨 Packing list** button opens
+If you'd rather pack from paper than from the screen, the header's **🖨 Print ▾ → Packing list** opens
 a print-friendly sheet for the sale. It is a plain document — no sidebar, no controls, no filters —
 laid out as a walk through your shelves:
 
@@ -935,7 +963,7 @@ The sheet always prints in light colours, even if you use the dark [theme](appea
 ## Printing an order summary for the buyer
 
 The packing list is your own working sheet — shelf codes, tick boxes, copy numbers — and none of it
-means anything to the buyer. The header's **🖨 Order summary** button, beside **Packing list**, opens a
+means anything to the buyer. The header's **🖨 Print ▾ → Order summary**, beside **Packing list**, opens a
 second printout written **for the buyer**: what they bought and what it came to. Print it, or choose
 **Save as PDF** in the print dialog and send the file.
 
@@ -1089,7 +1117,7 @@ When it [moves sold sets](#moving-sold-sets-to-another-sale) between two sales, 
 - **Cancelling the sale yourself removes it.** Deciding the sale's fate is having looked at it, so a
   sale you [cancel](#cancelling-a-sale-the-buyer-never-paid-for) is no longer marked. A sale the
   assistant cancels is marked like anything else it writes.
-- **Confirm** beside the chip on the sale's screen, or **Confirm review** in the row's **⋮** menu,
+- **Confirm** under **Next** in the sale screen's status row, or **Confirm review** in the row's **⋮** menu,
   clears it. Both appear only while the sale is marked — on a cancelled sale's screen too, where
   **Confirm** removes the mark and the sale stays cancelled.
 - **To review** in the toolbar narrows the list to the marked sales, and the
@@ -1110,11 +1138,11 @@ header, a link to the proposal; merging it into another sale carries that link a
 
 Sometimes two sales have to become one — two were recorded by mistake for the same buyer, or one
 buyer bid from two accounts and asked for everything to go together, in one parcel and one payment.
-**Merge with…** in the header of a sale's screen does it.
+**⋮ → Merge with…** in the header of a sale's screen does it.
 
 1. **Choose the other sale** from the table under *Merge sale #47 (buyer, date) with*. Only sales on
    the **same platform**, in the **same currency** and **not yet sent** are listed; a sale already
-   *Sent* or *Delivered* has no **Merge with…** at all. The sales to **the same buyer** come first,
+   *Sent* or *Delivered* shows **Merge with…** greyed out. The sales to **the same buyer** come first,
    under *Same buyer*, then everyone else's under *Other buyers*, newest first in each. Each row shows
    the sale's number, date, buyer, status, how many sets it holds, its gross and its order number.
    Type in the search box to narrow the table by buyer, sale number or order number. The arrow at
@@ -1202,7 +1230,7 @@ record — the buyer, when and why it was cancelled, and **what the buyer had bo
 its price and what became of its offer. Its note, attachments and conversation stay, and you can
 still add to them. A cancelled sale is never reopened: if the buyer pays after all, record a new
 sale. Cancelling it yourself also removes its [**To review · API**](#what-the-assistant-recorded--to-review--api)
-mark; a sale an assistant cancelled keeps the mark, with **Confirm** beside it on its screen.
+mark; a sale an assistant cancelled keeps the mark, with **Confirm** under **Next** on its screen.
 
 On the Sales list a cancelled sale has a red **Cancelled** chip and its reason where the proceeds
 would be. The **Cancelled** status chip lists only cancelled sales; the other status chips leave
