@@ -77,6 +77,15 @@ it starts the thread; the owner never labels issues and may override.
 - **Fable 5.2** (`claude-fable-5-2`) — large multi-file refactors, risky migrations, hard bugs,
   architecture work, or a retry after Opus failed.
 
+**Pick the effort per thread** the same way (the owner, 2026-12-05): the project conversation passes
+`effort` on the start call; the owner never labels issues and may override.
+
+- **low** — backlog listing, fetching texts.
+- **medium** — releases, routine Renovate review, small docs and config edits, small UI fixes.
+- **high** — ordinary issues (the default).
+- **xhigh** — hard bugs, risky migrations, architecture work, Fable threads.
+- **max** — only on the owner's word.
+
 **Every thread is told, and nothing else is its brief:**
 
 - the issue number (or numbers), and its role — task or release;
