@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   DialogFooter,
@@ -199,7 +200,12 @@ export function ShareLinkVisitHistoryDialog({
   const ownCount = data ? countOwnShareLinkVisits(data) : 0;
   const shown = data ? shownShareLinks(data, showOwn) : [];
 
-  return (
+  // Portalled to <body> (#2794): the window is opened from inside a share dialog, and drawn in place
+  // its fixed panel was positioned against that dialog's panel — `DialogShell` centres itself with a
+  // transform, which makes it the containing block — and clipped by its `overflow: hidden`. The window
+  // took the share dialog's width, and its title, filter and *Close* were cut off, so the larger
+  // window of #2784 never showed. Only ever drawn once opened, so `document` exists.
+  return createPortal(
     <DialogShell title="Visit history" onClose={onClose} maxWidth="64rem" height={PICKER_DIALOG_HEIGHT} zIndexBase={200}>
       <div
         style={{
@@ -306,6 +312,7 @@ export function ShareLinkVisitHistoryDialog({
           Close
         </DialogPrimaryButton>
       </DialogFooter>
-    </DialogShell>
+    </DialogShell>,
+    document.body
   );
 }
