@@ -69,14 +69,23 @@ export function colnectMarketUrl(
 
 const COLNECT_SEARCH_BASE = "https://colnect.com/en/stamps/list/catalog_code/";
 
+//
+// **The code is encoded twice, spaces aside (#2796).** Colnect decodes the path segment once and then
+// reads what is left as form-encoded, so a `+` that arrives as `%2B` turns back into `+` and then into
+// a space (`PL 2240+2241` searched as `PL 2240 2241`, an empty list), and a `/` that arrives as `%2F`
+// splits the path (`PL 12/56` searched as `PL 12`). Its own links carry the form we build:
+// `/en/stamps/list/catalog_code/PL+2240%252B2241` — the code form-encoded (space as `+`), then that
+// encoded again for the path, which only touches the `%`.
+
 /**
  * The Colnect catalog-code list for a catalog number, or null when there is nothing to search for.
- * Spaces travel as `+`, the form Colnect's own links use.
+ * Spaces travel as `+` and every other escaped character as `%25XX`, the form Colnect's own links use.
  */
 export function colnectSearchUrl(query: string | null | undefined): string | null {
   const q = query?.trim();
   if (!q) return null;
-  return `${COLNECT_SEARCH_BASE}${encodeURIComponent(q).replace(/%20/g, "+")}`;
+  const formEncoded = encodeURIComponent(q).replace(/%20/g, "+");
+  return `${COLNECT_SEARCH_BASE}${formEncoded.replace(/%/g, "%25")}`;
 }
 
 // ── The listing's own id (#696) ──────────────────────────────────────────────

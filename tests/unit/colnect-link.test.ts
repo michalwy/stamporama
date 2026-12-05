@@ -70,10 +70,24 @@ describe("colnectSearchUrl", () => {
     );
   });
 
-  it("escapes what a catalog number may otherwise carry", () => {
+  it("encodes a + twice, the form Colnect's own links use, so it is not read as a space (#2796)", () => {
+    assert.equal(
+      colnectSearchUrl("PL 2240+2241"),
+      "https://colnect.com/en/stamps/list/catalog_code/PL+2240%252B2241"
+    );
+  });
+
+  it("encodes a / twice, so Colnect does not cut the number at it (#2796)", () => {
     assert.equal(
       colnectSearchUrl("PL 12/56"),
-      "https://colnect.com/en/stamps/list/catalog_code/PL+12%2F56"
+      "https://colnect.com/en/stamps/list/catalog_code/PL+12%252F56"
+    );
+  });
+
+  it("encodes any other escaped character twice too", () => {
+    assert.equal(
+      colnectSearchUrl("PL 7 & 8"),
+      "https://colnect.com/en/stamps/list/catalog_code/PL+7+%2526+8"
     );
   });
 
