@@ -14,6 +14,7 @@ import type { ShareAddressRefusal } from "@/lib/share-address";
 import {
   createSaleShareLinkAction,
   revokeSaleShareLinkAction,
+  setSaleShareChoiceLockedAction,
   setSaleShareOptionsAction,
 } from "@/app/actions/sales";
 import { formControl, multiLineFormControl } from "@/app/control-style";
@@ -32,6 +33,11 @@ import { hasSaleShareLabels, SALE_SHARE_LANGUAGES } from "@/lib/sale-share-label
 // could not be sent twice, opened to see what the buyer is actually being asked, or handed to a
 // buyer who lost it — and the only recovery was minting a new one, which silently breaks the link
 // they are holding.
+//
+// **The choice can be locked without touching the link** (#2802): once packing starts the seller
+// stops the buyer changing their pick, and the buyer can still open the page and see it. It saves the
+// moment it is pressed, apart from *Save*, because it is a decision about the parcel rather than one
+// more field of the link.
 
 const INPUT_STYLE: React.CSSProperties = {
   ...formControl,
@@ -113,6 +119,10 @@ export function SaleShareDialog({
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | undefined>();
+  // The lock as last saved from here, ahead of the refetch behind the dialog; the sale's own value
+  // until then.
+  const [lockedOverride, setLockedOverride] = useState<boolean | null>(null);
+  const choiceLocked = lockedOverride ?? share?.choiceLockedAt != null;
   // The language the page opens in (#2759): the link's own once it has one, else the default for this
   // buyer. The buyer can switch on the page; this is only where it starts.
   const [language, setLanguage] = useState<string>(
@@ -156,6 +166,18 @@ export function SaleShareDialog({
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const link = minted ?? (share?.address.readable ? `${origin}/s/${share.address.token}` : null);
   const unreadable = !link && share && !share.address.readable ? share.address.reason : null;
+
+  function toggleLock() {
+    setError(undefined);
+    const next = !choiceLocked;
+    startTransition(async () => {
+      const result = await setSaleShareChoiceLockedAction(saleId, next);
+      if (result.status === "success") {
+        setLockedOverride(next);
+        onChanged();
+      } else setError(result.message);
+    });
+  }
 
   function revoke() {
     setError(undefined);
@@ -220,6 +242,22 @@ export function SaleShareDialog({
               </div>
             )}
 
+            {(share || minted) && (
+              <div>
+                <LabelWithError>Buyer&apos;s choice</LabelWithError>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                  <p style={{ ...META, flex: 1 }}>
+                    {choiceLocked
+                      ? "Locked. The buyer still sees the copies they picked but cannot change them."
+                      : "Open. The buyer can pick and change copies until you lock it or mark the sale packed."}
+                  </p>
+                  <DialogSecondaryButton type="button" disabled={isPending} onClick={toggleLock}>
+                    {choiceLocked ? "Unlock choice" : "Lock choice"}
+                  </DialogSecondaryButton>
+                </div>
+              </div>
+            )}
+
             <ShareLinkVisitsLine
               collectionId={collectionId}
               kind="sale"
@@ -262,7 +300,8 @@ export function SaleShareDialog({
               />
               <p style={HINT}>
                 Left blank, the link stays live until you withdraw it. The question closes on its own
-                once you mark the sale packed — from then on the page says the copies are settled.
+                once you mark the sale packed, or when you lock the choice — the page then shows the
+                picks and says the copies are settled.
               </p>
             </div>
 

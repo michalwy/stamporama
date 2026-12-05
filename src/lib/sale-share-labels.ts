@@ -43,6 +43,9 @@ export interface SaleShareLabels {
   closedSent: string;
   /** Any other status the question is closed in. */
   closedSettled: string;
+  /** The seller locked the choice before the parcel was marked packed (#2802): the picks stay on the
+   *  page, read-only. */
+  closedLocked: string;
   refusalUnknown: string;
   refusalExpired: string;
   tooManyRequests: string;
@@ -69,6 +72,8 @@ const EN: SaleShareLabels = {
     "This parcel has been packed, so the copies are settled. Message the seller if something needs to change.",
   closedSent: "This parcel is on its way, so the copies are settled.",
   closedSettled: "The copies on this order are settled.",
+  closedLocked:
+    "The choice is locked, so the copies for this parcel are settled. Message the seller if something needs to change.",
   refusalUnknown: "This link is not valid. It may have been withdrawn, or replaced by a newer one.",
   refusalExpired: "This link has expired. Ask the seller for a new one.",
   tooManyRequests: "Too many requests. Please wait a moment and reload the page.",
@@ -96,6 +101,8 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Ta paczka została już spakowana, więc egzemplarze są ustalone. Napisz do sprzedawcy, jeśli trzeba coś zmienić.",
     closedSent: "Ta paczka jest już w drodze, więc egzemplarze są ustalone.",
     closedSettled: "Egzemplarze w tym zamówieniu są ustalone.",
+    closedLocked:
+      "Wybór został zablokowany, więc egzemplarze do tej paczki są ustalone. Napisz do sprzedawcy, jeśli trzeba coś zmienić.",
     refusalUnknown: "Ten link jest nieprawidłowy. Mógł zostać wycofany albo zastąpiony nowszym.",
     refusalExpired: "Ten link wygasł. Poproś sprzedawcę o nowy.",
     tooManyRequests: "Zbyt wiele żądań. Poczekaj chwilę i odśwież stronę.",
@@ -120,6 +127,8 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Este paquete ya está empaquetado, así que los ejemplares están decididos. Escribe al vendedor si hay que cambiar algo.",
     closedSent: "Este paquete ya está en camino, así que los ejemplares están decididos.",
     closedSettled: "Los ejemplares de este pedido ya están decididos.",
+    closedLocked:
+      "La elección está bloqueada, así que los ejemplares de este paquete están decididos. Escribe al vendedor si hay que cambiar algo.",
     refusalUnknown: "Este enlace no es válido. Puede que se haya retirado o sustituido por uno más reciente.",
     refusalExpired: "Este enlace ha caducado. Pide uno nuevo al vendedor.",
     tooManyRequests: "Demasiadas solicitudes. Espera un momento y recarga la página.",
@@ -144,6 +153,8 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Dieses Paket wurde bereits gepackt, die Exemplare stehen also fest. Schreiben Sie dem Verkäufer, wenn sich etwas ändern soll.",
     closedSent: "Dieses Paket ist unterwegs, die Exemplare stehen also fest.",
     closedSettled: "Die Exemplare dieser Bestellung stehen fest.",
+    closedLocked:
+      "Die Auswahl ist gesperrt, die Exemplare für dieses Paket stehen also fest. Schreiben Sie dem Verkäufer, wenn sich etwas ändern soll.",
     refusalUnknown: "Dieser Link ist ungültig. Er wurde möglicherweise zurückgezogen oder durch einen neueren ersetzt.",
     refusalExpired: "Dieser Link ist abgelaufen. Bitten Sie den Verkäufer um einen neuen.",
     tooManyRequests: "Zu viele Anfragen. Bitte warten Sie einen Moment und laden Sie die Seite neu.",
@@ -168,6 +179,8 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Ce colis a été emballé, les exemplaires sont donc fixés. Écrivez au vendeur si quelque chose doit changer.",
     closedSent: "Ce colis est en route, les exemplaires sont donc fixés.",
     closedSettled: "Les exemplaires de cette commande sont fixés.",
+    closedLocked:
+      "Le choix est verrouillé, les exemplaires de ce colis sont donc fixés. Écrivez au vendeur si quelque chose doit changer.",
     refusalUnknown: "Ce lien n'est pas valide. Il a peut-être été retiré ou remplacé par un plus récent.",
     refusalExpired: "Ce lien a expiré. Demandez-en un nouveau au vendeur.",
     tooManyRequests: "Trop de requêtes. Patientez un instant et rechargez la page.",
@@ -192,6 +205,8 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Questo pacco è stato imballato, quindi gli esemplari sono stabiliti. Scrivi al venditore se qualcosa deve cambiare.",
     closedSent: "Questo pacco è in viaggio, quindi gli esemplari sono stabiliti.",
     closedSettled: "Gli esemplari di questo ordine sono stabiliti.",
+    closedLocked:
+      "La scelta è bloccata, quindi gli esemplari di questo pacco sono stabiliti. Scrivi al venditore se qualcosa deve cambiare.",
     refusalUnknown: "Questo link non è valido. Potrebbe essere stato ritirato o sostituito da uno più recente.",
     refusalExpired: "Questo link è scaduto. Chiedine uno nuovo al venditore.",
     tooManyRequests: "Troppe richieste. Attendi un momento e ricarica la pagina.",
@@ -216,6 +231,8 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Dit pakket is ingepakt, dus de exemplaren liggen vast. Stuur de verkoper een bericht als er iets moet veranderen.",
     closedSent: "Dit pakket is onderweg, dus de exemplaren liggen vast.",
     closedSettled: "De exemplaren van deze bestelling liggen vast.",
+    closedLocked:
+      "De keuze is vergrendeld, dus de exemplaren voor dit pakket liggen vast. Stuur de verkoper een bericht als er iets moet veranderen.",
     refusalUnknown: "Deze link is ongeldig. Hij is mogelijk ingetrokken of vervangen door een nieuwere.",
     refusalExpired: "Deze link is verlopen. Vraag de verkoper om een nieuwe.",
     tooManyRequests: "Te veel verzoeken. Wacht even en laad de pagina opnieuw.",
@@ -240,6 +257,8 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Esta encomenda já foi embalada, por isso os exemplares estão decididos. Escreva ao vendedor se algo tiver de mudar.",
     closedSent: "Esta encomenda já seguiu a caminho, por isso os exemplares estão decididos.",
     closedSettled: "Os exemplares desta encomenda estão decididos.",
+    closedLocked:
+      "A escolha está bloqueada, por isso os exemplares desta encomenda estão decididos. Escreva ao vendedor se algo tiver de mudar.",
     refusalUnknown: "Esta ligação não é válida. Pode ter sido retirada ou substituída por uma mais recente.",
     refusalExpired: "Esta ligação expirou. Peça uma nova ao vendedor.",
     tooManyRequests: "Demasiados pedidos. Aguarde um momento e volte a carregar a página.",
@@ -264,6 +283,8 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Tato zásilka je již zabalená, kusy jsou tedy určeny. Napište prodávajícímu, pokud je třeba něco změnit.",
     closedSent: "Tato zásilka je na cestě, kusy jsou tedy určeny.",
     closedSettled: "Kusy v této objednávce jsou určeny.",
+    closedLocked:
+      "Výběr je uzamčen, kusy pro tuto zásilku jsou tedy určeny. Napište prodávajícímu, pokud je třeba něco změnit.",
     refusalUnknown: "Tento odkaz není platný. Mohl být stažen nebo nahrazen novějším.",
     refusalExpired: "Platnost tohoto odkazu vypršela. Požádejte prodávajícího o nový.",
     tooManyRequests: "Příliš mnoho požadavků. Chvíli počkejte a stránku znovu načtěte.",

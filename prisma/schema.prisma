@@ -6912,6 +6912,11 @@ model SaleShareToken {
   // link is made (the buyer contact's language by default) and switchable by the buyer on the page.
   // Null is a link made before the choice existed: it opens in English.
   language    String?
+  // When the seller locked the buyer's choice (#2802), or null while it is open. A locked link still
+  // opens and still shows what the buyer picked; it just takes no new pick — the seller has started
+  // packing and the answer must stop moving. Set and cleared from the seller's dialog; regenerating
+  // the address leaves it as it was, because it is a fact about the sale's question, not the address.
+  choiceLockedAt DateTime?
 
   sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
 

@@ -49,6 +49,7 @@ import {
   createSaleShareToken,
   revokeSaleShareToken,
   setSaleShareOptions,
+  setSaleShareChoiceLocked,
 } from "@/lib/sale-share";
 import { parseAmount, parsePrice } from "@/lib/sale-rules";
 import { assertCollectionOwner } from "@/lib/platform-category";
@@ -761,6 +762,21 @@ export async function setSaleShareOptionsAction(
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the link. Please try again.");
+  }
+}
+
+/** Lock or unlock the buyer's choice (#2802). The link keeps working either way: locked, the buyer
+ *  still sees what they picked and cannot change it. */
+export async function setSaleShareChoiceLockedAction(
+  saleId: string,
+  locked: boolean
+): Promise<SaleActionState> {
+  const session = await getSession();
+  try {
+    await setSaleShareChoiceLocked(session.user.id, saleId, locked);
+    return { status: "success" };
+  } catch (e) {
+    return fail(e, locked ? "Failed to lock the choice. Please try again." : "Failed to unlock the choice. Please try again.");
   }
 }
 

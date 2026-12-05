@@ -4,8 +4,8 @@ import { listSaleLineSetOptions, swapSaleLineSet } from "./sales";
 import { makeOfferLabeller, STAMP_LABEL_SELECT, type StampLabelRow } from "./offer-labels";
 import { sortPhotos } from "./photos";
 import {
-  canChooseSaleSet,
   describeSaleChoiceClosed,
+  isSaleChoiceOpen,
   saleChoiceOptionLabel,
 } from "./sale-share-rules";
 import type { SaleShareAccess } from "./sale-share";
@@ -78,7 +78,8 @@ export interface SaleShareView {
   orderRef: string | null;
   soldAt: string;
   lines: SaleShareLineView[];
-  /** Whether a pick may still be made — up to the parcel being packed, and no further. */
+  /** Whether a pick may still be made — up to the parcel being packed or the seller locking the
+   *  choice (#2802), and no further. */
   open: boolean;
   /** Said in place of the picker when it is not open, so a reader is told why rather than left
    *  looking for a control that is not there. */
@@ -115,7 +116,9 @@ export async function readSaleShareView(
   });
   if (!sale) return null;
 
-  const open = canChooseSaleSet(access.status);
+  // Closed by the parcel's status or by the seller's lock (#2802). Either way the lines stay on the
+  // page with the buyer's picks marked; only the radios stop answering.
+  const open = isSaleChoiceOpen(access.status, access.choiceLocked);
   const labeller = await makeOfferLabeller(access.collectionId);
 
   const lines: SaleShareLineView[] = [];
@@ -201,7 +204,7 @@ export async function readSaleShareView(
     soldAt: sale.soldAt.toISOString(),
     lines,
     open,
-    closedMessage: open ? null : describeSaleChoiceClosed(access.status, language),
+    closedMessage: open ? null : describeSaleChoiceClosed(access.status, language, access.choiceLocked),
   };
 }
 
@@ -295,7 +298,7 @@ async function photoIdsFor(itemIds: Set<string>): Promise<Map<string, string[]>>
  * stamped `setChosenByBuyerAt`, which is how the seller sees who chose and how this page knows the
  * line is still the buyer's to change.
  *
- * Refused when the parcel has been packed, and refused for a line that is not this order's or is not
+ * Refused when the parcel has been packed or the seller has locked the choice (#2802), and refused for a line that is not this order's or is not
  * the buyer's to answer. The candidate set itself is checked by `swapSaleLineSet`, which is where
  * *that* question already lived: another offer's set, or one whose copies have since sold, is
  * refused by name.
@@ -305,8 +308,8 @@ export async function saveBuyerSetChoice(
   lineId: string,
   offerSetId: string
 ): Promise<{ offerSetId: string }> {
-  if (!canChooseSaleSet(access.status)) {
-    throw new Error(describeSaleChoiceClosed(access.status));
+  if (!isSaleChoiceOpen(access.status, access.choiceLocked)) {
+    throw new Error(describeSaleChoiceClosed(access.status, "en", access.choiceLocked));
   }
 
   // The one place a reader-supplied id reaches a query, and it is bounded by the token's own sale
