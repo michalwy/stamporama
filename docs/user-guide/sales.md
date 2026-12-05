@@ -741,7 +741,7 @@ prices, not the rest of your collection, not where the copies are filed.
   then on the page says the copies are settled and takes no more answers, which is why marking a
   sale packed is worth doing when you actually pack it.
 - **You can lock the choice without breaking the link.** When you start packing before the sale is
-  marked packed, press **Lock choice** in the **Ask the buyer** dialog. The link keeps working: the
+  marked packed, press **Lock choice** in the **Ask the buyer…** dialog. The link keeps working: the
   buyer still opens the page and sees the copies they picked, marked *Your choice*, but the radios no
   longer answer and the page says the choice is locked. **Unlock choice** opens it again. The lock
   saves the moment you press it, leaves the address, expiry and language alone, and stays put if you
