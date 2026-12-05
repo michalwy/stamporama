@@ -1233,7 +1233,13 @@ const SALE_API_WRITES = new Map<string, string>([
   ["findOrCreateBuyer", "src/lib/facebook-sales.ts"],
 ]);
 
-const SALE_SHARE_WRITES = ["createSaleShareToken", "setSaleShareOptions", "revokeSaleShareToken"];
+const SALE_SHARE_WRITES = [
+  "createSaleShareToken",
+  "setSaleShareOptions",
+  // The seller's lock on the buyer's choice (#2802), in the app like the rest of the link.
+  "setSaleShareChoiceLocked",
+  "revokeSaleShareToken",
+];
 
 describe("the agent API's operation modules (#1949)", () => {
   const salesModule = path.join(AGENT_API, "operations/sales.ts");

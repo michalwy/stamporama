@@ -8,6 +8,7 @@ import {
   createSaleShareToken,
   readSaleShareLink,
   revokeSaleShareToken,
+  setSaleShareChoiceLocked,
   setSaleShareOptions,
   verifySaleShareToken,
 } from "../../src/lib/sale-share";
@@ -383,6 +384,74 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.equal(open.status, "ordered");
       await assert.rejects(() => saveBuyerSetChoice(closed, lineId, setIds[1]), /packed/);
       assert.equal((await lineOf(lineId)).offerSetId, setIds[0]);
+    });
+  });
+
+  describe("the seller's lock (#2802)", () => {
+    it("keeps the link working and the buyer's pick on the page, read-only", async () => {
+      const { saleId, lineId, setIds } = await saleWithPendingLine();
+      const { token, access: before } = await access(saleId);
+      await saveBuyerSetChoice(before, lineId, setIds[2]);
+
+      const link = await setSaleShareChoiceLocked(userId, saleId, true);
+      assert.ok(link.choiceLockedAt, "the dialog reads the lock back");
+
+      // The same address still resolves — nothing expired, nothing was withdrawn.
+      const verified = await verifySaleShareToken(token);
+      assert.equal(verified.ok, true);
+      const locked = verified.ok ? verified.access : null!;
+      assert.equal(locked.choiceLocked, true);
+
+      const view = await readSaleShareView(locked, "pl");
+      assert.equal(view?.open, false);
+      assert.match(view?.closedMessage ?? "", /zablokowany/, "said in the page's language");
+      assert.deepEqual(
+        view?.lines[0].options.filter((o) => o.chosen).map((o) => o.offerSetId),
+        [setIds[2]],
+        "the buyer still sees what they picked"
+      );
+
+      await assert.rejects(() => saveBuyerSetChoice(locked, lineId, setIds[1]), /locked/);
+      assert.equal((await lineOf(lineId)).offerSetId, setIds[2]);
+    });
+
+    it("unlocks again, and survives a new address", async () => {
+      const { saleId, lineId, setIds } = await saleWithPendingLine();
+      await createSaleShareToken(userId, saleId, { expiresAt: null });
+      const first = await setSaleShareChoiceLocked(userId, saleId, true);
+      // Locking twice keeps the time it was first locked.
+      const again = await setSaleShareChoiceLocked(userId, saleId, true);
+      assert.equal(again.choiceLockedAt, first.choiceLockedAt);
+
+      // A new address is not a way to reopen a choice the seller closed.
+      const { access: regenerated } = await access(saleId);
+      assert.equal(regenerated.choiceLocked, true);
+      assert.equal((await getSaleDetail(userId, saleId))?.share?.choiceLockedAt, first.choiceLockedAt);
+
+      const unlocked = await setSaleShareChoiceLocked(userId, saleId, false);
+      assert.equal(unlocked.choiceLockedAt, null);
+      const { access: open } = await access(saleId);
+      assert.equal(open.choiceLocked, false);
+      await saveBuyerSetChoice(open, lineId, setIds[1]);
+      assert.equal((await lineOf(lineId)).offerSetId, setIds[1]);
+    });
+
+    it("is the seller's alone, and needs a link to lock", async () => {
+      const { saleId } = await saleWithPendingLine();
+      await assert.rejects(() => setSaleShareChoiceLocked(userId, saleId, true), /no buyer link/);
+      await createSaleShareToken(userId, saleId, { expiresAt: null });
+      await assert.rejects(() => setSaleShareChoiceLocked("someone-else", saleId, true));
+    });
+
+    it("leaves the packed notice in charge once the parcel is packed", async () => {
+      const { saleId } = await saleWithPendingLine();
+      await createSaleShareToken(userId, saleId, { expiresAt: null });
+      await setSaleShareChoiceLocked(userId, saleId, true);
+      await setSaleStatus(userId, saleId, "packed");
+      const { access: a } = await access(saleId);
+      const view = await readSaleShareView(a);
+      assert.equal(view?.open, false);
+      assert.match(view?.closedMessage ?? "", /packed/);
     });
   });
 

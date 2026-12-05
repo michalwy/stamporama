@@ -3421,6 +3421,8 @@ export interface SaleShareState {
   lastUsedAt: string | null;
   /** The language the page opens in (#2759), or null for a link made before the choice. */
   language: string | null;
+  /** When the seller locked the buyer's choice (#2802), or null while it is open. */
+  choiceLockedAt: string | null;
 }
 
 /** One packing-supply line of a sale (#1898). */
@@ -3713,6 +3715,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
           createdAt: true,
           lastUsedAt: true,
           language: true,
+          choiceLockedAt: true,
         },
       },
       lines: {
@@ -3951,6 +3954,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
           createdAt: sale.shareToken.createdAt.toISOString(),
           lastUsedAt: sale.shareToken.lastUsedAt?.toISOString() ?? null,
           language: sale.shareToken.language,
+          choiceLockedAt: sale.shareToken.choiceLockedAt?.toISOString() ?? null,
         }
       : null,
     // What a new link's language selector opens on (#2759): the buyer's, else the platform's listing

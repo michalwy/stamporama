@@ -73,6 +73,8 @@ export interface SaleShareLinkData {
   /** The language the page opens in (#2759), or null for a link made before the choice existed,
    *  which opens in English. The buyer can switch it on the page. */
   language: string | null;
+  /** When the seller locked the buyer's choice (#2802), or null while it is open. */
+  choiceLockedAt: string | null;
 }
 
 export interface SaleShareOptions {
@@ -92,6 +94,7 @@ const LINK_SELECT = {
   createdAt: true,
   lastUsedAt: true,
   language: true,
+  choiceLockedAt: true,
 } as const;
 
 /** The link on a sale, or null when it has none. */
@@ -113,6 +116,7 @@ function toLinkData(row: {
   createdAt: Date;
   lastUsedAt: Date | null;
   language: string | null;
+  choiceLockedAt: Date | null;
 }): SaleShareLinkData {
   return {
     address: readShareAddress(row.tokenSealed),
@@ -120,6 +124,7 @@ function toLinkData(row: {
     createdAt: row.createdAt.toISOString(),
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
     language: row.language,
+    choiceLockedAt: row.choiceLockedAt?.toISOString() ?? null,
   };
 }
 
@@ -164,6 +169,9 @@ export async function createSaleShareToken(
         // A regenerated link has never been opened. Carrying the old receipt over would have the
         // dialog report that a buyer had read a question they cannot reach.
         lastUsedAt: null,
+        // `choiceLockedAt` is left as it was (#2802): the lock is about the sale's question — the
+        // seller has started packing — not about which address asks it, and a new address must not
+        // quietly reopen a choice the seller closed.
         createdAt: new Date(),
       },
       select: LINK_SELECT,
@@ -204,6 +212,34 @@ export async function setSaleShareOptions(
   return toLinkData(row);
 }
 
+/**
+ * Lock or unlock the buyer's choice without touching the link (#2802).
+ *
+ * The owner's case: the link goes out, the buyer picks, and the seller starts packing — from then on
+ * the answer must stop moving, but the buyer should still be able to open the page and see what they
+ * picked. Expiring or withdrawing the link would take that away, so this is a third setting beside
+ * them: the address, the expiry and the language stay as they were. Locking an already locked link
+ * keeps its original time. Refused when there is no link, `setSaleShareOptions`'s rule.
+ */
+export async function setSaleShareChoiceLocked(
+  ownerId: string,
+  saleId: string,
+  locked: boolean
+): Promise<SaleShareLinkData> {
+  await assertSaleOwner(ownerId, saleId);
+  const existing = await prisma.saleShareToken.findUnique({
+    where: { saleId },
+    select: { choiceLockedAt: true },
+  });
+  if (!existing) throw new Error("This sale has no buyer link.");
+  const row = await prisma.saleShareToken.update({
+    where: { saleId },
+    data: { choiceLockedAt: locked ? (existing.choiceLockedAt ?? new Date()) : null },
+    select: LINK_SELECT,
+  });
+  return toLinkData(row);
+}
+
 /** Withdraw the link. The row is deleted rather than flagged: a revoked credential kept around is a
  *  credential someone can un-revoke, and there is nothing here worth an audit trail. */
 export async function revokeSaleShareToken(ownerId: string, saleId: string): Promise<void> {
@@ -232,6 +268,9 @@ export interface SaleShareAccess {
   /** What decides whether the buyer may still answer (`canChooseSaleSet`), read at resolve time so
    *  the page and the write behind it cannot disagree about the parcel. */
   status: SaleStatus;
+  /** Whether the seller has locked the choice (#2802) — the other half of `isSaleChoiceOpen`, read
+   *  with the status for the same reason. */
+  choiceLocked: boolean;
   /** The language stored on the link (#2759), or null. The page's own choice comes first. */
   language: string | null;
 }
@@ -262,6 +301,7 @@ export async function verifySaleShareToken(
       tokenHash: true,
       expiresAt: true,
       language: true,
+      choiceLockedAt: true,
       sale: {
         select: {
           id: true,
@@ -287,6 +327,7 @@ export async function verifySaleShareToken(
       ownerId: row.sale.collection.ownerId,
       collectionId: row.sale.collectionId,
       status: row.sale.status as SaleStatus,
+      choiceLocked: row.choiceLockedAt !== null,
       language: row.language,
     },
   };

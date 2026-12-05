@@ -25,7 +25,8 @@ export function isSaleShareTokenShape(raw: string): boolean {
  * Told apart because they are different news for a reader with no account, no history and nobody to
  * ask: *expired* says the seller once meant to ask this and the address has run out, *unknown* says
  * it is simply wrong. A parcel already packed is **not** in here — that link still opens and still
- * shows what was chosen; it just no longer takes an answer (see {@link canChooseSaleSet}).
+ * shows what was chosen; it just no longer takes an answer (see {@link canChooseSaleSet}). Nor is a
+ * choice the seller has locked (#2802): the same page, read-only ({@link isSaleChoiceOpen}).
  */
 export type SaleShareRefusal = "unknown" | "expired";
 
@@ -78,13 +79,32 @@ export function canChooseSaleSet(status: SaleStatus): boolean {
   return index >= 0 && index < PACKED_INDEX;
 }
 
+/**
+ * **Whether the buyer may still choose on this link** — the sale's status ({@link canChooseSaleSet})
+ * and the seller's own lock (#2802), both of which must leave it open.
+ *
+ * The lock is the seller saying *I have started packing* before the status says so: the link keeps
+ * working and keeps showing what was picked, it just takes no new pick. The status still closes the
+ * question on its own once the parcel is packed, lock or no lock.
+ */
+export function isSaleChoiceOpen(status: SaleStatus, choiceLocked: boolean): boolean {
+  return !choiceLocked && canChooseSaleSet(status);
+}
+
 /** Said in place of the picker once the window has closed, so a buyer is told why rather than left
  *  looking for a control that is not there. Names the step that closed it, since *packed* and *sent*
- *  are different news about the same parcel. */
-export function describeSaleChoiceClosed(status: SaleStatus, language?: string | null): string {
+ *  are different news about the same parcel. A status that has closed the question is the more
+ *  telling news, so it wins over the seller's lock (#2802), which is said only while the status alone
+ *  would still have taken a pick. */
+export function describeSaleChoiceClosed(
+  status: SaleStatus,
+  language?: string | null,
+  choiceLocked = false
+): string {
   const labels = saleShareLabels(language);
   if (status === "packed") return labels.closedPacked;
   if (status === "sent" || status === "received") return labels.closedSent;
+  if (choiceLocked && canChooseSaleSet(status)) return labels.closedLocked;
   // Not reachable while `canChooseSaleSet` and this function agree on the lifecycle, and stated
   // rather than left to a cast: a status added later should read as closed until somebody decides
   // otherwise.

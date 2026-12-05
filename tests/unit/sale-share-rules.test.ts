@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   canChooseSaleSet,
   describeSaleChoiceClosed,
+  isSaleChoiceOpen,
   isSaleShareTokenShape,
   resolveSaleShareAccess,
   saleChoiceOptionLabel,
@@ -69,6 +70,23 @@ describe("the buyer's link (#699)", () => {
       assert.match(describeSaleChoiceClosed("packed"), /packed/);
       assert.match(describeSaleChoiceClosed("sent"), /on its way/);
       assert.match(describeSaleChoiceClosed("received"), /on its way/);
+    });
+  });
+
+  describe("the seller's lock (#2802)", () => {
+    it("closes the window before the parcel is packed, and only the lock does", () => {
+      assert.equal(isSaleChoiceOpen("paid", false), true);
+      assert.equal(isSaleChoiceOpen("paid", true), false);
+      assert.equal(isSaleChoiceOpen("ordered", true), false);
+      // Unlocking never reopens what the parcel's status has closed.
+      assert.equal(isSaleChoiceOpen("packed", false), false);
+    });
+
+    it("says the choice is locked, unless the parcel already says more", () => {
+      assert.match(describeSaleChoiceClosed("paid", "en", true), /locked/);
+      assert.match(describeSaleChoiceClosed("paid", "pl", true), /zablokowany/);
+      assert.match(describeSaleChoiceClosed("packed", "en", true), /packed/);
+      assert.match(describeSaleChoiceClosed("sent", "en", true), /on its way/);
     });
   });
 
