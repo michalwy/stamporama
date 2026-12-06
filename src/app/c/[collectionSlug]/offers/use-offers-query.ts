@@ -25,6 +25,7 @@ import type {
   OfferLookupTarget,
   OfferListNeighbours,
 } from "@/lib/offers";
+import type { ListingYearFacet } from "@/lib/listing-year-facets";
 import { lotsAwaitingPhotos, lotsDoneWaiting } from "@/lib/lot-photo-wait";
 import { READY_WAIT_POLL_MS, useLotPoll } from "./use-lot-poll";
 import type { CatalogueFillLine } from "@/lib/lot-catalogue-fill";
@@ -213,7 +214,12 @@ export type ListingTab = "preparing" | "ready" | "both";
 /** The collection's Preparing offers for the Prepare screen (#1894), a page at a time. Asked again
  *  while a row it shows waits for its photos to turn it Ready (#1893), so the row leaves by itself. */
 export function usePrepareOffersInfinite(collectionId: string, filters: PrepareFilters) {
-  return useInfiniteQuery<{ items: PrepareOffer[]; nextCursor: string | null; counts?: PrepareStateCounts }>({
+  return useInfiniteQuery<{
+    items: PrepareOffer[];
+    nextCursor: string | null;
+    counts?: PrepareStateCounts;
+    yearFacets?: ListingYearFacet[];
+  }>({
     queryKey: offerKeys.prepare(collectionId, filters),
     queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams();

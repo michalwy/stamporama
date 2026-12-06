@@ -10,7 +10,7 @@ import { isCoverReadinessBlocker } from "@/lib/offer-photo-readiness";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { rowsInView, selectionInView } from "@/lib/rows-in-view";
 import { keptAfterBulkRun, toggleRowsInView } from "@/lib/offer-selection";
-import { AreaFilterSidebar } from "@/app/c/[collectionSlug]/shared/area-filter-sidebar";
+import { ListFilterSidebar } from "@/app/c/[collectionSlug]/shared/list-filter-sidebar";
 import { resolveAreaFilterIds } from "@/app/c/[collectionSlug]/shared/area-helpers";
 import { useSubtreeScope } from "@/app/c/[collectionSlug]/shared/subtree-scope";
 import { useListAreaYearFilter } from "@/app/c/[collectionSlug]/shared/use-list-area-year-filter";
@@ -18,7 +18,6 @@ import { usePersistedCollectionValue } from "@/app/c/[collectionSlug]/shared/use
 import { FilterChip, FILTER_CONTROL_STYLE } from "@/app/c/[collectionSlug]/shared/filter-chip";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { ConfirmDialog } from "@/app/dialog-shell";
-import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import Link from "next/link";
 import { InfiniteScrollSentinel } from "@/app/c/[collectionSlug]/shared/infinite-scroll-sentinel";
 import { CheckCell } from "@/app/c/[collectionSlug]/shared/cell-target";
@@ -45,13 +44,12 @@ import { ListingKitWindow } from "./listing-kit-window";
 import { MARKET_READS_PER_RUN } from "@/lib/colnect-market-queue";
 import { DELCAMPE_PLATFORM_MODULE, usesPlatformCatalogue } from "@/lib/platform-modules";
 import { isPhotoReadinessBlocker } from "@/lib/offer-photo-readiness";
-import { readYearSelection, yearRangeValue } from "@/lib/list-area-year-filter";
 import { priceListStep } from "@/lib/price-list-step";
 
 // The Listing screen (#2811): Prepare (#1894) and Bulk listing (#322) as one, since the collector
 // works Preparing → Ready → Active in one sitting. Tabs choose the states shown — Preparing, Ready or
-// Both — and every other filter is shared: the platform (and its Facebook group), the area rail, the
-// year, *No price yet* and the catalogue links (#2810).
+// Both — and every other filter is shared: the platform (and its Facebook group), the area and year
+// rails (#2814), *No price yet* and the catalogue links (#2810).
 //
 // Prepare's half: each row's price typed in place with the figures it is weighed against beside it,
 // and the ticked rows priced at their estimate, checked for covers (#1942), read on Colnect's market
@@ -570,7 +568,6 @@ export function ListingPanel({
             ))}
           </select>
         )}
-        <YearField key={year} value={year} onChange={(value) => updateParams({ year: value || "all" })} />
         <FilterChip
           label="No price yet"
           active={noPrice}
@@ -633,10 +630,16 @@ export function ListingPanel({
           background: "var(--color-bg-elevated)",
         }}
       >
-        <AreaFilterSidebar
+        {/* The area tree and the year rail (#2814): a year counts the offers whose every copy is of it,
+            under the other filters and the tab. */}
+        <ListFilterSidebar
           areas={areas}
           filterAreaId={filterAreaId}
-          onNavigate={(id) => updateParams({ areaId: id ?? "all" })}
+          onNavigateArea={(id) => updateParams({ areaId: id ?? "all" })}
+          yearFacets={data?.pages[0]?.yearFacets}
+          yearsLoading={isLoading}
+          selectedYear={year || null}
+          onSelectYear={(y) => updateParams({ year: y ?? "all" })}
         />
 
         <div
@@ -1069,45 +1072,6 @@ const ROW_LINK: React.CSSProperties = {
   fontWeight: 600,
   cursor: "pointer",
 };
-
-/**
- * The year, typed (#2811): one year, a span (`1945-1950`, either end open) or `none` — the rail's own
- * values (`list-area-year-filter.ts`), applied on Enter or when the field is left. Empty is every year.
- */
-function YearField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const shown = (() => {
-    const selection = readYearSelection(value);
-    if (selection.kind === "all") return "";
-    if (selection.kind === "none") return "none";
-    if (selection.kind === "year") return String(selection.year);
-    return yearRangeValue(selection.from, selection.to) ?? "";
-  })();
-  const [text, setText] = useState(shown);
-  const apply = () => {
-    const typed = text.trim();
-    if (typed === shown) return;
-    if (typed === "") return onChange("");
-    const selection = readYearSelection(typed);
-    onChange(selection.kind === "all" ? "" : typed);
-  };
-  return (
-    <Tooltip content="Only offers whose every copy is of this year — one year, a span like 1945-1950, or none for no year. Enter applies it.">
-      <TextInput
-        type="text"
-        aria-label="Year"
-        placeholder="Year"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={apply}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") apply();
-          if (e.key === "Escape") setText(shown);
-        }}
-        style={{ ...FILTER_CONTROL_STYLE, width: "7rem" }}
-      />
-    </Tooltip>
-  );
-}
 
 /**
  * A row's own actions (#2811): **List on <platform>** where the platform has a listing module — from

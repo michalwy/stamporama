@@ -336,6 +336,17 @@ describe("the Prepare screen (#1894)", () => {
     const none = await ids("none");
     assert.ok(none.includes(noYear) && !none.includes(of1950));
     assert.ok((await ids("all")).includes(noYear));
+
+    // The year rail (#2814) counts like the filter, under the other filters but not the year.
+    const page = await listPreparingOffers(userId, collectionId, { year: "1950", pageSize: 100 });
+    const facet = (y: number | null) => page.yearFacets?.find((f) => f.year === y)?.count ?? 0;
+    const everyRow = await rows();
+    const ofYear = (y: number | null) =>
+      everyRow.filter((r) => r.itemIds.length > 0 && r.itemIds.every((id) => (id === german ? 1950 : id === german2 ? 1955 : null) === y)).length;
+    assert.ok(page.yearFacets && page.yearFacets.length > 0);
+    assert.equal(facet(1950), ofYear(1950));
+    assert.equal(facet(1955), ofYear(1955));
+    assert.equal(facet(null), ofYear(null));
   });
 
   it("refuses an offer of another collection's owner", async () => {
