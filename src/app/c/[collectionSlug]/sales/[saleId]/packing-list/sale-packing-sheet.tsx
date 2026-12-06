@@ -1,14 +1,21 @@
 "use client";
 
-import type { PackingFormatSummary, PackingListData, PackingListGroup } from "@/lib/packing-list";
+import { useMemo } from "react";
+import {
+  FREE_EXTRAS_KEY,
+  parsePackingRowOrder,
+  sortPackingList,
+  type PackingFormatSummary,
+  type PackingListData,
+  type PackingListGroup,
+  type PackingRowOrder,
+} from "@/lib/packing-list";
 import {
   PACKING_COLUMN,
   PackingSheet,
-  SheetChip,
-  SheetChipsDivider,
-  SheetChipsLabel,
   type PackingColumnSpec,
 } from "@/app/c/[collectionSlug]/shared/packing-sheet";
+import { Segmented } from "@/app/c/[collectionSlug]/shared/segmented";
 import { usePersistentString } from "@/app/c/[collectionSlug]/shared/lot-view-prefs";
 
 // The sale's packing list (#330) as a column set over the shared sheet (#643). What was this file is
@@ -49,6 +56,15 @@ const SET_COLUMNS: PackingColumnSpec[] = COLUMNS.flatMap((c) =>
 );
 const SET_PINNED = [PACKING_COLUMN.location.key, PACKING_COLUMN.ref.key];
 
+/** The free extras' own section on a sheet by shelf (#2834) is no shelf, so it prints the location
+ *  beside the ref, as a sheet by set does. */
+function locationSectionColumns(group: PackingListGroup, enabled: readonly PackingColumnSpec[]) {
+  if (group.key !== FREE_EXTRAS_KEY || enabled.some((c) => c.key === PACKING_COLUMN.location.key)) return enabled;
+  const at = enabled.findIndex((c) => c.key === PACKING_COLUMN.ref.key);
+  if (at < 0) return enabled;
+  return [...enabled.slice(0, at), PACKING_COLUMN.location, ...enabled.slice(at)];
+}
+
 // How the sheet is divided, remembered **globally** like the columns and for their reason: it is how
 // this person packs, not a property of one sale.
 const GROUP_BY_KEY = "stamporama:packingList:groupBy:v1";
@@ -58,10 +74,24 @@ const ISSUE_FORMAT_KEY = "stamporama:packingList:issueFormat:v1";
 
 // The *By issue format* box's switch (#2571), on by default and remembered the same way.
 const FORMAT_SUMMARY_KEY = "stamporama:packingList:formatSummary:v1";
-type GroupBy = "location" | "set";
+type GroupBy = "location" | "set" | "none";
 const GROUP_BY_OPTIONS: { value: GroupBy; label: string }[] = [
   { value: "location", label: "Location" },
   { value: "set", label: "Set" },
+  { value: "none", label: "None" },
+];
+
+// The order inside each section (#2834), remembered the same way. `ref` is the walk the sheet always
+// read in — by location, then ref — so nobody's sheet changes until they pick another.
+const SORT_BY_KEY = "stamporama:packingList:sortBy:v1";
+// Ref is location then ref, Issue date and Series fall back to the catalogue number — the user guide
+// says so; a hint per button would be one line too many (`packingRowComparator`).
+const SORT_BY_OPTIONS: { value: PackingRowOrder; label: string }[] = [
+  { value: "ref", label: "Ref" },
+  { value: "catalog", label: "Catalog no." },
+  { value: "issueDate", label: "Issue date" },
+  { value: "series", label: "Series" },
+  { value: "itemNo", label: "Copy no." },
 ];
 
 function packedNote(group: PackingListGroup): string | null {
@@ -80,46 +110,76 @@ export function SalePackingSheet({
   collectionId,
   byLocation,
   bySet,
+  undivided,
   formatSummary,
 }: {
   collectionId: string;
   byLocation: PackingListData;
   bySet: PackingListData;
+  /** The sheet not divided (#2834): one section, the free extras apart as on the other two. */
+  undivided: PackingListData;
   /** The sale's pieces by issue format — one count, whichever division the sheet is in. */
   formatSummary: PackingFormatSummary;
 }) {
   const [stored, setGroupBy] = usePersistentString(GROUP_BY_KEY, "location");
-  const groupBy: GroupBy = stored === "set" ? "set" : "location";
+  const groupBy: GroupBy = GROUP_BY_OPTIONS.find((o) => o.value === stored)?.value ?? "location";
   const set = groupBy === "set";
+  const shelf = groupBy === "location";
+  const [storedSort, setSortBy] = usePersistentString(SORT_BY_KEY, "ref");
+  const sortBy = parsePackingRowOrder(storedSort);
 
-  const controls = (
-    <>
-      <SheetChipsLabel>Group by</SheetChipsLabel>
-      {GROUP_BY_OPTIONS.map((o) => (
-        <SheetChip key={o.value} on={o.value === groupBy} onClick={() => setGroupBy(o.value)}>
-          {o.label}
-        </SheetChip>
-      ))}
-      <SheetChipsDivider />
-    </>
-  );
+  const source = set ? bySet : shelf ? byLocation : undivided;
+  const list = useMemo(() => sortPackingList(source, sortBy), [source, sortBy]);
+
+  const optionRows = [
+    {
+      label: "Group by",
+      content: (
+        <>
+          <Segmented inline value={groupBy} onChange={setGroupBy} options={GROUP_BY_OPTIONS} />
+          <SheetHint>Free extras always print as their own section at the end.</SheetHint>
+        </>
+      ),
+    },
+    {
+      label: "Sort by",
+      content: (
+        <>
+          <Segmented
+            inline
+            value={sortBy}
+            onChange={setSortBy}
+            options={SORT_BY_OPTIONS}
+          />
+          <SheetHint>Within each section.</SheetHint>
+        </>
+      ),
+    },
+  ];
 
   return (
     <PackingSheet
       collectionId={collectionId}
-      list={set ? bySet : byLocation}
-      columns={set ? SET_COLUMNS : COLUMNS}
-      pinnedColumns={set ? SET_PINNED : undefined}
-      controls={controls}
+      list={list}
+      // A sheet that is not by shelf says where each piece is on its own line (#2187, #2834).
+      columns={shelf ? COLUMNS : SET_COLUMNS}
+      pinnedColumns={shelf ? undefined : SET_PINNED}
+      sectionColumns={shelf ? locationSectionColumns : undefined}
+      sectionIcon={(group) => (group.key === FREE_EXTRAS_KEY ? "parcel" : null)}
+      optionRows={optionRows}
       prefKey={PREF_KEY}
       issueFormatKey={ISSUE_FORMAT_KEY}
       formatSummary={{ summary: formatSummary, key: FORMAT_SUMMARY_KEY }}
       empty="Nothing to pack — this sale has no copies on it yet."
-      groupIcon={set ? "offers" : "location"}
+      groupIcon={set ? "offers" : shelf ? "location" : "list"}
       tickTitle={(row) => (row.packed ? "Packed" : "Not packed")}
       groupNote={set ? setNote : packedNote}
       groupAside={set ? (group) => group.set?.price ?? null : undefined}
       groupSubline={set ? (group) => group.set?.numbers ?? null : undefined}
     />
   );
+}
+
+function SheetHint({ children }: { children: React.ReactNode }) {
+  return <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>{children}</span>;
 }

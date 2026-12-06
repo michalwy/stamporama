@@ -54,9 +54,11 @@ function formatDate(d: Date): string {
 /**
  * Printable packing list for a sale (#330): the sold copies as a paper checklist, sectioned by
  * storage location so the sheet is a walk-order through the shelves — or by sold set (#2187), so a
- * parcel of several sets is packed with its sets apart. Everything is server-rendered — no filters,
+ * parcel of several sets is packed with its sets apart — or not divided at all (#2834). The free
+ * extras are a section of their own, last, on every one of them, and the rows inside a section read
+ * in the order the collector picks. Everything is server-rendered — no filters,
  * no lazy loading — because the artifact is the printout; the interactive packing view lives on the
- * sale detail screen. Both divisions are built here and the sheet's switch only picks one, so
+ * sale detail screen. All three divisions are built here and the sheet's switch only picks one, so
  * switching is not a round trip. App chrome (`.no-print`) drops out on paper.
  *
  * Locations print as their full codes (#2192, #2235): the sheet goes into the parcel, and the paths
@@ -85,7 +87,13 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
   ]);
 
   const maps = buildAreaVendorMaps(areas, issuePrefixes);
-  const list = buildPackingList(copies, areas, locations, maps, { locationLabel: "code" });
+  // The free extras (#2408) are a section of their own on every division (#2834), printed last.
+  const list = buildPackingList(copies, areas, locations, maps, { locationLabel: "code", freeExtrasApart: true });
+  const undivided = buildPackingList(copies, areas, locations, maps, {
+    grouping: "none",
+    locationLabel: "code",
+    freeExtrasApart: true,
+  });
   const legend = packingLocationLegend(copies, locations);
   // The parcel's pieces by issue format (#2571), over every copy of the sale.
   const formatSummary = packingFormatSummary(
@@ -115,14 +123,14 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
     areas,
     locations,
     maps,
-    { grouping: "set", locationLabel: "code" }
+    { grouping: "set", locationLabel: "code", freeExtrasApart: true }
   );
   const status = saleStatusMeta(sale.status);
   // Free extras (#2408) are a line, but not a set the buyer bought: the header counts their copies
   // apart (#2420 puts them all on one line), as a part of the total (#2573). Counted off the sheet's
   // own divisions, so the parts add up to the total it prints.
   const freeLines = sale.lines.filter((l) => l.freeExtra);
-  const freeExtras = bySet.groups.reduce((n, g) => n + (g.set?.freeExtra ? g.copyCount : 0), 0);
+  const freeExtras = bySet.groups.reduce((n, g) => n + g.rows.filter((r) => r.freeExtra).length, 0);
   const soldSets = sale.lines.length - freeLines.length;
 
   return (
@@ -201,6 +209,7 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
         collectionId={collection.id}
         byLocation={list}
         bySet={bySet}
+        undivided={undivided}
         formatSummary={formatSummary}
       />
 

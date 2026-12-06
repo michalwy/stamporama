@@ -49,6 +49,14 @@ export const NO_LOCATION_LABEL = "No location";
 /** Label used for rows the transaction's own grouping does not place. */
 export const NO_GROUP_LABEL = "Ungrouped";
 
+/** Heading of the one division of a sheet that is not divided (#2834). */
+export const ALL_COPIES_LABEL = "Sold copies";
+
+/** Heading and key of the free extras' own division (#2834), printed last whatever divides the
+ *  sheet. */
+export const FREE_EXTRAS_LABEL = "Free extras";
+export const FREE_EXTRAS_KEY = "__free__";
+
 /**
  * One figure a printed row carries — the value of **one piece**, in the transaction's own unit.
  *
@@ -173,6 +181,11 @@ export interface PackingCopy {
   set?: PackingSet | null;
   /** Given away as a free extra (#2408), which its row says. Absent outside a sale. */
   freeExtra?: boolean;
+  /** The stamp's issue date, as far as it is known — what a sheet ordered by issue date reads
+   *  (#2834). Absent reads as unknown. */
+  issuedYear?: number | null;
+  issuedMonth?: number | null;
+  issuedDay?: number | null;
 }
 
 export interface PackingListRow {
@@ -220,6 +233,8 @@ export interface PackingListRow {
   freeExtra: boolean;
   /** The line this row **is**, or null on a per-copy sheet — see {@link PackingLine}. */
   line: PackingLine | null;
+  /** The stamp's issue date, year then month then day, each null where unknown (#2834). */
+  issued: { year: number | null; month: number | null; day: number | null };
 }
 
 /** One printed division of the sheet, with what it holds tallied. */
@@ -268,26 +283,72 @@ export interface PackingListOptions {
    * has never seen the shelves, so the headings keep the caller's own order rather than being
    * collated, because that order is the agreement's. `set` is a sale's sold sets (#2187), in the
    * order the copies' {@link PackingSet.position} gives, each set's rows by location then ref.
+   * `none` (#2834) is one division holding every copy, headed {@link ALL_COPIES_LABEL}.
    */
-  grouping?: "location" | "group" | "set";
+  grouping?: "location" | "group" | "set" | "none";
+  /** Put the free extras (#2408) in a division of their own, headed {@link FREE_EXTRAS_LABEL} and
+   *  printed last, whatever divides the rest of the sheet (#2834). */
+  freeExtrasApart?: boolean;
   /** Heading for the rows the grouping does not place. Defaults to {@link NO_LOCATION_LABEL} under
    *  `location` and {@link NO_GROUP_LABEL} under `group`. */
   ungroupedLabel?: string;
   /**
-   * Row order inside a division: `shelf` by in-location ref (the identifier read off the shelf),
-   * `catalog` by catalogue number. A sheet that prints no refs must not be ordered by them — a
-   * reader cannot follow an order they cannot see. A sheet divided by set always reads by location,
-   * then ref — its divisions are not shelves, so the location is part of the walk. `given` keeps the
+   * Row order inside a division: `shelf` (the default) by location then in-location ref — the
+   * identifier read off the shelf; a division that is a shelf reads by ref alone, and so does a
+   * transaction's own division — and `catalog` by catalogue number. A sheet that prints no refs must
+   * not be ordered by them — a reader cannot follow an order they cannot see. `given` keeps the
    * order the copies came in, under any division — the caller has already put them in the order the
-   * reader expects (a sold set's own order, #2512).
+   * reader expects (a sold set's own order, #2512). The orders a collector picks on a sale's sheet
+   * (#2834) are {@link PackingRowOrder}; any of them, named here, applies under every division.
    */
-  rowOrder?: "shelf" | "catalog" | "given";
+  rowOrder?: "shelf" | "given" | PackingRowOrder;
   /**
    * How a location is printed, in headings and rows alike: `path` (`Szafa 1 › Klaser A`), or `code`
    * — the location's full code (#2192, #2235), for a sheet whose names are explained by a legend kept apart
    * from it. The order is the paths' either way.
    */
   locationLabel?: "path" | "code";
+}
+
+/**
+ * The orders a collector can read a division's rows in (#2834).
+ *
+ * - `ref` — the walk: location path (unfiled last), then in-location ref, then catalogue number;
+ * - `catalog` — catalogue number, then condition, then copy number;
+ * - `issueDate` — the stamp's issue date (unknown last), then catalogue number;
+ * - `series` — the issue's name (none last), then issue date, then catalogue number;
+ * - `itemNo` — the copy number written on the piece.
+ */
+export type PackingRowOrder = "ref" | "catalog" | "issueDate" | "series" | "itemNo";
+
+export const PACKING_ROW_ORDERS: readonly PackingRowOrder[] = ["ref", "catalog", "issueDate", "series", "itemNo"];
+
+/** Read a stored order back, falling back to the walk for anything it does not name. */
+export function parsePackingRowOrder(value: string | null | undefined): PackingRowOrder {
+  return (PACKING_ROW_ORDERS as readonly string[]).includes(value ?? "") ? (value as PackingRowOrder) : "ref";
+}
+
+/** The comparator behind each order a collector can pick. */
+export function packingRowComparator(order: PackingRowOrder): (a: PackingListRow, b: PackingListRow) => number {
+  switch (order) {
+    case "ref":
+      return compareByLocation;
+    case "catalog":
+      return compareByCatalog;
+    case "issueDate":
+      return compareByIssueDate;
+    case "series":
+      return compareBySeries;
+    case "itemNo":
+      return (a, b) => a.itemNo - b.itemNo;
+  }
+}
+
+/** The same sheet with every division's rows read in `order` (#2834) — divisions, tallies and their
+ *  order untouched. Pure, so a sheet re-orders on screen without a round trip. */
+export function sortPackingList(list: PackingListData, order: PackingRowOrder): PackingListData {
+  const compare = packingRowComparator(order);
+  return { ...list, groups: list.groups.map((g) => ({ ...g, rows: [...g.rows].sort(compare) })) };
 }
 
 /** One line of a sheet's location legend (#2192): a code beside the path it stands for. */
@@ -315,6 +376,8 @@ export function buildPackingList(
   const grouping = options.grouping ?? "location";
   const byGroup = grouping === "group";
   const bySet = grouping === "set";
+  const undivided = grouping === "none";
+  const freeApart = options.freeExtrasApart ?? false;
   const ungrouped =
     options.ungroupedLabel ?? (byGroup || bySet ? NO_GROUP_LABEL : NO_LOCATION_LABEL);
   const rowOrder = options.rowOrder ?? "shelf";
@@ -329,20 +392,29 @@ export function buildPackingList(
       byCode && copy.locationId
         ? (buildLocationCode(locations, copy.locationId) ?? locationPath)
         : locationPath;
-    const group = byGroup ? (copy.line?.group ?? null) : null;
-    const set = bySet ? (copy.set ?? null) : null;
-    const bucketKey = bySet
-      ? (set?.id ?? "__none__")
-      : byGroup
-        ? (group ?? "__none__")
-        : (copy.locationId ?? "__none__");
+    const apart = freeApart && (copy.freeExtra ?? false);
+    const group = byGroup && !apart ? (copy.line?.group ?? null) : null;
+    const set = bySet && !apart ? (copy.set ?? null) : null;
+    const bucketKey = apart
+      ? FREE_EXTRAS_KEY
+      : undivided
+        ? "__all__"
+        : bySet
+          ? (set?.id ?? "__none__")
+          : byGroup
+            ? (group ?? "__none__")
+            : (copy.locationId ?? "__none__");
     let bucket = buckets.get(bucketKey);
     if (!bucket) {
-      const heading = (bySet ? (set?.title ?? null) : byGroup ? group : locationLabel) ?? ungrouped;
+      const heading = apart
+        ? FREE_EXTRAS_LABEL
+        : undivided
+          ? ALL_COPIES_LABEL
+          : ((bySet ? (set?.title ?? null) : byGroup ? group : locationLabel) ?? ungrouped);
       bucket = {
         key: bucketKey,
         location: heading,
-        order: (bySet || byGroup ? null : locationPath) ?? heading,
+        order: (bySet || byGroup || undivided || apart ? null : locationPath) ?? heading,
         set,
         rows: [],
       };
@@ -370,17 +442,25 @@ export function buildPackingList(
       packed: copy.packed,
       freeExtra: copy.freeExtra ?? false,
       line: copy.line ?? null,
+      issued: {
+        year: copy.issuedYear ?? null,
+        month: copy.issuedMonth ?? null,
+        day: copy.issuedDay ?? null,
+      },
     });
   }
 
+  // `shelf` is the default walk: by location, then ref — within one shelf that is the ref alone, and
+  // where a division is not a shelf (a set, the undivided sheet, the free extras) the location is
+  // part of the walk. A transaction's own division reads by ref alone, as it always has.
   const compareRows =
     rowOrder === "given"
       ? null
-      : bySet
-        ? compareByLocation
-        : rowOrder === "catalog"
-          ? compareByCatalog
-          : compareByShelf;
+      : rowOrder === "shelf"
+        ? byGroup
+          ? compareByShelf
+          : compareByLocation
+        : packingRowComparator(rowOrder);
   const groups: PackingListGroup[] = Array.from(buckets.values()).map((bucket) => {
     const rows = bucket.rows;
     if (compareRows) rows.sort(compareRows);
@@ -402,6 +482,9 @@ export function buildPackingList(
   // a sale's sets go where the caller placed them, a copy on no set trailing.
   if (bySet) groups.sort(compareSets);
   else if (!byGroup) groups.sort(compareGroups);
+  // The free extras close the sheet, whatever divides the rest (#2834).
+  const free = groups.findIndex((g) => g.key === FREE_EXTRAS_KEY);
+  if (free >= 0) groups.push(...groups.splice(free, 1));
 
   return {
     groups,
@@ -563,6 +646,31 @@ function compareByShelf(a: PackingListRow, b: PackingListRow): number {
   const byRef = compareLocationRef(a.locationRef, b.locationRef);
   if (byRef !== 0) return byRef;
   return compareByCatalog(a, b);
+}
+
+/** Rows by issue date — year, month, day, each unknown after the known — then as
+ *  {@link compareByCatalog} (#2834). */
+function compareByIssueDate(a: PackingListRow, b: PackingListRow): number {
+  for (const part of ["year", "month", "day"] as const) {
+    const x = a.issued[part];
+    const y = b.issued[part];
+    if (x === y) continue;
+    if (x === null) return 1;
+    if (y === null) return -1;
+    return x - y;
+  }
+  return compareByCatalog(a, b);
+}
+
+/** Rows by series name (none last), then as {@link compareByIssueDate} (#2834). */
+function compareBySeries(a: PackingListRow, b: PackingListRow): number {
+  if (a.issueName !== b.issueName) {
+    if (a.issueName === null) return 1;
+    if (b.issueName === null) return -1;
+    const bySeries = COLLATOR.compare(a.issueName, b.issueName);
+    if (bySeries !== 0) return bySeries;
+  }
+  return compareByIssueDate(a, b);
 }
 
 /** Rows by catalog label, then condition, then copy number — the order of a sheet that prints no

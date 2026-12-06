@@ -276,6 +276,28 @@ export function SheetChipsLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
+const OPTIONS_PANEL: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "max-content 1fr",
+  alignItems: "center",
+  gap: "0.625rem 1rem",
+  margin: "1rem 0 0",
+  padding: "0.75rem 1rem",
+  border: "1px solid var(--color-border)",
+  borderRadius: "0.625rem",
+  background: "var(--color-bg-elevated)",
+};
+
+/** One row of a sheet's options panel (#2834): its caption, then its controls on one wrapping line. */
+export function SheetOptionRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <>
+      <SheetChipsLabel>{label}</SheetChipsLabel>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>{children}</div>
+    </>
+  );
+}
+
 /** The thin rule between two groups of screen-only chips. */
 export function SheetChipsDivider() {
   return <span style={{ width: "1px", height: "1rem", background: "var(--color-border)", margin: "0 0.25rem" }} />;
@@ -334,8 +356,14 @@ export interface PackingSheetProps {
    *  shelf in its headings). The stored selection is left alone, so leaving that division restores
    *  the collector's own choice. */
   pinnedColumns?: readonly string[];
-  /** Screen-only controls drawn at the head of the chips row — a sheet's own switch (#2187). */
-  controls?: React.ReactNode;
+  /** Screen-only option rows drawn at the head of the options panel, above *Show* and *Columns* — a
+   *  sheet's own switches (#2187, #2834), each captioned by its label. */
+  optionRows?: readonly { label: string; content: React.ReactNode }[];
+  /** The columns one division prints, where they differ from the sheet's — the free extras on a
+   *  sheet by shelf name no shelf in their heading, so they print the location (#2834). */
+  sectionColumns?: (group: PackingListGroup, enabled: readonly PackingColumnSpec[]) => readonly PackingColumnSpec[];
+  /** The heading's icon for one division, where it differs from {@link groupIcon}. */
+  sectionIcon?: (group: PackingListGroup) => IconName | null;
   /** Where this printout's column selection is remembered. **Versioned** by the caller: a stored
    *  list names the columns that existed when it was saved, so a column added later would silently
    *  never appear for anyone who had ever touched the chips. */
@@ -385,7 +413,9 @@ export function PackingSheet({
   list,
   columns,
   pinnedColumns = [],
-  controls,
+  optionRows = [],
+  sectionColumns,
+  sectionIcon,
   prefKey,
   issueFormatKey,
   formatSummary,
@@ -430,31 +460,36 @@ export function PackingSheet({
 
   return (
     <>
-      <div
-        className="no-print"
-        style={{ display: "flex", alignItems: "center", gap: "0.5rem", margin: "1rem 0 0", flexWrap: "wrap" }}
-      >
-        {controls}
-        <SheetChipsLabel>Show</SheetChipsLabel>
-        <SheetChip on={issueFormat} onClick={() => setIssueFormat(!issueFormat)}>
-          {issueFormat && <Icon name="check" size="xs" />} Issue format
-        </SheetChip>
-        {formatSummary && (
-          <SheetChip on={byFormat} onClick={() => setByFormat(!byFormat)}>
-            {byFormat && <Icon name="check" size="xs" />} By issue format
-          </SheetChip>
-        )}
-        <SheetChipsDivider />
-        <SheetChipsLabel>Columns</SheetChipsLabel>
-        {columns.map((column) => {
-          const locked = pinned.has(column.key);
-          const on = locked || selected.has(column.key);
-          return (
-            <SheetChip key={column.key} on={on} disabled={locked} onClick={() => toggle(column.key)}>
-              {on && <Icon name="check" size="xs" />} {column.label}
+      {/* The options panel (#2834): one labelled row per kind of option, the captions in one column,
+          so a choice of one (a sheet's segmented switches) and a set of on/off chips never share a
+          wrapping line. Screen-only. */}
+      <div className="no-print" style={OPTIONS_PANEL}>
+        {optionRows.map((row) => (
+          <SheetOptionRow key={row.label} label={row.label}>
+            {row.content}
+          </SheetOptionRow>
+        ))}
+        <SheetOptionRow label="Show">
+          {formatSummary && (
+            <SheetChip on={byFormat} onClick={() => setByFormat(!byFormat)}>
+              {byFormat && <Icon name="check" size="xs" />} Format summary
             </SheetChip>
-          );
-        })}
+          )}
+          <SheetChip on={issueFormat} onClick={() => setIssueFormat(!issueFormat)}>
+            {issueFormat && <Icon name="check" size="xs" />} Issue format beside catalog no.
+          </SheetChip>
+        </SheetOptionRow>
+        <SheetOptionRow label="Columns">
+          {columns.map((column) => {
+            const locked = pinned.has(column.key);
+            const on = locked || selected.has(column.key);
+            return (
+              <SheetChip key={column.key} on={on} disabled={locked} onClick={() => toggle(column.key)}>
+                {on && <Icon name="check" size="xs" />} {column.label}
+              </SheetChip>
+            );
+          })}
+        </SheetOptionRow>
       </div>
 
       {formatSummary && byFormat && <FormatSummaryBox summary={formatSummary.summary} />}
@@ -463,9 +498,9 @@ export function PackingSheet({
         <PackingSection
           key={group.key}
           ctx={{ collectionId, issueFormat }}
-          icon={groupIcon}
+          icon={sectionIcon?.(group) ?? groupIcon}
           group={group}
-          columns={enabled}
+          columns={sectionColumns ? sectionColumns(group, enabled) : enabled}
           ticks={ticks}
           tickTitle={tickTitle}
           onTick={onTick}

@@ -227,7 +227,8 @@ their **cost counts against the sale's profit**. The line's price cannot be edit
 back, take it off the line from its row's **⋮ → Take off the sale** (see
 [Taking one copy off](#taking-one-copy-off)) — and add it as a sold set if it was sold after all;
 once the last copy has gone, the line goes too. On the [packing list](#printing-a-packing-list) the
-**Free extras** line shows with its copies, each marked *(free)*, and the header's **Copies** gives
+free extras always print as a **Free extras** section of their own, last, each copy marked
+*(free)*, whatever the sheet is grouped by, and the header's **Copies** gives
 the parcel's total first, then its parts adding up to it — *61 (56 in 14 sold sets + 5 free
 extras)*. A sale with no free extras reads *61 in 14 sold sets*. Merging two sales, or moving the
 free extras to a sale that has its own, leaves one **Free extras** line. A sale recorded before free
@@ -831,12 +832,14 @@ laid out as a walk through your shelves:
   counts. The **order number** beside it is a different thing: that one is the *marketplace's*
   number for the same sale. When the sale records a **shipping option**, it prints there too, so
   the sheet says how the parcel goes out; sales without one simply don't show the field.
-- One **section per storage [location](locations.md)**, in shelf order (or per sold set — see
-  [Grouping by sold set](#grouping-by-sold-set)), with the copies filed
-  nowhere in a trailing **No location** section. A section is headed by the location's
+- One **section per storage [location](locations.md)**, in shelf order (or per sold set, or none —
+  see [Grouping and sorting](#grouping-and-sorting)), with the copies filed
+  nowhere in a trailing **No location** section. The sale's [free extras](#free-extras) are always a
+  **Free extras** section of their own, after all the others. A section is headed by the location's
   **code** (`A.B.1`) alone, never its name — see [Location codes and the legend](#location-codes-and-the-legend).
 - Inside a section, one line per copy: a **tick box** plus whichever of the columns below you
-  turned on. Lines are ordered by the in-location **ref** — what you read off the shelf.
+  turned on. Lines are ordered by the in-location **ref** — what you read off the shelf — unless
+  you pick another order under **Sort by**.
   Refs of the usual `prefix + number` shape (`A100`, `A1200`, `B-3000`) sort **by prefix first,
   then by the number**, so `A100` comes before `A1200` and the whole `A` run comes before `B`;
   the separator doesn't matter (`A-100` and `A100` sort together). Copies with no ref go last.
@@ -846,11 +849,34 @@ laid out as a walk through your shelves:
 - A copy already **packed** is off its location, and is printed under the location and ref it was
   [taken from](locations.md#copies-that-leave), so the sheet still says where every piece came from.
 
-### Grouping by sold set
+### Grouping and sorting
+
+The options above the sheet sit in one panel, a row each: **Group by**, **Sort by**, **Show** and
+**Columns**. The panel never prints.
+
+**Group by** chooses the sections: **Location** (one per shelf, the default), **Set** (one per sold
+set, below) or **None** — one **Sold copies** section holding every copy, with each line's
+**Location** and **Ref** printed and kept on, as on a sheet by set. Whatever you pick, the
+[free extras](#free-extras) print as their own **Free extras** section at the end; on a sheet by
+location that section prints each line's **Location** beside its **Ref**, since its heading names
+no shelf.
+
+**Sort by** chooses the order of the lines inside every section:
+
+- **Ref** (the default) — by location, then ref, as described above: the walk along your shelves.
+- **Catalog no.** — by catalogue number, then condition, then copy number.
+- **Issue date** — by the stamp's issue date, oldest first; a stamp with no date goes last, and a
+  year alone comes after the dates in that year. Ties read by catalogue number.
+- **Series** — by the series' name, then by issue date; stamps in no series go last.
+- **Copy no.** — by the copy number written on the piece.
+
+Both are remembered the same way as the columns: once, for every sale.
+
+#### Grouping by sold set
 
 When a buyer took several sets — two series, a lot and a single — a sheet by shelf interleaves them,
-and a parcel packed down the page goes out with the sets mixed together. The **Group by** switch at
-the head of the chips row turns the sheet into **one section per sold set** instead:
+and a parcel packed down the page goes out with the sets mixed together. **Group by → Set** turns
+the sheet into **one section per sold set** instead:
 
 - Each section is [named as the sale screen names the set](#how-a-sold-set-is-named) — the
   **offer**'s number and title, with the set's catalogue numbers on a muted line under it (or the
@@ -861,15 +887,12 @@ the head of the chips row turns the sheet into **one section per sold set** inst
   section carries its **price** at the far end, so a packed set can be matched to the buyer's order.
 - The sections follow the order of the sale's lines, except that **sets sold through one offer sit
   one after another**.
-- Inside a set, the copies are in **location, then ref** order, so a set is still picked down the
-  shelf. Since the heading no longer says where a copy is, every line prints its **Location** — its
+- Inside a set, the copies are in **location, then ref** order (with **Sort by → Ref**), so a set
+  is still picked down the shelf. Since the heading no longer says where a copy is, every line prints its **Location** — its
   code — beside
   its **Ref**, and both stay on while the sheet is by set — your own choice for **Ref** comes back
   when you switch to *Location*.
 - Each copy of a set is its own line, as on the sheet by shelf.
-
-The switch starts on **Location** and is remembered the same way as the columns: once, for every
-sale.
 
 ### Location codes and the legend
 
@@ -887,7 +910,7 @@ parcel. A sale whose copies are all unfiled has no legend and no **Print legend*
 
 ### Choosing the columns
 
-Above the list, a row of **Columns** chips picks what the sheet prints. They print in this order:
+In the options panel, the row of **Columns** chips picks what the sheet prints. They print in this order:
 **Photo** (a thumbnail of the copy), **Ref**, **Copy no.**, **Catalog**, **Area** (the full
 path, e.g. `Polska › II RP`), **Series** (the issue the stamp belongs to), **Stamp**, **Condition**,
 **Certificate**, and **Offer no.** Click a chip to turn its column on or off — the tick box always
@@ -907,7 +930,7 @@ they actually show up — if you had customised the chips before, set them again
 ### Showing the issue format
 
 A souvenir sheet and a stamp taken out of one are different things to pull off the shelf. The
-**Issue format** switch, under **Show** at the head of the chips row, prints each line's
+**Issue format beside catalog no.** switch, under **Show** in the options panel, prints each line's
 [issue format](collections.md#issue-formats) beside its catalogue number — a souvenir sheet's line reads
 `Mi·PL 200 Bl`. A stamp with no issue format is an ordinary stamp and prints nothing extra. The
 abbreviation prints as plain text, without its chip colour, so it reads the same in black and white;
@@ -935,9 +958,9 @@ header on the first page, that counts the parcel's pieces by kind — for exampl
   dictionary's order, then the covers and fragments. It prints plain, with no chip colours.
 
 Every line has a tick box, the total's included, and they always print **empty**: once the parcel is
-packed, count each kind once more and tick its line, then tick the total. The **By issue format**
+packed, count each kind once more and tick its line, then tick the total. The **Format summary**
 switch under **Show** turns the box off and on. It starts **on**, and is remembered the same way as the
-columns: once, for every sale. The box does not depend on the **Issue format** switch or on any
+columns: once, for every sale. The box does not depend on the **Issue format beside catalog no.** switch or on any
 column. The parcel enclosure and the order summary for the buyer do not have it.
 
 Copies you already ticked as **packed** in the app print with a **✓** in the box; the rest print
