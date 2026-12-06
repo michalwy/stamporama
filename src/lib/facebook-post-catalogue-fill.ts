@@ -38,6 +38,52 @@ function toPhotoSummary(p: { id: string; role: string | null; title: string | nu
 
 const PHOTO_SELECT = { select: { id: true, role: true, title: true, sortOrder: true } } as const;
 
+/** What a fill line is read from: an offer's sets, their copies and each copy's stamp. */
+const FILL_OFFER_SELECT = {
+  id: true,
+  sets: {
+    orderBy: { sortOrder: "asc" },
+    select: {
+      items: {
+        select: {
+          itemId: true,
+          sortOrder: true,
+          item: {
+            select: {
+              id: true,
+              stampId: true,
+              conditionId: true,
+              certificateStatusId: true,
+              formatId: true,
+              ...COPY_VALUATION_SELECT,
+              condition: { select: { name: true, abbreviation: true } },
+              certificateStatus: { select: { name: true, abbreviation: true } },
+              format: { select: { name: true, abbreviation: true } },
+              photos: PHOTO_SELECT,
+              stamp: {
+                select: {
+                  name: true,
+                  primaryCatalogSortKey: true,
+                  catalogNumbers: { select: { catalogVendorId: true, number: true } },
+                  stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
+                  issueMemberships: {
+                    orderBy: { issueId: "asc" },
+                    take: 1,
+                    select: { issueId: true, issue: { select: { name: true, year: true } } },
+                  },
+                  photos: PHOTO_SELECT,
+                  variants: { select: VARIANT_FLAG_SELECT },
+                  ...VARIANT_FLAG_SELECT,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;
+
 /**
  * Every copy of every lot of the post, as fill lines, keyed by the lot's offer id — each lot's in its
  * own order, set by set. Null once any lot is up: the values are typed while the lots are priced, and
@@ -53,60 +99,34 @@ export async function getFacebookPostCatalogueFill(
     select: {
       lots: {
         orderBy: { facebookLotNo: "asc" },
-        select: {
-          id: true,
-          state: true,
-          facebookPostSnapshot: true,
-          sets: {
-            orderBy: { sortOrder: "asc" },
-            select: {
-              items: {
-                select: {
-                  itemId: true,
-                  sortOrder: true,
-                  item: {
-                    select: {
-                      id: true,
-                      stampId: true,
-                      conditionId: true,
-                      certificateStatusId: true,
-                      formatId: true,
-                      ...COPY_VALUATION_SELECT,
-                      condition: { select: { name: true, abbreviation: true } },
-                      certificateStatus: { select: { name: true, abbreviation: true } },
-                      format: { select: { name: true, abbreviation: true } },
-                      photos: PHOTO_SELECT,
-                      stamp: {
-                        select: {
-                          name: true,
-                          primaryCatalogSortKey: true,
-                          catalogNumbers: { select: { catalogVendorId: true, number: true } },
-                          stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
-                          issueMemberships: {
-                            orderBy: { issueId: "asc" },
-                            take: 1,
-                            select: { issueId: true, issue: { select: { name: true, year: true } } },
-                          },
-                          photos: PHOTO_SELECT,
-                          variants: { select: VARIANT_FLAG_SELECT },
-                          ...VARIANT_FLAG_SELECT,
-                        },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
+        select: { id: true, state: true, facebookPostSnapshot: true },
       },
     },
   });
   if (!post) throw new Error("Post not found.");
   if (hasFacebookPostGoneUp(post.lots)) return null;
+  return getOffersCatalogueFill(ownerId, collectionId, post.lots.map((lot) => lot.id));
+}
 
-  type SetItem = (typeof post.lots)[number]["sets"][number]["items"][number];
-  const lotItems = post.lots.map((lot) => ({
+/**
+ * These offers' copies as fill lines (#2220; the Listing screen's Catalogue `—`, #2840), keyed by
+ * offer id, each offer's in its own order, set by set. Offers of another collection or owner are
+ * left out.
+ */
+export async function getOffersCatalogueFill(
+  ownerId: string,
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<Record<string, CatalogueFillLine[]>> {
+  const found = await prisma.offer.findMany({
+    where: { id: { in: [...offerIds] }, collectionId, collection: { ownerId } },
+    select: FILL_OFFER_SELECT,
+  });
+  const byId = new Map(found.map((o) => [o.id, o]));
+  const offers = offerIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+
+  type SetItem = (typeof offers)[number]["sets"][number]["items"][number];
+  const lotItems = offers.map((lot) => ({
     offerId: lot.id,
     items: lot.sets.flatMap((set) =>
       [...set.items]

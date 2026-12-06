@@ -722,7 +722,7 @@ export function OfferPriceStrip({
               {own ? (
                 priceEditor
               ) : row.amount === null && row.key === "catalogue" && onFillCatalogue ? (
-                <Tooltip content="Type this lot's missing catalogue values" align="end">
+                <Tooltip content="Type the missing catalogue values" align="end">
                   <button type="button" tabIndex={-1} onClick={onFillCatalogue} style={FILL_LINK}>
                     —
                   </button>

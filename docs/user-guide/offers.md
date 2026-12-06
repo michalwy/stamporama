@@ -2227,6 +2227,8 @@ Each row shows:
   ([the price table](#the-price-table)), side by side: **Minimum**, **Catalogue**, **Estimated** (the
   suggestion, in colour), **Market** and **Cost**, each per set with the profit it would make over the
   cost underneath. Hover a name for what the figure is. A figure that does not exist shows **—**.
+  A **—** under **Catalogue** is a link: it opens **Fill catalogue values** for the offer's copies
+  with no value, one field per stamp and condition, and the row's figures follow as soon as you save.
   When any offer on the screen has a **Market trend**, every row shows that column after Market —
   **—** where the offer has none. Every column has the same width on every row, so the figures line
   up down the list.
