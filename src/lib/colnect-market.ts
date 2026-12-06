@@ -19,7 +19,7 @@ import {
 
 /** Colnect grade → the names of the collection's conditions mapped to it (#404), in the collection's
  *  order of conditions. */
-async function loadConditionNamesByGrade(collectionId: string): Promise<Map<string, string[]>> {
+export async function loadConditionNamesByGrade(collectionId: string): Promise<Map<string, string[]>> {
   const rows = await prisma.colnectConditionMapping.findMany({
     where: { collectionId },
     select: { colnectValue: true, stampCondition: { select: { name: true, sortOrder: true } } },
@@ -34,29 +34,50 @@ async function loadConditionNamesByGrade(collectionId: string): Promise<Map<stri
   return names;
 }
 
-/** The card's content for an offer on Colnect: its items, its last read drawn, the step. */
-export async function getOfferColnectMarket(
-  collectionId: string,
-  input: {
-    platformItems: readonly MarketItemSource[];
-    read: Prisma.JsonValue | null;
-    readAt: Date | null;
-    step: string | null;
-    currency: string;
-  }
-): Promise<OfferColnectMarket> {
-  const targets = colnectMarketTargets(input.platformItems);
+interface OfferColnectMarketInput {
+  platformItems: readonly MarketItemSource[];
+  read: Prisma.JsonValue | null;
+  readAt: Date | null;
+  step: string | null;
+  currency: string;
+}
+
+/** The last read, when it is in the offer's currency. A read taken in another currency is drawn as no
+ *  read: its figures would be in the wrong money. */
+function currentRead(input: OfferColnectMarketInput) {
   const stored = readStoredColnectMarketRead(input.read);
-  // A read taken in another currency is drawn as no read: its figures would be in the wrong money.
-  const current = stored && stored.currency === input.currency ? stored : null;
-  const names = current ? await loadConditionNamesByGrade(collectionId) : new Map<string, string[]>();
+  return stored && stored.currency === input.currency ? stored : null;
+}
+
+/** Whether drawing this offer's read needs the condition names — what a page of rows asks before
+ *  loading them once for all (#2808). */
+export function needsConditionNames(input: OfferColnectMarketInput): boolean {
+  return currentRead(input) !== null;
+}
+
+/** The card's content for an offer on Colnect, over condition names already loaded. */
+export function buildOfferColnectMarket(
+  input: OfferColnectMarketInput,
+  names: ReadonlyMap<string, readonly string[]>
+): OfferColnectMarket {
+  const targets = colnectMarketTargets(input.platformItems);
+  const current = currentRead(input);
   return {
     targets,
-    view: colnectMarketView(current, targets, names),
+    view: colnectMarketView(current, targets, current ? names : new Map()),
     readAt: current ? input.readAt : null,
     step: input.step ?? DEFAULT_MARKET_PRICE_STEP,
     currency: input.currency,
   };
+}
+
+/** The card's content for an offer on Colnect: its items, its last read drawn, the step. */
+export async function getOfferColnectMarket(
+  collectionId: string,
+  input: OfferColnectMarketInput
+): Promise<OfferColnectMarket> {
+  const names = needsConditionNames(input) ? await loadConditionNamesByGrade(collectionId) : new Map<string, string[]>();
+  return buildOfferColnectMarket(input, names);
 }
 
 export class ColnectMarketReadError extends Error {}

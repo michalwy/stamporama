@@ -5,7 +5,9 @@ import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
 import { recordColnectMarketRead } from "@/lib/colnect-market";
+import type { OfferColnectMarket } from "@/lib/colnect-market-rules";
 import {
+  readPrepareOffers,
   createOffer,
   duplicateOffer,
   updateOffer,
@@ -1331,6 +1333,26 @@ export async function recordColnectMarketReadAction(
   try {
     await recordColnectMarketRead(session.user.id, offerId, read);
     return { status: "success" };
+  } catch (e) {
+    return fail(e, "Failed to keep the Colnect market read.");
+  }
+}
+
+/**
+ * A Colnect market read taken from a row of the Prepare screen (#2808): kept as the offer's screen
+ * keeps one, then that one row's market line read again and handed back, so the screen redraws the
+ * row and nothing else — a run of reads down a page would otherwise rebuild every loaded row per read.
+ */
+export async function recordPrepareColnectMarketReadAction(
+  collectionId: string,
+  offerId: string,
+  read: unknown
+): Promise<{ status: "success"; colnectMarket: OfferColnectMarket | null } | { status: "error"; message: string }> {
+  const session = await getSession();
+  try {
+    await recordColnectMarketRead(session.user.id, offerId, read);
+    const [row] = await readPrepareOffers(session.user.id, collectionId, [offerId]);
+    return { status: "success", colnectMarket: row?.colnectMarket ?? null };
   } catch (e) {
     return fail(e, "Failed to keep the Colnect market read.");
   }

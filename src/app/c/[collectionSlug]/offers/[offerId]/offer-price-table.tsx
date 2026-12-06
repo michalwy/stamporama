@@ -592,6 +592,10 @@ function PriceScaleBar({
   );
 }
 
+/** The width of a column of the compact price table (#2808): one for every column, so they line up
+ *  down a list. */
+const PRICE_STRIP_COLUMN = "6rem";
+
 const STRIP_ORDER: readonly OfferPriceRowKey[] = ["minimum", "catalogue", "estimated", "market", "cost", "own"];
 const STRIP_ORDER_WITH_TREND: readonly OfferPriceRowKey[] = [
   "minimum",
@@ -677,7 +681,10 @@ export function OfferPriceStrip({
         display: "grid",
         gridTemplateRows: "auto auto auto",
         gridAutoFlow: "column",
-        gridAutoColumns: "minmax(3.5rem, auto)",
+        // A fixed width rather than the figures' own (#2808): a row of `—` was narrower than one with
+        // margins under its figures, so a column did not sit under the same column on the next row.
+        // Wide enough for `+12.34 (+1234%)`; a wider margin still widens its own column.
+        gridAutoColumns: `minmax(${PRICE_STRIP_COLUMN}, auto)`,
         columnGap: "0.875rem",
         rowGap: "0.0625rem",
         alignItems: "baseline",

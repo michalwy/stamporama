@@ -12,6 +12,8 @@ import { InlineText } from "@/app/c/[collectionSlug]/shared/inline-text";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { OfferPriceStrip } from "../[offerId]/offer-price-table";
 import { NotMarkedReadyChip, ReadyWhenPhotosDoneChip } from "../offer-badges";
+import type { MarketReadStatus } from "@/lib/colnect-market-queue";
+import { PrepareColnectMarket } from "./prepare-colnect-market";
 
 // The parts of a Prepare row (#1894, #1941, #1942) that a Facebook post's screen draws on each of its
 // lots too (#2031): the title edited in place, what still stops the offer from being marked ready, and
@@ -205,8 +207,11 @@ export const PreparePriceField = forwardRef<
     onDraft?: (text: string) => void;
     /** Makes a Catalogue drawn `—` the link to the window its missing values are typed in (#2220). */
     onFillCatalogue?: () => void;
+    /** The Colnect market line under the figures (#2808), on an offer on Colnect, where the screen
+     *  reads markets. */
+    market?: { status: MarketReadStatus; assistantPresent: string | null; onRead: () => void };
   }
->(function PreparePriceField({ offer, onStep, onSaved, onDraft, onFillCatalogue }, ref) {
+>(function PreparePriceField({ offer, onStep, onSaved, onDraft, onFillCatalogue, market }, ref) {
   const auction = isAuctionListing(offer.listingType);
   const field = auction ? "startingPrice" : "price";
   const saved = statedPrice(offer);
@@ -242,6 +247,12 @@ export const PreparePriceField = forwardRef<
   // The figure the margin under the field is worked out from: what is being typed, once it is one.
   const ownAmount = typedAmount(draft);
 
+  /** A figure clicked — in the price table or the market line — becomes the price. */
+  function apply(amount: string) {
+    setDraft(amount);
+    save(amount);
+  }
+
   return (
     <div style={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.125rem" }}>
       <OfferPriceStrip
@@ -250,10 +261,7 @@ export const PreparePriceField = forwardRef<
         target={auction ? "starting price" : "price"}
         ownLabel={auction ? "Starting price" : "Your price"}
         disabled={isPending}
-        onApply={(amount) => {
-          setDraft(amount);
-          save(amount);
-        }}
+        onApply={apply}
         onFillCatalogue={onFillCatalogue}
         priceEditor={
           <NumericInput
@@ -285,6 +293,16 @@ export const PreparePriceField = forwardRef<
         }
       />
       {error && <span style={{ fontSize: "0.75rem", color: "var(--color-error)" }}>{error}</span>}
+      {market && offer.colnectMarket && (
+        <PrepareColnectMarket
+          market={offer.colnectMarket}
+          status={market.status}
+          assistantPresent={market.assistantPresent}
+          disabled={isPending}
+          onRead={market.onRead}
+          onApply={apply}
+        />
+      )}
     </div>
   );
 });

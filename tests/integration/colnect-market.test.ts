@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/items";
-import { addOfferSet, createOffer, getOfferDetail } from "../../src/lib/offers";
+import { addOfferSet, createOffer, getOfferDetail, readPrepareOffers } from "../../src/lib/offers";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
 import { ColnectMarketReadError, recordColnectMarketRead } from "../../src/lib/colnect-market";
 import { PlatformFieldError, updatePlatform } from "../../src/lib/platforms";
@@ -155,6 +155,24 @@ describe("Check Colnect market (#2454)", () => {
 
     const stored = await prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { colnectMarketRead: true } });
     assert.equal(JSON.stringify(stored.colnectMarketRead).includes("someone"), false);
+  });
+
+  it("draws the same read on the offer's Prepare row as on its own screen (#2808)", async () => {
+    const [row] = await readPrepareOffers(userId, collectionId, [offerId]);
+    const detail = (await getOfferDetail(userId, offerId))!.colnectMarket;
+    assert.ok(row.colnectMarket?.readAt instanceof Date);
+    assert.deepEqual(row.colnectMarket, detail);
+
+    const elsewhere = await createOffer(userId, collectionId, {
+      platformId: otherId,
+      url: null,
+      listingType: "fixed",
+      price: "0.00",
+      currency: "PLN",
+      listingDate: null,
+    });
+    const [other] = await readPrepareOffers(userId, collectionId, [elsewhere]);
+    assert.equal(other.colnectMarket, null);
   });
 
   it("replaces the last read with the next", async () => {

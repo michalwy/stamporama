@@ -2212,8 +2212,12 @@ Each row shows:
   suggestion, in colour), **Market** and **Cost**, each per set with the profit it would make over the
   cost underneath. Hover a name for what the figure is. A figure that does not exist shows **—**.
   When any offer on the screen has a **Market trend**, every row shows that column after Market —
-  **—** where the offer has none — so the columns line up.
+  **—** where the offer has none. Every column has the same width on every row, so the figures line
+  up down the list.
 - **Your price** — the field at the end of the row. On an auction it is the **starting price**.
+- **Colnect market** — on an offer on Colnect, a line under the price: what Colnect's market asks for
+  the offer's stamps in the offer's own condition, once you have read it (see
+  [Colnect market prices](#colnect-market-prices)).
 
 ### Correcting a title
 
@@ -2263,16 +2267,38 @@ is worked out when you leave the field.
 Click any figure in the table — the estimate, the catalogue value, the minimum — to use it as the
 price, exactly as on the offer's own screen.
 
+### Colnect market prices
+
+An offer on Colnect shows a line under its price for what Colnect's market asks. Nothing is read until
+you ask, so opening or scrolling the screen sends no request to Colnect:
+
+- **Check Colnect market** on a row reads that offer, through the
+  [Assistant](assistant.md#reading-the-colnect-market) in your own Colnect session — the same read as
+  **Check Colnect market** on the offer's own screen, which shows it too.
+- Once read, the line says, for each of the offer's stamps, the **lowest** price, the **median** and how
+  many offers Colnect has **in the offer's own condition**; your own Colnect listings are left out and
+  counted apart (*+1 yours*). The other conditions and the dot strips are on the offer's own screen.
+- Click the lowest or the median to price the offer one step under it — the same step as on the
+  offer's screen (the Colnect platform's **market price step**, 0.01 when none is set).
+- The ↻ at the end of the line reads the offer again; hover it for when it was last read.
+
+A row whose stamps are not linked to Colnect yet says so: link them on the offer's screen first.
+
 ### Acting on several offers
 
 Tick offers, or tick the box above the list to select every row loaded so far. That bar stays at the
-top of the window as you scroll. Three actions act on the ticked offers in view:
+top of the window as you scroll. These actions act on the ticked offers in view:
 
 - **Use estimated price** gives every ticked offer that has **no price yet** its estimated value. Offers
   that already have a price keep it, so you only need to type the exceptions. The count on the button
   says how many it will price.
 - **Check covers** walks the ticked offers' photos not yet checked for symbols in one pass — see
   [Checking covers](#checking-covers). The count on the button says how many photos are left.
+- **Check Colnect market** (shown when the list holds Colnect offers) reads Colnect's market for the
+  ticked offers whose stamps are linked to Colnect, **one after another** with a short pause between
+  them, at most 25 in one run. A row says *Waiting to read Colnect…* until its turn. If a read fails —
+  the Assistant is not connected, Colnect is not signed in — the run stops there and the row says why;
+  **Stop reading** above the list stops the offers still waiting.
 - **Mark ready** moves the ticked offers to **Ready**. Where only the photos are missing it generates
   them first, and the offer turns ready once they are done — the row says so while it waits. An offer
   that cannot be marked ready stays ticked and is named under the bar with the reason.
