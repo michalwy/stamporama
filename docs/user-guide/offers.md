@@ -2362,10 +2362,10 @@ and the actions only reach the rows you can see.
 - **Area** — the area tree on the left. An offer matches an area only when every copy it holds is
   inside it (or inside one of its sub-areas), so a narrowed sitting never hands you a listing half of
   which came from somewhere else.
-- **Year** — type one year (*1947*), a span (*1945-1950*, either end may be left open) or *none* for
-  stamps with no year, and press **Enter**. As with the area, an offer matches only when every copy is
-  of that year. Your area and year are the same selection the Issues, Stamps and Inventory lists use,
-  so they carry between them; clear the field for every year.
+- **Year** — the year rail beside the area tree, by decade, each year with how many offers it would
+  show. As with the area, an offer counts under a year — and matches it — only when every copy is of
+  that year, so an offer of 1950 and 1955 stamps is under neither. Your area and year are the same
+  selection the Issues, Stamps and Inventory lists use, so they carry between them.
 - **No price yet** — only the offers still without a price.
 - **Colnect links** — see [Linking the stamps](#linking-the-stamps).
 

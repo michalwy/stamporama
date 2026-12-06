@@ -1,5 +1,6 @@
 import "server-only";
 import { readYearSelection } from "./list-area-year-filter";
+import { listingYearFacets, type ListingYearFacet } from "./listing-year-facets";
 import { searchTextFilter } from "./search-fields";
 import { catalogVendorWhere } from "./catalog-search-scope";
 import { claimedSaleLines } from "./sale-cancel-rules";
@@ -4627,18 +4628,41 @@ export async function listPreparingOffers(
   ownerId: string,
   collectionId: string,
   filters: PrepareOfferFilters = {}
-): Promise<{ items: PrepareOffer[]; nextCursor: string | null; counts?: PrepareStateCounts }> {
+): Promise<{
+  items: PrepareOffer[];
+  nextCursor: string | null;
+  counts?: PrepareStateCounts;
+  yearFacets?: ListingYearFacet[];
+}> {
   const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
   const pageSize = filters.pageSize ?? PREPARE_PAGE_SIZE;
   const offset = filters.offset ?? 0;
-  // Every filter but the state, so the first page can count each tab (#2811).
-  let anyState = prepareOfferWhere(collectionId, { ...filters, states: [...PREPARE_LIST_STATES] });
+  // Every filter but the state, so the first page can count each tab (#2811); and every filter but
+  // the year, so it can count the year rail's facets (#2814) — each facet drops its own dimension.
+  const allStates = [...PREPARE_LIST_STATES];
+  const noYear = prepareOfferWhere(collectionId, { ...filters, year: undefined, states: allStates });
+  let links: Prisma.OfferWhereInput = {};
   if (filters.links) {
-    const missing = await offersMissingCatalogIds(collectionId, anyState);
-    anyState = { AND: [anyState, { id: filters.links === "missing" ? { in: [...missing] } : { notIn: [...missing] } }] };
+    const missing = await offersMissingCatalogIds(collectionId, noYear);
+    links = { id: filters.links === "missing" ? { in: [...missing] } : { notIn: [...missing] } };
   }
+  const anyState: Prisma.OfferWhereInput = {
+    AND: [prepareOfferWhere(collectionId, { ...filters, states: allStates }), links],
+  };
   const states = filters.states?.length ? filters.states : (["preparing"] as const);
-  const where: Prisma.OfferWhereInput = { AND: [anyState, { state: { in: [...states] } }] };
+  const inTab: Prisma.OfferWhereInput = { state: { in: [...states] } };
+  const where: Prisma.OfferWhereInput = { AND: [anyState, inTab] };
+  const yearFacets =
+    offset === 0
+      ? await prisma.offer
+          .findMany({
+            where: { AND: [noYear, links, inTab] },
+            select: { sets: { select: { items: { select: { item: { select: { stamp: { select: { issuedYear: true } } } } } } } } },
+          })
+          .then((offers) =>
+            listingYearFacets(offers.map((o) => o.sets.flatMap((set) => set.items.map((li) => li.item.stamp.issuedYear))))
+          )
+      : undefined;
   const counts =
     offset === 0
       ? await prisma.offer
@@ -4661,6 +4685,7 @@ export async function listPreparingOffers(
     items: await buildPrepareOffers(ownerId, collectionId, baseCurrency, page),
     nextCursor: hasMore ? String(offset + pageSize) : null,
     ...(counts ? { counts } : {}),
+    ...(yearFacets ? { yearFacets } : {}),
   };
 }
 
