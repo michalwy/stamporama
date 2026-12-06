@@ -1,4 +1,5 @@
 import "server-only";
+import { readYearSelection } from "./list-area-year-filter";
 import { searchTextFilter } from "./search-fields";
 import { catalogVendorWhere } from "./catalog-search-scope";
 import { claimedSaleLines } from "./sale-cancel-rules";
@@ -4402,6 +4403,12 @@ export interface PrepareSetsTotals {
 export interface PrepareOffer {
   id: string;
   offerNo: number;
+  /** `preparing`, or `ready` on the Listing screen's Ready tab (#2811) and a post's Ready lots. */
+  state: OfferState;
+  /** The listing URL already recorded, which *Publish…* starts from (#399). */
+  url: string | null;
+  /** The listing photos are being rendered right now (#311) — the row is asked again until done. */
+  photosRendering: boolean;
   /** The stored listing title, or null — the row composes `name ?? label` (#1024). */
   name: string | null;
   label: string;
@@ -4475,9 +4482,19 @@ export interface PrepareOfferFilters {
    *  still without one (`missing`) — the ready gate's `missing-catalog-id`, the row's *N unlinked*
    *  chip (#2810). */
   links?: "linked" | "missing";
+  /** Which states the page holds (#2811): the Listing screen's Preparing / Ready / Both tabs.
+   *  `preparing` alone when not given — the Prepare screen's own question. */
+  states?: PrepareListState[];
+  /** The rail's year value (`list-area-year-filter.ts`: one year, `none`, or a span). An offer matches
+   *  when **every** copy's stamp is of it — the bulk listing workspace's rule (#322), like the area. */
+  year?: string;
   offset?: number;
   pageSize?: number;
 }
+
+/** The states the Listing screen shows (#2811): what is still being prepared and what is ready to post. */
+export type PrepareListState = "preparing" | "ready";
+export const PREPARE_LIST_STATES: readonly PrepareListState[] = ["preparing", "ready"];
 
 /** How many offers a Prepare page holds — what one screen shows. */
 const PREPARE_PAGE_SIZE = 25;
@@ -4524,6 +4541,9 @@ const PREPARE_OFFER_SELECT = {
   currency: true,
   readyAfterPhotosAt: true,
   readyAfterPhotosRefusal: true,
+  state: true,
+  url: true,
+  photoGeneration: { select: { status: true } },
   // The last Colnect market read (#2454), drawn on the row (#2808).
   colnectMarketRead: true,
   colnectMarketReadAt: true,
@@ -4544,7 +4564,8 @@ const PREPARE_OFFER_SELECT = {
 
 type PrepareOfferRow = Prisma.OfferGetPayload<{ select: typeof PREPARE_OFFER_SELECT }>;
 
-/** The Prepare screen's `where`: the collection's `preparing` offers, narrowed by its filters. */
+/** The Prepare screen's `where`: the collection's offers in the asked states (`preparing` unless the
+ *  Listing screen asks for Ready too, #2811), narrowed by its filters. */
 function prepareOfferWhere(collectionId: string, filters: PrepareOfferFilters): Prisma.OfferWhereInput {
   const and: Prisma.OfferWhereInput[] = [];
   if (filters.areaIds?.length) {
@@ -4564,9 +4585,30 @@ function prepareOfferWhere(collectionId: string, filters: PrepareOfferFilters): 
       ],
     });
   }
+  const year = readYearSelection(filters.year);
+  if (year.kind !== "all") {
+    const issuedYear: Prisma.IntNullableFilter =
+      year.kind === "none"
+        ? { equals: null }
+        : year.kind === "year"
+          ? // `not: null` too: under `every`, a copy with no year must count as outside it, and a
+            // bare comparison with NULL is neither true nor false.
+            { equals: year.year, not: null }
+          : {
+              not: null,
+              ...(year.from !== null ? { gte: year.from } : {}),
+              ...(year.to !== null ? { lte: year.to } : {}),
+            };
+    // Every copy of that year, and at least one copy — an empty offer has no year.
+    and.push(
+      { sets: { some: { items: { some: {} } } } },
+      { sets: { every: { items: { every: { item: { stamp: { issuedYear } } } } } } }
+    );
+  }
+  const states = filters.states?.length ? filters.states : (["preparing"] as const);
   return {
     collectionId,
-    state: "preparing",
+    state: { in: [...states] },
     ...(filters.platformId ? { platformId: filters.platformId } : {}),
     ...(filters.facebookGroupId ? { facebookGroupId: filters.facebookGroupId } : {}),
     ...(and.length > 0 ? { AND: and } : {}),
@@ -4585,15 +4627,27 @@ export async function listPreparingOffers(
   ownerId: string,
   collectionId: string,
   filters: PrepareOfferFilters = {}
-): Promise<{ items: PrepareOffer[]; nextCursor: string | null }> {
+): Promise<{ items: PrepareOffer[]; nextCursor: string | null; counts?: PrepareStateCounts }> {
   const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
   const pageSize = filters.pageSize ?? PREPARE_PAGE_SIZE;
   const offset = filters.offset ?? 0;
-  let where = prepareOfferWhere(collectionId, filters);
+  // Every filter but the state, so the first page can count each tab (#2811).
+  let anyState = prepareOfferWhere(collectionId, { ...filters, states: [...PREPARE_LIST_STATES] });
   if (filters.links) {
-    const missing = await offersMissingCatalogIds(collectionId, where);
-    where = { AND: [where, { id: filters.links === "missing" ? { in: [...missing] } : { notIn: [...missing] } }] };
+    const missing = await offersMissingCatalogIds(collectionId, anyState);
+    anyState = { AND: [anyState, { id: filters.links === "missing" ? { in: [...missing] } : { notIn: [...missing] } }] };
   }
+  const states = filters.states?.length ? filters.states : (["preparing"] as const);
+  const where: Prisma.OfferWhereInput = { AND: [anyState, { state: { in: [...states] } }] };
+  const counts =
+    offset === 0
+      ? await prisma.offer
+          .groupBy({ by: ["state"], where: anyState, _count: { _all: true } })
+          .then((groups) => {
+            const of = (state: PrepareListState) => groups.find((g) => g.state === state)?._count._all ?? 0;
+            return { preparing: of("preparing"), ready: of("ready") };
+          })
+      : undefined;
   const rows = await prisma.offer.findMany({
     where,
     orderBy: OFFER_LIST_ORDER_BY,
@@ -4606,7 +4660,14 @@ export async function listPreparingOffers(
   return {
     items: await buildPrepareOffers(ownerId, collectionId, baseCurrency, page),
     nextCursor: hasMore ? String(offset + pageSize) : null,
+    ...(counts ? { counts } : {}),
   };
+}
+
+/** How many offers each Listing tab holds under the other filters (#2811), on the first page only. */
+export interface PrepareStateCounts {
+  preparing: number;
+  ready: number;
 }
 
 /**
@@ -4853,6 +4914,9 @@ async function buildPrepareOffers(
       offerNo: row.offerNo,
       name: row.name,
       label: labeller.offer(row.sets),
+      state: row.state as OfferState,
+      url: row.url,
+      photosRendering: row.photoGeneration?.status === "queued" || row.photoGeneration?.status === "running",
       platformId: row.platformId,
       platformName: row.platform.name,
       facebookGroupId: row.facebookGroupId,

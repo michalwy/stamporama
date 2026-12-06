@@ -464,7 +464,7 @@ application, connecting again is all that is needed.
 - It does not edit a listing already published. Allegro holds those values from the moment they went
   out.
 - It does not end or withdraw a listing.
-- It does not publish a batch. The bulk listing workspace is for the by-hand path.
+- It does not publish a batch. The Listing screen's kit and **Publish…** are for the by-hand path.
 
 ## Listing through the Assistant
 

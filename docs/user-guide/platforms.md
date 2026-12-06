@@ -661,13 +661,13 @@ They are recorded per platform, and separately per field, because platforms cap 
 independently. Once one is set, a **character counter** appears wherever that text is written or
 copied — beside the title in the offer's header, on its
 [Listing text](offers.md#listing-text-description-and-private-note) card and in the
-[bulk listing kit](offers.md#the-posting-kit) — turning amber and saying by how much once a text runs
+[listing kit](offers.md#the-posting-kit) — turning amber and saying by how much once a text runs
 over.
 
 A cap is also **enforced at the Ready step**: an offer whose text runs over
 [cannot be marked Ready](offers.md#a-text-over-the-platforms-cap) until it is shortened. Nothing is
 ever shortened for you. Because caps are read live, tightening one here reaches offers that were
-already Ready — they stay Ready, and the bulk listing screen reports them.
+already Ready — they stay Ready, and the Listing screen reports them.
 
 On [Delcampe](delcampe.md#the-title-cap) the title cap does one thing more: its listings are created
 from a file Stamporama builds, and a title over the cap **refuses the export** rather than being

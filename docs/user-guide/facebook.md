@@ -651,7 +651,7 @@ show, and from the
   others still list every lot. Lots you have ticked stay ticked, and **Sell…** sells only the ticked
   lots in view. The post's text, its photos and their download are always the whole post.
 - **Pricing and readying the lots** — until the post is up, each row also prices its lot and says what
-  still stops it from being marked ready, as the **Prepare** screen does for offers, and above the lots
+  still stops it from being marked ready, as the **Listing** screen does for offers, and above the lots
   the whole post is priced and readied at once
   ([Pricing the lots and marking them ready](#pricing-the-lots-and-marking-them-ready)).
 
@@ -732,7 +732,7 @@ approval or up in the group takes no new lots.
 #### Pricing the lots and marking them ready
 
 Until a post is up — while it is being prepared or Ready — its screen does for its lots what the
-**Prepare** screen does for offers, so a post being prepared is worked through on its own screen
+**Listing** screen does for offers, so a post being prepared is worked through on its own screen
 without opening an offer. Each lot's row carries:
 
 - **Its title**, a link that opens the lot's offer, as the offer's number beside it does. The pencil
@@ -817,7 +817,7 @@ pinned at the bottom follows them as you type.
 the lots, so the post never goes up with the old covers. It is offered again as soon as they are done.
 
 Once the post is up — waiting for approval or in the group — the rows show its price, state and link
-as before: pricing, readying and covers belong to before it goes up. The **Prepare** screen itself stays as it
+as before: pricing, readying and covers belong to before it goes up. The **Listing** screen itself stays as it
 is, for offers on every platform, these lots included.
 
 #### Taking a Ready post back to Preparing

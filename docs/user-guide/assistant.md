@@ -430,7 +430,7 @@ you tick, as for every other attribute.
 ## Filling a sale form for you
 
 The Assistant also works the other way round: **⚡ List via Assistant** on a ready offer — in the
-[bulk listing workspace](offers.md#list-via-assistant) or in the offer's own header, which offers it
+[Listing screen](offers.md#listing-an-offer-from-its-row) or in the offer's own header, which offers it
 on a **Preparing** offer as well once it passes everything **Mark ready** asks for, marking it ready
 on the way — opens the platform's sale form in a new tab and fills it in — the items being sold, each copy's condition in the
 platform's own grades, the price, the number of sets and the two texts.

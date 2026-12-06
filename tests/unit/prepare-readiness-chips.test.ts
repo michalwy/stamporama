@@ -59,4 +59,9 @@ describe("prepareReadinessChips (#2810)", () => {
     const out = chips({ priced: false, readyBlockers: [tooLong, photos, covers, unlinked] });
     assert.deepEqual(out.map((c) => c.kind), ["no-price", "unlinked", "covers", "blocker", "photos"]);
   });
+
+  it("says a Ready offer can be listed, its photos made by the listing step (#2811)", () => {
+    assert.deepEqual(chips({ ready: true }).map((c) => c.label), ["Ready to list"]);
+    assert.deepEqual(chips({ ready: true, readyBlockers: [photos] }).map((c) => c.label), ["Photos on listing", "Ready to list"]);
+  });
 });

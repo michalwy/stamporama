@@ -55,7 +55,9 @@ describe("the nav table (#2504)", () => {
   });
 
   it("gives a child its group's icon, so a pinned child is marked", () => {
-    assert.equal(navScreenByPath("/offers/prepare")?.icon, "offers");
+    assert.equal(navScreenByPath("/offers/listing")?.icon, "offers");
+    // A pin of Prepare, made before it became Listing's Preparing tab (#2811), shows as Listing.
+    assert.equal(navScreenByPath("/offers/prepare")?.label, "Listing");
     assert.equal(navScreenByPath("/offers/posts")?.icon, "marketplaces");
     assert.equal(navScreenByPath("/auctions/sales")?.pinnedLabel, "Auction sales");
   });
@@ -64,7 +66,7 @@ describe("the nav table (#2504)", () => {
     const at = (path: string) =>
       NAV_SCREENS.filter((s) => isNavScreenActive(`${base}${path}`, base, s)).map((s) => s.label);
     assert.deepEqual(at("/offers/abc"), ["Offers"]);
-    assert.deepEqual(at("/offers/prepare"), ["Prepare"]);
+    assert.deepEqual(at("/offers/listing"), ["Listing"]);
     assert.deepEqual(at("/auctions"), ["Lots"]);
     assert.deepEqual(at("/auctions/sales/x"), ["Sales"]);
     assert.deepEqual(at(""), ["Overview"]);

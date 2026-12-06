@@ -1092,25 +1092,11 @@ export function OffersListPanel({
         </div>
 
         <div style={{ marginLeft: "auto", flexShrink: 0, display: "flex", gap: "0.5rem" }}>
-          {/* Price and ready the offers still being prepared (#1894), the platform filter carried
-              across as Bulk listing's is. */}
-          <Link
-            href={`/c/${collectionSlug}/offers/prepare${platformId ? `?platform=${platformId}` : ""}`}
-            style={{
-              ...FILTER_CONTROL_STYLE,
-              display: "inline-flex",
-              alignItems: "center",
-              fontWeight: 600,
-              textDecoration: "none",
-            }}
-          >
-            Prepare →
-          </Link>
-          {/* Post a prepared batch (#322). Carries the platform filter across: the workspace posts to
-              one platform, and the one being looked at here is the one meant. */}
+          {/* Price, ready and list the offers on their way to being posted (#1894, #322, merged in
+              #2811), the platform filter carried across: the one being looked at here is the one meant. */}
           <Link
             href={`/c/${collectionSlug}/offers/listing${platformId ? `?platform=${platformId}` : ""}`}
-            title="Post the offers you have marked ready to their platform, one after another"
+            title="Price, mark ready and list the offers being prepared and the ready ones"
             style={{
               ...FILTER_CONTROL_STYLE,
               display: "inline-flex",
@@ -1119,10 +1105,10 @@ export function OffersListPanel({
               textDecoration: "none",
             }}
           >
-            Bulk listing →
+            Listing →
           </Link>
           {/* The other end of the lifecycle (#467): what has sold on Allegro and is still waiting to
-              be recorded here. Beside Bulk listing because the two are the same step at opposite
+              be recorded here. Beside Listing because the two are the same step at opposite
               ends — posting a batch, and clearing what came back. */}
           <Link
             href={`/c/${collectionSlug}/offers/allegro`}

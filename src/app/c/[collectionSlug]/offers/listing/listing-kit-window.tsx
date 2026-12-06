@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { DialogShell } from "@/app/dialog-shell";
 import Link from "next/link";
 import { CopyButton } from "@/app/c/[collectionSlug]/shared/copy-button";
-import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { RenderedDescription } from "@/app/c/[collectionSlug]/shared/rendered-description";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { TextLengthCounter } from "@/app/c/[collectionSlug]/shared/text-length-counter";
@@ -14,44 +14,23 @@ import {
 } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { formatBytes } from "@/lib/format-bytes";
 import { normalizeDescriptionFormat } from "@/lib/description-format";
-import type { ListingWorkspaceOffer } from "@/lib/offers";
 import type { ListingCardBlocker } from "@/lib/offer-photo-readiness";
 import type { OfferPhotoImage } from "@/lib/offer-photo-generation";
 import { PLAN_IMAGE_SIDE_LABELS } from "@/lib/offer-photo-plan";
 import { useOfferDetail, useOfferPhotoPlan, useInvalidateOffers } from "../use-offers-query";
 import { useVariantPriceGrid } from "@/app/c/[collectionSlug]/shared/use-variant-price-grid";
-import type { AssistantHandoff } from "../assistant-handoff";
-import { AssistantOutcome, ListViaAssistantButton } from "../assistant-listing";
 import { Icon } from "@/app/icons";
 import { describeEstimateSource } from "@/lib/offer-price-table";
 
-// One prepared offer as a posting kit (#322). Collapsed it is a single line — enough to pick the next
-// listing to post and to publish it without opening anything. Expanded it is everything that has to
-// reach the platform's own form: the title, the asking price, the description in the format the
-// platform reads (#319), the private note, and the generated images (#311) as numbered downloads plus
-// the whole upload set as one ZIP (#314).
+// A Ready offer's posting kit (#322), in a window since #2811 merged Bulk listing into the Listing
+// screen: everything that has to reach the platform's own form — the title, the asking price, the
+// description in the format the platform reads (#319), the private note, and the generated images
+// (#311) as numbered downloads plus the whole upload set as one ZIP (#314) — each with its Copy.
 //
-// The kit is loaded **on expand**, through the offer-detail and photo-plan endpoints the detail
-// screen already uses: a batch of forty prepared offers should not fetch forty descriptions and forty
-// photo plans to draw forty collapsed lines. Only one card is open at a time, which is also how the
-// work goes — one listing is being typed in at any moment.
-//
-// **List via Assistant** (#407) is the same posting step with the typing done for you: the card hands
-// the offer's listing kit (#405) to the extension through a hidden element on this page (#409's
-// contract), and the extension opens the platform's sale form in a tab of its own and fills it in.
-// It stops before submit, so what comes back is a **report** — the fields it filled, the ones it
-// could not — and the collector posts the form themselves. Publishing is therefore still the separate
-// step it was: the URL exists only after the platform has the listing (#412 closes that half).
-//
-// The **listing preconditions** (#406) apply only to a platform naming an Assistant module — they
-// are that module's own rules, and a marketplace listed by hand carries none of them, so its rows
-// come back with nothing to say. Where there are any, they ride on the row itself rather than on the
-// expanded kit: which of a batch the Assistant can post is a question asked while scanning, and an
-// answer that needs forty expansions is no answer. They are evaluated server-side
-// (`listing-preconditions.ts`), the same evaluation the listing-kit endpoint refuses on (#405), so
-// the card and the endpoint cannot disagree. They gate the **Assistant handoff** (#407) and nothing
-// else: Publish stays open, because posting the form by hand is exactly what a collector does about
-// a gap the Assistant cannot fill.
+// Loaded when the window opens, through the offer-detail and photo-plan reads the offer's own screen
+// uses: a list of forty Ready offers should not fetch forty descriptions and forty photo plans to draw
+// forty rows. The **listing preconditions** (#406) head it, as the detail's `listingBlockers` — the
+// same evaluation the listing-kit endpoint refuses on (#405) — each naming where it is fixed.
 
 const CHIP: React.CSSProperties = {
   fontSize: "0.75rem",
@@ -61,38 +40,6 @@ const CHIP: React.CSSProperties = {
   border: "1px solid var(--color-border)",
   color: "var(--color-text-secondary)",
   background: "var(--color-bg-page)",
-  whiteSpace: "nowrap",
-};
-
-const PUBLISH_BTN: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "0.25rem",
-  fontSize: "0.75rem",
-  fontWeight: 600,
-  padding: "0.1875rem 0.625rem",
-  borderRadius: "0.375rem",
-  border: "1px solid var(--color-accent)",
-  color: "var(--color-accent)",
-  background: "var(--color-accent-soft)",
-  cursor: "pointer",
-  whiteSpace: "nowrap",
-};
-
-/** Beside Publish, and deliberately quieter than it: the Assistant fills the platform's form, while
- *  Publish is the step that changes what this collection records. */
-const ASSISTANT_BTN: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "0.25rem",
-  fontSize: "0.75rem",
-  fontWeight: 600,
-  padding: "0.1875rem 0.625rem",
-  borderRadius: "0.375rem",
-  border: "1px solid var(--color-border-strong)",
-  color: "var(--color-text-secondary)",
-  background: "var(--color-bg-elevated)",
-  cursor: "pointer",
   whiteSpace: "nowrap",
 };
 
@@ -147,237 +94,31 @@ function imageTitle(image: OfferPhotoImage): string {
     .join(" · ");
 }
 
-/** The collapsed line's photo summary — the count, or why there is nothing to upload. */
-function photoSummary(offer: ListingWorkspaceOffer): { label: string; warn: boolean } {
-  if (offer.photoStatus === "queued" || offer.photoStatus === "running") {
-    return { label: "Photos rendering…", warn: false };
-  }
-  if (offer.photoStatus === "failed") return { label: "Photos failed", warn: true };
-  // A closed listing whose images the sweep deleted (#512). No warning: the workspace only ever
-  // holds offers still to be posted, so this is a listing that came back rather than one at fault.
-  if (offer.photoStatus === "purged") return { label: "Photos cleaned up", warn: false };
-  if (offer.photoCount === 0) return { label: "No photos yet", warn: true };
-  return { label: offer.photoCount === 1 ? "1 photo" : `${offer.photoCount} photos`, warn: false };
-}
-
-export function ListingOfferCard({
+/**
+ * The posting kit of one Ready offer in a window (#2811): what used to unfold under a Bulk listing
+ * card, opened from a Listing row's **Kit…**. Loaded when opened, through the offer-detail and
+ * photo-plan reads the offer's own screen uses.
+ */
+export function ListingKitWindow({
   collectionId,
   collectionSlug,
-  offer,
-  expanded,
-  onToggle,
-  onPublish,
-  onSendBack,
-  onListViaAssistant,
-  onDismissHandoff,
-  assistantModule,
-  assistantPresent,
-  handoff,
-  handoffBusy,
-  isPublishing,
-  isPending,
+  offerId,
+  title,
+  onClose,
 }: {
   collectionId: string;
   collectionSlug: string;
-  offer: ListingWorkspaceOffer;
-  expanded: boolean;
-  onToggle: () => void;
-  onPublish: () => void;
-  /** Step the offer back to `preparing` — something turned out to be missing (#322). */
-  onSendBack: () => void;
-  /** Hand this offer's listing kit to the Assistant (#407). */
-  onListViaAssistant: () => void;
-  onDismissHandoff: () => void;
-  /** The module the platform is listed through (#406), or null where it is listed by hand — in which
-   *  case the Assistant is offered nowhere on this card. */
-  assistantModule: string | null;
-  /** The extension's version, when it is installed and scripting this instance's origin (#409). */
-  assistantPresent: string | null;
-  /** This offer's handoff, when it is the one in flight. */
-  handoff: AssistantHandoff | null;
-  /** Another offer's handoff is running: the extension puts a marketplace tab in front, so two at
-   *  once would be two forms fighting over the same window. */
-  handoffBusy: boolean;
-  isPublishing: boolean;
-  isPending: boolean;
+  offerId: string;
+  /** The window's heading — the offer's number and title. */
+  title: string;
+  onClose: () => void;
 }) {
-  const title = offer.name ?? offer.label;
-  const photos = photoSummary(offer);
-  const detailHref = `/c/${collectionSlug}/offers/${offer.id}`;
-  const running = handoff?.state === "loading" || handoff?.state === "running";
-
-  // Publish is the quick action, everything else lives in the ⋮ — the same division the Offers row
-  // makes between its quick-advance button and its menu.
-  const menuActions: RowAction[] = [
-    { key: "open", label: "Open offer", icon: "open", href: detailHref },
-    {
-      key: "preparing",
-      label: "Back to preparing",
-      icon: "revert",
-      disabled: isPending,
-      onSelect: onSendBack,
-    },
-  ];
-
   return (
-    <div
-      style={{
-        border: `1px solid ${expanded ? "var(--color-accent)" : "var(--color-border)"}`,
-        borderRadius: "0.5rem",
-        background: "var(--color-bg-elevated)",
-      }}
-    >
-      {/* The collapsed line — and the expanded card's header. */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.5rem",
-          padding: "0.5rem 0.75rem",
-        }}
-      >
-        <Tooltip
-          content={expanded ? "Collapse" : "Show the posting kit"}
-          align="start"
-          style={{ flex: 1, minWidth: 0 }}
-        >
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-expanded={expanded}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.5rem",
-              width: "100%",
-              minWidth: 0,
-              padding: 0,
-              border: "none",
-              background: "none",
-              textAlign: "left",
-              cursor: "pointer",
-            }}
-          >
-            <span aria-hidden style={{ fontSize: "0.6875rem", color: "var(--color-text-muted)" }}>
-              <Icon name={expanded ? "collapse" : "expand"} size="sm" />
-            </span>
-            <span
-              style={{
-                fontSize: "0.875rem",
-                fontWeight: 600,
-                color: "var(--color-text-primary)",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-              title={title}
-            >
-              {title}
-            </span>
-            {offer.blockers.length > 0 && (
-              <Tooltip
-                content="This offer cannot be listed as it stands — expand the card for what to fix"
-                style={{ flexShrink: 0 }}
-              >
-                <span
-                  style={{
-                    ...CHIP,
-                    color: "var(--color-error)",
-                    borderColor: "var(--color-error)",
-                    background: "var(--color-error-soft)",
-                  }}
-                >
-                  Can’t list
-                </span>
-              </Tooltip>
-            )}
-            {offer.setCount > 1 && (
-              <Tooltip content="Sets in this offer" style={{ flexShrink: 0 }}>
-                <span style={CHIP}>{offer.setCount}×</span>
-              </Tooltip>
-            )}
-            <Tooltip content="Generated images stored for this offer" style={{ flexShrink: 0 }}>
-              <span
-                style={{
-                  ...CHIP,
-                  ...(photos.warn
-                    ? { color: "var(--color-warning)", borderColor: "var(--color-warning)" }
-                    : {}),
-                }}
-              >
-                {photos.label}
-              </span>
-            </Tooltip>
-          </button>
-        </Tooltip>
-
-        <Tooltip content="Asking price">
-          <span
-            style={{
-              fontSize: "0.875rem",
-              fontWeight: 600,
-              fontVariantNumeric: "tabular-nums",
-              color: "var(--color-text-primary)",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {offer.price} {offer.currency}
-            {offer.priceBase && (
-              <span
-                style={{
-                  marginLeft: "0.375rem",
-                  fontWeight: 500,
-                  fontSize: "0.75rem",
-                  color: "var(--color-text-muted)",
-                }}
-              >
-                ≈ {offer.priceBase} {offer.baseCurrency}
-              </span>
-            )}
-          </span>
-        </Tooltip>
-
-        <ListViaAssistantButton
-          platformModule={assistantModule}
-          present={assistantPresent}
-          blockerCount={offer.blockers.length}
-          busy={handoffBusy}
-          running={running}
-          disabled={isPending}
-          style={ASSISTANT_BTN}
-          onStart={onListViaAssistant}
-        />
-
-        <Tooltip content="Mark this offer live and record its listing URL" align="end">
-          <button
-            type="button"
-            onClick={onPublish}
-            disabled={isPublishing}
-            style={{ ...PUBLISH_BTN, opacity: isPublishing ? 0.6 : 1 }}
-          >
-            <Icon name="activate" size="sm" />
-            {isPublishing ? "Publishing…" : "Publish"}
-          </button>
-        </Tooltip>
-
-        <RowActionsMenu actions={menuActions} ariaLabel="Offer actions" />
+    <DialogShell title={title} onClose={onClose} maxWidth="56rem">
+      <div style={{ overflowY: "auto", minHeight: 0, flex: 1 }}>
+        <PostingKit collectionId={collectionId} collectionSlug={collectionSlug} offerId={offerId} />
       </div>
-
-      {handoff && (
-        <div style={{ borderTop: "1px solid var(--color-border)" }}>
-          <AssistantOutcome handoff={handoff} onDismiss={onDismissHandoff} />
-        </div>
-      )}
-
-      {expanded && (
-        <PostingKit
-          collectionId={collectionId}
-          collectionSlug={collectionSlug}
-          offerId={offer.id}
-          blockers={offer.blockers}
-        />
-      )}
-    </div>
+    </DialogShell>
   );
 }
 
@@ -386,30 +127,17 @@ function PostingKit({
   collectionId,
   collectionSlug,
   offerId,
-  blockers,
 }: {
   collectionId: string;
   collectionSlug: string;
   offerId: string;
-  blockers: ListingCardBlocker[];
 }) {
   const { data: offer, isLoading, isError } = useOfferDetail(collectionId, offerId);
   const { data: plan, isLoading: planLoading } = useOfferPhotoPlan(collectionId, offerId);
   const [lightbox, setLightbox] = useState<number | null>(null);
 
-  // The preconditions come with the row, so they are stated while the rest of the kit is still
-  // loading — and even when it fails to load, since what has to be fixed is knowable either way.
   if (isLoading || isError || !offer) {
-    return (
-      <div style={{ borderTop: "1px solid var(--color-border)" }}>
-        <ListingBlockers blockers={blockers} collectionId={collectionId} />
-        {isLoading ? (
-          <Note>Loading the listing…</Note>
-        ) : (
-          <Note tone="error">Could not load this offer.</Note>
-        )}
-      </div>
-    );
+    return isLoading ? <Note>Loading the listing…</Note> : <Note tone="error">Could not load this offer.</Note>;
   }
 
   const format = normalizeDescriptionFormat(offer.descriptionFormat);
@@ -430,7 +158,7 @@ function PostingKit({
         background: "var(--color-bg-page)",
       }}
     >
-      <ListingBlockers blockers={blockers} collectionId={collectionId} inset />
+      <ListingBlockers blockers={offer.listingBlockers} collectionId={collectionId} inset />
 
       {/* The platform's cap on the title (#610), read live like the two below it. On Delcampe this
           is the figure the Easy Uploader export refuses over, so the batch it refuses is the batch

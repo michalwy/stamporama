@@ -57,6 +57,7 @@ export function ListViaAssistantButton({
   disabled,
   marksReady,
   generatesPhotos,
+  label,
   style,
   onStart,
 }: {
@@ -77,6 +78,8 @@ export function ListViaAssistantButton({
    *  a separate errand, and a wait nobody was told about reads as a hung button. Left unset by a
    *  surface that does not know the photo state, which is not a claim that they are current. */
   generatesPhotos?: boolean;
+  /** The button's words — *List on Colnect* on the Listing screen (#2811); *List via Assistant* else. */
+  label?: string;
   style: React.CSSProperties;
   onStart: () => void;
 }) {
@@ -114,7 +117,7 @@ export function ListViaAssistantButton({
         }}
       >
         <Icon name="assistant" size="sm" />
-        {running ? "Listing…" : "List via Assistant"}
+        {running ? "Listing…" : (label ?? "List via Assistant")}
       </button>
     </Tooltip>
   );

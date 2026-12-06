@@ -193,10 +193,10 @@ moment the file went up.
 ## Uploading a batch
 
 Delcampe listings are created by uploading a file, and Stamporama builds it. On the
-[Bulk listing](offers.md#bulk-listing--posting-a-prepared-batch) screen, with Delcampe picked as the
+[Listing](offers.md#exporting-a-delcampe-batch) screen, with Delcampe picked as the
 platform, **↓ Easy Uploader bundle** downloads one ZIP holding:
 
-- `delcampe-upload.csv` — one row per offer shown, and
+- `delcampe-upload.csv` — one row per ticked offer, and
 - every picture those rows name, loose in the same archive.
 
 Unzip it, then hand Easy Uploader the CSV with the pictures beside it. Nothing has to be renamed or
