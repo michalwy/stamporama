@@ -4,21 +4,21 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/collections";
 import { getCollectionAreas } from "@/lib/areas";
-import { ListingWorkspacePanel } from "./listing-workspace-panel";
+import { ListingPanel } from "./listing-panel";
 import { Screen } from "@/app/screen";
 
-// The bulk listing workspace (#322) — a sub-route of Offers, not a nav page of its own: it is a step
-// in the offer lifecycle rather than a separate area of the app, and the sidebar's Offers entry stays
-// current while you are here. The static `listing` segment takes precedence over `[offerId]`, so no
-// offer can be shadowed by it.
+// The Listing screen (#2811): Prepare (#1894) and Bulk listing (#322) as one — the offers on their way
+// to being posted, Preparing and Ready, priced, readied and listed in one sitting. It took over Bulk
+// listing's address, so bookmarks to it still land here; `/offers/prepare` redirects. The static
+// `listing` segment takes precedence over `[offerId]`, so no offer can be shadowed by it.
 
-export const metadata = { title: "Bulk listing" };
+export const metadata = { title: "Listing" };
 
 interface ListingPageProps {
   params: Promise<{ collectionSlug: string }>;
 }
 
-export default async function ListingWorkspacePage({ params }: ListingPageProps) {
+export default async function ListingPage({ params }: ListingPageProps) {
   const { collectionSlug } = await params;
 
   const session = await auth.api.getSession({ headers: await headers() });
@@ -31,30 +31,17 @@ export default async function ListingWorkspacePage({ params }: ListingPageProps)
 
   return (
     <Screen height="column">
-      <div
+      <h2
         style={{
-          display: "flex",
-          alignItems: "baseline",
-          gap: "0.75rem",
           margin: "0 0 1.5rem",
+          fontSize: "1.25rem",
+          fontWeight: 600,
+          color: "var(--color-text-primary)",
         }}
       >
-        <h2
-          style={{
-            margin: 0,
-            fontSize: "1.25rem",
-            fontWeight: 600,
-            color: "var(--color-text-primary)",
-          }}
-        >
-          Bulk listing
-        </h2>
-      </div>
-      <ListingWorkspacePanel
-        collectionId={collection.id}
-        collectionSlug={collectionSlug}
-        areas={areas}
-      />
+        Listing
+      </h2>
+      <ListingPanel collectionId={collection.id} collectionSlug={collectionSlug} areas={areas} />
     </Screen>
   );
 }

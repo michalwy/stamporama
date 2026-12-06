@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listPreparingOffers } from "@/lib/offers";
+import { listPreparingOffers, type PrepareListState } from "@/lib/offers";
 
-// The collection's `preparing` offers for the Prepare screen (#1894), a page at a time: what each
-// holds, its price table's figures and what still blocks Ready. `areaIds` is the area selection
-// already expanded to its subtree on the client, comma-separated like the stamps list's.
+// The Listing screen's offers (#1894, #2811), a page at a time: what each holds, its price table's
+// figures and what still blocks Ready. `state` is the tab — `preparing` (the default), `ready` or
+// `both`; `year` is the rail's year value. `areaIds` is the area selection already expanded to its
+// subtree on the client, comma-separated like the stamps list's.
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ collectionId: string }> }
@@ -19,6 +20,9 @@ export async function GET(
   const sp = request.nextUrl.searchParams;
   const offsetParam = sp.get("offset");
   const areaIdsParam = sp.get("areaIds");
+  const stateParam = sp.get("state");
+  const states: PrepareListState[] =
+    stateParam === "ready" ? ["ready"] : stateParam === "both" ? ["preparing", "ready"] : ["preparing"];
 
   try {
     const result = await listPreparingOffers(session.user.id, collectionId, {
@@ -27,6 +31,8 @@ export async function GET(
       facebookGroupId: sp.get("groupId") || undefined,
       areaIds: areaIdsParam ? areaIdsParam.split(",").filter(Boolean) : undefined,
       noPrice: sp.get("noPrice") === "1",
+      states,
+      year: sp.get("year") || undefined,
       links: sp.get("links") === "linked" || sp.get("links") === "missing" ? (sp.get("links") as "linked" | "missing") : undefined,
     });
     return NextResponse.json(result);

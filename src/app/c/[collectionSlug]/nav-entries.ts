@@ -141,13 +141,12 @@ export const NAV_SECTIONS: Record<SectionKey, NavNode[]> = {
         { path: "/offers/lot-builder", label: "Lot Builder" },
         // The other way a listing gets composed (#1210): series that the singles already up on a
         // platform, plus the copies not offered there yet, could now go out whole. Beside the lot
-        // builder and ahead of Bulk Listing, since both compose and Bulk Listing posts.
+        // builder and ahead of Listing, since both compose and Listing posts.
         { path: "/offers/series-from-singles", label: "Series from Singles" },
-        // The step between composing and posting (#1894): the offers still being prepared, priced in
-        // place and marked ready together — Bulk Listing does the same for the Ready ones, so the two
-        // stand side by side in the order an offer passes through them.
-        { path: "/offers/prepare", label: "Prepare" },
-        { path: "/offers/listing", label: "Bulk Listing" },
+        // The step between composing and posting (#1894, #2811): the offers being prepared and the
+        // Ready ones, priced, readied and listed on one screen — Prepare and Bulk Listing until they
+        // were merged. `/offers/prepare` redirects here.
+        { path: "/offers/listing", label: "Listing" },
         // Offers prepared for one contact each (#2287): composed and priced like any offer, for one
         // buyer rather than a platform, so under Offers after the batch screens.
         { path: "/offers/proposals", label: "Proposals" },
@@ -244,8 +243,13 @@ export const NAV_SCREENS: PinnableScreen[] = [
 
 /** The entry at `path`, or undefined — a pin of a screen the sidebar no longer has. */
 export function navScreenByPath(path: string): PinnableScreen | undefined {
-  return NAV_SCREENS.find((s) => s.path === path);
+  const current = MOVED_SCREENS[path] ?? path;
+  return NAV_SCREENS.find((s) => s.path === current);
 }
+
+/** Screens that became part of another, by their old path (#2811): a pin made before the move still
+ *  shows, as the screen it now is, and its old address redirects there. */
+const MOVED_SCREENS: Record<string, string> = { "/offers/prepare": "/offers/listing" };
 
 /**
  * Whether an entry owns the current screen.

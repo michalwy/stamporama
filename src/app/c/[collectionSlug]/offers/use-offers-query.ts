@@ -20,8 +20,8 @@ import type {
   ComposeTargets,
   OfferFilterCounts,
   OffersSummary,
-  ListingWorkspaceOffer,
   PrepareOffer,
+  PrepareStateCounts,
   OfferLookupTarget,
   OfferListNeighbours,
 } from "@/lib/offers";
@@ -201,12 +201,19 @@ export interface PrepareFilters {
   noPrice?: boolean;
   /** Only the fully linked offers, or only those with an unlinked stamp (#2810). */
   links?: "linked" | "missing";
+  /** The Listing screen's tab (#2811); Preparing when not given. */
+  tab?: ListingTab;
+  /** The rail's year value — one year, `none` or a span (#2811). */
+  year?: string;
 }
+
+/** The Listing screen's tabs (#2811): which states its rows are in. */
+export type ListingTab = "preparing" | "ready" | "both";
 
 /** The collection's Preparing offers for the Prepare screen (#1894), a page at a time. Asked again
  *  while a row it shows waits for its photos to turn it Ready (#1893), so the row leaves by itself. */
 export function usePrepareOffersInfinite(collectionId: string, filters: PrepareFilters) {
-  return useInfiniteQuery<{ items: PrepareOffer[]; nextCursor: string | null }>({
+  return useInfiniteQuery<{ items: PrepareOffer[]; nextCursor: string | null; counts?: PrepareStateCounts }>({
     queryKey: offerKeys.prepare(collectionId, filters),
     queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams();
@@ -216,6 +223,8 @@ export function usePrepareOffersInfinite(collectionId: string, filters: PrepareF
       if (filters.areaIds?.length) params.set("areaIds", filters.areaIds.join(","));
       if (filters.noPrice) params.set("noPrice", "1");
       if (filters.links) params.set("links", filters.links);
+      if (filters.tab && filters.tab !== "preparing") params.set("state", filters.tab);
+      if (filters.year) params.set("year", filters.year);
       const res = await fetch(`/api/collections/${collectionId}/offers/prepare?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to fetch the offers being prepared");
       return res.json();
@@ -223,7 +232,7 @@ export function usePrepareOffersInfinite(collectionId: string, filters: PrepareF
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     refetchInterval: (query) =>
-      query.state.data?.pages.some((page) => page.items.some((o) => o.readyAfterPhotos))
+      query.state.data?.pages.some((page) => page.items.some((o) => o.readyAfterPhotos || o.photosRendering))
         ? READY_WAIT_POLL_MS
         : false,
   });
@@ -501,31 +510,6 @@ export function useOffersSummary(collectionId: string, filters: OfferFilters) {
       if (!res.ok) throw new Error("Failed to fetch the offer summary");
       return res.json();
     },
-  });
-}
-
-/** Every `ready` offer on one platform, for the bulk listing workspace (#322). One request, no
- * pagination: the screen groups it by area/year and facets the rail client-side, so it needs the
- * whole batch in hand. Disabled until a platform is chosen — the workspace posts to one marketplace.
- * Lives under the offers key, so activating an offer refreshes the batch it just left. */
-export function useListingOffers(collectionId: string, platformId: string | undefined) {
-  return useQuery<ListingWorkspaceOffer[]>({
-    queryKey: ["offers", collectionId, "listing", platformId] as const,
-    queryFn: async () => {
-      const params = new URLSearchParams({ platformId: platformId! });
-      const res = await fetch(
-        `/api/collections/${collectionId}/offers/listing?${params.toString()}`
-      );
-      if (!res.ok) throw new Error("Failed to load the ready offers");
-      return (await res.json()).items;
-    },
-    enabled: !!platformId,
-    // A bulk regeneration (#323) queues runs for the whole batch, so the batch itself has to show
-    // them finishing — the per-offer plan poll only covers the one card that happens to be open.
-    refetchInterval: (query) =>
-      query.state.data?.some((o) => o.photoStatus === "queued" || o.photoStatus === "running")
-        ? 3000
-        : false,
   });
 }
 

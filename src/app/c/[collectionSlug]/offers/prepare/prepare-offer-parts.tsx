@@ -174,6 +174,7 @@ export function PrepareReadiness({
     auction: isAuctionListing(offer.listingType),
     readyBlockers: offer.readyBlockers,
     readyAfterPhotos: offer.readyAfterPhotos,
+    ready: offer.state === "ready",
   });
 
   return (

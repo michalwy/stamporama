@@ -1,0 +1,1210 @@
+"use client";
+
+import { useCallback, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import type { CollectionAreaData } from "@/lib/areas";
+import type { PrepareOffer } from "@/lib/offers";
+import { pricingReadyFor } from "@/lib/offer-rules";
+import { isCoverReadinessBlocker } from "@/lib/offer-photo-readiness";
+import { formatEntityNo } from "@/lib/quick-jump";
+import { rowsInView, selectionInView } from "@/lib/rows-in-view";
+import { keptAfterBulkRun, toggleRowsInView } from "@/lib/offer-selection";
+import { AreaFilterSidebar } from "@/app/c/[collectionSlug]/shared/area-filter-sidebar";
+import { resolveAreaFilterIds } from "@/app/c/[collectionSlug]/shared/area-helpers";
+import { useSubtreeScope } from "@/app/c/[collectionSlug]/shared/subtree-scope";
+import { useListAreaYearFilter } from "@/app/c/[collectionSlug]/shared/use-list-area-year-filter";
+import { usePersistedCollectionValue } from "@/app/c/[collectionSlug]/shared/use-persisted-collection-value";
+import { FilterChip, FILTER_CONTROL_STYLE } from "@/app/c/[collectionSlug]/shared/filter-chip";
+import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
+import { ConfirmDialog } from "@/app/dialog-shell";
+import Link from "next/link";
+import { InfiniteScrollSentinel } from "@/app/c/[collectionSlug]/shared/infinite-scroll-sentinel";
+import { CheckCell } from "@/app/c/[collectionSlug]/shared/cell-target";
+import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
+import { usePinnedSelectionBar } from "@/app/c/[collectionSlug]/shared/sticky-header";
+import { SELECT_STRIP } from "@/app/c/[collectionSlug]/inventory/inventory-copy-list";
+import { Icon } from "@/app/icons";
+import { useToast } from "@/app/toast-provider";
+import {
+  useInvalidateOffers,
+  useOfferPlatforms,
+  usePrepareOffersInfinite,
+  type ListingTab,
+  type PrepareFilters,
+} from "../use-offers-query";
+import { OffersCoverWalk } from "../[offerId]/offer-cover-walk";
+import { anyMarketTrend, PriceStripTrendColumn } from "../[offerId]/offer-price-table";
+import { PrepareOfferRow } from "../prepare/prepare-offer-row";
+import { usePrepareMarketReads } from "../prepare/use-prepare-market-reads";
+import { LISTING_ELEMENT_ID, useAssistantHandoff, useAssistantPresence } from "../assistant-handoff";
+import { AssistantOutcome, ListViaAssistantButton } from "../assistant-listing";
+import { ActivateOfferDialog, type PublishTarget } from "../activate-offer-dialog";
+import { ListingKitWindow } from "./listing-kit-window";
+import { MARKET_READS_PER_RUN } from "@/lib/colnect-market-queue";
+import { DELCAMPE_PLATFORM_MODULE, usesPlatformCatalogue } from "@/lib/platform-modules";
+import { isPhotoReadinessBlocker } from "@/lib/offer-photo-readiness";
+import { readYearSelection, yearRangeValue } from "@/lib/list-area-year-filter";
+import { priceListStep } from "@/lib/price-list-step";
+
+// The Listing screen (#2811): Prepare (#1894) and Bulk listing (#322) as one, since the collector
+// works Preparing → Ready → Active in one sitting. Tabs choose the states shown — Preparing, Ready or
+// Both — and every other filter is shared: the platform (and its Facebook group), the area rail, the
+// year, *No price yet* and the catalogue links (#2810).
+//
+// Prepare's half: each row's price typed in place with the figures it is weighed against beside it,
+// and the ticked rows priced at their estimate, checked for covers (#1942), read on Colnect's market
+// (#2808, on demand only) or marked ready together. Preparing offers used to be priced one at a time,
+// which after a bulk generation (#1287) is hundreds of round trips.
+//
+// Bulk listing's half: **List on <platform>** on every row that can be listed — a Preparing one is
+// marked ready on the way, after its photos, as on the offer's screen (#554, #727) — and on a Ready row
+// the posting kit in a window (**Kit…**), **Publish…** with the listing URL, and the ⋮. A listing saved
+// on the platform activates the offer (#412), and the row leaves the list. The batch photo actions
+// (#323) and Delcampe's Easy Uploader bundle (#610) act on the ticked offers, not on everything shown.
+//
+// It is the Offers list's selection model (#1031), not a new one: a filter never unticks anything,
+// and every bulk action reaches only the ticked rows in view (`rows-in-view.ts`, `offer-selection.ts`).
+
+const BULK_BTN: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.25rem",
+  padding: "0.3125rem 0.75rem",
+  border: "1px solid var(--color-border-strong)",
+  borderRadius: "0.375rem",
+  background: "var(--color-bg-elevated)",
+  color: "var(--color-text-primary)",
+  fontSize: "0.8125rem",
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
+const LINK_BTN: React.CSSProperties = {
+  background: "none",
+  border: "none",
+  padding: 0,
+  cursor: "pointer",
+  fontSize: "0.8125rem",
+  color: "var(--color-text-secondary)",
+  textDecoration: "underline",
+};
+
+/** What a bulk run could not do, named against its row (#323's rule). */
+interface BulkSkip {
+  offerNo: number;
+  message: string;
+}
+
+/** The offer has no stated price yet — the figure *Use estimated price* fills. */
+function unpriced(offer: PrepareOffer): boolean {
+  return !pricingReadyFor(offer.listingType, "ready", offer.price, offer.startingPrice);
+}
+
+/** How many of the offer's photos its ready gate still wants checked for symbols (#1665). */
+function uncheckedCovers(offer: PrepareOffer): number {
+  return offer.readyBlockers.find(isCoverReadinessBlocker)?.count ?? 0;
+}
+
+/** The Listing tabs (#2811), in the order an offer passes through them. */
+const TABS: { key: ListingTab; label: string }[] = [
+  { key: "preparing", label: "Preparing" },
+  { key: "ready", label: "Ready" },
+  { key: "both", label: "Both" },
+];
+
+function readTab(value: string | null): ListingTab {
+  return value === "preparing" || value === "ready" ? value : "both";
+}
+
+export function ListingPanel({
+  collectionId,
+  collectionSlug,
+  areas,
+}: {
+  collectionId: string;
+  collectionSlug: string;
+  areas: CollectionAreaData[];
+}) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { toast } = useToast();
+  const [isPending, startTransition] = useTransition();
+  const { invalidateAll, settlePreparePrice, settlePrepareMarket } = useInvalidateOffers();
+  const assistantPresent = useAssistantPresence();
+
+  const { data: platforms = [] } = useOfferPlatforms(collectionId);
+  // The platform is the Offers list's own remembered filter (#325), as the bulk listing workspace's
+  // is: the URL wins where it names one.
+  const [storedPlatform, rememberPlatform] = usePersistedCollectionValue("offers-platform", collectionId);
+  const platformFromUrl = searchParams.has("platform") ? (searchParams.get("platform") ?? "") : null;
+  const platformId =
+    (platformFromUrl ??
+      (storedPlatform && platforms.some((p) => p.id === storedPlatform) ? storedPlatform : "")) ||
+    undefined;
+  // The Facebook group, only while the platform is Facebook (#1544) — URL-only, being a narrowing
+  // of the platform rather than a filter of its own.
+  const groupParam = searchParams.get("group") || undefined;
+  const { data: groupChoices } = useQuery({
+    queryKey: ["facebook-group-choices", collectionId, platformId ?? "", null],
+    queryFn: async () => {
+      const { facebookGroupChoicesAction } = await import("@/app/actions/facebook");
+      return facebookGroupChoicesAction(collectionId, platformId!, null);
+    },
+    enabled: !!platformId,
+    staleTime: 30_000,
+  });
+  const groups = groupChoices?.isFacebook ? groupChoices.groups : [];
+  const groupId = platformId ? groupParam : undefined;
+  const noPrice = searchParams.get("noPrice") === "1";
+  // Linked or not (#2810) — asked only of a platform that lists against a catalogue, where an unlinked
+  // stamp is what stops a listing; kept in the URL like the other narrowings.
+  const platformModule = platforms.find((p) => p.id === platformId)?.platformModule ?? null;
+  const linksApply = usesPlatformCatalogue(platformModule);
+  const platformName = platforms.find((p) => p.id === platformId)?.name ?? null;
+  const linksParam = searchParams.get("links");
+  const links = linksApply && (linksParam === "linked" || linksParam === "missing") ? linksParam : undefined;
+
+  // Which states are shown (#2811); Both unless the address names one.
+  const tab = readTab(searchParams.get("tab"));
+
+  // The area and the year, the selection every list rail shares (#143, #844).
+  const { filterAreaId, year } = useListAreaYearFilter(collectionId, areas);
+  const [includeSubAreas] = useSubtreeScope("area");
+  const areaIds = useMemo(
+    () => resolveAreaFilterIds(areas, filterAreaId, includeSubAreas) ?? undefined,
+    [areas, filterAreaId, includeSubAreas]
+  );
+
+  const filters: PrepareFilters = useMemo(
+    () => ({ platformId, groupId, areaIds, noPrice, links, tab, year: year || undefined }),
+    [platformId, groupId, areaIds, noPrice, links, tab, year]
+  );
+
+  const updateParams = useCallback(
+    (updates: Record<string, string>) => {
+      const params = new URLSearchParams(searchParams.toString());
+      for (const [key, value] of Object.entries(updates)) {
+        if (value) params.set(key, value);
+        else params.delete(key);
+      }
+      const qs = params.toString();
+      router.push(`/c/${collectionSlug}/offers/listing${qs ? `?${qs}` : ""}`);
+    },
+    [router, collectionSlug, searchParams]
+  );
+
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading } = usePrepareOffersInfinite(
+    collectionId,
+    filters
+  );
+  const rows = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
+  const counts = data?.pages[0]?.counts;
+  const platform = platforms.find((p) => p.id === platformId);
+
+  /* ── Selection — the Offers list's (#1031) ─────────────────────────────────────────────────────── */
+  const filterSignature = JSON.stringify(filters);
+  const [selection, setSelection] = useState<Map<string, PrepareOffer>>(() => new Map());
+  const selectedOffers = useMemo(() => [...selection.values()], [selection]);
+  const inView = useMemo(() => rowsInView([rows.map((r) => r.id)]), [rows]);
+  // The ticked offers in view, **as the rows now read** — a price typed since the tick counts.
+  const selectedInView = useMemo(() => {
+    const current = new Map(rows.map((r) => [r.id, r]));
+    return selectionInView(selectedOffers, inView).map((o) => current.get(o.id) ?? o);
+  }, [selectedOffers, inView, rows]);
+  const hiddenSelectedCount = selectedOffers.length - selectedInView.length;
+  const allLoadedSelected = rows.length > 0 && rows.every((r) => selection.has(r.id));
+
+  const [bulkSkips, setBulkSkips] = useState<BulkSkip[]>([]);
+  const [skipsSig, setSkipsSig] = useState(filterSignature);
+  if (skipsSig !== filterSignature) {
+    setSkipsSig(filterSignature);
+    if (bulkSkips.length > 0) setBulkSkips([]);
+  }
+
+  const toggleSelected = useCallback((offer: PrepareOffer) => {
+    setSelection((prev) => {
+      const next = new Map(prev);
+      if (next.has(offer.id)) next.delete(offer.id);
+      else next.set(offer.id, offer);
+      return next;
+    });
+  }, []);
+
+  /** Ticked, without a price, and with an estimate to take — what *Use estimated price* acts on. */
+  const estimable = selectedInView.filter((o) => unpriced(o) && o.suggestedPrice !== null);
+
+  /** Ticked and with photos left to check, in the list's order — what *Check covers* walks (#1942). */
+  const toCover = rows.filter((r) => selection.has(r.id) && uncheckedCovers(r) > 0);
+  const coverCount = toCover.reduce((sum, o) => sum + uncheckedCovers(o), 0);
+  const [walking, setWalking] = useState<{ id: string; offerNo: number }[] | null>(null);
+
+  function applyEstimates() {
+    const batch = estimable;
+    if (batch.length === 0) return;
+    const noById = new Map(batch.map((o) => [o.id, o.offerNo] as const));
+    startTransition(async () => {
+      const { applyEstimatedPricesAction } = await import("@/app/actions/offers");
+      const result = await applyEstimatedPricesAction(
+        collectionId,
+        batch.map((o) => o.id)
+      );
+      invalidateAll(collectionId);
+      setBulkSkips(result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
+      const n = result.succeeded.length;
+      if (n > 0) toast({ message: `${n} offer${n === 1 ? "" : "s"} priced at ${n === 1 ? "its" : "their"} estimated value` });
+    });
+  }
+
+  /* ── Colnect market reads (#2808) ────────────────────────────────────────────────────────────── */
+  const marketReads = usePrepareMarketReads(collectionId, rows, (offerId, market) =>
+    void settlePrepareMarket(collectionId, offerId, market)
+  );
+  /** Ticked and with a stamp linked to Colnect — what *Check Colnect market* reads. */
+  const marketReadable = selectedInView.filter((o) => (o.colnectMarket?.targets.length ?? 0) > 0);
+  const anyColnect = rows.some((r) => r.colnectMarket !== null);
+
+  function readMarkets() {
+    const dropped = marketReads.read(marketReadable);
+    if (dropped > 0) {
+      toast({
+        message: `${dropped} offer${dropped === 1 ? " was" : "s were"} not queued — at most ${MARKET_READS_PER_RUN} are read in one run`,
+      });
+    }
+  }
+
+  /** The ticked offers in view still being prepared — what *Mark ready* acts on. */
+  const toMarkReady = selectedInView.filter((o) => o.state === "preparing");
+
+  /** Mark offers ready (#1893) — the ticked Preparing ones in view, or one row's: missing photos are
+   *  generated first and the offer turns Ready once they are done; anything else is refused and named
+   *  against its row. */
+  function markReady(batch: PrepareOffer[] = toMarkReady) {
+    if (batch.length === 0) return;
+    const noById = new Map(batch.map((o) => [o.id, o.offerNo] as const));
+    startTransition(async () => {
+      const { markOffersReadyAction } = await import("@/app/actions/offers");
+      const result = await markOffersReadyAction(batch.map((o) => o.id));
+      invalidateAll(collectionId);
+      setBulkSkips(result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
+      setSelection((prev) =>
+        keptAfterBulkRun(
+          prev,
+          batch.map((o) => o.id),
+          result.skipped.map((s) => s.offerId)
+        )
+      );
+      const waiting = result.awaitingPhotos.length;
+      const ready = result.succeeded.length - waiting;
+      const parts = [
+        ...(ready > 0 ? [`${ready} offer${ready === 1 ? "" : "s"} marked ready`] : []),
+        ...(waiting > 0
+          ? [`${waiting} ${waiting === 1 ? "turns" : "turn"} ready once ${waiting === 1 ? "its" : "their"} photos are done`]
+          : []),
+      ];
+      if (parts.length > 0) toast({ message: parts.join(" · ") });
+    });
+  }
+
+  /* ── Listing (#2811, the Bulk listing workspace's #322/#407/#412) ─────────────────────────────── */
+  const [actionError, setActionError] = useState<string | undefined>();
+  const [publishing, setPublishing] = useState<PrepareOffer | null>(null);
+  const [kitFor, setKitFor] = useState<PrepareOffer | null>(null);
+  // An offer saved on the platform activates itself (#412) and leaves the list; the photo step (#727)
+  // changes the row's pictures. Either way the list is read again.
+  const refresh = useCallback(() => void invalidateAll(collectionId), [collectionId, invalidateAll]);
+  const { handoff, start: startHandoff, dismiss: dismissHandoff, nodeRef } = useAssistantHandoff(
+    collectionId,
+    { onActivated: refresh, onPhotosGenerated: refresh }
+  );
+  const handoffRunning =
+    handoff?.state === "generating" || handoff?.state === "loading" || handoff?.state === "running";
+
+  /** List one row on its platform through the Assistant — from Preparing as well (#554): marked ready
+   *  after its photos, as the offer's own screen does, a refusal stopping the run in its own words. */
+  function listViaAssistant(offer: PrepareOffer) {
+    setActionError(undefined);
+    if (offer.state === "ready") {
+      void startHandoff(offer.id);
+      return;
+    }
+    void startHandoff(offer.id, "create", async () => {
+      const { setOfferStateAction } = await import("@/app/actions/offers");
+      const result = await setOfferStateAction(offer.id, "ready");
+      if (result.status !== "success") return result.message;
+      refresh();
+      if (result.awaitingPhotos) {
+        return "The offer changed while its photos were generated, so they are being generated again — it turns ready when they are done; list it then.";
+      }
+      return null;
+    });
+  }
+
+  /** Record the listing by hand (#399): `pending` when it went to approval rather than straight up (#1778). */
+  function publish(url: string, target: PublishTarget) {
+    const offer = publishing;
+    if (!offer) return;
+    setActionError(undefined);
+    startTransition(async () => {
+      const { publishOfferAction } = await import("@/app/actions/offers");
+      const result = await publishOfferAction(offer.id, url, target);
+      if (result.status === "success") {
+        setPublishing(null);
+        if (handoff?.offerId === offer.id) dismissHandoff();
+        refresh();
+      } else setActionError(result.message);
+    });
+  }
+
+  /** Step a Ready offer back to Preparing (#246) — reversible, so no confirmation. */
+  function sendBack(offer: PrepareOffer) {
+    setActionError(undefined);
+    startTransition(async () => {
+      const { setOfferStateAction } = await import("@/app/actions/offers");
+      const result = await setOfferStateAction(offer.id, "preparing");
+      if (result.status === "success") refresh();
+      else setActionError(result.message);
+    });
+  }
+
+  /* ── The ticked offers' photos (#323) and Delcampe's Easy Uploader bundle (#610) ─────────────── */
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false);
+  const [bulkPending, setBulkPending] = useState<"regenerate" | "zip" | "delcampe" | null>(null);
+  const [bulkNotice, setBulkNotice] = useState<string | undefined>();
+  const [exportRefusals, setExportRefusals] = useState<{ offerId: string; label: string; reasons: string[] }[]>([]);
+  const isDelcampe = platform?.platformModule === DELCAMPE_PLATFORM_MODULE;
+
+  /** Queue the ticked offers' photos for rendering again; offers with nothing to render are reported. */
+  function regenerateTicked() {
+    const ids = selectedInView.map((o) => o.id);
+    setActionError(undefined);
+    setBulkNotice(undefined);
+    setBulkPending("regenerate");
+    startTransition(async () => {
+      const { generateOffersPhotosAction } = await import("@/app/actions/offers");
+      const result = await generateOffersPhotosAction(ids);
+      setBulkPending(null);
+      setConfirmRegenerate(false);
+      if (result.status === "error" && !result.result) {
+        setActionError(result.message);
+        return;
+      }
+      const { queued, skipped } = result.result ?? { queued: 0, skipped: [] };
+      if (queued === 0) {
+        setActionError(result.status === "error" ? result.message : undefined);
+        return;
+      }
+      refresh();
+      setBulkNotice(
+        `Regenerating ${queued === 1 ? "1 offer" : `${queued} offers`}${
+          skipped.length > 0 ? ` · ${skipped.length} skipped (${skipped[0].message}${skipped.length > 1 ? " …" : ""})` : ""
+        }`
+      );
+    });
+  }
+
+  /** The ticked offers' upload sets as one ZIP, a folder per offer (#323). */
+  async function downloadZip() {
+    setActionError(undefined);
+    setBulkNotice(undefined);
+    setBulkPending("zip");
+    try {
+      const res = await fetch(`/api/collections/${collectionId}/offers/photos/zip`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ offerIds: selectedInView.map((o) => o.id) }),
+      });
+      if (!res.ok) {
+        const message = await res
+          .json()
+          .then((b) => (b as { error?: string }).error)
+          .catch(() => undefined);
+        setActionError(message ?? "Failed to build the archive.");
+        return;
+      }
+      const offerCount = Number(res.headers.get("X-Offer-Count") ?? 0);
+      const imageCount = Number(res.headers.get("X-Image-Count") ?? 0);
+      const skipped = Number(res.headers.get("X-Skipped-Count") ?? 0);
+      saveBlob(await res.blob(), res.headers.get("Content-Disposition"), "offers-photos.zip");
+      setBulkNotice(
+        `Downloaded ${imageCount} ${imageCount === 1 ? "photo" : "photos"} from ${offerCount} ${
+          offerCount === 1 ? "offer" : "offers"
+        }${skipped > 0 ? ` · ${skipped} with nothing to upload left out` : ""}`
+      );
+    } catch {
+      setActionError("Failed to build the archive.");
+    } finally {
+      setBulkPending(null);
+    }
+  }
+
+  /** The Easy Uploader bundle for the ticked offers (#610): one CSV plus the pictures it names. A
+   *  refusal is a list, one line per offer, and nothing is exported until each is fixed. */
+  async function downloadDelcampeBundle() {
+    setActionError(undefined);
+    setBulkNotice(undefined);
+    setExportRefusals([]);
+    setBulkPending("delcampe");
+    try {
+      const res = await fetch(`/api/collections/${collectionId}/offers/delcampe-export`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ offerIds: selectedInView.map((o) => o.id) }),
+      });
+      if (!res.ok) {
+        const body = await res
+          .json()
+          .then((b) => b as { error?: string; refusals?: typeof exportRefusals })
+          .catch(() => undefined);
+        setActionError(body?.error ?? "Failed to build the upload bundle.");
+        setExportRefusals(body?.refusals ?? []);
+        return;
+      }
+      const rowCount = Number(res.headers.get("X-Row-Count") ?? 0);
+      const imageCount = Number(res.headers.get("X-Image-Count") ?? 0);
+      saveBlob(await res.blob(), res.headers.get("Content-Disposition"), "delcampe-upload.zip");
+      setBulkNotice(
+        `Exported ${rowCount} ${rowCount === 1 ? "row" : "rows"} and ${imageCount} ${
+          imageCount === 1 ? "picture" : "pictures"
+        } · upload the CSV through Delcampe's Easy Uploader with the pictures beside it`
+      );
+    } catch {
+      setActionError("Failed to build the upload bundle.");
+    } finally {
+      setBulkPending(null);
+    }
+  }
+
+  /* ── Enter and Tab move down the price column, Shift+Tab up it (#2489) ─────────────────────────── */
+  const inputs = useRef(new Map<string, HTMLInputElement>());
+  const focusStep = useCallback(
+    (offerId: string, step: 1 | -1): boolean => {
+      const targetId = priceListStep(
+        rows.map((r) => r.id),
+        offerId,
+        step,
+        (id) => inputs.current.has(id)
+      );
+      const el = targetId ? inputs.current.get(targetId) : undefined;
+      if (el) {
+        el.focus();
+        el.select();
+        return true;
+      }
+      // Past the last loaded row: the next page comes in for the price after it.
+      if (step === 1 && hasNextPage && !isFetchingNextPage) void fetchNextPage();
+      return false;
+    },
+    [rows, hasNextPage, isFetchingNextPage, fetchNextPage]
+  );
+
+  const hasFilters = !!platformId || !!filterAreaId || !!year || noPrice || !!links;
+  const tabNoun = tab === "preparing" ? "being prepared" : tab === "ready" ? "ready" : "being prepared or ready";
+
+  // The selection bar pins at the top edge while the rows scroll (#1979) — nothing above it on
+  // this screen is pinned, so there is no toolbar height to sit under.
+  const { sentinelRef: selectionBarSentinelRef, style: selectionBarPinStyle } = usePinnedSelectionBar(0);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", flex: 1 }}>
+      {/* Toolbar: the tabs, the platform (and its Facebook group), the year, and the narrowings. */}
+      <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap" }}>
+        <div role="tablist" aria-label="Offers shown" style={TABS_STYLE}>
+          {TABS.map((t, i) => {
+            const n = !counts
+              ? null
+              : t.key === "preparing"
+                ? counts.preparing
+                : t.key === "ready"
+                  ? counts.ready
+                  : counts.preparing + counts.ready;
+            const on = tab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => updateParams({ tab: t.key === "both" ? "" : t.key })}
+                style={{
+                  ...TAB_STYLE,
+                  ...(i > 0 ? { borderLeft: "1px solid var(--color-border-strong)" } : {}),
+                  ...(on ? TAB_ON : {}),
+                }}
+              >
+                {t.label}
+                {n !== null && <span style={{ fontWeight: 400, opacity: 0.8 }}> {n}</span>}
+              </button>
+            );
+          })}
+        </div>
+        <select
+          aria-label="Filter by platform"
+          value={platformId ?? ""}
+          onChange={(e) => {
+            rememberPlatform(e.target.value);
+            updateParams({ platform: e.target.value, group: "" });
+          }}
+          style={{ ...FILTER_CONTROL_STYLE, cursor: "pointer" }}
+        >
+          <option value="">All platforms</option>
+          {platforms.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        {groups.length > 0 && (
+          <select
+            aria-label="Filter by Facebook group"
+            value={groupId ?? ""}
+            onChange={(e) => updateParams({ group: e.target.value })}
+            style={{ ...FILTER_CONTROL_STYLE, cursor: "pointer" }}
+          >
+            <option value="">All groups</option>
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.archived ? `${g.name} (archived)` : g.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <YearField key={year} value={year} onChange={(value) => updateParams({ year: value || "all" })} />
+        <FilterChip
+          label="No price yet"
+          active={noPrice}
+          onClick={() => updateParams({ noPrice: noPrice ? "" : "1" })}
+        />
+        {linksApply && (
+          <>
+            <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)", marginLeft: "0.5rem" }}>
+              {platformName ? `${platformName} links:` : "Links:"}
+            </span>
+            <FilterChip label="All" active={!links} onClick={() => updateParams({ links: "" })} />
+            <FilterChip
+              label="Linked"
+              active={links === "linked"}
+              onClick={() => updateParams({ links: links === "linked" ? "" : "linked" })}
+            />
+            <FilterChip
+              label="Missing links"
+              active={links === "missing"}
+              onClick={() => updateParams({ links: links === "missing" ? "" : "missing" })}
+            />
+          </>
+        )}
+      </div>
+
+      {bulkNotice && <p style={NOTICE}>{bulkNotice}</p>}
+      {exportRefusals.length > 0 && (
+        <div style={{ ...NOTICE, borderColor: "var(--color-warning)" }}>
+          <ul style={{ margin: 0, paddingLeft: "1.125rem", display: "grid", gap: "0.25rem" }}>
+            {exportRefusals.map((refusal) => (
+              <li key={refusal.offerId}>
+                <Link
+                  href={`/c/${collectionSlug}/offers/${refusal.offerId}`}
+                  style={{ color: "var(--color-accent)", textDecoration: "none" }}
+                >
+                  {refusal.label}
+                </Link>
+                {" — "}
+                {refusal.reasons.join("; ")}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {actionError && !publishing && !confirmRegenerate && (
+        <p style={{ ...NOTICE, borderColor: "var(--color-error)", background: "var(--color-error-soft)", color: "var(--color-error)" }}>
+          {actionError}
+        </p>
+      )}
+
+      <div
+        style={{
+          display: "flex",
+          gap: 0,
+          border: "1px solid var(--color-border)",
+          borderRadius: "0.75rem",
+          overflow: "clip",
+          flex: 1,
+          minHeight: "24rem",
+          background: "var(--color-bg-elevated)",
+        }}
+      >
+        <AreaFilterSidebar
+          areas={areas}
+          filterAreaId={filterAreaId}
+          onNavigate={(id) => updateParams({ areaId: id ?? "all" })}
+        />
+
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            minWidth: 0,
+            borderLeft: "1px solid var(--color-border)",
+          }}
+        >
+          {/* Mounted for the screen's life, so the selection bar's pin can tell when it is stuck. */}
+          <div ref={selectionBarSentinelRef} style={{ height: 0 }} aria-hidden />
+          {isLoading && <Empty>Loading the offers {tabNoun}…</Empty>}
+
+          {!isLoading && rows.length === 0 && (
+            <Empty>
+              {hasFilters
+                ? `No offer ${tabNoun} matches these filters.`
+                : tab === "ready"
+                  ? "No offer is ready. Price an offer on the Preparing tab and mark it ready."
+                  : "No offers are being prepared. New offers start here, and leave once they are listed."}
+            </Empty>
+          )}
+
+          {rows.length > 0 && (
+            <>
+              {/* The selection bar, drawn while there are rows: the select-all box lives in it.
+                  Pinned while the rows scroll (#1979). */}
+              <div
+                style={{
+                  ...selectionBarPinStyle,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.625rem",
+                  padding: "0.5rem 1.25rem 0.5rem 0",
+                  background: selectedOffers.length ? "var(--color-accent-soft)" : "var(--color-bg-elevated)",
+                }}
+              >
+                <Tooltip
+                  content={
+                    allLoadedSelected
+                      ? "Deselect all"
+                      : `Select the ${rows.length} offer${rows.length === 1 ? "" : "s"} loaded so far`
+                  }
+                  style={{ ...SELECT_STRIP, alignSelf: "stretch" }}
+                >
+                  <CheckCell bleed={{ top: "0.5rem", bottom: "0.5rem" }} style={{ flex: 1 }}>
+                    <input
+                      type="checkbox"
+                      checked={allLoadedSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = selectedInView.length > 0 && !allLoadedSelected;
+                      }}
+                      onChange={() => {
+                        setBulkSkips([]);
+                        setSelection((prev) => toggleRowsInView(prev, rows));
+                      }}
+                      aria-label="Select all loaded offers"
+                      style={{ cursor: "pointer" }}
+                    />
+                  </CheckCell>
+                </Tooltip>
+                {selectedOffers.length > 0 ? (
+                  <>
+                    <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--color-accent)" }}>
+                      {hiddenSelectedCount > 0
+                        ? `${selectedInView.length} of ${selectedOffers.length} ticked offers in view`
+                        : `${selectedOffers.length} offer${selectedOffers.length === 1 ? "" : "s"} selected`}
+                    </span>
+                    {hiddenSelectedCount > 0 && (
+                      <span style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
+                        {hiddenSelectedCount === 1
+                          ? "The other one is still ticked and comes back when the filter is released."
+                          : `The other ${hiddenSelectedCount} are still ticked and come back when the filter is released.`}
+                      </span>
+                    )}
+                    <Tooltip
+                      content={
+                        hiddenSelectedCount > 0
+                          ? `Untick all ${selectedOffers.length}, including the ${hiddenSelectedCount} the filter is hiding`
+                          : ""
+                      }
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelection(new Map());
+                          setBulkSkips([]);
+                        }}
+                        style={LINK_BTN}
+                      >
+                        Clear
+                      </button>
+                    </Tooltip>
+                    {selectedInView.length > 0 && (
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginLeft: "auto" }}>
+                        <Tooltip
+                          content={
+                            estimable.length > 0
+                              ? "Give the ticked offers that have no price yet their estimated value — catalogue × the learned realisation ratio. Offers with a price keep it."
+                              : "None of the ticked offers is without a price and has an estimated value to take."
+                          }
+                        >
+                          <button
+                            type="button"
+                            onClick={applyEstimates}
+                            disabled={isPending || estimable.length === 0}
+                            style={{
+                              ...BULK_BTN,
+                              ...(estimable.length === 0 ? { cursor: "default", color: "var(--color-text-muted)" } : {}),
+                            }}
+                          >
+                            Use estimated price{estimable.length > 0 ? ` (${estimable.length})` : ""}
+                          </button>
+                        </Tooltip>
+                        <Tooltip
+                          content={
+                            toCover.length > 0
+                              ? "Go through the ticked offers' photos not yet checked for symbols, offer after offer in one walk — covers carry on from photo to photo."
+                              : "None of the ticked offers has photos left to check for symbols."
+                          }
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setWalking(toCover.map((o) => ({ id: o.id, offerNo: o.offerNo })))}
+                            disabled={isPending || toCover.length === 0}
+                            style={{
+                              ...BULK_BTN,
+                              ...(toCover.length === 0 ? { cursor: "default", color: "var(--color-text-muted)" } : {}),
+                            }}
+                          >
+                            Check covers{coverCount > 0 ? ` (${coverCount})` : ""}
+                          </button>
+                        </Tooltip>
+                        {anyColnect && (
+                          <Tooltip
+                            content={
+                              !assistantPresent
+                                ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
+                                : marketReadable.length > 0
+                                  ? `Read Colnect's market for the ticked offers, one after another in your own Colnect session — at most ${MARKET_READS_PER_RUN} in a run, a failed read stops the rest.`
+                                  : "None of the ticked offers is on Colnect with a stamp linked to Colnect."
+                            }
+                          >
+                            <button
+                              type="button"
+                              onClick={readMarkets}
+                              disabled={!assistantPresent || marketReadable.length === 0}
+                              style={{
+                                ...BULK_BTN,
+                                ...(!assistantPresent || marketReadable.length === 0
+                                  ? { cursor: "default", color: "var(--color-text-muted)" }
+                                  : {}),
+                              }}
+                            >
+                              <Icon name="assistant" size="sm" /> Check Colnect market
+                              {marketReadable.length > 0 ? ` (${marketReadable.length})` : ""}
+                            </button>
+                          </Tooltip>
+                        )}
+                        {marketReads.pending > 1 && (
+                          <button type="button" onClick={marketReads.cancel} style={LINK_BTN}>
+                            Stop reading ({marketReads.pending - 1} waiting)
+                          </button>
+                        )}
+                        {toMarkReady.length > 0 && (
+                          <Tooltip content="Mark the ticked offers being prepared ready. Missing or out-of-date photos are generated first, and the offer turns ready once they are done; an offer that cannot be readied is named below.">
+                            <button type="button" onClick={() => markReady()} disabled={isPending} style={BULK_BTN}>
+                              <Icon name="check" size="sm" />{" "}
+                              {toMarkReady.length < selectedInView.length || hiddenSelectedCount > 0
+                                ? `Mark ${toMarkReady.length} ready`
+                                : "Mark ready"}
+                            </button>
+                          </Tooltip>
+                        )}
+                        {/* The batch photo actions (#323), over the ticked offers. */}
+                        <Tooltip content="Render the ticked offers' listing photos again">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRegenerate(true)}
+                            disabled={bulkPending !== null}
+                            style={BULK_BTN}
+                          >
+                            <Icon name="refresh" size="sm" /> Regenerate photos
+                          </button>
+                        </Tooltip>
+                        <Tooltip content="Download the ticked offers' upload sets as one ZIP, a folder per offer" align="end">
+                          <button type="button" onClick={downloadZip} disabled={bulkPending !== null} style={BULK_BTN}>
+                            {bulkPending === "zip" ? "Preparing…" : "↓ ZIP"}
+                          </button>
+                        </Tooltip>
+                        {/* Delcampe's own listing path is a file (#610); absent on every other platform. */}
+                        {isDelcampe && (
+                          <Tooltip
+                            content="Build the Easy Uploader bundle for the ticked offers — one CSV plus the pictures it names"
+                            align="end"
+                          >
+                            <button
+                              type="button"
+                              onClick={downloadDelcampeBundle}
+                              disabled={bulkPending !== null}
+                              style={BULK_BTN}
+                            >
+                              {bulkPending === "delcampe" ? "Building…" : "↓ Easy Uploader bundle"}
+                            </button>
+                          </Tooltip>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
+                    Type each price — Enter or Tab moves to the next — or tick offers to price them at their
+                    estimate, mark them ready or work on their photos together
+                  </span>
+                )}
+              </div>
+
+              {bulkSkips.length > 0 && (
+                <div
+                  role="status"
+                  style={{
+                    padding: "0.5rem 1.25rem 0.5rem 2.5rem",
+                    borderTop: "1px solid var(--color-border)",
+                    background: "var(--color-bg-page)",
+                    fontSize: "0.8125rem",
+                    color: "var(--color-warning)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.25rem",
+                  }}
+                >
+                  {bulkSkips.map((s, i) => (
+                    <span key={`${s.offerNo}-${i}`}>
+                      <strong style={{ fontWeight: 600 }}>{formatEntityNo(s.offerNo)}</strong> {s.message}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <PriceStripTrendColumn.Provider value={anyMarketTrend(rows)}>
+                {rows.map((offer) => (
+                  <PrepareOfferRow
+                    key={offer.id}
+                    ref={(el) => {
+                      if (el) inputs.current.set(offer.id, el);
+                      else inputs.current.delete(offer.id);
+                    }}
+                    collectionId={collectionId}
+                    collectionSlug={collectionSlug}
+                    areas={areas}
+                    offer={offer}
+                    selected={selection.has(offer.id)}
+                    onToggle={toggleSelected}
+                    onStep={(step) => focusStep(offer.id, step)}
+                    onSaved={(field, value) => void settlePreparePrice(collectionId, offer.id, field, value)}
+                    onChanged={() => void invalidateAll(collectionId)}
+                    market={{
+                      status: marketReads.status(offer.id),
+                      assistantPresent,
+                      onRead: () => void marketReads.read([offer]),
+                    }}
+                    showState={tab === "both"}
+                    actions={
+                      <ListingRowActions
+                        offer={offer}
+                        collectionSlug={collectionSlug}
+                        platformModule={platforms.find((p) => p.id === offer.platformId)?.platformModule ?? null}
+                        assistantPresent={assistantPresent}
+                        running={handoff?.offerId === offer.id && !!handoffRunning}
+                        busy={!!handoffRunning && handoff?.offerId !== offer.id}
+                        isPending={isPending}
+                        onList={() => listViaAssistant(offer)}
+                        onMarkReady={() => markReady([offer])}
+                        onKit={() => setKitFor(offer)}
+                        onPublish={() => {
+                          setActionError(undefined);
+                          setPublishing(offer);
+                        }}
+                        onSendBack={() => sendBack(offer)}
+                      />
+                    }
+                    below={
+                      handoff?.offerId === offer.id ? (
+                        <div style={{ borderTop: "1px solid var(--color-border)" }}>
+                          <AssistantOutcome handoff={handoff} onDismiss={dismissHandoff} />
+                        </div>
+                      ) : null
+                    }
+                  />
+                ))}
+              </PriceStripTrendColumn.Provider>
+              <InfiniteScrollSentinel
+                onLoadMore={fetchNextPage}
+                hasMore={!!hasNextPage}
+                isLoading={isFetchingNextPage}
+              />
+            </>
+          )}
+        </div>
+      </div>
+      {/* The one handoff node the Assistant answers market reads on (#2454, #2808). */}
+      {marketReads.node}
+      {/* The listing handoff (#407): machine-readable, never shown — one node for the page. */}
+      {handoff?.payload && (
+        <div ref={nodeRef} id={LISTING_ELEMENT_ID} hidden>
+          {handoff.payload}
+        </div>
+      )}
+      {kitFor && (
+        <ListingKitWindow
+          collectionId={collectionId}
+          collectionSlug={collectionSlug}
+          offerId={kitFor.id}
+          title={`${formatEntityNo(kitFor.offerNo)} · Listing kit · ${kitFor.name ?? kitFor.label}`}
+          onClose={() => setKitFor(null)}
+        />
+      )}
+      {publishing && (
+        <ActivateOfferDialog
+          offerLabel={publishing.name ?? publishing.label}
+          platformName={publishing.platformName}
+          initialUrl={publishing.url}
+          isPending={isPending}
+          error={actionError}
+          onClose={() => {
+            if (!isPending) {
+              setPublishing(null);
+              setActionError(undefined);
+            }
+          }}
+          onConfirm={publish}
+        />
+      )}
+      {/* Regenerating replaces stored images that may already be live in a listing (#311), and a
+          batch is minutes of rendering — asked for once, deliberately. */}
+      {confirmRegenerate && (
+        <ConfirmDialog
+          title="Regenerate photos for the ticked offers?"
+          message={
+            <>
+              Every one of the {selectedInView.length} ticked {selectedInView.length === 1 ? "offer" : "offers"} is
+              queued for re-rendering. Their current images stay in place and keep being served until a run
+              finishes, so anything already uploaded to a listing is unaffected. Offers with nothing to render
+              are skipped.
+            </>
+          }
+          actionLabel="Regenerate"
+          pendingLabel="Queueing…"
+          variant="primary"
+          isPending={bulkPending === "regenerate"}
+          error={actionError}
+          onConfirm={regenerateTicked}
+          onClose={() => {
+            if (bulkPending !== "regenerate") {
+              setConfirmRegenerate(false);
+              setActionError(undefined);
+            }
+          }}
+        />
+      )}
+      {walking && (
+        <OffersCoverWalk
+          collectionId={collectionId}
+          offers={walking}
+          onClose={() => setWalking(null)}
+          onChanged={() => void invalidateAll(collectionId)}
+        />
+      )}
+    </div>
+  );
+}
+
+const TABS_STYLE: React.CSSProperties = {
+  display: "inline-flex",
+  border: "1px solid var(--color-border-strong)",
+  borderRadius: "0.5rem",
+  overflow: "hidden",
+  marginRight: "0.5rem",
+};
+const TAB_STYLE: React.CSSProperties = {
+  padding: "0.3125rem 0.875rem",
+  border: "none",
+  background: "var(--color-bg-elevated)",
+  color: "var(--color-text-secondary)",
+  fontSize: "0.8125rem",
+  fontWeight: 600,
+  cursor: "pointer",
+};
+const TAB_ON: React.CSSProperties = { background: "var(--color-accent)", color: "#fff" };
+
+const NOTICE: React.CSSProperties = {
+  margin: 0,
+  padding: "0.5rem 0.75rem",
+  borderRadius: "0.375rem",
+  border: "1px solid var(--color-border)",
+  background: "var(--color-bg-page)",
+  color: "var(--color-text-secondary)",
+  fontSize: "0.8125rem",
+};
+
+const ROW_BTN: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.25rem",
+  fontSize: "0.75rem",
+  fontWeight: 600,
+  padding: "0.1875rem 0.625rem",
+  borderRadius: "0.375rem",
+  border: "1px solid var(--color-border-strong)",
+  color: "var(--color-text-secondary)",
+  background: "var(--color-bg-elevated)",
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+};
+const ROW_PRIMARY: React.CSSProperties = {
+  ...ROW_BTN,
+  borderColor: "var(--color-accent)",
+  color: "var(--color-accent)",
+  background: "var(--color-accent-soft)",
+};
+const ROW_LINK: React.CSSProperties = {
+  padding: 0,
+  border: "none",
+  background: "none",
+  color: "var(--color-accent)",
+  font: "inherit",
+  fontSize: "0.75rem",
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
+/**
+ * The year, typed (#2811): one year, a span (`1945-1950`, either end open) or `none` — the rail's own
+ * values (`list-area-year-filter.ts`), applied on Enter or when the field is left. Empty is every year.
+ */
+function YearField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const shown = (() => {
+    const selection = readYearSelection(value);
+    if (selection.kind === "all") return "";
+    if (selection.kind === "none") return "none";
+    if (selection.kind === "year") return String(selection.year);
+    return yearRangeValue(selection.from, selection.to) ?? "";
+  })();
+  const [text, setText] = useState(shown);
+  const apply = () => {
+    const typed = text.trim();
+    if (typed === shown) return;
+    if (typed === "") return onChange("");
+    const selection = readYearSelection(typed);
+    onChange(selection.kind === "all" ? "" : typed);
+  };
+  return (
+    <Tooltip content="Only offers whose every copy is of this year — one year, a span like 1945-1950, or none for no year. Enter applies it.">
+      <input
+        type="text"
+        aria-label="Year"
+        placeholder="Year"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={apply}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") apply();
+          if (e.key === "Escape") setText(shown);
+        }}
+        style={{ ...FILTER_CONTROL_STYLE, width: "7rem" }}
+      />
+    </Tooltip>
+  );
+}
+
+/**
+ * A row's own actions (#2811): **List on <platform>** where the platform has a listing module — from
+ * Preparing too, judged by what the offer's screen judges it by (#554): a price and no ready-gate
+ * reason but the photos, which the click generates; **Mark ready** on a Preparing row; and on a Ready
+ * row **Kit…**, **Publish…** and the ⋮ (Open offer, Back to preparing), as Bulk listing's card had.
+ */
+function ListingRowActions({
+  offer,
+  collectionSlug,
+  platformModule,
+  assistantPresent,
+  running,
+  busy,
+  isPending,
+  onList,
+  onMarkReady,
+  onKit,
+  onPublish,
+  onSendBack,
+}: {
+  offer: PrepareOffer;
+  collectionSlug: string;
+  platformModule: string | null;
+  assistantPresent: string | null;
+  running: boolean;
+  busy: boolean;
+  isPending: boolean;
+  onList: () => void;
+  onMarkReady: () => void;
+  onKit: () => void;
+  onPublish: () => void;
+  onSendBack: () => void;
+}) {
+  const ready = offer.state === "ready";
+  const reasons = offer.readyBlockers.filter((b) => !isPhotoReadinessBlocker(b));
+  const blockerCount = reasons.length + (unpriced(offer) ? 1 : 0);
+  const photoGap = offer.readyBlockers.some(isPhotoReadinessBlocker);
+  const menu: RowAction[] = [
+    { key: "open", label: "Open offer", icon: "open", href: `/c/${collectionSlug}/offers/${offer.id}` },
+    ...(ready
+      ? [{ key: "preparing", label: "Back to preparing", icon: "revert" as const, disabled: isPending, onSelect: onSendBack }]
+      : []),
+  ];
+  return (
+    <>
+      <ListViaAssistantButton
+        platformModule={platformModule}
+        present={assistantPresent}
+        blockerCount={blockerCount}
+        generatesPhotos={photoGap}
+        marksReady={!ready}
+        busy={busy}
+        running={running}
+        disabled={isPending || offer.readyAfterPhotos}
+        label={`List on ${offer.platformName}`}
+        style={ROW_PRIMARY}
+        onStart={onList}
+      />
+      {!ready && (
+        <Tooltip content="Mark this offer ready. Missing or out-of-date photos are generated first, and it turns ready once they are done.">
+          <button type="button" onClick={onMarkReady} disabled={isPending || offer.readyAfterPhotos} style={ROW_BTN}>
+            <Icon name="check" size="sm" /> Mark ready
+          </button>
+        </Tooltip>
+      )}
+      {ready && (
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <Tooltip content="The posting kit — title, price, description, private note and photos, each to copy">
+            <button type="button" onClick={onKit} style={ROW_LINK}>
+              Kit…
+            </button>
+          </Tooltip>
+          <Tooltip content="Mark this offer live and record its listing URL" align="end">
+            <button type="button" onClick={onPublish} disabled={isPending} style={ROW_LINK}>
+              Publish…
+            </button>
+          </Tooltip>
+          <RowActionsMenu actions={menu} ariaLabel="Offer actions" />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Save a file the server built, under the name it gives. */
+function saveBlob(blob: Blob, disposition: string | null, fallbackName: string) {
+  const fileName = /filename="([^"]+)"/.exec(disposition ?? "")?.[1] ?? fallbackName;
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(href);
+}
+
+function Empty({ children }: { children: React.ReactNode }) {
+  return (
+    <div style={{ padding: "2rem", color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>{children}</div>
+  );
+}

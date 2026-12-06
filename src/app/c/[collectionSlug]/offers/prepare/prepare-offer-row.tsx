@@ -40,8 +40,24 @@ const ROW_LINK: React.CSSProperties = {
   cursor: "pointer",
 };
 
+/** The offer's state on the meta line, on the Listing screen's Both tab (#2811). */
+const STATE_BADGE: React.CSSProperties = {
+  fontSize: "0.625rem",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  padding: "0.0625rem 0.375rem",
+  borderRadius: "0.25rem",
+  border: "1px solid var(--color-border-strong)",
+  color: "var(--color-text-secondary)",
+};
+const STATE_READY: React.CSSProperties = {
+  borderColor: "var(--color-success)",
+  color: "var(--color-success)",
+};
+
 /**
- * One Preparing offer on the Prepare screen (#1894): its pictures, what it is, what still stands
+ * One offer on the Listing screen (#1894, #2811): its pictures, what it is, what still stands
  * between it and Ready, and its price — the compact price table with the offer's own price typed in
  * its last column.
  *
@@ -77,9 +93,16 @@ export const PrepareOfferRow = forwardRef<
     onChanged: () => void;
     /** The row's Colnect market read (#2808): where it stands, and the press that asks for it. */
     market: { status: MarketReadStatus; assistantPresent: string | null; onRead: () => void };
+    /** Whether the meta line names the offer's state — on the Listing screen's Both tab (#2811). */
+    showState?: boolean;
+    /** The row's own actions, in a column after the price (#2811): List on the platform, Mark ready,
+     *  Kit…, Publish…, ⋮. */
+    actions?: React.ReactNode;
+    /** Drawn under the row, outside its click target — the Assistant's report on this offer. */
+    below?: React.ReactNode;
   }
 >(function PrepareOfferRow(
-  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market },
+  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, below },
   ref
 ) {
   const auction = isAuctionListing(offer.listingType);
@@ -236,6 +259,11 @@ export const PrepareOfferRow = forwardRef<
               </span>
             )}
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.25rem 0.5rem", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+              {showState && (
+                  <span style={offer.state === "ready" ? { ...STATE_BADGE, ...STATE_READY } : STATE_BADGE}>
+                    {offer.state === "ready" ? "Ready" : "Preparing"}
+                  </span>
+              )}
               <span>
                 {[
                   offer.facebookGroupName ? `${offer.platformName} · ${offer.facebookGroupName}` : offer.platformName,
@@ -277,8 +305,23 @@ export const PrepareOfferRow = forwardRef<
           </div>
 
           <PreparePriceField ref={ref} offer={offer} onStep={onStep} onSaved={onSaved} market={market} />
+          {actions && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-end",
+                gap: "0.375rem",
+                flexShrink: 0,
+                width: "11rem",
+              }}
+            >
+              {actions}
+            </div>
+          )}
         </div>
       </div>
+      {below}
 
       {/* Outside the clickable row, as the walk and the lightbox are. */}
       {copiesOpen && (

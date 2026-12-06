@@ -297,6 +297,47 @@ describe("the Prepare screen (#1894)", () => {
     assert.equal(kept.price.toFixed(2), "8.00");
   });
 
+  it("shows the Ready offers on the Listing screen's Ready and Both tabs, and counts each tab (#2811)", async () => {
+    const preparing = await offer([[german]], { platform: otherPlatformId });
+    const ready = await offer([[german2]], { price: "5.00", state: "ready", platform: otherPlatformId });
+    const page = await listPreparingOffers(userId, collectionId, { platformId: otherPlatformId, pageSize: 100 });
+    const total = await prisma.offer.groupBy({
+      by: ["state"],
+      where: { collectionId, platformId: otherPlatformId, state: { in: ["preparing", "ready"] } },
+      _count: { _all: true },
+    });
+    const count = (state: string) => total.find((g) => g.state === state)?._count._all ?? 0;
+    assert.deepEqual(page.counts, { preparing: count("preparing"), ready: count("ready") });
+
+    const readyIds = (await rows({ platformId: otherPlatformId, states: ["ready"] })).map((r) => r.id);
+    assert.ok(readyIds.includes(ready) && !readyIds.includes(preparing));
+    const both = await rows({ platformId: otherPlatformId, states: ["preparing", "ready"] });
+    const readyRow = both.find((r) => r.id === ready);
+    assert.ok(readyRow && both.some((r) => r.id === preparing));
+    assert.equal(readyRow.state, "ready");
+    assert.equal(both.find((r) => r.id === preparing)?.state, "preparing");
+    assert.equal(readyRow.photosRendering, false);
+    // Only the first page counts.
+    const second = await listPreparingOffers(userId, collectionId, { platformId: otherPlatformId, pageSize: 1, offset: 1 });
+    assert.equal(second.counts, undefined);
+  });
+
+  it("matches a year only when every copy is of it — one year, a span or none (#2811)", async () => {
+    await prisma.stamp.updateMany({ where: { items: { some: { id: german } } }, data: { issuedYear: 1950 } });
+    await prisma.stamp.updateMany({ where: { items: { some: { id: german2 } } }, data: { issuedYear: 1955 } });
+    const of1950 = await offer([[german]]);
+    const span = await offer([[german, german2]]);
+    const noYear = await offer([[french]]);
+    const ids = async (year: string) => (await rows({ year })).map((r) => r.id);
+    const y1950 = await ids("1950");
+    assert.ok(y1950.includes(of1950) && !y1950.includes(span) && !y1950.includes(noYear));
+    const fifties = await ids("1950-1959");
+    assert.ok(fifties.includes(of1950) && fifties.includes(span) && !fifties.includes(noYear));
+    const none = await ids("none");
+    assert.ok(none.includes(noYear) && !none.includes(of1950));
+    assert.ok((await ids("all")).includes(noYear));
+  });
+
   it("refuses an offer of another collection's owner", async () => {
     await assert.rejects(listPreparingOffers("someone-else", collectionId));
   });

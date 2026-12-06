@@ -14,12 +14,11 @@ then a **Marketplaces** group holding one screen per platform, named for the pla
   See [Building a bulk lot](#building-a-bulk-lot).
 - **Series from singles** — the series you listed stamp by stamp that could now go out whole. See
   [Series from singles](#series-from-singles).
-- **Prepare** — the offers still being prepared, priced in place and marked ready together. See
-  [Prepare](#prepare--pricing-and-readying-many-offers). Also reachable from the offer list's
-  toolbar, which carries the platform filter across.
-- **Bulk listing** — where you post a batch that is prepared and ready to go live. See
-  [Bulk listing](#bulk-listing--posting-a-prepared-batch). It is still reachable from the offer
-  list's toolbar as well, which carries the platform filter across.
+- **Listing** — the offers on their way to being posted: the ones still being prepared, priced in
+  place and marked ready together, and the Ready ones, listed on their platform one after another.
+  See [Listing](#listing--preparing-readying-and-posting-offers). Also reachable from the offer
+  list's toolbar, which carries the platform filter across. It used to be two screens, **Prepare** and
+  **Bulk listing**; their old addresses lead here.
 - **Proposals** — the offers you prepare for one buyer each. See [Proposals](#proposals).
 - **Marketplaces → Allegro** — the other end of the same job: what has sold there and is still
   waiting to be recorded here. The screen itself is headed *Sold on Allegro*. See the
@@ -195,7 +194,7 @@ the same way when any of them is.
    pause, withdraw, or sell — is a choice) the button steps aside and you use the **⋮** menu.
    Activating an offer that has **no listing URL yet** asks for one first — the platform hands the
    link back at exactly that moment, and it is the record that goes stale first if it is skipped. The
-   prompt is the same one the [bulk listing workspace](#publishing) uses, and it stays **optional**:
+   prompt is the same one the [Listing screen's **Publish…**](#publishing) uses, and it stays **optional**:
    some platforms only mint the URL once the listing is approved, so leaving it blank is a normal
    answer and the header's own field takes it later. An offer that already carries a URL activates
    straight away. An offer
@@ -462,7 +461,7 @@ template** (see [Contacts](platforms.md#listing-templates)) the title is generat
 instead — e.g. `Mi 12 Mercury 1850 MNH` — as soon as you compose the offer. Starting an offer empty
 and adding lots afterwards works the same way: the title is generated the moment the offer first
 lists something, so it is there for copying and for the
-[bulk listing workspace](#bulk-listing--posting-a-prepared-batch) too, not only on the detail header.
+[Listing screen's kit](#the-posting-kit) too, not only on the detail header.
 
 You can also give the title **as you create the offer**: the **New offer** form has a **Title**
 field. Created from copies, it already holds the title the platform's template generates for them,
@@ -560,7 +559,7 @@ uploaded file ([Delcampe](delcampe.md)) it refuses the *whole batch* once it is 
 far too late to find out. Shorten the text and the button comes back.
 
 If a cap is tightened after offers were already marked Ready, those offers are not moved. They are
-reported on the [bulk listing screen](#bulk-listing--posting-a-prepared-batch), whose card says the same thing, and the
+reported on the [Listing screen](#listing--preparing-readying-and-posting-offers), whose row says the same thing, and the
 Delcampe export refuses them by name.
 
 It counts the **stored** text — the source, which is what **⧉** puts on your clipboard — so an HTML or
@@ -2185,12 +2184,19 @@ is redrawn without it.
 **Created in this sitting**, above the series, lists the offers composed since you opened the
 screen, each with the series it took and a link to it. The list is cleared when you leave the screen.
 
-## Prepare — pricing and readying many offers
+## Listing — preparing, readying and posting offers
 
-After a bulk generation leaves dozens of offers in **Preparing**, pricing them one at a time — open an
-offer, set its price, mark it ready, next — is the slow part. The **Prepare** screen lists every offer
-still being prepared, one row each, so you can price them all on one screen and then mark them ready
-together.
+After a bulk generation leaves dozens of offers in **Preparing**, getting them live — open an offer,
+set its price, mark it ready, open the platform's form, fill it in, next — is the slow part. The
+**Listing** screen is that whole sitting in one place: every offer still being prepared and every
+Ready one, one row each, so you price them, mark them ready and list them without opening forty offer
+screens.
+
+### Preparing, Ready or Both
+
+The tabs at the top choose which offers are listed — **Preparing**, **Ready**, or **Both** (the
+default) — each with how many offers it holds under the other filters. On **Both** every row names its
+state. The filters, the ticks and the actions are the same on every tab.
 
 Each row shows:
 
@@ -2216,10 +2222,32 @@ Each row shows:
   When any offer on the screen has a **Market trend**, every row shows that column after Market —
   **—** where the offer has none. Every column has the same width on every row, so the figures line
   up down the list.
-- **Your price** — the field at the end of the row. On an auction it is the **starting price**.
+- **Your price** — the field after the figures. On an auction it is the **starting price**.
+- **The row's own actions**, at its end — see [Listing an offer from its row](#listing-an-offer-from-its-row).
 - **Colnect market** — on an offer on Colnect, a line under the price: what Colnect's market asks for
   the offer's stamps in the offer's own condition, once you have read it (see
   [Colnect market prices](#colnect-market-prices)).
+
+### Listing an offer from its row
+
+- **⚡ List on <platform>** (on a platform the [Assistant](assistant.md) can list on, such as Colnect)
+  opens the platform's sale form in a new tab, filled in from the offer — the same as
+  [List via Assistant](#list-via-assistant) on the offer's own screen. On a **Preparing** row it first
+  generates any missing photos and marks the offer ready, so you can go from pricing straight to the
+  form. It stops before the platform's **Save**: you check the form and press Save yourself. Once you
+  do, the marketplace's tab closes, the offer turns **Active**, and the row leaves the list, so the next
+  offer is right there. It is disabled, with the reason in its hover, while something other than the
+  photos stands in the way.
+- **Mark ready** (a Preparing row) moves the offer to Ready, generating missing photos first — the same
+  as **Mark ready** for the ticked offers.
+- **Kit…** (a Ready row) opens the offer's [posting kit](#the-posting-kit) in a window, for a platform
+  you fill in by hand.
+- **Publish…** (a Ready row) marks the offer live and records its listing address, for a listing you
+  posted yourself — see [Publishing](#publishing).
+- **⋮** (a Ready row) — **Open offer**, or **Back to preparing** (see
+  [When something turns out to be missing](#when-something-turns-out-to-be-missing)).
+
+The Assistant's report on a run — what it filled and what it skipped — appears under the row.
 
 ### Correcting a title
 
@@ -2317,9 +2345,12 @@ top of the window as you scroll. These actions act on the ticked offers in view:
   them, at most 25 in one run. A row says *Waiting to read Colnect…* until its turn. If a read fails —
   the Assistant is not connected, Colnect is not signed in — the run stops there and the row says why;
   **Stop reading** above the list stops the offers still waiting.
-- **Mark ready** moves the ticked offers to **Ready**. Where only the photos are missing it generates
-  them first, and the offer turns ready once they are done — the row says so while it waits. An offer
-  that cannot be marked ready stays ticked and is named under the bar with the reason.
+- **Mark ready** moves the ticked offers still being prepared to **Ready**. Where only the photos are
+  missing it generates them first, and the offer turns ready once they are done — the row says so while
+  it waits. An offer that cannot be marked ready stays ticked and is named under the bar with the
+  reason.
+- **↻ Regenerate photos**, **↓ ZIP** and, on Delcampe, **↓ Easy Uploader bundle** — see
+  [Batch photo actions](#batch-photo-actions) and [Exporting a Delcampe batch](#exporting-a-delcampe-batch).
 
 As on the Offers list, changing a filter never unticks anything: ticks the filter is hiding are kept,
 and the actions only reach the rows you can see.
@@ -2329,49 +2360,20 @@ and the actions only reach the rows you can see.
 - **Platform** — and, on Facebook, the **group**. The platform is the one the Offers list is filtered
   to, and changing it here changes it there.
 - **Area** — the area tree on the left. An offer matches an area only when every copy it holds is
-  inside it (or inside one of its sub-areas), as on the Bulk listing screen.
+  inside it (or inside one of its sub-areas), so a narrowed sitting never hands you a listing half of
+  which came from somewhere else.
+- **Year** — type one year (*1947*), a span (*1945-1950*, either end may be left open) or *none* for
+  stamps with no year, and press **Enter**. As with the area, an offer matches only when every copy is
+  of that year. Your area and year are the same selection the Issues, Stamps and Inventory lists use,
+  so they carry between them; clear the field for every year.
 - **No price yet** — only the offers still without a price.
+- **Colnect links** — see [Linking the stamps](#linking-the-stamps).
 
 The list loads more rows as you scroll.
 
-## Bulk listing — posting a prepared batch
-
-Once you have several offers marked **Ready**, posting them is the same handful of motions over and
-over: open the platform's listing form, paste the title, paste the description, type the price, upload
-the photos, mark the offer live. The **Bulk listing** screen — the button on the Offers toolbar — is
-that session in one place. It shows nothing you cannot reach elsewhere; it just stops you from opening
-forty offer screens to do it.
-
-It is scoped to **one platform** and to **Ready** offers only. Both are deliberate: a batch spanning
-platforms would mix listings whose titles, description formats and photo limits differ, and an offer
-that is not Ready is not prepared to be posted. The platform comes across from whatever the Offers
-list was filtered to, and the dropdown at the top changes it.
-
-### Grouped by area and year
-
-Offers are grouped under **area · year** headers, in the order the area tree runs and then
-chronologically — the order a posting session tends to go in, a run of one area's 1960s, then the
-next.
-
-An offer is filed under a pair only when **every copy it holds** shares it. One that spans areas or
-years has no single pair to sit under, so it goes to **Mixed**, the last group. The area/year rail on
-the left narrows the session; **Mixed** is an entry in that rail, so a narrowed session can still get
-to those offers.
-
-The rail's filter is stricter than the grouping, on purpose: an offer matches an area only when
-*every* copy is inside it (or inside one of its sub-areas), so a filtered session never hands you a
-listing half of which came from somewhere else. That is why an offer holding 1960 and 1961 stamps of
-one area is grouped as **Mixed** and yet still appears when you filter by that area — it *is* an
-offer for that area, it just has no one year. Year counts in the rail follow the same rule, so a count
-never promises more than clicking it delivers.
-
-Your area and year selection is the same one the Issues, Stamps and Inventory lists use, so it
-carries between them.
-
 ### The posting kit
 
-Each offer is one line: its title, how many sets, how many photos are stored, the asking price, and
-**Publish**. Expand it and you get everything the platform's form wants, each with its own copy
+**Kit…** on a Ready row opens everything the platform's form wants in a window, each with its own copy
 button:
 
 - **Title** — the [generated listing title](#listing-title).
@@ -2390,40 +2392,32 @@ form, so an over-long text is worth seeing here.
   offer changed after these images were rendered — regenerate them from **Open offer ↗** before
   posting.
 
-One offer is expanded at a time, which is also how the work goes. The **first offer of the batch opens
-by itself**, so a session starts on the listing you are about to post rather than on a wall of shut
-cards. Closing it leaves everything shut — the screen won't argue with you — and changing the platform
-or the area/year filter opens the first offer of the new batch.
-
-The kit is loaded when you expand it, so a big batch opens instantly.
-
-From the card's **⋮** menu you can **open the offer** — for anything the kit doesn't cover: editing a
-text, regenerating photos, changing the composition — or send it **back to preparing**.
+Anything that would stop the listing heads the window under **Cannot be listed yet**, each reason
+naming where it is fixed. The kit is loaded when you open it, so a long list stays quick.
 
 ### Batch photo actions
 
-The toolbar carries two actions that work on **exactly the offers currently shown** — so narrowing the
-session with the area/year rail narrows what they touch:
+The bar above the list carries two actions that work on **the ticked offers in view**:
 
-- **↻ Regenerate photos** queues a re-render for every shown offer, after a confirmation. Use it when
+- **↻ Regenerate photos** queues a re-render for every ticked offer, after a confirmation. Use it when
   a batch has gone [out of date](#when-the-offer-changes-afterwards) — sets sold from under it, a template changed — and you
   would otherwise open thirty offer screens to press Generate thirty times. Nothing happens
-  immediately: the runs are queued and rendered in the background, the cards say *Photos rendering…*
-  and turn back into a photo count as each finishes. The images already stored keep being served
+  immediately: the runs are queued and rendered in the background, and each row's pictures change as
+  its run finishes. The images already stored keep being served
   throughout, so anything already uploaded to a live listing is untouched until its run completes.
   Offers with nothing to render — no collage numbers, or every set sold — are skipped, and the line
-  under the toolbar says how many.
-- **↓ ZIP all shown** downloads every shown offer's upload set as a **single archive with one folder
+  above the list says how many.
+- **↓ ZIP** downloads every ticked offer's upload set as a **single archive with one folder
   per offer**, named after the offer exactly as its own ZIP is. Offers with nothing to upload are left
-  out, and the line under the toolbar says how many were. As with the per-offer ZIP, images held back
+  out, and the line above the list says how many were. As with the per-offer ZIP, images held back
   or past the platform's limit are not in it. A very large batch is refused with a message asking you
   to narrow it first — the archive is built in one go.
 
 ### Exporting a Delcampe batch
 
-With **Delcampe** picked as the platform, the toolbar carries one more action: **↓ Easy Uploader
-bundle**, which builds the file Delcampe lists from — one CSV plus the pictures its rows name, as one
-archive — for exactly the offers shown. It appears on no other platform, because it is Delcampe's own
+With **Delcampe** picked as the platform, the bar above the list carries one more action: **↓ Easy
+Uploader bundle**, which builds the file Delcampe lists from — one CSV plus the pictures its rows name,
+as one archive — for the ticked offers. It appears on no other platform, because it is Delcampe's own
 format. See the [Delcampe guide](delcampe.md#uploading-a-batch) for what the rows carry, and for why
 an offer that cannot be written stops the whole export rather than being quietly left out.
 
@@ -2434,13 +2428,13 @@ moves those offers to *active* is reading Delcampe's own active-items export bac
 ### When something turns out to be missing
 
 If you get into a listing and find the description is wrong, a scan is missing, or the price needs
-another look, **⋮ → Back to preparing** takes the offer out of the batch. It disappears from the
-workspace, because it is no longer ready to post. Nothing else changes: fix it on the offer screen and
-mark it ready again, and it is back in the next session. Marking ready is
-[reversible](#offer-lifecycle) from the Offers list too.
+another look, **⋮ → Back to preparing** on its row takes the offer back to **Preparing**: it leaves the
+Ready tab and shows on the Preparing one. Nothing else changes: fix it and mark it ready again. Marking
+ready is [reversible](#offer-lifecycle) from the Offers list too.
 
-If an offer has no images yet, the card says so rather than quietly offering an empty upload. Generate
-them from the offer screen — see [Generating the photos](#generating-the-photos).
+If an offer has no images yet, its kit says so rather than quietly offering an empty upload. **List on
+…** generates them itself; for a listing by hand, **Mark ready** or the offer's screen generates them —
+see [Generating the photos](#generating-the-photos).
 
 ### What the Assistant can't post
 
@@ -2451,9 +2445,9 @@ Delcampe listing would be noise about a form nobody is going to fill from here. 
 all and nothing is checked anywhere.
 
 For the platform that is named, letting the [Assistant](assistant.md) fill its sale form needs
-three things to be true of the offer, and the card says so when one of them isn't — a **Can't list**
-chip on the line, and the reasons spelled out under **Cannot be listed yet** when you expand it. You
-find out here rather than half-way through a filled form.
+three things to be true of the offer, and the Listing row says so when one of them isn't — a chip
+naming it, with the reasons spelled out in its hover and under **Cannot be listed yet** in the
+[kit](#the-posting-kit). You find out here rather than half-way through a filled form.
 
 - **Every stamp needs the platform's catalog item-ID.** The form is opened *on* the catalog items
   being sold, so a stamp the platform doesn't know is a form with nothing to point at. Match the named
@@ -2499,7 +2493,7 @@ once it has been assembled. Nothing is shortened for you.
 
 Because caps are read live, tightening one under
 [Listing text limits](platforms.md#listing-text-limits) reaches offers that were marked Ready under
-the old number. They stay Ready; the bulk listing card reports them, and the Delcampe export refuses
+the old number. They stay Ready; their Listing row reports them, and the Delcampe export refuses
 them by name.
 
 ### List via Assistant
@@ -2554,9 +2548,9 @@ When it is done the card says how it went, under the offer's line:
 
 Then press the platform's own Save. That is what takes the offer live: the Assistant reads the new
 listing's own address off the page the platform lands on, and the offer moves **Ready → Active** with
-its listing date stamped and that URL recorded — no Publish, and nothing pasted in by hand. The card
-says so, links to the live listing, and leaves the batch, opening the next offer as publishing always
-does.
+its listing date stamped and that URL recorded — no Publish, and nothing pasted in by hand. On the
+Listing screen the row leaves the list, so the next offer is right there; on the offer's own screen the
+report says so and links to the live listing.
 
 The marketplace's tab then **closes by itself** and the offer's tab is back in front, showing the
 result — one less step per offer across a listing session. It stays open whenever something is left
@@ -2568,7 +2562,7 @@ form and nothing changes here. And if the Assistant can't make out the listing's
 post it, it says so: **Publish** the offer here as usual, pasting the URL in or leaving it blank.
 
 One offer goes at a time — the Assistant puts the marketplace's tab in front, so a second would be two
-forms fighting over the same window. While one is running, the other cards say so.
+forms fighting over the same window. While one is running, the other rows' buttons say so.
 
 The button is **disabled with the reason** rather than hidden when it can't be used: the offer has
 something to fix, the Assistant isn't installed in this browser (or hasn't been
@@ -2593,8 +2587,8 @@ further, because generating them is the first thing it does: it makes the pictur
 ready with them in place, and opens the form. What still
 disables it is the rest of that list: a stamp with no item-ID, a condition the platform has no grade
 for, sets that are not interchangeable, a text over the platform's cap. Those are yours to fix, and
-**Mark ready**'s own hint is where they are listed. The bulk listing workspace is unchanged: it is a
-batch of Ready offers, which is what a batch is for.
+**Mark ready**'s own hint is where they are listed. The [Listing](#listing-an-offer-from-its-row)
+screen's **List on …** does the same from a Preparing row.
 
 ### Update via Assistant
 
@@ -2701,16 +2695,14 @@ only reaches the ticked offers **in view**.
 
 ### Publishing
 
-**Publish** on any card moves the offer **Ready → Active** and asks for the **listing URL** the
+**Publish…** on a Ready row of the Listing screen moves the offer **Ready → Active** and asks for the **listing URL** the
 platform gave back. The URL is optional: some platforms only mint one once the listing is approved,
 and the offer's **Edit offer** form takes it later. Publishing stamps the listing date to today, the
 same as activating from anywhere else — correct it from **Edit offer** if you posted it on a different
 day.
 
-A published offer leaves the batch immediately: it is Active now, and the workspace lists what is
-still waiting. **The next offer opens by itself**, so your hands go straight back to copying instead of
-hunting for where you were. Publish the last one of a group and the first of what remains opens
-instead.
+A published offer leaves the list immediately: it is Active now, and the list shows what is still
+waiting, the next offer where the published one was.
 
 ## Listings that no longer match
 
@@ -3172,7 +3164,7 @@ is up for that bid to collide with.
 
 Until those sets are removed the offer **cannot move on**: **Mark ready** is disabled with the reason
 in its hover hint, and marking it ready, publishing it, or submitting it for approval — from its own
-screen, the Offers list, the bulk listing workspace or a Facebook post — is refused with the same
+screen, the Offers list, the Listing screen or a Facebook post — is refused with the same
 sentence. A multi-lot Facebook post holding such a lot does not go up at all, rather than with the
 lots ahead of it. Stepping a Ready offer back to **Preparing**, or withdrawing it, stays open.
 
@@ -3269,7 +3261,7 @@ a trade](#copies-promised-in-a-trade).
 
 When you post a listing and the platform or group holds it for approval, publish it as **Pending**
 rather than Active: tick **Waiting for approval** in the publish dialog (the one **Activate** opens,
-on the offer and in the bulk listing workspace), or pick **Submit for approval…** from the **⋮**
+on the offer, or **Publish…** on the Listing screen), or pick **Submit for approval…** from the **⋮**
 menu. On Facebook there is one button, **Publish…**, and the choice is made only in its dialog (see
 [Facebook](facebook.md)). Paste the link you have — the link to the pending post. It is shown as **Pending post** rather
 than **Listing** everywhere the offer's link appears, so it is never mistaken for the address buyers
