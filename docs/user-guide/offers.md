@@ -2198,6 +2198,12 @@ The tabs at the top choose which offers are listed — **Preparing**, **Ready**,
 default) — each with how many offers it holds under the other filters. On **Both** every row names its
 state. The filters, the ticks and the actions are the same on every tab.
 
+**Ready for listing** shows every offer you could list right now: the Ready ones, and the ones still
+being prepared whose requirements are all met — priced, every stamp linked, covers checked, texts
+within the platform's limits and no set sold elsewhere. Missing photos do not keep an offer out:
+**List on …** makes them and marks the offer ready on the way, so there is no need to press **Mark
+ready** first. Its count shows while the tab is open, and every row names its state.
+
 Each row shows:
 
 - **Pictures of the stamps** — the offer's generated listing photos once it has any, and until then
