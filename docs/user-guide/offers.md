@@ -2276,9 +2276,16 @@ on the offer's own screen: each stamp with its item-ID, links to the item in the
 **Catalog** and **Market**, **Search**, **Link**, **Enter ID**, **Listed as…** and **Edit stamp**, and
 **⚡ Link all** in its heading.
 
-**⚡ Link all** beside a row's **N unlinked** chip opens the same window and starts **Link all** at
-once, so the item-IDs are filled one stamp after another while you watch; it is offered while the
-Assistant is connected. Close the window when it is done and the row's chips follow.
+**⚡ Link all** beside a row's **N unlinked** chip links that offer's stamps without opening any window,
+so you can carry on with the next rows while it runs. The Assistant opens the Colnect search for one
+stamp at a time; once you match it there, the match is saved, the Colnect tab closes and the next
+search opens. A strip above the list says which stamp is open and how many wait, with **Skip** (move
+on to the next stamp) and **Stop**. Press **⚡ Link all** on more rows and their stamps join the end
+of the same walk. It is offered while the Assistant is connected.
+
+Keep the Listing screen open until the walk ends — in a background tab is fine. Each match is saved
+the moment you make it, but it is this screen that hands the Assistant the next search, so leaving it
+stops the stamps still waiting (the ones already linked stay linked).
 
 To see which offers still need linking, use the **Colnect links** filter above the list (shown when
 the platform filter is set to a platform with its own catalogue): **All**, **Linked** — every stamp

@@ -42,6 +42,9 @@ import { AssistantOutcome, ListViaAssistantButton } from "../assistant-listing";
 import { ActivateOfferDialog, type PublishTarget } from "../activate-offer-dialog";
 import { ListingKitWindow } from "./listing-kit-window";
 import { useListingQueue } from "./use-listing-queue";
+import { useLinkAllWalk } from "./use-link-all-walk";
+import { MATCH_ELEMENT_ID } from "../assistant-match-handoff";
+import { linkWalkSummary } from "@/lib/link-all-walk";
 import { listingRunLabel, listingRunSummary } from "@/lib/listing-runs";
 import { MARKET_READS_PER_RUN } from "@/lib/colnect-market-queue";
 import { DELCAMPE_PLATFORM_MODULE, hasListingModule, usesPlatformCatalogue } from "@/lib/platform-modules";
@@ -396,6 +399,9 @@ export function ListingPanel({
     }
     wasQueueBusy.current = queue.busy;
   }, [queue.busy, queue.runs, refresh, toast]);
+
+  /* ── Link all without the Items window (#2820) ───────────────────────────────────────────────── */
+  const { nodeRef: walkNodeRef, payload: walkPayload, ...walk } = useLinkAllWalk(collectionId);
 
   function listTicked() {
     const left = selectedInView.length - toList.length;
@@ -943,6 +949,51 @@ export function ListingPanel({
                 </div>
               )}
 
+              {walk.shown && (
+                <div
+                  role="status"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                    padding: "0.5rem 1.25rem 0.5rem 2.5rem",
+                    borderTop: "1px solid var(--color-border)",
+                    background: "var(--color-bg-page)",
+                    fontSize: "0.8125rem",
+                    color: "var(--color-text-secondary)",
+                  }}
+                >
+                  <Icon name="assistant" size="sm" />
+                  <span style={{ color: walk.failed ? "var(--color-error)" : "var(--color-text-primary)" }}>
+                    {walk.current
+                      ? `Linking ${formatEntityNo(walk.current.offerNo)} · ${walk.current.label}: ${walk.message ?? "Opening the search…"}`
+                      : (walk.notice ?? "Link all finished")}
+                  </span>
+                  <span>{linkWalkSummary(walk.waiting.length, walk.linked, walk.skipped)}</span>
+                  <span style={{ flex: 1 }} />
+                  {walk.current && (
+                    <Tooltip content="Keep this screen open (a background tab is fine) until the walk ends: each match is saved as it is made, and the screen hands over the next search. Leaving it stops the stamps still waiting.">
+                      <span style={{ cursor: "help", textDecoration: "underline dotted" }}>Keep this screen open</span>
+                    </Tooltip>
+                  )}
+                  {walk.current && (
+                    <Tooltip content="Move on to the next stamp. The Colnect tab stays open; a match made there later is still saved.">
+                      <button type="button" onClick={walk.skip} style={LINK_BTN}>
+                        Skip
+                      </button>
+                    </Tooltip>
+                  )}
+                  <button type="button" onClick={walk.stop} style={LINK_BTN}>
+                    {walk.current ? "Stop" : "Dismiss"}
+                  </button>
+                  {/* The walk's match handoff (#1380): the task in as text, the Assistant's answer back
+                      as attributes. Drawn above the rows so it is the node the Assistant finds first. */}
+                  <div ref={walkNodeRef} id={MATCH_ELEMENT_ID} hidden>
+                    {walkPayload}
+                  </div>
+                </div>
+              )}
+
               {queue.runs.length > 0 && (
                 <div
                   role="status"
@@ -1017,6 +1068,7 @@ export function ListingPanel({
                       onRead: () => void marketReads.read([offer]),
                     }}
                     showState={tab === "both"}
+                    onLinkAll={() => void walk.enqueue(offer)}
                     actions={
                       <ListingRowActions
                         offer={offer}

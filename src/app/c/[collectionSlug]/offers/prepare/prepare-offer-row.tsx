@@ -100,9 +100,12 @@ export const PrepareOfferRow = forwardRef<
     actions?: React.ReactNode;
     /** Drawn under the row, outside its click target — the Assistant's report on this offer. */
     below?: React.ReactNode;
+    /** What the row's ⚡ Link all does in place of opening the Items window to walk (#2820): the
+     *  Listing screen walks the stamps itself, so the collector can carry on down the list. */
+    onLinkAll?: () => void;
   }
 >(function PrepareOfferRow(
-  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, below },
+  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, below, onLinkAll },
   ref
 ) {
   const auction = isAuctionListing(offer.listingType);
@@ -300,7 +303,7 @@ export const PrepareOfferRow = forwardRef<
             <PrepareReadiness
               offer={offer}
               onCheckCovers={() => setCheckingCovers(true)}
-              onLinkAll={market.assistantPresent ? () => setItemsOpen({ linkAll: true }) : undefined}
+              onLinkAll={market.assistantPresent ? (onLinkAll ?? (() => setItemsOpen({ linkAll: true }))) : undefined}
             />
           </div>
 
