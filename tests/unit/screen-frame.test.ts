@@ -37,7 +37,7 @@ const DELEGATED: Record<string, string> = {
 };
 
 /** Pages that render nothing: they redirect. */
-const REDIRECTS = new Set(["catalog/page.tsx"]);
+const REDIRECTS = new Set(["catalog/page.tsx", "offers/prepare/page.tsx"]);
 
 function pages(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

@@ -18,6 +18,7 @@ import { usePersistedCollectionValue } from "@/app/c/[collectionSlug]/shared/use
 import { FilterChip, FILTER_CONTROL_STYLE } from "@/app/c/[collectionSlug]/shared/filter-chip";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { ConfirmDialog } from "@/app/dialog-shell";
+import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import Link from "next/link";
 import { InfiniteScrollSentinel } from "@/app/c/[collectionSlug]/shared/infinite-scroll-sentinel";
 import { CheckCell } from "@/app/c/[collectionSlug]/shared/cell-target";
@@ -1091,7 +1092,7 @@ function YearField({ value, onChange }: { value: string; onChange: (value: strin
   };
   return (
     <Tooltip content="Only offers whose every copy is of this year — one year, a span like 1945-1950, or none for no year. Enter applies it.">
-      <input
+      <TextInput
         type="text"
         aria-label="Year"
         placeholder="Year"
