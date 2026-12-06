@@ -11,6 +11,8 @@ import {
   patchOffer,
   type PrepareOffer,
 } from "../../src/lib/offers";
+import { pricingReadyFor } from "../../src/lib/offer-rules";
+import { isPhotoReadinessBlocker } from "../../src/lib/offer-photo-readiness";
 
 // The Prepare screen (#1894): the collection's Preparing offers a page at a time, each with the price
 // table's figures and the ready gate's reasons — read in one pass for the page, and required to say
@@ -320,6 +322,38 @@ describe("the Prepare screen (#1894)", () => {
     // Only the first page counts.
     const second = await listPreparingOffers(userId, collectionId, { platformId: otherPlatformId, pageSize: 1, offset: 1 });
     assert.equal(second.counts, undefined);
+  });
+
+  it("holds Ready and the Preparing offers nothing but photos keep back on the Ready for listing tab (#2822)", async () => {
+    const priced = await offer([[german]], { price: "6.00", platform: otherPlatformId });
+    const unpriced = await offer([[german2]], { platform: otherPlatformId });
+    const ready = await offer([[french]], { price: "7.00", state: "ready", platform: otherPlatformId });
+    const page = await listPreparingOffers(userId, collectionId, {
+      platformId: otherPlatformId,
+      listable: true,
+      pageSize: 100,
+    });
+    const ids = page.items.map((r) => r.id);
+    assert.ok(ids.includes(priced) && ids.includes(ready) && !ids.includes(unpriced));
+    assert.equal(page.counts?.listable, page.items.length);
+
+    // Exactly the rows whose own List on … would go ahead: priced, and only photos in the gate —
+    // asked of every offer either tab holds, on both platforms.
+    for (const platform of [platformId, otherPlatformId]) {
+      const listable = new Set(
+        (await rows({ platformId: platform, listable: true })).map((r) => r.id)
+      );
+      for (const row of await rows({ platformId: platform, states: ["preparing", "ready"] })) {
+        const free =
+          row.state === "ready" ||
+          (pricingReadyFor(row.listingType, "ready", row.price, row.startingPrice) &&
+            row.readyBlockers.every(isPhotoReadinessBlocker));
+        assert.equal(listable.has(row.id), free, `${row.label} (${row.state})`);
+      }
+    }
+    // Counted only on its own tab.
+    const both = await listPreparingOffers(userId, collectionId, { platformId: otherPlatformId, pageSize: 1 });
+    assert.equal(both.counts?.listable, undefined);
   });
 
   it("matches a year only when every copy is of it — one year, a span or none (#2811)", async () => {

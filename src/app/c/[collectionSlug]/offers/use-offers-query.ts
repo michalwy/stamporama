@@ -208,8 +208,9 @@ export interface PrepareFilters {
   year?: string;
 }
 
-/** The Listing screen's tabs (#2811): which states its rows are in. */
-export type ListingTab = "preparing" | "ready" | "both";
+/** The Listing screen's tabs (#2811): which states its rows are in — or, for `listable`, Ready plus
+ *  the Preparing offers that could be listed now (#2822). */
+export type ListingTab = "preparing" | "ready" | "both" | "listable";
 
 /** The collection's Preparing offers for the Prepare screen (#1894), a page at a time. Asked again
  *  while a row it shows waits for its photos to turn it Ready (#1893), so the row leaves by itself. */

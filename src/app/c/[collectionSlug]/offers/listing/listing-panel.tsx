@@ -115,10 +115,12 @@ const TABS: { key: ListingTab; label: string }[] = [
   { key: "preparing", label: "Preparing" },
   { key: "ready", label: "Ready" },
   { key: "both", label: "Both" },
+  // Ready, and Preparing with nothing but the photos in the way (#2822): what *List on …* takes.
+  { key: "listable", label: "Ready for listing" },
 ];
 
 function readTab(value: string | null): ListingTab {
-  return value === "preparing" || value === "ready" ? value : "both";
+  return value === "preparing" || value === "ready" || value === "listable" ? value : "both";
 }
 
 /** What stands between a row and **List on <platform>** (#2811): the ready gate's reasons other than
@@ -545,7 +547,14 @@ export function ListingPanel({
   );
 
   const hasFilters = !!platformId || !!filterAreaId || !!year || noPrice || !!links;
-  const tabNoun = tab === "preparing" ? "being prepared" : tab === "ready" ? "ready" : "being prepared or ready";
+  const tabNoun =
+    tab === "preparing"
+      ? "being prepared"
+      : tab === "ready"
+        ? "ready"
+        : tab === "listable"
+          ? "ready for listing"
+          : "being prepared or ready";
 
   // The selection bar pins at the top edge while the rows scroll (#1979) — nothing above it on
   // this screen is pinned, so there is no toolbar height to sit under.
@@ -563,7 +572,9 @@ export function ListingPanel({
                 ? counts.preparing
                 : t.key === "ready"
                   ? counts.ready
-                  : counts.preparing + counts.ready;
+                  : t.key === "listable"
+                    ? (counts.listable ?? null)
+                    : counts.preparing + counts.ready;
             const on = tab === t.key;
             return (
               <button
@@ -708,7 +719,9 @@ export function ListingPanel({
                 ? `No offer ${tabNoun} matches these filters.`
                 : tab === "ready"
                   ? "No offer is ready. Price an offer on the Preparing tab and mark it ready."
-                  : "No offers are being prepared. New offers start here, and leave once they are listed."}
+                  : tab === "listable"
+                    ? "No offer is ready for listing. An offer being prepared appears here once it is priced and nothing but its photos is missing."
+                    : "No offers are being prepared. New offers start here, and leave once they are listed."}
             </Empty>
           )}
 
@@ -1067,7 +1080,7 @@ export function ListingPanel({
                       assistantPresent,
                       onRead: () => void marketReads.read([offer]),
                     }}
-                    showState={tab === "both"}
+                    showState={tab === "both" || tab === "listable"}
                     onLinkAll={() => void walk.enqueue(offer)}
                     actions={
                       <ListingRowActions

@@ -4486,6 +4486,9 @@ export interface PrepareOfferFilters {
   /** Which states the page holds (#2811): the Listing screen's Preparing / Ready / Both tabs.
    *  `preparing` alone when not given — the Prepare screen's own question. */
   states?: PrepareListState[];
+  /** The *Ready for listing* tab (#2822): the Ready offers and the Preparing ones that could be
+   *  listed now ({@link offersListableNow}). Overrides `states`. */
+  listable?: boolean;
   /** The rail's year value (`list-area-year-filter.ts`: one year, `none`, or a span). An offer matches
    *  when **every** copy's stamp is of it — the bulk listing workspace's rule (#322), like the area. */
   year?: string;
@@ -4650,7 +4653,20 @@ export async function listPreparingOffers(
     AND: [prepareOfferWhere(collectionId, { ...filters, states: allStates }), links],
   };
   const states = filters.states?.length ? filters.states : (["preparing"] as const);
-  const inTab: Prisma.OfferWhereInput = { state: { in: [...states] } };
+  // Ready for listing (#2822): Ready, or Preparing with nothing but the photos in the way. Asked
+  // without the year so the rail's facets can count over the same set.
+  const inTab: Prisma.OfferWhereInput = filters.listable
+    ? {
+        OR: [
+          { state: "ready" },
+          {
+            id: {
+              in: [...(await offersListableNow(collectionId, { AND: [noYear, links, { state: "preparing" }] }))],
+            },
+          },
+        ],
+      }
+    : { state: { in: [...states] } };
   const where: Prisma.OfferWhereInput = { AND: [anyState, inTab] };
   const yearFacets =
     offset === 0
@@ -4671,6 +4687,9 @@ export async function listPreparingOffers(
             const of = (state: PrepareListState) => groups.find((g) => g.state === state)?._count._all ?? 0;
             return { preparing: of("preparing"), ready: of("ready") };
           })
+          .then(async (byState) =>
+            filters.listable ? { ...byState, listable: await prisma.offer.count({ where }) } : byState
+          )
       : undefined;
   const rows = await prisma.offer.findMany({
     where,
@@ -4693,6 +4712,9 @@ export async function listPreparingOffers(
 export interface PrepareStateCounts {
   preparing: number;
   ready: number;
+  /** The *Ready for listing* tab's count (#2822) — only while that tab is open, since it reads every
+   *  Preparing offer's gate. */
+  listable?: number;
 }
 
 /**
@@ -4736,6 +4758,107 @@ async function offersMissingCatalogIds(collectionId: string, where: Prisma.Offer
     }
   }
   return missing;
+}
+
+/** A Prepare row's ready gate (#311/#636/#1665/#1805), from its parts — one assembly for the row
+ *  ({@link buildPrepareOffers}) and for the *Ready for listing* tab ({@link offersListableNow}), so
+ *  the tab never holds a row whose own chips say something is missing. */
+function prepareReadyBlockers(parts: {
+  listing: ReadyBlocker[];
+  text: ReadyBlocker[];
+  photos: ReadyBlocker[];
+  soldElsewhereSets: number;
+}): ReadyBlocker[] {
+  return [
+    ...parts.listing,
+    ...parts.text,
+    ...parts.photos,
+    ...evaluateSoldElsewhereReadiness(parts.soldElsewhereSets, transitionVerb("ready")),
+  ];
+}
+
+/** What {@link offersListableNow} reads of an offer: the gate's inputs and nothing a valuation needs. */
+const LISTABLE_OFFER_SELECT = {
+  id: true,
+  name: true,
+  description: true,
+  privateNote: true,
+  listingType: true,
+  price: true,
+  startingPrice: true,
+  platform: {
+    select: { platformModule: true, maxTitleLength: true, maxDescriptionLength: true, maxPrivateNoteLength: true },
+  },
+  sets: { select: LISTING_SETS_SELECT, orderBy: OFFER_SETS_ORDER_BY },
+} satisfies Prisma.OfferSelect;
+
+/**
+ * Which of these `preparing` offers could be listed now (#2822): priced, and nothing in their ready
+ * gate but the photos — what makes a Listing row's own *List on …* go ahead, since a listing started
+ * from Preparing makes the photos and marks the offer ready itself (#554/#727). The *Ready for
+ * listing* tab is these and the Ready offers (the owner, 2026-12-06).
+ *
+ * Asked of every offer the filter holds, as {@link offersMissingCatalogIds} is, so it reads the gate's
+ * inputs only: the sets, the texts, the photo plans in one batch (#2222) and the copies' sales.
+ */
+async function offersListableNow(collectionId: string, where: Prisma.OfferWhereInput): Promise<Set<string>> {
+  const all = await prisma.offer.findMany({ where, select: LISTABLE_OFFER_SELECT });
+  // The price first: it costs nothing to ask, and an unpriced offer needs no other read.
+  const offers = all.filter((o) =>
+    pricingReadyFor(o.listingType as OfferListingType, "ready", o.price.toFixed(2), o.startingPrice?.toFixed(2) ?? null)
+  );
+  if (offers.length === 0) return new Set();
+  const itemIds = offers.flatMap((o) => o.sets.flatMap((s) => s.items.map((li) => li.itemId)));
+  const [labeller, conditionMap, readiness, soldRows] = await Promise.all([
+    makeOfferLabeller(collectionId),
+    offers.some((o) => usesPlatformConditions(o.platform.platformModule))
+      ? loadColnectConditionMap(collectionId)
+      : Promise.resolve(new Map<string, string>()),
+    readOfferPhotoReadinessMany(offers.map((o) => o.id)),
+    itemIds.length > 0
+      ? prisma.saleLineItem.findMany({
+          where: { itemId: { in: itemIds } },
+          select: { itemId: true, saleLine: { select: { offerSetId: true } } },
+        })
+      : Promise.resolve([]),
+  ]);
+  const soldVia = new Map(soldRows.map((r) => [r.itemId, r.saleLine.offerSetId]));
+  const catalogIds = new Map<string, ResolvedCatalogItemId>();
+  const byModule = new Map<string | null, typeof offers>();
+  for (const offer of offers) {
+    const key = offer.platform.platformModule;
+    byModule.set(key, [...(byModule.get(key) ?? []), offer]);
+  }
+  for (const [platformModule, moduleOffers] of byModule) {
+    if (!hasListingModule(platformModule)) continue;
+    const resolved = await resolveSetCatalogItemIds(
+      collectionId,
+      moduleOffers.flatMap((o) => o.sets),
+      platformModule,
+      labeller
+    );
+    for (const [itemId, value] of resolved) catalogIds.set(itemId, value);
+  }
+  const listable = new Set<string>();
+  for (const offer of offers) {
+    const blockers = prepareReadyBlockers({
+      listing: listingBlockersFor(offer.sets, offer.platform.platformModule, labeller, conditionMap, catalogIds, "ready"),
+      text: evaluateListingTextLimits(offer, {
+        maxTitleLength: offer.platform.maxTitleLength,
+        maxDescriptionLength: offer.platform.maxDescriptionLength,
+        maxPrivateNoteLength: offer.platform.maxPrivateNoteLength,
+      }),
+      photos: photoGateOf(readiness.get(offer.id)).blockers,
+      soldElsewhereSets: offer.sets.filter((s) =>
+        isSetSoldElsewhere(
+          { id: s.id, sold: s.saleLines.length > 0, itemIds: s.items.map((li) => li.itemId) },
+          soldVia
+        )
+      ).length,
+    });
+    if (blockers.every(isPhotoReadinessBlocker)) listable.add(offer.id);
+  }
+  return listable;
 }
 
 /** The given offers as Prepare rows, in the order asked — only those still in `states` (`preparing`
@@ -4975,15 +5098,12 @@ async function buildPrepareOffers(
       },
       pictures: generated.length > 0 ? generated : copyPictures,
       picturesGenerated: generated.length > 0,
-      readyBlockers: [
-        ...listingBlockersFor(row.sets, platformModule, labeller, conditionMap, catalogIds, "ready"),
-        ...textBlockers,
-        ...(photoGates.get(row.id)?.blockers ?? []),
-        ...evaluateSoldElsewhereReadiness(
-          sets.filter((s) => s.soldElsewhere).length,
-          transitionVerb("ready")
-        ),
-      ],
+      readyBlockers: prepareReadyBlockers({
+        listing: listingBlockersFor(row.sets, platformModule, labeller, conditionMap, catalogIds, "ready"),
+        text: textBlockers,
+        photos: photoGates.get(row.id)?.blockers ?? [],
+        soldElsewhereSets: sets.filter((s) => s.soldElsewhere).length,
+      }),
       readyAfterPhotos: row.readyAfterPhotosAt !== null,
       readyAfterPhotosRefusal: row.readyAfterPhotosRefusal,
       covers: photoGates.get(row.id)?.covers ?? NO_COVERS,
