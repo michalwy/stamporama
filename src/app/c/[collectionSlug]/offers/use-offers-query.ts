@@ -253,14 +253,18 @@ export function usePrepareOffersInfinite(collectionId: string, filters: PrepareF
  * writes a match, but only for a browser carrying the extension and only for what it did; coming
  * back to the tab is the gesture that covers the rest.
  */
+/** One offer as its own screen reads it — the query function {@link useOfferDetail} caches, for a
+ *  caller that wants the same answer once through `queryClient.fetchQuery` (#2820). */
+export async function fetchOfferDetail(collectionId: string, offerId: string): Promise<OfferDetail> {
+  const res = await fetch(`/api/collections/${collectionId}/offers/${offerId}`);
+  if (!res.ok) throw new Error("Failed to fetch offer");
+  return res.json();
+}
+
 export function useOfferDetail(collectionId: string, offerId: string) {
   return useQuery<OfferDetail>({
     queryKey: offerKeys.detail(collectionId, offerId),
-    queryFn: async () => {
-      const res = await fetch(`/api/collections/${collectionId}/offers/${offerId}`);
-      if (!res.ok) throw new Error("Failed to fetch offer");
-      return res.json();
-    },
+    queryFn: () => fetchOfferDetail(collectionId, offerId),
     refetchOnWindowFocus: true,
     // Waiting for its photos, the offer turns Ready in the background (#1893). The photos card's own
     // poll invalidates this on the run's end, but the Ready step comes just after it — so the header
