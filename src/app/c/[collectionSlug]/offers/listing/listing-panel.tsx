@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { PrepareOffer } from "@/lib/offers";
+import type { PrepareOffer, PriceFigureSource } from "@/lib/offers";
 import { pricingReadyFor } from "@/lib/offer-rules";
 import { isCoverReadinessBlocker } from "@/lib/offer-photo-readiness";
 import { formatEntityNo } from "@/lib/quick-jump";
@@ -99,6 +99,10 @@ interface BulkSkip {
   offerNo: number;
   message: string;
 }
+
+/** How many offers one *Use … price* request prices (#2826): small enough that the button's count
+ *  moves every second or two, large enough not to pay a page read per offer. */
+const PRICING_CHUNK = 5;
 
 /** The offer has no stated price yet — the figure *Use estimated price* fills. */
 function unpriced(offer: PrepareOffer): boolean {
@@ -251,21 +255,53 @@ export function ListingPanel({
   const coverCount = toCover.reduce((sum, o) => sum + uncheckedCovers(o), 0);
   const [walking, setWalking] = useState<{ id: string; offerNo: number }[] | null>(null);
 
-  function applyEstimates() {
-    const batch = estimable;
-    if (batch.length === 0) return;
+  /** Ticked, without a price, and with a known cost to take — what *Use cost as price* acts on (#2826). */
+  const costable = selectedInView.filter((o) => unpriced(o) && o.costPrice !== null);
+
+  /** A bulk pricing run in flight (#2826): which figure, and how many of the batch are done — the
+   *  button says so, since twenty offers take long enough to wonder whether the click took. */
+  const [pricing, setPricing] = useState<{ source: PriceFigureSource; done: number; total: number } | null>(null);
+
+  /** *Use estimated price* / *Use cost as price*: the batch in chunks of {@link PRICING_CHUNK}, so the
+   *  button can count them off, each chunk's refusals named against their rows. A figure under the
+   *  platform's minimum is raised to it on the server (the owner, 2026-12-06). */
+  function applyPrices(source: PriceFigureSource) {
+    const batch = source === "estimated" ? estimable : costable;
+    if (batch.length === 0 || pricing) return;
     const noById = new Map(batch.map((o) => [o.id, o.offerNo] as const));
-    startTransition(async () => {
-      const { applyEstimatedPricesAction } = await import("@/app/actions/offers");
-      const result = await applyEstimatedPricesAction(
-        collectionId,
-        batch.map((o) => o.id)
-      );
-      invalidateAll(collectionId);
-      setBulkSkips(result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
-      const n = result.succeeded.length;
-      if (n > 0) toast({ message: `${n} offer${n === 1 ? "" : "s"} priced at ${n === 1 ? "its" : "their"} estimated value` });
-    });
+    setPricing({ source, done: 0, total: batch.length });
+    setBulkSkips([]);
+    void (async () => {
+      const { applyEstimatedPricesAction, applyCostPricesAction } = await import("@/app/actions/offers");
+      const action = source === "estimated" ? applyEstimatedPricesAction : applyCostPricesAction;
+      let priced = 0;
+      let raised = 0;
+      const skips: BulkSkip[] = [];
+      for (let i = 0; i < batch.length; i += PRICING_CHUNK) {
+        const chunk = batch.slice(i, i + PRICING_CHUNK);
+        const result = await action(
+          collectionId,
+          chunk.map((o) => o.id)
+        );
+        priced += result.succeeded.length;
+        raised += result.raised.length;
+        skips.push(...result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
+        setPricing({ source, done: Math.min(i + chunk.length, batch.length), total: batch.length });
+        setBulkSkips([...skips]);
+        void invalidateAll(collectionId);
+      }
+      setPricing(null);
+      const what = source === "estimated" ? "estimated value" : "cost";
+      toast({
+        message: [
+          priced > 0
+            ? `${priced} offer${priced === 1 ? "" : "s"} priced at ${priced === 1 ? "its" : "their"} ${what}`
+            : `No offer was priced`,
+          ...(raised > 0 ? [`${raised} raised to the platform's minimum price`] : []),
+          ...(skips.length > 0 ? [`${skips.length} skipped — see below`] : []),
+        ].join(" · "),
+      });
+    })();
   }
 
   /* ── Colnect market reads (#2808) ────────────────────────────────────────────────────────────── */
@@ -285,18 +321,22 @@ export function ListingPanel({
     }
   }
 
+  /** The bar's *Mark ready* is running (#2826) — its button says so rather than sitting still. */
+  const [markingReady, setMarkingReady] = useState(false);
   /** The ticked offers in view still being prepared — what *Mark ready* acts on. */
   const toMarkReady = selectedInView.filter((o) => o.state === "preparing");
 
   /** Mark offers ready (#1893) — the ticked Preparing ones in view, or one row's: missing photos are
    *  generated first and the offer turns Ready once they are done; anything else is refused and named
    *  against its row. */
-  function markReady(batch: PrepareOffer[] = toMarkReady) {
+  function markReady(batch: PrepareOffer[] = toMarkReady, fromBar = false) {
     if (batch.length === 0) return;
     const noById = new Map(batch.map((o) => [o.id, o.offerNo] as const));
+    if (fromBar) setMarkingReady(true);
     startTransition(async () => {
       const { markOffersReadyAction } = await import("@/app/actions/offers");
       const result = await markOffersReadyAction(batch.map((o) => o.id));
+      setMarkingReady(false);
       invalidateAll(collectionId);
       setBulkSkips(result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
       setSelection((prev) =>
@@ -837,20 +877,49 @@ export function ListingPanel({
                         <Tooltip
                           content={
                             estimable.length > 0
-                              ? "Give the ticked offers that have no price yet their estimated value — catalogue × the learned realisation ratio. Offers with a price keep it."
+                              ? "Give the ticked offers that have no price yet their estimated value — catalogue × the learned realisation ratio — but never less than the platform's minimum price. Offers with a price keep it."
                               : "None of the ticked offers is without a price and has an estimated value to take."
                           }
                         >
                           <button
                             type="button"
-                            onClick={applyEstimates}
-                            disabled={isPending || estimable.length === 0}
+                            onClick={() => applyPrices("estimated")}
+                            disabled={isPending || pricing !== null || estimable.length === 0}
+                            aria-busy={pricing?.source === "estimated"}
                             style={{
                               ...BULK_BTN,
-                              ...(estimable.length === 0 ? { cursor: "default", color: "var(--color-text-muted)" } : {}),
+                              ...(estimable.length === 0 || (pricing !== null && pricing.source !== "estimated")
+                                ? { cursor: "default", color: "var(--color-text-muted)" }
+                                : {}),
                             }}
                           >
-                            Use estimated price{estimable.length > 0 ? ` (${estimable.length})` : ""}
+                            {pricing?.source === "estimated"
+                              ? `Pricing ${pricing.done}/${pricing.total}…`
+                              : `Use estimated price${estimable.length > 0 ? ` (${estimable.length})` : ""}`}
+                          </button>
+                        </Tooltip>
+                        <Tooltip
+                          content={
+                            costable.length > 0
+                              ? "Give the ticked offers that have no price yet what their copies cost — but never less than the platform's minimum price. Offers with a price keep it."
+                              : "None of the ticked offers is without a price and has a known cost to take."
+                          }
+                        >
+                          <button
+                            type="button"
+                            onClick={() => applyPrices("cost")}
+                            disabled={isPending || pricing !== null || costable.length === 0}
+                            aria-busy={pricing?.source === "cost"}
+                            style={{
+                              ...BULK_BTN,
+                              ...(costable.length === 0 || (pricing !== null && pricing.source !== "cost")
+                                ? { cursor: "default", color: "var(--color-text-muted)" }
+                                : {}),
+                            }}
+                          >
+                            {pricing?.source === "cost"
+                              ? `Pricing ${pricing.done}/${pricing.total}…`
+                              : `Use cost as price${costable.length > 0 ? ` (${costable.length})` : ""}`}
                           </button>
                         </Tooltip>
                         <Tooltip
@@ -926,11 +995,19 @@ export function ListingPanel({
                         )}
                         {toMarkReady.length > 0 && (
                           <Tooltip content="Mark the ticked offers being prepared ready. Missing or out-of-date photos are generated first, and the offer turns ready once they are done; an offer that cannot be readied is named below.">
-                            <button type="button" onClick={() => markReady()} disabled={isPending} style={BULK_BTN}>
+                            <button
+                              type="button"
+                              onClick={() => markReady(toMarkReady, true)}
+                              disabled={isPending || pricing !== null}
+                              aria-busy={markingReady}
+                              style={BULK_BTN}
+                            >
                               <Icon name="check" size="sm" />{" "}
-                              {toMarkReady.length < selectedInView.length || hiddenSelectedCount > 0
-                                ? `Mark ${toMarkReady.length} ready`
-                                : "Mark ready"}
+                              {markingReady
+                                ? `Marking ${toMarkReady.length} ready…`
+                                : toMarkReady.length < selectedInView.length || hiddenSelectedCount > 0
+                                  ? `Mark ${toMarkReady.length} ready`
+                                  : "Mark ready"}
                             </button>
                           </Tooltip>
                         )}

@@ -1,5 +1,6 @@
 import "server-only";
 import { readYearSelection } from "./list-area-year-filter";
+import { atLeastMinimum } from "./price-floor";
 import { listingYearFacets, type ListingYearFacet } from "./listing-year-facets";
 import { searchTextFilter } from "./search-fields";
 import { catalogVendorWhere } from "./catalog-search-scope";
@@ -5116,24 +5117,32 @@ async function buildPrepareOffers(
   });
 }
 
+/** Which figure a bulk *Use … price* gives an offer: its Estimated value (#1894) or its Cost (#2826). */
+export type PriceFigureSource = "estimated" | "cost";
+
 /**
- * *Use estimated price* on the Prepare screen (#1894): each of these offers that has **no stated
- * price yet** takes its Estimated value (#1829) — the figure the price table suggests, computed now
- * rather than taken from the screen. The stated figure is the asking price of a quick buy and the
- * starting price of an auction (#449), through {@link patchOffer} as a click on the table writes it.
+ * *Use estimated price* (#1894) and *Use cost as price* (#2826): each of these offers that has **no
+ * stated price yet** takes its Estimated value (#1829) or its Cost (#378) — the figure the price table
+ * shows, computed now rather than taken from the screen — **raised to the platform's minimum price**
+ * where it falls below it (the owner, 2026-12-06). The stated figure is the asking price of a quick
+ * buy and the starting price of an auction (#449), through {@link patchOffer} as a click on the table
+ * writes it.
  *
- * An offer that has since been given a price is left as it is and named, as is one with nothing to
- * estimate; refusals are collected per offer (#323), never thrown for the batch.
+ * An offer that has since been given a price is left as it is and named, as is one with no figure to
+ * take; refusals are collected per offer (#323), never thrown for the batch. `raised` names the
+ * offers that were given the minimum instead of their figure.
  */
-export async function applyEstimatedPrices(
+export async function applyFigurePrices(
   ownerId: string,
   collectionId: string,
-  offerIds: readonly string[]
-): Promise<{ succeeded: string[]; skipped: { offerId: string; message: string }[] }> {
+  offerIds: readonly string[],
+  source: PriceFigureSource
+): Promise<{ succeeded: string[]; skipped: { offerId: string; message: string }[]; raised: string[] }> {
   await assertCollectionOwner(ownerId, collectionId);
   const offers = await readPrepareOffers(ownerId, collectionId, offerIds);
   const found = new Map(offers.map((o) => [o.id, o]));
   const succeeded: string[] = [];
+  const raised: string[] = [];
   const skipped: { offerId: string; message: string }[] = [];
   for (const offerId of offerIds) {
     const offer = found.get(offerId);
@@ -5146,22 +5155,38 @@ export async function applyEstimatedPrices(
       skipped.push({ offerId, message: `Already has ${auction ? "a starting price" : "a price"}.` });
       continue;
     }
-    if (offer.suggestedPrice === null) {
-      skipped.push({ offerId, message: "No estimated value to use — its copies carry no catalogue value." });
+    const figure = source === "estimated" ? offer.suggestedPrice : offer.costPrice;
+    if (figure === null) {
+      skipped.push({
+        offerId,
+        message:
+          source === "estimated"
+            ? "No estimated value to use — its copies carry no catalogue value."
+            : offer.costUnconvertible
+              ? `No cost to use — no exchange rate converts it into ${offer.currency}.`
+              : "No cost to use — none of its copies has a known cost.",
+      });
       continue;
     }
+    const { price, raised: wasRaised } = atLeastMinimum(figure, offer.platformMinimumPrice);
     try {
-      await patchOffer(
-        ownerId,
-        offerId,
-        auction ? { startingPrice: offer.suggestedPrice } : { price: offer.suggestedPrice }
-      );
+      await patchOffer(ownerId, offerId, auction ? { startingPrice: price } : { price });
       succeeded.push(offerId);
+      if (wasRaised) raised.push(offerId);
     } catch (e) {
       skipped.push({ offerId, message: e instanceof Error ? e.message : "Failed to set the price." });
     }
   }
-  return { succeeded, skipped };
+  return { succeeded, skipped, raised };
+}
+
+/** {@link applyFigurePrices} at the Estimated value — *Use estimated price* everywhere it is offered. */
+export async function applyEstimatedPrices(
+  ownerId: string,
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<{ succeeded: string[]; skipped: { offerId: string; message: string }[]; raised: string[] }> {
+  return applyFigurePrices(ownerId, collectionId, offerIds, "estimated");
 }
 
 /** One of the batch's sets, exactly as {@link LISTING_SETS_SELECT} returns it. */
@@ -5863,8 +5888,9 @@ export interface OfferDetail {
   /** The floor the platform lists at (#731), in the platform's own currency; null where none is set.
    * Unlike {@link platformDefaultStartingPrice} it is offered back on **any** listing type and at
    * any point in an offer's life — it is a standing fact about the platform, not a creation-time
-   * seed — and it is purely advisory: nothing here applies it, clamps to it, or refuses a price
-   * under it. The offer's screen puts it one button away. */
+   * seed — and it is advisory: nothing refuses a price under it, and only the bulk *Use estimated
+   * price* / *Use cost as price* raise their figure to it (#2826). The offer's screen puts it one
+   * button away. */
   platformMinimumPrice: string | null;
   sets: OfferDetailSet[];
   /** The sets summed and averaged (#378) — see {@link OfferSetsTotals}. */

@@ -5,6 +5,7 @@ import { createItem } from "../../src/lib/items";
 import {
   addOfferSet,
   applyEstimatedPrices,
+  applyFigurePrices,
   createOffer,
   getOfferDetail,
   listPreparingOffers,
@@ -322,6 +323,39 @@ describe("the Prepare screen (#1894)", () => {
     // Only the first page counts.
     const second = await listPreparingOffers(userId, collectionId, { platformId: otherPlatformId, pageSize: 1, offset: 1 });
     assert.equal(second.counts, undefined);
+  });
+
+  it("prices at the cost, and raises either figure to the platform's minimum (#2826)", async () => {
+    const atCost = await offer([[german]]);
+    const noCost = await offer([[german2]]);
+    const expected = new Map((await rows()).map((r) => [r.id, r]));
+    assert.equal(expected.get(atCost)?.costPrice, "12.00");
+    const result = await applyFigurePrices(userId, collectionId, [atCost, noCost], "cost");
+    assert.deepEqual(result.succeeded, [atCost]);
+    assert.deepEqual(result.raised, []);
+    assert.deepEqual(
+      result.skipped.map((s) => s.offerId),
+      [noCost]
+    );
+    assert.match(result.skipped[0].message, /No cost to use/);
+    const costed = await prisma.offer.findUniqueOrThrow({ where: { id: atCost }, select: { price: true } });
+    assert.equal(costed.price.toFixed(2), "12.00");
+
+    // A platform whose floor is above both figures: each is raised to it, a quick buy's price and an
+    // auction's starting price alike, and named as raised.
+    const floored = (
+      await prisma.platform.create({ data: { collectionId, name: `Floor ${Date.now()}`, minimumPrice: "50.00" } })
+    ).id;
+    const byCost = await offer([[german]], { platform: floored });
+    const byEstimate = await offer([[german]], { platform: floored, auction: true });
+    const cost = await applyFigurePrices(userId, collectionId, [byCost], "cost");
+    const estimate = await applyEstimatedPrices(userId, collectionId, [byEstimate]);
+    assert.deepEqual(cost.raised, [byCost]);
+    assert.deepEqual(estimate.raised, [byEstimate]);
+    const a = await prisma.offer.findUniqueOrThrow({ where: { id: byCost }, select: { price: true } });
+    const b = await prisma.offer.findUniqueOrThrow({ where: { id: byEstimate }, select: { startingPrice: true } });
+    assert.equal(a.price.toFixed(2), "50.00");
+    assert.equal(b.startingPrice?.toFixed(2), "50.00");
   });
 
   it("holds Ready and the Preparing offers nothing but photos keep back on the Ready for listing tab (#2822)", async () => {
