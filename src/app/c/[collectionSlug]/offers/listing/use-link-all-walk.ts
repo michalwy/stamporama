@@ -106,7 +106,7 @@ export function useLinkAllWalk(collectionId: string) {
 
   /** Add an offer's unlinked stamps to the walk, starting it when nothing is open. */
   const enqueue = useCallback(
-    async (offer: { id: string; offerNo: number }, quiet = false) => {
+    async (offer: { id: string; offerNo: number }, { quiet = false, now: first = false } = {}) => {
       let items;
       try {
         const detail = await queryClient.fetchQuery({
@@ -119,6 +119,20 @@ export function useLinkAllWalk(collectionId: string) {
         return;
       }
       const now = ref.current;
+      if (first) {
+        // A row's own ⚡ (#2844) is the collector saying "this one, now": its stamps go first, and a
+        // search left open — a stamp Colnect does not have, say — is skipped rather than waited on.
+        // Clicked again on the row that is open, it starts that row over.
+        const fresh = linkWalkStamps(offer, items, []);
+        if (fresh.length === 0) {
+          if (!quiet) setWalk({ ...now, notice: "Nothing to link on that offer." });
+          return;
+        }
+        const ids = new Set(fresh.map((st) => st.stampId));
+        const front = { ...now, notice: null, waiting: [...fresh, ...now.waiting.filter((st) => !ids.has(st.stampId))] };
+        moveOn(front, now.current ? "skipped" : null);
+        return;
+      }
       const held = [...(now.current ? [now.current] : []), ...now.waiting].map((s) => s.stampId);
       const added = linkWalkStamps(offer, items, held);
       if (added.length === 0) {
@@ -137,7 +151,7 @@ export function useLinkAllWalk(collectionId: string) {
    *  walk starting with the first offer's while the rest are read. */
   const enqueueMany = useCallback(
     async (offers: readonly { id: string; offerNo: number }[]) => {
-      for (const offer of offers) await enqueue(offer, true);
+      for (const offer of offers) await enqueue(offer, { quiet: true });
       if (!ref.current.current && ref.current.waiting.length === 0) {
         setWalk({ ...ref.current, notice: "Nothing new to link on the ticked offers." });
       }
