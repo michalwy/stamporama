@@ -164,6 +164,26 @@ export function visitCountText(summary: ShareLinkVisitSummary): string {
   return summary.ownVisits > 0 ? `${buyers} + ${summary.ownVisits} yours` : buyers;
 }
 
+/**
+ * The Intl options for a date on the **compact** visits line (#2804): the year only when it is not
+ * `now`'s, and the time only where asked — the line has to fit one row of the *Ask the buyer* dialog
+ * beside *Visit history*. Options rather than a string so the browser's own words and zone stay the
+ * caller's, as {@link visitCountText}'s neighbours in the component leave them.
+ */
+export function compactVisitTimeOptions(
+  iso: string,
+  withTime: boolean,
+  now: Date = new Date()
+): Intl.DateTimeFormatOptions {
+  const sameYear = new Date(iso).getFullYear() === now.getFullYear();
+  return {
+    ...(sameYear ? {} : { year: "numeric" as const }),
+    month: "short",
+    day: "numeric",
+    ...(withTime ? { hour: "2-digit" as const, minute: "2-digit" as const } : {}),
+  };
+}
+
 // ── What the *Visit history* window shows ────────────────────────────────────────────────────────
 
 /** One link as the *Visit history* window draws it: the visits shown, and how many of the collector's

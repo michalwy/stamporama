@@ -17,7 +17,9 @@ import {
   setSaleShareChoiceLockedAction,
   setSaleShareOptionsAction,
 } from "@/app/actions/sales";
-import { formControl, multiLineFormControl } from "@/app/control-style";
+import { formControl } from "@/app/control-style";
+import { Icon } from "@/app/icons";
+import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
 import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-visits";
 import { languageLabel, normalizeLanguage } from "@/lib/languages";
 import { hasSaleShareLabels, SALE_SHARE_LANGUAGES } from "@/lib/sale-share-labels";
@@ -38,6 +40,12 @@ import { hasSaleShareLabels, SALE_SHARE_LANGUAGES } from "@/lib/sale-share-label
 // stops the buyer changing their pick, and the buyer can still open the page and see it. It saves the
 // moment it is pressed, apart from *Save*, because it is a decision about the parcel rather than one
 // more field of the link.
+//
+// **Compact by design** (#2804, the owner accepted the mockup on 2026-12-06): the dialog had grown to
+// most of a window's height on paragraphs of explanation. Each field now carries one short line at
+// most and the explanation sits behind its ⓘ; the address is one ellipsised line with *Copy* and
+// *Open as buyer* attached; the visits are one line; the lock is an *Open / Locked* switch; language
+// and expiry share a row. The warnings that change what the seller does next stay on the surface.
 
 const INPUT_STYLE: React.CSSProperties = {
   ...formControl,
@@ -57,14 +65,134 @@ const HINT: React.CSSProperties = {
   lineHeight: 1.5,
 };
 
-const LINK_BOX: React.CSSProperties = {
-  ...INPUT_STYLE,
-  ...multiLineFormControl,
-  fontFamily: "var(--font-mono, ui-monospace, monospace)",
+/** The status at the top (#2804): a chip saying what the buyer would be asked, and one sentence. */
+const STATUS_LINE: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "0.5rem",
   fontSize: "0.8125rem",
-  wordBreak: "break-all",
+  color: "var(--color-text-secondary)",
+};
+
+const STATUS_CHIP: React.CSSProperties = {
+  fontSize: "0.75rem",
+  fontWeight: 600,
+  padding: "0.0625rem 0.5rem",
+  borderRadius: "999px",
+  border: "1px solid var(--color-accent-border)",
+  background: "var(--color-accent-soft)",
+  color: "var(--color-accent)",
+  whiteSpace: "nowrap",
+};
+
+const STATUS_CHIP_MUTED: React.CSSProperties = {
+  ...STATUS_CHIP,
+  border: "1px solid var(--color-border-strong)",
+  background: "var(--color-bg-muted)",
+  color: "var(--color-text-muted)",
+};
+
+/** The address on one line with its two buttons attached (#2804) — ellipsised, the whole of it on
+ *  hover; *Copy* is how it leaves the dialog, so it need not be read whole here. */
+const LINK_ROW: React.CSSProperties = {
+  display: "flex",
+  alignItems: "stretch",
+  border: "1px solid var(--color-border-strong)",
+  borderRadius: "0.375rem",
+  overflow: "hidden",
   background: "var(--color-bg-page)",
 };
+
+const LINK_TEXT: React.CSSProperties = {
+  flex: 1,
+  minWidth: 0,
+  padding: "0.5rem 0.625rem",
+  fontFamily: "var(--font-mono, ui-monospace, monospace)",
+  fontSize: "0.8125rem",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  color: "var(--color-text-primary)",
+  userSelect: "all",
+};
+
+const LINK_BUTTON: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.375rem",
+  padding: "0 0.75rem",
+  border: 0,
+  borderLeft: "1px solid var(--color-border-strong)",
+  background: "var(--color-bg-elevated)",
+  color: "var(--color-text-secondary)",
+  fontSize: "0.8125rem",
+  fontWeight: 600,
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+};
+
+const FIELD_LABEL: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "0.25rem",
+  fontSize: "0.875rem",
+  fontWeight: 500,
+  color: "var(--color-text-secondary)",
+};
+
+const UNREADABLE: React.CSSProperties = {
+  margin: 0,
+  fontSize: "0.8125rem",
+  color: "var(--color-text-muted)",
+  lineHeight: 1.5,
+};
+
+const WARNING: React.CSSProperties = {
+  display: "flex",
+  alignItems: "flex-start",
+  gap: "0.5rem",
+  margin: 0,
+  padding: "0.4375rem 0.625rem",
+  fontSize: "0.8125rem",
+  color: "var(--color-warning)",
+  background: "var(--color-warning-soft)",
+  border: "1px solid var(--color-warning-border)",
+  borderRadius: "0.375rem",
+};
+
+const SEGMENTED: React.CSSProperties = {
+  display: "inline-flex",
+  flexShrink: 0,
+  border: "1px solid var(--color-border-strong)",
+  borderRadius: "0.375rem",
+  overflow: "hidden",
+};
+
+/** One half of the *Open / Locked* switch: the pressed half tinted — the accent for open, the
+ *  warning colour for locked, since a locked choice is the one that stops the buyer. */
+function segment(on: boolean, which: "open" | "locked", pending: boolean): React.CSSProperties {
+  return {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "0.375rem",
+    padding: "0.375rem 0.75rem",
+    border: 0,
+    fontSize: "0.8125rem",
+    fontWeight: 600,
+    background: on
+      ? which === "open"
+        ? "var(--color-accent-soft)"
+        : "var(--color-warning-soft)"
+      : "var(--color-bg-elevated)",
+    color: on
+      ? which === "open"
+        ? "var(--color-accent)"
+        : "var(--color-warning)"
+      : "var(--color-text-muted)",
+    cursor: on ? "default" : pending ? "not-allowed" : "pointer",
+    opacity: pending && !on ? 0.6 : 1,
+  };
+}
 
 const META: React.CSSProperties = {
   fontSize: "0.8125rem",
@@ -197,117 +325,191 @@ export function SaleShareDialog({
         onSubmit={submit}
       >
         <DialogBody>
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-            <p style={META}>
-              {pendingCount > 0
-                ? `Send the buyer a link and let them pick which copy they get. It shows ${
-                    pendingCount === 1 ? "the one unit" : `the ${pendingCount} units`
-                  } nobody has chosen a set for, with photos of the copies, and nothing else about this sale or your collection.`
-                : "Every unit on this sale has had its set chosen, so there is nothing left to ask about. A link opens on a page saying so."}
-            </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.875rem" }}>
+            <div style={STATUS_LINE}>
+              <span style={pendingCount > 0 ? STATUS_CHIP : STATUS_CHIP_MUTED}>
+                {pendingCount > 0
+                  ? `${pendingCount} ${pendingCount === 1 ? "unit" : "units"} to pick`
+                  : "Nothing to pick"}
+              </span>
+              <span>
+                {pendingCount > 0
+                  ? "The buyer chooses which copy they get."
+                  : "Every unit already has its set."}
+              </span>
+              <InfoHint>
+                {pendingCount > 0
+                  ? `The page shows ${
+                      pendingCount === 1 ? "the one unit" : `the ${pendingCount} units`
+                    } nobody has chosen a set for, with photos of the copies, and nothing else about this sale or your collection.`
+                  : "A link opens on a page saying there is nothing left to choose."}
+              </InfoHint>
+            </div>
 
-            {link && (
+            {(link || unreadable) && (
               <div>
-                <LabelWithError>The link</LabelWithError>
-                <div style={LINK_BOX}>{link}</div>
-                <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
-                  <DialogSecondaryButton
-                    type="button"
-                    onClick={() =>
-                      navigator.clipboard?.writeText(link).then(
-                        () => setCopied(true),
-                        () => setCopied(false)
-                      )
-                    }
-                  >
-                    {copied ? "Copied" : "Copy link"}
-                  </DialogSecondaryButton>
-                  {/* The page as the buyer has it, in a tab of its own — the one way to check what
-                      they are actually being asked, and it must not take the seller off the sale
-                      they are working on. */}
-                  <DialogSecondaryButton
-                    type="button"
-                    onClick={() => window.open(link, "_blank", "noopener,noreferrer")}
-                  >
-                    Open as the buyer sees it
-                  </DialogSecondaryButton>
-                </div>
+                {link && (
+                  <div style={LINK_ROW}>
+                    <span style={LINK_TEXT} title={link}>
+                      {link}
+                    </span>
+                    <button
+                      type="button"
+                      style={{ ...LINK_BUTTON, color: copied ? "var(--color-accent)" : LINK_BUTTON.color }}
+                      onClick={() =>
+                        navigator.clipboard?.writeText(link).then(
+                          () => setCopied(true),
+                          () => setCopied(false)
+                        )
+                      }
+                    >
+                      <Icon name={copied ? "check" : "copy"} size="sm" />
+                      {copied ? "Copied" : "Copy"}
+                    </button>
+                    {/* The page as the buyer has it, in a tab of its own — the one way to check what
+                        they are actually being asked, and it must not take the seller off the sale
+                        they are working on. */}
+                    <button
+                      type="button"
+                      style={LINK_BUTTON}
+                      title="Open the page as the buyer sees it, in a new tab"
+                      onClick={() => window.open(link, "_blank", "noopener,noreferrer")}
+                    >
+                      <Icon name="externalLink" size="sm" />
+                      Open as buyer
+                    </button>
+                  </div>
+                )}
+                {unreadable && <p style={UNREADABLE}>{UNREADABLE_MESSAGE[unreadable]}</p>}
+                <ShareLinkVisitsLine
+                  collectionId={collectionId}
+                  kind="sale"
+                  subjectId={saleId}
+                  createdAt={share?.createdAt ?? null}
+                  compact
+                  style={{ marginTop: "0.375rem" }}
+                />
               </div>
             )}
 
-            {unreadable && (
-              <div>
-                <LabelWithError>The link</LabelWithError>
-                <p style={{ ...HINT, marginTop: "0.375rem" }}>{UNREADABLE_MESSAGE[unreadable]}</p>
-              </div>
+            {!share && !minted && (
+              <ShareLinkVisitsLine
+                collectionId={collectionId}
+                kind="sale"
+                subjectId={saleId}
+                createdAt={null}
+                compact
+              />
             )}
 
             {(share || minted) && (
-              <div>
-                <LabelWithError>Buyer&apos;s choice</LabelWithError>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                  <p style={{ ...META, flex: 1 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.75rem",
+                  paddingTop: "0.875rem",
+                  borderTop: "1px solid var(--color-border)",
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={FIELD_LABEL}>
+                    Buyer&apos;s choice
+                    <InfoHint>
+                      Open: the buyer can pick and change copies until you lock it or mark the sale
+                      packed. Locked: the buyer still sees what they picked but cannot change it. Saved
+                      as soon as you click.
+                    </InfoHint>
+                  </div>
+                  <p style={META}>
                     {choiceLocked
-                      ? "Locked. The buyer still sees the copies they picked but cannot change them."
-                      : "Open. The buyer can pick and change copies until you lock it or mark the sale packed."}
+                      ? "Buyer sees the picks but can’t change them"
+                      : "Buyer can still change picks"}
                   </p>
-                  <DialogSecondaryButton type="button" disabled={isPending} onClick={toggleLock}>
-                    {choiceLocked ? "Unlock choice" : "Lock choice"}
-                  </DialogSecondaryButton>
+                </div>
+                {/* A two-way switch rather than one *Lock choice* button: the state is what the
+                    seller reads, and the button that changes it is the other half. */}
+                <div role="group" aria-label="Buyer's choice" style={SEGMENTED}>
+                  <button
+                    type="button"
+                    aria-pressed={!choiceLocked}
+                    disabled={isPending}
+                    onClick={() => choiceLocked && toggleLock()}
+                    style={segment(!choiceLocked, "open", isPending)}
+                  >
+                    <Icon name="unlocked" size="sm" />
+                    Open
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={choiceLocked}
+                    disabled={isPending}
+                    onClick={() => !choiceLocked && toggleLock()}
+                    style={{
+                      ...segment(choiceLocked, "locked", isPending),
+                      borderLeft: "1px solid var(--color-border-strong)",
+                    }}
+                  >
+                    <Icon name="locked" size="sm" />
+                    Locked
+                  </button>
                 </div>
               </div>
             )}
 
-            <ShareLinkVisitsLine
-              collectionId={collectionId}
-              kind="sale"
-              subjectId={saleId}
-              createdAt={share?.createdAt ?? null}
-            />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.875rem" }}>
+              <div>
+                <LabelWithError htmlFor="sale-share-language">
+                  Language{" "}
+                  <InfoHint>
+                    The language the page opens in. It starts on the language of the buyer contact when
+                    the sale has a buyer with one, and the buyer can switch it on the page.
+                  </InfoHint>
+                </LabelWithError>
+                <select
+                  id="sale-share-language"
+                  value={language}
+                  disabled={isPending}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  style={INPUT_STYLE}
+                >
+                  {languageOptions.map((code) => (
+                    <option key={code} value={code}>
+                      {languageLabel(code)}
+                    </option>
+                  ))}
+                </select>
+                {!hasSaleShareLabels(language) && (
+                  <p style={{ ...HINT, color: "var(--color-warning)" }}>
+                    No translation yet — opens in English
+                  </p>
+                )}
+              </div>
 
-            <div>
-              <LabelWithError htmlFor="sale-share-language">Language</LabelWithError>
-              <select
-                id="sale-share-language"
-                value={language}
-                disabled={isPending}
-                onChange={(e) => setLanguage(e.target.value)}
-                style={INPUT_STYLE}
-              >
-                {languageOptions.map((code) => (
-                  <option key={code} value={code}>
-                    {languageLabel(code)}
-                  </option>
-                ))}
-              </select>
-              <p style={HINT}>
-                The language the page opens in. It starts on the language of the buyer contact when the sale
-                has a buyer with one, and the buyer can switch it on the page.
-                {!hasSaleShareLabels(language) &&
-                  " The page has no words in this language yet, so it opens in English."}
-              </p>
-            </div>
-
-            <div>
-              <LabelWithError htmlFor="sale-share-expires">Expires (optional)</LabelWithError>
-              <input
-                id="sale-share-expires"
-                name="expiresAt"
-                type="date"
-                defaultValue={dayValue(share?.expiresAt ?? null)}
-                disabled={isPending}
-                style={INPUT_STYLE}
-              />
-              <p style={HINT}>
-                Left blank, the link stays live until you withdraw it. The question closes on its own
-                once you mark the sale packed, or when you lock the choice — the page then shows the
-                picks and says the copies are settled.
-              </p>
+              <div>
+                <LabelWithError htmlFor="sale-share-expires">
+                  Expires <span style={{ fontWeight: 400, color: "var(--color-text-muted)" }}>(optional)</span>{" "}
+                  <InfoHint>
+                    Left blank, the link stays live until you withdraw it. The question also closes when
+                    you lock the choice or mark the sale packed — the page then shows the picks and says
+                    the copies are settled.
+                  </InfoHint>
+                </LabelWithError>
+                <input
+                  id="sale-share-expires"
+                  name="expiresAt"
+                  type="date"
+                  defaultValue={dayValue(share?.expiresAt ?? null)}
+                  disabled={isPending}
+                  style={INPUT_STYLE}
+                />
+              </div>
             </div>
 
             {confirmRegenerate && (
-              <p style={{ ...HINT, color: "var(--color-warning)" }}>
-                Generating a new link stops the old one working. The buyer will need the new address.
+              <p style={WARNING}>
+                <Icon name="warning" size="sm" style={{ marginTop: "0.125rem" }} />
+                A new link stops the old one working. The buyer will need the new address.
               </p>
             )}
           </div>
