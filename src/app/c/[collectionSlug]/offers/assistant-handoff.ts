@@ -367,9 +367,10 @@ export function useAssistantHandoff(
    * Guarded by the request id like the publish below, so an answer written twice clears once; the
    * action is idempotent anyway, and an offer carrying no flag is left alone rather than refused.
    *
-   * Where no page is following the answer at all, nothing clears the flag and the offer keeps it.
-   * That is the safe way round: a flag that outlives its fix costs one click on **Mark listing up to
-   * date**, where one cleared by a run that never happened costs a listing nobody goes back to.
+   * Where no page is following the answer at all, the extension clears it through the instance
+   * instead (#2806, `POST …/listing-synced`), as it records a new listing's URL through `/listed`.
+   * It does so only for a Save whose entry page it actually read, so a flag is never cleared by a
+   * run that did not happen; a submitted form whose entry was never recognised still keeps it.
    */
   const synced = useRef<string | null>(null);
   useEffect(() => {

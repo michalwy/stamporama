@@ -58,3 +58,22 @@ export async function postListedUrl(
   }
   if (!res.ok) throw new Error(`Could not record the listing (HTTP ${res.status}).`);
 }
+
+/**
+ * Tell the instance that this offer's live listing was just updated from it (#2806) — the fallback
+ * for an **update** no page took, as {@link postListedUrl} is for a new listing. The instance clears
+ * the offer's "changed since listed" flag (#542); it is idempotent, so racing the page is a no-op.
+ */
+export async function postListingSynced(profile: Profile, offerId: string): Promise<void> {
+  const endpoint = `${normalizeBaseUrl(profile.apiBaseUrl)}/api/collections/${profile.collectionId}/offers/${offerId}/listing-synced`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${profile.token}` },
+  });
+  if (res.status === 401) throw new Error("Unauthorized — check the connection's token.");
+  if (res.status === 409) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? "The instance would not mark this listing as up to date.");
+  }
+  if (!res.ok) throw new Error(`Could not mark the listing as up to date (HTTP ${res.status}).`);
+}
