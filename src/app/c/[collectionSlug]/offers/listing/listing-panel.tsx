@@ -499,6 +499,10 @@ export function ListingPanel({
 
   /* ── Link all without the Items window (#2820) ───────────────────────────────────────────────── */
   const { nodeRef: walkNodeRef, payload: walkPayload, ...walk } = useLinkAllWalk(collectionId);
+  /** Ticked rows with a stamp still unlinked, in the list's order — what the bar's *Link all* walks
+   *  (#2838). Offered where any row in view lists against a catalogue. */
+  const toLink = rows.filter((r) => selection.has(r.id) && r.readyBlockers.some((b) => b.code === "missing-catalog-id"));
+  const anyUnlinkable = rows.some((r) => usesPlatformCatalogue(platforms.find((p) => p.id === r.platformId)?.platformModule ?? null));
 
   function listTicked() {
     const left = selectedInView.length - toList.length;
@@ -961,6 +965,32 @@ export function ListingPanel({
                             Check covers{coverCount > 0 ? ` (${coverCount})` : ""}
                           </button>
                         </Tooltip>
+                        {anyUnlinkable && (
+                          <Tooltip
+                            content={
+                              !assistantPresent
+                                ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
+                                : toLink.length > 0
+                                  ? "Link the ticked offers' unlinked stamps one after another, as each row's ⚡ Link all does: match each in the Assistant window and the next search opens. Keep this screen open until it ends."
+                                  : "None of the ticked offers has an unlinked stamp."
+                            }
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void walk.enqueueMany(toLink)}
+                              disabled={!assistantPresent || toLink.length === 0}
+                              style={{
+                                ...BULK_BTN,
+                                ...(!assistantPresent || toLink.length === 0
+                                  ? { cursor: "default", color: "var(--color-text-muted)" }
+                                  : {}),
+                              }}
+                            >
+                              <Icon name="assistant" size="sm" /> Link all
+                              {toLink.length > 0 ? ` (${toLink.length})` : ""}
+                            </button>
+                          </Tooltip>
+                        )}
                         {anyColnect && (
                           <Tooltip
                             content={
@@ -1142,9 +1172,9 @@ export function ListingPanel({
                     </Tooltip>
                   )}
                   {walk.current && (
-                    <Tooltip content="Move on to the next stamp. The Colnect tab stays open; a match made there later is still saved.">
+                    <Tooltip content="Cannot link this one (Colnect has no such item, say)? Move on to the next stamp. The Colnect tab stays open; a match made there later is still saved.">
                       <button type="button" onClick={walk.skip} style={LINK_BTN}>
-                        Skip
+                        Skip to next stamp
                       </button>
                     </Tooltip>
                   )}

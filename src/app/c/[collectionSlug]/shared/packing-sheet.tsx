@@ -288,7 +288,7 @@ const OPTIONS_PANEL: React.CSSProperties = {
   background: "var(--color-bg-elevated)",
 };
 
-/** One row of a sheet's options panel (#2834): its caption, then its controls on one wrapping line. */
+/** One row of a sheet's options panel (#2838): its caption, then its controls on one wrapping line. */
 export function SheetOptionRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <>
@@ -357,10 +357,10 @@ export interface PackingSheetProps {
    *  the collector's own choice. */
   pinnedColumns?: readonly string[];
   /** Screen-only option rows drawn at the head of the options panel, above *Show* and *Columns* — a
-   *  sheet's own switches (#2187, #2834), each captioned by its label. */
+   *  sheet's own switches (#2187, #2838), each captioned by its label. */
   optionRows?: readonly { label: string; content: React.ReactNode }[];
   /** The columns one division prints, where they differ from the sheet's — the free extras on a
-   *  sheet by shelf name no shelf in their heading, so they print the location (#2834). */
+   *  sheet by shelf name no shelf in their heading, so they print the location (#2838). */
   sectionColumns?: (group: PackingListGroup, enabled: readonly PackingColumnSpec[]) => readonly PackingColumnSpec[];
   /** The heading's icon for one division, where it differs from {@link groupIcon}. */
   sectionIcon?: (group: PackingListGroup) => IconName | null;
@@ -460,7 +460,7 @@ export function PackingSheet({
 
   return (
     <>
-      {/* The options panel (#2834): one labelled row per kind of option, the captions in one column,
+      {/* The options panel (#2838): one labelled row per kind of option, the captions in one column,
           so a choice of one (a sheet's segmented switches) and a set of on/off chips never share a
           wrapping line. Screen-only. */}
       <div className="no-print" style={OPTIONS_PANEL}>

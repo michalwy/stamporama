@@ -70,7 +70,7 @@ export function useLinkAllWalk(collectionId: string) {
 
   /** Add an offer's unlinked stamps to the walk, starting it when nothing is open. */
   const enqueue = useCallback(
-    async (offer: { id: string; offerNo: number }) => {
+    async (offer: { id: string; offerNo: number }, quiet = false) => {
       let items;
       try {
         const detail = await queryClient.fetchQuery({
@@ -86,7 +86,7 @@ export function useLinkAllWalk(collectionId: string) {
       const held = [...(now.current ? [now.current] : []), ...now.waiting].map((s) => s.stampId);
       const added = linkWalkStamps(offer, items, held);
       if (added.length === 0) {
-        setWalk({ ...now, notice: "Nothing new to link on that offer." });
+        if (!quiet) setWalk({ ...now, notice: "Nothing new to link on that offer." });
         return;
       }
       const fresh = now.current || now.waiting.length > 0 ? now : { ...IDLE };
@@ -95,6 +95,18 @@ export function useLinkAllWalk(collectionId: string) {
       else moveOn(grown, null);
     },
     [collectionId, moveOn, queryClient, setWalk]
+  );
+
+  /** The ticked rows' *Link all* (#2838): each offer's unlinked stamps added in the list's order, the
+   *  walk starting with the first offer's while the rest are read. */
+  const enqueueMany = useCallback(
+    async (offers: readonly { id: string; offerNo: number }[]) => {
+      for (const offer of offers) await enqueue(offer, true);
+      if (!ref.current.current && ref.current.waiting.length === 0) {
+        setWalk({ ...ref.current, notice: "Nothing new to link on the ticked offers." });
+      }
+    },
+    [enqueue, setWalk]
   );
 
   /** Leave the open search and hand over the next one. The Colnect tab stays open; a match made in it
@@ -123,6 +135,7 @@ export function useLinkAllWalk(collectionId: string) {
     nodeRef,
     payload: handoff?.payload ?? "",
     enqueue,
+    enqueueMany,
     skip,
     stop,
   };

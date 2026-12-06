@@ -16,7 +16,7 @@ export function Segmented<T extends string>({
   disabled = false,
   inline = false,
 }: {
-  /** Left out where the caller captions the control itself (a sheet's options panel, #2834). */
+  /** Left out where the caller captions the control itself (a sheet's options panel, #2838). */
   label?: string;
   value: T;
   onChange: (v: T) => void;
