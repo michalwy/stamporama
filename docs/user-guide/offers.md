@@ -2349,6 +2349,15 @@ top of the window as you scroll. These actions act on the ticked offers in view:
   missing it generates them first, and the offer turns ready once they are done — the row says so while
   it waits. An offer that cannot be marked ready stays ticked and is named under the bar with the
   reason.
+- **⚡ List on <platform> (N)** lists the ticked offers **one after another**, each as its row's own
+  **List on …** would: a Preparing one gets its photos and is marked ready on the way, and the
+  platform's form opens filled in. **The next form opens only after you have pressed Save on the
+  platform** for the one before — nothing is ever submitted for you. A line above the rows follows
+  the queue (*#4541: Waiting for you to save it on the platform · 3 queued · 2 listed*), each row says
+  how its own went, and a listed offer leaves the list as Active. **Skip** moves on without the form
+  waiting for Save (it stays open on the platform), **Cancel queue** drops the offers not started yet,
+  and a failure is written on its row while the queue carries on. Ticked offers that cannot be listed
+  through the Assistant as they stand are left out, and a message says how many.
 - **↻ Regenerate photos**, **↓ ZIP** and, on Delcampe, **↓ Easy Uploader bundle** — see
   [Batch photo actions](#batch-photo-actions) and [Exporting a Delcampe batch](#exporting-a-delcampe-batch).
 
