@@ -10,8 +10,10 @@ import {
   DialogShell,
   PICKER_DIALOG_HEIGHT,
 } from "@/app/dialog-shell";
+import { Icon } from "@/app/icons";
 import { Tooltip } from "./tooltip";
 import {
+  compactVisitTimeOptions,
   countOwnShareLinkVisits,
   currentShareLink,
   describeUserAgent,
@@ -73,6 +75,26 @@ const META: React.CSSProperties = {
   lineHeight: 1.5,
 };
 
+/** A date on the compact line (#2804): no year in the current one, the time only where asked. */
+function compactVisitTimeText(iso: string, withTime: boolean): string {
+  return new Date(iso).toLocaleString(undefined, compactVisitTimeOptions(iso, withTime));
+}
+
+const HISTORY_LINK: React.CSSProperties = {
+  marginLeft: "auto",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.25rem",
+  padding: 0,
+  border: 0,
+  background: "none",
+  color: "var(--color-accent)",
+  fontSize: "0.8125rem",
+  fontWeight: 600,
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+};
+
 /**
  * The link's line in its dialog, and the *Visit history* button. `createdAt` is the current link's,
  * from the dialog's own read — null when the subject has no link now, and then only the button is
@@ -83,12 +105,16 @@ export function ShareLinkVisitsLine({
   kind,
   subjectId,
   createdAt,
+  compact = false,
   style,
 }: {
   collectionId: string;
   kind: ShareLinkKind;
   subjectId: string;
   createdAt: string | null;
+  /** One row (#2804, the *Ask the buyer* dialog): the creation as a day, no year in the current one,
+   *  and *Visit history* as a link-styled button at the row's end rather than a button of its own. */
+  compact?: boolean;
   style?: React.CSSProperties;
 }) {
   const [open, setOpen] = useState(false);
@@ -98,12 +124,18 @@ export function ShareLinkVisitsLine({
   const showHistory = !!data && hasShareLinkVisits(data);
 
   if (!createdAt && !showHistory) return null;
+  const created = compact ? compactVisitTimeText(createdAt ?? "", false) : visitTimeText(createdAt ?? "");
+  const opened = summary.lastOpenedAt
+    ? compact
+      ? compactVisitTimeText(summary.lastOpenedAt, true)
+      : visitTimeText(summary.lastOpenedAt)
+    : null;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", ...style }}>
       {createdAt && (
         <p style={META}>
-          Created {visitTimeText(createdAt)}
-          {summary.lastOpenedAt ? ` · last opened ${visitTimeText(summary.lastOpenedAt)}` : " · not opened yet"}
+          Created {created}
+          {opened ? ` · last opened ${opened}` : " · not opened yet"}
           {data && (
             <Tooltip
               content={`Openings of this link in the last ${SHARE_LINK_VISIT_RETENTION_DAYS} days. Your own, while signed in, are counted apart.`}
@@ -113,11 +145,17 @@ export function ShareLinkVisitsLine({
           )}
         </p>
       )}
-      {showHistory && (
-        <DialogSecondaryButton type="button" onClick={() => setOpen(true)}>
-          Visit history
-        </DialogSecondaryButton>
-      )}
+      {showHistory &&
+        (compact ? (
+          <button type="button" style={HISTORY_LINK} onClick={() => setOpen(true)}>
+            <Icon name="history" size="xs" />
+            Visit history
+          </button>
+        ) : (
+          <DialogSecondaryButton type="button" onClick={() => setOpen(true)}>
+            Visit history
+          </DialogSecondaryButton>
+        ))}
       {open && (
         <ShareLinkVisitHistoryDialog
           collectionId={collectionId}

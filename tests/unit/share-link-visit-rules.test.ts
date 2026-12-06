@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  compactVisitTimeOptions,
   countOwnShareLinkVisits,
   describeUserAgent,
   hasShareLinkVisits,
@@ -176,5 +177,21 @@ describe("the Visit history window's filter (#2784)", () => {
   it("counts the collector's own visits across every link", () => {
     assert.equal(countOwnShareLinkVisits(history), 3);
     assert.equal(countOwnShareLinkVisits({ links: [] }), 0);
+  });
+});
+
+describe("compactVisitTimeOptions", () => {
+  const now = new Date(2026, 11, 6, 10, 0);
+  it("drops the year when the visit is in the current year", () => {
+    const options = compactVisitTimeOptions(new Date(2026, 11, 3, 22, 36).toISOString(), false, now);
+    assert.equal(options.year, undefined);
+    assert.equal(options.hour, undefined);
+    assert.equal(options.month, "short");
+  });
+  it("keeps the year for an earlier year, and the time when asked", () => {
+    const options = compactVisitTimeOptions(new Date(2025, 11, 30, 9, 5).toISOString(), true, now);
+    assert.equal(options.year, "numeric");
+    assert.equal(options.hour, "2-digit");
+    assert.equal(options.minute, "2-digit");
   });
 });

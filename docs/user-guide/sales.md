@@ -741,9 +741,9 @@ prices, not the rest of your collection, not where the copies are filed.
   then on the page says the copies are settled and takes no more answers, which is why marking a
   sale packed is worth doing when you actually pack it.
 - **You can lock the choice without breaking the link.** When you start packing before the sale is
-  marked packed, press **Lock choice** in the **Ask the buyer…** dialog. The link keeps working: the
+  marked packed, switch **Buyer's choice** to **Locked** in the **Ask the buyer…** dialog. The link keeps working: the
   buyer still opens the page and sees the copies they picked, marked *Your choice*, but the radios no
-  longer answer and the page says the choice is locked. **Unlock choice** opens it again. The lock
+  longer answer and the page says the choice is locked. Switching back to **Open** opens it again. The lock
   saves the moment you press it, leaves the address, expiry and language alone, and stays put if you
   generate a new link. Once the sale is packed the choice is closed either way.
 - **You always have the last word.** Opening **Choose set** and picking something else replaces
@@ -755,10 +755,12 @@ prices, not the rest of your collection, not where the copies are filed.
   the price and your packing stay as they are, and the next choice is what moves them. The unit
   reappears on the buyer's page with nothing marked (until the sale is packed), and **Ask the buyer…**
   can be chosen again in the header's **Buyer ▾** menu.
-- The dialog shows the link's address whenever it can, says when the buyer last opened it and how
-  often — **Visit history** lists every opening ([Who opened a share link](share-links.md)) — and
-  carries **New link** (the old address stops working) and **Withdraw**. An optional expiry date is
-  there if you want one; left blank, the link lives until you withdraw it.
+- The dialog is kept short: a line at the top says how many units the buyer would pick for, the
+  link's address sits on one line with **Copy** and **Open as buyer** beside it, and a line under it
+  says when the buyer last opened it and how often — **Visit history** at its end lists every opening
+  ([Who opened a share link](share-links.md)). The footer carries **New link** (the old address stops
+  working) and **Withdraw**. An optional expiry date sits beside the language; left blank, the link
+  lives until you withdraw it. The longer explanations are behind each field's ⓘ.
 - **The page speaks the buyer's language.** The dialog has a **Language** selector, which starts on
   the language of the sale's buyer contact (else the platform's listing language, else your
   collection's) and is saved with the link. The page opens in it, and the buyer can switch to another
