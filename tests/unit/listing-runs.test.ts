@@ -6,6 +6,7 @@ import {
   listingQueueBusy,
   listingRunLabel,
   listingRunSummary,
+  listingRunsToPrefetch,
   liveListingRun,
   nextListingRun,
   patchListingRun,
@@ -64,5 +65,23 @@ describe("the listing queue (#2816)", () => {
     runs = patchListingRun(runs, "a", { status: "failed", message: "x" });
     runs = enqueueListingRuns(runs, [a]);
     assert.deepEqual(runs.map((r) => [r.offerId, r.status]), [["a", "queued"]]);
+  });
+});
+
+describe("the photos made ahead (#2832)", () => {
+  const d = { offerId: "d", offerNo: 4 };
+  it("asks for the next two waiting offers while one is open, once each", () => {
+    let runs = enqueueListingRuns([], [a, b, c, d]);
+    assert.deepEqual(listingRunsToPrefetch(runs, new Set()), [], "nothing before the first form opens");
+    runs = patchListingRun(runs, "a", { status: "running" });
+    assert.deepEqual(listingRunsToPrefetch(runs, new Set()), ["b", "c"]);
+    assert.deepEqual(listingRunsToPrefetch(runs, new Set(["b"])), ["c"]);
+    runs = patchListingRun(patchListingRun(runs, "a", { status: "done" }), "b", { status: "running" });
+    assert.deepEqual(listingRunsToPrefetch(runs, new Set(["b", "c"])), ["d"]);
+  });
+  it("asks for nothing once the waiting ones are cancelled", () => {
+    let runs = patchListingRun(enqueueListingRuns([], [a, b, c]), "a", { status: "running" });
+    runs = cancelQueuedListings(runs);
+    assert.deepEqual(listingRunsToPrefetch(runs, new Set()), []);
   });
 });

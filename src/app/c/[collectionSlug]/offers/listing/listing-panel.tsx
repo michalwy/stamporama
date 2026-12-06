@@ -37,7 +37,12 @@ import { OffersCoverWalk } from "../[offerId]/offer-cover-walk";
 import { anyMarketTrend, PriceStripTrendColumn } from "../[offerId]/offer-price-table";
 import { PrepareOfferRow } from "../prepare/prepare-offer-row";
 import { usePrepareMarketReads } from "../prepare/use-prepare-market-reads";
-import { LISTING_ELEMENT_ID, useAssistantHandoff, useAssistantPresence } from "../assistant-handoff";
+import {
+  LISTING_ELEMENT_ID,
+  prefetchListingPhotos,
+  useAssistantHandoff,
+  useAssistantPresence,
+} from "../assistant-handoff";
 import { AssistantOutcome, ListViaAssistantButton } from "../assistant-listing";
 import { ActivateOfferDialog, type PublishTarget } from "../activate-offer-dialog";
 import { ListingKitWindow } from "./listing-kit-window";
@@ -461,7 +466,16 @@ export function ListingPanel({
   }
 
   /* ── List the ticked rows one after another (#2816) ───────────────────────────────────────────── */
-  const queue = useListingQueue({ handoff, start: listViaAssistant, dismiss: dismissHandoff });
+  const prefetchPhotos = useCallback(
+    (offerId: string) => void prefetchListingPhotos(collectionId, offerId),
+    [collectionId]
+  );
+  const queue = useListingQueue({
+    handoff,
+    start: listViaAssistant,
+    dismiss: dismissHandoff,
+    prefetch: prefetchPhotos,
+  });
   const runByOffer = new Map(queue.runs.map((r) => [r.offerId, r]));
   const listingBusy = queue.busy || !!handoffRunning;
   /** The ticked rows in view the row's own button could list: a platform the Assistant lists on,

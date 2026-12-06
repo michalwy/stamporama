@@ -206,6 +206,25 @@ function photoBlockers(plan: OfferPhotoPlanView) {
   });
 }
 
+/**
+ * Start an offer's listing photos ahead of its handoff (#2832): the List on … queue asks this of the
+ * offers waiting behind the open form, so their photos are made while the collector works. Only when
+ * the handoff's own photo step would make them — missing or out of date, no run already queued — and
+ * best-effort: a failure here is the handoff's to report when the offer's turn comes, and that step
+ * then waits on the run this started instead of starting one.
+ */
+export async function prefetchListingPhotos(collectionId: string, offerId: string): Promise<void> {
+  const plan = await fetchPhotoPlan(collectionId, offerId);
+  if (!plan || plan.status === "queued" || plan.status === "running") return;
+  if (photoBlockers(plan).length === 0) return;
+  try {
+    const { generateOfferPhotosAction } = await import("@/app/actions/offers");
+    await generateOfferPhotosAction(offerId);
+  } catch {
+    // The offer's own handoff asks again, and says what went wrong.
+  }
+}
+
 /** The images this offer would actually hand to the platform — the kit's own filter (`publish` and
  *  within the photo limit), so "did the run produce anything to upload" is answered on the set that
  *  is uploaded. */
