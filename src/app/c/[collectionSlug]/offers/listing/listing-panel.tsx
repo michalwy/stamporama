@@ -172,17 +172,21 @@ export function ListingPanel({
   });
   const groups = groupChoices?.isFacebook ? groupChoices.groups : [];
   const groupId = platformId ? groupParam : undefined;
-  const noPrice = searchParams.get("noPrice") === "1";
+  // Which states are shown (#2811); Both unless the address names one.
+  const tab = readTab(searchParams.get("tab"));
+  // Ready for listing holds only priced, fully linked offers (#2822), so *No price yet* and the links
+  // narrowing would contradict it (#2829): they are not offered there and not applied, but stay in
+  // the address, so they are back on the tab they were set on.
+  const listableTab = tab === "listable";
+  const noPrice = !listableTab && searchParams.get("noPrice") === "1";
   // Linked or not (#2810) — asked only of a platform that lists against a catalogue, where an unlinked
   // stamp is what stops a listing; kept in the URL like the other narrowings.
   const platformModule = platforms.find((p) => p.id === platformId)?.platformModule ?? null;
   const linksApply = usesPlatformCatalogue(platformModule);
   const platformName = platforms.find((p) => p.id === platformId)?.name ?? null;
   const linksParam = searchParams.get("links");
-  const links = linksApply && (linksParam === "linked" || linksParam === "missing") ? linksParam : undefined;
-
-  // Which states are shown (#2811); Both unless the address names one.
-  const tab = readTab(searchParams.get("tab"));
+  const links =
+    linksApply && !listableTab && (linksParam === "linked" || linksParam === "missing") ? linksParam : undefined;
 
   // The area and the year, the selection every list rail shares (#143, #844).
   const { filterAreaId, year } = useListAreaYearFilter(collectionId, areas);
@@ -703,12 +707,14 @@ export function ListingPanel({
             ))}
           </select>
         )}
-        <FilterChip
-          label="No price yet"
-          active={noPrice}
-          onClick={() => updateParams({ noPrice: noPrice ? "" : "1" })}
-        />
-        {linksApply && (
+        {!listableTab && (
+          <FilterChip
+            label="No price yet"
+            active={noPrice}
+            onClick={() => updateParams({ noPrice: noPrice ? "" : "1" })}
+          />
+        )}
+        {linksApply && !listableTab && (
           <>
             <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)", marginLeft: "0.5rem" }}>
               {platformName ? `${platformName} links:` : "Links:"}
