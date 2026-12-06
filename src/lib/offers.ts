@@ -8055,7 +8055,9 @@ const EDITED_FLAG: Record<OfferTextField, "nameEdited" | "descriptionEdited" | "
  * The live listing has been brought back into step with this record (#542).
  *
  * Three callers, and they are the only three things that can honestly claim it: the Assistant's
- * update run reporting a saved edit (#462), the publication paths below, and the collector pressing
+ * update run reporting a saved edit (#462) — through the offer page, or, when no page took the
+ * answer, through `POST …/offers/[offerId]/listing-synced` (#2806) — the publication paths below,
+ * and the collector pressing
  * **Mark as up to date** — which exists because most platforms have no update flow at all, and a flag
  * with no way off it is a flag that stops being read.
  *
@@ -8066,8 +8068,18 @@ const EDITED_FLAG: Record<OfferTextField, "nameEdited" | "descriptionEdited" | "
  * can put an empty offer's listing back in step — it can only come down — so the flag stays and the
  * offer stays in *Needs action* until the collector withdraws it.
  */
-export async function markOfferListingSynced(ownerId: string, offerId: string): Promise<void> {
+export async function markOfferListingSynced(
+  ownerId: string,
+  offerId: string,
+  /** The collection the caller was authorized for, when a route names one (#2806): an offer of
+   *  another collection is not reached through it, even the same owner's — `recordOfferListed`'s
+   *  rule (#2743). The offer screen's own action names none, its session reaching every one. */
+  collectionId?: string
+): Promise<void> {
   const ref = await assertOfferOwner(ownerId, offerId);
+  if (collectionId !== undefined && ref.collectionId !== collectionId) {
+    throw new Error("Offer not found or access denied.");
+  }
   if (isListedState(ref.state) && (await prisma.offerSet.count({ where: { offerId } })) === 0) {
     throw new OfferActionBlockedError(
       "empty",

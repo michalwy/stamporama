@@ -2718,7 +2718,8 @@ goes back up is the same one.
 
 Three things clear it:
 
-- **⟳ Update via Assistant** saving an edit of the live listing — the flag exists to feed exactly this;
+- **⟳ Update via Assistant** saving an edit of the live listing — the flag exists to feed exactly this.
+  It clears even if you closed the offer's page before the Assistant came back with the answer;
 - publishing the offer, which is the listing and the record agreeing by definition;
 - **Mark listing up to date** in the offer's own actions menu. Every platform Stamporama cannot reach
   needs this — you go and edit the listing yourself, then say so — and it is also the honest answer

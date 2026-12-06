@@ -17,7 +17,7 @@ import {
   rememberPendingListing,
   type PendingListing,
 } from "./pending-listings";
-import { postListedUrl, profileForListing } from "./listing-client";
+import { postListedUrl, postListingSynced, profileForListing } from "./listing-client";
 import { closeFinishedTab } from "./finished-tab";
 import { waitForLoad, watchNextLoad } from "./tab-loads";
 
@@ -319,9 +319,8 @@ async function finishListing(
  * A null `listedUrl` is the "submitted, URL unread" report: there is nothing to post, and the page is
  * simply told so.
  *
- * Answers whether the listing got **home** (#1380): a page took it, or the instance recorded it. An
- * update no page took has not — nothing then clears the offer's "changed since listed" flag, which
- * is something the collector still has to see to.
+ * Answers whether the listing got **home** (#1380): a page took it, or the instance recorded it —
+ * for an update, that the instance cleared the offer's "changed since listed" flag (#2806).
  */
 async function deliverListedUrl(
   pending: PendingListing,
@@ -353,12 +352,10 @@ async function deliverListedUrl(
   if (taken) return true;
   if (!listedUrl) return false;
 
-  // An **update** has nothing to write back (#462): the offer is already Active and already carries
-  // this very URL — it is the address this run was sent to. The page is told, because a collector
-  // watching the strip wants to know the edit was saved; nobody else needs to hear about it, and the
-  // POST below exists solely to make a listing *exist* in Stamporama.
-  if (update) return false;
-
+  // An **update** has no URL to write back (#462): the offer is already Active and already carries
+  // this very URL — it is the address this run was sent to. What it does establish is that the live
+  // entry has just been reloaded from this offer (#542), and with no page left to say so the instance
+  // is told directly (#2806), or the "changed since listed" flag outlives the edit that settled it.
   const profile = await profileForListing(pending.instanceOrigin, pending.collectionId);
   if (!profile) {
     // Nothing to post with: the instance the page was on is not one this Assistant holds a token for
@@ -368,10 +365,14 @@ async function deliverListedUrl(
     return false;
   }
   try {
-    await postListedUrl(profile, pending.offerId, listedUrl);
+    if (update) await postListingSynced(profile, pending.offerId);
+    else await postListedUrl(profile, pending.offerId, listedUrl);
     return true;
   } catch (e) {
-    console.warn("[assistant] could not record the listing's URL", message(e));
+    console.warn(
+      update ? "[assistant] could not mark the listing as up to date" : "[assistant] could not record the listing's URL",
+      message(e)
+    );
     return false;
   }
 }

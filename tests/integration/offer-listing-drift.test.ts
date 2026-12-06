@@ -364,4 +364,27 @@ describe("changed-since-listed flag (#542)", () => {
       false
     );
   });
+
+  it("clears it through a named collection — the Assistant's fallback with no page open (#2806)", async () => {
+    const offerId = await liveOffer();
+    await addOfferSet(userId, offerId, [await newCopy()]);
+    assert.notEqual(await flag(offerId), null);
+
+    await markOfferListingSynced(userId, offerId, collectionId);
+    assert.equal(await flag(offerId), null);
+    // Idempotent: the page and the extension both arriving is a no-op, never a refusal.
+    await markOfferListingSynced(userId, offerId, collectionId);
+    assert.equal(await flag(offerId), null);
+  });
+
+  it("does not reach an offer of another collection through a route that names one (#2806)", async () => {
+    const offerId = await liveOffer();
+    await addOfferSet(userId, offerId, [await newCopy()]);
+    const other = await prisma.collection.create({
+      data: { slug: `col-drift-other-${Date.now()}`, name: "Other", baseCurrency: "EUR", ownerId: userId },
+    });
+
+    await assert.rejects(() => markOfferListingSynced(userId, offerId, other.id));
+    assert.notEqual(await flag(offerId), null);
+  });
 });
