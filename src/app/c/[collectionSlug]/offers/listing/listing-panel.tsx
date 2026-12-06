@@ -48,6 +48,9 @@ import { ActivateOfferDialog, type PublishTarget } from "../activate-offer-dialo
 import { ListingKitWindow } from "./listing-kit-window";
 import { useListingQueue } from "./use-listing-queue";
 import { useLinkAllWalk } from "./use-link-all-walk";
+import { AuctionLotCatalogValuesDialog } from "@/app/c/[collectionSlug]/auctions/auction-lot-catalog-values-dialog";
+import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
+import { catalogueFillEntries, type CatalogueFillLine } from "@/lib/lot-catalogue-fill";
 import { MATCH_ELEMENT_ID } from "../assistant-match-handoff";
 import { linkWalkSummary } from "@/lib/link-all-walk";
 import { listingRunLabel, listingRunSummary } from "@/lib/listing-runs";
@@ -496,6 +499,29 @@ export function ListingPanel({
     }
     wasQueueBusy.current = queue.busy;
   }, [queue.busy, queue.runs, refresh, toast]);
+
+  /* ── A row's catalogue values (#2840) ──────────────────────────────────────────────────────────── */
+  const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
+  const areaNameById = new Map(areas.map((a) => [a.id, a.name]));
+  const [fillFor, setFillFor] = useState<{ offer: PrepareOffer; lines: CatalogueFillLine[] } | null>(null);
+  /** The row's Catalogue `—`: its copies read as fill lines, and the window opened over the ones
+   *  missing a value — or a word on why there is nothing to type. */
+  async function openFill(offer: PrepareOffer) {
+    const res = await fetch(`/api/collections/${collectionId}/offers/catalogue-fill?ids=${offer.id}`);
+    if (!res.ok) {
+      toast({ message: "Could not read the offer's copies — try again." });
+      return;
+    }
+    const lines: CatalogueFillLine[] = (await res.json()).offers?.[offer.id] ?? [];
+    if (catalogueFillEntries(lines).length === 0) {
+      toast({
+        message:
+          "Nothing to type here: every copy has a value, or its stamp is still to be settled — an unknown variant takes its variants' values.",
+      });
+      return;
+    }
+    setFillFor({ offer, lines });
+  }
 
   /* ── Link all without the Items window (#2820) ───────────────────────────────────────────────── */
   const { nodeRef: walkNodeRef, payload: walkPayload, ...walk } = useLinkAllWalk(collectionId);
@@ -1264,6 +1290,7 @@ export function ListingPanel({
                     }}
                     showState={tab === "both" || tab === "listable"}
                     onLinkAll={() => void walk.enqueue(offer)}
+                    onFillCatalogue={() => void openFill(offer)}
                     actions={
                       <ListingRowActions
                         offer={offer}
@@ -1346,6 +1373,17 @@ export function ListingPanel({
             }
           }}
           onConfirm={publish}
+        />
+      )}
+      {fillFor && (
+        <AuctionLotCatalogValuesDialog
+          collectionId={collectionId}
+          lines={fillFor.lines}
+          areaNameById={areaNameById}
+          primaryVendorByArea={primaryVendorByArea}
+          vendorMapFor={vendorMapFor}
+          onClose={() => setFillFor(null)}
+          onSaved={() => void invalidateAll(collectionId)}
         />
       )}
       {confirmDelete && (

@@ -103,9 +103,11 @@ export const PrepareOfferRow = forwardRef<
     /** What the row's ⚡ Link all does in place of opening the Items window to walk (#2820): the
      *  Listing screen walks the stamps itself, so the collector can carry on down the list. */
     onLinkAll?: () => void;
+    /** Opens *Fill catalogue values* for this offer's copies from its Catalogue `—` (#2840). */
+    onFillCatalogue?: () => void;
   }
 >(function PrepareOfferRow(
-  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, below, onLinkAll },
+  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, below, onLinkAll, onFillCatalogue },
   ref
 ) {
   const auction = isAuctionListing(offer.listingType);
@@ -307,7 +309,14 @@ export const PrepareOfferRow = forwardRef<
             />
           </div>
 
-          <PreparePriceField ref={ref} offer={offer} onStep={onStep} onSaved={onSaved} market={market} />
+          <PreparePriceField
+            ref={ref}
+            offer={offer}
+            onStep={onStep}
+            onSaved={onSaved}
+            onFillCatalogue={onFillCatalogue}
+            market={market}
+          />
           {actions && (
             <div
               style={{

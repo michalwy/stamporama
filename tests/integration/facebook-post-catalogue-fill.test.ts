@@ -6,7 +6,7 @@ import { createOffer } from "../../src/lib/offers";
 import { createFacebookGroup } from "../../src/lib/facebook-groups";
 import { FACEBOOK_GROUP_DEFAULTS } from "../../src/lib/facebook-group-rules";
 import { createFacebookPost } from "../../src/lib/facebook-posts";
-import { getFacebookPostCatalogueFill } from "../../src/lib/facebook-post-catalogue-fill";
+import { getFacebookPostCatalogueFill, getOffersCatalogueFill } from "../../src/lib/facebook-post-catalogue-fill";
 import { catalogueFillGroups, needsCatalogueValue } from "../../src/lib/lot-catalogue-fill";
 
 // A post's copies as *Fill catalogue values* lines (#2220): every copy of every lot, keyed by the
@@ -153,6 +153,23 @@ describe("a post's copies as Fill catalogue values lines (#2220)", () => {
       [[a, [[unpricedStampId, 2]]]]
     );
     assert.equal(fill[b].filter(needsCatalogueValue).length, 1);
+  });
+
+  it("reads any of the collection's offers the same way, in the order asked (#2840)", async () => {
+    const a = await lot([pricedStampId, unpricedStampId]);
+    const b = await lot([unpricedStampId]);
+    const fill = await getOffersCatalogueFill(userId, collectionId, [b, a, "no-such-offer"]);
+    assert.deepEqual(Object.keys(fill), [b, a]);
+    assert.deepEqual(
+      fill[a].map((l) => [l.stampId, l.unpriced]),
+      [
+        [pricedStampId, false],
+        [unpricedStampId, true],
+      ]
+    );
+    assert.equal(fill[b].length, 1);
+    // Another collector reads nothing of them.
+    assert.deepEqual(await getOffersCatalogueFill(otherUserId, collectionId, [a, b]), {});
   });
 
   it("reads nothing once the post is up, and refuses another collector's post", async () => {
