@@ -2351,6 +2351,11 @@ top of the window as you scroll. These actions act on the ticked offers in view:
 - **Use estimated price** gives every ticked offer that has **no price yet** its estimated value. Offers
   that already have a price keep it, so you only need to type the exceptions. The count on the button
   says how many it will price.
+- **Use cost as price** does the same with what the offer's copies cost (the price table's **Cost**).
+  An offer with no known cost is skipped and named under the bar.
+- Neither ever sets a price **below the platform's minimum price**: a lower figure is raised to the
+  minimum, and the message at the end says how many were raised. While either runs, its button counts
+  the offers done (*Pricing 5/20…*); **Mark ready** likewise says *Marking … ready…* while it works.
 - **Check covers** walks the ticked offers' photos not yet checked for symbols in one pass — see
   [Checking covers](#checking-covers). The count on the button says how many photos are left.
 - **Check Colnect market** (shown when the list holds Colnect offers) reads Colnect's market for the

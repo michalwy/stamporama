@@ -43,6 +43,7 @@ import {
   type NewOfferInput,
   repostOffer,
   applyEstimatedPrices,
+  applyFigurePrices,
 } from "@/lib/offers";
 import type { TitleFallback } from "@/lib/offer-title-template";
 import type { PlanChecklistSlot } from "@/lib/offer-photo-plan";
@@ -1184,19 +1185,35 @@ export async function markOffersReadyAction(offerIds: string[]): Promise<BulkMar
   return { ...result, awaitingPhotos };
 }
 
+/** *Use cost as price* on the Listing screen (#2826): each ticked offer without a stated price takes
+ * its Cost, raised to the platform's minimum where it falls below it — as *Use estimated price* below.
+ * `raised` names the offers given the minimum instead. */
+export async function applyCostPricesAction(
+  collectionId: string,
+  offerIds: string[]
+): Promise<BulkOfferActionState & { raised: string[] }> {
+  const session = await getSession();
+  try {
+    return await applyFigurePrices(session.user.id, collectionId, offerIds, "cost");
+  } catch (e) {
+    const message = fail(e, "Failed to set the prices.").message;
+    return { succeeded: [], skipped: offerIds.map((offerId) => ({ offerId, message })), raised: [] };
+  }
+}
+
 /** *Use estimated price* on the Prepare screen (#1894): each ticked offer without a stated price takes
  * its Estimated value, computed on the server now. An offer that has gained a price meanwhile, or has
  * nothing to estimate, is named rather than failing the batch. */
 export async function applyEstimatedPricesAction(
   collectionId: string,
   offerIds: string[]
-): Promise<BulkOfferActionState> {
+): Promise<BulkOfferActionState & { raised: string[] }> {
   const session = await getSession();
   try {
     return await applyEstimatedPrices(session.user.id, collectionId, offerIds);
   } catch (e) {
     const message = fail(e, "Failed to set the prices.").message;
-    return { succeeded: [], skipped: offerIds.map((offerId) => ({ offerId, message })) };
+    return { succeeded: [], skipped: offerIds.map((offerId) => ({ offerId, message })), raised: [] };
   }
 }
 
