@@ -2202,7 +2202,9 @@ state. The filters, the ticks and the actions are the same on every tab.
 being prepared whose requirements are all met — priced, every stamp linked, covers checked, texts
 within the platform's limits and no set sold elsewhere. Missing photos do not keep an offer out:
 **List on …** makes them and marks the offer ready on the way, so there is no need to press **Mark
-ready** first. Its count shows while the tab is open, and every row names its state.
+ready** first. Its count shows while the tab is open, and every row names its state. **No price yet**
+and the links filter are not offered on this tab, since its offers are all priced and linked; they
+come back as you left them on the other tabs.
 
 Each row shows:
 
