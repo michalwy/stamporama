@@ -1,6 +1,12 @@
 "use client";
 
-import { colnectMarketHeadline, priceUnder, type OfferColnectMarket } from "@/lib/colnect-market-rules";
+import { useState } from "react";
+import {
+  colnectMarketHeadline,
+  colnectMarketHeadlineTotal,
+  priceUnder,
+  type OfferColnectMarket,
+} from "@/lib/colnect-market-rules";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { Icon } from "@/app/icons";
@@ -73,6 +79,7 @@ function Figure({
 
 export function PrepareColnectMarket({
   market,
+  marketUrl,
   status,
   assistantPresent,
   disabled,
@@ -80,6 +87,8 @@ export function PrepareColnectMarket({
   onApply,
 }: {
   market: OfferColnectMarket;
+  /** Colnect's market page for the offer's first stamp (#2848), or null. */
+  marketUrl?: string | null;
   status: MarketReadStatus;
   /** The Assistant's version on this page, or null without it. */
   assistantPresent: string | null;
@@ -88,6 +97,8 @@ export function PrepareColnectMarket({
   /** Set the offer's price — the write a typed price makes. */
   onApply: (amount: string) => void;
 }) {
+  // A set's stamps one per line, folded away behind the whole offer's figure (#2848).
+  const [showItems, setShowItems] = useState(false);
   if (market.targets.length === 0) {
     return (
       <div style={LINE}>
@@ -128,6 +139,17 @@ export function PrepareColnectMarket({
 
   const items = read ? colnectMarketHeadline(market.view) : [];
   const several = items.length > 1;
+  const total = colnectMarketHeadlineTotal(items);
+  const shownItems = total && !showItems ? [] : items;
+
+  // Colnect's own market page for the first stamp (#2848) — the collector's click, never a read.
+  const pageLink = marketUrl ? (
+    <Tooltip content={`Open Colnect's market for ${market.targets[0]?.label ?? "the first stamp"} in a new tab`} align="end">
+      <a href={marketUrl} target="_blank" rel="noopener noreferrer" style={{ ...LINK_BTN, fontWeight: 400 }}>
+        Colnect market ↗
+      </a>
+    </Tooltip>
+  ) : null;
 
   const failure = status.kind === "failed" && !busy ? (
     <span style={{ color: "var(--color-error)" }}>{status.message}</span>
@@ -135,7 +157,28 @@ export function PrepareColnectMarket({
 
   return (
     <div style={LINE}>
-      {items.map((item, i) => (
+      {total && (
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "baseline", gap: "0.375rem" }}>
+          <Tooltip
+            content={`Each stamp's lowest price and median in this offer's condition, added up${
+              total.priced < total.of ? ` — ${total.priced} of the ${total.of} stamps have offers on Colnect` : ""
+            }`}
+            align="end"
+          >
+            <span style={MUTED}>Colnect · whole offer{total.priced < total.of ? ` (${total.priced} of ${total.of})` : ""}:</span>
+          </Tooltip>
+          <span style={MUTED}>lowest</span>
+          <Figure amount={total.lowest} market={market} disabled={disabled} onApply={onApply} />
+          <span style={MUTED}>· med</span>
+          <Figure amount={total.median} market={market} disabled={disabled} onApply={onApply} />
+          <button type="button" tabIndex={-1} onClick={() => setShowItems(!showItems)} style={{ ...LINK_BTN, fontWeight: 400 }}>
+            {showItems ? "hide stamps" : `${items.length} stamps…`}
+          </button>
+          {!showItems && pageLink}
+          {!showItems && control}
+        </div>
+      )}
+      {shownItems.map((item, i) => (
         <div key={item.colnectId} style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "baseline", gap: "0.375rem" }}>
           <span style={MUTED}>Colnect{several ? ` · ${item.label}` : ""}:</span>
           {item.unread ? (
@@ -167,11 +210,17 @@ export function PrepareColnectMarket({
               </span>
             ))
           )}
-          {/* Read again from the end of the last item's line. */}
-          {i === items.length - 1 && control}
+          {/* The page link and Read again at the end of the last item's line. */}
+          {i === shownItems.length - 1 && pageLink}
+          {i === shownItems.length - 1 && control}
         </div>
       ))}
-      {items.length === 0 && control}
+      {items.length === 0 && (
+        <div style={{ display: "flex", gap: "0.375rem", alignItems: "baseline" }}>
+          {pageLink}
+          {control}
+        </div>
+      )}
       {failure}
     </div>
   );

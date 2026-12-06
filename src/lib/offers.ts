@@ -4466,6 +4466,9 @@ export interface PrepareOffer {
   /** The Colnect market card's content (#2454), on an offer on Colnect only — what the row's market
    *  line is drawn from (#2808). Nothing is read for it: a read is the collector's to ask for. */
   colnectMarket: OfferColnectMarket | null;
+  /** Colnect's market page for the offer's first stamp linked to Colnect, in the offer's condition
+   *  (#2848) — a row's quick way there, opened by the collector's click only. */
+  colnectMarketUrl: string | null;
   /** How many rows the offer's Items card has (`stamp × condition`, #423) — 0 where the platform
    *  lists by category or the offer holds nothing, and the row then offers no Items window (#2810). */
   platformItemCount: number;
@@ -5112,6 +5115,10 @@ async function buildPrepareOffers(
       conditions: offerConditionCounts(sets.flatMap((s) => s.items.map((li) => li.item))),
       titleTranslations: titleGaps.get(row.id) ?? { language: null, gaps: [] },
       colnectMarket: marketInputs.has(row.id) ? buildOfferColnectMarket(marketInputs.get(row.id)!, marketNames) : null,
+      colnectMarketUrl:
+        row.platform.platformModule === COLNECT_PLATFORM_MODULE
+          ? (platformItemsByRow.get(row.id)?.find((i) => i.marketUrl)?.marketUrl ?? null)
+          : null,
       platformItemCount: platformItemsByRow.get(row.id)?.length ?? 0,
     };
   });

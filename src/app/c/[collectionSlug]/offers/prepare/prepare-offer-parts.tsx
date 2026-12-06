@@ -323,6 +323,7 @@ export const PreparePriceField = forwardRef<
       {market && offer.colnectMarket && (
         <PrepareColnectMarket
           market={offer.colnectMarket}
+          marketUrl={offer.colnectMarketUrl}
           status={market.status}
           assistantPresent={market.assistantPresent}
           disabled={isPending}
