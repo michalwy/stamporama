@@ -634,3 +634,52 @@ export interface OfferColnectMarket {
   /** The offer's currency, which every figure on the card is in. */
   currency: string;
 }
+
+// ── A Prepare row's line (#2808) ──────────────────────────────────────────────────────────────────
+
+/** One condition of an item, as a Prepare row states it: the figures beside the strip, no strip. */
+export interface MarketHeadlineRow {
+  key: string;
+  name: string;
+  colnectGrade: string | null;
+  lowest: string | null;
+  median: string | null;
+  count: number;
+  ownCount: number;
+}
+
+/** One Colnect item of an offer, as a Prepare row states it. */
+export interface MarketHeadlineItem {
+  colnectId: string;
+  label: string;
+  /** The item is not in the last read — read again to see it. */
+  unread: boolean;
+  /** The offer's own condition(s) of the item — the rows the offer's card highlights. Empty when the
+   *  offer's condition maps to no Colnect grade, which the offer's screen shows in full. */
+  rows: MarketHeadlineRow[];
+}
+
+/**
+ * What a row of the Prepare screen says about a read (#2808): per item, only the condition the offer
+ * is in — the highlighted row of the offer's card (#2463), the one it prices from — with its lowest
+ * price, its median and its number of offers. The other conditions and the strip stay on the offer's
+ * own screen: a row of a long list has room for the figure the price is set from and little else.
+ */
+export function colnectMarketHeadline(view: ColnectMarketView): MarketHeadlineItem[] {
+  return view.items.map((item) => ({
+    colnectId: item.colnectId,
+    label: item.label,
+    unread: item.rows === null,
+    rows: (item.rows ?? [])
+      .filter((row) => row.highlighted)
+      .map((row) => ({
+        key: row.key,
+        name: row.name,
+        colnectGrade: row.colnectGrade,
+        lowest: row.lowest,
+        median: row.median,
+        count: row.count,
+        ownCount: row.ownCount,
+      })),
+  }));
+}

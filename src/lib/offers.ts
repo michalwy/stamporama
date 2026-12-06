@@ -227,7 +227,12 @@ import {
 import { facebookDefaultStartingPrice, isFacebookLotPosted } from "./facebook-post-rules";
 import { pruneFacebookLotPhotos, syncFacebookPostLotPhotos } from "./facebook-lot-photos";
 import type { PlanDrift } from "./offer-generator-rules";
-import { getOfferColnectMarket } from "./colnect-market";
+import {
+  buildOfferColnectMarket,
+  getOfferColnectMarket,
+  loadConditionNamesByGrade,
+  needsConditionNames,
+} from "./colnect-market";
 import type { OfferColnectMarket } from "./colnect-market-rules";
 
 // Server-side domain logic for **offer-owned composition** (ADR-0013, supersedes ADR-0012 §1–§2).
@@ -4449,6 +4454,9 @@ export interface PrepareOffer {
    *  while the title follows its template ({@link offersPrintedTextGaps}); a hand-written title
    *  holds none of the template's names (#1941). */
   titleTranslations: { language: string | null; gaps: TitleFallback[] };
+  /** The Colnect market card's content (#2454), on an offer on Colnect only — what the row's market
+   *  line is drawn from (#2808). Nothing is read for it: a read is the collector's to ask for. */
+  colnectMarket: OfferColnectMarket | null;
 }
 
 export interface PrepareOfferFilters {
@@ -4509,11 +4517,15 @@ const PREPARE_OFFER_SELECT = {
   currency: true,
   readyAfterPhotosAt: true,
   readyAfterPhotosRefusal: true,
+  // The last Colnect market read (#2454), drawn on the row (#2808).
+  colnectMarketRead: true,
+  colnectMarketReadAt: true,
   platform: {
     select: {
       name: true,
       platformModule: true,
       minimumPrice: true,
+      marketPriceStep: true,
       maxTitleLength: true,
       maxDescriptionLength: true,
       maxPrivateNoteLength: true,
@@ -4705,6 +4717,26 @@ async function buildPrepareOffers(
   const readiness = await readOfferPhotoReadinessMany(rows.map((row) => row.id));
   const photoGates = new Map(rows.map((row) => [row.id, photoGateOf(readiness.get(row.id))]));
 
+  // The Colnect market reads (#2808): each Colnect row's items and its last read, the condition names
+  // loaded once for the page and only when a row has a read to draw.
+  const marketInputs = new Map(
+    rows
+      .filter((row) => row.platform.platformModule === COLNECT_PLATFORM_MODULE)
+      .map((row) => [
+        row.id,
+        {
+          platformItems: platformItemsFor(row.sets, labeller, conditionMap, catalogIds),
+          read: row.colnectMarketRead,
+          readAt: row.colnectMarketReadAt,
+          step: row.platform.marketPriceStep?.toFixed(2) ?? null,
+          currency: row.currency,
+        },
+      ])
+  );
+  const marketNames = [...marketInputs.values()].some(needsConditionNames)
+    ? await loadConditionNamesByGrade(collectionId)
+    : new Map<string, string[]>();
+
   return rows.map((row) => {
     const platformModule = row.platform.platformModule;
     const sets = row.sets.map((s) => {
@@ -4807,6 +4839,7 @@ async function buildPrepareOffers(
       itemIds: sets.flatMap((s) => s.items.map((li) => li.itemId)),
       conditions: offerConditionCounts(sets.flatMap((s) => s.items.map((li) => li.item))),
       titleTranslations: titleGaps.get(row.id) ?? { language: null, gaps: [] },
+      colnectMarket: marketInputs.has(row.id) ? buildOfferColnectMarket(marketInputs.get(row.id)!, marketNames) : null,
     };
   });
 }

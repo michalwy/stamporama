@@ -32,6 +32,9 @@ import {
 import { OffersCoverWalk } from "../[offerId]/offer-cover-walk";
 import { anyMarketTrend, PriceStripTrendColumn } from "../[offerId]/offer-price-table";
 import { PrepareOfferRow } from "./prepare-offer-row";
+import { usePrepareMarketReads } from "./use-prepare-market-reads";
+import { useAssistantPresence } from "../assistant-handoff";
+import { MARKET_READS_PER_RUN } from "@/lib/colnect-market-queue";
 import { priceListStep } from "@/lib/price-list-step";
 
 // The Prepare screen (#1894). Preparing offers used to be priced one at a time — filter the Offers
@@ -45,6 +48,9 @@ import { priceListStep } from "@/lib/price-list-step";
 //
 // Covers are checked from here too (#1942): a row opens its offer's walk, and *Check covers* walks the
 // ticked offers' unchecked photos in one pass.
+//
+// So is Colnect's market (#2808), on demand only: a row's own button reads that offer, *Check Colnect
+// market* the ticked ones, one after another — never the screen loading or scrolling.
 
 const BULK_BTN: React.CSSProperties = {
   display: "inline-flex",
@@ -99,7 +105,8 @@ export function PreparePanel({
   const searchParams = useSearchParams();
   const { toast } = useToast();
   const [isPending, startTransition] = useTransition();
-  const { invalidateAll, settlePreparePrice } = useInvalidateOffers();
+  const { invalidateAll, settlePreparePrice, settlePrepareMarket } = useInvalidateOffers();
+  const assistantPresent = useAssistantPresence();
 
   const { data: platforms = [] } = useOfferPlatforms(collectionId);
   // The platform is the Offers list's own remembered filter (#325), as the bulk listing workspace's
@@ -210,6 +217,23 @@ export function PreparePanel({
       const n = result.succeeded.length;
       if (n > 0) toast({ message: `${n} offer${n === 1 ? "" : "s"} priced at ${n === 1 ? "its" : "their"} estimated value` });
     });
+  }
+
+  /* ── Colnect market reads (#2808) ────────────────────────────────────────────────────────────── */
+  const marketReads = usePrepareMarketReads(collectionId, rows, (offerId, market) =>
+    void settlePrepareMarket(collectionId, offerId, market)
+  );
+  /** Ticked and with a stamp linked to Colnect — what *Check Colnect market* reads. */
+  const marketReadable = selectedInView.filter((o) => (o.colnectMarket?.targets.length ?? 0) > 0);
+  const anyColnect = rows.some((r) => r.colnectMarket !== null);
+
+  function readMarkets() {
+    const dropped = marketReads.read(marketReadable);
+    if (dropped > 0) {
+      toast({
+        message: `${dropped} offer${dropped === 1 ? " was" : "s were"} not queued — at most ${MARKET_READS_PER_RUN} are read in one run`,
+      });
+    }
   }
 
   /** Mark the ticked offers in view ready (#1893): missing photos are generated first and the offer
@@ -462,6 +486,37 @@ export function PreparePanel({
                             Check covers{coverCount > 0 ? ` (${coverCount})` : ""}
                           </button>
                         </Tooltip>
+                        {anyColnect && (
+                          <Tooltip
+                            content={
+                              !assistantPresent
+                                ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
+                                : marketReadable.length > 0
+                                  ? `Read Colnect's market for the ticked offers, one after another in your own Colnect session — at most ${MARKET_READS_PER_RUN} in a run, a failed read stops the rest.`
+                                  : "None of the ticked offers is on Colnect with a stamp linked to Colnect."
+                            }
+                          >
+                            <button
+                              type="button"
+                              onClick={readMarkets}
+                              disabled={!assistantPresent || marketReadable.length === 0}
+                              style={{
+                                ...BULK_BTN,
+                                ...(!assistantPresent || marketReadable.length === 0
+                                  ? { cursor: "default", color: "var(--color-text-muted)" }
+                                  : {}),
+                              }}
+                            >
+                              <Icon name="assistant" size="sm" /> Check Colnect market
+                              {marketReadable.length > 0 ? ` (${marketReadable.length})` : ""}
+                            </button>
+                          </Tooltip>
+                        )}
+                        {marketReads.pending > 1 && (
+                          <button type="button" onClick={marketReads.cancel} style={LINK_BTN}>
+                            Stop reading ({marketReads.pending - 1} waiting)
+                          </button>
+                        )}
                         <Tooltip content="Mark the ticked offers ready. Missing or out-of-date photos are generated first, and the offer turns ready once they are done; an offer that cannot be readied is named below.">
                           <button type="button" onClick={markReady} disabled={isPending} style={BULK_BTN}>
                             <Icon name="check" size="sm" />{" "}
@@ -518,6 +573,11 @@ export function PreparePanel({
                     onStep={(step) => focusStep(offer.id, step)}
                     onSaved={(field, value) => void settlePreparePrice(collectionId, offer.id, field, value)}
                     onChanged={() => void invalidateAll(collectionId)}
+                    market={{
+                      status: marketReads.status(offer.id),
+                      assistantPresent,
+                      onRead: () => void marketReads.read([offer]),
+                    }}
                   />
                 ))}
               </PriceStripTrendColumn.Provider>
@@ -530,6 +590,8 @@ export function PreparePanel({
           )}
         </div>
       </div>
+      {/* The one handoff node the Assistant answers market reads on (#2454, #2808). */}
+      {marketReads.node}
       {walking && (
         <OffersCoverWalk
           collectionId={collectionId}

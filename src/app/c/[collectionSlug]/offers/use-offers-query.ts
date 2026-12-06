@@ -1034,6 +1034,26 @@ export function useInvalidateOffers() {
         predicate: (query) => query.queryKey[2] !== "prepare",
       });
     },
+    /** A Colnect market read kept from a Prepare row (#2808): that row's market line written in place,
+     *  and no other Prepare row read again — a read is not a price. */
+    settlePrepareMarket: (collectionId: string, offerId: string, colnectMarket: PrepareOffer["colnectMarket"]) => {
+      queryClient.setQueriesData<InfiniteData<{ items: PrepareOffer[]; nextCursor: string | null }>>(
+        { queryKey: ["offers", collectionId, "prepare"] },
+        (data) =>
+          data && {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              items: page.items.map((o) => (o.id === offerId ? { ...o, colnectMarket } : o)),
+            })),
+          }
+      );
+      // The offer's own screen draws the same read: marked stale, read when it is next opened.
+      return queryClient.invalidateQueries({
+        queryKey: offerKeys.all(collectionId),
+        predicate: (query) => query.queryKey[2] !== "prepare",
+      });
+    },
     /** A price typed on a lot's row of a post's screen (#2031): written into the lot's row at once, as
      *  {@link settlePreparePrice} does, and then the lot settled as any change to it is. */
     settlePostLotPrice: (

@@ -21,6 +21,7 @@ import { languageLabel } from "@/lib/languages";
 import { OfferCoverWalk } from "../[offerId]/offer-cover-walk";
 import { PrepareOfferCopies } from "./prepare-offer-copies";
 import { PreparePriceField, PrepareReadiness, PrepareTitleField } from "./prepare-offer-parts";
+import type { MarketReadStatus } from "@/lib/colnect-market-queue";
 
 /** How many pictures a row draws before it says how many more there are. */
 const STRIP_PICTURES = 4;
@@ -73,9 +74,11 @@ export const PrepareOfferRow = forwardRef<
     /** Something other than the price changed — the title, a translation behind it, or the covers —
      *  so the row is read again: each is part of the ready gate (#636, #1665). */
     onChanged: () => void;
+    /** The row's Colnect market read (#2808): where it stands, and the press that asks for it. */
+    market: { status: MarketReadStatus; assistantPresent: string | null; onRead: () => void };
   }
 >(function PrepareOfferRow(
-  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged },
+  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market },
   ref
 ) {
   const auction = isAuctionListing(offer.listingType);
@@ -266,7 +269,7 @@ export const PrepareOfferRow = forwardRef<
             <PrepareReadiness offer={offer} onCheckCovers={() => setCheckingCovers(true)} />
           </div>
 
-          <PreparePriceField ref={ref} offer={offer} onStep={onStep} onSaved={onSaved} />
+          <PreparePriceField ref={ref} offer={offer} onStep={onStep} onSaved={onSaved} market={market} />
         </div>
       </div>
 

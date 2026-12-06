@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   axisPosition,
   axisZones,
+  colnectMarketHeadline,
   colnectMarketView,
   dotAreaScale,
   dotDiameter,
@@ -374,5 +375,39 @@ describe("the offer's price zones on the market's axis (#2523)", () => {
     ]);
     const dot = axisPosition(axis, "3.50")!.position;
     assert.equal(zones.find((z) => z.start <= dot && dot <= z.end)?.key, "aboveCatalogue");
+  });
+});
+
+describe("colnectMarketHeadline (#2808)", () => {
+  const read = (): StoredColnectMarketRead =>
+    store([
+      offer({ amount: "0.40" }),
+      offer({ saleCode: "a", amount: "0.55" }),
+      offer({ saleCode: "b", amount: "0.90" }),
+      offer({ saleCode: "c", amount: "0.30", seller: "michalwy" }),
+      offer({ saleCode: "d", grade: "1", gradeLabel: "MNH - Mint Never Hinged", amount: "2.00" }),
+    ]);
+  const names = new Map([["4", ["Used"]]]);
+
+  it("states the offer's own condition only: lowest, median, offers, own listings apart", () => {
+    const view = colnectMarketView(read(), [{ colnectId: "60512", label: "Mi·PT 789", grades: ["4"] }], names);
+    assert.deepEqual(colnectMarketHeadline(view), [
+      {
+        colnectId: "60512",
+        label: "Mi·PT 789",
+        unread: false,
+        rows: [{ key: "4", name: "Used", colnectGrade: "U", lowest: "0.40", median: "0.55", count: 3, ownCount: 1 }],
+      },
+    ]);
+  });
+
+  it("says an item is not in the read, and states none of its conditions", () => {
+    const view = colnectMarketView(read(), [{ colnectId: "999", label: "Mi·PT 1", grades: ["4"] }], names);
+    assert.deepEqual(colnectMarketHeadline(view), [{ colnectId: "999", label: "Mi·PT 1", unread: true, rows: [] }]);
+  });
+
+  it("states no row for an item whose condition maps to no Colnect grade", () => {
+    const view = colnectMarketView(read(), [{ colnectId: "60512", label: "x", grades: [] }], names);
+    assert.deepEqual(colnectMarketHeadline(view)[0].rows, []);
   });
 });
