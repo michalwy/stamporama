@@ -15,6 +15,7 @@ import { resolveAreaFilterIds } from "@/app/c/[collectionSlug]/shared/area-helpe
 import { useSubtreeScope } from "@/app/c/[collectionSlug]/shared/subtree-scope";
 import { useListAreaYearFilter } from "@/app/c/[collectionSlug]/shared/use-list-area-year-filter";
 import { usePersistedCollectionValue } from "@/app/c/[collectionSlug]/shared/use-persisted-collection-value";
+import { usePersistedFilterParams } from "@/app/c/[collectionSlug]/shared/use-persisted-filter-params";
 import { FilterChip, FILTER_CONTROL_STYLE } from "@/app/c/[collectionSlug]/shared/filter-chip";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { ConfirmDialog } from "@/app/dialog-shell";
@@ -131,6 +132,10 @@ const TABS: { key: ListingTab; label: string }[] = [
   { key: "listable", label: "Ready for listing" },
 ];
 
+/** The filters the screen keeps only in the address, remembered per collection (#2850) — area, year
+ *  and platform have memories of their own, shared with the other lists. */
+const REMEMBERED_FILTER_KEYS = ["tab", "noPrice", "links", "group"] as const;
+
 function readTab(value: string | null): ListingTab {
   return value === "preparing" || value === "ready" || value === "listable" ? value : "both";
 }
@@ -166,9 +171,20 @@ export function ListingPanel({
     (platformFromUrl ??
       (storedPlatform && platforms.some((p) => p.id === storedPlatform) ? storedPlatform : "")) ||
     undefined;
-  // The Facebook group, only while the platform is Facebook (#1544) — URL-only, being a narrowing
-  // of the platform rather than a filter of its own.
-  const groupParam = searchParams.get("group") || undefined;
+  // The tab and the narrowings are remembered per collection (#2850, the owner on 2026-12-06), the
+  // Copies list's rule (#693): the URL wins where it names one, the stored set fills in otherwise, and
+  // `updateParams` — the one funnel every filter control writes through — stores the set after each
+  // change.
+  const { readParam, remember } = usePersistedFilterParams(
+    "listing-filters",
+    collectionId,
+    REMEMBERED_FILTER_KEYS,
+    searchParams
+  );
+  // The Facebook group, only while the platform is Facebook (#1544). A remembered one applies only
+  // while it is one of the platform's groups: the platform is remembered apart, and the Offers list
+  // can change it.
+  const storedGroup = searchParams.has("group") ? null : readParam("group");
   const { data: groupChoices } = useQuery({
     queryKey: ["facebook-group-choices", collectionId, platformId ?? "", null],
     queryFn: async () => {
@@ -179,20 +195,23 @@ export function ListingPanel({
     staleTime: 30_000,
   });
   const groups = groupChoices?.isFacebook ? groupChoices.groups : [];
+  const groupParam =
+    (storedGroup ? (groups.some((g) => g.id === storedGroup) ? storedGroup : undefined) : searchParams.get("group")) ||
+    undefined;
   const groupId = platformId ? groupParam : undefined;
   // Which states are shown (#2811); Both unless the address names one.
-  const tab = readTab(searchParams.get("tab"));
+  const tab = readTab(readParam("tab"));
   // Ready for listing holds only priced, fully linked offers (#2822), so *No price yet* and the links
   // narrowing would contradict it (#2829): they are not offered there and not applied, but stay in
   // the address, so they are back on the tab they were set on.
   const listableTab = tab === "listable";
-  const noPrice = !listableTab && searchParams.get("noPrice") === "1";
+  const noPrice = !listableTab && readParam("noPrice") === "1";
   // Linked or not (#2810) — asked only of a platform that lists against a catalogue, where an unlinked
   // stamp is what stops a listing; kept in the URL like the other narrowings.
   const platformModule = platforms.find((p) => p.id === platformId)?.platformModule ?? null;
   const linksApply = usesPlatformCatalogue(platformModule);
   const platformName = platforms.find((p) => p.id === platformId)?.name ?? null;
-  const linksParam = searchParams.get("links");
+  const linksParam = readParam("links");
   const links =
     linksApply && !listableTab && (linksParam === "linked" || linksParam === "missing") ? linksParam : undefined;
 
@@ -216,10 +235,11 @@ export function ListingPanel({
         if (value) params.set(key, value);
         else params.delete(key);
       }
+      remember(updates);
       const qs = params.toString();
       router.push(`/c/${collectionSlug}/offers/listing${qs ? `?${qs}` : ""}`);
     },
-    [router, collectionSlug, searchParams]
+    [router, collectionSlug, searchParams, remember]
   );
 
   const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading } = usePrepareOffersInfinite(
