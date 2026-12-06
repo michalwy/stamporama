@@ -2373,6 +2373,10 @@ top of the window as you scroll. These actions act on the ticked offers in view:
   through the Assistant as they stand are left out, and a message says how many.
 - **↻ Regenerate photos**, **↓ ZIP** and, on Delcampe, **↓ Easy Uploader bundle** — see
   [Batch photo actions](#batch-photo-actions) and [Exporting a Delcampe batch](#exporting-a-delcampe-batch).
+- **Delete offers (N)**, last and in red, permanently removes the ticked offers and their sets after a
+  confirmation, as **Delete** on the Offers list does. The copies stay in your inventory. An offer with
+  a sold set is skipped, named under the bar and left ticked; withdraw it instead. The button waits
+  while a listing or a **Link all** is running.
 
 As on the Offers list, changing a filter never unticks anything: ticks the filter is hiding are kept,
 and the actions only reach the rows you can see.

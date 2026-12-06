@@ -320,6 +320,43 @@ export function ListingPanel({
 
   /* ── Listing (#2811, the Bulk listing workspace's #322/#407/#412) ─────────────────────────────── */
   const [actionError, setActionError] = useState<string | undefined>();
+  /** *Delete (N)* is asking for confirmation (#2824). */
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  /** Delete the ticked offers in view (#2824) — the Offers list's own bulk delete (#1031): an offer
+   *  with a sold set is refused and named against its row, and exactly the refused ones stay ticked.
+   *  The copies stay in the inventory. */
+  function deleteTicked() {
+    const batch = selectedInView;
+    if (batch.length === 0) return;
+    const noById = new Map(batch.map((o) => [o.id, o.offerNo] as const));
+    setActionError(undefined);
+    startTransition(async () => {
+      const { deleteOffersAction } = await import("@/app/actions/offers");
+      const result = await deleteOffersAction(batch.map((o) => o.id));
+      invalidateAll(collectionId);
+      if (result.succeeded.length === 0) {
+        // Nothing went: the reason stays in the dialog, next to the decision that met it.
+        setActionError(
+          result.skipped.length === 1
+            ? result.skipped[0].message
+            : `None of these ${batch.length} offers could be deleted.`
+        );
+        return;
+      }
+      setConfirmDelete(false);
+      setBulkSkips(result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
+      setSelection((prev) =>
+        keptAfterBulkRun(
+          prev,
+          batch.map((o) => o.id),
+          result.skipped.map((s) => s.offerId)
+        )
+      );
+      const n = result.succeeded.length;
+      toast({ message: `${n} offer${n === 1 ? "" : "s"} deleted — their copies are still in inventory` });
+    });
+  }
   const [publishing, setPublishing] = useState<PrepareOffer | null>(null);
   const [kitFor, setKitFor] = useState<PrepareOffer | null>(null);
   // An offer saved on the platform activates itself (#412) and leaves the list; the photo step (#727)
@@ -670,7 +707,7 @@ export function ListingPanel({
           </ul>
         </div>
       )}
-      {actionError && !publishing && !confirmRegenerate && (
+      {actionError && !publishing && !confirmRegenerate && !confirmDelete && (
         <p style={{ ...NOTICE, borderColor: "var(--color-error)", background: "var(--color-error-soft)", color: "var(--color-error)" }}>
           {actionError}
         </p>
@@ -929,6 +966,24 @@ export function ListingPanel({
                             </button>
                           </Tooltip>
                         )}
+                        {/* Last and in red, as on the Offers list (#2824): the one action here that
+                            cannot be undone. Held while a listing runs, which may be on a ticked row. */}
+                        <Tooltip
+                          content="Permanently remove the ticked offers and their sets. The copies stay in your inventory. An offer with a sold set is skipped and named."
+                          align="end"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActionError(undefined);
+                              setConfirmDelete(true);
+                            }}
+                            disabled={isPending || listingBusy || walk.current !== null}
+                            style={{ ...BULK_BTN, color: "var(--color-error)" }}
+                          >
+                            <Icon name="delete" size="sm" /> Delete offers ({selectedInView.length})
+                          </button>
+                        </Tooltip>
                       </div>
                     )}
                   </>
@@ -1164,6 +1219,24 @@ export function ListingPanel({
             }
           }}
           onConfirm={publish}
+        />
+      )}
+      {confirmDelete && (
+        <ConfirmDialog
+          title={`Delete ${selectedInView.length} offer${selectedInView.length === 1 ? "" : "s"}`}
+          message="This permanently removes these offers and their sets. The copies stay in your inventory. This cannot be undone. An offer with a sold set is skipped and named — withdraw it instead."
+          actionLabel="Delete offers"
+          pendingLabel="Deleting…"
+          variant="destructive"
+          isPending={isPending}
+          error={actionError}
+          onConfirm={deleteTicked}
+          onClose={() => {
+            if (!isPending) {
+              setConfirmDelete(false);
+              setActionError(undefined);
+            }
+          }}
         />
       )}
       {/* Regenerating replaces stored images that may already be live in a listing (#311), and a
