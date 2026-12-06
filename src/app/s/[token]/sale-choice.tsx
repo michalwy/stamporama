@@ -103,6 +103,7 @@ export function LineSetChoice({
               key={option.offerSetId}
               className="ts-choice-opt"
               data-picked={isPicked ? "true" : undefined}
+              data-closed={open ? undefined : "true"}
             >
               <div className="ts-choice-pics">
                 <SharePhotos
@@ -115,16 +116,22 @@ export function LineSetChoice({
                   <span className="ts-choice-nopic">{labels.noScan}</span>
                 )}
               </div>
-              <label className="ts-choice-pick">
-                <input
-                  type="radio"
-                  name={`ss-choice-${line.lineId}`}
-                  checked={isPicked}
-                  disabled={!open || state.kind === "saving"}
-                  onChange={() => void save(option.offerSetId)}
-                />
-                {option.label}
-              </label>
+              {open ? (
+                <label className="ts-choice-pick">
+                  <input
+                    type="radio"
+                    name={`ss-choice-${line.lineId}`}
+                    checked={isPicked}
+                    disabled={state.kind === "saving"}
+                    onChange={() => void save(option.offerSetId)}
+                  />
+                  {option.label}
+                </label>
+              ) : (
+                // Closed (#2828): no radio at all, so nothing looks like it could still be pressed;
+                // the copy's number stays, and the pick keeps its badge.
+                <span className="ts-choice-pick ss-choice-closed">{option.label}</span>
+              )}
               {isPicked && (
                 <span className="ts-choice-badge ss-answered">{labels.picked}</span>
               )}

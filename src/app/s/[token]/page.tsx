@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { Lock } from "lucide-react";
 import { clientAddress, rateLimit } from "@/lib/rate-limit";
 import { recordShareLinkPageVisit } from "@/lib/share-link-page-visit";
 import { verifySaleShareToken } from "@/lib/sale-share";
@@ -115,10 +116,23 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
           <p className="ts-note">{labels.nothingLeft}</p>
         ) : (
           <>
-            {/* The question and the hint, said once for every line (#2770); once the question is
-                closed, the closed notice takes the hint's place. */}
-            <p className="ts-note">{labels.intro}</p>
-            <p className="ts-note">{view.open ? labels.hint : view.closedMessage}</p>
+            {/* The question and the hint, said once for every line (#2770). Once the question is
+                closed neither is true any more, so both give way to a banner a buyer cannot miss
+                (#2828): a lock, a title and why. */}
+            {view.open ? (
+              <>
+                <p className="ts-note">{labels.intro}</p>
+                <p className="ts-note">{labels.hint}</p>
+              </>
+            ) : (
+              <div className="ss-closed" role="status">
+                <Lock className="ss-closed-icon" size={22} strokeWidth={2} aria-hidden="true" />
+                <div>
+                  <p className="ss-closed-title">{view.closedTitle}</p>
+                  <p className="ss-closed-text">{view.closedMessage}</p>
+                </div>
+              </div>
+            )}
             <hr className="ts-rule" />
             {view.lines.map((line) => (
               <section key={line.lineId} className="ss-line">

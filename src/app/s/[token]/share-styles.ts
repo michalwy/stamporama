@@ -61,4 +61,24 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
 }
 /* Said once the buyer has answered, beside the option they chose. */
 .ss-answered { color: var(--color-success); font-weight: 600; }
+/* The question is closed (#2828): said in a banner at the top rather than in a grey line among the
+   notes, which buyers read past. */
+.ss-closed {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 1rem 0 0.5rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--color-warning-border);
+  border-left-width: 4px;
+  border-radius: 0.5rem;
+  background: var(--color-warning-soft);
+}
+.ss-closed-icon { flex: 0 0 auto; color: var(--color-warning); margin-top: 0.1rem; }
+.ss-closed-title { margin: 0; font-size: 1rem; font-weight: 700; color: var(--color-warning); }
+.ss-closed-text { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--color-text-primary); }
+/* While closed, a copy is something to look at, not to pick: no pointer, and the copies the buyer
+   did not pick step back so the pick is the one that reads. */
+.ss-choice-closed { cursor: default; font-weight: 600; }
+.ts-choice-opt[data-closed="true"]:not([data-picked="true"]) { opacity: 0.55; }
 `;
