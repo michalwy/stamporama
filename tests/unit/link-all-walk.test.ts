@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { linkWalkStamps, linkWalkSummary, type LinkWalkItem } from "../../src/lib/link-all-walk";
+import {
+  LINK_WALK_MIN_GAP_MS,
+  linkWalkStamps,
+  linkWalkSummary,
+  linkWalkWaitMs,
+  type LinkWalkItem,
+} from "../../src/lib/link-all-walk";
 
 function item(over: Partial<LinkWalkItem> & { stampId: string }): LinkWalkItem {
   return {
@@ -71,5 +77,17 @@ describe("linkWalkSummary", () => {
     assert.equal(linkWalkSummary(3, 2, 1), "3 waiting · 2 linked · 1 skipped");
     assert.equal(linkWalkSummary(0, 4, 0), "4 linked");
     assert.equal(linkWalkSummary(0, 0, 0), "");
+  });
+});
+
+describe("linkWalkWaitMs (#2842)", () => {
+  it("counts the gap from one open to the next, the time on the page included", () => {
+    assert.equal(linkWalkWaitMs(null, 1_000), 0, "the first search opens at once");
+    assert.equal(linkWalkWaitMs(10_000, 13_000, 8_000), 5_000);
+    assert.equal(linkWalkWaitMs(10_000, 18_000, 8_000), 0);
+    assert.equal(linkWalkWaitMs(10_000, 30_000, 8_000), 0, "a page matched slowly holds nothing back");
+  });
+  it("defaults to the walk's own gap", () => {
+    assert.equal(linkWalkWaitMs(0, 0), LINK_WALK_MIN_GAP_MS);
   });
 });

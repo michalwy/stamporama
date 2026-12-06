@@ -2296,6 +2296,11 @@ them and press **Link all (N)** on the selection bar: their unlinked stamps join
 order. A stamp you cannot link (Colnect has no such item, say) never holds the walk up: press **Skip to next stamp**
 and the next search opens.
 
+So that Colnect never sees pages opened faster than a person would open them, the walk keeps at
+least **8 seconds** between two searches it opens. The time is counted from one search opening to the
+next, so the time you spend matching on a page counts: if you took longer than that, the next search
+opens at once. Otherwise the strip counts down (*next search in 5 s*) until it opens.
+
 Keep the Listing screen open until the walk ends — in a background tab is fine. Each match is saved
 the moment you make it, but it is this screen that hands the Assistant the next search, so leaving it
 stops the stamps still waiting (the ones already linked stay linked).

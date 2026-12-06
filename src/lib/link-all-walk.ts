@@ -65,3 +65,17 @@ export function linkWalkSummary(waiting: number, linked: number, skipped: number
     .filter(Boolean)
     .join(" · ");
 }
+
+/**
+ * The least time between two Colnect searches the walk opens (#2842, the owner on 2026-12-06: Colnect
+ * must not see pages opened faster than a person would open them). Counted from one **open** to the
+ * next — time spent matching on a page counts towards it, so a stamp that took longer than this to
+ * match opens the next search at once.
+ */
+export const LINK_WALK_MIN_GAP_MS = 8_000;
+
+/** How long to hold the next search back: what is left of the gap since the last one opened, or 0. */
+export function linkWalkWaitMs(lastOpenedAt: number | null, now: number, gap: number = LINK_WALK_MIN_GAP_MS): number {
+  if (lastOpenedAt === null) return 0;
+  return Math.max(0, lastOpenedAt + gap - now);
+}

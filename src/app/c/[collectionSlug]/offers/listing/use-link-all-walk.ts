@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { linkWalkStamps, type LinkWalkStamp } from "@/lib/link-all-walk";
+import { linkWalkStamps, linkWalkWaitMs, type LinkWalkStamp } from "@/lib/link-all-walk";
 import { useAssistantMatch, useAssistantMatchSignal } from "../assistant-match-handoff";
 import { fetchOfferDetail, offerKeys, useInvalidateOffers } from "../use-offers-query";
 
@@ -24,9 +24,11 @@ interface WalkState {
   skipped: number;
   /** Why the last ⚡ added nothing, or failed to read its offer. */
   notice: string | null;
+  /** When `current`'s search opens, while it is held back for the gap between opens (#2842). */
+  heldUntil: number | null;
 }
 
-const IDLE: WalkState = { current: null, waiting: [], linked: 0, skipped: 0, notice: null };
+const IDLE: WalkState = { current: null, waiting: [], linked: 0, skipped: 0, notice: null, heldUntil: null };
 
 export function useLinkAllWalk(collectionId: string) {
   const queryClient = useQueryClient();
@@ -41,30 +43,64 @@ export function useLinkAllWalk(collectionId: string) {
     setWalkState(next);
   }, []);
 
+  // The pace (#2842): a search opens no sooner than the gap after the last one opened — the time
+  // spent matching counts — and is held back, with a countdown on the strip, for what is left of it.
+  const lastOpenedAt = useRef<number | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearHold = useCallback(() => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  }, []);
+  useEffect(() => clearHold, [clearHold]);
+
+  const open = useCallback(
+    (stamp: LinkWalkStamp) => {
+      lastOpenedAt.current = Date.now();
+      start(stamp.url, stamp.label, stamp.stampId);
+    },
+    [start]
+  );
+
   /** Open `next` (or end the walk), counting the stamp just left as linked or skipped. */
   const moveOn = useCallback(
     (from: WalkState, outcome: "linked" | "skipped" | null) => {
+      clearHold();
       const [next, ...rest] = from.waiting;
       const counted = {
         linked: from.linked + (outcome === "linked" ? 1 : 0),
         skipped: from.skipped + (outcome === "skipped" ? 1 : 0),
       };
-      if (next) {
-        setWalk({ ...from, ...counted, current: next, waiting: rest });
-        start(next.url, next.label, next.stampId);
-      } else {
-        setWalk({ ...from, ...counted, current: null, waiting: [] });
+      if (!next) {
+        setWalk({ ...from, ...counted, current: null, waiting: [], heldUntil: null });
         dismiss();
+        return;
       }
+      const now = Date.now();
+      const wait = linkWalkWaitMs(lastOpenedAt.current, now);
+      if (wait === 0) {
+        setWalk({ ...from, ...counted, current: next, waiting: rest, heldUntil: null });
+        open(next);
+        return;
+      }
+      // The previous search's handoff is over; the strip counts down instead.
+      dismiss();
+      setWalk({ ...from, ...counted, current: next, waiting: rest, heldUntil: now + wait });
+      holdTimer.current = setTimeout(() => {
+        holdTimer.current = null;
+        if (ref.current.current !== next) return;
+        setWalk({ ...ref.current, heldUntil: null });
+        open(next);
+      }, wait);
     },
-    [dismiss, setWalk, start]
+    [clearHold, dismiss, open, setWalk]
   );
 
   // A match landed — this walk's, or one the collector made from the toolbar icon. The rows re-read
   // either way; the walk moves on only while it has a stamp open, as the Items card's walk does.
   const onMatched = useCallback(() => {
     void invalidateAll(collectionId);
-    if (ref.current.current) moveOn(ref.current, "linked");
+    // Not while a search is held back (#2842): nothing of its is open yet to have been matched.
+    if (ref.current.current && ref.current.heldUntil === null) moveOn(ref.current, "linked");
   }, [collectionId, invalidateAll, moveOn]);
   useAssistantMatchSignal(onMatched);
 
@@ -117,9 +153,19 @@ export function useLinkAllWalk(collectionId: string) {
 
   /** Drop the open search and everything waiting. */
   const stop = useCallback(() => {
+    clearHold();
     setWalk(IDLE);
     dismiss();
-  }, [dismiss, setWalk]);
+  }, [clearHold, dismiss, setWalk]);
+
+  // A second's tick while a search is held back, so the countdown moves.
+  const [now, setNow] = useState(() => Date.now());
+  const held = walk.heldUntil !== null;
+  useEffect(() => {
+    if (!held) return;
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [held]);
 
   return {
     current: walk.current,
@@ -127,9 +173,13 @@ export function useLinkAllWalk(collectionId: string) {
     linked: walk.linked,
     skipped: walk.skipped,
     notice: walk.notice,
-    /** The Assistant's word on the open search: "Opening the search…", or what failed. */
-    message: handoff?.message ?? null,
-    failed: handoff?.state === "error",
+    /** The Assistant's word on the open search: "Opening the search…", or what failed — or, while it
+     *  is held back (#2842), how long until it opens. */
+    message:
+      walk.heldUntil !== null
+        ? `next search in ${Math.max(1, Math.ceil((walk.heldUntil - now) / 1000))} s (Colnect pace)…`
+        : (handoff?.message ?? null),
+    failed: walk.heldUntil === null && handoff?.state === "error",
     /** Something to show: a walk running, or a finished one's counts not yet dismissed. */
     shown: walk.current !== null || walk.linked + walk.skipped > 0 || walk.notice !== null,
     nodeRef,
