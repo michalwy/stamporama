@@ -54,7 +54,7 @@ function formatDate(d: Date): string {
 /**
  * Printable packing list for a sale (#330): the sold copies as a paper checklist, sectioned by
  * storage location so the sheet is a walk-order through the shelves — or by sold set (#2187), so a
- * parcel of several sets is packed with its sets apart — or not divided at all (#2834). The free
+ * parcel of several sets is packed with its sets apart — or not divided at all (#2838). The free
  * extras are a section of their own, last, on every one of them, and the rows inside a section read
  * in the order the collector picks. Everything is server-rendered — no filters,
  * no lazy loading — because the artifact is the printout; the interactive packing view lives on the
@@ -87,7 +87,7 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
   ]);
 
   const maps = buildAreaVendorMaps(areas, issuePrefixes);
-  // The free extras (#2408) are a section of their own on every division (#2834), printed last.
+  // The free extras (#2408) are a section of their own on every division (#2838), printed last.
   const list = buildPackingList(copies, areas, locations, maps, { locationLabel: "code", freeExtrasApart: true });
   const undivided = buildPackingList(copies, areas, locations, maps, {
     grouping: "none",

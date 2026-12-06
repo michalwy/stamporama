@@ -49,10 +49,10 @@ export const NO_LOCATION_LABEL = "No location";
 /** Label used for rows the transaction's own grouping does not place. */
 export const NO_GROUP_LABEL = "Ungrouped";
 
-/** Heading of the one division of a sheet that is not divided (#2834). */
+/** Heading of the one division of a sheet that is not divided (#2838). */
 export const ALL_COPIES_LABEL = "Sold copies";
 
-/** Heading and key of the free extras' own division (#2834), printed last whatever divides the
+/** Heading and key of the free extras' own division (#2838), printed last whatever divides the
  *  sheet. */
 export const FREE_EXTRAS_LABEL = "Free extras";
 export const FREE_EXTRAS_KEY = "__free__";
@@ -182,7 +182,7 @@ export interface PackingCopy {
   /** Given away as a free extra (#2408), which its row says. Absent outside a sale. */
   freeExtra?: boolean;
   /** The stamp's issue date, as far as it is known — what a sheet ordered by issue date reads
-   *  (#2834). Absent reads as unknown. */
+   *  (#2838). Absent reads as unknown. */
   issuedYear?: number | null;
   issuedMonth?: number | null;
   issuedDay?: number | null;
@@ -233,7 +233,7 @@ export interface PackingListRow {
   freeExtra: boolean;
   /** The line this row **is**, or null on a per-copy sheet — see {@link PackingLine}. */
   line: PackingLine | null;
-  /** The stamp's issue date, year then month then day, each null where unknown (#2834). */
+  /** The stamp's issue date, year then month then day, each null where unknown (#2838). */
   issued: { year: number | null; month: number | null; day: number | null };
 }
 
@@ -283,11 +283,11 @@ export interface PackingListOptions {
    * has never seen the shelves, so the headings keep the caller's own order rather than being
    * collated, because that order is the agreement's. `set` is a sale's sold sets (#2187), in the
    * order the copies' {@link PackingSet.position} gives, each set's rows by location then ref.
-   * `none` (#2834) is one division holding every copy, headed {@link ALL_COPIES_LABEL}.
+   * `none` (#2838) is one division holding every copy, headed {@link ALL_COPIES_LABEL}.
    */
   grouping?: "location" | "group" | "set" | "none";
   /** Put the free extras (#2408) in a division of their own, headed {@link FREE_EXTRAS_LABEL} and
-   *  printed last, whatever divides the rest of the sheet (#2834). */
+   *  printed last, whatever divides the rest of the sheet (#2838). */
   freeExtrasApart?: boolean;
   /** Heading for the rows the grouping does not place. Defaults to {@link NO_LOCATION_LABEL} under
    *  `location` and {@link NO_GROUP_LABEL} under `group`. */
@@ -299,7 +299,7 @@ export interface PackingListOptions {
    * not be ordered by them — a reader cannot follow an order they cannot see. `given` keeps the
    * order the copies came in, under any division — the caller has already put them in the order the
    * reader expects (a sold set's own order, #2512). The orders a collector picks on a sale's sheet
-   * (#2834) are {@link PackingRowOrder}; any of them, named here, applies under every division.
+   * (#2838) are {@link PackingRowOrder}; any of them, named here, applies under every division.
    */
   rowOrder?: "shelf" | "given" | PackingRowOrder;
   /**
@@ -311,7 +311,7 @@ export interface PackingListOptions {
 }
 
 /**
- * The orders a collector can read a division's rows in (#2834).
+ * The orders a collector can read a division's rows in (#2838).
  *
  * - `ref` — the walk: location path (unfiled last), then in-location ref, then catalogue number;
  * - `catalog` — catalogue number, then condition, then copy number;
@@ -344,7 +344,7 @@ export function packingRowComparator(order: PackingRowOrder): (a: PackingListRow
   }
 }
 
-/** The same sheet with every division's rows read in `order` (#2834) — divisions, tallies and their
+/** The same sheet with every division's rows read in `order` (#2838) — divisions, tallies and their
  *  order untouched. Pure, so a sheet re-orders on screen without a round trip. */
 export function sortPackingList(list: PackingListData, order: PackingRowOrder): PackingListData {
   const compare = packingRowComparator(order);
@@ -482,7 +482,7 @@ export function buildPackingList(
   // a sale's sets go where the caller placed them, a copy on no set trailing.
   if (bySet) groups.sort(compareSets);
   else if (!byGroup) groups.sort(compareGroups);
-  // The free extras close the sheet, whatever divides the rest (#2834).
+  // The free extras close the sheet, whatever divides the rest (#2838).
   const free = groups.findIndex((g) => g.key === FREE_EXTRAS_KEY);
   if (free >= 0) groups.push(...groups.splice(free, 1));
 
@@ -649,7 +649,7 @@ function compareByShelf(a: PackingListRow, b: PackingListRow): number {
 }
 
 /** Rows by issue date — year, month, day, each unknown after the known — then as
- *  {@link compareByCatalog} (#2834). */
+ *  {@link compareByCatalog} (#2838). */
 function compareByIssueDate(a: PackingListRow, b: PackingListRow): number {
   for (const part of ["year", "month", "day"] as const) {
     const x = a.issued[part];
@@ -662,7 +662,7 @@ function compareByIssueDate(a: PackingListRow, b: PackingListRow): number {
   return compareByCatalog(a, b);
 }
 
-/** Rows by series name (none last), then as {@link compareByIssueDate} (#2834). */
+/** Rows by series name (none last), then as {@link compareByIssueDate} (#2838). */
 function compareBySeries(a: PackingListRow, b: PackingListRow): number {
   if (a.issueName !== b.issueName) {
     if (a.issueName === null) return 1;

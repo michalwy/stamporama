@@ -56,7 +56,7 @@ const SET_COLUMNS: PackingColumnSpec[] = COLUMNS.flatMap((c) =>
 );
 const SET_PINNED = [PACKING_COLUMN.location.key, PACKING_COLUMN.ref.key];
 
-/** The free extras' own section on a sheet by shelf (#2834) is no shelf, so it prints the location
+/** The free extras' own section on a sheet by shelf (#2838) is no shelf, so it prints the location
  *  beside the ref, as a sheet by set does. */
 function locationSectionColumns(group: PackingListGroup, enabled: readonly PackingColumnSpec[]) {
   if (group.key !== FREE_EXTRAS_KEY || enabled.some((c) => c.key === PACKING_COLUMN.location.key)) return enabled;
@@ -81,7 +81,7 @@ const GROUP_BY_OPTIONS: { value: GroupBy; label: string }[] = [
   { value: "none", label: "None" },
 ];
 
-// The order inside each section (#2834), remembered the same way. `ref` is the walk the sheet always
+// The order inside each section (#2838), remembered the same way. `ref` is the walk the sheet always
 // read in — by location, then ref — so nobody's sheet changes until they pick another.
 const SORT_BY_KEY = "stamporama:packingList:sortBy:v1";
 // Ref is location then ref, Issue date and Series fall back to the catalogue number — the user guide
@@ -116,7 +116,7 @@ export function SalePackingSheet({
   collectionId: string;
   byLocation: PackingListData;
   bySet: PackingListData;
-  /** The sheet not divided (#2834): one section, the free extras apart as on the other two. */
+  /** The sheet not divided (#2838): one section, the free extras apart as on the other two. */
   undivided: PackingListData;
   /** The sale's pieces by issue format — one count, whichever division the sheet is in. */
   formatSummary: PackingFormatSummary;
@@ -161,7 +161,7 @@ export function SalePackingSheet({
     <PackingSheet
       collectionId={collectionId}
       list={list}
-      // A sheet that is not by shelf says where each piece is on its own line (#2187, #2834).
+      // A sheet that is not by shelf says where each piece is on its own line (#2187, #2838).
       columns={shelf ? COLUMNS : SET_COLUMNS}
       pinnedColumns={shelf ? undefined : SET_PINNED}
       sectionColumns={shelf ? locationSectionColumns : undefined}
