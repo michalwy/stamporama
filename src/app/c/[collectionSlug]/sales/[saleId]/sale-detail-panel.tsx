@@ -238,7 +238,7 @@ export function SaleDetailPanel({
     if (saved && saved.over !== pageSale.status) savedStatusBySale.delete(pageSale.id);
     if (lastPageRead.current === pageSale) return;
     lastPageRead.current = pageSale;
-    dispatchStatus({ type: "pageRead" });
+    dispatchStatus({ type: "pageRead", status: pageSale.status });
   }, [pageSale]);
   const shownStatus = shownSaleStatus(statusChoice, pageSale.status);
   const sale = useMemo(
@@ -330,7 +330,7 @@ export function SaleDetailPanel({
 
   /** Draw `next` at once (#2270) and hand back the number its save settles under. */
   function chooseStatus(next: string): number {
-    dispatchStatus({ type: "chose", status: next });
+    dispatchStatus({ type: "chose", status: next, over: pageSale.status });
     statusSeq.current += 1;
     return statusSeq.current;
   }
