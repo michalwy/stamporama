@@ -85,13 +85,6 @@ const ROW_INPUT_STYLE: React.CSSProperties = {
   background: "var(--color-bg-elevated)",
 };
 
-/** The one short line under a field (#1460); anything longer sits behind an `InfoHint` beside it. */
-const HINT_STYLE: React.CSSProperties = {
-  fontSize: "0.6875rem",
-  color: "var(--color-text-muted)",
-  margin: "0.375rem 0 0",
-};
-
 /** The dialog form's own layout — a column that owns the dialog's height so the body scrolls
  *  inside it rather than the page. Exported for the areas panel's *Edit area* dialog, which
  *  wraps the same form. */
@@ -103,29 +96,118 @@ export const AREA_FORM_STYLE: React.CSSProperties = {
   overflow: "hidden",
 };
 
-const addBtnStyle: React.CSSProperties = {
-  padding: "0.25rem 0.625rem",
-  fontSize: "0.8125rem",
-  fontWeight: 500,
-  border: "1px solid var(--color-border)",
-  borderRadius: "0.3rem",
-  cursor: "pointer",
-  background: "transparent",
-  color: "var(--color-text-muted)",
-  whiteSpace: "nowrap",
-};
-
 /** The area's one translatable field (#293). `defaultValue` is filled in at render time from the
  * live default-language input, so the dialog's placeholders show what a blank entry falls back to. */
 const TITLE_NAME_FIELDS: TranslationField[] = [{ key: "titleName", label: "Title name" }];
 
-/** A titled block inside the area dialog. The catalog settings are two sections rather than one
- * list (#675), and without a heading each the fields read as one long column of boxes. */
-function SectionHeading({ title, hint }: { title: string; hint: string }) {
+/** A column of the form: its fields and sections stacked with one even gap (#2817). */
+const COLUMN_STYLE: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "0.875rem",
+  minWidth: 0,
+};
+
+/** A label set on the same line as its control rather than above it. */
+const INLINE_LABEL_STYLE: React.CSSProperties = {
+  flex: "none",
+  fontSize: "0.875rem",
+  fontWeight: 500,
+  color: "var(--color-text-secondary)",
+};
+
+/** The vendor rows' grid: leads, vendor, prefix, no space, none, remove — with one header line of
+ *  column names above it in place of a tooltip on every control (#2817). */
+const VENDOR_GRID: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "3.75rem minmax(0, 1fr) 6rem 5.25rem 3.75rem 1.5rem",
+  columnGap: "0.375rem",
+  alignItems: "center",
+};
+
+/** The price-source rows' grid: values, catalogue, remove. */
+const BOOK_GRID: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "3.75rem minmax(0, 1fr) 1.5rem",
+  columnGap: "0.375rem",
+  alignItems: "center",
+};
+
+const COLUMN_HEADER_STYLE: React.CSSProperties = {
+  marginBottom: "0.25rem",
+  fontSize: "0.6875rem",
+  fontWeight: 600,
+  textTransform: "uppercase",
+  letterSpacing: "0.03em",
+  color: "var(--color-text-muted)",
+  whiteSpace: "nowrap",
+};
+
+const CELL_CENTER: React.CSSProperties = { display: "flex", justifyContent: "center" };
+
+const ROW_NAME_STYLE: React.CSSProperties = {
+  fontSize: "0.875rem",
+  color: "var(--color-text-secondary)",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+};
+
+const ROW_MUTED_STYLE: React.CSSProperties = {
+  marginLeft: "0.375rem",
+  fontSize: "0.75rem",
+  color: "var(--color-text-muted)",
+};
+
+/** A label with its explanation behind an ⓘ (#2817) — the dialog carries no sentence under a field.
+ *  `suffix` is a quiet qualifier after the label, such as the language a title name is in. */
+function HintedLabel({
+  children,
+  hint,
+  suffix,
+}: {
+  children: React.ReactNode;
+  hint: React.ReactNode;
+  suffix?: string;
+}) {
   return (
-    <div style={{ marginBottom: "0.5rem" }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+      {children}
+      {suffix && (
+        <span style={{ fontWeight: 400, color: "var(--color-text-muted)" }}>· {suffix}</span>
+      )}
+      <InfoHint>{hint}</InfoHint>
+    </span>
+  );
+}
+
+/** A titled block of the area dialog, set off from the one above by a rule. Its explanation, where
+ *  it has one, is behind an ⓘ beside the title rather than a subtitle under it (#2817). */
+function Section({
+  title,
+  hint,
+  first = false,
+  children,
+}: {
+  title: string;
+  hint?: React.ReactNode;
+  first?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "0.625rem",
+        ...(first ? {} : { borderTop: "1px solid var(--color-border)", paddingTop: "0.75rem" }),
+      }}
+    >
       <div
         style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "0.3rem",
           fontSize: "0.75rem",
           fontWeight: 600,
           textTransform: "uppercase",
@@ -134,11 +216,114 @@ function SectionHeading({ title, hint }: { title: string; hint: string }) {
         }}
       >
         {title}
+        {hint && <InfoHint>{hint}</InfoHint>}
       </div>
-      <p style={{ fontSize: "0.6875rem", color: "var(--color-text-muted)", margin: "0.125rem 0 0" }}>
-        {hint}
-      </p>
+      {children}
+    </section>
+  );
+}
+
+/** What the area takes from its parent, shown where an own entry would stand: one grey row tagged
+ *  *inherited* (#2817), in place of a sentence in italics. `note` says what it does here. */
+function InheritedRow({ children, note }: { children: React.ReactNode; note?: string }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "0.5rem",
+        padding: "0.375rem 0.625rem",
+        border: "1px solid var(--color-border)",
+        borderRadius: "0.375rem",
+        background: "var(--color-bg-subtle)",
+        fontSize: "0.8125rem",
+        color: "var(--color-text-secondary)",
+      }}
+    >
+      <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        {children}
+        {note && <span style={ROW_MUTED_STYLE}>{note}</span>}
+      </span>
+      <span
+        style={{
+          marginLeft: "auto",
+          flex: "none",
+          padding: "0 0.5rem",
+          border: "1px solid var(--color-border-strong)",
+          borderRadius: "999px",
+          background: "var(--color-bg-muted)",
+          fontSize: "0.6875rem",
+          fontWeight: 600,
+          color: "var(--color-text-muted)",
+        }}
+      >
+        inherited
+      </span>
     </div>
+  );
+}
+
+/** A list that adds the entry picked from it at once (#2817) — no separate *+ Add* button. It
+ *  always shows its label again, ready for the next pick. */
+function AddSelect({
+  label,
+  ariaLabel,
+  options,
+  onPick,
+  disabled,
+}: {
+  label: string;
+  ariaLabel: string;
+  options: { value: string; label: string }[];
+  onPick: (value: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <select
+      value=""
+      onChange={(e) => {
+        if (e.target.value) onPick(e.target.value);
+      }}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      style={{
+        ...ROW_INPUT_STYLE,
+        width: "16rem",
+        maxWidth: "100%",
+        borderStyle: "dashed",
+        color: "var(--color-text-muted)",
+        cursor: "pointer",
+      }}
+    >
+      <option value="">+ {label}…</option>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function RemoveRowButton({
+  onClick,
+  disabled,
+  label,
+}: {
+  onClick: () => void;
+  disabled: boolean;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-error)", fontSize: "0.875rem", padding: "0.25rem", lineHeight: 1 }}
+      aria-label={label}
+    >
+      <Icon name="close" size="sm" />
+    </button>
   );
 }
 
@@ -298,7 +483,6 @@ export function CollectionAreaForm({
   const [bookIds, setBookIds] = useState<string[]>(() =>
     (defaultCatalogEntries ?? []).flatMap((e) => (e.catalogNameId ? [e.catalogNameId] : []))
   );
-  const [addCatalogId, setAddCatalogId] = useState("");
 
   const usedIds = new Set(bookIds);
   const availableCatalogs = catalogNames.filter((cn) => !usedIds.has(cn.id));
@@ -319,7 +503,6 @@ export function CollectionAreaForm({
     }))
   );
   const [primaryVendorId, setPrimaryVendorId] = useState(defaultPrimaryCatalogVendorId ?? "");
-  const [addVendorId, setAddVendorId] = useState("");
 
   const vendorById = useMemo(() => {
     const m = new Map<string, AreaFormVendor>();
@@ -364,13 +547,12 @@ export function CollectionAreaForm({
     });
   }
 
-  function addVendor() {
-    if (!addVendorId || listedVendorIds.includes(addVendorId)) return;
+  function addVendor(catalogVendorId: string) {
+    if (!catalogVendorId || listedVendorIds.includes(catalogVendorId)) return;
     setVendorRows([
       ...vendorRows,
-      { catalogVendorId: addVendorId, prefix: "", noPrefix: false, prefixJoined: false },
+      { catalogVendorId, prefix: "", noPrefix: false, prefixJoined: false },
     ]);
-    setAddVendorId("");
   }
 
   function removeVendor(catalogVendorId: string) {
@@ -379,11 +561,9 @@ export function CollectionAreaForm({
     if (primaryVendorId === catalogVendorId) setPrimaryVendorId("");
   }
 
-  function addBook() {
-    const id = addCatalogId || availableCatalogs[0]?.id;
-    if (!id || usedIds.has(id)) return;
-    setBookIds([...bookIds, id]);
-    setAddCatalogId("");
+  function addBook(catalogNameId: string) {
+    if (!catalogNameId || usedIds.has(catalogNameId)) return;
+    setBookIds([...bookIds, catalogNameId]);
   }
 
   function removeBook(catalogNameId: string) {
@@ -415,46 +595,53 @@ export function CollectionAreaForm({
 
   return (
     // Two columns (#1747): the area itself on the left, its catalogue settings on the right, so the
-    // whole form is in view at once rather than a column the collector scrolls to reach numbering.
+    // whole form is in view at once. Since #2817 no field carries a sentence under it: each
+    // explanation sits behind an ⓘ beside its label, and what is inherited is one grey row tagged
+    // *inherited* where an own entry would stand.
     <DialogFormColumns>
-      <div>
+      <div style={COLUMN_STYLE}>
         {/* Name with the area's symbol (#1740) beside it. The symbol is optional, the same in every
             language — so no translations — and never taken from a parent, so each area that should
             have one sets its own. Uncontrolled, since nothing else on the form reads it. */}
-        <div style={{ marginBottom: "1rem" }}>
-          <div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <LabelWithError htmlFor="f-area-name">Name</LabelWithError>
-              <TextInput
-                id="f-area-name"
-                name="name"
-                value={name}
-                onChange={(e) => handleNameChange(e.target.value)}
-                disabled={isPending}
-                placeholder="e.g. Germany"
-                style={INPUT_STYLE}
-                required
-              />
-            </div>
-            <div style={{ width: "7rem", flex: "none" }}>
-              <LabelWithError htmlFor="f-area-symbol">Symbol (optional)</LabelWithError>
-              <TextInput
-                id="f-area-symbol"
-                name="symbol"
-                defaultValue={defaultSymbol ?? ""}
-                disabled={isPending}
-                placeholder="e.g. 🇵🇱"
-                style={INPUT_STYLE}
-              />
-            </div>
+        <div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <LabelWithError htmlFor="f-area-name">Name</LabelWithError>
+            <TextInput
+              id="f-area-name"
+              name="name"
+              value={name}
+              onChange={(e) => handleNameChange(e.target.value)}
+              disabled={isPending}
+              placeholder="e.g. Germany"
+              style={INPUT_STYLE}
+              required
+            />
           </div>
-          <p style={HINT_STYLE}>
-            The symbol is used for the <code>{"{areaSymbol}"}</code> token in templates — usually the
-            area&apos;s flag.
-          </p>
+          <div style={{ width: "7rem", flex: "none" }}>
+            <LabelWithError htmlFor="f-area-symbol">
+              <HintedLabel
+                hint={
+                  <>
+                    Used for the <code>{"{areaSymbol}"}</code> token in templates — usually the
+                    area&apos;s flag. Sub-areas do not take their parent&apos;s symbol.
+                  </>
+                }
+              >
+                Symbol
+              </HintedLabel>
+            </LabelWithError>
+            <TextInput
+              id="f-area-symbol"
+              name="symbol"
+              defaultValue={defaultSymbol ?? ""}
+              disabled={isPending}
+              placeholder="e.g. 🇵🇱"
+              style={INPUT_STYLE}
+            />
+          </div>
         </div>
 
-        <div style={{ marginBottom: "1rem" }}>
+        <div>
           <LabelWithError htmlFor="f-area-parent-button">Parent area</LabelWithError>
           <AreaTreeSelect
             areas={selectableAreas}
@@ -470,11 +657,24 @@ export function CollectionAreaForm({
         {/* Title name (#210): the name to use for this area in auto-generated listing titles. Blank
             rolls up to the nearest ancestor that sets one, else the area's own name — so internal
             grouping levels can defer to a public parent. */}
-        <div style={{ marginBottom: "1rem" }}>
+        <div>
           <LabelWithError htmlFor="f-area-title-name">
-            {titleLanguages.length > 0
-              ? `Title name — ${languageLabel(defaultLanguage)} (optional)`
-              : "Title name (optional)"}
+            <HintedLabel
+              suffix={titleLanguages.length > 0 ? languageLabel(defaultLanguage) : undefined}
+              hint={
+                <>
+                  Used for the <code>{"{area}"}</code> token in listing titles. Defaults to (and
+                  stays in sync with) this area&apos;s name. <strong>Clear it</strong> to roll this
+                  area up to the nearest parent that has a title name — handy for internal grouping
+                  levels.
+                  {titleLanguages.length > 0 && (
+                    <> Translations (<Icon name="translations" size="xs" />) are saved together with the area.</>
+                  )}
+                </>
+              }
+            >
+              Title name
+            </HintedLabel>
           </LabelWithError>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <TextInput
@@ -507,38 +707,26 @@ export function CollectionAreaForm({
               />
             )}
           </div>
-          <p style={HINT_STYLE}>
-            Used for the <code>{"{area}"}</code> token in listing titles.{" "}
-            <InfoHint>
-              Used for the <code>{"{area}"}</code> token in listing titles. Defaults to (and stays in
-              sync with) this area&apos;s name. <strong>Clear it</strong> to
-              roll this area up to the nearest parent that has a title name — handy for internal
-              grouping levels.
-              {titleLanguages.length > 0 && (
-                <> Translations (<Icon name="translations" size="xs" />) are saved together with the area.</>
-              )}
-            </InfoHint>
-          </p>
         </div>
 
-        <div style={{ marginBottom: "1rem" }}>
-          <LabelWithError htmlFor="f-area-description">Description (optional)</LabelWithError>
+        <div>
+          <LabelWithError htmlFor="f-area-description">Description</LabelWithError>
           <TextArea
             id="f-area-description"
             name="description"
-            rows={3}
+            rows={2}
             defaultValue={defaultDescription ?? ""}
             disabled={isPending}
-            style={{ ...INPUT_STYLE, ...multiLineFormControl, resize: "vertical", minHeight: "4.5rem" }}
+            style={{ ...INPUT_STYLE, ...multiLineFormControl, resize: "vertical", minHeight: "3.5rem" }}
           />
         </div>
 
         {/* Grouping-only areas (#263): organize children but can't receive issues directly. */}
-        <div>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
           <label
             style={{
               display: "flex",
-              alignItems: "flex-start",
+              alignItems: "center",
               gap: "0.5rem",
               fontSize: "0.875rem",
               color: "var(--color-text-primary)",
@@ -553,114 +741,151 @@ export function CollectionAreaForm({
               value="true"
               defaultChecked={defaultAssignable}
               disabled={isPending}
-              style={{ marginTop: "0.2rem" }}
             />
-            <span>
-              Can hold issues
-              <span
-                style={{
-                  display: "block",
-                  fontSize: "0.8125rem",
-                  color: "var(--color-text-muted)",
-                }}
-              >
-                Uncheck for a grouping-only area, e.g. &ldquo;Europe&rdquo;.{" "}
-                <InfoHint>
-                  Leave unchecked for a grouping-only area (e.g. &ldquo;Europe&rdquo;) that just
-                  organizes the areas inside it. Catalog settings still pass down to children.
-                </InfoHint>
-              </span>
-            </span>
+            Can hold issues
           </label>
+          <InfoHint>
+            Uncheck for a grouping-only area (e.g. &ldquo;Europe&rdquo;) that just organizes the
+            areas inside it. Catalog settings still pass down to children.
+          </InfoHint>
         </div>
 
-        {/* How the area's covers and fragments are valued (#2385) — edit only. The left column is the
-            short one. */}
-        {pieceValuation && (
-          <AreaPieceValuationFields
-            areas={areas}
-            parentId={parentId}
-            defaults={pieceValuation}
-            isPending={isPending}
-          />
-        )}
+        {/* **Forbidden symbols** (#1891): whether offer photos of this area's stamps are asked about
+            before an offer on a platform that covers symbols goes Ready. Inherited down the tree.
+            It is about offers, not the catalogue, so it sits with the area since #2817. */}
+        <Section title="Offers">
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+            <label htmlFor="f-area-cover-symbols" style={{ ...INLINE_LABEL_STYLE, width: "9.5rem" }}>
+              <HintedLabel
+                hint={
+                  <>
+                    Whether offer photos of this area&apos;s stamps are checked for symbols to
+                    cover. On a platform that needs symbols covered, every photo of a copy whose
+                    stamp is in an area with this on must be checked — covered, or marked nothing to
+                    cover — before the offer can go Ready. Photos from other areas are not asked
+                    about, but can still be covered from the offer. Sub-areas follow this unless they
+                    set their own.
+                  </>
+                }
+              >
+                Forbidden symbols
+              </HintedLabel>
+            </label>
+            <select
+              id="f-area-cover-symbols"
+              name="coverSymbols"
+              defaultValue={defaultCoverSymbols == null ? "" : defaultCoverSymbols ? "on" : "off"}
+              disabled={isPending}
+              style={{ ...INPUT_STYLE, flex: 1, minWidth: 0, cursor: "pointer" }}
+            >
+              <option value="">
+                {parentId ? "Same as parent" : "Not set"} ({inheritedCoverSymbols ? "on" : "off"})
+              </option>
+              <option value="on">On — may carry them</option>
+              <option value="off">Off — carry none</option>
+            </select>
+          </div>
+        </Section>
       </div>
 
-      <div>
+      <div style={COLUMN_STYLE}>
         {/* **Numbering** (#675): whose numbers this area's stamps carry, and what they are prefixed
             with. Separate from the price sources below — the schema always had them apart, and the
             one list keyed by book is what made `PL` a thing you typed once per vendor. */}
-        <div style={{ marginBottom: "1rem" }}>
-          <SectionHeading
-            title="Numbering"
-            hint="Whose catalog numbers this area's stamps carry, and the prefix they show."
-          />
-
-          <div style={{ marginBottom: "0.75rem" }}>
-            <LabelWithError htmlFor="f-area-catalog-prefix">Area prefix</LabelWithError>
-            {/* The hint beside the box rather than under it: the right column is the tall one, and
-                this is the line that keeps it inside a 1080-pixel window (#1747). */}
-            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-              <TextInput
-                id="f-area-catalog-prefix"
-                value={catalogPrefix}
-                onChange={(e) => setCatalogPrefix(e.target.value)}
-                disabled={isPending}
-                placeholder={inheritedCatalogPrefix ?? "none"}
-                {...NO_AUTOFILL}
-                style={{ ...INPUT_STYLE, width: "8rem", flex: "none", fontFamily: "monospace" }}
-              />
-              {/* How the prefix meets the number (#2657): `DR D12` ticked, `PL 123` not. It travels
-                  with the prefix, so it means nothing — and is disabled — while the box is blank. */}
-              <Tooltip content="The prefix is joined to the number, as in DR D12 — areas below that inherit the prefix inherit this too">
-                <label style={{ display: "flex", alignItems: "center", gap: "0.25rem", fontSize: "0.8125rem", color: "var(--color-text-secondary)", cursor: isPending || !catalogPrefix.trim() ? "not-allowed" : "pointer", whiteSpace: "nowrap", flex: "none" }}>
-                  <input
-                    type="checkbox"
-                    checked={!!catalogPrefix.trim() && catalogPrefixJoined}
-                    onChange={(e) => setCatalogPrefixJoined(e.target.checked)}
-                    disabled={isPending || !catalogPrefix.trim()}
-                  />
-                  No space before the number
-                </label>
-              </Tooltip>
-              <p style={{ ...HINT_STYLE, margin: 0 }}>
-                Used for <strong>every</strong> vendor below unless one overrides it. Leave blank to
-                inherit from the parent area
-                {inheritedCatalogPrefix ? <> (<code>{inheritedCatalogPrefix}</code>)</> : null}.
-              </p>
-            </div>
+        <Section
+          first
+          title="Numbering"
+          hint={
+            <>
+              Whose catalog numbers this area&apos;s stamps carry, and the prefix they show. A vendor
+              needs no book here — record its numbers even where you own none of its volumes.
+            </>
+          }
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+            <label htmlFor="f-area-catalog-prefix" style={{ ...INLINE_LABEL_STYLE, width: "6.5rem" }}>
+              <HintedLabel
+                hint={
+                  <>
+                    Used for <strong>every</strong> vendor below unless one sets its own. Leave
+                    blank to inherit from the parent area
+                    {inheritedCatalogPrefix ? <> (<code>{inheritedCatalogPrefix}</code>)</> : null}.
+                  </>
+                }
+              >
+                Area prefix
+              </HintedLabel>
+            </label>
+            <TextInput
+              id="f-area-catalog-prefix"
+              value={catalogPrefix}
+              onChange={(e) => setCatalogPrefix(e.target.value)}
+              disabled={isPending}
+              placeholder={inheritedCatalogPrefix ?? "none"}
+              {...NO_AUTOFILL}
+              style={{ ...INPUT_STYLE, width: "8rem", flex: "none", fontFamily: "monospace" }}
+            />
+            {/* How the prefix meets the number (#2657): `DR D12` ticked, `PL 123` not. It travels
+                with the prefix, so it means nothing — and is disabled — while the box is blank. */}
+            <Tooltip content="The prefix is joined to the number, as in DR D12 — areas below that inherit the prefix inherit this too">
+              <label style={{ display: "flex", alignItems: "center", gap: "0.375rem", fontSize: "0.8125rem", color: "var(--color-text-secondary)", cursor: isPending || !catalogPrefix.trim() ? "not-allowed" : "pointer", whiteSpace: "nowrap", flex: "none" }}>
+                <input
+                  type="checkbox"
+                  checked={!!catalogPrefix.trim() && catalogPrefixJoined}
+                  onChange={(e) => setCatalogPrefixJoined(e.target.checked)}
+                  disabled={isPending || !catalogPrefix.trim()}
+                />
+                No space before the number
+              </label>
+            </Tooltip>
           </div>
 
           {listedVendorIds.length > 0 && (
-            <div style={{ marginBottom: "0.5rem" }}>
+            <div>
+              <div style={{ ...VENDOR_GRID, ...COLUMN_HEADER_STYLE }}>
+                <span style={CELL_CENTER}>
+                  <HintedLabel hint="Leads numbering here — the catalog sort key, the primary chip and the leading label">
+                    Leads
+                  </HintedLabel>
+                </span>
+                <span>Vendor</span>
+                <span>Prefix</span>
+                <span style={CELL_CENTER}>
+                  <HintedLabel hint="The vendor's own prefix is joined to the number, as in DR D12">
+                    No space
+                  </HintedLabel>
+                </span>
+                <span style={CELL_CENTER}>
+                  <HintedLabel hint="No prefix for this vendor here — stops the area prefix reaching it">
+                    None
+                  </HintedLabel>
+                </span>
+                <span />
+              </div>
               {listedVendorIds.map((vendorId) => {
                 const vendor = vendorById.get(vendorId);
+                const vendorName = vendor?.name ?? vendorId;
                 const row = vendorRow(vendorId);
                 const bookCount = bookIds.filter(
                   (id) => catalogNames.find((cn) => cn.id === id)?.vendorId === vendorId
                 ).length;
                 return (
-                  <div
-                    key={vendorId}
-                    style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.375rem" }}
-                  >
-                    <Tooltip content="Leads numbering here — the catalog sort key, the primary chip and the leading label">
+                  <div key={vendorId} style={{ ...VENDOR_GRID, marginBottom: "0.375rem" }}>
+                    <span style={CELL_CENTER}>
                       <input
                         type="radio"
                         name="f-area-primary-vendor"
                         checked={primaryVendorId === vendorId}
                         onChange={() => setPrimaryVendorId(vendorId)}
                         disabled={isPending}
-                        aria-label={`${vendor?.name ?? vendorId} leads numbering`}
+                        aria-label={`${vendorName} leads numbering`}
                       />
-                    </Tooltip>
-                    <span
-                      style={{ flex: 1, fontSize: "0.875rem", color: "var(--color-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                    >
+                    </span>
+                    <span style={ROW_NAME_STYLE}>
                       {vendor ? `${vendor.name} (${vendor.abbreviation})` : vendorId}
-                      <span style={{ marginLeft: "0.375rem", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+                      <span style={ROW_MUTED_STYLE}>
                         {bookCount === 0
-                          ? "no book here"
+                          ? "no book"
                           : bookCount === 1
                             ? "1 book"
                             : `${bookCount} books`}
@@ -671,41 +896,33 @@ export function CollectionAreaForm({
                       onChange={(e) => setVendorRow(vendorId, { prefix: e.target.value })}
                       disabled={isPending || row.noPrefix}
                       placeholder={row.noPrefix ? "none" : inheritedPrefixFor(vendorId) || "none"}
+                      aria-label={`${vendorName} prefix`}
                       {...NO_AUTOFILL}
-                      style={{ ...ROW_INPUT_STYLE, width: "6rem", flex: "none", fontFamily: "monospace" }}
+                      style={{ ...ROW_INPUT_STYLE, fontFamily: "monospace" }}
                     />
-                    <Tooltip content="No space before the number — this vendor's prefix is joined to it, as in DR D12">
-                      <label style={{ display: "flex", alignItems: "center", gap: "0.25rem", fontSize: "0.75rem", color: "var(--color-text-muted)", cursor: isPending || row.noPrefix || !row.prefix.trim() ? "not-allowed" : "pointer", whiteSpace: "nowrap" }}>
-                        <input
-                          type="checkbox"
-                          checked={!row.noPrefix && !!row.prefix.trim() && row.prefixJoined}
-                          onChange={(e) => setVendorRow(vendorId, { prefixJoined: e.target.checked })}
-                          disabled={isPending || row.noPrefix || !row.prefix.trim()}
-                          aria-label={`${vendor?.name ?? vendorId}: no space before the number`}
-                        />
-                        no space
-                      </label>
-                    </Tooltip>
-                    <Tooltip content="No prefix for this vendor here — stops the area prefix reaching it">
-                      <label style={{ display: "flex", alignItems: "center", gap: "0.25rem", fontSize: "0.75rem", color: "var(--color-text-muted)", cursor: isPending ? "not-allowed" : "pointer", whiteSpace: "nowrap" }}>
-                        <input
-                          type="checkbox"
-                          checked={row.noPrefix}
-                          onChange={(e) => setVendorRow(vendorId, { noPrefix: e.target.checked })}
-                          disabled={isPending}
-                        />
-                        none
-                      </label>
-                    </Tooltip>
-                    <button
-                      type="button"
+                    <span style={CELL_CENTER}>
+                      <input
+                        type="checkbox"
+                        checked={!row.noPrefix && !!row.prefix.trim() && row.prefixJoined}
+                        onChange={(e) => setVendorRow(vendorId, { prefixJoined: e.target.checked })}
+                        disabled={isPending || row.noPrefix || !row.prefix.trim()}
+                        aria-label={`${vendorName}: no space before the number`}
+                      />
+                    </span>
+                    <span style={CELL_CENTER}>
+                      <input
+                        type="checkbox"
+                        checked={row.noPrefix}
+                        onChange={(e) => setVendorRow(vendorId, { noPrefix: e.target.checked })}
+                        disabled={isPending}
+                        aria-label={`${vendorName}: no prefix`}
+                      />
+                    </span>
+                    <RemoveRowButton
                       onClick={() => removeVendor(vendorId)}
                       disabled={isPending}
-                      style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-error)", fontSize: "0.875rem", padding: "0.25rem", lineHeight: 1 }}
-                      aria-label={`Remove ${vendor?.name ?? vendorId}`}
-                    >
-                      <Icon name="close" size="sm" />
-                    </button>
+                      label={`Remove ${vendorName}`}
+                    />
                   </div>
                 );
               })}
@@ -713,210 +930,165 @@ export function CollectionAreaForm({
           )}
 
           {inheritedPrimaryVendorId && !primaryVendorId && (
-            <p style={{ margin: "0.25rem 0 0.5rem", fontSize: "0.8125rem", color: "var(--color-text-muted)", fontStyle: "italic" }}>
-              Leading vendor inherited:{" "}
+            <InheritedRow note="leads numbering">
               {vendorById.get(inheritedPrimaryVendorId)?.name ?? inheritedPrimaryVendorId}
-            </p>
+            </InheritedRow>
           )}
 
           {addableVendors.length > 0 && (
-            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-              <select
-                value={addVendorId}
-                onChange={(e) => setAddVendorId(e.target.value)}
-                disabled={isPending}
-                aria-label="Add a numbering vendor"
-                style={{ ...ROW_INPUT_STYLE, flex: 1 }}
-              >
-                <option value="">— Add a vendor —</option>
-                {addableVendors.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} ({v.abbreviation})
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={addVendor}
-                disabled={isPending || !addVendorId}
-                style={addBtnStyle}
-              >
-                + Add
-              </button>
-            </div>
+            <AddSelect
+              label="Add a vendor"
+              ariaLabel="Add a numbering vendor"
+              disabled={isPending}
+              options={addableVendors.map((v) => ({ value: v.id, label: `${v.name} (${v.abbreviation})` }))}
+              onPick={addVendor}
+            />
           )}
-          <p style={{ ...HINT_STYLE, marginTop: "0.5rem" }}>
-            A vendor needs no book here.{" "}
-            <InfoHint>
-              A vendor needs no book here — record its numbers even where you own none of its
-              volumes.
-            </InfoHint>
-          </p>
-        </div>
+        </Section>
 
         {/* **Price sources** (#675): the books that price this area, and which of them a copy's
             catalogue value is read from. Attaching none inherits the nearest ancestor's whole list. */}
-        <div style={{ marginBottom: "1rem" }}>
-          <SectionHeading
-            title="Price sources"
-            hint="The catalogues whose prices apply here. Attach none to use the parent area's."
-          />
-
+        <Section
+          title="Price sources"
+          hint="The catalogues whose prices apply here. Attach none to use the parent area's. The marked one values a copy in this area."
+        >
           {bookIds.length > 0 && (
-            <div style={{ marginBottom: "0.5rem" }}>
+            <div>
+              <div style={{ ...BOOK_GRID, ...COLUMN_HEADER_STYLE }}>
+                <span style={CELL_CENTER}>
+                  <HintedLabel hint="Gives a copy in this area its catalogue value">Values</HintedLabel>
+                </span>
+                <span>Catalogue</span>
+                <span />
+              </div>
               {bookIds.map((catalogNameId) => {
                 const cn = catalogById.get(catalogNameId);
+                const bookName = cn ? `${cn.vendorName} / ${cn.name}` : catalogNameId;
                 return (
-                  <div
-                    key={catalogNameId}
-                    style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.375rem" }}
-                  >
-                    <Tooltip content="Gives a copy in this area its catalogue value">
+                  <div key={catalogNameId} style={{ ...BOOK_GRID, marginBottom: "0.375rem" }}>
+                    <span style={CELL_CENTER}>
                       <input
                         type="radio"
                         name="f-area-primary-catalog"
                         checked={primaryCatalogNameId === catalogNameId}
                         onChange={() => setPrimaryCatalogNameId(catalogNameId)}
                         disabled={isPending}
-                        aria-label={`${cn ? `${cn.vendorName} / ${cn.name}` : catalogNameId} is the valuing volume`}
+                        aria-label={`${bookName} is the valuing volume`}
                       />
-                    </Tooltip>
-                    <span
-                      style={{ flex: 1, fontSize: "0.875rem", color: "var(--color-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                    >
-                      {cn ? `${cn.vendorName} / ${cn.name}` : catalogNameId}
                     </span>
-                    <button
-                      type="button"
+                    <span style={ROW_NAME_STYLE}>{bookName}</span>
+                    <RemoveRowButton
                       onClick={() => removeBook(catalogNameId)}
                       disabled={isPending}
-                      style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-error)", fontSize: "0.875rem", padding: "0.25rem", lineHeight: 1 }}
-                      aria-label="Remove"
-                    >
-                      <Icon name="close" size="sm" />
-                    </button>
+                      label={`Remove ${bookName}`}
+                    />
                   </div>
                 );
               })}
             </div>
           )}
 
-          {/* What this area falls back to while it attaches nothing of its own. */}
-          {bookIds.length === 0 && inheritedPrefixes.length > 0 && (
-            <p style={{ margin: "0 0 0.5rem", fontSize: "0.8125rem", color: "var(--color-text-muted)", fontStyle: "italic" }}>
-              Inherits:{" "}
-              {inheritedPrefixes
-                .filter((ip) => !!ip.catalogName)
-                .map((ip) => `${ip.vendorName} / ${ip.catalogName}`)
-                .join(", ") || "nothing"}
-            </p>
-          )}
+          {/* What this area falls back to while it attaches nothing of its own: the parent's whole
+              list, the valuing volume marked. */}
+          {bookIds.length === 0 &&
+            inheritedPrefixes
+              .filter((ip) => !!ip.catalogName)
+              .map((ip) => (
+                <InheritedRow
+                  key={`${ip.catalogVendorId}:${ip.catalogNameId}`}
+                  note={ip.catalogNameId === inheritedPrimaryId ? "values" : undefined}
+                >
+                  {ip.vendorName} / {ip.catalogName}
+                </InheritedRow>
+              ))}
 
-          {availableCatalogs.length > 0 && (
-            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-              <select
-                value={addCatalogId}
-                onChange={(e) => setAddCatalogId(e.target.value)}
-                disabled={isPending}
-                aria-label="Add a price source"
-                style={{ ...ROW_INPUT_STYLE, flex: 1 }}
-              >
-                <option value="">— Select catalog —</option>
-                {availableCatalogs.map((cn) => (
-                  <option key={cn.id} value={cn.id}>
-                    {cn.vendorName} / {cn.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={addBook}
-                disabled={isPending || !addCatalogId}
-                style={addBtnStyle}
-              >
-                + Add
-              </button>
-            </div>
-          )}
-
-          {inheritedPrimaryId && !primaryCatalogNameId && (() => {
+          {/* Books of its own but no valuing volume marked: the inherited one still values copies,
+              unless the parent's list already showed it above. */}
+          {bookIds.length > 0 && inheritedPrimaryId && !primaryCatalogNameId && (() => {
             const inh = catalogById.get(inheritedPrimaryId);
             return inh ? (
-              <p style={{ margin: "0.5rem 0 0", fontSize: "0.8125rem", color: "var(--color-text-muted)", fontStyle: "italic" }}>
-                Valuing volume inherited: {inh.vendorName} / {inh.name}
-              </p>
+              <InheritedRow note="values">
+                {inh.vendorName} / {inh.name}
+              </InheritedRow>
             ) : null;
           })()}
+          {bookIds.length === 0 &&
+            inheritedPrimaryId &&
+            !inheritedPrefixes.some((ip) => ip.catalogNameId === inheritedPrimaryId) &&
+            (() => {
+              const inh = catalogById.get(inheritedPrimaryId);
+              return inh ? (
+                <InheritedRow note="values">
+                  {inh.vendorName} / {inh.name}
+                </InheritedRow>
+              ) : null;
+            })()}
+
+          {availableCatalogs.length > 0 && (
+            <AddSelect
+              label="Add a catalogue"
+              ariaLabel="Add a price source"
+              disabled={isPending}
+              options={availableCatalogs.map((cn) => ({ value: cn.id, label: `${cn.vendorName} / ${cn.name}` }))}
+              onPick={addBook}
+            />
+          )}
+
           {!inheritedPrimaryId && !primaryCatalogNameId && (
-            <p style={{ margin: "0.5rem 0 0", fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
+            <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-warning)" }}>
               A valuing volume is required for top-level areas (or set one on a parent area).
             </p>
           )}
-        </div>
+        </Section>
 
-        {/* **Valuation** (#1634): whose auction results this area's market value and bid
-            recommendations rest on. Results from any other market are shown as hints, never counted. */}
-        <div>
-          <SectionHeading
-            title="Valuation"
-            hint="Whose auction results count for this area's market value."
-          />
-          <LabelWithError htmlFor="f-area-anchor-markets">Anchoring markets</LabelWithError>
-          <TextInput
-            id="f-area-anchor-markets"
-            name="anchorMarkets"
-            value={anchorMarkets}
-            onChange={(e) => setAnchorMarkets(e.target.value)}
-            disabled={isPending}
-            placeholder={inheritedAnchorMarkets.length > 0 ? inheritedAnchorMarkets.join(", ") : "home market"}
-            {...NO_AUTOFILL}
-            style={{ ...INPUT_STYLE, width: "16rem", fontFamily: "monospace" }}
-          />
-          <p style={HINT_STYLE}>
-            Country codes, e.g. <code>DE, AT, CH</code>. Leave blank to inherit
-            {inheritedAnchorMarkets.length > 0 ? (
-              <> from the parent area (<code>{inheritedAnchorMarkets.join(", ")}</code>)</>
-            ) : (
-              <> the collection&rsquo;s home market</>
-            )}
-            .
-          </p>
-        </div>
-
-        {/* **Forbidden symbols** (#1891): whether offer photos of this area's stamps are asked about
-            before an offer on a platform that covers symbols goes Ready. Inherited down the tree. One
-            control and its ⓘ on one line — the right column is the tall one (#1747). */}
-        <div style={{ marginTop: "1rem" }}>
-          <SectionHeading
-            title="Forbidden symbols"
-            hint="Whether offer photos of this area's stamps are checked for symbols to cover."
-          />
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <select
-              id="f-area-cover-symbols"
-              name="coverSymbols"
-              aria-label="May carry forbidden symbols"
-              defaultValue={defaultCoverSymbols == null ? "" : defaultCoverSymbols ? "on" : "off"}
+        {/* **Valuation** (#1634, #2385): whose auction results this area's market value and bid
+            recommendations rest on, and — edit only — how its covers and fragments are valued. One
+            section since #2817, where it used to be split across the two columns. */}
+        <Section title="Valuation">
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+            <label htmlFor="f-area-anchor-markets" style={{ ...INLINE_LABEL_STYLE, width: "9.5rem" }}>
+              <HintedLabel
+                hint={
+                  <>
+                    Whose auction results count for this area&apos;s market value; results from any
+                    other market are shown as hints, never counted. Country codes, e.g.{" "}
+                    <code>DE, AT, CH</code>. Leave blank to inherit
+                    {inheritedAnchorMarkets.length > 0 ? (
+                      <> from the parent area (<code>{inheritedAnchorMarkets.join(", ")}</code>)</>
+                    ) : (
+                      <> the collection&rsquo;s home market</>
+                    )}
+                    .
+                  </>
+                }
+              >
+                Anchoring markets
+              </HintedLabel>
+            </label>
+            <TextInput
+              id="f-area-anchor-markets"
+              name="anchorMarkets"
+              value={anchorMarkets}
+              onChange={(e) => setAnchorMarkets(e.target.value)}
               disabled={isPending}
-              style={{ ...INPUT_STYLE, width: "16rem", cursor: "pointer" }}
-            >
-              <option value="">
-                {parentId ? "Same as parent" : "Not set"} ({inheritedCoverSymbols ? "on" : "off"})
-              </option>
-              <option value="on">On — may carry them</option>
-              <option value="off">Off — carry none</option>
-            </select>
-            <InfoHint>
-              On a platform that needs symbols covered, every photo of a copy whose stamp is in an area
-              with this on must be checked — covered, or marked nothing to cover — before the offer can
-              go Ready. Photos from other areas are not asked about, but can still be covered from the
-              offer. Sub-areas follow this unless they set their own.
-            </InfoHint>
+              placeholder={inheritedAnchorMarkets.length > 0 ? inheritedAnchorMarkets.join(", ") : "home market"}
+              {...NO_AUTOFILL}
+              style={{ ...INPUT_STYLE, flex: 1, minWidth: 0, fontFamily: "monospace" }}
+            />
           </div>
-        </div>
+
+          {pieceValuation && (
+            <AreaPieceValuationFields
+              areas={areas}
+              parentId={parentId}
+              defaults={pieceValuation}
+              isPending={isPending}
+            />
+          )}
+        </Section>
       </div>
 
-      {/* Everything the two sections above decide rides to the action as hidden fields, so the
+      {/* Everything the sections above decide rides to the action as hidden fields, so the
           existing form-data save path is unchanged. */}
       <input type="hidden" name="catalogPrefix" value={catalogPrefix.trim()} />
       <input
@@ -937,7 +1109,8 @@ export function CollectionAreaForm({
  * valuation method and whether its stamps are still valid for postage, each three-state with *same as
  * parent* naming what it resolves to — off the parent chosen in the picker, as every placeholder here
  * (#954). What is stored is only what differs from that, so a later change above still reaches an
- * area that agreed with it; the hidden fields carry it to the save.
+ * area that agreed with it; the hidden fields carry it to the save. Side by side inside *Valuation*
+ * since #2817.
  */
 function AreaPieceValuationFields({
   areas,
@@ -960,19 +1133,21 @@ function AreaPieceValuationFields({
   const lead = parentId ? "Same as parent" : "Not set";
 
   return (
-    <div style={{ marginTop: "1.25rem" }}>
-      <SectionHeading
-        title="Covers and fragments"
-        hint="How the pieces whose most expensive stamp is here are valued."
-      />
-      <LabelWithError htmlFor="f-area-valuation-method">Valuation method</LabelWithError>
-      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "0.75rem" }}>
+      <div>
+        <LabelWithError htmlFor="f-area-valuation-method">
+          <HintedLabel
+            hint="How the covers and fragments whose most expensive stamp is in this area or below it are valued, unless an area below or the copy sets its own."
+          >
+            Covers &amp; fragments
+          </HintedLabel>
+        </LabelWithError>
         <select
           id="f-area-valuation-method"
           value={method}
           onChange={(e) => setMethod(e.target.value)}
           disabled={isPending}
-          style={{ ...INPUT_STYLE, width: "20rem", cursor: "pointer" }}
+          style={{ ...INPUT_STYLE, cursor: "pointer" }}
         >
           <option value="">{methodInheritedLabel(lead, inheritedFromParent)}</option>
           {VALUATION_METHODS.map((m) => (
@@ -981,32 +1156,27 @@ function AreaPieceValuationFields({
             </option>
           ))}
         </select>
-        <InfoHint>
-          Values the covers and fragments whose most expensive stamp is in this area or below it,
-          unless an area below or the copy sets its own.
-        </InfoHint>
       </div>
 
-      <div style={{ marginTop: "0.75rem" }}>
-        <LabelWithError htmlFor="f-area-still-valid">Still valid for postage</LabelWithError>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <select
-            id="f-area-still-valid"
-            value={stillValid}
-            onChange={(e) => setStillValid(e.target.value as StillValidChoice)}
-            disabled={isPending}
-            style={{ ...INPUT_STYLE, width: "20rem", cursor: "pointer" }}
+      <div>
+        <LabelWithError htmlFor="f-area-still-valid">
+          <HintedLabel
+            hint="A stamp that can still frank a letter has no on-cover price in Michel; the Michel method works one out from its used and never-hinged prices. Every area and issue beneath follows this unless it says otherwise."
           >
-            <option value="">{stillValidInheritedLabel(lead, stillValidFromParent)}</option>
-            <option value="yes">Yes</option>
-            <option value="no">No</option>
-          </select>
-          <InfoHint>
-            A stamp that can still frank a letter has no on-cover price in Michel; the Michel method
-            works one out from its used and never-hinged prices. Every area and issue beneath follows
-            this unless it says otherwise.
-          </InfoHint>
-        </div>
+            Still valid for postage
+          </HintedLabel>
+        </LabelWithError>
+        <select
+          id="f-area-still-valid"
+          value={stillValid}
+          onChange={(e) => setStillValid(e.target.value as StillValidChoice)}
+          disabled={isPending}
+          style={{ ...INPUT_STYLE, cursor: "pointer" }}
+        >
+          <option value="">{stillValidInheritedLabel(lead, stillValidFromParent)}</option>
+          <option value="yes">Yes</option>
+          <option value="no">No</option>
+        </select>
       </div>
 
       <input
