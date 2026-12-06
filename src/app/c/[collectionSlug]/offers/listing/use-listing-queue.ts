@@ -6,6 +6,7 @@ import {
   cancelQueuedListings,
   enqueueListingRuns,
   listingQueueBusy,
+  listingRunsToPrefetch,
   liveListingRun,
   nextListingRun,
   patchListingRun,
@@ -25,11 +26,14 @@ export function useListingQueue({
   handoff,
   start,
   dismiss,
+  prefetch,
 }: {
   handoff: AssistantHandoff | null;
   /** Hand one offer to the Assistant, exactly as its row's button does. */
   start: (offer: PrepareOffer) => void;
   dismiss: () => void;
+  /** Start a waiting offer's listing photos while the open form waits for Save (#2832). */
+  prefetch?: (offerId: string) => void;
 }) {
   const [stored, setRuns] = useState<ListingRun[]>([]);
   // The rows as they were queued: a listed offer leaves the list, a queued one may scroll out of it.
@@ -68,6 +72,28 @@ export function useListingQueue({
     })();
   }, [next, live]);
 
+  // The photos of the next offers, made while the collector fills and saves this one (#2832): the
+  // owner was saving a form, then waiting on the next offer's photo run before its form opened.
+  // Asked once per offer per queue; a skipped or cancelled offer simply keeps photos made early.
+  const prefetchRef = useRef(prefetch);
+  useEffect(() => {
+    prefetchRef.current = prefetch;
+  }, [prefetch]);
+  const asked = useRef(new Set<string>());
+  const ahead = listingRunsToPrefetch(runs, new Set()).join(",");
+  useEffect(() => {
+    if (!ahead) return;
+    for (const offerId of ahead.split(",")) {
+      if (asked.current.has(offerId)) continue;
+      asked.current.add(offerId);
+      prefetchRef.current?.(offerId);
+    }
+  }, [ahead]);
+  const busy = listingQueueBusy(runs);
+  useEffect(() => {
+    if (!busy) asked.current.clear();
+  }, [busy]);
+
   const enqueue = useCallback(
     (batch: readonly PrepareOffer[]) => {
       for (const offer of batch) offers.current.set(offer.id, offer);
@@ -89,7 +115,7 @@ export function useListingQueue({
   return {
     runs,
     running,
-    busy: listingQueueBusy(runs),
+    busy,
     /** The running offer's form is filled and waits for the collector's Save. */
     awaitingSave: !!running && handoff?.offerId === running.offerId && handoff.state === "filled",
     enqueue,

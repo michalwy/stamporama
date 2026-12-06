@@ -2377,7 +2377,9 @@ top of the window as you scroll. These actions act on the ticked offers in view:
   how its own went, and a listed offer leaves the list as Active. **Skip** moves on without the form
   waiting for Save (it stays open on the platform), **Cancel queue** drops the offers not started yet,
   and a failure is written on its row while the queue carries on. Ticked offers that cannot be listed
-  through the Assistant as they stand are left out, and a message says how many.
+  through the Assistant as they stand are left out, and a message says how many. While a form waits
+  for your Save, the listing photos of the next two offers are already being made, so the next form
+  usually opens right after you save.
 - **↻ Regenerate photos**, **↓ ZIP** and, on Delcampe, **↓ Easy Uploader bundle** — see
   [Batch photo actions](#batch-photo-actions) and [Exporting a Delcampe batch](#exporting-a-delcampe-batch).
 - **Delete offers (N)**, last and in red, permanently removes the ticked offers and their sets after a

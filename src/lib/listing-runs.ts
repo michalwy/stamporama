@@ -37,6 +37,28 @@ export function nextListingRun(runs: readonly ListingRun[]): ListingRun | null {
   return runs.find((r) => r.status === "queued") ?? null;
 }
 
+/** How many offers waiting in the queue get their listing photos made ahead (#2832). */
+export const LISTING_PHOTO_LOOKAHEAD = 2;
+
+/**
+ * The waiting offers whose photos should start now (#2832): the first `lookahead` queued after the
+ * one running, minus those already asked for. Only while a run is open — the first offer's photos are
+ * its own handoff's to make — so the next form opens as soon as the collector has saved this one,
+ * instead of after a photo run.
+ */
+export function listingRunsToPrefetch(
+  runs: readonly ListingRun[],
+  asked: ReadonlySet<string>,
+  lookahead: number = LISTING_PHOTO_LOOKAHEAD
+): string[] {
+  if (!runs.some((r) => r.status === "running")) return [];
+  return runs
+    .filter((r) => r.status === "queued")
+    .slice(0, lookahead)
+    .map((r) => r.offerId)
+    .filter((id) => !asked.has(id));
+}
+
 export function patchListingRun(
   runs: readonly ListingRun[],
   offerId: string,
