@@ -2206,6 +2206,10 @@ ready** first. Its count shows while the tab is open, and every row names its st
 and the links filter are not offered on this tab, since its offers are all priced and linked; they
 come back as you left them on the other tabs.
 
+**The filters are remembered** per collection in this browser: the tab, **No price yet**, the links
+filter and the Facebook group, together with the area, year and platform, so coming back to Listing
+picks up where you left it. A link that names a filter still wins over the remembered one.
+
 Each row shows:
 
 - **Pictures of the stamps** — the offer's generated listing photos once it has any, and until then
