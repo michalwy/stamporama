@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import type { CollectionAreaData } from "@/lib/areas";
@@ -41,8 +41,10 @@ import { LISTING_ELEMENT_ID, useAssistantHandoff, useAssistantPresence } from ".
 import { AssistantOutcome, ListViaAssistantButton } from "../assistant-listing";
 import { ActivateOfferDialog, type PublishTarget } from "../activate-offer-dialog";
 import { ListingKitWindow } from "./listing-kit-window";
+import { useListingQueue } from "./use-listing-queue";
+import { listingRunLabel, listingRunSummary } from "@/lib/listing-runs";
 import { MARKET_READS_PER_RUN } from "@/lib/colnect-market-queue";
-import { DELCAMPE_PLATFORM_MODULE, usesPlatformCatalogue } from "@/lib/platform-modules";
+import { DELCAMPE_PLATFORM_MODULE, hasListingModule, usesPlatformCatalogue } from "@/lib/platform-modules";
 import { isPhotoReadinessBlocker } from "@/lib/offer-photo-readiness";
 import { priceListStep } from "@/lib/price-list-step";
 
@@ -114,6 +116,12 @@ const TABS: { key: ListingTab; label: string }[] = [
 
 function readTab(value: string | null): ListingTab {
   return value === "preparing" || value === "ready" ? value : "both";
+}
+
+/** What stands between a row and **List on <platform>** (#2811): the ready gate's reasons other than
+ *  the photos, which the click generates, and a missing price — what the offer's screen judges it by. */
+function listingBlockerCount(offer: PrepareOffer): number {
+  return offer.readyBlockers.filter((b) => !isPhotoReadinessBlocker(b)).length + (unpriced(offer) ? 1 : 0);
 }
 
 export function ListingPanel({
@@ -364,6 +372,39 @@ export function ListingPanel({
       if (result.status === "success") refresh();
       else setActionError(result.message);
     });
+  }
+
+  /* ── List the ticked rows one after another (#2816) ───────────────────────────────────────────── */
+  const queue = useListingQueue({ handoff, start: listViaAssistant, dismiss: dismissHandoff });
+  const runByOffer = new Map(queue.runs.map((r) => [r.offerId, r]));
+  const listingBusy = queue.busy || !!handoffRunning;
+  /** The ticked rows in view the row's own button could list: a platform the Assistant lists on,
+   *  nothing but the photos in the way, not already waiting for its photos. */
+  const toList = selectedInView.filter(
+    (o) =>
+      hasListingModule(platforms.find((p) => p.id === o.platformId)?.platformModule ?? null) &&
+      listingBlockerCount(o) === 0 &&
+      !o.readyAfterPhotos
+  );
+  const listLabel = platform && hasListingModule(platform.platformModule) ? `List on ${platform.name}` : "List via Assistant";
+  const wasQueueBusy = useRef(false);
+  useEffect(() => {
+    if (wasQueueBusy.current && !queue.busy) {
+      refresh();
+      const summary = listingRunSummary(queue.runs);
+      if (summary) toast({ message: `Listing: ${summary}` });
+    }
+    wasQueueBusy.current = queue.busy;
+  }, [queue.busy, queue.runs, refresh, toast]);
+
+  function listTicked() {
+    const left = selectedInView.length - toList.length;
+    queue.enqueue(toList);
+    if (left > 0) {
+      toast({
+        message: `${left} ticked offer${left === 1 ? " was" : "s were"} left out — ${left === 1 ? "it" : "they"} cannot be listed through the Assistant as ${left === 1 ? "it stands" : "they stand"}`,
+      });
+    }
   }
 
   /* ── The ticked offers' photos (#323) and Delcampe's Easy Uploader bundle (#610) ─────────────── */
@@ -806,6 +847,27 @@ export function ListingPanel({
                             Stop reading ({marketReads.pending - 1} waiting)
                           </button>
                         )}
+                        {toList.length > 0 && (
+                          <Tooltip
+                            content={
+                              !assistantPresent
+                                ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
+                                : "List the ticked offers one after another: each one's form opens filled in, and the next one opens only after you have saved it on the platform. Nothing is submitted for you."
+                            }
+                          >
+                            <button
+                              type="button"
+                              onClick={listTicked}
+                              disabled={!assistantPresent || listingBusy}
+                              style={{
+                                ...BULK_BTN,
+                                ...(!assistantPresent || listingBusy ? { cursor: "default", color: "var(--color-text-muted)" } : {}),
+                              }}
+                            >
+                              <Icon name="assistant" size="sm" /> {listLabel} ({toList.length})
+                            </button>
+                          </Tooltip>
+                        )}
                         {toMarkReady.length > 0 && (
                           <Tooltip content="Mark the ticked offers being prepared ready. Missing or out-of-date photos are generated first, and the offer turns ready once they are done; an offer that cannot be readied is named below.">
                             <button type="button" onClick={() => markReady()} disabled={isPending} style={BULK_BTN}>
@@ -881,6 +943,57 @@ export function ListingPanel({
                 </div>
               )}
 
+              {queue.runs.length > 0 && (
+                <div
+                  role="status"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                    padding: "0.5rem 1.25rem 0.5rem 2.5rem",
+                    borderTop: "1px solid var(--color-border)",
+                    background: "var(--color-bg-page)",
+                    fontSize: "0.8125rem",
+                    color: "var(--color-text-secondary)",
+                  }}
+                >
+                  <Icon name="assistant" size="sm" />
+                  <span style={{ color: "var(--color-text-primary)" }}>
+                    {queue.running
+                      ? `${formatEntityNo(queue.running.offerNo)}: ${queue.running.message ?? "Listing…"}`
+                      : "Listing queue finished"}
+                  </span>
+                  <span>
+                    {[
+                      ...(queue.runs.some((r) => r.status === "queued")
+                        ? [`${queue.runs.filter((r) => r.status === "queued").length} queued`]
+                        : []),
+                      ...(listingRunSummary(queue.runs) ? [listingRunSummary(queue.runs)] : []),
+                    ].join(" · ")}
+                  </span>
+                  <span style={{ flex: 1 }} />
+                  {queue.awaitingSave && (
+                    <Tooltip content="Move on to the next offer without this one. Its form stays open on the platform; if you save it later, it is still recorded.">
+                      <button type="button" onClick={queue.skip} style={LINK_BTN}>
+                        Skip
+                      </button>
+                    </Tooltip>
+                  )}
+                  {queue.runs.some((r) => r.status === "queued") && (
+                    <Tooltip content="Drop the offers not started yet — they stay as they were. The one open finishes.">
+                      <button type="button" onClick={queue.cancel} style={LINK_BTN}>
+                        Cancel queue
+                      </button>
+                    </Tooltip>
+                  )}
+                  {!queue.busy && (
+                    <button type="button" onClick={queue.clearFinished} style={LINK_BTN}>
+                      Dismiss
+                    </button>
+                  )}
+                </div>
+              )}
+
               <PriceStripTrendColumn.Provider value={anyMarketTrend(rows)}>
                 {rows.map((offer) => (
                   <PrepareOfferRow
@@ -911,7 +1024,7 @@ export function ListingPanel({
                         platformModule={platforms.find((p) => p.id === offer.platformId)?.platformModule ?? null}
                         assistantPresent={assistantPresent}
                         running={handoff?.offerId === offer.id && !!handoffRunning}
-                        busy={!!handoffRunning && handoff?.offerId !== offer.id}
+                        busy={queue.busy || (!!handoffRunning && handoff?.offerId !== offer.id)}
                         isPending={isPending}
                         onList={() => listViaAssistant(offer)}
                         onMarkReady={() => markReady([offer])}
@@ -927,6 +1040,19 @@ export function ListingPanel({
                       handoff?.offerId === offer.id ? (
                         <div style={{ borderTop: "1px solid var(--color-border)" }}>
                           <AssistantOutcome handoff={handoff} onDismiss={dismissHandoff} />
+                        </div>
+                      ) : runByOffer.has(offer.id) ? (
+                        <div
+                          style={{
+                            padding: "0.25rem 1.25rem 0.375rem 2.5rem",
+                            fontSize: "0.75rem",
+                            color:
+                              runByOffer.get(offer.id)!.status === "failed"
+                                ? "var(--color-error)"
+                                : "var(--color-text-secondary)",
+                          }}
+                        >
+                          {listingRunLabel(runByOffer.get(offer.id)!)}
                         </div>
                       ) : null
                     }
@@ -1107,8 +1233,7 @@ function ListingRowActions({
   onSendBack: () => void;
 }) {
   const ready = offer.state === "ready";
-  const reasons = offer.readyBlockers.filter((b) => !isPhotoReadinessBlocker(b));
-  const blockerCount = reasons.length + (unpriced(offer) ? 1 : 0);
+  const blockerCount = listingBlockerCount(offer);
   const photoGap = offer.readyBlockers.some(isPhotoReadinessBlocker);
   const menu: RowAction[] = [
     { key: "open", label: "Open offer", icon: "open", href: `/c/${collectionSlug}/offers/${offer.id}` },

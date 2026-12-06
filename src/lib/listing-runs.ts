@@ -1,0 +1,126 @@
+/**
+ * **List on <platform> (N)** — the ticked rows of the Listing screen listed one after another (#2816),
+ * pure and Prisma-free. Modelled on the Offers list's update queue (#1969): each run is the row's own
+ * listing handoff (#407), and the next form opens **only once the collector has saved the last one**
+ * on the marketplace — the owner's rule that nothing is ever submitted for him (2026-12-06). The
+ * queue is one at a time because the Assistant handles one marketplace task at a time.
+ */
+
+export type ListingRunStatus = "queued" | "running" | "done" | "failed" | "skipped";
+
+export interface ListingRun {
+  offerId: string;
+  offerNo: number;
+  status: ListingRunStatus;
+  /** What a running one is doing, or why a finished one ended as it did. */
+  message: string | null;
+}
+
+/** Add offers to the end of the queue. One already queued or running is not added twice; one that
+ *  finished is asked again, which is what a retry is. */
+export function enqueueListingRuns(
+  runs: readonly ListingRun[],
+  added: readonly Pick<ListingRun, "offerId" | "offerNo">[]
+): ListingRun[] {
+  const busy = new Set(runs.filter((r) => r.status === "queued" || r.status === "running").map((r) => r.offerId));
+  const fresh = added.filter((a) => !busy.has(a.offerId));
+  const replaced = new Set(fresh.map((a) => a.offerId));
+  return [
+    ...runs.filter((r) => !replaced.has(r.offerId)),
+    ...fresh.map((a) => ({ offerId: a.offerId, offerNo: a.offerNo, status: "queued" as const, message: null })),
+  ];
+}
+
+/** The run to start now: the first queued one, and none while another is running. */
+export function nextListingRun(runs: readonly ListingRun[]): ListingRun | null {
+  if (runs.some((r) => r.status === "running")) return null;
+  return runs.find((r) => r.status === "queued") ?? null;
+}
+
+export function patchListingRun(
+  runs: readonly ListingRun[],
+  offerId: string,
+  patch: Partial<Pick<ListingRun, "status" | "message">>
+): ListingRun[] {
+  return runs.map((r) => (r.offerId === offerId ? { ...r, ...patch } : r));
+}
+
+/** What the page's listing handoff node last said, as far as a run needs to know it. */
+export interface ListingHandoffView {
+  offerId: string;
+  state: string;
+  message: string | null;
+}
+
+/**
+ * A running run as it stands, read off the handoff it follows — derived rather than copied, so the
+ * queue cannot fall out of step with the node. It ends when the listing went live here (`activated`),
+ * when it was saved but its address could not be read (`unread` — the offer is then recorded with
+ * **Publish…**), or when the handoff failed; it stays running through the collector's Save.
+ */
+export function liveListingRun(run: ListingRun, node: ListingHandoffView | null): ListingRun {
+  if (run.status !== "running" || !node || node.offerId !== run.offerId) return run;
+  switch (node.state) {
+    case "error":
+      return { ...run, status: "failed", message: node.message ?? "the Assistant could not list it." };
+    case "activated":
+      return { ...run, status: "done", message: null };
+    case "unread":
+      return {
+        ...run,
+        status: "done",
+        message: "saved, but its address could not be read — record it with Publish…",
+      };
+    case "filled":
+      return { ...run, message: "Waiting for you to save it on the platform" };
+    case "listed":
+      return { ...run, message: "Saved — activating it here…" };
+    default:
+      return { ...run, message: node.message ?? run.message };
+  }
+}
+
+/** Move on without the running one: its form stays open on the platform, the offer as it was. */
+export function skipRunningListing(runs: readonly ListingRun[]): ListingRun[] {
+  return runs.map((r) =>
+    r.status === "running" ? { ...r, status: "skipped" as const, message: "not saved — the queue moved on" } : r
+  );
+}
+
+/** Drop the runs not yet started; those offers stay as they were. */
+export function cancelQueuedListings(runs: readonly ListingRun[]): ListingRun[] {
+  return runs.filter((r) => r.status !== "queued");
+}
+
+export function listingQueueBusy(runs: readonly ListingRun[]): boolean {
+  return runs.some((r) => r.status === "queued" || r.status === "running");
+}
+
+/** The finished runs in one line: *3 listed · 1 skipped · 1 failed*. */
+export function listingRunSummary(runs: readonly ListingRun[]): string {
+  const count = (s: ListingRunStatus) => runs.filter((r) => r.status === s).length;
+  const listed = count("done");
+  const skipped = count("skipped");
+  const failed = count("failed");
+  return [
+    ...(listed > 0 ? [`${listed} listed`] : []),
+    ...(skipped > 0 ? [`${skipped} skipped`] : []),
+    ...(failed > 0 ? [`${failed} failed`] : []),
+  ].join(" · ");
+}
+
+/** The row's own line about its run. */
+export function listingRunLabel(run: ListingRun): string {
+  switch (run.status) {
+    case "queued":
+      return "Queued to list";
+    case "running":
+      return run.message ?? "Listing…";
+    case "done":
+      return run.message ? `Listed — ${run.message}` : "Listed";
+    case "skipped":
+      return `Skipped: ${run.message ?? "not saved"}`;
+    case "failed":
+      return `Failed: ${run.message ?? "unknown error"}`;
+  }
+}
