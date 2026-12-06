@@ -718,14 +718,14 @@ The **Columns** chips pick what prints: **Photo**, **Ref**, **Copy no.**, **Cata
 always stays. Your selection is remembered globally, across every trade and every collection, and is
 kept separately from the sale packing list's — the two sheets are not the same list.
 
-Both trade sheets also have the sale packing list's **Issue format** switch, under **Show** in the
-chips row: turned on, a souvenir sheet's line reads `Mi·PL 200 Bl` — see
+Both trade sheets also have the sale packing list's **Issue format beside catalog no.** switch, under
+**Show** in the options panel: turned on, a souvenir sheet's line reads `Mi·PL 200 Bl` — see
 [showing the issue format](sales.md#showing-the-issue-format). It starts off, and each sheet remembers
 it separately, as it does its columns.
 
 The packing checklist (not the enclosure) also opens with the sale packing list's **By issue format**
 box — the pieces to pack, counted by kind, each line with an empty tick box — see
-[pieces by issue format](sales.md#pieces-by-issue-format). Its switch under **Show** starts on and is
+[pieces by issue format](sales.md#pieces-by-issue-format). Its **Format summary** switch under **Show** starts on and is
 remembered apart from the sale packing list's.
 
 ### 📦 Enclosure — the sheet that goes in the envelope

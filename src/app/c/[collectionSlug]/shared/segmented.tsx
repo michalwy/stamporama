@@ -16,7 +16,8 @@ export function Segmented<T extends string>({
   disabled = false,
   inline = false,
 }: {
-  label: string;
+  /** Left out where the caller captions the control itself (a sheet's options panel, #2834). */
+  label?: string;
   value: T;
   onChange: (v: T) => void;
   /** `label` may be an icon (#459) — a two-way answer reads better as ✓/✕ than as words. */
@@ -34,8 +35,10 @@ export function Segmented<T extends string>({
           : { display: "flex", flexDirection: "column", gap: "0.3rem" }
       }
     >
-      <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", fontWeight: 500 }}>{label}</span>
+      {label && <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", fontWeight: 500 }}>{label}</span>}
       <div
+        role="group"
+        aria-label={label}
         style={{
           display: "inline-flex",
           border: "1px solid var(--color-border-strong)",

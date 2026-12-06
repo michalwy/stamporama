@@ -5,13 +5,18 @@ import type { LocationData } from "../../src/lib/locations";
 import type { SaleCopyItem } from "../../src/lib/sales";
 import type { AreaVendorMaps } from "../../src/lib/area-vendor";
 import {
+  ALL_COPIES_LABEL,
   buildPackingList,
+  FREE_EXTRAS_KEY,
+  FREE_EXTRAS_LABEL,
   NO_GROUP_LABEL,
   NO_LOCATION_LABEL,
   packingFormatSummary,
   packingLocationLegend,
   packingSetOrder,
+  parsePackingRowOrder,
   salePackingCopiesLabel,
+  sortPackingList,
   type PackingCopy,
   type PackingLine,
   type PackingSet,
@@ -482,6 +487,160 @@ describe("buildPackingList by sold set", () => {
   it("leaves the set off every division of a sheet by location", () => {
     const list = buildPackingList([copy({ set: soldSet(0) })], AREAS, LOCATIONS, MAPS);
     assert.equal(list.groups[0].set, null);
+  });
+});
+
+describe("buildPackingList undivided, free extras apart, row orders (#2834)", () => {
+  const SET_A: PackingSet = {
+    id: "a",
+    title: "#1 · Set A",
+    numbers: null,
+    onNoOffer: false,
+    freeExtra: false,
+    price: "10.00 PLN",
+    position: 0,
+  };
+  const FREE: PackingSet = { ...SET_A, id: "free", title: "Free extras", freeExtra: true, price: "free", position: 1 };
+
+  function parcel(): PackingCopy[] {
+    return [
+      copy({ locationId: "pudlo", locationRef: "B1", set: SET_A }),
+      copy({ locationId: "klaser", locationRef: "A2", set: SET_A, freeExtra: true }),
+      copy({ locationId: "klaser", locationRef: "A1", set: SET_A }),
+      copy({ locationId: null, locationRef: null, set: SET_A }),
+    ];
+  }
+
+  it("prints one section holding every copy, read by location then ref", () => {
+    const list = buildPackingList(parcel(), AREAS, LOCATIONS, MAPS, { grouping: "none" });
+    assert.deepEqual(
+      list.groups.map((g) => g.location),
+      [ALL_COPIES_LABEL]
+    );
+    assert.deepEqual(
+      list.groups[0].rows.map((r) => r.locationRef),
+      ["B1", "A1", "A2", null]
+    );
+    assert.equal(list.totalCopies, 4);
+  });
+
+  for (const grouping of ["location", "set", "none"] as const) {
+    it(`puts the free extras in their own last section when divided by ${grouping}`, () => {
+      const copies = parcel().map((c) => (c.freeExtra ? { ...c, set: FREE } : c));
+      const list = buildPackingList(copies, AREAS, LOCATIONS, MAPS, { grouping, freeExtrasApart: true });
+      const last = list.groups[list.groups.length - 1];
+      assert.equal(last.key, FREE_EXTRAS_KEY);
+      assert.equal(last.location, FREE_EXTRAS_LABEL);
+      assert.deepEqual(
+        last.rows.map((r) => r.locationRef),
+        ["A2"]
+      );
+      assert.ok(list.groups.slice(0, -1).every((g) => g.rows.every((r) => !r.freeExtra)));
+      assert.equal(list.totalCopies, 4);
+    });
+  }
+
+  it("mixes the free extras in where they are not asked apart", () => {
+    const list = buildPackingList(parcel(), AREAS, LOCATIONS, MAPS, { grouping: "none" });
+    assert.equal(list.groups.length, 1);
+    assert.ok(list.groups[0].rows.some((r) => r.freeExtra));
+  });
+
+  it("re-orders every section's rows by catalogue number, sections untouched", () => {
+    const list = buildPackingList(
+      [
+        copy({ catalogNumbers: [{ catalogVendorId: "mi", number: "300" }], locationRef: "A1" }),
+        copy({ catalogNumbers: [{ catalogVendorId: "mi", number: "20" }], locationRef: "A2" }),
+        copy({ catalogNumbers: [{ catalogVendorId: "mi", number: "100" }], locationRef: "A3", freeExtra: true }),
+        copy({ catalogNumbers: [{ catalogVendorId: "mi", number: "5" }], locationRef: "A4", freeExtra: true }),
+      ],
+      AREAS,
+      LOCATIONS,
+      MAPS,
+      { freeExtrasApart: true }
+    );
+    const sorted = sortPackingList(list, "catalog");
+    assert.deepEqual(
+      sorted.groups.map((g) => g.rows.map((r) => r.catalog)),
+      [
+        ["Mi·PL 20", "Mi·PL 300"],
+        ["Mi·PL 5", "Mi·PL 100"],
+      ]
+    );
+    assert.deepEqual(
+      sorted.groups.map((g) => g.key),
+      list.groups.map((g) => g.key)
+    );
+    // The list it was given is left as it was.
+    assert.deepEqual(
+      list.groups[0].rows.map((r) => r.catalog),
+      ["Mi·PL 300", "Mi·PL 20"]
+    );
+  });
+
+  it("orders by issue date, year then month then day, unknown last", () => {
+    const list = buildPackingList(
+      [
+        copy({ issuedYear: null, issuedMonth: null, issuedDay: null }),
+        copy({ issuedYear: 1930, issuedMonth: 5, issuedDay: 2 }),
+        copy({ issuedYear: 1930, issuedMonth: null, issuedDay: null }),
+        copy({ issuedYear: 1928, issuedMonth: 12, issuedDay: 1 }),
+        copy({ issuedYear: 1930, issuedMonth: 5, issuedDay: 1 }),
+      ],
+      AREAS,
+      LOCATIONS,
+      MAPS,
+      { grouping: "none", rowOrder: "issueDate" }
+    );
+    assert.deepEqual(
+      list.groups[0].rows.map((r) => [r.issued.year, r.issued.month, r.issued.day]),
+      [
+        [1928, 12, 1],
+        [1930, 5, 1],
+        [1930, 5, 2],
+        [1930, null, null],
+        [null, null, null],
+      ]
+    );
+  });
+
+  it("orders by series name, none last, then by issue date", () => {
+    const list = buildPackingList(
+      [
+        copy({ issueName: null, issuedYear: 1900 }),
+        copy({ issueName: "Kings", issuedYear: 1935 }),
+        copy({ issueName: "Composers", issuedYear: 1960 }),
+        copy({ issueName: "Kings", issuedYear: 1925 }),
+      ],
+      AREAS,
+      LOCATIONS,
+      MAPS,
+      { grouping: "none", rowOrder: "series" }
+    );
+    assert.deepEqual(
+      list.groups[0].rows.map((r) => `${r.issueName ?? "-"} ${r.issued.year}`),
+      ["Composers 1960", "Kings 1925", "Kings 1935", "- 1900"]
+    );
+  });
+
+  it("orders by copy number", () => {
+    const list = buildPackingList(
+      [copy({ itemNo: 900, locationRef: "A1" }), copy({ itemNo: 12, locationRef: "A9" })],
+      AREAS,
+      LOCATIONS,
+      MAPS,
+      { rowOrder: "itemNo" }
+    );
+    assert.deepEqual(
+      list.groups[0].rows.map((r) => r.itemNo),
+      [12, 900]
+    );
+  });
+
+  it("reads a stored order back, the walk for anything unknown", () => {
+    assert.equal(parsePackingRowOrder("series"), "series");
+    assert.equal(parsePackingRowOrder("bogus"), "ref");
+    assert.equal(parsePackingRowOrder(null), "ref");
   });
 });
 
