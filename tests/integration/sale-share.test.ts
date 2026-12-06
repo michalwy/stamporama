@@ -405,6 +405,7 @@ describe("the buyer's copy choice link (#699)", () => {
       const view = await readSaleShareView(locked, "pl");
       assert.equal(view?.open, false);
       assert.match(view?.closedMessage ?? "", /zablokowany/, "said in the page's language");
+      assert.equal(view?.closedTitle, "Wybór zablokowany", "the banner's title (#2828)");
       assert.deepEqual(
         view?.lines[0].options.filter((o) => o.chosen).map((o) => o.offerSetId),
         [setIds[2]],

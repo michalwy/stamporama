@@ -5,6 +5,7 @@ import { makeOfferLabeller, STAMP_LABEL_SELECT, type StampLabelRow } from "./off
 import { sortPhotos } from "./photos";
 import {
   describeSaleChoiceClosed,
+  describeSaleChoiceClosedTitle,
   isSaleChoiceOpen,
   saleChoiceOptionLabel,
 } from "./sale-share-rules";
@@ -84,6 +85,8 @@ export interface SaleShareView {
   /** Said in place of the picker when it is not open, so a reader is told why rather than left
    *  looking for a control that is not there. */
   closedMessage: string | null;
+  /** The closed banner's title (#2828), null while open. */
+  closedTitle: string | null;
 }
 
 /**
@@ -205,6 +208,9 @@ export async function readSaleShareView(
     lines,
     open,
     closedMessage: open ? null : describeSaleChoiceClosed(access.status, language, access.choiceLocked),
+    closedTitle: open
+      ? null
+      : describeSaleChoiceClosedTitle(access.status, language, access.choiceLocked),
   };
 }
 

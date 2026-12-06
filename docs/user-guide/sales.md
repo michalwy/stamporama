@@ -742,8 +742,9 @@ prices, not the rest of your collection, not where the copies are filed.
   sale packed is worth doing when you actually pack it.
 - **You can lock the choice without breaking the link.** When you start packing before the sale is
   marked packed, switch **Buyer's choice** to **Locked** in the **Ask the buyer…** dialog. The link keeps working: the
-  buyer still opens the page and sees the copies they picked, marked *Your choice*, but the radios no
-  longer answer and the page says the choice is locked. Switching back to **Open** opens it again. The lock
+  buyer still opens the page and sees the copies they picked, marked *Your choice*, but the radios are
+  gone, the other copies are dimmed, and a banner with a lock at the top of the page says *Choice
+  locked* and why (the same banner, titled *Choice closed*, appears once the sale is packed or sent). Switching back to **Open** opens it again. The lock
   saves the moment you press it, leaves the address, expiry and language alone, and stays put if you
   generate a new link. Once the sale is packed the choice is closed either way.
 - **You always have the last word.** Opening **Choose set** and picking something else replaces

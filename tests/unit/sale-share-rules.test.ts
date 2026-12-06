@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   canChooseSaleSet,
   describeSaleChoiceClosed,
+  describeSaleChoiceClosedTitle,
   isSaleChoiceOpen,
   isSaleShareTokenShape,
   resolveSaleShareAccess,
@@ -87,6 +88,13 @@ describe("the buyer's link (#699)", () => {
       assert.match(describeSaleChoiceClosed("paid", "pl", true), /zablokowany/);
       assert.match(describeSaleChoiceClosed("packed", "en", true), /packed/);
       assert.match(describeSaleChoiceClosed("sent", "en", true), /on its way/);
+    });
+
+    it("titles the closed banner 'locked' only when the lock is what closed it (#2828)", () => {
+      assert.equal(describeSaleChoiceClosedTitle("paid", "en", true), "Choice locked");
+      assert.equal(describeSaleChoiceClosedTitle("paid", "pl", true), "Wybór zablokowany");
+      assert.equal(describeSaleChoiceClosedTitle("packed", "en", true), "Choice closed");
+      assert.equal(describeSaleChoiceClosedTitle("sent", "en"), "Choice closed");
     });
   });
 

@@ -111,6 +111,17 @@ export function describeSaleChoiceClosed(
   return labels.closedSettled;
 }
 
+/** The closed banner's title (#2828): *Choice locked* only where the seller's lock is what closed the
+ *  question, the same case `describeSaleChoiceClosed` names the lock in; *Choice closed* otherwise. */
+export function describeSaleChoiceClosedTitle(
+  status: SaleStatus,
+  language?: string | null,
+  choiceLocked = false
+): string {
+  const labels = saleShareLabels(language);
+  return choiceLocked && canChooseSaleSet(status) ? labels.closedTitleLocked : labels.closedTitle;
+}
+
 /**
  * What one option is called on the buyer's page: its copies' own numbers, `#1234`, as the seller
  * sees them in the app (#2772), so a buyer can name the copy they mean in a question. A set of
