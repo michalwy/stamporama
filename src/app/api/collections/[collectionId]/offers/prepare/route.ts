@@ -27,6 +27,7 @@ export async function GET(
       facebookGroupId: sp.get("groupId") || undefined,
       areaIds: areaIdsParam ? areaIdsParam.split(",").filter(Boolean) : undefined,
       noPrice: sp.get("noPrice") === "1",
+      links: sp.get("links") === "linked" || sp.get("links") === "missing" ? (sp.get("links") as "linked" | "missing") : undefined,
     });
     return NextResponse.json(result);
   } catch {

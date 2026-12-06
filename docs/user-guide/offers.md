@@ -2200,13 +2200,15 @@ Each row shows:
   how many sets and copies it holds, and the **conditions** of those copies, each with how many are in
   it (*MNH ×3*, *MH ×1*), coloured as condition chips are everywhere. Clicking anywhere else on the
   row opens the offer.
-- **What still stops it from being marked ready** — a missing price, and the same reasons the offer's
-  own **Mark ready** button gives (an unmatched stamp, a text over the platform's limit, a set sold
-  elsewhere). Hover a reason for what to do about it. Photos not yet checked for symbols show as
-  **Check covers (N)**, which you can clear from the row — see
-  [Checking covers](#checking-covers). Missing or
-  out-of-date photos are not listed as a reason: **Mark ready** generates them itself. A row with
-  nothing in the way says **Can be marked ready**.
+- **What still stops it from being marked ready** — short chips: **No price** (**No starting price**
+  on an auction), **N unlinked** for stamps with no catalogue item-ID on the platform yet,
+  **Covers N** for photos not yet checked for symbols, and the short name of any other reason the
+  offer's own **Mark ready** button gives (a text over the platform's limit, a set sold elsewhere).
+  Hover a chip for the full sentence and what to do about it. **Covers N** opens the covers walk
+  right there — see [Checking covers](#checking-covers) — and beside **N unlinked** a **⚡ Link all**
+  button fills the missing item-IDs (see [Linking the stamps](#linking-the-stamps)). Missing or
+  out-of-date photos are not a reason: a grey **Photos on Mark ready** note says **Mark ready**
+  generates them itself. A row with nothing in the way shows a green **Ready to mark**.
 - **The price table, compact** — the same figures as on the offer's own screen
   ([the price table](#the-price-table)), side by side: **Minimum**, **Catalogue**, **Estimated** (the
   suggestion, in colour), **Market** and **Cost**, each per set with the profit it would make over the
@@ -2233,10 +2235,26 @@ template's names.
 
 ### Looking at the copies
 
-**Show copies** on a row opens the offer's copies beneath it, set by set, as full copy rows — photo,
+**Copies (N)…** on a row opens the offer's copies in a window, set by set, as full copy rows — photo,
 catalogue numbers, condition, faults, certificate, location and catalogue value — so you can see what
-exactly you are pricing without leaving the screen. **Hide copies** folds them away again. Click a
-copy to open its own page.
+exactly you are pricing without leaving the screen. Click a copy to open its own page; close the
+window to go back to the list where you were.
+
+### Linking the stamps
+
+On a platform with its own catalogue (Colnect), **Items (N)…** on a row opens the offer's
+[Items card](#filling-the-missing-item-ids-without-leaving-the-offer) in a window — the same card as
+on the offer's own screen: each stamp with its item-ID, links to the item in the platform's
+**Catalog** and **Market**, **Search**, **Link**, **Enter ID**, **Listed as…** and **Edit stamp**, and
+**⚡ Link all** in its heading.
+
+**⚡ Link all** beside a row's **N unlinked** chip opens the same window and starts **Link all** at
+once, so the item-IDs are filled one stamp after another while you watch; it is offered while the
+Assistant is connected. Close the window when it is done and the row's chips follow.
+
+To see which offers still need linking, use the **Colnect links** filter above the list (shown when
+the platform filter is set to a platform with its own catalogue): **All**, **Linked** — every stamp
+has its item-ID — or **Missing links** — at least one does not.
 
 ### Checking covers
 

@@ -16,10 +16,9 @@ import { ROW_OPEN_STYLE, RowTitleLink, useRowOpen } from "@/app/c/[collectionSlu
 import { ConditionChip } from "@/app/c/[collectionSlug]/shared/dictionary-chip";
 import { TranslationGapLinks } from "@/app/c/[collectionSlug]/shared/title-preview";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
-import { Icon } from "@/app/icons";
 import { languageLabel } from "@/lib/languages";
 import { OfferCoverWalk } from "../[offerId]/offer-cover-walk";
-import { PrepareOfferCopies } from "./prepare-offer-copies";
+import { PrepareCopiesWindow, PrepareItemsWindow } from "./prepare-offer-windows";
 import { PreparePriceField, PrepareReadiness, PrepareTitleField } from "./prepare-offer-parts";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
 
@@ -49,7 +48,9 @@ const ROW_LINK: React.CSSProperties = {
  * Since #1941 the row also carries what used to send the collector into the offer: the **title**,
  * edited in place as on the offer's own screen (and, while it follows its template, the translations
  * it is missing, each enterable from the row as #1733's links are elsewhere); the **conditions** of
- * its copies, with counts; and the **copies themselves**, opened beneath the row as full copy rows.
+ * its copies, with counts; and the **copies themselves** as full copy rows — since #2810 in a window,
+ * beside the offer's **Items** card in another, the owner having found a row unfolding under itself
+ * hard to read.
  *
  * Photos still to be checked for symbols are not just named but cleared from the row (#1942): *Check
  * covers (N)* opens the offer's own cover walk in place, and the row is read again when it closes.
@@ -84,6 +85,8 @@ export const PrepareOfferRow = forwardRef<
   const auction = isAuctionListing(offer.listingType);
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [copiesOpen, setCopiesOpen] = useState(false);
+  // The Items window (#2810), and whether it opened to walk the unlinked stamps at once.
+  const [itemsOpen, setItemsOpen] = useState<null | { linkAll: boolean }>(null);
   const [titleError, setTitleError] = useState<string | null>(null);
   const [, startTitle] = useTransition();
   const [checkingCovers, setCheckingCovers] = useState(false);
@@ -254,32 +257,45 @@ export const PrepareOfferRow = forwardRef<
                   tooltip={`${c.count} ${c.count === 1 ? "copy" : "copies"} in ${c.name}`}
                 />
               ))}
+              {/* The offer's Items and its copies, each in a window (#2810). */}
+              {offer.platformItemCount > 0 && (
+                <button type="button" onClick={() => setItemsOpen({ linkAll: false })} style={ROW_LINK}>
+                  Items ({offer.platformItemCount})…
+                </button>
+              )}
               {offer.itemCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCopiesOpen((open) => !open)}
-                  aria-expanded={copiesOpen}
-                  style={ROW_LINK}
-                >
-                  <Icon name={copiesOpen ? "collapse" : "expand"} size="xs" />
-                  {copiesOpen ? "Hide copies" : "Show copies"}
+                <button type="button" onClick={() => setCopiesOpen(true)} style={ROW_LINK}>
+                  Copies ({offer.itemCount})…
                 </button>
               )}
             </div>
-            <PrepareReadiness offer={offer} onCheckCovers={() => setCheckingCovers(true)} />
+            <PrepareReadiness
+              offer={offer}
+              onCheckCovers={() => setCheckingCovers(true)}
+              onLinkAll={market.assistantPresent ? () => setItemsOpen({ linkAll: true }) : undefined}
+            />
           </div>
 
           <PreparePriceField ref={ref} offer={offer} onStep={onStep} onSaved={onSaved} market={market} />
         </div>
       </div>
 
+      {/* Outside the clickable row, as the walk and the lightbox are. */}
       {copiesOpen && (
-        <PrepareOfferCopies
+        <PrepareCopiesWindow
           collectionId={collectionId}
           areas={areas}
-          baseCurrency={offer.baseCurrency}
-          offerId={offer.id}
-          itemIds={offer.itemIds}
+          offer={offer}
+          onClose={() => setCopiesOpen(false)}
+        />
+      )}
+      {itemsOpen && (
+        <PrepareItemsWindow
+          collectionId={collectionId}
+          areas={areas}
+          offer={offer}
+          autoLinkAll={itemsOpen.linkAll}
+          onClose={() => setItemsOpen(null)}
         />
       )}
 

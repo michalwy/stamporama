@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/items";
-import { addOfferSet, createOffer, getOfferDetail, readPrepareOffers } from "../../src/lib/offers";
+import { addOfferSet, createOffer, getOfferDetail, listPreparingOffers, readPrepareOffers } from "../../src/lib/offers";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
 import { ColnectMarketReadError, recordColnectMarketRead } from "../../src/lib/colnect-market";
 import { PlatformFieldError, updatePlatform } from "../../src/lib/platforms";
@@ -210,5 +210,34 @@ describe("Check Colnect market (#2454)", () => {
       marketPriceStep: "0.05",
     });
     assert.equal(other.marketPriceStep, null);
+  });
+
+  it("narrows Prepare to the linked offers or to those with an unlinked stamp, and counts the Items rows (#2810)", async () => {
+    const stampId = (await prisma.stamp.create({ data: { collectionId, name: "Unlinked", issuedYear: 1954 } })).id;
+    const unlinked = await createOffer(userId, collectionId, {
+      platformId: colnectId,
+      url: null,
+      listingType: "fixed",
+      price: "0.00",
+      currency: "PLN",
+      listingDate: null,
+    });
+    const copy = (await createItem(userId, collectionId, { stampId, conditionId: usedId, forSale: true })).id;
+    await addOfferSet(userId, unlinked, [copy]);
+
+    const ids = async (links?: "linked" | "missing") =>
+      (await listPreparingOffers(userId, collectionId, { platformId: colnectId, links, pageSize: 100 })).items.map((o) => o.id);
+    const missing = await ids("missing");
+    assert.ok(missing.includes(unlinked));
+    assert.ok(!missing.includes(offerId));
+    const linked = await ids("linked");
+    assert.ok(linked.includes(offerId));
+    assert.ok(!linked.includes(unlinked));
+    const all = await ids();
+    assert.ok(all.includes(offerId) && all.includes(unlinked));
+
+    const [row] = await readPrepareOffers(userId, collectionId, [unlinked]);
+    assert.equal(row.platformItemCount, 1);
+    assert.ok(row.readyBlockers.some((b) => b.code === "missing-catalog-id"));
   });
 });

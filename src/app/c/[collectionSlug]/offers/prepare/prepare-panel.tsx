@@ -35,6 +35,7 @@ import { PrepareOfferRow } from "./prepare-offer-row";
 import { usePrepareMarketReads } from "./use-prepare-market-reads";
 import { useAssistantPresence } from "../assistant-handoff";
 import { MARKET_READS_PER_RUN } from "@/lib/colnect-market-queue";
+import { usesPlatformCatalogue } from "@/lib/platform-modules";
 import { priceListStep } from "@/lib/price-list-step";
 
 // The Prepare screen (#1894). Preparing offers used to be priced one at a time — filter the Offers
@@ -132,6 +133,13 @@ export function PreparePanel({
   const groups = groupChoices?.isFacebook ? groupChoices.groups : [];
   const groupId = platformId ? groupParam : undefined;
   const noPrice = searchParams.get("noPrice") === "1";
+  // Linked or not (#2810) — asked only of a platform that lists against a catalogue, where an unlinked
+  // stamp is what stops a listing; kept in the URL like the other narrowings.
+  const platformModule = platforms.find((p) => p.id === platformId)?.platformModule ?? null;
+  const linksApply = usesPlatformCatalogue(platformModule);
+  const platformName = platforms.find((p) => p.id === platformId)?.name ?? null;
+  const linksParam = searchParams.get("links");
+  const links = linksApply && (linksParam === "linked" || linksParam === "missing") ? linksParam : undefined;
 
   // The area, the selection every list rail shares (#143, #844); the year half is not asked here.
   const { filterAreaId } = useListAreaYearFilter(collectionId, areas);
@@ -142,8 +150,8 @@ export function PreparePanel({
   );
 
   const filters: PrepareFilters = useMemo(
-    () => ({ platformId, groupId, areaIds, noPrice }),
-    [platformId, groupId, areaIds, noPrice]
+    () => ({ platformId, groupId, areaIds, noPrice, links }),
+    [platformId, groupId, areaIds, noPrice, links]
   );
 
   const updateParams = useCallback(
@@ -289,7 +297,7 @@ export function PreparePanel({
     [rows, hasNextPage, isFetchingNextPage, fetchNextPage]
   );
 
-  const hasFilters = !!platformId || !!filterAreaId || noPrice;
+  const hasFilters = !!platformId || !!filterAreaId || noPrice || !!links;
 
   // The selection bar pins at the top edge while the rows scroll (#1979) — nothing above it on
   // this screen is pinned, so there is no toolbar height to sit under.
@@ -335,6 +343,24 @@ export function PreparePanel({
           active={noPrice}
           onClick={() => updateParams({ noPrice: noPrice ? "" : "1" })}
         />
+        {linksApply && (
+          <>
+            <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)", marginLeft: "0.5rem" }}>
+              {platformName ? `${platformName} links:` : "Links:"}
+            </span>
+            <FilterChip label="All" active={!links} onClick={() => updateParams({ links: "" })} />
+            <FilterChip
+              label="Linked"
+              active={links === "linked"}
+              onClick={() => updateParams({ links: links === "linked" ? "" : "linked" })}
+            />
+            <FilterChip
+              label="Missing links"
+              active={links === "missing"}
+              onClick={() => updateParams({ links: links === "missing" ? "" : "missing" })}
+            />
+          </>
+        )}
       </div>
 
       <div

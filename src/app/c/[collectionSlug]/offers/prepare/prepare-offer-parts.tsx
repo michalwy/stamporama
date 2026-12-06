@@ -4,7 +4,8 @@ import { forwardRef, useState, useTransition } from "react";
 import Link from "next/link";
 import type { PrepareOffer } from "@/lib/offers";
 import { isAuctionListing, pricingReadyFor } from "@/lib/offer-rules";
-import { isCoverReadinessBlocker, isPhotoReadinessBlocker } from "@/lib/offer-photo-readiness";
+import { prepareReadinessChips, type PrepareChipTone } from "@/lib/prepare-readiness-chips";
+import { Icon } from "@/app/icons";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { statedPrice, typedAmount } from "@/lib/facebook-post-price-totals";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
@@ -19,27 +20,6 @@ import { PrepareColnectMarket } from "./prepare-colnect-market";
 // lots too (#2031): the title edited in place, what still stops the offer from being marked ready, and
 // the price — the compact table with the offer's own figure typed in its last column. One component
 // each, so the two screens cannot come to price or ready an offer differently.
-
-/** A link-styled control on a row's meta line. */
-const ROW_LINK: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "0.125rem",
-  padding: 0,
-  border: "none",
-  background: "none",
-  color: "var(--color-accent)",
-  font: "inherit",
-  fontWeight: 600,
-  cursor: "pointer",
-};
-
-/** *Check covers (N)* among the row's blockers (#1942): a blocker the row itself clears. */
-const COVERS_LINK: React.CSSProperties = {
-  ...ROW_LINK,
-  color: "var(--color-warning)",
-  textDecoration: "underline",
-};
 
 /** The title on one line, cut short with an ellipsis. */
 const TITLE_LINE: React.CSSProperties = { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
@@ -125,60 +105,106 @@ export function PrepareTitleField({
   );
 }
 
+/** A status chip on a row (#2810): the offer list's chip shape, tinted by tone. */
+const CHIP: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.25rem",
+  fontSize: "0.75rem",
+  fontWeight: 600,
+  padding: "0.0625rem 0.5rem",
+  borderRadius: "999px",
+  border: "1px solid transparent",
+  whiteSpace: "nowrap",
+  lineHeight: 1.4,
+};
+
+const TONE: Record<PrepareChipTone, React.CSSProperties> = {
+  warning: {
+    color: "var(--color-warning)",
+    background: "var(--color-warning-soft)",
+    borderColor: "var(--color-warning-border, var(--color-border))",
+  },
+  success: {
+    color: "var(--color-success)",
+    background: "var(--color-success-soft)",
+    borderColor: "var(--color-success-border, var(--color-border))",
+  },
+  muted: {
+    color: "var(--color-text-muted)",
+    background: "var(--color-bg-page)",
+    borderColor: "var(--color-border)",
+    fontWeight: 500,
+  },
+};
+
+/** **⚡ Link all** beside the unlinked chip: an outlined action, not a status. */
+const CHIP_ACTION: React.CSSProperties = {
+  ...CHIP,
+  color: "var(--color-accent)",
+  background: "none",
+  borderColor: "var(--color-accent)",
+  cursor: "pointer",
+  font: "inherit",
+  fontSize: "0.75rem",
+  fontWeight: 600,
+};
+
 /**
- * What still stands between the offer and Ready, one reason each — they are fixed in different places —
- * so a bulk *Mark ready*'s refusals are seen before it is run (#1894). The photo half is not among
- * them: *Mark ready* generates the photos itself and waits for them (#1893), so it is said as a note
- * instead. Nor are the unchecked covers, which the row offers to check (#1942): `onCheckCovers` opens
- * the walk, which the row draws outside itself so a click inside it is not a click on the row.
+ * What still stands between the offer and Ready, as **chips** (#2810): a short label each, the full
+ * sentence in its hover, so a row is read at a glance — the reasons are fixed in different places, so
+ * they stay one each, and a bulk *Mark ready*'s refusals are seen before it is run (#1894). The photo
+ * half is a grey note rather than a reason: *Mark ready* generates the photos itself and waits for
+ * them (#1893). Unchecked covers are a chip that opens the walk (#1942); unlinked stamps are counted,
+ * with **⚡ Link all** beside them where the screen offers it (`onLinkAll`). The pure half is
+ * `prepare-readiness-chips.ts`.
  */
 export function PrepareReadiness({
   offer,
   onCheckCovers,
+  onLinkAll,
 }: {
   offer: PrepareOffer;
   onCheckCovers: () => void;
+  /** Link the unlinked stamps one after another, as the offer page's Link all does. */
+  onLinkAll?: () => void;
 }) {
-  const auction = isAuctionListing(offer.listingType);
-  const priced = pricingReadyFor(offer.listingType, "ready", offer.price, offer.startingPrice);
-  const coverBlocker = offer.readyBlockers.find(isCoverReadinessBlocker) ?? null;
-  const blockers = offer.readyBlockers.filter((b) => !isPhotoReadinessBlocker(b) && !isCoverReadinessBlocker(b));
-  const photosToGenerate = offer.readyBlockers.some(isPhotoReadinessBlocker);
+  const chips = prepareReadinessChips({
+    priced: pricingReadyFor(offer.listingType, "ready", offer.price, offer.startingPrice),
+    auction: isAuctionListing(offer.listingType),
+    readyBlockers: offer.readyBlockers,
+    readyAfterPhotos: offer.readyAfterPhotos,
+  });
 
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.25rem 0.75rem", fontSize: "0.75rem" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.25rem 0.375rem", fontSize: "0.75rem" }}>
       {offer.readyAfterPhotos && <ReadyWhenPhotosDoneChip />}
       {!offer.readyAfterPhotos && offer.readyAfterPhotosRefusal && (
         <NotMarkedReadyChip reason={offer.readyAfterPhotosRefusal} />
       )}
-      {!priced && (
-        <span style={{ color: "var(--color-warning)", fontWeight: 500 }}>
-          {auction ? "No starting price yet" : "No price yet"}
+      {chips.map((chip) => (
+        <span key={chip.key} style={{ display: "inline-flex", gap: "0.375rem", alignItems: "center" }}>
+          <Tooltip content={chip.hint}>
+            {chip.kind === "covers" ? (
+              <button type="button" onClick={onCheckCovers} style={{ ...CHIP, ...TONE[chip.tone], cursor: "pointer", font: "inherit", fontSize: "0.75rem", fontWeight: 600 }}>
+                {chip.label}
+              </button>
+            ) : (
+              <span style={{ ...CHIP, ...TONE[chip.tone] }}>
+                {chip.kind === "ready" && <Icon name="check" size="xs" />}
+                {chip.label}
+              </span>
+            )}
+          </Tooltip>
+          {chip.kind === "unlinked" && onLinkAll && (
+            <Tooltip content="Link these stamps one after another with the Assistant, as Link all on the offer's page does">
+              <button type="button" onClick={onLinkAll} style={CHIP_ACTION}>
+                <Icon name="assistant" size="xs" /> Link all
+              </button>
+            </Tooltip>
+          )}
         </span>
-      )}
-      {coverBlocker && (
-        <Tooltip content={`${coverBlocker.title}. Go through them here — cover what must not show, or mark nothing to cover.`}>
-          <button type="button" onClick={onCheckCovers} style={COVERS_LINK}>
-            Check covers ({coverBlocker.count})
-          </button>
-        </Tooltip>
-      )}
-      {blockers.map((blocker, i) => (
-        <Tooltip key={`${blocker.code}-${i}`} content={blocker.message}>
-          <span style={{ color: "var(--color-warning)", fontWeight: 500 }}>
-            {blocker.title}
-            {blocker.subjects.length > 0 ? `: ${blocker.subjects.join(", ")}` : ""}
-          </span>
-        </Tooltip>
       ))}
-      {photosToGenerate && !offer.readyAfterPhotos && (
-        <Tooltip content="The listing photos are missing or out of date. Mark ready generates them first, and the offer turns ready once they are done.">
-          <span style={{ color: "var(--color-text-muted)" }}>Photos generated on Mark ready</span>
-        </Tooltip>
-      )}
-      {priced && blockers.length === 0 && !coverBlocker && !offer.readyAfterPhotos && (
-        <span style={{ color: "var(--color-success)", fontWeight: 500 }}>Can be marked ready</span>
-      )}
     </div>
   );
 }
