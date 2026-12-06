@@ -1289,7 +1289,7 @@ export function ListingPanel({
                       onRead: () => void marketReads.read([offer]),
                     }}
                     showState={tab === "both" || tab === "listable"}
-                    onLinkAll={() => void walk.enqueue(offer)}
+                    onLinkAll={() => void walk.enqueue(offer, { now: true })}
                     onFillCatalogue={() => void openFill(offer)}
                     actions={
                       <ListingRowActions

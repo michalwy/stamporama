@@ -2290,8 +2290,9 @@ on the offer's own screen: each stamp with its item-ID, links to the item in the
 so you can carry on with the next rows while it runs. The Assistant opens the Colnect search for one
 stamp at a time; once you match it there, the match is saved, the Colnect tab closes and the next
 search opens. A strip above the list says which stamp is open and how many wait, with **Skip to next stamp**
-and **Stop**. Press **⚡ Link all** on more rows and their stamps join the end
-of the same walk. It is offered while the Assistant is connected. To link several offers at once, tick
+and **Stop**. Pressing **⚡ Link all** on another row starts that row **at once**: its stamps go first,
+and a search you left unfinished is skipped (its Colnect tab stays open). Pressed again on the row
+being linked, it starts that row over. It is offered while the Assistant is connected. To link several offers at once, tick
 them and press **Link all (N)** on the selection bar: their unlinked stamps join the same walk in list
 order. A stamp you cannot link (Colnect has no such item, say) never holds the walk up: press **Skip to next stamp**
 and the next search opens.
