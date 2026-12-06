@@ -387,13 +387,16 @@ The **Add area** and **Edit area** dialogs are the same form, and so is the one 
 tree opens. It is laid out in two columns so that everything is in view at once:
 
 - **On the left, the area itself** — its **Name** with its **Symbol** beside it, the **Parent area**,
-  the **Title name** (with its translations button), the **Description**, and **Can hold issues**.
-- **On the right, its catalogue settings** — **Numbering**, **Price sources**, **Valuation** and
-  **Forbidden symbols**, in that order, each described below.
+  the **Title name** (with its translations button), the **Description**, **Can hold issues**, and
+  under **Offers** the **Forbidden symbols** setting.
+- **On the right, its catalogue settings** — **Numbering**, **Price sources** and **Valuation**
+  (anchoring markets, and in the Edit dialog how covers and fragments are valued and whether the
+  stamps are still valid for postage), in that order, each described below.
 
-**Cancel** and **Save** sit across the bottom. Where a field's explanation is longer than one line,
-the line under it is the short version and the **ⓘ** beside it shows the rest when you rest the
-pointer on it.
+**Cancel** and **Save** sit across the bottom. No field carries a sentence of explanation under it:
+rest the pointer on the **ⓘ** beside a label or a section title to read what it does. Only a warning
+that something is missing — a top-level area with no valuing volume — stays in view. Only the
+**Name** is required.
 
 ### Grouping-only areas
 
@@ -422,7 +425,7 @@ Leave it blank to inherit from the area above (the placeholder shows what that i
 
 ### Forbidden symbols
 
-The **Forbidden symbols** section of the **Add area** / **Edit area** dialog says whether this area's
+The **Forbidden symbols** setting, under **Offers** in the **Add area** / **Edit area** dialog, says whether this area's
 stamps **may carry forbidden symbols** — a swastika, a portrait of Hitler — that a platform such as
 Facebook punishes on a photo. On a platform that [covers symbols](offers.md#covering-symbols), only the
 photos of copies from an area with this **on** have to be checked before the offer can be marked
@@ -444,16 +447,16 @@ the offer.
 
 The **Add area** / **Edit area** dialog asks two separate questions about catalogs, in two sections, because they really are separate: *whose numbers your stamps here carry* and *which catalogues price them*. A Michel volume can do both, one, or neither, and an area may well record Michel numbers without owning a single Michel volume.
 
-**Numbering** starts with the **area prefix** — one box, used for **every** vendor. Setting `PL` on Poland is all it takes for `Mi·PL 200`, `Fi·PL 200` and `Yt·PL 200`; there is no need to repeat it per catalog. Under it is one row per vendor whose numbers this area uses. Vendors are ticked for you from the price sources below, and you can **add one that has no book here** from the dropdown. Each row has:
+**Numbering** starts with the **area prefix** — one box, used for **every** vendor. Setting `PL` on Poland is all it takes for `Mi·PL 200`, `Fi·PL 200` and `Yt·PL 200`; there is no need to repeat it per catalog. Under it is one row per vendor whose numbers this area uses. Vendors are ticked for you from the price sources below, and you can **add one that has no book here** from the **+ Add a vendor…** list — picking a vendor adds its row at once. The rows have one line of column names above them, and each row has:
 
 - an optional **prefix box** that overrides the area prefix for that one vendor. Leave it blank and it shows the inherited value as a placeholder, which is what it will use;
 - a **no space** checkbox, for a prefix typed in that row's box that joins the number directly (see below);
 - a **none** checkbox for the vendor whose numbers carry no prefix at all here — the exception that stops the area prefix reaching it;
 - a **radio** marking the vendor that **leads** the numbering. That is the one whose number sorts your issues and stamps into catalogue order, whose chip is highlighted, and which names a stamp when it is referred to by its number.
 
-**Price sources** lists the catalogue volumes whose prices apply here, with a radio marking the **valuing volume** — the one a copy's catalogue value is read from. Attach **none** and the area uses its parent's whole list, which is the usual thing for a leaf: the volumes are declared once, on the country, and every period underneath just uses them. Attach any and you are stating this area's price sources completely.
+**Price sources** lists the catalogue volumes whose prices apply here, with a radio in the **Values** column marking the **valuing volume** — the one a copy's catalogue value is read from. Picking a volume from **+ Add a catalogue…** adds it at once. Attach **none** and the area uses its parent's whole list, which is the usual thing for a leaf: the volumes are declared once, on the country, and every period underneath just uses them. Attach any and you are stating this area's price sources completely.
 
-Everything on both sections **inherits down the tree**, and everything shown as a placeholder or in italics is inherited rather than set here. What is inherited always follows the **Parent area** currently picked in the dialog: change the parent from Poland to Germany and the placeholders switch to Germany's values straight away, and pick **None (top-level)** and they empty. Clearing a field hands it back to the parent — it never stores a blank. The area rows on the list show the same picture: the prefix in force, the leading vendor and the other vendors as chips, and the valuing volume, each in *italics* when it comes from an ancestor. So a leaf that declares nothing still tells you what it is using and where it came from, without opening the dialog.
+Everything on both sections **inherits down the tree**. What is inherited rather than set here shows as a placeholder in a box, or as a grey row tagged **inherited** where an entry of this area's own would stand — the leading vendor, the parent's price sources and the valuing volume. What is inherited always follows the **Parent area** currently picked in the dialog: change the parent from Poland to Germany and the placeholders switch to Germany's values straight away, and pick **None (top-level)** and they empty. Clearing a field hands it back to the parent — it never stores a blank. The area rows on the list show the same picture: the prefix in force, the leading vendor and the other vendors as chips, and the valuing volume, each in *italics* when it comes from an ancestor. So a leaf that declares nothing still tells you what it is using and where it came from, without opening the dialog.
 
 One rule is worth knowing because it looks surprising the first time: the resolution stops at the **nearest area that says anything**. If Poland sets `PL` and excepts Fischer (no prefix), and General Government below it sets `GG` and says nothing about Fischer, then Fischer under General Government is `GG` — the nearer area decided, for every vendor it did not except itself. To keep the Fischer exception there, repeat it there.
 
