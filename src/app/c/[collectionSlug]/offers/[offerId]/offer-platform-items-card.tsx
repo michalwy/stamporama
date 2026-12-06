@@ -5,7 +5,7 @@ import { isMissingCatalogPrice } from "@/lib/valuation";
 import type { OfferPlatformItem } from "@/lib/offers";
 import type { ItemListItem } from "@/lib/items";
 import type { CollectionAreaData } from "@/lib/areas";
-import { useCallback, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
 import { QuickPriceDialog } from "@/app/c/[collectionSlug]/shared/quick-price-dialog";
 import { StampFormDialog } from "@/app/c/[collectionSlug]/shared/stamp-form-dialog";
@@ -267,6 +267,8 @@ export function OfferPlatformItemsCard({
   collectionId,
   copies,
   areas,
+  inWindow = false,
+  autoLinkAll = false,
 }: {
   items: OfferPlatformItem[];
   /** Whose listing the hand-picked variants belong to — a choice is recorded on the offer, not on
@@ -285,6 +287,12 @@ export function OfferPlatformItemsCard({
   copies: ItemListItem[];
   /** For the vendor maps that dialog prices against. */
   areas: CollectionAreaData[];
+  /** Drawn in a Prepare row's **Items** window (#2810): always open, no frame of its own — the window
+   *  is the frame. */
+  inWindow?: boolean;
+  /** Start **Link all** as soon as there is something to link — the row's ⚡ Link all (#2810), which
+   *  opens this card in its window for exactly that. Once per mount. */
+  autoLinkAll?: boolean;
 }) {
   // Whether an unmatched stamp is what stops *this* offer being posted (#493), or only a gap in the
   // stamp's own data. The rows are identical either way; the one thing that changes is how loudly
@@ -295,12 +303,13 @@ export function OfferPlatformItemsCard({
   // but a separate one, open by default, while the offer is still `preparing`: the two habits are
   // genuinely different, exactly as the photos card's are.
   const preparing = offerState === "preparing";
-  const [expanded, setExpanded] = usePersistentToggle(
+  const [storedExpanded, setExpanded] = usePersistentToggle(
     preparing
       ? "stamporama.offerPlatformItems.expanded.preparing"
       : "stamporama.offerPlatformItems.expanded",
     preparing
   );
+  const expanded = inWindow || storedExpanded;
 
   // Handing a stamp over for matching. Offered only where the Assistant is actually scripting this
   // origin — the same honesty **List via Assistant** keeps (#407): without it, Link would be a button
@@ -557,6 +566,21 @@ export function OfferPlatformItemsCard({
     items.some((i) => i.stampId === handedRow) &&
     items.every((i) => i.stampId !== handedRow || !i.searchUrl);
 
+  // The row's ⚡ Link all (#2810) opens this card to walk at once — once per mount, and only with the
+  // Assistant here, as the header's own Link all is offered. Started after the commit rather than in
+  // it: the walk opens a tab, which is the outside world this effect is for.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoLinkAll || autoStarted.current || !assistantPresent || unmatched.length === 0) return;
+    autoStarted.current = true;
+    const [first, ...rest] = unmatched;
+    void Promise.resolve().then(() => {
+      queue.current = rest;
+      setWalking(true);
+      handOver(first);
+    });
+  }, [autoLinkAll, assistantPresent, unmatched, handOver]);
+
   // The platform has no module, or the offer has no copies yet: there is nothing to look up.
   if (items.length === 0) return null;
 
@@ -577,7 +601,7 @@ export function OfferPlatformItemsCard({
 
   return (
     // Collapsed, the card is its header alone, so it drops the body's bottom padding.
-    <div style={expanded ? CARD : { ...CARD, padding: "0.875rem 1.5rem" }}>
+    <div style={inWindow ? { ...CARD, border: "none", padding: 0 } : expanded ? CARD : { ...CARD, padding: "0.875rem 1.5rem" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
       {/* The whole heading is the toggle, as it is on the photos card, so the count and the
           not-matched chip are all clickable and the header carries no separate button. */}

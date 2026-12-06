@@ -199,6 +199,8 @@ export interface PrepareFilters {
   groupId?: string;
   areaIds?: string[];
   noPrice?: boolean;
+  /** Only the fully linked offers, or only those with an unlinked stamp (#2810). */
+  links?: "linked" | "missing";
 }
 
 /** The collection's Preparing offers for the Prepare screen (#1894), a page at a time. Asked again
@@ -213,6 +215,7 @@ export function usePrepareOffersInfinite(collectionId: string, filters: PrepareF
       if (filters.groupId) params.set("groupId", filters.groupId);
       if (filters.areaIds?.length) params.set("areaIds", filters.areaIds.join(","));
       if (filters.noPrice) params.set("noPrice", "1");
+      if (filters.links) params.set("links", filters.links);
       const res = await fetch(`/api/collections/${collectionId}/offers/prepare?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to fetch the offers being prepared");
       return res.json();

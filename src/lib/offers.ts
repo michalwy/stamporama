@@ -4457,6 +4457,9 @@ export interface PrepareOffer {
   /** The Colnect market card's content (#2454), on an offer on Colnect only — what the row's market
    *  line is drawn from (#2808). Nothing is read for it: a read is the collector's to ask for. */
   colnectMarket: OfferColnectMarket | null;
+  /** How many rows the offer's Items card has (`stamp × condition`, #423) — 0 where the platform
+   *  lists by category or the offer holds nothing, and the row then offers no Items window (#2810). */
+  platformItemCount: number;
 }
 
 export interface PrepareOfferFilters {
@@ -4468,6 +4471,10 @@ export interface PrepareOfferFilters {
   areaIds?: string[];
   /** Only offers whose stated price is not set yet. */
   noPrice?: boolean;
+  /** Only offers every stamp of which has its catalogue item-ID (`linked`), or those with a stamp
+   *  still without one (`missing`) — the ready gate's `missing-catalog-id`, the row's *N unlinked*
+   *  chip (#2810). */
+  links?: "linked" | "missing";
   offset?: number;
   pageSize?: number;
 }
@@ -4582,8 +4589,13 @@ export async function listPreparingOffers(
   const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
   const pageSize = filters.pageSize ?? PREPARE_PAGE_SIZE;
   const offset = filters.offset ?? 0;
+  let where = prepareOfferWhere(collectionId, filters);
+  if (filters.links) {
+    const missing = await offersMissingCatalogIds(collectionId, where);
+    where = { AND: [where, { id: filters.links === "missing" ? { in: [...missing] } : { notIn: [...missing] } }] };
+  }
   const rows = await prisma.offer.findMany({
-    where: prepareOfferWhere(collectionId, filters),
+    where,
     orderBy: OFFER_LIST_ORDER_BY,
     take: pageSize + 1,
     skip: offset,
@@ -4595,6 +4607,49 @@ export async function listPreparingOffers(
     items: await buildPrepareOffers(ownerId, collectionId, baseCurrency, page),
     nextCursor: hasMore ? String(offset + pageSize) : null,
   };
+}
+
+/**
+ * Which of these offers have a stamp without its catalogue item-ID (#2810) — the ready gate's
+ * `missing-catalog-id`, asked of every offer the filter holds rather than of a page, because whether
+ * an offer is linked is not a column: it is the #616 derivation (an umbrella listed under its
+ * cheapest variant) over its copies. Only the sets are read, never a valuation, so this stays cheap
+ * across the few hundred offers a Preparing list holds.
+ */
+async function offersMissingCatalogIds(collectionId: string, where: Prisma.OfferWhereInput): Promise<Set<string>> {
+  const offers = await prisma.offer.findMany({
+    where,
+    select: {
+      id: true,
+      platform: { select: { platformModule: true } },
+      sets: { select: LISTING_SETS_SELECT, orderBy: OFFER_SETS_ORDER_BY },
+    },
+  });
+  const listed = offers.filter((o) => usesPlatformCatalogue(o.platform.platformModule));
+  if (listed.length === 0) return new Set();
+  const [labeller, conditionMap] = await Promise.all([
+    makeOfferLabeller(collectionId),
+    loadColnectConditionMap(collectionId),
+  ]);
+  const missing = new Set<string>();
+  const byModule = new Map<string | null, typeof listed>();
+  for (const offer of listed) {
+    const key = offer.platform.platformModule;
+    byModule.set(key, [...(byModule.get(key) ?? []), offer]);
+  }
+  for (const [platformModule, moduleOffers] of byModule) {
+    const catalogIds = await resolveSetCatalogItemIds(
+      collectionId,
+      moduleOffers.flatMap((o) => o.sets),
+      platformModule,
+      labeller
+    );
+    for (const offer of moduleOffers) {
+      const blockers = listingBlockersFor(offer.sets, platformModule, labeller, conditionMap, catalogIds, "ready");
+      if (blockers.some((b) => b.code === "missing-catalog-id")) missing.add(offer.id);
+    }
+  }
+  return missing;
 }
 
 /** The given offers as Prepare rows, in the order asked — only those still in `states` (`preparing`
@@ -4719,13 +4774,20 @@ async function buildPrepareOffers(
 
   // The Colnect market reads (#2808): each Colnect row's items and its last read, the condition names
   // loaded once for the page and only when a row has a read to draw.
+  // The Items card's rows (#2810), on a platform that lists against a catalogue: the row counts them
+  // and the Colnect market reads them.
+  const platformItemsByRow = new Map(
+    rows
+      .filter((row) => hasListingModule(row.platform.platformModule))
+      .map((row) => [row.id, platformItemsFor(row.sets, labeller, conditionMap, catalogIds)])
+  );
   const marketInputs = new Map(
     rows
       .filter((row) => row.platform.platformModule === COLNECT_PLATFORM_MODULE)
       .map((row) => [
         row.id,
         {
-          platformItems: platformItemsFor(row.sets, labeller, conditionMap, catalogIds),
+          platformItems: platformItemsByRow.get(row.id) ?? [],
           read: row.colnectMarketRead,
           readAt: row.colnectMarketReadAt,
           step: row.platform.marketPriceStep?.toFixed(2) ?? null,
@@ -4840,6 +4902,7 @@ async function buildPrepareOffers(
       conditions: offerConditionCounts(sets.flatMap((s) => s.items.map((li) => li.item))),
       titleTranslations: titleGaps.get(row.id) ?? { language: null, gaps: [] },
       colnectMarket: marketInputs.has(row.id) ? buildOfferColnectMarket(marketInputs.get(row.id)!, marketNames) : null,
+      platformItemCount: platformItemsByRow.get(row.id)?.length ?? 0,
     };
   });
 }

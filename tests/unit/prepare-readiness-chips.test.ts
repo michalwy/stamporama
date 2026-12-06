@@ -1,0 +1,62 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { prepareReadinessChips } from "../../src/lib/prepare-readiness-chips";
+import type { ReadyBlocker } from "../../src/lib/offer-photo-readiness";
+
+// A Prepare row's reasons as chips (#2810): short labels, the full sentence in the hover.
+
+const unlinked = {
+  code: "missing-catalog-id",
+  title: "2 stamps have no catalog item-ID on this platform",
+  message: "2 stamps have no catalog item-ID on this platform: 7, 8. Match them…",
+  subjects: ["7", "8"],
+  stampIds: ["s7", "s8"],
+} as unknown as ReadyBlocker;
+const covers = {
+  code: "photo-covers-unchecked",
+  title: "3 photos not checked for symbols",
+  message: "…",
+  subjects: [],
+  stampIds: [],
+  count: 3,
+} as unknown as ReadyBlocker;
+const photos = { code: "photos-missing", title: "No listing photos", message: "…", subjects: [], stampIds: [] } as unknown as ReadyBlocker;
+const tooLong = { code: "title-too-long", title: "Title too long", message: "The title is 90 characters; the platform takes 80.", subjects: [], stampIds: [] } as unknown as ReadyBlocker;
+
+const chips = (over: Partial<Parameters<typeof prepareReadinessChips>[0]> = {}) =>
+  prepareReadinessChips({ priced: true, auction: false, readyBlockers: [], readyAfterPhotos: false, ...over });
+
+describe("prepareReadinessChips (#2810)", () => {
+  it("says a row with nothing in the way can be marked ready", () => {
+    assert.deepEqual(chips().map((c) => [c.kind, c.label, c.tone]), [["ready", "Ready to mark", "success"]]);
+  });
+
+  it("names the missing price, the auction's as a starting price", () => {
+    assert.equal(chips({ priced: false })[0].label, "No price");
+    assert.equal(chips({ priced: false, auction: true })[0].label, "No starting price");
+    assert.ok(!chips({ priced: false }).some((c) => c.kind === "ready"));
+  });
+
+  it("counts the unlinked stamps, the sentence in the hover", () => {
+    const [chip] = chips({ readyBlockers: [unlinked] });
+    assert.deepEqual([chip.kind, chip.label, chip.count], ["unlinked", "2 unlinked", 2]);
+    assert.match(chip.hint, /7, 8/);
+  });
+
+  it("counts the covers left, and keeps every other blocker's short title", () => {
+    const out = chips({ readyBlockers: [covers, tooLong] });
+    assert.deepEqual(out.map((c) => c.label), ["Covers 3", "Title too long"]);
+    assert.equal(out[1].hint, "The title is 90 characters; the platform takes 80.");
+  });
+
+  it("states the photo half as a grey note rather than a reason, and not while waiting for them", () => {
+    const out = chips({ readyBlockers: [photos] });
+    assert.deepEqual(out.map((c) => [c.kind, c.tone]), [["photos", "muted"], ["ready", "success"]]);
+    assert.deepEqual(chips({ readyBlockers: [photos], readyAfterPhotos: true }), []);
+  });
+
+  it("orders them price, links, covers, the rest, photos", () => {
+    const out = chips({ priced: false, readyBlockers: [tooLong, photos, covers, unlinked] });
+    assert.deepEqual(out.map((c) => c.kind), ["no-price", "unlinked", "covers", "blocker", "photos"]);
+  });
+});
