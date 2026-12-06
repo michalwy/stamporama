@@ -683,3 +683,40 @@ export function colnectMarketHeadline(view: ColnectMarketView): MarketHeadlineIt
       })),
   }));
 }
+
+/** A whole offer's Colnect figures (#2848): its items' figures added up, for an offer that is a set. */
+export interface MarketHeadlineTotal {
+  /** The items' lowest prices added up, 2-dp. */
+  lowest: string;
+  /** The items' medians added up, 2-dp. */
+  median: string;
+  /** How many items the sums hold. */
+  priced: number;
+  /** How many items the offer has on Colnect. */
+  of: number;
+}
+
+/**
+ * The offer as one figure when it holds several Colnect items (#2848, the owner on 2026-12-06: a set
+ * is priced as a whole, and a price per stamp says little): each item's lowest price and median in
+ * the offer's condition, added up. An item counts only where its line is one condition with offers on
+ * it — one unread, in several conditions or with none is left out, and `priced` against `of` says so.
+ * Null for an offer of one item, or when no item has a figure.
+ */
+export function colnectMarketHeadlineTotal(items: readonly MarketHeadlineItem[]): MarketHeadlineTotal | null {
+  if (items.length < 2) return null;
+  let lowest = 0;
+  let median = 0;
+  let priced = 0;
+  for (const item of items) {
+    if (item.unread || item.rows.length !== 1) continue;
+    const row = item.rows[0];
+    if (row.count === 0 || row.lowest === null || row.median === null) continue;
+    // In cents, so twenty prices add up to what they say.
+    lowest += Math.round(Number(row.lowest) * 100);
+    median += Math.round(Number(row.median) * 100);
+    priced += 1;
+  }
+  if (priced === 0) return null;
+  return { lowest: (lowest / 100).toFixed(2), median: (median / 100).toFixed(2), priced, of: items.length };
+}

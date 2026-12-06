@@ -2236,7 +2236,11 @@ Each row shows:
 - **The row's own actions**, at its end — see [Listing an offer from its row](#listing-an-offer-from-its-row).
 - **Colnect market** — on an offer on Colnect, a line under the price: what Colnect's market asks for
   the offer's stamps in the offer's own condition, once you have read it (see
-  [Colnect market prices](#colnect-market-prices)).
+  [Colnect market prices](#colnect-market-prices)). For an offer of several stamps (a set) the line
+  shows the **whole offer**: each stamp's lowest price and median added up, with *N of M* when not
+  every stamp has offers on Colnect. Click a figure to price the offer just under it, and click
+  **N stamps…** to see the stamps one by one. **Colnect market ↗** opens Colnect's market page for the
+  offer's first stamp in a new tab.
 
 ### Listing an offer from its row
 
