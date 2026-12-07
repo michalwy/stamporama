@@ -2233,6 +2233,10 @@ Each row shows:
   cost underneath. Hover a name for what the figure is. A figure that does not exist shows **—**.
   A **—** under **Catalogue** is a link: it opens **Fill catalogue values** for the offer's copies
   with no value, one field per stamp and condition, and the row's figures follow as soon as you save.
+  Where the only copy without a value is a stamp whose variant is not known and none of its variants
+  has a price, the link opens **Price variants** instead — the variant price grid over that stamp's
+  variants at the copy's condition, the same one the offer's Items window opens — since such a copy
+  takes its value from its variants. If the window itself has nothing to ask, a short note says so.
   When any offer on the screen has a **Market trend**, every row shows that column after Market —
   **—** where the offer has none. Every column has the same width on every row, so the figures line
   up down the list.

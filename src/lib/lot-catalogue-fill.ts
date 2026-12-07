@@ -86,6 +86,22 @@ export function needsCatalogueValue(line: FillableLotLine): boolean {
 }
 
 /**
+ * The first line whose value is its **variants'** and none of them is priced (#2863) — an
+ * unknown-variant copy (#238) or one of several candidates (#1651) left unpriced, with no mark and a
+ * settled condition. {@link needsCatalogueValue} leaves it out, since a figure typed at the base would
+ * stand in for the variants' rollup, so the window has no field for it; the answer is the variant
+ * price grid (#618) over that copy's tree, which is what a caller with nothing else to ask opens.
+ * Null when there is none.
+ */
+export function unpricedVariantTreeLine<L extends FillableLotLine>(lines: readonly L[]): L | null {
+  return (
+    lines.find(
+      (line) => line.unpriced && line.mark === null && line.conditionId !== null && line.unknownVariant
+    ) ?? null
+  );
+}
+
+/**
  * The values to ask for, in the order the lot's lines first name them — one per `stamp × condition
  * × certificate`, carrying every line it prices.
  */
