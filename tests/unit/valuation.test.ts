@@ -728,3 +728,89 @@ describe("valuateCandidateCopy — a copy that is one of several stamps (#1651)"
     assert.deepEqual(v.unpricedVariantIds, ["123aI", "123bI"]);
   });
 });
+
+// #2873 — an umbrella that can also be the main type (Fischer 768 beside 768a). Its own price is the
+// main type's; an unsettled copy reads the unsettled price first, then the lowest of the main type and
+// the variants (the owner's rule, 2026-12-07).
+describe("valuateCopy — umbrella that can also be the main type (#2873)", () => {
+  const base = {
+    conditionId: MNH,
+    certificateStatusId: null,
+    primaryCatalogNameId: MICHEL,
+    baseCurrency: "EUR",
+    rates: noRates,
+  };
+
+  it("values a main-type copy at the umbrella's own price, certain", () => {
+    const v = valuateCopy({
+      ...base,
+      unknownVariant: false,
+      ownPrices: [price(30)],
+      variantPrices: [variant("v-a", price(10))],
+      mainType: { stampId: "u-768", unsettledPrices: [price(4)] },
+    });
+    assert.equal(v.amount, "30.00");
+    assert.equal(v.uncertain, false);
+  });
+
+  it("values an unsettled copy at the unsettled price when one is entered", () => {
+    const v = valuateCopy({
+      ...base,
+      unknownVariant: true,
+      ownPrices: [price(30)],
+      variantPrices: [variant("v-a", price(10))],
+      mainType: { stampId: "u-768", unsettledPrices: [price(4)] },
+    });
+    assert.equal(v.amount, "4.00");
+    assert.equal(v.uncertain, true);
+    assert.equal(v.sourceStampId, null);
+  });
+
+  it("without an unsettled price takes the cheapest of the main type and the variants", () => {
+    const cheaperVariant = valuateCopy({
+      ...base,
+      unknownVariant: true,
+      ownPrices: [price(30)],
+      variantPrices: [variant("v-a", price(10)), variant("v-b", price(50))],
+      mainType: { stampId: "u-768", unsettledPrices: [] },
+    });
+    assert.equal(cheaperVariant.amount, "10.00");
+    assert.equal(cheaperVariant.uncertain, true);
+    assert.equal(cheaperVariant.sourceStampId, "v-a");
+
+    const cheaperMain = valuateCopy({
+      ...base,
+      unknownVariant: true,
+      ownPrices: [price(8)],
+      variantPrices: [variant("v-a", price(10))],
+      mainType: { stampId: "u-768", unsettledPrices: [] },
+    });
+    assert.equal(cheaperMain.amount, "8.00");
+    assert.equal(cheaperMain.uncertain, true);
+    // The umbrella's own figure names no variant, as an umbrella's own price never did.
+    assert.equal(cheaperMain.sourceStampId, null);
+  });
+
+  it("counts an unpriced main type as a gap of the rollup", () => {
+    const v = valuateCopy({
+      ...base,
+      unknownVariant: true,
+      ownPrices: [],
+      variantPrices: [variant("v-a", price(10))],
+      mainType: { stampId: "u-768", unsettledPrices: [] },
+    });
+    assert.equal(v.amount, "10.00");
+    assert.deepEqual(v.unpricedVariantIds, ["u-768"]);
+  });
+
+  it("without the option keeps today's rule: the umbrella's own price answers an unknown variant", () => {
+    const v = valuateCopy({
+      ...base,
+      unknownVariant: true,
+      ownPrices: [price(30)],
+      variantPrices: [variant("v-a", price(10))],
+    });
+    assert.equal(v.amount, "30.00");
+    assert.equal(v.uncertain, true);
+  });
+});

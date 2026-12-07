@@ -48,6 +48,9 @@ const ATTRIBUTE_SELECT = {
 export const TITLE_COPY_STAMP_SELECT = {
   // Entity ids ride along so a fallback can name the row a missing translation goes on (#299).
   id: true,
+  // An umbrella that can also be the main type (#2873): a copy filed as the main type is no
+  // unknown variant, so `{#unknownVariant}` stays silent for it.
+  canBeMainType: true,
   name: true,
   issuedYear: true,
   // The catalogue's own issue date behind `{issueDate}` (#766) — the year above is already
@@ -152,6 +155,8 @@ export const TITLE_COPY_SELECT = {
   id: true,
   // The internal copy number behind `{itemNo}` (#268).
   itemNo: true,
+  // Filed as the main type of an umbrella that can be one (#2873) — read with the stamp's flag.
+  asMainType: true,
   stamp: { select: TITLE_COPY_STAMP_SELECT },
   condition: {
     select: {
@@ -238,6 +243,8 @@ type AttributeRow = { id: string; name: string; translations: NameTranslation[] 
  * that a caller with no owned copy — an album page (#767) — can hand one to {@link toTitleCopy}. */
 export type TitleCopyStampRow = {
   id: string;
+  /** The umbrella can also be the main type (#2873). Absent reads as false. */
+  canBeMainType?: boolean;
   name: string | null;
   issuedYear: number | null;
   issuedDay: number | null;
@@ -281,6 +288,8 @@ export type TitleCopyRow = {
   /** Internal copy number (#268) behind `{itemNo}`. Null where there is no copy: a sample copy, or
    *  an album box, which is a catalogue slot and not something anybody owns yet. */
   itemNo: number | null;
+  /** The copy is filed as its umbrella's main type (#2873); absent where there is no copy. */
+  asMainType?: boolean;
   stamp: TitleCopyStampRow;
   condition: {
     id: string;
@@ -407,7 +416,9 @@ export function toTitleCopy(
   // a variant hangs under its parent, and the range only collapses (`865a-c`) while every member is
   // written under one prefix. A child recording neither number nor name is left out entirely — the
   // placeholder `catalogLabel` would return says nothing to a buyer.
-  const variantChildren = row.stamp.variants.filter(childIsVariant);
+  // A copy filed as its umbrella's main type (#2873) is identified: it is the umbrella itself.
+  const filedAsMainType = row.stamp.canBeMainType === true && row.asMainType === true;
+  const variantChildren = filedAsMainType ? [] : row.stamp.variants.filter(childIsVariant);
   const variantLabels = [...variantChildren]
     // Catalog order, with an id tiebreak — the same pairing an offer's own copy order falls back to
     // (#306), and for the reason #429 added one: rows sharing a key must not swap places between two

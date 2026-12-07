@@ -121,7 +121,7 @@ import {
   type ListingCatalogCopy,
   type ResolvedCatalogItemId,
 } from "./listing-catalog-ids";
-import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "./variant-classification";
 import { approvalStamp, countsForRefresh, lastPostedOn, quickBuyRefreshDue } from "./offer-refresh-rules";
 import {
   needsRefreshWhere,
@@ -892,7 +892,10 @@ async function listedAsByItem(
         conditionId: true,
         certificateStatusId: true,
         formatId: true,
-        stamp: { select: { colnectId: true, variants: { select: VARIANT_FLAG_SELECT } } },
+        asMainType: true,
+        stamp: {
+          select: { colnectId: true, canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
+        },
         candidates: { select: { stampId: true } },
       },
     }),
@@ -911,7 +914,7 @@ async function listedAsByItem(
       conditionId: item.conditionId,
       certificateStatusId: item.certificateStatusId,
       formatId: item.formatId,
-      unknownVariant: isUnknownVariantStamp(item.stamp),
+      unknownVariant: isUnknownVariantCopy(item.stamp, item.asMainType),
       ownCatalogItemId: item.stamp.colnectId?.trim() || null,
       candidateStampIds: candidateIdsOf(item),
       listedAsStampId: offerId
@@ -2368,7 +2371,11 @@ const COLLISION_COPY_SELECT = {
   conditionId: true,
   certificateStatusId: true,
   formatId: true,
-  stamp: { select: { colnectId: true, variants: { select: VARIANT_FLAG_SELECT } } },
+  // Whether the copy is its umbrella's main type (#2873), which makes it no unmatched umbrella.
+  asMainType: true,
+  stamp: {
+    select: { colnectId: true, canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
+  },
   candidates: { select: { stampId: true } },
 } as const;
 
@@ -2386,7 +2393,7 @@ function collisionListingCopy(
     conditionId: row.conditionId,
     certificateStatusId: row.certificateStatusId,
     formatId: row.formatId,
-    unknownVariant: isUnknownVariantStamp(row.stamp),
+    unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
     ownCatalogItemId: row.stamp.colnectId?.trim() || null,
     candidateStampIds: candidateIdsOf(row),
     listedAsStampId,
@@ -4206,6 +4213,8 @@ const LISTING_SETS_SELECT = {
           // colour from the dictionary but is handed its own text, and a row says it in the short
           // form the rest of the app's row chips use.
           condition: { select: { name: true, abbreviation: true } },
+          // Whether the copy is its umbrella's main type (#2873), which takes the derivation away.
+          asMainType: true,
           stamp: {
             select: {
               // The label select already carries the area links the grouping needs (#379).
@@ -4214,6 +4223,7 @@ const LISTING_SETS_SELECT = {
               issueFormatId: true,
               colnectId: true,
               // Whether the stamp is an umbrella at all, which is what makes the derivation apply.
+              canBeMainType: true,
               variants: { select: VARIANT_FLAG_SELECT },
             },
           },
@@ -5239,7 +5249,7 @@ async function resolveSetCatalogItemIds(
         conditionId: item.conditionId,
         certificateStatusId: item.certificateStatusId,
         formatId: item.formatId,
-        unknownVariant: catalogued && isUnknownVariantStamp(item.stamp),
+        unknownVariant: catalogued && isUnknownVariantCopy(item.stamp, item.asMainType),
         ownCatalogItemId: item.stamp.colnectId?.trim() || null,
         candidateStampIds: candidateIdsOf(item),
         listedAsStampId:
@@ -6234,11 +6244,13 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
                   // alone, so the Items card's condition chip was handed an abbreviation this read
                   // never asked for, and every chip on the offer's screen drew as an empty frame.
                   condition: LISTING_SETS_SELECT.items.select.item.select.condition,
+                  asMainType: true,
                   stamp: {
                     select: {
                       ...STAMP_LABEL_SELECT.stamp.select,
                       issuedYear: true,
                       colnectId: true,
+                      canBeMainType: true,
                       variants: { select: VARIANT_FLAG_SELECT },
                     },
                   },
@@ -6780,7 +6792,9 @@ function platformItemsFor(
         // being an unmatched umbrella, not by whether the rollup managed to pick one.
         // Never on a piece's row (#2383): it is no stamp in a condition, and its value is its stamps'.
         variantChoiceStampId:
-          item.conditionId !== null && isUnknownVariantStamp(item.stamp) && !item.stamp.colnectId?.trim()
+          item.conditionId !== null &&
+          isUnknownVariantCopy(item.stamp, item.asMainType) &&
+          !item.stamp.colnectId?.trim()
             ? item.stampId
             : null,
         unpricedVariantStampId:

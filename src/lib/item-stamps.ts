@@ -175,9 +175,17 @@ async function syncItemFromEntriesTx(
   // rows are deleted in place rather than through `item-candidates.ts`, which imports this module.
   const losesCandidates = stampCount > 1 || entries.length > 1;
   if (losesCandidates) await tx.itemCandidate.deleteMany({ where: { itemId } });
+  // A copy whose leading stamp changes is filed anew, so whether it is that stamp's main type
+  // (#2873) goes back to the new stamp's default; `repointLeadingStampTx` then writes any answer given.
+  const before = await tx.item.findUniqueOrThrow({ where: { id: itemId }, select: { stampId: true } });
+  const refiled =
+    before.stampId !== entries[0].stampId
+      ? { asMainType: (await mainTypeStampIdsTx(tx, [entries[0].stampId])).has(entries[0].stampId) }
+      : {};
   await tx.item.update({
     where: { id: itemId },
     data: {
+      ...refiled,
       // The pointer is the first entry, and nothing else (ADR-0044 §2). It is no longer the claim
       // "this copy is that stamp" — §3 takes that away from it — but it must still name a stamp the
       // piece actually carries, or the 171 readers of `Item.stampId` would be reading a stamp that
@@ -214,9 +222,21 @@ async function syncItemFromEntriesTx(
  */
 export async function createLeadingEntriesTx(
   tx: DbTransaction,
-  copies: readonly { id: string; stampId: string }[]
+  copies: readonly { id: string; stampId: string; asMainType?: boolean }[]
 ): Promise<void> {
   if (copies.length === 0) return;
+  // A copy filed under an umbrella that can also be the main type starts as the main type (#2873;
+  // the owner, 2026-12-07) unless its caller said otherwise.
+  const mainTypeStamps = await mainTypeStampIdsTx(
+    tx,
+    copies.map((copy) => copy.stampId)
+  );
+  const asMain = copies
+    .filter((copy) => mainTypeStamps.has(copy.stampId) && (copy.asMainType ?? true))
+    .map((copy) => copy.id);
+  if (asMain.length > 0) {
+    await tx.item.updateMany({ where: { id: { in: asMain } }, data: { asMainType: true } });
+  }
   await tx.itemStamp.createMany({
     data: copies.map((copy) => ({
       itemId: copy.id,
@@ -249,7 +269,9 @@ export async function createLeadingEntriesTx(
 export async function repointLeadingStampTx(
   tx: DbTransaction,
   itemId: string,
-  toStampId: string
+  toStampId: string,
+  /** Whether the copy is the main type of `toStampId` (#2873); absent takes that stamp's default. */
+  asMainType?: boolean
 ): Promise<void> {
   const [leading] = await tx.itemStamp.findMany({
     where: { itemId },
@@ -266,9 +288,13 @@ export async function repointLeadingStampTx(
     });
     await tx.item.update({ where: { id: itemId }, data: { stampId: toStampId, stampCount: 1 } });
     await settleCopyConditionsTx(tx, [itemId]);
+    await settleAsMainTypeTx(tx, itemId, toStampId, asMainType);
     return;
   }
-  if (leading.stampId === toStampId) return;
+  if (leading.stampId === toStampId) {
+    if (asMainType !== undefined) await settleAsMainTypeTx(tx, itemId, toStampId, asMainType);
+    return;
+  }
 
   // The destination may already be on the piece as another entry in the same format — a cover
   // franked with Mi 200 and Mi 201 whose leading stamp is re-identified as Mi 201. Merging the two
@@ -282,6 +308,50 @@ export async function repointLeadingStampTx(
 
   await tx.itemStamp.update({ where: { id: leading.id }, data: { stampId: toStampId } });
   await syncItemFromEntriesTx(tx, itemId);
+  await settleAsMainTypeTx(tx, itemId, toStampId, asMainType);
+}
+
+/** Say whether a copy is the main type of the stamp it is filed under now (#2873). */
+export async function setCopyAsMainTypeTx(
+  tx: DbTransaction,
+  itemId: string,
+  asMainType: boolean
+): Promise<void> {
+  const { stampId } = await tx.item.findUniqueOrThrow({
+    where: { id: itemId },
+    select: { stampId: true },
+  });
+  await settleAsMainTypeTx(tx, itemId, stampId, asMainType);
+}
+
+/** The stamps among `stampIds` that, as umbrellas, can also be the main type (#2873). */
+async function mainTypeStampIdsTx(
+  tx: DbTransaction,
+  stampIds: readonly string[]
+): Promise<Set<string>> {
+  const rows = await tx.stamp.findMany({
+    where: { id: { in: [...new Set(stampIds)] }, canBeMainType: true },
+    select: { id: true },
+  });
+  return new Set(rows.map((row) => row.id));
+}
+
+/**
+ * Write whether a copy filed under `stampId` is its main type (#2873). Re-filing a copy is filing it
+ * anew, so with no answer given the copy takes the new stamp's default: the main type where the stamp
+ * can be one, and false — the column's resting value — everywhere else.
+ */
+async function settleAsMainTypeTx(
+  tx: DbTransaction,
+  itemId: string,
+  stampId: string,
+  asMainType: boolean | undefined
+): Promise<void> {
+  const canBe = (await mainTypeStampIdsTx(tx, [stampId])).has(stampId);
+  await tx.item.update({
+    where: { id: itemId },
+    data: { asMainType: canBe && (asMainType ?? true) },
+  });
 }
 
 // ---------------------------------------------------------------------------

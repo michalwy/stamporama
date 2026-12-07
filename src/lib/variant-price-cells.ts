@@ -26,6 +26,23 @@ export function variantPriceCellKey(
   return `${stampId}~${editionId}~${conditionId}~${certId ?? ""}~${formatId ?? ""}`;
 }
 
+/**
+ * The id of an umbrella's **unsettled** row in the variant price grid (#2873) — the umbrella's own id
+ * with a suffix no cuid carries. An umbrella that can also be the main type is priced as the main
+ * type on its own row and gets this one beneath it for its `StampUnsettledPrice` cells; the grid keys,
+ * walks and writes it as any other row, and the write is routed by {@link unsettledRowStampId}.
+ */
+export function unsettledRowId(stampId: string): string {
+  return `${stampId}${UNSETTLED_ROW_SUFFIX}`;
+}
+
+/** The umbrella an unsettled row belongs to, or null for an ordinary stamp's row (#2873). */
+export function unsettledRowStampId(rowId: string): string | null {
+  return rowId.endsWith(UNSETTLED_ROW_SUFFIX) ? rowId.slice(0, -UNSETTLED_ROW_SUFFIX.length) : null;
+}
+
+const UNSETTLED_ROW_SUFFIX = ":unsettled";
+
 /** The fields of a grid row this module reads — `VariantPriceRow`'s, kept structural so the pure
  *  side never names a type from the server-only module that builds the rows. */
 export interface VariantTreeRow {

@@ -16,6 +16,7 @@ import {
   isUnknownVariantStamp,
 } from "./variant-classification";
 import { unpricedVariantCells, type CoverageVariant } from "./variant-price-coverage";
+import { unsettledRowId, unsettledRowStampId } from "./variant-price-cells";
 import type { RawCatalogPrice } from "./catalog-price";
 import { compareCatalogSortKeys } from "./catalog-sort-key";
 import { roundAmount } from "./decimal-input";
@@ -192,6 +193,8 @@ const GRID_STAMP_SELECT = {
 type GridStamp = StampLabelRow & {
   id: string;
   parentId: string | null;
+  /** The umbrella can also be the main type (#2873) — arrives with the variant flags. */
+  canBeMainType: boolean;
   // The stamp's own variant flags, beside its children's: `childIsVariant` reads them to say
   // whether this row rolls up into its parent (#627), which the tree's shape alone does not.
   actsAsVariantOverride: boolean | null;
@@ -398,7 +401,8 @@ export async function getVariantPriceGrid(
 
   const labelOf = (stamp: GridStamp) =>
     labeller.catalogNumbers(stamp)[0] ?? labeller.copy(stamp);
-  const rows = flattenTree(stamps, sortOrderByStamp, labelOf);
+  const rows = withUnsettledRows(flattenTree(stamps, sortOrderByStamp, labelOf), stamps);
+  const unsettledRows = await unsettledPriceRows(stamps);
 
   // One factor per stamp × format × condition, and only where one actually resolves. The rows of a
   // tree share an area and an issue in every ordinary case, so this is a handful of entries; a
@@ -435,7 +439,7 @@ export async function getVariantPriceGrid(
     formats,
     editions,
     defaultEditionId: editions[0]?.editionId ?? null,
-    prices: priceRows.map((p) => ({
+    prices: [...priceRows, ...unsettledRows].map((p) => ({
       stampId: p.stampId,
       catalogEditionId: p.catalogEditionId,
       conditionId: p.conditionId,
@@ -446,6 +450,54 @@ export async function getVariantPriceGrid(
     })),
     formatFactors,
   };
+}
+
+/**
+ * An umbrella that can also be the main type (#2873) is priced **as the main type** on its own row —
+ * so that row is drawn identified, open to typing like any variant's rather than locked over a
+ * rollup — and gets an **unsettled** row beneath it for the price of a copy not yet settled. The
+ * unsettled row is no variant: it rolls up into nothing, and nothing rolls up into it.
+ */
+function withUnsettledRows(rows: VariantPriceRow[], stamps: readonly GridStamp[]): VariantPriceRow[] {
+  const mainType = new Set(
+    stamps.filter((s) => s.canBeMainType && isUnknownVariantStamp(s)).map((s) => s.id)
+  );
+  if (mainType.size === 0) return rows;
+  return rows.flatMap((row) =>
+    mainType.has(row.stampId)
+      ? [
+          { ...row, identified: true },
+          {
+            stampId: unsettledRowId(row.stampId),
+            depth: row.depth + 1,
+            label: row.label,
+            name: "unsettled",
+            identified: true,
+            isVariant: false,
+          },
+        ]
+      : [row]
+  );
+}
+
+/** The unsettled prices of the grid's umbrellas that can also be the main type (#2873), filed under
+ *  each one's unsettled row. */
+async function unsettledPriceRows(stamps: readonly GridStamp[]) {
+  const ids = stamps.filter((s) => s.canBeMainType).map((s) => s.id);
+  if (ids.length === 0) return [];
+  const rows = await prisma.stampUnsettledPrice.findMany({
+    where: { stampId: { in: ids } },
+    select: {
+      stampId: true,
+      catalogEditionId: true,
+      conditionId: true,
+      certificateStatusId: true,
+      formatId: true,
+      price: true,
+      mark: true,
+    },
+  });
+  return rows.map((row) => ({ ...row, stampId: unsettledRowId(row.stampId) }));
 }
 
 /**
@@ -630,6 +682,58 @@ export async function setVariantCatalogPrice(
   ownerId: string,
   write: VariantPriceWrite
 ): Promise<void> {
+  // An umbrella's unsettled row (#2873) writes the umbrella's unsettled price, on the same rules.
+  const unsettledOf = unsettledRowStampId(write.stampId);
+  if (unsettledOf !== null) {
+    await setUnsettledPrice(ownerId, { ...write, stampId: unsettledOf });
+    return;
+  }
+  const { currency } = await checkPriceWrite(ownerId, write);
+  // `stamp_catalog_price_unique` uses NULLS NOT DISTINCT, which Prisma cannot target in `upsert`
+  // (`quickSetCatalogPrices` finds-then-writes for the same reason).
+  const existing = await prisma.stampCatalogPrice.findFirst({
+    where: {
+      stampId: write.stampId,
+      catalogEditionId: write.catalogEditionId,
+      conditionId: write.conditionId,
+      certificateStatusId: write.certificateStatusId ?? null,
+      formatId: write.formatId ?? null,
+    },
+    select: { id: true },
+  });
+
+  if (write.amount == null) {
+    if (existing) await prisma.stampCatalogPrice.delete({ where: { id: existing.id } });
+    return;
+  }
+  // Both columns every time, so a figure replacing a mark — or the other way round — is one ordinary
+  // edit that never trips the price-or-mark CHECK.
+  const data =
+    typeof write.amount === "number"
+      ? { price: roundAmount(write.amount), mark: null, currency }
+      : { price: null, mark: write.amount, currency };
+  if (existing) {
+    await prisma.stampCatalogPrice.update({ where: { id: existing.id }, data });
+  } else {
+    await prisma.stampCatalogPrice.create({
+      data: {
+        stampId: write.stampId,
+        catalogEditionId: write.catalogEditionId,
+        conditionId: write.conditionId,
+        certificateStatusId: write.certificateStatusId ?? null,
+        formatId: write.formatId ?? null,
+        ...data,
+      },
+    });
+  }
+}
+
+/** Every axis of a cell's write checked against the stamp's collection, and the currency the cell is
+ *  denominated in — its edition's catalogue's, never the payload's. */
+async function checkPriceWrite(
+  ownerId: string,
+  write: VariantPriceWrite
+): Promise<{ collectionId: string; currency: string }> {
   const stamp = await prisma.stamp.findUnique({
     where: { id: write.stampId },
     select: { collectionId: true },
@@ -671,9 +775,24 @@ export async function setVariantCatalogPrice(
     throw new Error("Enter a valid non-negative amount.");
   }
 
-  // `stamp_catalog_price_unique` uses NULLS NOT DISTINCT, which Prisma cannot target in `upsert`
-  // (`quickSetCatalogPrices` finds-then-writes for the same reason).
-  const existing = await prisma.stampCatalogPrice.findFirst({
+  return { collectionId, currency: edition.catalogName.currency };
+}
+
+/**
+ * Write (or clear) one cell of an umbrella's **unsettled** price (#2873) — what a copy still unsettled
+ * under an umbrella that can also be the main type is worth. Only such an umbrella takes one: on any
+ * other stamp the figure would be read by nothing.
+ */
+async function setUnsettledPrice(ownerId: string, write: VariantPriceWrite): Promise<void> {
+  const { currency } = await checkPriceWrite(ownerId, write);
+  const stamp = await prisma.stamp.findUniqueOrThrow({
+    where: { id: write.stampId },
+    select: { canBeMainType: true },
+  });
+  if (!stamp.canBeMainType && write.amount != null) {
+    throw new Error("Only an umbrella that can also be the main type takes an unsettled price.");
+  }
+  const existing = await prisma.stampUnsettledPrice.findFirst({
     where: {
       stampId: write.stampId,
       catalogEditionId: write.catalogEditionId,
@@ -683,21 +802,18 @@ export async function setVariantCatalogPrice(
     },
     select: { id: true },
   });
-
   if (write.amount == null) {
-    if (existing) await prisma.stampCatalogPrice.delete({ where: { id: existing.id } });
+    if (existing) await prisma.stampUnsettledPrice.delete({ where: { id: existing.id } });
     return;
   }
-  // Both columns every time, so a figure replacing a mark — or the other way round — is one ordinary
-  // edit that never trips the price-or-mark CHECK.
   const data =
     typeof write.amount === "number"
-      ? { price: roundAmount(write.amount), mark: null, currency: edition.catalogName.currency }
-      : { price: null, mark: write.amount, currency: edition.catalogName.currency };
+      ? { price: roundAmount(write.amount), mark: null, currency }
+      : { price: null, mark: write.amount, currency };
   if (existing) {
-    await prisma.stampCatalogPrice.update({ where: { id: existing.id }, data });
+    await prisma.stampUnsettledPrice.update({ where: { id: existing.id }, data });
   } else {
-    await prisma.stampCatalogPrice.create({
+    await prisma.stampUnsettledPrice.create({
       data: {
         stampId: write.stampId,
         catalogEditionId: write.catalogEditionId,

@@ -5,6 +5,7 @@ import type { ResolvedCatalogPrefix } from "../../catalog-number";
 import { getIssueListItem } from "../../issues";
 import { listItemsPaginated } from "../../items";
 import { getStampListItem } from "../../stamps";
+import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "../../variant-classification";
 import { issueCatalogues } from "../area-reads";
 import { copyDetail, issueDetail, stampDetail } from "../collection-reads";
 import { notFound } from "../errors";
@@ -78,12 +79,17 @@ export async function readStamp(
   const header = await loadCollectionHeader(context);
   await assertStampInCollection(stampId, context.collectionId);
 
-  const [stamp, labelling] = await Promise.all([
+  const [stamp, labelling, umbrella] = await Promise.all([
     getStampListItem(context.ownerId, stampId, { includeSpecialised: includeSpecialisedParam(params) }),
     loadCatalogLabelling(context.collectionId),
+    // An umbrella's own option (#2873), stated on umbrellas only.
+    prisma.stamp.findUniqueOrThrow({
+      where: { id: stampId },
+      select: { canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
+    }),
   ]);
 
-  return stampDetail(context.collectionId, stamp, {
+  const detail = stampDetail(context.collectionId, stamp, {
     // The numbers are labelled against the stamp's own area and its **first** issue membership,
     // which is where an issue's per-vendor prefix override lives (#377). `toStampListItem` sorts the
     // memberships so that "the first" is one answer rather than whichever row came back first.
@@ -91,6 +97,7 @@ export async function readStamp(
     area: stamp.areaId ? (labelling.areaName.get(stamp.areaId) ?? null) : null,
     path: collectionPath(header, `/stamps/${stamp.id}`),
   });
+  return isUnknownVariantStamp(umbrella) ? { ...detail, canBeMainType: umbrella.canBeMainType } : detail;
 }
 
 export async function readIssue(

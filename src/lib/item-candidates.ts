@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma, type DbTransaction } from "./db";
-import { repointLeadingStampTx } from "./item-stamps";
+import { repointLeadingStampTx, setCopyAsMainTypeTx } from "./item-stamps";
 import {
   candidateSetShape,
   canonicalCandidateSet,
@@ -99,7 +99,9 @@ export async function setCopyStampTx(
   tx: DbTransaction,
   itemId: string,
   stampIds: readonly string[],
-  note?: string | null
+  note?: string | null,
+  /** With one stamp, whether the copy is its main type (#2873); absent takes the stamp's default. */
+  asMainType?: boolean
 ): Promise<CopyStampResult> {
   const item = await tx.item.findUnique({
     where: { id: itemId },
@@ -126,11 +128,15 @@ export async function setCopyStampTx(
   }
   await tx.item.update({ where: { id: itemId }, data: { candidateTrees: shape.trees } });
 
+  // A candidate set is no main type of anything (#2873): its pointer is only where the set is filed.
+  const mainType = canonical.length > 1 ? false : asMainType;
   if (shape.pointerStampId !== item.stampId) {
-    await repointLeadingStampTx(tx, itemId, shape.pointerStampId);
+    await repointLeadingStampTx(tx, itemId, shape.pointerStampId, mainType);
     await tx.itemVariantHistory.create({
       data: { itemId, fromStampId: item.stampId, toStampId: shape.pointerStampId, note: note ?? null },
     });
+  } else if (mainType !== undefined) {
+    await setCopyAsMainTypeTx(tx, itemId, mainType);
   }
 
   return {
@@ -145,14 +151,15 @@ export async function setCopyStamp(
   ownerId: string,
   itemId: string,
   stampIds: readonly string[],
-  note?: string | null
+  note?: string | null,
+  asMainType?: boolean
 ): Promise<CopyStampResult> {
   const item = await prisma.item.findUnique({
     where: { id: itemId },
     select: { collection: { select: { ownerId: true } } },
   });
   if (!item || item.collection.ownerId !== ownerId) throw new Error("Item not found.");
-  return prisma.$transaction((tx) => setCopyStampTx(tx, itemId, stampIds, note));
+  return prisma.$transaction((tx) => setCopyStampTx(tx, itemId, stampIds, note, asMainType));
 }
 
 /**

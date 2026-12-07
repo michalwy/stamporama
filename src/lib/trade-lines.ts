@@ -29,7 +29,7 @@ import { readCollectionAreas } from "./areas";
 import { buildAreaVendorMaps } from "./area-vendor";
 import { loadIssuePrefixMap } from "./issue-prefix";
 import {
-  isUnknownVariantStamp,
+  isUnknownVariantCopy, isUnknownVariantStamp,
   subtypeLabel,
   VARIANT_FLAG_SELECT,
   type SubtypeLabel,
@@ -593,6 +593,8 @@ async function giveAxisRows(
       conditionId: true,
       certificateStatusId: true,
       formatId: true,
+      // Whether the copy is its umbrella's main type (#2873), which makes it no unknown variant.
+      asMainType: true,
       condition: { select: { id: true, name: true, abbreviation: true } },
       certificateStatus: { select: { id: true, name: true, abbreviation: true } },
       stamp: { select: AXIS_STAMP_SELECT },
@@ -611,7 +613,7 @@ async function giveAxisRows(
       stampId: item.stampId,
       // Always one on the give side: a multiple is one copy in one format (ADR-0020).
       quantity: 1,
-      unknownVariant: isUnknownVariantStamp(item.stamp),
+      unknownVariant: isUnknownVariantCopy(item.stamp, item.asMainType),
       haystack: haystackFor(item.stamp, membership?.issue.name ?? null),
       subject: axisSubject(item.stamp, item.condition, item.certificateStatus),
       conditionId: item.conditionId,

@@ -4,7 +4,7 @@ import { prisma } from "./db";
 import { isHeld } from "./disposal";
 import { COPY_VALUATION_SELECT, copyValuationOf, valuateItemRows } from "./item-valuation";
 import { loadRealizationRatios, primaryAreaIdOf } from "./realization-ratios";
-import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "./variant-classification";
 import type { CopyEstimateInput } from "./offer-price-table";
 
 // **Estimated value for a given list of copies** (#1829): each held copy's catalogue value × the
@@ -35,7 +35,7 @@ const ESTIMATE_ROW_SELECT = {
     select: {
       issuedYear: true,
       stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
-      variants: { select: VARIANT_FLAG_SELECT },
+      canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT },
     },
   },
 } satisfies Prisma.ItemSelect;
@@ -66,7 +66,7 @@ export async function estimateCopiesByGroup(
         conditionId: row.conditionId,
         certificateStatusId: row.certificateStatusId,
         formatId: row.formatId,
-        unknownVariant: isUnknownVariantStamp(row.stamp),
+        unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
         ...copyValuationOf(row),
       }))
     ),

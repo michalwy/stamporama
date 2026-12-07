@@ -171,10 +171,12 @@ export async function updateCertificateStatus(
  * FK; this check surfaces a friendly error before we hit that constraint.
  */
 export async function isCertificateStatusInUse(statusId: string): Promise<boolean> {
-  const count = await prisma.stampCatalogPrice.count({
-    where: { certificateStatusId: statusId },
-  });
-  return count > 0;
+  // An umbrella's unsettled prices (#2873) are catalogue prices too.
+  const [count, unsettled] = await Promise.all([
+    prisma.stampCatalogPrice.count({ where: { certificateStatusId: statusId } }),
+    prisma.stampUnsettledPrice.count({ where: { certificateStatusId: statusId } }),
+  ]);
+  return count + unsettled > 0;
 }
 
 export async function deleteCertificateStatus(

@@ -37,6 +37,28 @@ export function isUnknownVariantStamp(stamp: {
   return stamp.variants.some(childIsVariant);
 }
 
+/**
+ * True when a copy filed under `stamp` is an **unknown variant** (#2873): the stamp is an umbrella
+ * ({@link isUnknownVariantStamp}), and the copy is not its main type. A copy can only be the main type
+ * of an umbrella that can also be one (`canBeMainType`); with that option off, `asMainType` is ignored
+ * and the answer is the umbrella rule alone, exactly as before the option existed.
+ *
+ * Applies to a copy's **leading** stamp — the one `Item.asMainType` speaks of.
+ */
+export function isUnknownVariantCopy(
+  stamp: Parameters<typeof isUnknownVariantStamp>[0] & { canBeMainType: boolean },
+  asMainType: boolean
+): boolean {
+  if (!isUnknownVariantStamp(stamp)) return false;
+  return !isMainTypeCopy(stamp, asMainType);
+}
+
+/** True when the copy counts as its umbrella's **main type** (#2873): the umbrella can also be one and
+ *  the copy says it is. Says nothing about whether the stamp is an umbrella at all. */
+export function isMainTypeCopy(stamp: { canBeMainType: boolean }, asMainType: boolean): boolean {
+  return stamp.canBeMainType && asMainType;
+}
+
 /** A subtype as the lists and pickers display it (#340): its name, and whether it is the
  * collection's default — the default renders nothing, see `SubtypeChip`. */
 export interface SubtypeLabel {
@@ -61,5 +83,8 @@ export function subtypeLabel(stamp: {
  */
 export const VARIANT_FLAG_SELECT = {
   actsAsVariantOverride: true,
+  // Whether the stamp, as an umbrella, can also be the main type (#2873) — read with the variant
+  // children by `isUnknownVariantCopy`, so every reader that can tell an umbrella can tell this too.
+  canBeMainType: true,
   subtype: { select: { actsAsVariant: true, name: true, isDefault: true } },
 } as const;

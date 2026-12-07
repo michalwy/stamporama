@@ -7,7 +7,7 @@ import { loadIssuePrefixMap } from "./issue-prefix";
 import { makeFormatFactorLookup } from "./format-pricing";
 import { compareSetItems } from "./offer-set-order";
 import { hasFacebookPostGoneUp } from "./facebook-post-rules";
-import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "./variant-classification";
 import type { PhotoSummary } from "./photos";
 import type { CatalogueFillLine } from "./lot-catalogue-fill";
 
@@ -158,7 +158,7 @@ export async function getOffersCatalogueFill(
         conditionId: item.conditionId,
         certificateStatusId: item.certificateStatusId,
         formatId: item.formatId,
-        unknownVariant: isUnknownVariantStamp(item.stamp),
+        unknownVariant: isUnknownVariantCopy(item.stamp, item.asMainType),
         ...copyValuationOf(item),
       }))
     ),
@@ -211,7 +211,7 @@ export async function getOffersCatalogueFill(
       quantity: 1,
       unpriced: value?.unpriced ?? true,
       mark: value?.mark ?? null,
-      unknownVariant: isUnknownVariantStamp(item.stamp) || item.candidates.length > 1,
+      unknownVariant: isUnknownVariantCopy(item.stamp, item.asMainType) || item.candidates.length > 1,
     };
   };
 

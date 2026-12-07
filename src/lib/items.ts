@@ -73,6 +73,8 @@ import {
   type EstimateCopy,
 } from "./purchase-allocation";
 import {
+  isMainTypeCopy,
+  isUnknownVariantCopy,
   isUnknownVariantStamp,
   subtypeLabel,
   VARIANT_FLAG_SELECT,
@@ -87,6 +89,7 @@ import {
   createLeadingEntriesTx,
   listItemStamps,
   repointLeadingStampTx,
+  setCopyAsMainTypeTx,
   setItemStampsTx,
   validateItemStampEntries,
   type ItemStampEntryInput,
@@ -547,6 +550,9 @@ function toItemData(row: {
 
 export interface ItemCreateInput {
   stampId: string;
+  /** Whether the copy is the **main type** of its stamp (#2873), read only when that stamp is an
+   *  umbrella that can also be the main type. Absent takes the default there: the main type. */
+  asMainType?: boolean;
   /** Required of a loose stamp; null or absent for a **piece**, which has none (#2383) — one given
    *  to a piece is dropped. */
   conditionId?: string | null;
@@ -609,6 +615,9 @@ async function assertLotOpenInCollection(
 
 export interface ItemUpdateInput {
   stampId?: string;
+  /** Whether the copy is the **main type** of its (new) stamp (#2873). Absent leaves it alone — or,
+   *  with the stamp changing, takes the new stamp's default. */
+  asMainType?: boolean;
   /** Null for a piece, which has none (#2383); a piece turned back into a loose stamp must be given
    *  one in the same save. One given to a piece is dropped. */
   conditionId?: string | null;
@@ -752,7 +761,9 @@ export async function createItem(
       },
       select: ITEM_SELECT,
     });
-    await createLeadingEntriesTx(tx, [{ id: created.id, stampId: created.stampId }]);
+    await createLeadingEntriesTx(tx, [
+      { id: created.id, stampId: created.stampId, asMainType: data.asMainType },
+    ]);
     if (data.candidateStampIds && data.candidateStampIds.length > 1) {
       await setCopyStampTx(tx, created.id, data.candidateStampIds);
     }
@@ -954,7 +965,7 @@ export async function updateItem(
       // `Item.stampId` is a denormalised pointer at the first entry (ADR-0044 §2), so re-pointing
       // the copy means moving that entry — and only that one. The other stamps on a carrier are
       // facts about the piece that this edit says nothing about.
-      if (!data.stamps) await repointLeadingStampTx(tx, itemId, data.stampId!);
+      if (!data.stamps) await repointLeadingStampTx(tx, itemId, data.stampId!, data.asMainType);
       // Re-identified as one stamp: a candidate set it carried (#1651) was the previous answer.
       await clearCandidatesTx(tx, itemId);
       // **A re-identification, not a reorder.** Refinement history is the record of this copy being
@@ -975,6 +986,12 @@ export async function updateItem(
     }
     if (data.stamps) {
       await setItemStampsTx(tx, itemId, data.stamps);
+    }
+    // Main type or unsettled (#2873), said of the stamp the copy is filed under *now* — after the
+    // re-point or the new list of entries, either of which may have reset it to the new stamp's
+    // default. Through `item-stamps.ts`, which keeps it false wherever it means nothing.
+    if (data.asMainType !== undefined) {
+      await setCopyAsMainTypeTx(tx, itemId, data.asMainType);
     }
     // The candidate set (#1651), after the stamps it is a statement about: two or more set it — the
     // write moving the pointer and writing the history itself — and an empty list drops it.
@@ -1817,7 +1834,7 @@ async function resolveValuationNarrowedIds(
       certificateStatusId: true,
       formatId: true,
       ...COPY_VALUATION_SELECT,
-      stamp: { select: { parentId: true, variants: { select: VARIANT_FLAG_SELECT } } },
+      stamp: { select: { parentId: true, canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } } },
     },
   });
   const valuationRows: ValuationRow[] = rows.map((row) => ({
@@ -1826,8 +1843,7 @@ async function resolveValuationNarrowedIds(
     conditionId: row.conditionId,
     certificateStatusId: row.certificateStatusId,
     formatId: row.formatId,
-    unknownVariant:
-      isUnknownVariantStamp(row.stamp),
+    unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
     ...copyValuationOf(row),
   }));
   const valuations = await valuateItemRows(collectionId, valuationRows);
@@ -2036,6 +2052,9 @@ export interface ItemListItem {
   /** True when the copy links to a base stamp (parentId === null) that has variants,
    * i.e. the specific variant is unknown (ADR-0007 §2). */
   unknownVariant: boolean;
+  /** True when the copy is filed as the **main type** of an umbrella that can also be one (#2873) —
+   *  which is why it is no unknown variant. */
+  mainType: boolean;
   /** The linked stamp's subtype for display (#340), or null for a base stamp. */
   subtype: SubtypeLabel | null;
   /** True when the copy has at least one `ItemVariantHistory` entry (has been refined). */
@@ -2399,7 +2418,7 @@ const ITEM_LIST_SELECT = {
       catalogNumbers: { select: { catalogVendorId: true, number: true } },
       colnectId: true,
       stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
-      variants: { select: VARIANT_FLAG_SELECT },
+      canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT },
       // The copy's own stamp's subtype, for the row's chip (#340).
       subtype: { select: { name: true, isDefault: true } },
       // The stamp's issue format (#2439), which the packing list can print (#2444).
@@ -2428,8 +2447,7 @@ function valuationInputFromRow(row: ItemListRow): ValuationRow {
     conditionId: row.condition?.id ?? null,
     certificateStatusId: row.certificateStatus?.id ?? null,
     formatId: row.format?.id ?? null,
-    unknownVariant:
-      isUnknownVariantStamp(row.stamp),
+    unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
     ...copyValuationOf(row),
   };
 }
@@ -2494,8 +2512,8 @@ function toItemListItem(
     apiReview: readCopyApiReview(row),
     stampId: row.stampId,
     stampName: row.stamp.name,
-    unknownVariant:
-      isUnknownVariantStamp(row.stamp),
+    unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
+    mainType: isUnknownVariantStamp(row.stamp) && isMainTypeCopy(row.stamp, row.asMainType),
     subtype: subtypeLabel(row.stamp),
     hasHistory: row._count.variantHistory > 0,
     sold: row._count.saleLineItems > 0,
@@ -2572,7 +2590,7 @@ function toItemListItem(
     carriedStamps: isMultiStampCount(row.stampCount) ? row.stamps.map(carriedStampOf) : [],
     candidates: row.candidates.length > 1 ? row.candidates.map(candidateStampOf) : [],
     candidateTrees: row.candidateTrees,
-    variantToSettle: isUnknownVariantStamp(row.stamp) || row.candidates.length > 1,
+    variantToSettle: isUnknownVariantCopy(row.stamp, row.asMainType) || row.candidates.length > 1,
   };
 }
 
@@ -3186,7 +3204,7 @@ const GROUP_STAMP_SELECT = {
   catalogNumbers: { select: { catalogVendorId: true, number: true } },
   colnectId: true,
   stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
-  variants: { select: VARIANT_FLAG_SELECT },
+  canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT },
   subtype: { select: { name: true, isDefault: true } },
   issueMemberships: {
     ...FIRST_ISSUE_MEMBERSHIP,
@@ -3310,7 +3328,7 @@ export async function listItemDuplicateGroups(
       formatId: true,
       certificateStatusId: true,
       ...COPY_VALUATION_SELECT,
-      stamp: { select: { parentId: true, variants: { select: VARIANT_FLAG_SELECT } } },
+      stamp: { select: { parentId: true, canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } } },
       offerSetMemberships: {
         where: { offerSet: { offer: { state: { notIn: [...CLOSED_OFFER_STATES] } } } },
         select: { itemId: true },
@@ -3327,7 +3345,7 @@ export async function listItemDuplicateGroups(
       conditionId: m.conditionId,
       certificateStatusId: m.certificateStatusId,
       formatId: m.formatId,
-      unknownVariant: isUnknownVariantStamp(m.stamp),
+      unknownVariant: isUnknownVariantCopy(m.stamp, m.asMainType),
       ...copyValuationOf(m),
     }))
   );
@@ -4762,7 +4780,7 @@ export async function getItemStamps(ownerId: string, itemId: string): Promise<It
             catalogNumbers: { select: { catalogVendorId: true, number: true } },
             colnectId: true,
             stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
-            variants: { select: VARIANT_FLAG_SELECT },
+            canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT },
             subtype: { select: { name: true, isDefault: true } },
             issueMemberships: {
               ...FIRST_ISSUE_MEMBERSHIP,
@@ -4852,7 +4870,20 @@ export async function resolveItemVariant(
   }
 
   if (toStampId === current.stampId) {
-    throw new Error("Pick a variant different from the current stamp.");
+    // Settled as the umbrella's own **main type** (#2873) — possible only where the umbrella can also
+    // be one. The copy stays filed where it is, so no history row records a move.
+    const stamp = await prisma.stamp.findUniqueOrThrow({
+      where: { id: toStampId },
+      select: { canBeMainType: true },
+    });
+    if (!stamp.canBeMainType) {
+      throw new Error("Pick a variant different from the current stamp.");
+    }
+    const item = await prisma.$transaction(async (tx) => {
+      await setCopyAsMainTypeTx(tx, itemId, true);
+      return tx.item.findUniqueOrThrow({ where: { id: itemId }, select: ITEM_SELECT });
+    });
+    return toItemData(item);
   }
   if (!(await isDescendantStamp(toStampId, current.stampId))) {
     throw new Error("A copy can only be resolved to a variant of its current stamp.");
@@ -4961,7 +4992,7 @@ const HOLDINGS_ROW_SELECT = {
   deliveryState: true,
   // A piece contributes the value its method computes, or counts as unpriced (#2359).
   ...COPY_VALUATION_SELECT,
-  stamp: { select: { parentId: true, variants: { select: VARIANT_FLAG_SELECT } } },
+  stamp: { select: { parentId: true, canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } } },
 } as const;
 
 type HoldingsRow = Prisma.ItemGetPayload<{ select: typeof HOLDINGS_ROW_SELECT }>;
@@ -4992,7 +5023,7 @@ async function makeHoldingsSummarizer(
     conditionId: row.conditionId,
     certificateStatusId: row.certificateStatusId,
     formatId: row.formatId,
-    unknownVariant: isUnknownVariantStamp(row.stamp),
+    unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
     ...copyValuationOf(row),
   }));
 

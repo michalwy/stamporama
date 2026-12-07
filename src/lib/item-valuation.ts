@@ -44,7 +44,12 @@ import {
   type CopyValuation,
   type ValueModifier,
 } from "./valuation";
-import { childIsVariant, isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "./variant-classification";
+import {
+  childIsVariant,
+  isUnknownVariantCopy,
+  isUnknownVariantStamp,
+  VARIANT_FLAG_SELECT,
+} from "./variant-classification";
 import { parsePriceCellInput } from "./catalog-price-mark";
 import { roundAmount } from "./decimal-input";
 import type { TypedPiecePrice } from "./piece-price-entry";
@@ -74,7 +79,8 @@ export interface ValuationRow {
   certificateStatusId: string | null;
   /** The copy's physical format (#343); null is the single. */
   formatId: string | null;
-  /** True when the copy links to a base stamp that has variants (variant unknown). */
+  /** True when the copy links to a base stamp that has variants (variant unknown) — and, under an
+   *  umbrella that can also be the main type, is not that main type (`isUnknownVariantCopy`, #2873). */
   unknownVariant: boolean;
   /**
    * Non-null exactly when the row is a **copy**: what decides whether it is a **piece** (#2359;
@@ -124,6 +130,9 @@ export const COPY_VALUATION_SELECT = {
   valueModifierAmount: true,
   valueModifierNote: true,
   candidates: { select: { stampId: true } },
+  // Whether the copy is its umbrella's main type (#2873) — which every copy reader needs beside these
+  // to say whether the copy is an unknown variant (`isUnknownVariantCopy`).
+  asMainType: true,
 } as const;
 
 /** The two copy-only fields of a {@link ValuationRow}, read off a copy selected with
@@ -343,6 +352,9 @@ export async function valuateItemRows(
         // Catalogue order, which breaks a tie between two equally cheap candidates (#1651).
         primaryCatalogSortKey: true,
         catalogPrices: { select: VALUATION_PRICE_SELECT },
+        // What a copy still unsettled under an umbrella that can also be the main type is worth
+        // (#2873) — read only for such an umbrella; `canBeMainType` arrives with the variant flags.
+        unsettledPrices: { select: VALUATION_PRICE_SELECT },
         stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
         // The issue anchors a format multiplier (#343) — the narrowest anchor a catalog prints one
         // against. A stamp belongs to at most one issue in practice.
@@ -356,6 +368,8 @@ export async function valuateItemRows(
   ]);
 
   const pricesByStamp = new Map<string, RawCatalogPrice[]>();
+  /** The unsettled prices of each umbrella that can also be the main type (#2873); absent for the rest. */
+  const unsettledByStamp = new Map<string, RawCatalogPrice[]>();
   const primaryCatalogByStamp = new Map<string, string | null>();
   const areaByStamp = new Map<string, string | null>();
   const issueByStamp = new Map<string, string | null>();
@@ -368,6 +382,10 @@ export async function valuateItemRows(
   const currencies: string[] = [];
   for (const s of stamps) {
     pricesByStamp.set(s.id, s.catalogPrices);
+    if (s.canBeMainType) {
+      unsettledByStamp.set(s.id, s.unsettledPrices);
+      for (const p of s.unsettledPrices) currencies.push(p.currency);
+    }
     isVariantByStamp.set(s.id, childIsVariant(s));
     if (s.parentId && childIsVariant(s)) umbrellaStampIds.add(s.parentId);
     for (const p of s.catalogPrices) currencies.push(p.currency);
@@ -653,6 +671,13 @@ export async function valuateItemRows(
       ownPrices: pricesByStamp.get(stampId) ?? [],
       // Tagged with the variant each array belongs to (#616), so the rollup's answer names the
       // stamp it took its figure from.
+      // An umbrella that can also be the main type (#2873): its own prices are the main type's, and an
+      // unknown-variant copy reads its unsettled price first. Only the stamp's own flag decides —
+      // whether *this copy* is the main type was settled by the caller, in `unknownVariant`.
+      mainType:
+        unknownVariant && unsettledByStamp.has(stampId)
+          ? { stampId, unsettledPrices: unsettledByStamp.get(stampId)! }
+          : undefined,
       variantPrices: descendants
         ? descendants.map((id) => ({
             stampId: id,
@@ -731,7 +756,9 @@ export async function valuateItemsByIds(
       certificateStatusId: true,
       formatId: true,
       ...COPY_VALUATION_SELECT,
-      stamp: { select: { parentId: true, variants: { select: VARIANT_FLAG_SELECT } } },
+      stamp: {
+        select: { parentId: true, canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
+      },
     },
   });
   const valuationRows: ValuationRow[] = rows.map((row) => ({
@@ -740,8 +767,7 @@ export async function valuateItemsByIds(
     conditionId: row.conditionId,
     certificateStatusId: row.certificateStatusId,
     formatId: row.formatId,
-    unknownVariant:
-      isUnknownVariantStamp(row.stamp),
+    unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
     ...copyValuationOf(row),
   }));
   return valuateItemRows(collectionId, valuationRows);

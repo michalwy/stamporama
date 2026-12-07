@@ -34,6 +34,8 @@ export const LABEL_STAMP_SELECT = {
   catalogNumbers: { select: { catalogVendorId: true, number: true } },
   stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
   issueMemberships: { select: { issueId: true }, take: 1 },
+  // With the umbrella's own option (#2873): a give line's copy may be the main type of its umbrella.
+  canBeMainType: true,
   variants: { select: VARIANT_FLAG_SELECT },
 } satisfies Prisma.StampSelect;
 

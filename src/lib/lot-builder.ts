@@ -7,7 +7,7 @@ import { titleSampleCopiesByIds, type TitleSampleCopy } from "./title-samples";
 import { LISTABLE_DELIVERY_STATES } from "./delivery-state";
 import { loadVariantChains } from "./checklist-variant-rollup";
 import { getCollectionBaseCurrency } from "./pricing";
-import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "./variant-classification";
 import { COPY_VALUATION_SELECT, copyValuationOf } from "./item-valuation";
 import type { CopyValuation } from "./valuation";
 import {
@@ -80,7 +80,9 @@ const POOL_ROW_SELECT = {
   certificateStatusId: true,
   formatId: true,
   ...COPY_VALUATION_SELECT,
-  stamp: { select: { parentId: true, variants: { select: VARIANT_FLAG_SELECT } } },
+  stamp: {
+    select: { parentId: true, canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
+  },
 } as const;
 
 /**
@@ -193,7 +195,7 @@ async function readLotPool(
     conditionId: row.conditionId,
     certificateStatusId: row.certificateStatusId,
     formatId: row.formatId,
-    unknownVariant: isUnknownVariantStamp(row.stamp),
+    unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
     ...copyValuationOf(row),
   }));
   const valuations = await valuateItemRows(collectionId, valuationRows);

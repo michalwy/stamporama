@@ -51,6 +51,7 @@ import {
 import { invalidRequest, isApiError, notFound } from "../errors";
 import { NO_ISSUE_FORMAT, resolveIssueFormatWrite } from "../issue-formats";
 import { optionalBoolean, optionalInteger, optionalString, parseParameters, requiredString, stringList } from "../params";
+import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "../../variant-classification";
 import { presetVocabularyEntry } from "../size-reads";
 import { acceptedNames, resolveVocabularyValue, type VocabularyEntry, type VocabularyName } from "../vocabulary";
 import { loadIssueFormatEntries } from "./issue-formats";
@@ -1167,12 +1168,27 @@ export async function updateStampFromParams(
   }
   const subtypeId = subtypeRef !== null ? await resolveSubtype(context, subtypeRef) : null;
 
+  // Whether the umbrella can also be the main type (#2873) — the stamp form's checkbox, offered only on
+  // a stamp with variants. Turning it on or off changes no copy already filed under it.
+  const canBeMainType = optionalBoolean(params, "can_be_main_type");
+  if (canBeMainType === true) {
+    const flags = await prisma.stamp.findUniqueOrThrow({
+      where: { id: stamp.id },
+      select: { variants: { select: VARIANT_FLAG_SELECT } },
+    });
+    if (!isUnknownVariantStamp(flags)) {
+      throw invalidRequest(
+        '"can_be_main_type" is an umbrella\'s option, and this stamp has no variants. Add its variants with `add_stamp_variants` first. Nothing was changed.'
+      );
+    }
+  }
+
   const translations = await translationWrites(context, params);
   const entries = stringList(params, "catalog_numbers");
   const changesDate = Object.values(date).some((value) => value !== null);
-  if (name === null && !changesDate && cleared.size === 0 && !translations && entries.length === 0 && Object.keys(attributes).length === 0 && !managesSubtype) {
+  if (name === null && !changesDate && cleared.size === 0 && !translations && entries.length === 0 && Object.keys(attributes).length === 0 && !managesSubtype && canBeMainType === null) {
     throw invalidRequest(
-      'Nothing to change: send a field to set — "name", "names", "issued_year", "catalog_numbers", "denomination", "color", "issue_format", "subtype" and the rest — or "clear" / "clear_names".'
+      'Nothing to change: send a field to set — "name", "names", "issued_year", "catalog_numbers", "denomination", "color", "issue_format", "subtype", "can_be_main_type" and the rest — or "clear" / "clear_names".'
     );
   }
 
@@ -1197,6 +1213,7 @@ export async function updateStampFromParams(
     translations,
     ...attributes,
     ...(managesSubtype ? { subtypeId, umbrellaPrices: "keep" as const } : {}),
+    ...(canBeMainType !== null ? { canBeMainType } : {}),
   });
   return {
     ...(await readStamp(context, Object.freeze({ stamp_id: stamp.id }))),
@@ -1243,6 +1260,14 @@ export const updateStampOperation: Operation = {
       required: false,
       description:
         "What kind of variant this is — a subtype from `subtypes` in the vocabulary, by name or id (`Color`, `Perforation`, `Forgery`). Only a variant, a stamp under another, has one; a subtype the collection does not have is refused with those it has. Clearing it gives the variant the collection's default subtype, which reads leave out.",
+    },
+    {
+      name: "can_be_main_type",
+      in: "body",
+      type: "boolean",
+      required: false,
+      description:
+        "An umbrella's option — only on a stamp with variants: true when the catalogue prices it as a stamp of its own beside its variants (Fischer 768 and 768a), so its own catalogue prices are the **main type's** and each copy filed under it is either the main type or unsettled (`set_copy_stamp`'s `main_type`). Its unsettled price is `set_catalog_prices` with `unsettled`. Off by default; turning it on or off changes no copy already filed — those stay unsettled.",
     },
     {
       name: "clear",

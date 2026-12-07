@@ -248,12 +248,14 @@ export async function updateStampFormat(
  * column only because a carrier says two things about format at once.
  */
 export async function isFormatInUse(formatId: string): Promise<boolean> {
-  const [prices, items, components] = await Promise.all([
+  const [prices, unsettled, items, components] = await Promise.all([
     prisma.stampCatalogPrice.count({ where: { formatId } }),
+    // An umbrella's unsettled prices (#2873) are catalogue prices too.
+    prisma.stampUnsettledPrice.count({ where: { formatId } }),
     prisma.item.count({ where: { formatId } }),
     prisma.itemStamp.count({ where: { formatId } }),
   ]);
-  return prices > 0 || items > 0 || components > 0;
+  return prices > 0 || unsettled > 0 || items > 0 || components > 0;
 }
 
 export class FormatInUseError extends Error {
