@@ -2387,8 +2387,10 @@ top of the window as you scroll. These actions act on the ticked offers in view:
 - **Check covers** walks the ticked offers' photos not yet checked for symbols in one pass — see
   [Checking covers](#checking-covers). The count on the button says how many photos are left.
 - **Check Colnect market** (shown when the list holds Colnect offers) reads Colnect's market for the
-  ticked offers whose stamps are linked to Colnect, **one after another** with a short pause between
-  them, at most 25 in one run. A row says *Waiting to read Colnect…* until its turn. If a read fails —
+  ticked offers whose stamps are linked to Colnect — **all of them, one after another**, 2 to 4 seconds
+  apart (a random pause each time, so Colnect does not see a fixed rhythm). While it runs the button
+  counts the offers done (*Reading Colnect market 12/180…*), and a row says *Waiting to read Colnect…*
+  until its turn. If a read fails —
   the Assistant is not connected, Colnect is not signed in — the run stops there and the row says why;
   **Stop reading** above the list stops the offers still waiting.
 - **Mark ready** moves the ticked offers still being prepared to **Ready**. Where only the photos are
