@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, Fragment, useContext } from "react";
+import { ColnectPriceCellsEmpty } from "../prepare/prepare-colnect-market";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { describeCostGaps, describeCostMarks, describeMissingCost, type CostGaps } from "@/lib/offer-cost";
 import {
@@ -614,6 +615,13 @@ const STRIP_ORDER_WITH_TREND: readonly OfferPriceRowKey[] = [
  */
 export const PriceStripTrendColumn = createContext(false);
 
+/**
+ * Whether a list of price strips draws the Colnect column (#2859): on every row once any row of the
+ * list is an offer on Colnect — a row with nothing of its own draws `—` there, so the columns line up
+ * down the list — and on none otherwise.
+ */
+export const PriceStripColnectColumn = createContext(false);
+
 /** True when any of a list's offers has a Market trend — the value {@link PriceStripTrendColumn} takes. */
 export function anyMarketTrend(offers: Iterable<{ marketTrendPrice: unknown } | undefined> | null | undefined): boolean {
   for (const offer of offers ?? []) if (offer?.marketTrendPrice) return true;
@@ -649,8 +657,13 @@ export function OfferPriceStrip({
   disabled,
   onApply,
   onFillCatalogue,
+  colnect,
 }: {
   offer: OfferPriceTableOffer;
+  /** The Colnect column's three cells (#2859) — name, figure, note — drawn after Market (and Market
+   *  trend), before Cost. Absent, the column is drawn empty when {@link PriceStripColnectColumn} says
+   *  the list has one, and not at all otherwise. */
+  colnect?: React.ReactNode;
   /** The stated figure as it stands in the field — typed or saved — or null while it is empty. */
   ownAmount: string | null;
   target: string;
@@ -675,6 +688,8 @@ export function OfferPriceStrip({
   const byKey = new Map(rows.map((row) => [row.key, row]));
   const trendColumn = useContext(PriceStripTrendColumn) || offer.marketTrendPrice !== null;
   const columns = (trendColumn ? STRIP_ORDER_WITH_TREND : STRIP_ORDER).map((key) => byKey.get(key) ?? { key, amount: null, margin: null });
+  const listHasColnect = useContext(PriceStripColnectColumn);
+  const colnectColumn = colnect ?? (listHasColnect ? <ColnectPriceCellsEmpty /> : null);
   return (
     <div
       style={{
@@ -700,74 +715,77 @@ export function OfferPriceStrip({
           .join(" — ");
         const linked = !own && row.amount !== null && Number(row.amount) > 0 && ownAmount !== row.amount;
         return (
-          <div key={row.key} style={{ display: "contents" }}>
-            <span
-              style={{
-                justifySelf: "end",
-                fontWeight: own || row.key === "estimated" ? 600 : 400,
-                color:
-                  row.key === "estimated"
-                    ? rowNote?.warn
-                      ? "var(--color-warning)"
-                      : "var(--color-accent)"
-                    : "var(--color-text-muted)",
-                whiteSpace: "nowrap",
-              }}
-            >
-              <Tooltip content={hint} align="end">
-                <span>{own ? ownLabel : NAME[row.key as Exclude<OfferPriceRowKey, "own">]}</span>
-              </Tooltip>
-            </span>
-            <span style={{ justifySelf: "end", whiteSpace: "nowrap" }}>
-              {own ? (
-                priceEditor
-              ) : row.amount === null && row.key === "catalogue" && onFillCatalogue ? (
-                <Tooltip content="Type the missing catalogue values" align="end">
-                  <button type="button" tabIndex={-1} onClick={onFillCatalogue} style={FILL_LINK}>
-                    —
-                  </button>
+          <Fragment key={row.key}>
+            {row.key === "cost" && colnectColumn}
+            <div style={{ display: "contents" }}>
+              <span
+                style={{
+                  justifySelf: "end",
+                  fontWeight: own || row.key === "estimated" ? 600 : 400,
+                  color:
+                    row.key === "estimated"
+                      ? rowNote?.warn
+                        ? "var(--color-warning)"
+                        : "var(--color-accent)"
+                      : "var(--color-text-muted)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <Tooltip content={hint} align="end">
+                  <span>{own ? ownLabel : NAME[row.key as Exclude<OfferPriceRowKey, "own">]}</span>
                 </Tooltip>
-              ) : row.amount === null && row.key === "cost" && rowNote ? (
-                <Tooltip content={`No cost: ${rowNote.text}`} align="end">
-                  <span style={{ color: "var(--color-warning)" }}>—</span>
-                </Tooltip>
-              ) : row.amount === null ? (
-                <span style={MUTED}>—</span>
-              ) : linked ? (
-                <Tooltip content={`Use as the offer's ${target}`} align="end">
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    disabled={disabled}
-                    onClick={() => onApply(row.amount!)}
-                    style={{
-                      padding: 0,
-                      background: "none",
-                      border: "none",
-                      font: "inherit",
-                      color: "var(--color-accent)",
-                      textDecoration: "underline",
-                      textUnderlineOffset: "2px",
-                      cursor: "pointer",
-                    }}
-                  >
-                    {row.amount}
-                  </button>
-                </Tooltip>
-              ) : (
-                <span style={{ color: "var(--color-text-secondary)" }}>{row.amount}</span>
-              )}
-            </span>
-            <span
-              style={{
-                justifySelf: "end",
-                whiteSpace: "nowrap",
-                color: marginColor(row.margin),
-              }}
-            >
-              {row.margin ? formatPriceMargin(row.margin) : " "}
-            </span>
-          </div>
+              </span>
+              <span style={{ justifySelf: "end", whiteSpace: "nowrap" }}>
+                {own ? (
+                  priceEditor
+                ) : row.amount === null && row.key === "catalogue" && onFillCatalogue ? (
+                  <Tooltip content="Type the missing catalogue values" align="end">
+                    <button type="button" tabIndex={-1} onClick={onFillCatalogue} style={FILL_LINK}>
+                      —
+                    </button>
+                  </Tooltip>
+                ) : row.amount === null && row.key === "cost" && rowNote ? (
+                  <Tooltip content={`No cost: ${rowNote.text}`} align="end">
+                    <span style={{ color: "var(--color-warning)" }}>—</span>
+                  </Tooltip>
+                ) : row.amount === null ? (
+                  <span style={MUTED}>—</span>
+                ) : linked ? (
+                  <Tooltip content={`Use as the offer's ${target}`} align="end">
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      disabled={disabled}
+                      onClick={() => onApply(row.amount!)}
+                      style={{
+                        padding: 0,
+                        background: "none",
+                        border: "none",
+                        font: "inherit",
+                        color: "var(--color-accent)",
+                        textDecoration: "underline",
+                        textUnderlineOffset: "2px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {row.amount}
+                    </button>
+                  </Tooltip>
+                ) : (
+                  <span style={{ color: "var(--color-text-secondary)" }}>{row.amount}</span>
+                )}
+              </span>
+              <span
+                style={{
+                  justifySelf: "end",
+                  whiteSpace: "nowrap",
+                  color: marginColor(row.margin),
+                }}
+              >
+                {row.margin ? formatPriceMargin(row.margin) : " "}
+              </span>
+            </div>
+          </Fragment>
         );
       })}
     </div>

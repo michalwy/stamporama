@@ -35,7 +35,7 @@ import {
   type PrepareFilters,
 } from "../use-offers-query";
 import { OffersCoverWalk } from "../[offerId]/offer-cover-walk";
-import { anyMarketTrend, PriceStripTrendColumn } from "../[offerId]/offer-price-table";
+import { anyMarketTrend, PriceStripColnectColumn, PriceStripTrendColumn } from "../[offerId]/offer-price-table";
 import { PrepareOfferRow } from "../prepare/prepare-offer-row";
 import { usePrepareMarketReads } from "../prepare/use-prepare-market-reads";
 import {
@@ -1287,71 +1287,73 @@ export function ListingPanel({
               )}
 
               <PriceStripTrendColumn.Provider value={anyMarketTrend(rows)}>
-                {rows.map((offer) => (
-                  <PrepareOfferRow
-                    key={offer.id}
-                    ref={(el) => {
-                      if (el) inputs.current.set(offer.id, el);
-                      else inputs.current.delete(offer.id);
-                    }}
-                    collectionId={collectionId}
-                    collectionSlug={collectionSlug}
-                    areas={areas}
-                    offer={offer}
-                    selected={selection.has(offer.id)}
-                    onToggle={toggleSelected}
-                    onStep={(step) => focusStep(offer.id, step)}
-                    onSaved={(field, value) => void settlePreparePrice(collectionId, offer.id, field, value)}
-                    onChanged={() => void invalidateAll(collectionId)}
-                    market={{
-                      status: marketReads.status(offer.id),
-                      assistantPresent,
-                      onRead: () => void marketReads.read([offer]),
-                    }}
-                    showState={tab === "both" || tab === "listable"}
-                    onLinkAll={() => void walk.enqueue(offer, { now: true })}
-                    onFillCatalogue={() => void openFill(offer)}
-                    actions={
-                      <ListingRowActions
-                        offer={offer}
-                        collectionSlug={collectionSlug}
-                        platformModule={platforms.find((p) => p.id === offer.platformId)?.platformModule ?? null}
-                        assistantPresent={assistantPresent}
-                        running={handoff?.offerId === offer.id && !!handoffRunning}
-                        busy={queue.busy || (!!handoffRunning && handoff?.offerId !== offer.id)}
-                        isPending={isPending}
-                        onList={() => listViaAssistant(offer)}
-                        onMarkReady={() => markReady([offer])}
-                        onKit={() => setKitFor(offer)}
-                        onPublish={() => {
-                          setActionError(undefined);
-                          setPublishing(offer);
-                        }}
-                        onSendBack={() => sendBack(offer)}
-                      />
-                    }
-                    below={
-                      handoff?.offerId === offer.id ? (
-                        <div style={{ borderTop: "1px solid var(--color-border)" }}>
-                          <AssistantOutcome handoff={handoff} onDismiss={dismissHandoff} />
-                        </div>
-                      ) : runByOffer.has(offer.id) ? (
-                        <div
-                          style={{
-                            padding: "0.25rem 1.25rem 0.375rem 2.5rem",
-                            fontSize: "0.75rem",
-                            color:
-                              runByOffer.get(offer.id)!.status === "failed"
-                                ? "var(--color-error)"
-                                : "var(--color-text-secondary)",
+                <PriceStripColnectColumn.Provider value={rows.some((row) => row.colnectMarket !== null)}>
+                  {rows.map((offer) => (
+                    <PrepareOfferRow
+                      key={offer.id}
+                      ref={(el) => {
+                        if (el) inputs.current.set(offer.id, el);
+                        else inputs.current.delete(offer.id);
+                      }}
+                      collectionId={collectionId}
+                      collectionSlug={collectionSlug}
+                      areas={areas}
+                      offer={offer}
+                      selected={selection.has(offer.id)}
+                      onToggle={toggleSelected}
+                      onStep={(step) => focusStep(offer.id, step)}
+                      onSaved={(field, value) => void settlePreparePrice(collectionId, offer.id, field, value)}
+                      onChanged={() => void invalidateAll(collectionId)}
+                      market={{
+                        status: marketReads.status(offer.id),
+                        assistantPresent,
+                        onRead: () => void marketReads.read([offer]),
+                      }}
+                      showState={tab === "both" || tab === "listable"}
+                      onLinkAll={() => void walk.enqueue(offer, { now: true })}
+                      onFillCatalogue={() => void openFill(offer)}
+                      actions={
+                        <ListingRowActions
+                          offer={offer}
+                          collectionSlug={collectionSlug}
+                          platformModule={platforms.find((p) => p.id === offer.platformId)?.platformModule ?? null}
+                          assistantPresent={assistantPresent}
+                          running={handoff?.offerId === offer.id && !!handoffRunning}
+                          busy={queue.busy || (!!handoffRunning && handoff?.offerId !== offer.id)}
+                          isPending={isPending}
+                          onList={() => listViaAssistant(offer)}
+                          onMarkReady={() => markReady([offer])}
+                          onKit={() => setKitFor(offer)}
+                          onPublish={() => {
+                            setActionError(undefined);
+                            setPublishing(offer);
                           }}
-                        >
-                          {listingRunLabel(runByOffer.get(offer.id)!)}
-                        </div>
-                      ) : null
-                    }
-                  />
-                ))}
+                          onSendBack={() => sendBack(offer)}
+                        />
+                      }
+                      below={
+                        handoff?.offerId === offer.id ? (
+                          <div style={{ borderTop: "1px solid var(--color-border)" }}>
+                            <AssistantOutcome handoff={handoff} onDismiss={dismissHandoff} />
+                          </div>
+                        ) : runByOffer.has(offer.id) ? (
+                          <div
+                            style={{
+                              padding: "0.25rem 1.25rem 0.375rem 2.5rem",
+                              fontSize: "0.75rem",
+                              color:
+                                runByOffer.get(offer.id)!.status === "failed"
+                                  ? "var(--color-error)"
+                                  : "var(--color-text-secondary)",
+                            }}
+                          >
+                            {listingRunLabel(runByOffer.get(offer.id)!)}
+                          </div>
+                        ) : null
+                      }
+                    />
+                  ))}
+                </PriceStripColnectColumn.Provider>
               </PriceStripTrendColumn.Provider>
               <InfiniteScrollSentinel
                 onLoadMore={fetchNextPage}
