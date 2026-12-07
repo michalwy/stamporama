@@ -2763,8 +2763,13 @@ and `updateStampWithCatalog` writes the name, the date and **every** catalogue n
 is what an edit dialog submits; so each edit reads the record first and sends the rest back, and a
 `clear` list empties a field (`params.ts` refuses an empty string). The attributes and translations
 go through the domain's own *absent means untouched* rule (`pickStampAttributeWrites`,
-`syncEntityTranslations`). A stamp edit refuses a run (`Mi: 401-402`): a stamp has one number in
-each catalogue. **No operation takes a number off a stamp or a range off an issue** — leaving that
+`syncEntityTranslations`). A stamp edit takes each number **as written**, as the stamp form does
+(#2875): a se-tenant strip or block catalogued as `Fi 1022B-1025B` is one stamp's number and is never
+expanded as a run — only the writes that create stamps (`create_issue`, `add_issue_stamps`) or declare
+an issue's range (`update_issue`) read the issue form's range syntax. A comma is still refused there,
+being a list, and a stamp has one number in each catalogue. No issue format gates such a number: the
+stamp form accepts it on any stamp. The resolver matches it exactly, dash spelling aside, since
+`normalizeCatalogKey` folds the punctuation away. **No operation takes a number off a stamp or a range off an issue** — leaving that
 out is reversible and publishing it is not, the argument *Working on trades* makes for a line's
 manual value.
 
@@ -3025,7 +3030,7 @@ operations it needed — completing about 1,900 series had taken some 6,500 sing
 
 **A batch is its single call said many times, and nothing more**, and one session built all three so
 the shape is one (`batch.ts`). Every item follows the single call's rules exactly — the same reading
-of an ID, the same catalogue and run checks, the same duplicate refusal whatever the duplicate
+of an ID, the same catalogue checks, the same duplicate refusal whatever the duplicate
 setting, the same parser for an issue's fields — because each goes through the single call's own
 code: `writeStampColnectId` is `set_stamp_colnect_id`'s body after its parameters are read,
 `stampCatalogNumberWrites` is `update_stamp`'s catalogue-number half, and an issue is handed to
