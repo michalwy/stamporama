@@ -57,7 +57,11 @@ grep -qF zz-stamporama-node.sh /root/.bashrc ||
   echo '. /etc/profile.d/zz-stamporama-node.sh' >> /root/.bashrc
 . /etc/profile.d/zz-stamporama-node.sh
 
-# 2. pnpm: the `packageManager` pin, through Node 24's corepack (>= 0.35; Node 22's cannot launch pnpm 12).
+# 2. pnpm: the `packageManager` pin, through corepack (>= 0.35; Node 22's cannot launch pnpm 12).
+#    Node 25 and later no longer bundle corepack: install the one the Dockerfile pins.
+if [ ! -x "$node_bin/corepack" ]; then
+  npm install -g "corepack@$(sed -n 's/.*npm install -g corepack@\([0-9.]*\).*/\1/p' Dockerfile)"
+fi
 corepack enable pnpm
 corepack install
 pnpm --version
@@ -85,9 +89,9 @@ the setting never needs re-pasting for it.
 
 | What | Read from | Today |
 | --- | --- | --- |
-| Node | every `node-version:` in `.github/workflows/ci.yml` — the script stops if they disagree | 24.22.0 |
+| Node | every `node-version:` in `.github/workflows/ci.yml` — the script stops if they disagree | 26.14.0 |
 | pnpm | `packageManager` in `package.json`, through corepack (`corepack install`) | 12.14.0 |
-| corepack | ships with that Node; Node 24.22.0 carries 0.36.0, past the 0.35 that pnpm 12 needs | 0.36.0 |
+| corepack | ships with Node 24 and earlier; Node 25 and later do not bundle it, so the script installs the version `npm install -g corepack@…` in the `Dockerfile` pins (0.35 or later is what pnpm 12 needs) | 0.36.0 |
 | Docker images | `docker compose -f docker-compose.e2e.yml config --images` | `postgres:18-alpine` |
 
 So this adds **no pin**: [`platform-toolchain.md`](platform-toolchain.md)'s count of Node pins (Dockerfile, the
@@ -103,10 +107,14 @@ its own fallback line, or none.
 - **`nvm install`, not the image's `/opt/node24`.** The image's Node 24 is whatever patch the image
   was built with (24.22.3 on 2026-11-22), not the one CI pins, and CI is the version the checks must
   agree with.
+- **corepack is installed only when the nvm Node lacks it.** Node 26 ships without corepack, and
+  `command -v corepack` would still find the image's Node 22 corepack further down the PATH, which
+  cannot launch pnpm 12; so the script checks the nvm Node's own `bin/`. On a Node that bundles
+  corepack the step does nothing.
 - **The PATH goes in `/etc/profile.d/zz-…` and `~/.bashrc`.** `nodejs.sh` puts `/opt/node22/bin`
-  first in every login shell; a later file in `/etc/profile.d/` (sorted by name) prepends Node 24
-  ahead of it, and the `~/.bashrc` line covers interactive shells that are not login shells. Both
-  were checked: `bash -lc 'node -v'` and `bash -ic 'node -v'` print `v24.22.0`.
+  first in every login shell; a later file in `/etc/profile.d/` (sorted by name) prepends the CI
+  Node ahead of it, and the `~/.bashrc` line covers interactive shells that are not login shells. Both
+  were checked: `bash -lc 'node -v'` and `bash -ic 'node -v'` print the CI version.
 - **`COREPACK_ENABLE_DOWNLOAD_PROMPT=0`** keeps corepack from stopping on a "download pnpm?" prompt
   no one will answer.
 - **`dockerd` is started detached** (`nohup setsid`), so the daemon outlives the script.
@@ -120,7 +128,7 @@ its own fallback line, or none.
 First check the shell is the one the script prepared, each command alone:
 
 ```bash
-node -v            # the CI version, v24.22.0 today
+node -v            # the CI version, v26.14.0 today
 pnpm -v            # the packageManager version, 12.14.0 today
 docker info --format '{{.ServerVersion}}'
 ```
