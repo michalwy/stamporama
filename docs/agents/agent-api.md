@@ -4034,3 +4034,10 @@ pseudo row id, so the boundary guard's single price write still holds. `get_copy
 on a copy filed as the main type (and no `unknownVariant` / `variantToSettle`), and `set_copy_stamp`
 takes `main_type` — only with one stamp that can be the main type. Covered by
 `tests/integration/agent-api-umbrella-main-type.test.ts`.
+
+`add_stamp_variants` takes `base_can_be_main_type` (#2877; the collector, 2026-12-08), the add-variant
+dialogs' *Parent is also the main type* box: it sets the base stamp's option in the same write
+(`applyParentMainTypeOption`, after the variants exist). Left out, the option is untouched. True is
+refused up front when neither the base stamp nor the run makes it an umbrella (a non-variant
+`subtype`), and with true `ownPricesKept` is null — the kept prices are the main type's, nothing to
+ask the collector. Covered by `tests/integration/parent-main-type-on-add.test.ts`.

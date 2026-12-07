@@ -69,7 +69,12 @@ import {
 import { ENTITY_NO_PREFIX, parseEntityNoSearch } from "./quick-jump";
 import type { IssueSearchField } from "./issue-search-fields";
 import { checkSiblingGroup, siblingsOf, sortOrderAssignments } from "./issue-member-order";
-import { settleUmbrellaPrices, wouldActAsVariant } from "./umbrella-prices";
+import {
+  applyParentMainTypeOption,
+  settleUmbrellaPrices,
+  umbrellaPolicyWithMainType,
+  wouldActAsVariant,
+} from "./umbrella-prices";
 import type { UmbrellaPricesPolicy, UmbrellaWithOwnPrices } from "./umbrella-prices-question";
 import { getStampSizePresetPair, type StampSizePresetPair } from "./stamp-size-presets";
 import {
@@ -2224,6 +2229,9 @@ export async function addVariantRangeToStamp(
     /** What becomes of the base stamp's own catalogue prices when the run is its first variants
      *  (#1573) — see {@link settleUmbrellaPrices}. Omitted, they are kept, as before. */
     umbrellaPrices?: UmbrellaPricesPolicy;
+    /** The base stamp's "can also be the main type" option, set with the run (#2877) — see
+     *  {@link applyParentMainTypeOption}. Omitted, it is left alone. */
+    parentCanBeMainType?: boolean;
   }
 ): Promise<{ stampIds: string[]; umbrellas: UmbrellaWithOwnPrices[] }> {
   const { collectionId: issueCollection, collectionAreaId } = await resolveIssueArea(issueId);
@@ -2261,7 +2269,12 @@ export async function addVariantRangeToStamp(
 
   const { stampIds, umbrellas } = await prisma.$transaction(async (tx) => {
     const umbrellas = (await wouldActAsVariant(tx, subtypeId, null))
-      ? await settleUmbrellaPrices(tx, collectionId, [parentStampId], input.umbrellaPrices ?? "keep")
+      ? await settleUmbrellaPrices(
+          tx,
+          collectionId,
+          [parentStampId],
+          umbrellaPolicyWithMainType(input.umbrellaPrices, input.parentCanBeMainType)
+        )
       : [];
     const stampIds = await createRangeStamps(tx, {
       collectionId,
@@ -2274,6 +2287,7 @@ export async function addVariantRangeToStamp(
       },
       parent: { stampId: parentStampId, subtypeId },
     });
+    await applyParentMainTypeOption(tx, parentStampId, input.parentCanBeMainType);
     return { stampIds, umbrellas };
   });
   await recomputeStampSortKeys(collectionId, stampIds);
@@ -2905,6 +2919,9 @@ export interface AddStampData extends StampAttributeInput {
   /** What becomes of the parent's own catalogue prices when this child is its first variant
    *  (#1573) — see {@link settleUmbrellaPrices}. Omitted, they are kept, as before. */
   umbrellaPrices?: UmbrellaPricesPolicy;
+  /** The parent's "can also be the main type" option, set with the new child (#2877) — see
+   *  {@link applyParentMainTypeOption}. Omitted, or with no parent, it is left alone. */
+  parentCanBeMainType?: boolean;
 }
 
 export async function addStampToIssue(
@@ -2951,7 +2968,12 @@ export async function addStampToIssue(
       // A variant child may make the parent an umbrella, whose own prices would then override the
       // value rolled up from its variants (#1573) — settled before the child is written.
       if (await wouldActAsVariant(tx, subtypeId, actsAsVariantOverride)) {
-        await settleUmbrellaPrices(tx, collectionId, [data.parentStampId], data.umbrellaPrices ?? "keep");
+        await settleUmbrellaPrices(
+          tx,
+          collectionId,
+          [data.parentStampId],
+          umbrellaPolicyWithMainType(data.umbrellaPrices, data.parentCanBeMainType)
+        );
       }
     }
 
@@ -2976,6 +2998,10 @@ export async function addStampToIssue(
     });
 
     await syncStampTranslations(tx, stamp.id, data.translations);
+
+    if (data.parentStampId) {
+      await applyParentMainTypeOption(tx, data.parentStampId, data.parentCanBeMainType);
+    }
 
     await tx.stampCollectionArea.create({
       data: { stampId: stamp.id, collectionAreaId, isPrimary: true },

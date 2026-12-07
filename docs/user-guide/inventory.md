@@ -63,6 +63,11 @@ Some catalogues list a stamp that is a full stamp in its own right **and** has v
 main type** when you edit such a stamp (the option appears only on a stamp with variants; it is off
 by default, and off everything works as described above).
 
+You can also say it while you add the variant: **Add stamp** under a parent and **Add variant range**
+show **Parent is also the main type** once the new stamp makes the parent an umbrella (or it is one
+already), opening on the parent's current setting. Ticked, the parent's own catalogue prices are kept
+without the usual *Keep its own catalogue prices?* question, because they are the main type's.
+
 With it on, a copy filed on that stamp is one of two things, chosen under **Filed as** in **Add
 copy** and **Edit copy**:
 

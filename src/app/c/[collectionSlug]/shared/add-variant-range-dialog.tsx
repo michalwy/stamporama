@@ -19,6 +19,7 @@ import type { StampSubtypeData } from "@/lib/subtypes";
 import type { CatalogDuplicateGroup, DuplicateCatalogMode } from "@/lib/duplicate-catalog";
 import { LS_LAST_SUBTYPE, LS_LAST_VARIANT_SPACE, readLast, writeLast } from "./add-copy-defaults";
 import { TextInput } from "./text-input";
+import { ParentMainTypeCheckbox } from "./parent-main-type-checkbox";
 import { Segmented } from "./segmented";
 import { formControl } from "@/app/control-style";
 
@@ -328,6 +329,13 @@ export function AddVariantRangeDialog({
                   </div>
                 </div>
               )}
+
+              {/* The parent's umbrella option, set with the run (#2877). */}
+              <ParentMainTypeCheckbox
+                parentStampId={parent.stampId}
+                newStampIsVariant={!!subtypes.find((s) => s.id === subtypeId)?.actsAsVariant}
+                disabled={isPending}
+              />
 
               {/* Live summary */}
               <div style={{ marginTop: "1rem", fontSize: "0.8125rem" }}>

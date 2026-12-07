@@ -420,6 +420,13 @@ export async function previewIssueDeletionAction(
   }
 }
 
+/** The add-variant dialogs' *Parent is also the main type* box (#2877): rendered only once the
+ *  parent's own option has loaded, so absent leaves the parent's option alone. */
+function parseParentCanBeMainType(formData: FormData): boolean | undefined {
+  const raw = formData.get("parentCanBeMainType") as string | null;
+  return raw === null ? undefined : raw === "true";
+}
+
 export async function addStampToIssueAction(
   collectionId: string,
   issueId: string,
@@ -445,6 +452,7 @@ export async function addStampToIssueAction(
   }
 
   const parentStampId = (formData.get("parentStampId") as string | null) || null;
+  const parentCanBeMainType = parseParentCanBeMainType(formData);
   // Which of the issue's checklists the new stamp joins (#531). The `default` sentinel means the
   // issue's own set, created from its name when it has none — what the old *Required for
   // completeness* box did on an issue being started from scratch.
@@ -541,6 +549,7 @@ export async function addStampToIssueAction(
       catalogPrices: catalogPrices.length > 0 ? catalogPrices : undefined,
       translations: parseTranslationValues(formData, STAMP_TRANSLATION_FIELDS),
       umbrellaPrices: umbrellaPricesPolicyFrom(formData.get(UMBRELLA_PRICES_FIELD)),
+      parentCanBeMainType,
     });
     // Direct photo upload in add mode (#137): apply the dialog's staged change-set to the
     // freshly created stamp, mirroring how `createItemAction` attaches copy photos on add.
@@ -793,6 +802,7 @@ export async function addVariantRangeAction(
       numbers: parsed.numbers,
       subtypeId,
       umbrellaPrices: umbrellaPricesPolicyFrom(formData.get(UMBRELLA_PRICES_FIELD)),
+      parentCanBeMainType: parseParentCanBeMainType(formData),
     });
     return { status: "success", issueId };
   } catch (e) {
