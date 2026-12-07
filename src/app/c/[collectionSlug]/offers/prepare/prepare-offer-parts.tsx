@@ -14,7 +14,7 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { OfferPriceStrip } from "../[offerId]/offer-price-table";
 import { NotMarkedReadyChip, ReadyWhenPhotosDoneChip } from "../offer-badges";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
-import { PrepareColnectMarket } from "./prepare-colnect-market";
+import { ColnectPriceCells } from "./prepare-colnect-market";
 
 // The parts of a Prepare row (#1894, #1941, #1942) that a Facebook post's screen draws on each of its
 // lots too (#2031): the title edited in place, what still stops the offer from being marked ready, and
@@ -234,7 +234,7 @@ export const PreparePriceField = forwardRef<
     onDraft?: (text: string) => void;
     /** Makes a Catalogue drawn `—` the link to the window its missing values are typed in (#2220). */
     onFillCatalogue?: () => void;
-    /** The Colnect market line under the figures (#2808), on an offer on Colnect, where the screen
+    /** The Colnect column of the price strip (#2808, #2859), on an offer on Colnect, where the screen
      *  reads markets. */
     market?: { status: MarketReadStatus; assistantPresent: string | null; onRead: () => void };
   }
@@ -290,6 +290,19 @@ export const PreparePriceField = forwardRef<
         disabled={isPending}
         onApply={apply}
         onFillCatalogue={onFillCatalogue}
+        colnect={
+          market && offer.colnectMarket ? (
+            <ColnectPriceCells
+              market={offer.colnectMarket}
+              marketUrl={offer.colnectMarketUrl}
+              status={market.status}
+              assistantPresent={market.assistantPresent}
+              disabled={isPending}
+              onRead={market.onRead}
+              onApply={apply}
+            />
+          ) : undefined
+        }
         priceEditor={
           <NumericInput
             ref={ref}
@@ -320,17 +333,6 @@ export const PreparePriceField = forwardRef<
         }
       />
       {error && <span style={{ fontSize: "0.75rem", color: "var(--color-error)" }}>{error}</span>}
-      {market && offer.colnectMarket && (
-        <PrepareColnectMarket
-          market={offer.colnectMarket}
-          marketUrl={offer.colnectMarketUrl}
-          status={market.status}
-          assistantPresent={market.assistantPresent}
-          disabled={isPending}
-          onRead={market.onRead}
-          onApply={apply}
-        />
-      )}
     </div>
   );
 });

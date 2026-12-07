@@ -1,34 +1,37 @@
 "use client";
 
-import { useState } from "react";
+import { createPortal } from "react-dom";
 import {
   colnectMarketHeadline,
   colnectMarketHeadlineTotal,
   priceUnder,
+  type MarketHeadlineItem,
   type OfferColnectMarket,
 } from "@/lib/colnect-market-rules";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
+import { FILTER_MENU_Z_INDEX, filterMenuStyle, useFilterPopover } from "@/app/c/[collectionSlug]/shared/filter-popover";
 import { Icon } from "@/app/icons";
 
-// A Prepare row's **Colnect market** line (#2808): the offer screen's Check Colnect market card
-// (#2454) brought down to what pricing a list needs — per Colnect item, the offer's own condition with
-// its lowest price, its median and its number of offers. A click on a price sets the offer's price
-// that price less the platform's step, exactly as on the card; nothing here prices on its own.
+// A Listing row's **Colnect** column (#2808, #2848, #2859): the offer screen's Check Colnect market
+// card (#2454) brought down to what pricing a list needs, drawn as one more column of the compact
+// price strip — between Market and Cost — rather than a line under it (the owner, 2026-12-07: the
+// line was unreadable). Like the strip's other columns it is three cells: the name, the figure and a
+// short note under it.
 //
-// Nothing is read until asked: the button reads this row, the selection bar the ticked rows, one
+// - The name carries **↗**, Colnect's market page of the offer's first stamp (#2848), and **⟳**,
+//   read again, once read.
+// - The figure is **lowest / median** in the offer's condition — a set's stamps added up (#2848) —
+//   each a click pricing the offer just under it, exactly as on the card; nothing here prices on its
+//   own. Unread, it is **Check**, which reads this row.
+// - The note says what the figure stands on: `N of M stamps ▾` for a set, which opens the per-stamp
+//   breakdown in a popup, `N offers` for one stamp, `not read`, `not linked`, or a failed read.
+//
+// Market stays its own column: it is what recorded sales paid, Colnect what sellers ask now.
+//
+// Nothing is read until asked: Check and ⟳ read this row, the selection bar the ticked rows, one
 // after another. The strip, the other conditions and the collector's own listings stay on the
 // offer's own screen.
-
-const LINE: React.CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-end",
-  gap: "0.125rem",
-  fontSize: "0.75rem",
-  color: "var(--color-text-secondary)",
-  fontVariantNumeric: "tabular-nums",
-};
 
 const LINK_BTN: React.CSSProperties = {
   display: "inline-flex",
@@ -39,7 +42,6 @@ const LINK_BTN: React.CSSProperties = {
   background: "none",
   color: "var(--color-accent)",
   font: "inherit",
-  fontWeight: 600,
   cursor: "pointer",
 };
 
@@ -56,20 +58,24 @@ const FIGURE_BTN: React.CSSProperties = {
 
 const MUTED: React.CSSProperties = { color: "var(--color-text-muted)" };
 
+const CELL: React.CSSProperties = { justifySelf: "end", whiteSpace: "nowrap" };
+
 function Figure({
   amount,
+  what,
   market,
   disabled,
   onApply,
 }: {
   amount: string;
+  what: string;
   market: OfferColnectMarket;
   disabled: boolean;
   onApply: (amount: string) => void;
 }) {
   const setsTo = priceUnder(amount, market.step);
   return (
-    <Tooltip content={`Price this offer at ${setsTo} ${market.currency}`} align="end">
+    <Tooltip content={`Colnect ${what} — price this offer at ${setsTo} ${market.currency}`} align="end">
       <button type="button" tabIndex={-1} disabled={disabled} onClick={() => onApply(setsTo)} style={FIGURE_BTN}>
         {amount}
       </button>
@@ -77,7 +83,227 @@ function Figure({
   );
 }
 
-export function PrepareColnectMarket({
+/** The column's three cells for a row with no Colnect figures to show — a list where some other row
+ *  is on Colnect draws it on every row, so the columns line up (#2859). */
+export function ColnectPriceCellsEmpty() {
+  return (
+    <div style={{ display: "contents" }}>
+      <span style={{ ...CELL, ...MUTED }}>Colnect</span>
+      <span style={{ ...CELL, ...MUTED }}>—</span>
+      <span style={CELL}>&nbsp;</span>
+    </div>
+  );
+}
+
+/** The per-stamp breakdown (#2859): each stamp's lowest, median and offers in the offer's condition,
+ *  and the whole offer's sum under them. A popover, not a layer, as the toolbar menus are. */
+function BreakdownPopup({
+  items,
+  total,
+  market,
+  disabled,
+  label,
+  onApply,
+}: {
+  items: MarketHeadlineItem[];
+  total: ReturnType<typeof colnectMarketHeadlineTotal>;
+  market: OfferColnectMarket;
+  disabled: boolean;
+  label: string;
+  onApply: (amount: string) => void;
+}) {
+  const { open, setOpen, pos, triggerRef, menuRef } = useFilterPopover<HTMLButtonElement>();
+  const th: React.CSSProperties = {
+    ...MUTED,
+    fontWeight: 400,
+    textAlign: "right",
+    padding: "0.1875rem 0.375rem",
+  };
+  const td: React.CSSProperties = {
+    textAlign: "right",
+    padding: "0.25rem 0.375rem",
+    borderTop: "1px solid var(--color-border)",
+    color: "var(--color-text-secondary)",
+    whiteSpace: "nowrap",
+  };
+  const apply = (amount: string) => {
+    onApply(amount);
+    setOpen(false);
+  };
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        tabIndex={-1}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        style={LINK_BTN}
+      >
+        {label} {open ? "▴" : "▾"}
+      </button>
+      {open &&
+        pos &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="dialog"
+            aria-label="Colnect market per stamp"
+            style={{
+              ...filterMenuStyle(pos, FILTER_MENU_Z_INDEX),
+              minWidth: 360,
+              padding: "0.5rem 0.625rem",
+              fontSize: "0.75rem",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "1rem",
+                marginBottom: "0.25rem",
+              }}
+            >
+              <span style={{ fontWeight: 600, color: "var(--color-text-primary)" }}>Colnect market per stamp</span>
+              {market.readAt && (
+                <span style={MUTED}>read {new Date(market.readAt).toISOString().slice(0, 16).replace("T", " ")}</span>
+              )}
+            </div>
+            <table
+              style={{
+                width: "100%",
+                borderCollapse: "collapse",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              <thead>
+                <tr>
+                  <th style={{ ...th, textAlign: "left" }}>Stamp</th>
+                  <th style={th}>Lowest</th>
+                  <th style={th}>Median</th>
+                  <th style={th}>Offers</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.flatMap((item) => {
+                  const name = (suffix: string | null) => (
+                    <td
+                      style={{
+                        ...td,
+                        textAlign: "left",
+                        color: "var(--color-text-primary)",
+                      }}
+                    >
+                      {item.label}
+                      {suffix && <span style={MUTED}> · {suffix}</span>}
+                    </td>
+                  );
+                  if (item.unread || item.rows.length === 0) {
+                    return [
+                      <tr key={item.colnectId}>
+                        {name(null)}
+                        <td style={{ ...td, ...MUTED }} colSpan={3}>
+                          {item.unread ? "not in the last read" : "none in this offer's condition"}
+                        </td>
+                      </tr>,
+                    ];
+                  }
+                  return item.rows.map((row) => (
+                    <tr key={`${item.colnectId}:${row.key}`}>
+                      {name(item.rows.length > 1 ? (row.colnectGrade ?? row.name) : null)}
+                      {row.count === 0 ? (
+                        <>
+                          <td style={{ ...td, ...MUTED }}>no offers</td>
+                          <td style={{ ...td, ...MUTED }}>—</td>
+                          <td style={td}>0</td>
+                        </>
+                      ) : (
+                        <>
+                          <td style={td}>
+                            <Figure
+                              amount={row.lowest!}
+                              what="lowest"
+                              market={market}
+                              disabled={disabled}
+                              onApply={apply}
+                            />
+                          </td>
+                          <td style={td}>
+                            <Figure
+                              amount={row.median!}
+                              what="median"
+                              market={market}
+                              disabled={disabled}
+                              onApply={apply}
+                            />
+                          </td>
+                          <td style={td}>
+                            {row.count}
+                            {row.ownCount > 0 && (
+                              <Tooltip
+                                content="Your own Colnect offers in this condition — left out of the figures"
+                                align="end"
+                              >
+                                <span style={MUTED}> +{row.ownCount} yours</span>
+                              </Tooltip>
+                            )}
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  ));
+                })}
+                {total && (
+                  <tr>
+                    <td
+                      style={{
+                        ...td,
+                        textAlign: "left",
+                        fontWeight: 600,
+                        color: "var(--color-text-primary)",
+                      }}
+                    >
+                      Whole offer
+                      {total.priced < total.of ? ` (${total.priced} of ${total.of})` : ""}
+                    </td>
+                    <td style={{ ...td, fontWeight: 600 }}>
+                      <Figure
+                        amount={total.lowest}
+                        what="lowest, whole offer"
+                        market={market}
+                        disabled={disabled}
+                        onApply={apply}
+                      />
+                    </td>
+                    <td style={{ ...td, fontWeight: 600 }}>
+                      <Figure
+                        amount={total.median}
+                        what="median, whole offer"
+                        market={market}
+                        disabled={disabled}
+                        onApply={apply}
+                      />
+                    </td>
+                    <td style={td} />
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            <div style={{ ...MUTED, marginTop: "0.375rem" }}>A click on a figure prices the offer just under it.</div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/**
+ * The Colnect column's three cells — name, figure, note — for {@link OfferPriceStrip}'s grid. Each
+ * cell is a direct child of the grid through `display: contents`, as the strip's own columns are.
+ */
+export function ColnectPriceCells({
   market,
   marketUrl,
   status,
@@ -97,12 +323,16 @@ export function PrepareColnectMarket({
   /** Set the offer's price — the write a typed price makes. */
   onApply: (amount: string) => void;
 }) {
-  // A set's stamps one per line, folded away behind the whole offer's figure (#2848).
-  const [showItems, setShowItems] = useState(false);
   if (market.targets.length === 0) {
     return (
-      <div style={LINE}>
-        <span style={MUTED}>Colnect market: no stamp of this offer is linked to Colnect yet</span>
+      <div style={{ display: "contents" }}>
+        <span style={{ ...CELL, ...MUTED }}>Colnect</span>
+        <span style={{ ...CELL, ...MUTED }}>—</span>
+        <span style={{ ...CELL, ...MUTED }}>
+          <Tooltip content="No stamp of this offer is linked to Colnect yet" align="end">
+            <span>not linked</span>
+          </Tooltip>
+        </span>
       </div>
     );
   }
@@ -110,118 +340,153 @@ export function PrepareColnectMarket({
   const busy = status.kind === "waiting" || status.kind === "reading";
   const read = market.readAt !== null;
   const unavailable = assistantPresent === null;
-  const control = busy ? (
-    <span style={MUTED}>{status.kind === "reading" ? "Reading Colnect…" : "Waiting to read Colnect…"}</span>
-  ) : (
-    <Tooltip
-      content={
-        unavailable
-          ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
-          : read
-            ? `Read ${new Date(market.readAt!).toISOString().slice(0, 16).replace("T", " ")} — read Colnect's market for this offer again`
-            : "Read what Colnect's market asks for this offer's stamps, in your own Colnect session"
-      }
-      align="end"
-    >
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={onRead}
-        disabled={unavailable}
-        aria-label={read ? "Read Colnect's market again" : undefined}
-        style={{ ...LINK_BTN, ...(unavailable ? { color: "var(--color-text-muted)", cursor: "default" } : {}) }}
-      >
-        <Icon name={read ? "refresh" : "assistant"} size="xs" />
-        {read ? "" : "Check Colnect market"}
-      </button>
-    </Tooltip>
-  );
+  const readHint = unavailable
+    ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
+    : read
+      ? `Read ${new Date(market.readAt!).toISOString().slice(0, 16).replace("T", " ")} — read Colnect's market for this offer again`
+      : "Read what Colnect's market asks for this offer's stamps, in your own Colnect session";
 
   const items = read ? colnectMarketHeadline(market.view) : [];
-  const several = items.length > 1;
   const total = colnectMarketHeadlineTotal(items);
-  const shownItems = total && !showItems ? [] : items;
+  const several = items.length > 1;
+  const single = items.length === 1 ? items[0] : null;
+  const singleRow = single && !single.unread && single.rows.length === 1 ? single.rows[0] : null;
 
-  // Colnect's own market page for the first stamp (#2848) — the collector's click, never a read.
-  const pageLink = marketUrl ? (
-    <Tooltip content={`Open Colnect's market for ${market.targets[0]?.label ?? "the first stamp"} in a new tab`} align="end">
-      <a href={marketUrl} target="_blank" rel="noopener noreferrer" style={{ ...LINK_BTN, fontWeight: 400 }}>
-        Colnect market ↗
-      </a>
-    </Tooltip>
-  ) : null;
+  // The name: "Colnect", its market page and — once read — Read again.
+  const header = (
+    <span
+      style={{
+        ...CELL,
+        display: "inline-flex",
+        alignItems: "baseline",
+        gap: "0.3125rem",
+        color: "var(--color-text-muted)",
+      }}
+    >
+      <Tooltip content="What sellers ask on Colnect now, in this offer's condition — lowest / median" align="end">
+        <span>Colnect</span>
+      </Tooltip>
+      {marketUrl && (
+        <Tooltip
+          content={`Open Colnect's market for ${market.targets[0]?.label ?? "the first stamp"} in a new tab`}
+          align="end"
+        >
+          <a
+            href={marketUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open Colnect's market"
+            style={{ ...LINK_BTN, textDecoration: "none" }}
+          >
+            ↗
+          </a>
+        </Tooltip>
+      )}
+      {read && !busy && (
+        <Tooltip content={readHint} align="end">
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={onRead}
+            disabled={unavailable}
+            aria-label="Read Colnect's market again"
+            style={{
+              ...LINK_BTN,
+              ...(unavailable ? { color: "var(--color-text-muted)", cursor: "default" } : {}),
+            }}
+          >
+            <Icon name="refresh" size="xs" />
+          </button>
+        </Tooltip>
+      )}
+    </span>
+  );
 
-  const failure = status.kind === "failed" && !busy ? (
-    <span style={{ color: "var(--color-error)" }}>{status.message}</span>
-  ) : null;
+  // The figure: lowest / median, Check while unread, the read under way while busy.
+  let figure: React.ReactNode;
+  const pair = (lowest: string, median: string) => (
+    <>
+      <Figure amount={lowest} what="lowest" market={market} disabled={disabled} onApply={onApply} />
+      <span style={MUTED}> / </span>
+      <Figure amount={median} what="median" market={market} disabled={disabled} onApply={onApply} />
+    </>
+  );
+  if (busy) {
+    figure = <span style={MUTED}>{status.kind === "reading" ? "Reading…" : "Waiting…"}</span>;
+  } else if (!read) {
+    figure = (
+      <Tooltip content={readHint} align="end">
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={onRead}
+          disabled={unavailable}
+          style={{
+            ...LINK_BTN,
+            fontWeight: 600,
+            ...(unavailable ? { color: "var(--color-text-muted)", cursor: "default" } : {}),
+          }}
+        >
+          <Icon name="assistant" size="xs" />
+          Check
+        </button>
+      </Tooltip>
+    );
+  } else if (total) {
+    figure = pair(total.lowest, total.median);
+  } else if (singleRow && singleRow.count > 0) {
+    figure = pair(singleRow.lowest!, singleRow.median!);
+  } else {
+    figure = <span style={MUTED}>—</span>;
+  }
+
+  // The note: what the figure stands on.
+  let note: React.ReactNode;
+  if (status.kind === "failed" && !busy) {
+    note = (
+      <Tooltip content={status.message} align="end">
+        <span style={{ color: "var(--color-error)" }}>read failed</span>
+      </Tooltip>
+    );
+  } else if (busy) {
+    note = <span>&nbsp;</span>;
+  } else if (!read) {
+    note = <span style={MUTED}>not read</span>;
+  } else if (several || (single && single.rows.length > 1)) {
+    const label = several ? `${total ? total.priced : 0} of ${items.length} stamps` : `${single!.rows.length} grades`;
+    note = (
+      <BreakdownPopup items={items} total={total} market={market} disabled={disabled} label={label} onApply={onApply} />
+    );
+  } else if (!single || single.unread) {
+    note = <span style={MUTED}>not in the last read</span>;
+  } else if (single.rows.length === 0) {
+    note = (
+      <Tooltip
+        content="This offer's condition maps to no Colnect grade — the offer's own screen shows every condition"
+        align="end"
+      >
+        <span style={MUTED}>no grade</span>
+      </Tooltip>
+    );
+  } else {
+    const row = single.rows[0];
+    note = (
+      <span style={MUTED}>
+        {row.count === 0 ? "no offers" : `${row.count} ${row.count === 1 ? "offer" : "offers"}`}
+        {row.ownCount > 0 && (
+          <Tooltip content="Your own Colnect offers in this condition — left out of the figures" align="end">
+            <span> +{row.ownCount} yours</span>
+          </Tooltip>
+        )}
+      </span>
+    );
+  }
 
   return (
-    <div style={LINE}>
-      {total && (
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "baseline", gap: "0.375rem" }}>
-          <Tooltip
-            content={`Each stamp's lowest price and median in this offer's condition, added up${
-              total.priced < total.of ? ` — ${total.priced} of the ${total.of} stamps have offers on Colnect` : ""
-            }`}
-            align="end"
-          >
-            <span style={MUTED}>Colnect · whole offer{total.priced < total.of ? ` (${total.priced} of ${total.of})` : ""}:</span>
-          </Tooltip>
-          <span style={MUTED}>lowest</span>
-          <Figure amount={total.lowest} market={market} disabled={disabled} onApply={onApply} />
-          <span style={MUTED}>· med</span>
-          <Figure amount={total.median} market={market} disabled={disabled} onApply={onApply} />
-          <button type="button" tabIndex={-1} onClick={() => setShowItems(!showItems)} style={{ ...LINK_BTN, fontWeight: 400 }}>
-            {showItems ? "hide stamps" : `${items.length} stamps…`}
-          </button>
-          {!showItems && pageLink}
-          {!showItems && control}
-        </div>
-      )}
-      {shownItems.map((item, i) => (
-        <div key={item.colnectId} style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "baseline", gap: "0.375rem" }}>
-          <span style={MUTED}>Colnect{several ? ` · ${item.label}` : ""}:</span>
-          {item.unread ? (
-            <span style={MUTED}>not in the last read</span>
-          ) : item.rows.length === 0 ? (
-            <span style={MUTED}>none in this offer&apos;s condition — the offer shows every condition</span>
-          ) : (
-            item.rows.map((row) => (
-              <span key={row.key} style={{ display: "inline-flex", gap: "0.25rem", alignItems: "baseline" }}>
-                {item.rows.length > 1 && <span style={MUTED}>{row.colnectGrade ?? row.name}</span>}
-                {row.count === 0 ? (
-                  <span style={MUTED}>no offers</span>
-                ) : (
-                  <>
-                    <span style={MUTED}>lowest</span>
-                    <Figure amount={row.lowest!} market={market} disabled={disabled} onApply={onApply} />
-                    <span style={MUTED}>· med</span>
-                    <Figure amount={row.median!} market={market} disabled={disabled} onApply={onApply} />
-                    <span style={MUTED}>
-                      · {row.count} {row.count === 1 ? "offer" : "offers"}
-                    </span>
-                  </>
-                )}
-                {row.ownCount > 0 && (
-                  <Tooltip content="Your own Colnect offers in this condition — left out of the figures" align="end">
-                    <span style={MUTED}>+{row.ownCount} yours</span>
-                  </Tooltip>
-                )}
-              </span>
-            ))
-          )}
-          {/* The page link and Read again at the end of the last item's line. */}
-          {i === shownItems.length - 1 && pageLink}
-          {i === shownItems.length - 1 && control}
-        </div>
-      ))}
-      {items.length === 0 && (
-        <div style={{ display: "flex", gap: "0.375rem", alignItems: "baseline" }}>
-          {pageLink}
-          {control}
-        </div>
-      )}
-      {failure}
+    <div style={{ display: "contents" }}>
+      {header}
+      <span style={CELL}>{figure}</span>
+      <span style={CELL}>{note}</span>
     </div>
   );
 }

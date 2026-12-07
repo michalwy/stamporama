@@ -2238,13 +2238,15 @@ Each row shows:
   up down the list.
 - **Your price** — the field after the figures. On an auction it is the **starting price**.
 - **The row's own actions**, at its end — see [Listing an offer from its row](#listing-an-offer-from-its-row).
-- **Colnect market** — on an offer on Colnect, a line under the price: what Colnect's market asks for
-  the offer's stamps in the offer's own condition, once you have read it (see
-  [Colnect market prices](#colnect-market-prices)). For an offer of several stamps (a set) the line
-  shows the **whole offer**: each stamp's lowest price and median added up, with *N of M* when not
-  every stamp has offers on Colnect. Click a figure to price the offer just under it, and click
-  **N stamps…** to see the stamps one by one. **Colnect market ↗** opens Colnect's market page for the
-  offer's first stamp in a new tab.
+- **Colnect** — a column between Market and Cost, shown once any offer on the screen is on Colnect
+  (**—** on the rows of other offers): what Colnect's market asks for the offer's stamps in the offer's
+  own condition, as **lowest / median**, once you have read it (see
+  [Colnect market prices](#colnect-market-prices)). Market stays what your recorded sales paid;
+  Colnect is what sellers ask now. For an offer of several stamps (a set) the figures are the
+  **whole offer**: each stamp's lowest price and median added up, and the note under them says
+  **N of M stamps ▾** — click it to see the stamps one by one in a popup. Click a figure to price the
+  offer just under it. **↗** beside the column's name opens Colnect's market page for the offer's
+  first stamp in a new tab.
 
 ### Listing an offer from its row
 
@@ -2349,20 +2351,21 @@ price, exactly as on the offer's own screen.
 
 ### Colnect market prices
 
-An offer on Colnect shows a line under its price for what Colnect's market asks. Nothing is read until
+An offer on Colnect shows a **Colnect** column in its prices for what Colnect's market asks. Nothing is read until
 you ask, so opening or scrolling the screen sends no request to Colnect:
 
-- **Check Colnect market** on a row reads that offer, through the
+- **Check** in a row's Colnect column (it says *not read* under it) reads that offer, through the
   [Assistant](assistant.md#reading-the-colnect-market) in your own Colnect session — the same read as
   **Check Colnect market** on the offer's own screen, which shows it too.
-- Once read, the line says, for each of the offer's stamps, the **lowest** price, the **median** and how
-  many offers Colnect has **in the offer's own condition**; your own Colnect listings are left out and
-  counted apart (*+1 yours*). The other conditions and the dot strips are on the offer's own screen.
+- Once read, the column shows the **lowest** price and the **median** **in the offer's own condition**,
+  and under them how many offers Colnect has (for a set, *N of M stamps ▾*, whose popup gives each
+  stamp's lowest, median and offers); your own Colnect listings are left out and counted apart
+  (*+1 yours*). A read that failed says *read failed* there; hover it for why. The other conditions and the dot strips are on the offer's own screen.
 - Click the lowest or the median to price the offer one step under it — the same step as on the
   offer's screen (the Colnect platform's **market price step**, 0.01 when none is set).
-- The ↻ at the end of the line reads the offer again; hover it for when it was last read.
+- The ↻ beside the column's name reads the offer again; hover it for when it was last read.
 
-A row whose stamps are not linked to Colnect yet says so: link them on the offer's screen first.
+A row whose stamps are not linked to Colnect yet says *not linked* there: link them first.
 
 ### Acting on several offers
 
