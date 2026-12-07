@@ -251,19 +251,21 @@ describe("the batch writes (#2173, #2174, #2175)", () => {
       assert.equal(name.name, "Germania 501", "nothing but the numbers sent changes");
     });
 
-    it("refuses a run and applies the updates in the order sent, so a number one stamp takes is refused on the next", async () => {
+    it("takes a range-like number as one stamp's own and applies the updates in the order sent, so a number one stamp takes is refused on the next", async () => {
+      // A se-tenant strip catalogued as a range is one number (#2875), never expanded as a run.
       const answer = await ok<AgentStampNumbersBatch>(token, "PATCH", "/stamps", {
-        updates: ["stamp=Mi 503; catalog_numbers=Mi: 503-504", "stamp=Mi 502; catalog_numbers=Fi: 90", `stamp=${s501}; catalog_numbers=Fi: 90`],
+        updates: ["stamp=Mi 501a; catalog_numbers=Fi: 1022B-1025B", "stamp=Mi 502; catalog_numbers=Fi: 90", `stamp=${s503}; catalog_numbers=Fi: 90`],
       });
-      assert.deepEqual(answer.updates.map((update) => update.status), ["refused", "written", "refused"]);
-      const run = answer.updates[0];
-      assert.ok(run.status === "refused");
-      assert.match(run.reason, /a run of 2 numbers/);
+      assert.deepEqual(answer.updates.map((update) => update.status), ["written", "written", "refused"]);
+      const strip = answer.updates[0];
+      assert.ok(strip.status === "written");
+      assert.deepEqual([strip.stampId, strip.replaced], [s501, ["Fi 61"]]);
       const taken = answer.updates[2];
       assert.ok(taken.status === "refused");
       assert.deepEqual(taken.accepted, [s502]);
-      assert.deepEqual(await numbersOf(s501), ["Fi 61", "Mi 501a"]);
+      assert.deepEqual(await numbersOf(s501), ["Fi 1022B-1025B", "Mi 501a"]);
       assert.deepEqual(await numbersOf(s502), ["Fi 90", "Mi 502"]);
+      assert.deepEqual(await numbersOf(s503), ["Mi 503"]);
     });
 
     it("leaves update_stamp's own path alone", async () => {

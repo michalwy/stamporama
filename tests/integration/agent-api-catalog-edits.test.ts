@@ -462,12 +462,30 @@ describe("the catalogue writes (#1438)", () => {
       assert.deepEqual(updated.catalogNumbers, ["Mi·PL 401", "Fi 501"]);
     });
 
-    it("refuses a run where one number belongs, and an edit that changes nothing", async () => {
+    it("takes a range-like number as the stamp's own (#2875), resolves it exactly, and refuses a list and an edit that changes nothing", async () => {
       const stampId = issue.createdStamps[1].stampId;
-      const run = await refused(token, "PATCH", `/stamps/${stampId}`, { catalog_numbers: ["Mi: 401-402"] });
-      assert.match(run.error.message, /one number in each catalogue/);
+      // A se-tenant strip catalogued as a range is one stamp's number, as the stamp form saves it.
+      const strip = await ok<AgentStampDetail>(token, "PATCH", `/stamps/${stampId}`, { catalog_numbers: ["Mi: 401B-404B"] });
+      assert.deepEqual(strip.catalogNumbers, ["Mi·PL 401B-404B", "Fi 501"]);
+      const resolved = await ok<{ items: { verdict: string; stamps: { stampId: string }[] }[] }>(
+        token,
+        "GET",
+        `/catalog/resolve?numbers=${encodeURIComponent("Mi PL 401B-404B")}&numbers=${encodeURIComponent("Mi 401B–404B")}`
+      );
+      for (const row of resolved.items) {
+        assert.equal(row.verdict, "resolved", JSON.stringify(row));
+        assert.equal(row.stamps[0].stampId, stampId);
+      }
+      const dashed = await ok<AgentStampDetail>(token, "PATCH", `/stamps/${stampId}`, { catalog_numbers: ["Mi: 401B–404B"] });
+      assert.deepEqual(dashed.catalogNumbers, ["Mi·PL 401B–404B", "Fi 501"]);
+
+      const list = await refused(token, "PATCH", `/stamps/${stampId}`, { catalog_numbers: ["Mi: 401, 402"] });
+      assert.match(list.error.message, /one number in each catalogue/);
       const nothing = await refused(token, "PATCH", `/stamps/${stampId}`, {});
       assert.match(nothing.error.message, /Nothing to change/);
+
+      const back = await ok<AgentStampDetail>(token, "PATCH", `/stamps/${stampId}`, { catalog_numbers: ["Mi: 401"] });
+      assert.deepEqual(back.catalogNumbers, ["Mi·PL 401", "Fi 501"]);
     });
   });
 

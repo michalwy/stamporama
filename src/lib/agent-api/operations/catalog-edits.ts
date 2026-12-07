@@ -664,7 +664,7 @@ export const addIssueStampsOperation: Operation = {
   name: "add_issue_stamps",
   method: "POST",
   path: "/issues/{issue_id}/stamps",
-  description: `Add stamps to an existing issue, one per catalogue number, the way the issue's Add range dialog does — a single number adds one stamp. Each catalogue's numbers are ${NUMBERS_SYNTAX} New stamps go at the end of the issue's order and on its checklist, and take the issue's year. A catalogue number this collection already has is refused with the stamp that has it. The issue's declared range is not widened; correct it with \`update_issue\`.`,
+  description: `Add stamps to an existing issue, one per catalogue number, the way the issue's Add range dialog does — a single number adds one stamp. Each catalogue's numbers are ${NUMBERS_SYNTAX} — so a dash always reads as a range here; a stamp whose own number is written like one (a se-tenant strip catalogued as \`1022B-1025B\`) is added under another of its numbers and given that one with \`update_stamp\`, which takes a number as written. New stamps go at the end of the issue's order and on its checklist, and take the issue's year. A catalogue number this collection already has is refused with the stamp that has it. The issue's declared range is not widened; correct it with \`update_issue\`.`,
   writes: true,
   parameters: [
     { name: "issue_id", in: "path", type: "string", required: true, description: "The issue's id, as `search_collection` or `get_stamp` reports it." },
@@ -1067,9 +1067,10 @@ type LoadedStamp = Awaited<ReturnType<typeof loadStamp>>;
 /**
  * The stamp's catalogue numbers after `catalog_numbers` is applied — `update_stamp`'s rules, which
  * `update_stamps` (#2174) applies to each of its stamps: a number only in a catalogue the stamp's
- * area keeps, one number per catalogue and never a run, a catalogue not named keeping its number,
- * and a number another stamp has refused naming it, whatever the duplicate setting — checked for
- * every number sent, a number the stamp already has included, as the single call always has.
+ * area keeps, one number per catalogue taken as written — never expanded as a run (#2875) — a
+ * catalogue not named keeping its number, and a number another stamp has refused naming it,
+ * whatever the duplicate setting — checked for every number sent, a number the stamp already has
+ * included, as the single call always has.
  * `changed` is false when every number sent is the one the stamp already has.
  */
 async function stampCatalogNumberWrites(
@@ -1087,10 +1088,13 @@ async function stampCatalogNumberWrites(
   let changed = false;
   for (const { key, value } of parseKeyedEntries(entries, "catalog_numbers", "catalogue", "Mi: 123a")) {
     const catalogVendorId = resolveAreaCatalogue(world, areaId, key, "catalog_numbers");
-    const spec = parseCatalogNumberSpec(value);
-    if (!("error" in spec) && spec.numbers.length > 1) {
+    // One stamp's number is taken as written (#2875), as the collector's stamp form takes it: a
+    // se-tenant strip or a block catalogued as `1022B-1025B` is one number, not a run to expand —
+    // only the writes that create stamps read the issue form's range syntax. A comma still means a
+    // list, which no single stamp's number is.
+    if (value.includes(",")) {
       throw invalidRequest(
-        `"catalog_numbers" entry "${key}: ${value}" is a run of ${spec.numbers.length} numbers, and a stamp has one number in each catalogue. Send its own number; new stamps are added with \`add_issue_stamps\`.`
+        `"catalog_numbers" entry "${key}: ${value}" is a list of numbers, and a stamp has one number in each catalogue. Send its own number; new stamps are added with \`add_issue_stamps\`.`
       );
     }
     if (numbers.get(catalogVendorId)?.trim() !== value) changed = true;
@@ -1237,7 +1241,7 @@ export const updateStampOperation: Operation = {
     { name: "issued_month", in: "body", type: "integer", required: false, description: "The month of issue, 1–12." },
     { name: "issued_day", in: "body", type: "integer", required: false, description: "The day of issue, 1–31." },
     catalogNumbersParameter(
-      "The stamp's number in each catalogue named, `\"catalogue: number\"` — `[\"Mi: 123a\", \"Fi: 456\"]` — among the catalogues its area keeps. A catalogue not named keeps its number."
+      "The stamp's number in each catalogue named, `\"catalogue: number\"` — `[\"Mi: 123a\", \"Fi: 456\"]` — among the catalogues its area keeps. A catalogue not named keeps its number. The number is taken as written, as the stamp form takes it: a se-tenant strip or block catalogued as `\"Fi: 1022B-1025B\"` is that one number, never expanded as a range."
     ),
     { name: "denomination", in: "body", type: "string", required: false, description: "The face value as printed — `10 gr`, `1 zł`." },
     { name: "perforation", in: "body", type: "string", required: false, description: "The perforation as the catalogue writes it — `11½`, `11½:12`, `imperf`." },
@@ -1421,7 +1425,7 @@ export const updateStampsOperation: Operation = {
   method: "PATCH",
   path: "/stamps",
   description:
-    "Correct the catalogue numbers or set the issue format of many stamps in one call — up to 100, as when a catalogue's numbering is checked against the stamps here, or every souvenir sheet found with `list_stamps` is marked as one. Each update names a stamp and its numbers, its issue format or both, and follows `update_stamp`'s rules exactly: only the catalogues named change, each among those the stamp's area keeps, one number per catalogue, a number another stamp already has is refused naming that stamp, and an issue format is named from `issueFormats` in the vocabulary, or `none` for an ordinary stamp. Each stamp is answered on its own — written, unchanged when it already had everything sent, or refused with the reason — and a refused stamp does not stop the others. Updates are applied in the order sent. Anything else about a stamp is `update_stamp`'s.",
+    "Correct the catalogue numbers or set the issue format of many stamps in one call — up to 100, as when a catalogue's numbering is checked against the stamps here, or every souvenir sheet found with `list_stamps` is marked as one. Each update names a stamp and its numbers, its issue format or both, and follows `update_stamp`'s rules exactly: only the catalogues named change, each among those the stamp's area keeps, one number per catalogue taken as written (`Fi: 1022B-1025B` is one se-tenant strip's own number, never a range), a number another stamp already has is refused naming that stamp, and an issue format is named from `issueFormats` in the vocabulary, or `none` for an ordinary stamp. Each stamp is answered on its own — written, unchanged when it already had everything sent, or refused with the reason — and a refused stamp does not stop the others. Updates are applied in the order sent. Anything else about a stamp is `update_stamp`'s.",
   writes: true,
   parameters: [
     {

@@ -46,6 +46,8 @@ const STAMPS: readonly FixtureStamp[] = [
   { id: "s_mi_pl_block", vendorId: "v_mi", abbreviation: "Mi", prefix: "PL", number: "BL30 B4" },
   { id: "s_mi_roman", vendorId: "v_mi", abbreviation: "Mi", prefix: null, number: "VIII" },
   { id: "s_mi_pl_sheet", vendorId: "v_mi", abbreviation: "Mi", prefix: "PL", number: "Ark. 103" },
+  // A se-tenant strip catalogued as a range: one stamp's own number (#2875).
+  { id: "s_mi_pl_strip", vendorId: "v_mi", abbreviation: "Mi", prefix: "PL", number: "1022B-1025B" },
 ];
 
 interface Answer {
@@ -226,6 +228,21 @@ describe("what is deliberately not read as a catalogue's name", () => {
     }
     // The first word of a prefix the string does not go on to spell is still read as a catalogue.
     assert.equal(leadingCatalogueWord("DR 12", prefixes), "DR");
+  });
+});
+
+describe("a number written like a range is one stamp's number, matched exactly (#2875)", () => {
+  it("resolves the strip under every spelling of its dash, prefix and catalogue", () => {
+    for (const input of ["Mi PL 1022B-1025B", "Mi 1022B–1025B", "Mi·PL 1022B - 1025B", "1022B-1025B"]) {
+      const answer = resolve(input, input.startsWith("Mi") ? null : "v_mi");
+      assert.equal(answer.verdict, "resolved", input);
+      assert.deepEqual(answer.stampIds, ["s_mi_pl_strip"], input);
+    }
+  });
+
+  it("is never read as the run it looks like, nor reached by one end of it", () => {
+    assert.equal(resolve("Mi PL 1022B").verdict, "no_match");
+    assert.equal(resolve("Mi PL 1023B-1025B").verdict, "no_match");
   });
 });
 
