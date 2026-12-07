@@ -1,7 +1,9 @@
-FROM node:26.13.1-alpine AS base
+FROM node:26.14.0-alpine AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable
+# Node 25 and later no longer bundle corepack, so it is installed from npm, pinned. 0.36.0 is the
+# corepack Node 24.22 shipped and this image used until Node 26; pnpm 12 needs 0.35 or later (#1050).
+RUN npm install -g corepack@0.36.0 && corepack enable
 # Collage tile labels (#312) are drawn as SVG text by sharp. sharp ships its own libvips (pango,
 # fontconfig, freetype), but the base image carries no font *files* and no fontconfig config: without
 # them fontconfig errors out at render time and the labels come out as whatever fallback glyphs
