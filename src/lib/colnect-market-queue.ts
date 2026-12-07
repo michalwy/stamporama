@@ -6,13 +6,30 @@
 // loading or scrolling (the owner, 2026-12-06: Colnect is not to be flooded with requests). Reads run
 // one at a time, and a failed read stops the rest of the run — the next read of the same run would meet
 // the same closed tab, signed-out session or anti-bot page (#419), and asking again is a request more.
+//
+// A run has no cap (#2867, the owner on 2026-12-07: every ticked offer is read, where #2808 took at
+// most 25); the reads are paced instead.
 
-/** The most offers one press queues — a page of the Prepare screen (`PREPARE_PAGE_SIZE`). */
-export const MARKET_READS_PER_RUN = 25;
+/** The least time between one offer's read and the next — counted from the moment the Assistant answered
+ *  the last read (its last Colnect page) to the next one handed over, so the time spent keeping a read
+ *  counts towards it. On top of the Assistant's own second between pages within one read
+ *  (`COLNECT_MARKET_INTERVAL_MS`). */
+export const MARKET_READ_MIN_GAP_MS = 2_000;
 
-/** How long the screen waits between one offer's read and the next — on top of the Assistant's own
- *  second between pages (`COLNECT_MARKET_INTERVAL_MS`), so a run of reads is not one burst. */
-export const MARKET_READ_PAUSE_MS = 2_000;
+/** A random extra added to the gap, drawn afresh for each read (the owner, 2026-12-07, #2867 — Link
+ *  all's model, #2854), so the reads do not fall on a fixed rhythm. */
+export const MARKET_READ_GAP_JITTER_MS = 2_000;
+
+/** One read's gap: the minimum plus a random 0–`MARKET_READ_GAP_JITTER_MS` (`random` is `Math.random`'s shape). */
+export function marketReadGapMs(random: () => number = Math.random): number {
+  return MARKET_READ_MIN_GAP_MS + Math.floor(random() * (MARKET_READ_GAP_JITTER_MS + 1));
+}
+
+/** How long to hold the next read back: what is left of `gap` since the last read was answered, or 0. */
+export function marketReadWaitMs(lastAnsweredAt: number | null, now: number, gap: number): number {
+  if (lastAnsweredAt === null) return 0;
+  return Math.max(0, lastAnsweredAt + gap - now);
+}
 
 export interface MarketReadQueue {
   /** Offers waiting, in the order asked. */
@@ -21,9 +38,12 @@ export interface MarketReadQueue {
   current: string | null;
   /** The last read of an offer that failed, in the Assistant's or the instance's own words. */
   failed: Record<string, string>;
+  /** Offers this run has finished with — read, or skipped for having left the screen. Starts again at 0
+   *  when a press finds nothing waiting or being read; with `waiting` and `current` it is the progress. */
+  done: number;
 }
 
-export const EMPTY_MARKET_READ_QUEUE: MarketReadQueue = { waiting: [], current: null, failed: {} };
+export const EMPTY_MARKET_READ_QUEUE: MarketReadQueue = { waiting: [], current: null, failed: {}, done: 0 };
 
 export type MarketReadStatus =
   | { kind: "idle" }
@@ -32,27 +52,27 @@ export type MarketReadStatus =
   | { kind: "failed"; message: string };
 
 /**
- * Queue reads of these offers, in the order given. An offer already waiting or being read is not
- * queued twice; a failure it carried is cleared, being asked again. At most
- * {@link MARKET_READS_PER_RUN} wait at once — `dropped` says how many of these did not fit.
+ * Queue reads of these offers, in the order given — all of them (#2867). An offer already waiting or
+ * being read is not queued twice; a failure it carried is cleared, being asked again. A press on an idle
+ * queue starts a new run, so its progress counts from 0.
  */
-export function enqueueMarketReads(
-  queue: MarketReadQueue,
-  offerIds: readonly string[]
-): { queue: MarketReadQueue; dropped: number } {
+export function enqueueMarketReads(queue: MarketReadQueue, offerIds: readonly string[]): MarketReadQueue {
+  const idle = queue.current === null && queue.waiting.length === 0;
   const waiting = [...queue.waiting];
+  const queued = new Set(waiting);
   const failed = { ...queue.failed };
-  let dropped = 0;
   for (const id of offerIds) {
-    if (id === queue.current || waiting.includes(id)) continue;
-    if (waiting.length >= MARKET_READS_PER_RUN) {
-      dropped += 1;
-      continue;
-    }
+    if (id === queue.current || queued.has(id)) continue;
     waiting.push(id);
+    queued.add(id);
     delete failed[id];
   }
-  return { queue: { ...queue, waiting, failed }, dropped };
+  return { ...queue, waiting, failed, done: idle ? 0 : queue.done };
+}
+
+/** The run's progress: offers finished with, and the run's size so far. */
+export function marketReadProgress(queue: MarketReadQueue): { done: number; total: number } {
+  return { done: queue.done, total: queue.done + queue.waiting.length + (queue.current === null ? 0 : 1) };
 }
 
 /** Start the next read, if none is running. */
@@ -68,8 +88,19 @@ export function finishMarketRead(
   outcome: { ok: true } | { ok: false; message: string }
 ): MarketReadQueue {
   if (queue.current === null) return queue;
-  if (outcome.ok) return { ...queue, current: null };
-  return { waiting: [], current: null, failed: { ...queue.failed, [queue.current]: outcome.message } };
+  if (outcome.ok) return { ...queue, current: null, done: queue.done + 1 };
+  return {
+    waiting: [],
+    current: null,
+    failed: { ...queue.failed, [queue.current]: outcome.message },
+    done: queue.done,
+  };
+}
+
+/** The offer taken has left the screen or lost its Colnect link since it was queued: passed over unread. */
+export function skipMarketRead(queue: MarketReadQueue): MarketReadQueue {
+  if (queue.current === null) return queue;
+  return { ...queue, current: null, done: queue.done + 1 };
 }
 
 /** Stop the run: the offers still waiting are not read. The one being read finishes. */

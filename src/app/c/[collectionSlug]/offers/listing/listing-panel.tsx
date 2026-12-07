@@ -56,7 +56,6 @@ import { useVariantPriceGrid } from "@/app/c/[collectionSlug]/shared/use-variant
 import { MATCH_ELEMENT_ID } from "../assistant-match-handoff";
 import { linkWalkSummary } from "@/lib/link-all-walk";
 import { listingRunLabel, listingRunSummary } from "@/lib/listing-runs";
-import { MARKET_READS_PER_RUN } from "@/lib/colnect-market-queue";
 import { DELCAMPE_PLATFORM_MODULE, hasListingModule, usesPlatformCatalogue } from "@/lib/platform-modules";
 import { isPhotoReadinessBlocker } from "@/lib/offer-photo-readiness";
 import { priceListStep } from "@/lib/price-list-step";
@@ -346,12 +345,7 @@ export function ListingPanel({
   const anyColnect = rows.some((r) => r.colnectMarket !== null);
 
   function readMarkets() {
-    const dropped = marketReads.read(marketReadable);
-    if (dropped > 0) {
-      toast({
-        message: `${dropped} offer${dropped === 1 ? " was" : "s were"} not queued — at most ${MARKET_READS_PER_RUN} are read in one run`,
-      });
-    }
+    marketReads.read(marketReadable);
   }
 
   /** The bar's *Mark ready* is running (#2826) — its button says so rather than sitting still. */
@@ -1057,7 +1051,7 @@ export function ListingPanel({
                               !assistantPresent
                                 ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
                                 : marketReadable.length > 0
-                                  ? `Read Colnect's market for the ticked offers, one after another in your own Colnect session — at most ${MARKET_READS_PER_RUN} in a run, a failed read stops the rest.`
+                                  ? `Read Colnect's market for the ticked offers, one after another in your own Colnect session, a few seconds apart — a failed read stops the rest.`
                                   : "None of the ticked offers is on Colnect with a stamp linked to Colnect."
                             }
                           >
@@ -1072,8 +1066,10 @@ export function ListingPanel({
                                   : {}),
                               }}
                             >
-                              <Icon name="assistant" size="sm" /> Check Colnect market
-                              {marketReadable.length > 0 ? ` (${marketReadable.length})` : ""}
+                              <Icon name="assistant" size="sm" />{" "}
+                              {marketReads.pending > 0
+                                ? `Reading Colnect market ${marketReads.progress.done}/${marketReads.progress.total}…`
+                                : `Check Colnect market${marketReadable.length > 0 ? ` (${marketReadable.length})` : ""}`}
                             </button>
                           </Tooltip>
                         )}

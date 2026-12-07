@@ -7,8 +7,11 @@ import {
   EMPTY_MARKET_READ_QUEUE,
   enqueueMarketReads,
   finishMarketRead,
-  MARKET_READ_PAUSE_MS,
+  marketReadGapMs,
+  marketReadProgress,
   marketReadStatus,
+  marketReadWaitMs,
+  skipMarketRead,
   takeNextMarketRead,
   type MarketReadQueue,
   type MarketReadStatus,
@@ -19,15 +22,20 @@ import { MARKET_ELEMENT_ID, useAssistantMarket } from "../assistant-market-hando
 // (#2454) asked of a row, or of the ticked rows one after another. The page holds **one** handoff node
 // — the Assistant finds it by id, so two rows each drawing their own would answer neither — and the
 // queue (`colnect-market-queue.ts`) decides which offer it carries. Nothing is read unless asked for.
+// A run reads every offer asked for (#2867), each handed over no sooner than a gap of 2 s plus a random
+// 0–2 s after the Assistant answered the one before — a run of reads, or a row's own button pressed
+// right after one, is never a burst on Colnect.
 
 export interface PrepareMarketReads {
   status: (offerId: string) => MarketReadStatus;
-  /** Queue these offers' reads; answers how many did not fit in the run. */
-  read: (offers: readonly PrepareOffer[]) => number;
+  /** Queue these offers' reads — all of them (#2867). */
+  read: (offers: readonly PrepareOffer[]) => void;
   /** Stop the offers still waiting. */
   cancel: () => void;
   /** Offers waiting or being read. */
   pending: number;
+  /** The run's progress: offers finished with, of the run's size so far. */
+  progress: { done: number; total: number };
   /** The handoff node, rendered once by the screen. */
   node: React.ReactNode;
 }
@@ -53,17 +61,38 @@ export function usePrepareMarketReads(
     onRecordedRef.current = onRecorded;
   }, [rows, onRecorded]);
 
-  /** Hand the next waiting offer to the Assistant, unless a read is running or the run is pausing. */
-  const pausing = useRef(false);
+  // When the Assistant last answered a read, and the gap drawn for the read after it (#2867).
+  const lastAnswer = useRef<{ at: number; gap: number } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The timer calls the latest `startNext` through this, since it fires after renders have moved on.
+  const startNextRef = useRef<() => void>(() => {});
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    []
+  );
+
+  /** Hand the next waiting offer to the Assistant, unless a read is running or the gap since the last
+   *  one has not passed — then a timer tries again when it has. */
   const startNext = useCallback(() => {
     let q = queueRef.current;
-    while (q.current === null && q.waiting.length > 0 && !pausing.current) {
+    if (q.current !== null || q.waiting.length === 0 || timer.current !== null) return;
+    const wait = marketReadWaitMs(lastAnswer.current?.at ?? null, Date.now(), lastAnswer.current?.gap ?? 0);
+    if (wait > 0) {
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        startNextRef.current();
+      }, wait);
+      return;
+    }
+    while (q.current === null && q.waiting.length > 0) {
       q = takeNextMarketRead(q);
       const offer = rowsRef.current.find((r) => r.id === q.current);
       const targets = offer?.colnectMarket?.targets ?? [];
       if (!offer || targets.length === 0) {
         // Left the screen (marked ready, filtered away) or unlinked since it was queued: skipped.
-        q = { ...q, current: null };
+        q = skipMarketRead(q);
         continue;
       }
       start({
@@ -74,18 +103,15 @@ export function usePrepareMarketReads(
     }
     setQueue(q);
   }, [start, collectionId, setQueue]);
+  useEffect(() => {
+    startNextRef.current = startNext;
+  }, [startNext]);
 
   const finish = useCallback(
     (outcome: { ok: true } | { ok: false; message: string }) => {
       dismiss();
       setQueue(finishMarketRead(queueRef.current, outcome));
-      if (!outcome.ok) return;
-      // A pause before the next offer, so a run is not one burst of requests on Colnect.
-      pausing.current = true;
-      setTimeout(() => {
-        pausing.current = false;
-        startNext();
-      }, MARKET_READ_PAUSE_MS);
+      if (outcome.ok) startNext();
     },
     [dismiss, setQueue, startNext]
   );
@@ -97,6 +123,9 @@ export function usePrepareMarketReads(
     const offerId = queueRef.current.current;
     if (!handoff || !offerId || handoff.state === "running" || answered.current === handoff.requestId) return;
     answered.current = handoff.requestId;
+    // The read's last Colnect page is behind it: the gap to the next read counts from here, so keeping
+    // the read counts towards it.
+    lastAnswer.current = { at: Date.now(), gap: marketReadGapMs() };
     if (handoff.state === "error") {
       const message = handoff.message ?? "The Assistant could not read Colnect's market.";
       void Promise.resolve().then(() => finish({ ok: false, message }));
@@ -120,10 +149,8 @@ export function usePrepareMarketReads(
   const read = useCallback(
     (offers: readonly PrepareOffer[]) => {
       const ids = offers.filter((o) => (o.colnectMarket?.targets.length ?? 0) > 0).map((o) => o.id);
-      const result = enqueueMarketReads(queueRef.current, ids);
-      setQueue(result.queue);
+      setQueue(enqueueMarketReads(queueRef.current, ids));
       startNext();
-      return result.dropped;
     },
     [setQueue, startNext]
   );
@@ -137,5 +164,12 @@ export function usePrepareMarketReads(
     </div>
   ) : null;
 
-  return { status, read, cancel, pending: queue.waiting.length + (queue.current ? 1 : 0), node };
+  return {
+    status,
+    read,
+    cancel,
+    pending: queue.waiting.length + (queue.current ? 1 : 0),
+    progress: marketReadProgress(queue),
+    node,
+  };
 }
