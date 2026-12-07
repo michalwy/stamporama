@@ -133,6 +133,17 @@ never tree shape.
   `effectiveActsAsVariant = true`. Non-variant children never satisfy the parent's
   slot on their own.
 
+### 3a. An umbrella that can also be the main type (#2873, 2026-12-07)
+
+Some catalogues price a stamp that has variants as a stamp in its own right (Fischer 768
+beside its variant 768a). `Stamp.canBeMainType` (default false) lets a copy filed on such
+an umbrella be the **main type** (`Item.asMainType`): not an unknown variant, valued by
+the umbrella's own price, and satisfying its checklist entry. An **unsettled** copy keeps
+§3's unknown-variant treatment, valued by the umbrella's separate unsettled price when
+recorded, else the cheapest of the main type and its variants. New copies default to the
+main type; turning the flag on changes no existing copy. With the flag off, §3 holds
+unchanged.
+
 ### 4. Exactly-one-default invariant, enforced in DB + app
 
 - A **partial unique index** on `(collectionId) WHERE is_default` guarantees at most

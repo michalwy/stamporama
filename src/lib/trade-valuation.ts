@@ -14,7 +14,7 @@ import { getOrFetchRate } from "./exchange-rates";
 import { roundAmount } from "./decimal-input";
 import { readCollectionAreas } from "./areas";
 import { loadIssuePrefixMap } from "./issue-prefix";
-import { isUnknownVariantStamp } from "./variant-classification";
+import { isUnknownVariantCopy, isUnknownVariantStamp } from "./variant-classification";
 import {
   LABEL_STAMP_SELECT,
   makeTradeLineLabeller,
@@ -223,7 +223,11 @@ function valuationKeyOf(row: LineRow): ValuationRow | null {
     conditionId: source.conditionId,
     certificateStatusId: source.certificateStatusId,
     formatId: source.formatId,
-    unknownVariant: stamp ? isUnknownVariantStamp(stamp) : false,
+    unknownVariant: row.item
+      ? isUnknownVariantCopy(row.item.stamp, row.item.asMainType)
+      : stamp
+        ? isUnknownVariantStamp(stamp)
+        : false,
     // A give line on a piece is valued by its method (#2359), and a give line on a faulty copy is
     // lowered by its percentage (#1560); a receive line names a stamp, never a piece, so it has neither.
     ...(row.item

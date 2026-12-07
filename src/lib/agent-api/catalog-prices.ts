@@ -441,6 +441,8 @@ export interface AgentPriceCellAnswer {
   readonly replaced?: string;
   /** The stamp has variants: a price on it is its own and outranks their lowest (#616). */
   readonly umbrella?: true;
+  /** The cell is the umbrella's **unsettled** price (#2873), sent with `unsettled`. */
+  readonly unsettled?: true;
   /** Why a refused cell was refused, in a sentence an agent can act on. */
   readonly reason?: string;
 }

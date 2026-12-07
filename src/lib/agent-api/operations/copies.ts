@@ -9,7 +9,8 @@ import {
   isValuationMethod,
 } from "../../piece-valuation";
 import { invalidRequest, notFound } from "../errors";
-import { optionalString, requiredString, stringList } from "../params";
+import { optionalBoolean, optionalString, requiredString, stringList } from "../params";
+import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "../../variant-classification";
 import type { AgentCopyDetail } from "../collection-reads";
 import type { Operation, OperationContext, ParsedParams } from "../types";
 import { readCopy } from "./records";
@@ -55,8 +56,33 @@ export async function setCopyStampFromParams(
     );
   }
 
+  // Main type or unsettled (#2873) — said of one stamp only, an umbrella that can also be the main type.
+  const mainType = optionalBoolean(params, "main_type");
+  if (mainType !== null) {
+    if (stampIds.length !== 1) {
+      throw invalidRequest(
+        '"main_type" is said of one stamp, and "stamp_ids" names several. Send one stamp, or leave "main_type" out. Nothing was changed.'
+      );
+    }
+    const stamp = await prisma.stamp.findUniqueOrThrow({
+      where: { id: stampIds[0] },
+      select: { canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
+    });
+    if (!stamp.canBeMainType || !isUnknownVariantStamp(stamp)) {
+      throw invalidRequest(
+        '"main_type" applies only to an umbrella that can also be the main type — a stamp with variants whose `canBeMainType` is on (`update_stamp`). Leave it out for this stamp. Nothing was changed.'
+      );
+    }
+  }
+
   try {
-    await setCopyStamp(context.ownerId, copyId, stampIds, optionalString(params, "note"));
+    await setCopyStamp(
+      context.ownerId,
+      copyId,
+      stampIds,
+      optionalString(params, "note"),
+      mainType ?? undefined
+    );
   } catch (error) {
     // The domain's refusals are sentences a collector can act on; they reach the agent as such.
     throw invalidRequest(`${error instanceof Error ? error.message : String(error)} Nothing was changed.`);
@@ -95,11 +121,19 @@ export const setCopyStampOperation: Operation = {
       description:
         "Why — what told the variants apart, or why they cannot be. Kept in the copy's refinement history when the copy is re-pointed.",
     },
+    {
+      name: "main_type",
+      in: "body",
+      type: "boolean",
+      required: false,
+      description:
+        "Only with one stamp that is an umbrella that can also be the main type (`canBeMainType` on `get_stamp`, e.g. Fischer 768 beside its variant 768a): true files the copy as the main type itself — valued at the umbrella's own price and no longer a variant to settle — and false as unsettled, valued at the umbrella's unsettled price or else the cheapest of the main type and its variants. Left out, a copy newly filed under such an umbrella is the main type, and a copy already there keeps what it was.",
+    },
   ],
   result: {
     kind: "object",
     description:
-      "The copy as `get_copy` now reads it. A copy with a candidate set carries `candidates` — the label, each stamp, and either the stamp they share or `acrossTrees` — and `variantToSettle`.",
+      "The copy as `get_copy` now reads it. A copy with a candidate set carries `candidates` — the label, each stamp, and either the stamp they share or `acrossTrees` — and `variantToSettle`. A copy filed as an umbrella's main type carries `mainType`.",
   },
   handler: async (context, params) => setCopyStampFromParams(context, params),
 };

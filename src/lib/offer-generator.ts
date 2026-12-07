@@ -12,7 +12,7 @@ import { formatItemNo } from "./item-number";
 import { formatEntityNo } from "./quick-jump";
 import { DIRECT_PLATFORM_MODULE, FACEBOOK_PLATFORM_MODULE, usesPlatformCatalogue } from "./platform-modules";
 import { resolveListedStampIds } from "./listing-catalog-ids";
-import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "./variant-classification";
 import {
   GenerationChangedError,
   collisionStampIds,
@@ -99,7 +99,15 @@ const POOL_SELECT = {
   certificateStatusId: true,
   formatId: true,
   stampCount: true,
-  stamp: { select: { primaryCatalogSortKey: true, colnectId: true, variants: { select: VARIANT_FLAG_SELECT } } },
+  asMainType: true,
+  stamp: {
+    select: {
+      primaryCatalogSortKey: true,
+      colnectId: true,
+      canBeMainType: true,
+      variants: { select: VARIANT_FLAG_SELECT },
+    },
+  },
   candidates: { select: { stampId: true } },
 } as const;
 
@@ -158,7 +166,7 @@ async function readGeneratorState(
             conditionId: row.conditionId,
             certificateStatusId: row.certificateStatusId,
             formatId: row.formatId,
-            unknownVariant: isUnknownVariantStamp(row.stamp),
+            unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
             ownCatalogItemId: row.stamp.colnectId?.trim() || null,
             candidateStampIds: candidateIdsOf(row),
           }))

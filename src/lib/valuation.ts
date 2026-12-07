@@ -4,6 +4,7 @@ import {
   pickStillValidPrice,
   baseValueOf,
   rolledUpCatalogPriceMark,
+  type PickedCell,
   type PickedPrice,
   type RawCatalogPrice,
 } from "./catalog-price";
@@ -44,6 +45,10 @@ import type {
 //       1. the base stamp's own price if one exists at that condition/cert, else
 //       2. the LOWEST price among all descendant variants, compared in base currency.
 //     Either way the value is flagged `uncertain` — the variant identity is unknown.
+//   - Umbrella that can also be the main type (#2873; the owner's rule of 2026-12-07): its own price
+//     is the **main type's**, so a copy that is the main type is an identified copy above. A copy
+//     still unsettled under it takes the umbrella's **unsettled** price when one is entered, else the
+//     LOWEST of the main type's price and its variants' — flagged `uncertain` either way.
 //
 // Certificate matching is exact (null = none); there is no fall-back across
 // certificate levels. When no price matches, the copy is `unpriced`.
@@ -94,6 +99,13 @@ export interface CopyValuationInput {
    * and the listing side needs the second half to know which catalogue entry the copy stands
    * under. */
   variantPrices?: VariantPrices[];
+  /**
+   * Set when the copy's stamp is an umbrella that **can also be the main type** (#2873). Its
+   * `ownPrices` are then the main type's, so they no longer answer for an unknown-variant copy on
+   * their own: `unsettledPrices` does, and failing that the lowest of the main type and the variants.
+   * Absent for every other stamp, and ignored for a copy that is not an unknown variant.
+   */
+  mainType?: { stampId: string; unsettledPrices: RawCatalogPrice[] };
   baseCurrency: string;
   /** Non-base currency → base rate (see `safeRateMap`); missing/undefined = no rate. */
   rates: Map<string, number | null>;
@@ -437,6 +449,20 @@ export function valuateCopy(input: CopyValuationInput): CopyValuation {
     return toValuation(own.picked, false, baseCurrency, rates, null, [], own.mark);
   }
 
+  // Unknown variant under an umbrella that can also be the main type (#2873): the umbrella's own
+  // price is the main type's, so the unsettled price answers first, then the lowest of the main type
+  // and the variants — the main type being one more fully identified candidate.
+  if (input.mainType) {
+    const unsettled = pick(input.mainType.unsettledPrices);
+    if (unsettled.picked || unsettled.mark) {
+      return toValuation(unsettled.picked, true, baseCurrency, rates, null, [], unsettled.mark);
+    }
+    return lowestOfVariants(input, pick, [
+      { stampId: input.mainType.stampId, prices: input.ownPrices, identified: true },
+      ...(input.variantPrices ?? []),
+    ]);
+  }
+
   // Unknown variant, base stamp priced directly: use it, flagged uncertain. No source stamp — the
   // figure is the umbrella's own, which is the same precedence the listing side gives its item-ID.
   // No variant coverage is reported either: nothing was rolled up, so there is no rollup to call
@@ -445,15 +471,28 @@ export function valuateCopy(input: CopyValuationInput): CopyValuation {
     return toValuation(own.picked, true, baseCurrency, rates, null, [], own.mark);
   }
 
-  // Unknown variant, base stamp unpriced: lowest descendant-variant price (in base currency). The
-  // candidates carry the variant they came from, so the winner names it (#616) — and the identified
-  // variants that priced *nothing* are collected as they go, which is what tells a listing that the
-  // cheapest one is not actually known yet (#617).
-  // A marked variant (#1615) is neither a candidate nor a gap: it has nothing to enter.
+  // Unknown variant, base stamp unpriced: lowest descendant-variant price (in base currency).
+  return lowestOfVariants(input, pick, input.variantPrices ?? []);
+}
+
+/**
+ * The rollup over an umbrella's variants (#238): the lowest priced one, in base currency. The
+ * candidates carry the variant they came from, so the winner names it (#616) — and the identified
+ * variants that priced *nothing* are collected as they go, which is what tells a listing that the
+ * cheapest one is not actually known yet (#617). A marked variant (#1615) is neither a candidate nor
+ * a gap: it has nothing to enter. A winner that is the main type of the copy's own umbrella (#2873)
+ * names no source — the figure is the umbrella's own, as an umbrella's own price always was.
+ */
+function lowestOfVariants(
+  input: CopyValuationInput,
+  pick: (prices: RawCatalogPrice[]) => PickedCell,
+  variants: readonly VariantPrices[]
+): CopyValuation {
+  const { baseCurrency, rates } = input;
   const candidates: (PickedPrice & { stampId: string })[] = [];
   const unpricedVariantIds: string[] = [];
   const marks: { mark: CatalogPriceMark | null; identified: boolean }[] = [];
-  for (const variant of input.variantPrices ?? []) {
+  for (const variant of variants) {
     const cell = pick(variant.prices);
     const identified = variant.identified ?? true;
     marks.push({ mark: cell.mark, identified });
@@ -461,12 +500,14 @@ export function valuateCopy(input: CopyValuationInput): CopyValuation {
     else if (!cell.mark && identified) unpricedVariantIds.push(variant.stampId);
   }
   const lowest = pickLowestByBase(candidates, baseCurrency, rates);
+  const source =
+    lowest && lowest.stampId !== input.mainType?.stampId ? lowest.stampId : null;
   return toValuation(
     lowest,
     true,
     baseCurrency,
     rates,
-    lowest?.stampId ?? null,
+    source,
     unpricedVariantIds,
     lowest ? null : rolledUpCatalogPriceMark(marks)
   );

@@ -9,6 +9,7 @@ import {
   createVariant,
   updateStamp,
   updateStampWithCatalog,
+  getStampMainTypeOption,
   deleteStamp,
   getStampChildCount,
   getStampSubtypeAssignment,
@@ -421,6 +422,9 @@ export async function updateStampWithCatalogAction(
   const subtypeId = formData.has("subtypeId")
     ? ((formData.get("subtypeId") as string) || null)
     : undefined;
+  // Rendered only for an umbrella (#2873); absent leaves the stored value alone.
+  const canBeMainTypeRaw = formData.get("canBeMainType") as string | null;
+  const canBeMainType = canBeMainTypeRaw === null ? undefined : canBeMainTypeRaw === "true";
   const overrideRaw = formData.get("actsAsVariantOverride") as string | null;
   const actsAsVariantOverride =
     overrideRaw === null
@@ -467,6 +471,7 @@ export async function updateStampWithCatalogAction(
       checklistsIncludeSpecialised,
       subtypeId,
       actsAsVariantOverride,
+      canBeMainType,
       ...attributes,
       ...size.input,
       translations: parseTranslationValues(formData, STAMP_TRANSLATION_FIELDS),
@@ -589,6 +594,13 @@ export async function deleteStampCatalogNumberAction(
   } catch {
     return { status: "error", message: "Failed to delete catalog number. Please try again." };
   }
+}
+
+export async function getStampMainTypeOptionAction(
+  stampId: string
+): Promise<{ isUmbrella: boolean; canBeMainType: boolean }> {
+  const session = await getSession();
+  return getStampMainTypeOption(session.user.id, stampId);
 }
 
 export async function getStampCatalogPricesAction(

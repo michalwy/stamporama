@@ -413,6 +413,25 @@ export function StampFormDialog(props: StampFormDialogProps) {
   const [editParentId, setEditParentId] = useState<string | null | undefined>(undefined);
 
   const editStampId = props.mode === "edit" ? editProps!.stampId : undefined;
+
+  // Whether an umbrella can also be the main type (#2873): offered only when editing a stamp that is
+  // an umbrella, read fresh by stampId like the classification, and submitted only once loaded, so a
+  // save made before then leaves it alone.
+  const [mainTypeOption, setMainTypeOption] = useState<{
+    isUmbrella: boolean;
+    canBeMainType: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!editStampId) return;
+    let cancelled = false;
+    import("@/app/actions/stamps")
+      .then((m) => m.getStampMainTypeOptionAction(editStampId))
+      .then((option) => {
+        if (!cancelled) setMainTypeOption(option);
+      });
+    return () => { cancelled = true; };
+  }, [editStampId]);
+
   useEffect(() => {
     let cancelled = false;
     Promise.all([
@@ -1303,6 +1322,34 @@ export function StampFormDialog(props: StampFormDialogProps) {
                     { value: "false", label: <Icon name="reject" size="sm" />, title: "Not a variant" },
                   ]}
                 />
+              </div>
+            )}
+
+            {/* An umbrella that is also a stamp of its own (#2873): Fischer's 768 beside 768a. Off,
+                the umbrella is a meta-stamp, as before; turning it on changes no copy already filed. */}
+            {mainTypeOption?.isUmbrella && (
+              <div style={{ marginTop: "1.25rem" }}>
+                <input
+                  type="hidden"
+                  name="canBeMainType"
+                  value={mainTypeOption.canBeMainType ? "true" : "false"}
+                />
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+                  <input
+                    type="checkbox"
+                    checked={mainTypeOption.canBeMainType}
+                    onChange={(e) =>
+                      setMainTypeOption({ ...mainTypeOption, canBeMainType: e.target.checked })
+                    }
+                    disabled={isPending}
+                  />
+                  Can also be the main type
+                  <Tooltip content="For a catalogue that prices this number as a stamp of its own beside its variants (Fischer 768 and 768a). Its prices are then the main type's, and each copy filed under it says whether it is the main type or still unsettled. Copies already filed stay unsettled.">
+                    <span style={{ color: "var(--color-text-muted)", display: "inline-flex" }}>
+                      <Icon name="info" size="sm" />
+                    </span>
+                  </Tooltip>
+                </label>
               </div>
             )}
 

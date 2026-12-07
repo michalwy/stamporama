@@ -241,8 +241,12 @@ export async function updateStampCondition(
  * this check surfaces a friendly error before we hit that constraint.
  */
 export async function isConditionInUse(conditionId: string): Promise<boolean> {
-  const count = await prisma.stampCatalogPrice.count({ where: { conditionId } });
-  return count > 0;
+  // An umbrella's unsettled prices (#2873) are catalogue prices too.
+  const [count, unsettled] = await Promise.all([
+    prisma.stampCatalogPrice.count({ where: { conditionId } }),
+    prisma.stampUnsettledPrice.count({ where: { conditionId } }),
+  ]);
+  return count + unsettled > 0;
 }
 
 export async function deleteStampCondition(

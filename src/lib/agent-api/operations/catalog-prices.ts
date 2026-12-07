@@ -4,11 +4,11 @@ import { getStampConditions } from "../../conditions";
 import { getCertificateStatuses } from "../../certificate-statuses";
 import { getStampFormats } from "../../stamp-formats";
 import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "../../variant-classification";
-import { variantPriceCellKey } from "../../variant-price-cells";
+import { unsettledRowId, unsettledRowStampId, variantPriceCellKey } from "../../variant-price-cells";
 import { getVariantPriceGrid, readAreaEditions, setVariantCatalogPrice } from "../../variant-prices";
 import { invalidRequest, isApiError, notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
-import { optionalString, requiredString, stringList } from "../params";
+import { optionalBoolean, optionalString, requiredString, stringList } from "../params";
 import {
   agentEdition,
   catalogPriceCells,
@@ -189,6 +189,11 @@ export interface AgentCatalogPriceRow {
   readonly depth: number;
   /** Has variants under it: its value is the lowest of theirs unless a price is recorded on it. */
   readonly umbrella?: true;
+  /** An umbrella that can also be the main type (#2873): its prices here are the main type's. */
+  readonly mainType?: true;
+  /** The **unsettled** prices of the umbrella named by `stampId` (#2873) — what a copy not yet settled
+   *  under it is worth — on a row of their own beneath the umbrella's. */
+  readonly unsettled?: true;
   readonly prices: readonly AgentCatalogPrice[];
 }
 
@@ -274,20 +279,38 @@ async function readPrices(context: OperationContext, params: ParsedParams) {
   const stampNos = new Map(
     (
       await prisma.stamp.findMany({
-        where: { id: { in: grid.rows.map((row) => row.stampId) }, collectionId: context.collectionId },
+        where: {
+          id: { in: grid.rows.map((row) => unsettledRowStampId(row.stampId) ?? row.stampId) },
+          collectionId: context.collectionId,
+        },
         select: { id: true, stampNo: true },
       })
     ).map((row) => [row.id, row.stampNo])
   );
-  const rows: AgentCatalogPriceRow[] = grid.rows.map((row) => ({
-    stampId: row.stampId,
-    stampNo: stampNos.get(row.stampId)!,
-    label: row.label,
-    ...(row.name ? { name: row.name } : {}),
-    depth: row.depth,
-    ...(!row.identified ? { umbrella: true as const } : {}),
-    prices: byStamp.get(row.stampId) ?? [],
-  }));
+  // An umbrella that can also be the main type (#2873) comes as its own row — the main type's prices —
+  // and an `unsettled` row under it with the price of a copy not yet settled; the grid files that one
+  // under a row id of its own, answered here under the umbrella's id.
+  const mainTypeUmbrellas = new Set(
+    grid.rows.flatMap((row) => {
+      const umbrellaId = unsettledRowStampId(row.stampId);
+      return umbrellaId ? [umbrellaId] : [];
+    })
+  );
+  const rows: AgentCatalogPriceRow[] = grid.rows.map((row) => {
+    const unsettledOf = unsettledRowStampId(row.stampId);
+    const stampId = unsettledOf ?? row.stampId;
+    return {
+      stampId,
+      stampNo: stampNos.get(stampId)!,
+      label: row.label,
+      ...(unsettledOf ? {} : row.name ? { name: row.name } : {}),
+      depth: row.depth,
+      ...(!row.identified || mainTypeUmbrellas.has(row.stampId) ? { umbrella: true as const } : {}),
+      ...(mainTypeUmbrellas.has(row.stampId) ? { mainType: true as const } : {}),
+      ...(unsettledOf ? { unsettled: true as const } : {}),
+      prices: byStamp.get(row.stampId) ?? [],
+    };
+  });
   return listResponse(rows.slice(window.offset, window.offset + window.limit), rows.length, window);
 }
 
@@ -327,7 +350,7 @@ export const getCatalogPricesOperation: Operation = {
   method: "GET",
   path: "/catalog-prices",
   description:
-    "The catalogue prices of an issue's stamps, or of the whole stamp tree a stamp hangs in — the variant price grid, read in one call. Each stamp comes in tree order with its depth, and every price recorded on it in every edition, condition, certificate and format. A stamp marked `umbrella` has variants under it: with no price of its own it is worth the lowest of its variants', reported `rolledUp`; a price recorded on it outranks that. On a format, an empty cell may be the single's price times the format's multiplier, reported `derived`. Neither is recorded — `set_catalog_prices` records a figure. A cell where the catalogue gives no price on purpose carries a `mark` instead of an `amount`: `nonexistent` where it prints — (the stamp does not exist in that condition), `undeterminable` where it prints ?. Such a cell is not missing a price; an umbrella none of whose variants is priced, and all of them marked, reports their mark rolled up. Narrow by edition, condition, certificate or format.",
+    "The catalogue prices of an issue's stamps, or of the whole stamp tree a stamp hangs in — the variant price grid, read in one call. Each stamp comes in tree order with its depth, and every price recorded on it in every edition, condition, certificate and format. A stamp marked `umbrella` has variants under it: with no price of its own it is worth the lowest of its variants', reported `rolledUp`; a price recorded on it outranks that. On a format, an empty cell may be the single's price times the format's multiplier, reported `derived`. Neither is recorded — `set_catalog_prices` records a figure. An umbrella that can also be the main type (#2873) is marked `mainType` — its prices are the main type's — and is followed by a row of the same `stampId` marked `unsettled`, the price of a copy not yet settled under it. A cell where the catalogue gives no price on purpose carries a `mark` instead of an `amount`: `nonexistent` where it prints — (the stamp does not exist in that condition), `undeterminable` where it prints ?. Such a cell is not missing a price; an umbrella none of whose variants is priced, and all of them marked, reports their mark rolled up. Narrow by edition, condition, certificate or format.",
   writes: false,
   parameters: [
     {
@@ -406,6 +429,8 @@ function reasonOf(err: unknown): string {
 
 async function writeCells(context: OperationContext, params: ParsedParams, mode: "set" | "clear"): Promise<AgentPriceWrite> {
   const parameter = mode === "set" ? "prices" : "cells";
+  // The umbrellas' **unsettled** prices (#2873) rather than their own — every cell of the call.
+  const unsettled = optionalBoolean(params, "unsettled") === true;
   const entries = stringList(params, parameter);
   checkCellCount(entries, parameter);
   const editions = await loadEditions(context);
@@ -441,11 +466,12 @@ async function writeCells(context: OperationContext, params: ParsedParams, mode:
   });
 
   const stampIds = [...new Set(resolved.flatMap((r) => (r.ok ? [r.stampId] : [])))];
+  const cellWhere = { stampId: { in: stampIds }, catalogEditionId: editionSource.id };
+  const cellSelect = { stampId: true, conditionId: true, certificateStatusId: true, formatId: true, price: true, mark: true } as const;
   const [existing, labels, flags] = await Promise.all([
-    prisma.stampCatalogPrice.findMany({
-      where: { stampId: { in: stampIds }, catalogEditionId: editionSource.id },
-      select: { stampId: true, conditionId: true, certificateStatusId: true, formatId: true, price: true, mark: true },
-    }),
+    unsettled
+      ? prisma.stampUnsettledPrice.findMany({ where: cellWhere, select: cellSelect })
+      : prisma.stampCatalogPrice.findMany({ where: cellWhere, select: cellSelect }),
     loadStampLabels(context, stampIds),
     prisma.stamp.findMany({
       where: { id: { in: stampIds }, collectionId: context.collectionId },
@@ -460,6 +486,9 @@ async function writeCells(context: OperationContext, params: ParsedParams, mode:
     ])
   );
   const umbrellas = new Set(flags.filter((stamp) => isUnknownVariantStamp(stamp)).map((stamp) => stamp.id));
+  const mainTypeUmbrellas = new Set(
+    flags.filter((stamp) => stamp.canBeMainType && isUnknownVariantStamp(stamp)).map((stamp) => stamp.id)
+  );
   const nameOf = (entries: VocabularyEntry[], id: string) => entries.find((entry) => entry.id === id)?.name ?? id;
 
   const seen = new Map<string, number>();
@@ -477,6 +506,7 @@ async function writeCells(context: OperationContext, params: ParsedParams, mode:
       ...(cell.certificateStatusId ? { certificate: nameOf(axes.certificates, cell.certificateStatusId) } : {}),
       ...(cell.formatId ? { format: nameOf(axes.formats, cell.formatId) } : {}),
       ...(umbrellas.has(cell.stampId) ? { umbrella: true as const } : {}),
+      ...(unsettled ? { unsettled: true as const } : {}),
     };
     const key = variantPriceCellKey(cell.stampId, editionSource.id, cell.conditionId, cell.certificateStatusId, cell.formatId);
     const earlier = seen.get(key);
@@ -490,6 +520,16 @@ async function writeCells(context: OperationContext, params: ParsedParams, mode:
       continue;
     }
     seen.set(key, i);
+    if (unsettled && !mainTypeUmbrellas.has(cell.stampId)) {
+      answers.push({
+        entry,
+        outcome: "refused",
+        ...named,
+        reason:
+          "Only an umbrella that can also be the main type takes an unsettled price, and this stamp is not one. Turn it on with `update_stamp`'s `can_be_main_type`, or send the cell without `unsettled`.",
+      });
+      continue;
+    }
 
     const before = current.get(key);
     const after = cell.amount?.text;
@@ -504,8 +544,9 @@ async function writeCells(context: OperationContext, params: ParsedParams, mode:
       continue;
     }
     try {
+      // The grid's own write: an unsettled price is a cell of the umbrella's unsettled row (#2873).
       await setVariantCatalogPrice(context.ownerId, {
-        stampId: cell.stampId,
+        stampId: unsettled ? unsettledRowId(cell.stampId) : cell.stampId,
         catalogEditionId: editionSource.id,
         conditionId: cell.conditionId,
         certificateStatusId: cell.certificateStatusId,
@@ -538,6 +579,15 @@ const EDITION_PARAMETER: ParameterSpec = {
     "The edition every cell is in — the edition the page comes from, by its name from `list_catalog_editions` (`Michel Polen 2024`, or `Mi 2024` where the vendor has one book) or its id.",
 };
 
+const UNSETTLED_PARAMETER: ParameterSpec = {
+  name: "unsettled",
+  in: "body",
+  type: "boolean",
+  required: false,
+  description:
+    "True to write every cell as the umbrella's **unsettled** price rather than its own (#2873) — what a copy still unsettled under an umbrella that can also be the main type (`canBeMainType` on `get_stamp`) is worth, such as Michel's lower figure for a variant not determined. Only such an umbrella takes one; any other stamp's cell is refused. Without an unsettled price, an unsettled copy is worth the cheapest of the main type and its variants.",
+};
+
 export const setCatalogPricesOperation: Operation = {
   name: "set_catalog_prices",
   method: "POST",
@@ -547,6 +597,7 @@ export const setCatalogPricesOperation: Operation = {
   writes: true,
   parameters: [
     EDITION_PARAMETER,
+    UNSETTLED_PARAMETER,
     {
       name: "prices",
       in: "body",
@@ -573,6 +624,7 @@ export const clearCatalogPricesOperation: Operation = {
   writes: true,
   parameters: [
     EDITION_PARAMETER,
+    UNSETTLED_PARAMETER,
     {
       name: "cells",
       in: "body",

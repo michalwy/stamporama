@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   DialogShell,
   DialogBody,
@@ -121,6 +121,20 @@ export function IdentifyVariantDialog({
   }, [members, item.stampId]);
 
   const hasVariants = descendantTree.length > 0;
+
+  // An umbrella that can also be the main type (#2873) offers that as an answer too: the copy stays
+  // filed where it is and stops being an unknown variant. Read fresh, as the copy row carries no flag.
+  const [mainTypeOffered, setMainTypeOffered] = useState(false);
+  useEffect(() => {
+    if (!item.unknownVariant || item.candidates.length > 1) return;
+    let cancelled = false;
+    import("@/app/actions/stamps")
+      .then((m) => m.getStampMainTypeOptionAction(item.stampId))
+      .then((option) => {
+        if (!cancelled) setMainTypeOffered(option.isUmbrella && option.canBeMainType);
+      });
+    return () => { cancelled = true; };
+  }, [item.stampId, item.unknownVariant, item.candidates.length]);
   const hasCandidates = candidates.length > 1;
   const pictures = item.photos.filter((p) => p.role === "front" || p.role === "back");
 
@@ -241,11 +255,33 @@ export function IdentifyVariantDialog({
                     This stamp has no variants to resolve to.
                   </p>
                 ) : (
-                  <SelectableStampTree
-                    nodes={descendantTree}
-                    selectedId={selectedId}
-                    onSelect={setSelectedId}
-                  />
+                  <>
+                    {mainTypeOffered && (
+                      <label
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "0.5rem",
+                          fontSize: "0.875rem",
+                          marginBottom: "0.5rem",
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="mainType"
+                          checked={selectedId === item.stampId}
+                          onChange={() => setSelectedId(item.stampId)}
+                          disabled={isPending}
+                        />
+                        The main type itself
+                      </label>
+                    )}
+                    <SelectableStampTree
+                      nodes={descendantTree}
+                      selectedId={selectedId}
+                      onSelect={setSelectedId}
+                    />
+                  </>
                 )}
                 <input type="hidden" name="stampId" value={selectedId} />
                 {/* The stamp cannot be told, but it can be narrowed to a few (#1651). */}

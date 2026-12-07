@@ -117,6 +117,9 @@ interface ItemFields {
   /** The copy's own valuation method (#2359), when the form carried the field; blank follows the
    *  area. */
   valuationMethod?: ValuationMethod | null;
+  /** Main type or unsettled (#2873), when the form asked — only of a copy filed under an umbrella
+   *  that can also be the main type. Absent leaves it to the domain's default. */
+  asMainType?: boolean;
 }
 
 interface ParsedItemFields {
@@ -184,6 +187,8 @@ function parseItemFields(formData: FormData): ParsedItemFields {
     if (method && !isValuationMethod(method)) return { data, error: "Choose a valuation method." };
     data.valuationMethod = method ? (method as ValuationMethod) : null;
   }
+
+  if (formData.has("asMainType")) data.asMainType = bool(formData, "asMainType");
 
   if (!stampId) return { data, error: "A stamp must be selected." };
   // No condition is a piece's answer (#2383); whether the copy is one is the domain's to say, from

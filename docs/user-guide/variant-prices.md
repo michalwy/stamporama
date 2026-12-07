@@ -145,6 +145,15 @@ the padlock on the row to turn its cells back into inputs; the cell then prints 
 figure plainly, with no `≈`. Locking the row again changes nothing that is stored — it just
 puts the rolled-up figure back on screen.
 
+### An umbrella that is also the main type
+
+An umbrella whose stamp has **Can also be the main type** ticked (see
+[Inventory](inventory.md#an-umbrella-that-is-also-the-main-type)) is a stamp of its own, so its row
+takes its prices like any other row: they are the **main type's** prices. Beneath it sits a row
+named **unsettled**, the price of a copy not yet settled between the main type and its variants —
+a catalogue such as Michel prints a lower figure for a variant it cannot determine. Leave it empty
+and such a copy is worth the cheapest of the main type and its variants.
+
 ### When a priced stamp gets its first variant
 
 A set is often entered from a general catalogue first, its stamps priced, and the variants

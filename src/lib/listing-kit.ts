@@ -29,7 +29,7 @@ import {
   loadOfferListedVariants,
   resolveListingCatalogItemIds,
 } from "./listing-catalog-ids";
-import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "./variant-classification";
 import type { OfferState } from "./offer-rules";
 import type { DescriptionFormat } from "./description-format";
 
@@ -183,6 +183,8 @@ const KIT_ITEM_SELECT = {
       // is cheapest at *this* copy's condition, certificate and format.
       certificateStatusId: true,
       formatId: true,
+      // Whether the copy is its umbrella's main type (#2873), which makes it no unknown variant.
+      asMainType: true,
       condition: { select: { name: true, abbreviation: true } },
       // The label fields (#379) plus the one external identifier the form points at (#247), plus
       // whether this stamp is an unknown-variant umbrella at all.
@@ -190,6 +192,7 @@ const KIT_ITEM_SELECT = {
         select: {
           ...STAMP_LABEL_SELECT.stamp.select,
           colnectId: true,
+          canBeMainType: true,
           variants: { select: VARIANT_FLAG_SELECT },
         },
       },
@@ -272,7 +275,7 @@ export async function getOfferListingKit(
             conditionId: item.conditionId,
             certificateStatusId: item.certificateStatusId,
             formatId: item.formatId,
-            unknownVariant: isUnknownVariantStamp(item.stamp),
+            unknownVariant: isUnknownVariantCopy(item.stamp, item.asMainType),
             ownCatalogItemId: item.stamp.colnectId?.trim() || null,
             candidateStampIds: candidateIdsOf(item),
             listedAsStampId:

@@ -50,6 +50,7 @@ import {
   type AddCopyDefaults,
 } from "@/app/c/[collectionSlug]/shared/add-copy-defaults";
 import { Icon } from "@/app/icons";
+import { Segmented } from "@/app/c/[collectionSlug]/shared/segmented";
 import {
   DEFAULT_FRANKING,
   FRANKINGS,
@@ -420,6 +421,41 @@ export function InventoryItemFormDialog({
   );
   /** A carrier of several stamps takes no set (decided with the collector, 2026-10-05). */
   const offersSet = !(stampRows && stampRows.length > 1);
+
+  // Main type or unsettled (#2873): asked only of a loose copy filed under one umbrella that can also
+  // be the main type. The umbrella's option is read fresh whenever the copy's stamp changes; a copy
+  // re-filed under it starts as the main type, and one already there keeps what it said.
+  const leadingStampId = candidateSet
+    ? null
+    : mode === "edit"
+      ? stampRows
+        ? stampRows.length === 1
+          ? stampRows[0].stampId
+          : null
+        : (item?.stampId ?? null)
+      : stampId || null;
+  const [mainTypeOffered, setMainTypeOffered] = useState<string | null>(null);
+  useEffect(() => {
+    if (!leadingStampId) return;
+    let cancelled = false;
+    import("@/app/actions/stamps")
+      .then((m) => m.getStampMainTypeOptionAction(leadingStampId))
+      .then((option) => {
+        if (cancelled) return;
+        setMainTypeOffered(option.isUmbrella && option.canBeMainType ? leadingStampId : null);
+      });
+    return () => { cancelled = true; };
+  }, [leadingStampId]);
+  const [mainTypeChoice, setMainTypeChoice] = useState<{ stampId: string; asMainType: boolean } | null>(
+    null
+  );
+  const asMainType =
+    mainTypeChoice && mainTypeChoice.stampId === leadingStampId
+      ? mainTypeChoice.asMainType
+      : mode === "edit" && item && leadingStampId === item.stampId
+        ? !item.unknownVariant
+        : true;
+  const showMainType = !piece && leadingStampId !== null && mainTypeOffered === leadingStampId;
   // Where a photo promoted from this dialog goes (#1878): the stamp chosen **here**, never the one the
   // copy had when the dialog opened. While a change of the copy's stamp is unsaved, the server still
   // has the old one, so a promotion is held and sent with the Save — which re-points the copy first
@@ -617,6 +653,32 @@ export function InventoryItemFormDialog({
               )}
               {mode === "edit" && !stampRows && item && (
                 <input type="hidden" name="stampId" value={item.stampId} />
+              )}
+              {showMainType && (
+                <div style={{ marginTop: "0.5rem" }}>
+                  <input type="hidden" name="asMainType" value={asMainType ? "true" : "false"} />
+                  <Segmented
+                    label="Filed as"
+                    inline
+                    value={asMainType ? "main" : "unsettled"}
+                    onChange={(v) =>
+                      setMainTypeChoice({ stampId: leadingStampId!, asMainType: v === "main" })
+                    }
+                    disabled={isPending}
+                    options={[
+                      {
+                        value: "main",
+                        label: "Main type",
+                        title: "This copy is the main type itself, priced as the stamp's own number",
+                      },
+                      {
+                        value: "unsettled",
+                        label: "Unsettled",
+                        title: "Which variant this copy is has not been settled yet",
+                      },
+                    ]}
+                  />
+                </div>
               )}
             </div>
 

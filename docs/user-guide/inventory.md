@@ -56,6 +56,28 @@ variant children is treated as "unknown which of those" exactly like a top-level
 stamp — so a copy linked to it is flagged uncertain and valued over its own variant
 children.
 
+### An umbrella that is also the main type
+
+Some catalogues list a stamp that is a full stamp in its own right **and** has variants: Fischer
+768 is a stamp with its own price, and 768a is a variant of it with another. Tick **Can also be the
+main type** when you edit such a stamp (the option appears only on a stamp with variants; it is off
+by default, and off everything works as described above).
+
+With it on, a copy filed on that stamp is one of two things, chosen under **Filed as** in **Add
+copy** and **Edit copy**:
+
+- **Main type** — the copy *is* 768. It is not an unknown variant, it is worth 768's own catalogue
+  price, and it fills 768's place on a checklist. A new copy starts as the main type.
+- **Unsettled** — you do not know yet whether it is 768 or 768a. It is an unknown-variant copy as
+  before, worth the stamp's **unsettled** price when you have recorded one (see
+  [Variant prices](variant-prices.md#an-umbrella-that-is-also-the-main-type)), and otherwise the
+  cheapest of the main type and its variants.
+
+Turning the option on changes no copy you already have: they stay unsettled until you say otherwise,
+in **Edit copy** or with **Identify variant**, which then offers **The main type itself** above the
+variants. A copy of 768a still fills 768's place on a checklist, while a place for 768a is filled only
+by 768a.
+
 The list loads more rows as you scroll. Your filters, sort, and position are kept in the
 page URL, so you can bookmark or share a filtered view.
 

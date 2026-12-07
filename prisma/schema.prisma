@@ -300,6 +300,7 @@ model StampCondition {
 
   collection    Collection          @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   catalogPrices StampCatalogPrice[]
+  unsettledPrices StampUnsettledPrice[]
   items         Item[]
   translations  StampConditionTranslation[]
   formatFactors StampFormatFactor[]
@@ -380,6 +381,7 @@ model StampFormat {
 
   collection    Collection          @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   catalogPrices StampCatalogPrice[]
+  unsettledPrices StampUnsettledPrice[]
   items         Item[]
   /** Components of a multi-stamp copy described by this format (ADR-0044) — "a block of four, on
    *  this cover" — as distinct from `items`, which is what a whole copy physically is. */
@@ -494,6 +496,7 @@ model CertificateStatus {
 
   collection    Collection          @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   catalogPrices StampCatalogPrice[]
+  unsettledPrices StampUnsettledPrice[]
   items         Item[]
   auctionLotLines AuctionLotLine[]
   priceObservations PriceObservation[]
@@ -3501,6 +3504,7 @@ model CatalogEdition {
 
   catalogName        CatalogName          @relation(fields: [catalogNameId], references: [id], onDelete: Cascade)
   stampCatalogPrices StampCatalogPrice[]
+  stampUnsettledPrices StampUnsettledPrice[]
 
   @@map("catalog_edition")
 }
@@ -3637,6 +3641,13 @@ model Stamp {
   // null = inherit from the subtype; true/false = force. Effective value is
   // `actsAsVariantOverride ?? subtype.actsAsVariant`. Meaningful only for children.
   actsAsVariantOverride Boolean?
+  // The umbrella **can also be the main type** (#2873): Fischer's 768 beside its variant 768a, where
+  // 768 is a fully priced stamp of its own and not a meta-stamp. Off by default, and with it off the
+  // stamp behaves exactly as before. With it on, the stamp's own catalogue prices are the main type's,
+  // a copy filed under it says whether it is the main type or still unsettled (`Item.asMainType`), and
+  // an unsettled copy may take a price of its own (`StampUnsettledPrice`). Meaningful only on a stamp
+  // with variant children (`isUnknownVariantStamp`); ignored on any other.
+  canBeMainType Boolean @default(false)
   name         String?
   // The stamp's catalogue attributes (#71/#72). Two are printed facts stored as printed — never
   // parsed, never translated: `10 gr`, `1 zł`, `50 h`; `11½`, `11½:12`, `imperf`. A dictionary of
@@ -3704,6 +3715,8 @@ model Stamp {
   stampAreaLinks    StampCollectionArea[]
   catalogNumbers    StampCatalogNumber[]
   catalogPrices     StampCatalogPrice[]
+  /** Prices of a copy still unsettled under this umbrella when it can also be the main type (#2873). */
+  unsettledPrices   StampUnsettledPrice[]
   issueMemberships  IssueMember[]         @relation("IssueMemberStamp")
   checklistEntries  ChecklistStamp[]      @relation("ChecklistStampStamp")
   /** Per-album overrides of where this stamp reads within a checklist (#767). */
@@ -3824,6 +3837,40 @@ model StampCatalogPrice {
   @@map("stamp_catalog_price")
 }
 
+// What a copy **still unsettled** under an umbrella that can also be the main type is worth (#2873).
+// With `Stamp.canBeMainType` on, the umbrella's own `StampCatalogPrice` rows are the main type's price,
+// so the catalogue's figure for "variant not determined" (Michel's specialised catalogue prints one,
+// usually well below the cheapest settled variant) needs a place of its own. Same axes and the same
+// price-or-mark rule as `StampCatalogPrice`; no row means none entered, and an unsettled copy then
+// takes the lowest of the main type and its variants. A separate table rather than a flag on
+// `StampCatalogPrice`, so no reader of catalogue prices can take one of these for the stamp's own.
+model StampUnsettledPrice {
+  id                  String   @id @default(cuid())
+  stampId             String
+  catalogEditionId    String
+  conditionId         String
+  certificateStatusId String?
+  formatId            String?
+  price               Decimal? @db.Decimal(10, 2)
+  mark                String?
+  currency            String
+
+  stamp             Stamp              @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  catalogEdition    CatalogEdition     @relation(fields: [catalogEditionId], references: [id], onDelete: Cascade)
+  condition         StampCondition     @relation(fields: [conditionId], references: [id], onDelete: Restrict)
+  certificateStatus CertificateStatus? @relation(fields: [certificateStatusId], references: [id], onDelete: Restrict)
+  format            StampFormat?       @relation(fields: [formatId], references: [id], onDelete: Restrict)
+
+  // Unique over (stampId, catalogEditionId, conditionId, certificateStatusId, formatId) NULLS NOT
+  // DISTINCT, in the migration only — as `stamp_catalog_price_unique`.
+  @@index([stampId])
+  @@index([catalogEditionId])
+  @@index([conditionId])
+  @@index([certificateStatusId])
+  @@index([formatId])
+  @@map("stamp_unsettled_price")
+}
+
 model Item {
   id                  String   @id @default(cuid())
   collectionId        String
@@ -3902,6 +3949,12 @@ model Item {
   // candidates lie in several trees counts towards no completeness, and this column keeps that a flat
   // `where` (`NOT_ACROSS_TREES`). Derived: written only by `src/lib/item-candidates.ts`.
   candidateTrees      Int      @default(0)
+  // The copy is the **main type** of its leading stamp (#2873), not an unsettled variant of it. Read
+  // only while that stamp is an umbrella that can also be the main type (`Stamp.canBeMainType`);
+  // otherwise ignored. Copies that existed when the option was turned on keep false — unsettled, as
+  // before (the owner, 2026-12-07); a copy filed under such an umbrella afterwards starts true. Written
+  // with the leading entry by `src/lib/item-stamps.ts`.
+  asMainType          Boolean  @default(false)
   notes               String?
   // Physical storage: at most one assignable `Location` per copy, plus an optional
   // free-text identifier within that location (e.g. a page/pocket ref like `A234`),

@@ -1586,6 +1586,9 @@ export async function updateStampWithCatalog(
     // default. Top-level stamps are always forced back to null on both fields.
     subtypeId?: string | null;
     actsAsVariantOverride?: boolean | null;
+    /** Whether the stamp, as an umbrella, can also be the main type (#2873). `undefined` leaves it
+     *  untouched — callers whose form does not render it. */
+    canBeMainType?: boolean;
     /** What becomes of the parent's own catalogue prices when this edit makes the stamp its first
      *  variant (#1573) — see {@link settleUmbrellaPrices}. Omitted, they are kept, as before. */
     umbrellaPrices?: UmbrellaPricesPolicy;
@@ -1656,6 +1659,9 @@ export async function updateStampWithCatalog(
         // Omit when undefined so callers that don't manage the field leave it untouched;
         // a blank string clears it to null.
         ...(data.colnectId !== undefined ? { colnectId: data.colnectId || null } : {}),
+        // Turning it on or off changes no copy (#2873; the owner, 2026-12-07): the copies already
+        // filed under the umbrella keep what they say, which for every one of them is *unsettled*.
+        ...(data.canBeMainType !== undefined ? { canBeMainType: data.canBeMainType } : {}),
         // The six catalogue attributes (#736) and the issue format (#2439), on the same rule: a key
         // absent from `data` is a field the caller's form did not render, and its stored value is
         // not touched.
@@ -1712,6 +1718,21 @@ export async function updateStampWithCatalog(
   // Catalog numbers may have changed → refresh the denormalized sort key (#181).
   await recomputeStampSortKeys(collectionId, [stampId]);
   return { umbrellas };
+}
+
+/** Whether a stamp is an umbrella, and whether it can also be the main type (#2873) — what the stamp
+ *  form needs to offer the option, which only an umbrella has. */
+export async function getStampMainTypeOption(
+  ownerId: string,
+  stampId: string
+): Promise<{ isUmbrella: boolean; canBeMainType: boolean }> {
+  const collectionId = await resolveStampCollection(stampId);
+  await assertCollectionOwner(ownerId, collectionId);
+  const stamp = await prisma.stamp.findUniqueOrThrow({
+    where: { id: stampId },
+    select: { canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
+  });
+  return { isUmbrella: isUnknownVariantStamp(stamp), canBeMainType: stamp.canBeMainType };
 }
 
 /** A recorded cell as an input shows it: the amount at 2 dp, or a mark as it is typed (`-`, `?`). */

@@ -31,7 +31,8 @@ export function isAcrossTrees(candidateTrees: number): boolean {
 
 /**
  * `Item` fragment: the copy's **variant is to settle** — it has a candidate set, or it points at an
- * unknown-variant umbrella (a stamp with a variant child, ADR-0010 §3). The filter the Copies list
+ * unknown-variant umbrella (a stamp with a variant child, ADR-0010 §3) and is not its main type
+ * (#2873). The filter the Copies list
  * and `list_holdings` narrow by.
  */
 export const VARIANT_TO_SETTLE: Prisma.ItemWhereInput = {
@@ -48,6 +49,8 @@ export const VARIANT_TO_SETTLE: Prisma.ItemWhereInput = {
           },
         },
       },
+      // …unless it is that umbrella's main type, where the umbrella can also be one (#2873).
+      NOT: { asMainType: true, stamp: { canBeMainType: true } },
     },
   ],
 };

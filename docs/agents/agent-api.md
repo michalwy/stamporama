@@ -4016,3 +4016,16 @@ thirteen operations*, *the document carries twenty-five operations*, and *the do
 twenty-six operations* — which #1037 left standing here although it made the count twenty-seven. What is unchanged is that `build([])` is still the right way to ask what an
 empty document looks like — that is a question about the generator, and `tests/unit/agent-api-openapi.test.ts`
 asks it of a fixture list rather than of the registry.
+
+## An umbrella that can also be the main type (#2873)
+
+The collector asked that the MCP server cover the whole feature. `get_stamp` carries `canBeMainType`
+on an umbrella (absent on any other stamp) and `update_stamp` sets it with `can_be_main_type`,
+refused on a stamp with no variants. `get_catalog_prices` marks such an umbrella's row `mainType` (its
+prices are the main type's) and follows it with a row of the same `stampId` marked `unsettled`;
+`set_catalog_prices` and `clear_catalog_prices` take `unsettled: true` to write that price instead,
+refusing a cell on any other stamp. The write goes through `setVariantCatalogPrice` with the grid's
+pseudo row id, so the boundary guard's single price write still holds. `get_copy` reports `mainType`
+on a copy filed as the main type (and no `unknownVariant` / `variantToSettle`), and `set_copy_stamp`
+takes `main_type` — only with one stamp that can be the main type. Covered by
+`tests/integration/agent-api-umbrella-main-type.test.ts`.

@@ -442,6 +442,9 @@ export interface AgentStampDetail {
   /** The form the stamp was issued in (#2439) — `Souvenir sheet`, `Booklet pane` — by its name in
    *  `issueFormats`. Absent on an ordinary stamp, which has none (#2445). */
   readonly issueFormat?: string;
+  /** On an umbrella only — a stamp with variants — whether it can also be the main type (#2873):
+   *  true or false. Absent on every other stamp, which has no such option. */
+  readonly canBeMainType?: boolean;
   readonly widthMm?: number;
   readonly heightMm?: number;
   readonly copies: AgentCopyCounts;
@@ -880,6 +883,9 @@ export interface AgentCopyDetail {
   /** The copy is filed on a base stamp that has variants, so which variant it is has not been
    *  decided (ADR-0007 §2). */
   readonly unknownVariant?: boolean;
+  /** The copy is filed as the **main type** of an umbrella that can also be one (#2873) — Fischer's
+   *  768 itself rather than an unsettled 768 or 768a — so its variant is settled. Absent otherwise. */
+  readonly mainType?: boolean;
   /** Which variant the copy is has still to be settled: it is filed on an umbrella
    *  (`unknownVariant`) or identified as one of several `candidates` (#1651). */
   readonly variantToSettle?: boolean;
@@ -923,6 +929,8 @@ export interface CopyRow extends CandidateSetRow {
   readonly stampId: string;
   readonly stampName: string | null;
   readonly unknownVariant: boolean;
+  /** Filed as its umbrella's main type (#2873); absent on rows that predate it. */
+  readonly mainType?: boolean;
   readonly subtype: { readonly name: string; readonly isDefault: boolean } | null;
   readonly sold: boolean;
   readonly catalogNumbers: readonly { readonly catalogVendorId: string; readonly number: string }[];
@@ -977,6 +985,7 @@ export function copyDetail(
     stampId: row.stampId,
     stamp: row.stampName ?? undefined,
     unknownVariant: row.unknownVariant || undefined,
+    mainType: row.mainType || undefined,
     variantToSettle: row.unknownVariant || (row.candidates?.length ?? 0) > 1 || undefined,
     candidates: candidateSet(row, context.candidateLabels),
     subtype: subtypeName(row.subtype) ?? undefined,
