@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import { clickIsTheRowsRule } from "@/lib/row-click-rule";
 
 /**
  * **Clicking a list row opens that record's page** (#1591) — the click half of it, shared by every
@@ -23,6 +24,10 @@ import type { CSSProperties, MouseEvent, ReactNode } from "react";
  *   dialog closed. A portal is caught by the row not containing the target; an in-place dialog,
  *   backdrop and popover alike, by being `position: fixed`, which every overlay here is.
  * - **The end of a text selection.** Dragging across a row to copy a name is a read.
+ * - **A press that began on a control.** Pressing in a price input and dragging out over the row to
+ *   select the old price fires `click` on the row (the common ancestor of press and release), and
+ *   an input's own selection is not in `window.getSelection()` — so the press must be the row's too
+ *   (#2865).
  *
  * A modified click (⌘, Ctrl, Shift) and the middle button open the page in a **new tab**, as they
  * would on a link (#557). The real link for the browser's own context menu is {@link RowTitleLink}
@@ -54,22 +59,44 @@ export function useRowOpen(href: string | null | undefined) {
  *  own background, which every one of these rows already draws. */
 export const ROW_OPEN_STYLE: CSSProperties = { cursor: "pointer" };
 
-const ROW_CONTROL =
-  'a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="menuitem"], [role="checkbox"], [contenteditable="true"]';
+/**
+ * Where the mouse button last went down, so a click can be judged by **both** its ends (#2865): a
+ * press inside a price input, dragged out over the row to select the old price, ends in a `click`
+ * on the row itself. Captured on the document, ahead of any handler, and cleared once the click has
+ * bubbled past every row, so a later keyboard or scripted click is not judged by a stale press.
+ */
+let lastPress: Element | null = null;
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "mousedown",
+    (event) => {
+      lastPress = event.target instanceof Element ? event.target : null;
+    },
+    { capture: true, passive: true },
+  );
+  document.addEventListener("click", () => (lastPress = null), {
+    passive: true,
+  });
+  document.addEventListener("auxclick", () => (lastPress = null), {
+    passive: true,
+  });
+}
 
 /** Whether a click on a row was the row's own — nothing on it wanted it (see {@link useRowOpen}).
  *  Exported for a row that opens a dialog rather than a page (the Packing supplies summary, #2195). */
 export function clickIsTheRows(event: MouseEvent<HTMLElement>): boolean {
   if (event.defaultPrevented) return false;
   const row = event.currentTarget;
-  const target = event.target;
-  if (!(target instanceof Element) || !row.contains(target)) return false;
-  for (let el: Element | null = target; el && el !== row; el = el.parentElement) {
-    if (el.matches(ROW_CONTROL)) return false;
-    if (getComputedStyle(el).position === "fixed") return false;
-  }
   const selection = window.getSelection();
-  return !selection || selection.isCollapsed || selection.toString() === "";
+  return clickIsTheRowsRule<Element>({
+    row,
+    releaseTarget: event.target instanceof Element ? event.target : null,
+    pressTarget: lastPress,
+    contains: (node) => row.contains(node),
+    isOverlay: (node) => getComputedStyle(node).position === "fixed",
+    textSelected:
+      !!selection && !selection.isCollapsed && selection.toString() !== "",
+  });
 }
 
 /**
