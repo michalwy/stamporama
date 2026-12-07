@@ -5,6 +5,7 @@ import {
   catalogueFillGroups,
   multipliedCatalogueValue,
   needsCatalogueValue,
+  unpricedVariantTreeLine,
   type FillableLotLine,
 } from "../../src/lib/lot-catalogue-fill";
 
@@ -94,6 +95,38 @@ describe("catalogueFillEntries", () => {
       line("4", { unknownVariant: true }),
     ]);
     assert.deepEqual(entries, []);
+  });
+});
+
+describe("unpricedVariantTreeLine (#2863)", () => {
+  it("names the first unpriced unknown-variant line — the copy whose value is its variants'", () => {
+    const found = unpricedVariantTreeLine([
+      line("a", { unpriced: false }),
+      line("b", { unknownVariant: true }),
+      line("c", { unknownVariant: true }),
+    ]);
+    assert.equal(found?.id, "b");
+  });
+
+  it("is null where no line is an unknown variant", () => {
+    assert.equal(unpricedVariantTreeLine([line("a"), line("b", { unpriced: false })]), null);
+  });
+
+  it("leaves out an unknown variant already valued, marked, or at an unsettled condition", () => {
+    assert.equal(
+      unpricedVariantTreeLine([
+        line("a", { unknownVariant: true, unpriced: false }),
+        line("b", { unknownVariant: true, mark: "nonexistent" }),
+        line("c", { unknownVariant: true, conditionId: null }),
+      ]),
+      null
+    );
+  });
+
+  it("is the line catalogueFillEntries leaves out, so a caller with no entries can open the grid", () => {
+    const lines = [line("a", { unknownVariant: true })];
+    assert.deepEqual(catalogueFillEntries(lines), []);
+    assert.equal(unpricedVariantTreeLine(lines)?.id, "a");
   });
 });
 

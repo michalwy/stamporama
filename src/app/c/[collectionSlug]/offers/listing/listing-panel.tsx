@@ -51,7 +51,8 @@ import { useListingQueue } from "./use-listing-queue";
 import { useLinkAllWalk } from "./use-link-all-walk";
 import { AuctionLotCatalogValuesDialog } from "@/app/c/[collectionSlug]/auctions/auction-lot-catalog-values-dialog";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
-import { catalogueFillEntries, type CatalogueFillLine } from "@/lib/lot-catalogue-fill";
+import { catalogueFillEntries, unpricedVariantTreeLine, type CatalogueFillLine } from "@/lib/lot-catalogue-fill";
+import { useVariantPriceGrid } from "@/app/c/[collectionSlug]/shared/use-variant-price-grid";
 import { MATCH_ELEMENT_ID } from "../assistant-match-handoff";
 import { linkWalkSummary } from "@/lib/link-all-walk";
 import { listingRunLabel, listingRunSummary } from "@/lib/listing-runs";
@@ -524,8 +525,13 @@ export function ListingPanel({
   const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
   const areaNameById = new Map(areas.map((a) => [a.id, a.name]));
   const [fillFor, setFillFor] = useState<{ offer: PrepareOffer; lines: CatalogueFillLine[] } | null>(null);
+  // The variant price grid (#618), for a copy whose value is its variants' (#2863).
+  const variantPrices = useVariantPriceGrid({ onSaved: refresh });
   /** The row's Catalogue `—`: its copies read as fill lines, and the window opened over the ones
-   *  missing a value — or a word on why there is nothing to type. */
+   *  missing a value. Where the only gap is an unknown-variant copy with no variant priced (#2863),
+   *  the variant price grid opens over that copy's tree instead — narrowed to its condition,
+   *  certificate and format, as the Items window's *Price variants* opens it — since the fill window
+   *  has no field for a value that is its variants'. A word only where there is truly nothing. */
   async function openFill(offer: PrepareOffer) {
     const res = await fetch(`/api/collections/${collectionId}/offers/catalogue-fill?ids=${offer.id}`);
     if (!res.ok) {
@@ -533,14 +539,22 @@ export function ListingPanel({
       return;
     }
     const lines: CatalogueFillLine[] = (await res.json()).offers?.[offer.id] ?? [];
-    if (catalogueFillEntries(lines).length === 0) {
-      toast({
-        message:
-          "Nothing to type here: every copy has a value, or its stamp is still to be settled — an unknown variant takes its variants' values.",
-      });
+    if (catalogueFillEntries(lines).length > 0) {
+      setFillFor({ offer, lines });
       return;
     }
-    setFillFor({ offer, lines });
+    const tree = unpricedVariantTreeLine(lines);
+    if (tree?.conditionId) {
+      variantPrices.open(
+        { kind: "stamp", stampId: tree.stampId, subtree: true },
+        { conditionId: tree.conditionId, certificateStatusId: tree.certificateStatusId, formatId: tree.formatId }
+      );
+      return;
+    }
+    toast({
+      message:
+        "Nothing to type here: every copy has a catalogue value or a catalogue mark, or its condition is not settled.",
+    });
   }
 
   /* ── Link all without the Items window (#2820) ───────────────────────────────────────────────── */
@@ -1397,6 +1411,7 @@ export function ListingPanel({
           onConfirm={publish}
         />
       )}
+      {variantPrices.dialog}
       {fillFor && (
         <AuctionLotCatalogValuesDialog
           collectionId={collectionId}
