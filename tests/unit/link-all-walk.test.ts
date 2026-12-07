@@ -1,7 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  LINK_WALK_GAP_JITTER_MS,
   LINK_WALK_MIN_GAP_MS,
+  linkWalkGapMs,
   linkWalkStamps,
   linkWalkSummary,
   linkWalkWaitMs,
@@ -86,6 +88,12 @@ describe("linkWalkWaitMs (#2842)", () => {
     assert.equal(linkWalkWaitMs(10_000, 13_000, 8_000), 5_000);
     assert.equal(linkWalkWaitMs(10_000, 18_000, 8_000), 0);
     assert.equal(linkWalkWaitMs(10_000, 30_000, 8_000), 0, "a page matched slowly holds nothing back");
+  });
+  it("draws each gap from the minimum up to the jitter on top", () => {
+    assert.equal(linkWalkGapMs(() => 0), LINK_WALK_MIN_GAP_MS);
+    assert.equal(linkWalkGapMs(() => 0.999999), LINK_WALK_MIN_GAP_MS + LINK_WALK_GAP_JITTER_MS);
+    assert.equal(LINK_WALK_MIN_GAP_MS, 3_000);
+    assert.equal(LINK_WALK_GAP_JITTER_MS, 2_000);
   });
   it("defaults to the walk's own gap", () => {
     assert.equal(linkWalkWaitMs(0, 0), LINK_WALK_MIN_GAP_MS);

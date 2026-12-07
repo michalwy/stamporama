@@ -72,7 +72,16 @@ export function linkWalkSummary(waiting: number, linked: number, skipped: number
  * next — time spent matching on a page counts towards it, so a stamp that took longer than this to
  * match opens the next search at once.
  */
-export const LINK_WALK_MIN_GAP_MS = 8_000;
+export const LINK_WALK_MIN_GAP_MS = 3_000;
+
+/** A random extra added to the gap, drawn afresh for each opening (the owner, 2026-12-07, #2854), so the
+ *  opens do not fall on a fixed rhythm. */
+export const LINK_WALK_GAP_JITTER_MS = 2_000;
+
+/** One opening's gap: the minimum plus a random 0–`LINK_WALK_GAP_JITTER_MS` (`random` is `Math.random`'s shape). */
+export function linkWalkGapMs(random: () => number = Math.random): number {
+  return LINK_WALK_MIN_GAP_MS + Math.floor(random() * (LINK_WALK_GAP_JITTER_MS + 1));
+}
 
 /** How long to hold the next search back: what is left of the gap since the last one opened, or 0. */
 export function linkWalkWaitMs(lastOpenedAt: number | null, now: number, gap: number = LINK_WALK_MIN_GAP_MS): number {
