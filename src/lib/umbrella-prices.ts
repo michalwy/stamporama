@@ -125,3 +125,46 @@ export async function wouldActAsVariant(
   });
   return subtype?.actsAsVariant ?? false;
 }
+
+/**
+ * Set the "can also be the main type" option (#2873) of a stamp the same write has just given a
+ * variant, from the add-variant screens' *Parent is also the main type* box and `add_stamp_variants`
+ * (#2877; the owner, 2026-12-08) — so the collector says it while adding the variant rather than
+ * reopening the parent afterwards. Run inside that write's transaction, **after** the variants exist.
+ *
+ * `undefined` leaves the option alone. Only an umbrella has the option, so `true` on a stamp that is
+ * still none — every new child a non-variant kind, an error or an overprint — refuses the whole
+ * write; `false` there has nothing to turn off. As with the stamp form, turning it on or off changes
+ * no copy already filed under the stamp.
+ */
+export async function applyParentMainTypeOption(
+  db: DbTransaction,
+  stampId: string,
+  canBeMainType: boolean | undefined
+): Promise<void> {
+  if (canBeMainType === undefined) return;
+  const stamp = await db.stamp.findUniqueOrThrow({
+    where: { id: stampId },
+    select: { canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
+  });
+  if (!isUnknownVariantStamp(stamp)) {
+    if (!canBeMainType) return;
+    throw new Error(
+      "Only a stamp with variants can also be the main type, and none of the new stamps is a variant."
+    );
+  }
+  if (stamp.canBeMainType === canBeMainType) return;
+  await db.stamp.update({ where: { id: stampId }, data: { canBeMainType } });
+}
+
+/**
+ * The umbrella-prices policy (#1573) for a write that also says whether the parent is the main type
+ * (#2877). Said **yes**, the parent's own prices are the main type's prices (#2873), which is why they
+ * are kept and the collector is not asked whether to clear them.
+ */
+export function umbrellaPolicyWithMainType(
+  policy: UmbrellaPricesPolicy | undefined,
+  parentCanBeMainType: boolean | undefined
+): UmbrellaPricesPolicy {
+  return parentCanBeMainType === true ? "keep" : (policy ?? "keep");
+}

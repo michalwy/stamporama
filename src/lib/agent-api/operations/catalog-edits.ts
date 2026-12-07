@@ -810,6 +810,37 @@ export async function addStampVariantsFromParams(
   const subtypeRef = optionalString(params, "subtype");
   const subtypeId = subtypeRef !== null ? await resolveSubtype(context, subtypeRef) : null;
 
+  // The base stamp's "can also be the main type" option, set with the run (#2877; the owner,
+  // 2026-12-08) — the add-variant dialogs' *Parent is also the main type* box. Only an umbrella has
+  // it, so yes is refused up front when the base stamp has no variant and these are not variants.
+  const baseCanBeMainType = optionalBoolean(params, "base_can_be_main_type");
+  if (baseCanBeMainType === true) {
+    const kind =
+      subtypeId ??
+      (
+        await prisma.stampSubtype.findFirst({
+          where: { collectionId: context.collectionId, isDefault: true },
+          select: { id: true },
+        })
+      )?.id ??
+      null;
+    const kindIsVariant = kind
+      ? ((await prisma.stampSubtype.findUnique({ where: { id: kind }, select: { actsAsVariant: true } }))
+          ?.actsAsVariant ?? false)
+      : false;
+    if (!kindIsVariant) {
+      const flags = await prisma.stamp.findUniqueOrThrow({
+        where: { id: stamp.id },
+        select: { variants: { select: VARIANT_FLAG_SELECT } },
+      });
+      if (!isUnknownVariantStamp(flags)) {
+        throw invalidRequest(
+          '"base_can_be_main_type" is an umbrella\'s option, and the base stamp has no variants while these are not variants either — their subtype does not act as a variant. Pick a variant `subtype`, or leave the option out. Nothing was changed.'
+        );
+      }
+    }
+  }
+
   await refuseDuplicates(
     context,
     { areaId: issue.collectionAreaId, issueId },
@@ -823,7 +854,13 @@ export async function addStampVariantsFromParams(
     context.collectionId,
     issueId,
     stamp.id,
-    { catalogVendorId, numbers: parsed.numbers, subtypeId, umbrellaPrices: "keep" }
+    {
+      catalogVendorId,
+      numbers: parsed.numbers,
+      subtypeId,
+      umbrellaPrices: "keep",
+      ...(baseCanBeMainType !== null ? { parentCanBeMainType: baseCanBeMainType } : {}),
+    }
   );
   const header = await loadCollectionHeader(context);
   return {
@@ -831,7 +868,9 @@ export async function addStampVariantsFromParams(
     issueId,
     path: collectionPath(header, `/stamps/${stamp.id}`),
     createdStamps: await createdStamps(context, stampIds),
-    ownPricesKept: ownPricesKept(umbrellas),
+    // Kept as the main type's own prices (#2873) when the base stamp is said to be one — nothing to
+    // ask the collector about.
+    ownPricesKept: baseCanBeMainType === true ? null : ownPricesKept(umbrellas),
   };
 }
 
@@ -876,6 +915,14 @@ export const addStampVariantsOperation: Operation = {
       description: "What kind of variant these are — a subtype from `get_collection_vocabulary`, by name or id (`Color`, `Perforation`, `Forgery`). Defaults to the collection's default subtype.",
     },
     {
+      name: "base_can_be_main_type",
+      in: "body",
+      type: "boolean",
+      required: false,
+      description:
+        "Sets the base stamp's umbrella option with the run, as the dialog's *Parent is also the main type* box — `update_stamp`'s `can_be_main_type`: true when the catalogue prices the base number as a stamp of its own beside these variants (Fischer 768 and 768a), so its own catalogue prices are the main type's and are kept. Left out, the option is not touched. True is refused when neither the base stamp nor the new stamps make it an umbrella (a non-variant `subtype`). Changes no copy already filed under the base stamp.",
+    },
+    {
       name: "issue_id",
       in: "body",
       type: "string",
@@ -886,7 +933,7 @@ export const addStampVariantsOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "`createdStamps` — each variant created, with its id and catalogue numbers, in order — and the base stamp's `path` in the app. `ownPricesKept` is null unless these were the base stamp's first variants while it carried catalogue prices of its own: then it gives their `priceCount` and `editions`, which were left in place and now override the value rolled up from the variants.",
+      "`createdStamps` — each variant created, with its id and catalogue numbers, in order — and the base stamp's `path` in the app. `ownPricesKept` is null unless these were the base stamp's first variants while it carried catalogue prices of its own: then it gives their `priceCount` and `editions`, which were left in place and now override the value rolled up from the variants. With `base_can_be_main_type` true it is null: those prices are the main type's.",
   },
   handler: async (context, params) => addStampVariantsFromParams(context, params),
 };

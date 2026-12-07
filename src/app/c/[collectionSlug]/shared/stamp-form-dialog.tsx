@@ -46,6 +46,7 @@ import { sizePairFromFields, stampSizePresetPair } from "@/lib/stamp-size-preset
 import { useToast } from "@/app/toast-provider";
 import { useParams } from "next/navigation";
 import { Tooltip } from "./tooltip";
+import { ParentMainTypeCheckbox } from "./parent-main-type-checkbox";
 import { formatSizeMm, formatStampSize } from "@/lib/stamp-size";
 import { Segmented } from "./segmented";
 import { CatalogDuplicateWarningIcon } from "./catalog-duplicate-warning";
@@ -712,6 +713,12 @@ export function StampFormDialog(props: StampFormDialogProps) {
   const inheritLabel = selectedSubtype
     ? ` (${selectedSubtype.actsAsVariant ? "variant" : "not a variant"})`
     : "";
+  // Whether the stamp being added acts as a variant — its override, else its subtype's flag — which
+  // decides whether the parent becomes an umbrella and so is offered *Parent is also the main type*
+  // (#2877).
+  const addedParentId = addProps ? (addProps.prefilledParentStampId || selectedParentId || null) : null;
+  const newStampIsVariant =
+    overrideValue === "true" ? true : overrideValue === "false" ? false : !!selectedSubtype?.actsAsVariant;
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -1323,6 +1330,15 @@ export function StampFormDialog(props: StampFormDialogProps) {
                   ]}
                 />
               </div>
+            )}
+
+            {/* The same option set from here, while adding the variant (#2877). */}
+            {addProps && isChildContext && (
+              <ParentMainTypeCheckbox
+                parentStampId={addedParentId}
+                newStampIsVariant={newStampIsVariant}
+                disabled={isPending}
+              />
             )}
 
             {/* An umbrella that is also a stamp of its own (#2873): Fischer's 768 beside 768a. Off,
