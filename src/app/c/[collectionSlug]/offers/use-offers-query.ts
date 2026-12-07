@@ -28,6 +28,7 @@ import type {
 import type { ListingYearFacet } from "@/lib/listing-year-facets";
 import { lotsAwaitingPhotos, lotsDoneWaiting } from "@/lib/lot-photo-wait";
 import { READY_WAIT_POLL_MS, useLotPoll } from "./use-lot-poll";
+import { settleListingPrice } from "./listing/listing-price-refresh";
 import type { CatalogueFillLine } from "@/lib/lot-catalogue-fill";
 import type { ListedElsewhereEntry } from "@/lib/listed-elsewhere";
 import type { OwnOffers } from "@/lib/copy-open-offers";
@@ -1000,38 +1001,15 @@ export function useInvalidateOffers() {
         ? queryClient.invalidateQueries(filters)
         : invalidateWithoutActionItems(queryClient, filters);
     },
-    /** A price typed on the Prepare screen (#1894): written into the row in place, and every other
-     *  offer read marked stale. Refetching the screen itself would rebuild every loaded page — a
-     *  valuation and a photo plan per row — for each of a run of prices typed one after another, and
-     *  nothing else on its row follows from the price but what the row works out itself. */
+    /** A price typed on a Listing row (#1894): written into the row in place, the Listing's other
+     *  cached tabs and filters dropped so they read afresh (#2857), every other offer read marked
+     *  stale — see {@link settleListingPrice}. */
     settlePreparePrice: (
       collectionId: string,
       offerId: string,
       field: "price" | "startingPrice",
       value: string | null
-    ) => {
-      queryClient.setQueriesData<InfiniteData<{ items: PrepareOffer[]; nextCursor: string | null }>>(
-        { queryKey: ["offers", collectionId, "prepare"] },
-        (data) =>
-          data && {
-            ...data,
-            pages: data.pages.map((page) => ({
-              ...page,
-              items: page.items.map((o) =>
-                o.id !== offerId
-                  ? o
-                  : field === "price"
-                    ? { ...o, price: value ?? "0.00" }
-                    : { ...o, startingPrice: value }
-              ),
-            })),
-          }
-      );
-      return queryClient.invalidateQueries({
-        queryKey: offerKeys.all(collectionId),
-        predicate: (query) => query.queryKey[2] !== "prepare",
-      });
-    },
+    ) => settleListingPrice(queryClient, collectionId, offerId, field, value),
     /** A Colnect market read kept from a Prepare row (#2808): that row's market line written in place,
      *  and no other Prepare row read again — a read is not a price. */
     settlePrepareMarket: (collectionId: string, offerId: string, colnectMarket: PrepareOffer["colnectMarket"]) => {
