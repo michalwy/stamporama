@@ -37,7 +37,7 @@ async function call(token: string, method: Method, path: string, body?: unknown)
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const response = await HANDLERS[method](request, {
-    params: Promise.resolve({ path: path.split("/").filter(Boolean) }),
+    params: Promise.resolve({ path: path.split("?")[0].split("/").filter(Boolean) }),
   });
   return { status: response.status, body: (await response.json()) as unknown };
 }
