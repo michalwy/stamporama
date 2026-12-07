@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { linkWalkStamps, linkWalkWaitMs, type LinkWalkStamp } from "@/lib/link-all-walk";
+import { linkWalkGapMs, linkWalkStamps, linkWalkWaitMs, type LinkWalkStamp } from "@/lib/link-all-walk";
 import { useAssistantMatch, useAssistantMatchSignal } from "../assistant-match-handoff";
 import { fetchOfferDetail, offerKeys, useInvalidateOffers } from "../use-offers-query";
 
@@ -76,7 +76,7 @@ export function useLinkAllWalk(collectionId: string) {
         return;
       }
       const now = Date.now();
-      const wait = linkWalkWaitMs(lastOpenedAt.current, now);
+      const wait = linkWalkWaitMs(lastOpenedAt.current, now, linkWalkGapMs());
       if (wait === 0) {
         setWalk({ ...from, ...counted, current: next, waiting: rest, heldUntil: null });
         open(next);
