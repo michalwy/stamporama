@@ -34,6 +34,8 @@ import type {
   VariantPriceScope,
 } from "@/lib/variant-prices";
 import { formControl } from "@/app/control-style";
+import { ROW_CHIP } from "./chip-styles";
+import { CertificateStatusChip, ConditionChip } from "./dictionary-chip";
 
 /**
  * The variant price grid (#618): a grid over a **tree**, because that is the shape of the source.
@@ -286,7 +288,6 @@ function VariantPriceGrid({
   const isLocked = (row: VariantPriceGridData["rows"][number]) =>
     !row.identified && !unlocked.has(row.stampId);
 
-  const edition = grid.editions.find((e) => e.editionId === editionId) ?? null;
   const inputRefs = useRef<Map<string, HTMLInputElement | null>>(new Map());
 
   /** Every cell that can be typed in, **down each condition column in turn** (#626/#232). Locked
@@ -581,51 +582,75 @@ function VariantPriceGrid({
 
   const activeFormat = grid.formats.find((f) => f.id === formatId) ?? null;
 
-  /** What a narrowed grid is scoped to, in the collector's own words (#633): the fixed axes have no
-   *  controls left to read them off, and a single unlabelled column says nothing about which
-   *  certificate or format its figures are for. Null is *no certificate* and *single*, each named
-   *  rather than left blank — a blank reads as "not answered". */
-  const narrowedLabel = narrowed
-    ? [
-        conditions[0]?.name,
-        narrowed.certificateStatusId
-          ? (grid.certificateStatuses.find((c) => c.id === narrowed.certificateStatusId)?.name ??
-            "certificate")
-          : "no certificate",
-        narrowed.formatId
-          ? (grid.formats.find((f) => f.id === narrowed.formatId)?.name ?? "format")
-          : "single",
-      ]
-        .filter(Boolean)
-        .join(" · ")
+  /** What a narrowed grid is scoped to (#633), drawn as chips (#2870): the fixed axes have no
+   *  controls left to read them off, and a single column says nothing about which certificate or
+   *  format its figures are for. Null is *no certificate* and *single*, each named rather than left
+   *  blank — a blank reads as "not answered". */
+  const narrowedCertificate = narrowed?.certificateStatusId
+    ? (grid.certificateStatuses.find((c) => c.id === narrowed.certificateStatusId) ?? null)
+    : null;
+  const narrowedFormat = narrowed?.formatId
+    ? (grid.formats.find((f) => f.id === narrowed.formatId) ?? null)
     : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-      <p style={{ ...MUTED, margin: 0 }}>
-        {grid.scopeLabel}. Every figure is saved as you leave the cell — there is nothing to submit,
-        and <em>Done</em> only closes. Clear a cell to remove the price; an empty cell records
-        nothing. Type <code>-</code> where the catalogue prints — and <code>?</code> where it prints
-        ?: neither is asked for again. Tab moves down a condition column and off the last cell onto <em>Done</em>; Enter
-        saves the cell and closes. An <em>umbrella</em> row shows what its variants roll up to and
-        is read-only until you unlock it.
-      </p>
+      {/* The scope, then the condition / certificate / format a narrowed grid is fixed to (#633),
+          as the app's own chips (#2870) — the condition in its colour, as on every list row. */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.375rem" }}>
+        <strong style={{ fontSize: "0.875rem" }}>{grid.scopeLabel}</strong>
+        {narrowed && conditions[0] && (
+          <>
+            <span style={MUTED}>for</span>
+            <ConditionChip
+              collectionId={grid.collectionId}
+              conditionId={conditions[0].id}
+              label={conditions[0].abbreviation || conditions[0].name}
+              tooltip={conditions[0].name}
+            />
+            <CertificateStatusChip
+              collectionId={grid.collectionId}
+              certificateStatusId={narrowed.certificateStatusId}
+              label={
+                narrowed.certificateStatusId
+                  ? narrowedCertificate?.abbreviation || narrowedCertificate?.name || "Certificate"
+                  : "No cert."
+              }
+              tooltip={
+                narrowed.certificateStatusId
+                  ? (narrowedCertificate?.name ?? "Certificate")
+                  : "No certificate"
+              }
+            />
+            {/* Formats have no colour of their own: the neutral row chip. */}
+            <Tooltip content={narrowedFormat ? narrowedFormat.name : "Single stamp"}>
+              <span style={ROW_CHIP}>
+                {narrowedFormat ? narrowedFormat.abbreviation || narrowedFormat.name : "Single"}
+              </span>
+            </Tooltip>
+          </>
+        )}
+      </div>
 
-      {narrowedLabel && (
-        // What the offer asked about, and the whole of what this grid draws (#633). The tree is
-        // still priced at every other axis from the Issues list or the variant-price worklist —
-        // said here, because a grid with one column and no controls otherwise reads as a grid that
-        // has lost them.
-        <p style={{ ...MUTED, margin: 0 }}>
-          {/* Worded for the copy in hand rather than for a listing: an umbrella's scan tile opens
-              the same narrowing (#1317). */}
-          Scoped to the copy in hand: <strong>{narrowedLabel}</strong>. Its other conditions,
-          certificates and formats are priced from the Issues list or from Catalog → Variant prices.
-          {/* The format tabs carried this line, and a grid fixed to a multiple still draws derived
-              cells — so it comes with the scope instead. */}
-          {narrowed?.formatId
-            ? " Greyed values are derived from the single's price by this format's multiplier — nothing is stored until you type over one."
-            : null}
+      {/* One line, the details behind the ⓘ (#2870): the paragraph this replaces was read once and
+          then scrolled past on every opening. Not focusable — the grid's Tab walk is its own (#626). */}
+      <p style={{ ...MUTED, margin: 0, display: "flex", alignItems: "center", gap: "0.375rem" }}>
+        Saved as you leave each cell.
+        <Tooltip content={HELP_TIP} align="start">
+          <span
+            role="img"
+            aria-label="How this grid works"
+            style={{ display: "inline-flex", cursor: "help" }}
+          >
+            <Icon name="info" size="xs" />
+          </span>
+        </Tooltip>
+      </p>
+      {narrowed?.formatId && (
+        // A grid fixed to a multiple still draws derived cells, so it says what the grey means.
+        <p style={{ ...MUTED, margin: 0, fontSize: "0.75rem" }}>
+          Greyed values are derived from the single&apos;s price — nothing is stored until you type
+          over one.
         </p>
       )}
 
@@ -881,13 +906,12 @@ function VariantPriceGrid({
           <p style={{ ...MUTED, margin: "0.5rem 0 0", fontSize: "0.6875rem" }}>
             {activeFormat ? (
               <>
-                {activeFormat.name}. Greyed values are derived from the single&apos;s price by this
-                format&apos;s multiplier — nothing is stored until you type over one.
+                {activeFormat.name}. Greyed values are derived from the single&apos;s price — nothing
+                is stored until you type over one.
               </>
             ) : (
               <>
-                Single. What a catalogue quotes, and what every other format&apos;s value is derived
-                from by its multiplier.
+                Single — what the catalogue quotes; other formats derive from it.
               </>
             )}
           </p>
@@ -901,9 +925,12 @@ function VariantPriceGrid({
               <th style={thStampStyle}>Stamp</th>
               {conditions.map((cond) => (
                 <th key={cond.id} style={thCondStyle}>
-                  <Tooltip content={cond.name}>
-                    <span>{cond.abbreviation}</span>
-                  </Tooltip>
+                  <ConditionChip
+                    collectionId={grid.collectionId}
+                    conditionId={cond.id}
+                    label={cond.abbreviation || cond.name}
+                    tooltip={cond.name}
+                  />
                 </th>
               ))}
             </tr>
@@ -1044,14 +1071,20 @@ function VariantPriceGrid({
         </table>
       </div>
 
-      {edition && (
-        <p style={{ ...MUTED, margin: 0, fontSize: "0.6875rem" }}>
-          Figures are in {edition.currency}, on {edition.catalogLabel} {edition.year}.
-        </p>
-      )}
     </div>
   );
 }
+
+/** The ⓘ's text (#2870): everything the dialog used to say up front, one fact per line. */
+const HELP_TIP = (
+  <ul style={{ margin: 0, paddingLeft: "1rem", maxWidth: "22rem" }}>
+    <li>Saved when you leave a cell; Done only closes. Clear a cell to remove its price.</li>
+    <li>Type - or ? where the catalogue prints them; neither is asked for again.</li>
+    <li>Tab goes down a condition column, then to Done. Enter saves the cell and closes.</li>
+    <li>Umbrella rows show the lowest of their variants and are read-only until unlocked.</li>
+    <li>Other conditions, certificates and formats: Issues list or Catalog → Variant prices.</li>
+  </ul>
+);
 
 const MUTED: React.CSSProperties = {
   color: "var(--color-text-muted)",

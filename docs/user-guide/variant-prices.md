@@ -12,7 +12,9 @@ read-and-write token can fill and clear the same cells for you, from a catalogue
 ## The grid
 
 Rows are the stamp tree, indented exactly as the Issues list draws it. Columns are your
-conditions. Cells are the prices.
+conditions, each headed by its coloured condition chip. Cells are the prices. A single line
+above the grid reminds you that each cell is saved as you leave it; the **ⓘ** beside it holds
+the typing rules below in short.
 
 Above the grid you choose three things once, for the whole grid:
 
@@ -178,7 +180,8 @@ prices stay, and its answer says so.
 Opened **from an offer** — the *Items* card or a listing blocker — or **from a card-scan
 tile**, the grid is narrowed to the copy in hand: its condition alone, at its certificate and its
 format. Those two
-controls are gone, and a line above the grid names what it is scoped to; the catalog edition
+controls are gone, and chips next to the stamp's name show what it is scoped to — the
+condition in its colour, the certificate (*No cert.* when none) and the format; the catalog edition
 is still yours to choose. It is one cell per row, because that is the one cell the listing is
 blocked on.
 
