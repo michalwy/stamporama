@@ -45,6 +45,12 @@ labels issues and may override your pick (the owner, 2026-11-26, #2710).
 - **Fable 5.2** (`claude-fable-5-2`) — large multi-file refactors, risky migrations, hard bugs,
   architecture work, or a retry after Opus failed.
 
+**Model and effort follow the task, not the area** (the owner, 2026-12-07). Before you send a new
+task to a thread that already exists, check that its model and effort fit that task. If the new task
+needs a stronger — or a weaker — model or effort, start a new thread with the right pick, even in the
+same area, and pass it the context it needs. A read-only lookup thread is never turned into a
+code-change thread.
+
 ## Effort choice
 
 You also pick each thread's reasoning effort when you start it (`effort` on the start call), the way
