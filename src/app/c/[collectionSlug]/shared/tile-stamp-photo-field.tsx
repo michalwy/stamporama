@@ -9,6 +9,7 @@ import {
 } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import type { EditablePhotoSummary } from "@/lib/photos";
 import type { IdentifiedPiece } from "./tile-zoom-view";
+import { InfoHint } from "./info-hint";
 
 const THUMB = "4.5rem";
 
@@ -62,7 +63,20 @@ export function TileStampPhotoField({
 
   return (
     <div style={{ marginTop: "0.75rem" }}>
-      <LabelWithError htmlFor="intake-stamp-photo">Stamp photo</LabelWithError>
+      <LabelWithError htmlFor="intake-stamp-photo">
+        Stamp photo
+        {/* What the checkbox does, out of the way in an ⓘ rather than a line under it (#2894). */}
+        {offered && (
+          <>
+            {" "}
+            <InfoHint>
+              {current
+                ? "It replaces the stamp's current photo. A stamp above it changes too only where it shows that same picture."
+                : "The stamp has no photo yet, so this would be its first."}
+            </InfoHint>
+          </>
+        )}
+      </LabelWithError>
       {!offered ? (
         <p style={{ margin: "0.25rem 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
           Only a single&apos;s picture can become the stamp&apos;s photo — a pair or a block would
@@ -173,11 +187,6 @@ export function TileStampPhotoField({
               ? "Use the chosen tile's front as the stamp's photo"
               : "Use the tile's front as the stamp's photo"}
           </label>
-          <p style={{ margin: "0.25rem 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-            {current
-              ? "It replaces the stamp's current photo. A stamp above it changes too only where it shows that same picture."
-              : "The stamp has no photo yet, so this would be its first."}
-          </p>
         </>
       )}
     </div>

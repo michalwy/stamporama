@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { DialogSecondaryButton } from "@/app/dialog-shell";
 import { Icon } from "@/app/icons";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
+import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { useVariantPriceGrid } from "@/app/c/[collectionSlug]/shared/use-variant-price-grid";
 import {
@@ -385,11 +386,28 @@ export const IntakeVariantPricesSection = forwardRef<
               {summary.unpricedCount === 0
                 ? `all ${summary.variantCount} variant${summary.variantCount === 1 ? "" : "s"} priced`
                 : `${summary.unpricedCount} of ${summary.variantCount} variant${summary.variantCount === 1 ? "" : "s"} unpriced`}
+              {/* The catalogue the prices are typed from, in the heading rather than a line of its
+                  own under it (#2894). */}
+              {edition && axes && (
+                <>
+                  {" · "}
+                  {edition.catalogLabel} {edition.year} · {edition.currency} · for {subject}
+                </>
+              )}
             </>
           ) : grid && !axes ? (
             "pick a condition first"
           ) : null}
         </span>
+        {/* How the section works, in an ⓘ rather than a paragraph under the list (#2894). */}
+        <InfoHint>
+          This stamp&apos;s value is the lowest of its variants&apos;. Each price is saved as you leave
+          its field
+          {pinnedOpen ? "." : ", even if you don't finish identifying."}
+          {axes?.formatId
+            ? " Dashed fields show the value derived from the single's price by this format's multiplier — nothing is stored until you type over one."
+            : ""}
+        </InfoHint>
         <Tooltip content="Every condition, certificate and format of this tree, and the umbrella's own override.">
           <DialogSecondaryButton
             // Unnarrowed: the section already is the narrowed grid, and this is the way to the
@@ -405,32 +423,20 @@ export const IntakeVariantPricesSection = forwardRef<
 
       {open && (
         <div id="intake-variant-prices" style={{ marginTop: "0.375rem" }}>
-          {edition && (
-            <p style={{ ...MUTED, margin: "0 0 0.375rem" }}>
-              {edition.catalogLabel} {edition.year} · {edition.currency}
-              {axes ? (
-                <>
-                  {" — for "}
-                  {subject}
-                </>
-              ) : (
-                " — pick a condition first"
-              )}
-            </p>
-          )}
           {!grid ? (
             <p style={MUTED}>Loading…</p>
           ) : (
             <div style={SCROLL_BOX}>
               <table style={{ borderCollapse: "collapse", width: "100%", fontSize: "0.8125rem" }}>
                 <tbody>
-                  {rows.map((row) => {
+                  {/* The umbrella itself is not a row (#2894): its value is the heading's. */}
+                  {rows.filter((row) => row.stampId !== stampId).map((row) => {
                     const key = axes ? keyOf(row.stampId, axes) : "";
                     const value = values.get(key) ?? "";
                     return (
                       <tr key={row.stampId}>
                         <td style={TD_STAMP}>
-                          <span style={{ paddingLeft: `${row.depth * 1.1}rem` }}>
+                          <span style={{ paddingLeft: `${Math.max(0, row.depth - 1) * 1.1}rem` }}>
                             <span style={{ fontWeight: 500 }}>{row.label}</span>
                             {row.name && <span style={MUTED}> {row.name}</span>}
                             {!row.identified && (
@@ -500,14 +506,6 @@ export const IntakeVariantPricesSection = forwardRef<
               {err.label}: {err.message}
             </p>
           ))}
-          <p style={{ ...MUTED, margin: "0.25rem 0 0" }}>
-            This stamp&apos;s value is the lowest of its variants&apos;. Each price is saved as you
-            leave its field
-            {pinnedOpen ? "." : ", and stays saved whether or not you finish identifying."}
-            {axes?.formatId
-              ? " Dashed fields show the value derived from the single's price by this format's multiplier — nothing is stored until you type over one."
-              : ""}
-          </p>
         </div>
       )}
       {fullGrid.dialog}

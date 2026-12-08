@@ -1280,9 +1280,9 @@ discarded shows no mark any more — the copy's own condition is what counts fro
 
 **What identifying does with them.** A mark only **seeds** the identification — the copy takes what
 you confirm there. Every identification dialog opens with the tile's marked condition and
-certificate, labelled **marked on the tile**; a tile with no marks opens with your last used choices,
+certificate, labelled **from tile**; a tile with no marks opens with your last used choices,
 labelled **last used**, as before. **A tile marked with a condition and no certificate is identified
-with no certificate** — the certificate field shows *None*, labelled **marked on the tile** — never
+with no certificate** — the certificate field shows *None*, labelled **from tile** — never
 with the last used one: marking the condition and leaving the certificate empty says the piece has
 none. A tile marked with a certificate only opens with that certificate and your last used condition.
 Change a field and its label goes, since the value is then your own answer.
@@ -1294,13 +1294,13 @@ Change a field and its label goes, since the value is then your own answer.
   condition only counts as marked *None* for the certificate (*1 tile keeps no certificate, as
   marked*).
 - **A run identified as the stamps of a checklist**: each marked tile's marks become its own details,
-  so its row says *own condition* — *marked on the tile* — exactly as an override does, and tiles
+  so its row says *own condition* — *from tile* — exactly as an override does, and tiles
   without marks follow the run's shared value. A tile marked with a condition only has *no
   certificate* of its own, whatever certificate the run gives the rest.
 
 **Faults in identification.** Every identification dialog asks for the new copy's **Faults**, the
 same field the copy's own dialog has: pick from your list, or type a new name and press Enter (it is
-added to your list when the copy is created). The field opens with the faults **marked on the tile**,
+added to your list when the copy is created). The field opens with the faults **from tile**,
 labelled so, and an unmarked tile opens with **no faults** — never with the last tile's, since a fault
 belongs to one piece. The field sits straight after condition, certificate and format, with the rest of
 what describes the piece, and before the catalogue value, which is looked up afterwards. **Tags** sit
@@ -1335,7 +1335,7 @@ in its Valuation window.
 **Tags in identification.** Every identification dialog also asks for the new copy's **Tags**, beside
 *Faults* — the field the copy's own dialog has: pick a tag from your list, or type a new name and
 press Enter (it is added to your list when the copy is created). Every identification **starts with
-no tags**: the field opens with the tags **marked on the tile**, labelled so, and is otherwise empty —
+no tags**: the field opens with the tags **from tile**, labelled so, and is otherwise empty —
 the last identification's tags are never filled in.
 
 - **Several tiles identified as one stamp** all take the tags you give. The field opens on the tags
@@ -1344,7 +1344,7 @@ the last identification's tags are never filled in.
 - **A run**: **Tags** under *For all N tiles* reach every tile. Under a tile's *its own details*, its
   **Tags** field shows everything its copy will get — add a tag there for that tile only, or take one
   of the run's off it. Its row then says *own tags*, and **As for all** gives it the run's tags back.
-  A tile marked with tags opens with them as its own, *marked on the tile*.
+  A tile marked with tags opens with them as its own, *from tile*.
 - **Identify again** does not ask: the copy's tags are changed in its own dialog.
 
 #### Working through the tiles
@@ -2091,7 +2091,8 @@ The stamp's own photo usually comes from the first copy identified as it, and th
 often a poor one. The condition step has a **Stamp photo** section that shows the stamp's current photo, or *No photo*, beside the tile's front, with
 **Use the tile's front as the stamp's photo**. The box starts ticked when the stamp has no photo,
 which is the automatic first picture made visible. It starts unticked when the stamp already has
-one, so a photo is only ever replaced when you tick the box.
+one, so a photo is only ever replaced when you tick the box. The **ⓘ** beside *Stamp photo* sums up what
+ticking it changes.
 
 - Ticked, the tile's front **replaces** the stamp's main photo when the identification completes.
   Nothing else of the old main photo is kept on the stamp. A photo taken from a copy is still on
@@ -2459,10 +2460,11 @@ because the picture cannot tell you which variant it is — and the catalogue in
 price for each variant rather than one for the stamp. So instead of the single field, the step shows
 a **Variant prices** section with a price field for each variant, right there in the dialog.
 
-- **One row per stamp down the tree**, indented as the tree is: the stamp you picked, and every
-  variant under it. The fields are for your primary catalogue's latest edition, **narrowed to the
-  condition, certificate and format** you have chosen in the step — the line above the fields shows
-  the condition and certificate as their coloured chips, the format beside them. Change any of the
+- **One row per variant down the tree**, indented as the tree is. The stamp you picked has no row
+  of its own: its value is in the heading. The fields are for your primary catalogue's latest
+  edition, **narrowed to the condition, certificate and format** you have chosen in the step — the
+  heading names the catalogue and shows the condition and certificate as their coloured chips, the
+  format beside them. The **ⓘ** in the heading explains how the section saves. Change any of the
   three and the fields follow. Pick a condition first; the fields wait for one.
 - **The heading shows the stamp's value and what is missing** — the lowest of its variants' prices
   (marked `≈`, since it is computed rather than recorded) and how many variants still have no price,
@@ -2470,8 +2472,9 @@ a **Variant prices** section with a price field for each variant, right there in
   when you fold the section away.
 - **Fold it or leave it open** with the arrow in the heading. The dialog remembers which you chose,
   so the next umbrella opens the same way.
-- **The umbrella's own row cannot be edited**, nor can an umbrella further down the tree: each shows
-  what its variants roll up to. A price recorded on the umbrella directly is shown plainly instead.
+- **An umbrella further down the tree cannot be edited**: its row shows what its variants roll up
+  to. A price recorded on an umbrella directly is shown plainly instead (in the heading for the stamp
+  you picked).
 - **Tab** moves from one variant's price to the next and nothing in between. Amounts take a comma or
   a full stop and show two decimals when you leave the field. **Enter** saves the price and confirms
   the step.

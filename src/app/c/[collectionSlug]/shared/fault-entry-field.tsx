@@ -122,6 +122,7 @@ export function FaultEntryField({
   disabled,
   name = "copyFaults",
   onChange,
+  hint = "Pick from your faults, or type a new one and press Enter.",
 }: {
   collectionId: string;
   inputId?: string;
@@ -134,6 +135,8 @@ export function FaultEntryField({
   name?: string | null;
   /** Raised when what a Save would carry changes — never for the faults the field opened on. */
   onChange?: (entries: FaultEntry[]) => void;
+  /** The line under the field, or null for none — the identification step puts it in an ⓘ (#2894). */
+  hint?: string | null;
 }) {
   const queryClient = useQueryClient();
   const { data: dictionary = [] } = useCollectionFaults(collectionId);
@@ -243,7 +246,7 @@ export function FaultEntryField({
         </div>
         {name && <input type="hidden" name={name} value={submittedJson} />}
       </div>
-      <p style={HINT_STYLE}>Pick from your faults, or type a new one and press Enter.</p>
+      {hint != null && <p style={HINT_STYLE}>{hint}</p>}
     </div>
   );
 }
