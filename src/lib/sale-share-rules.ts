@@ -1,5 +1,5 @@
 import { SALE_STATUS_ORDER, type SaleStatus } from "./sale-status";
-import { saleShareLabels } from "./sale-share-labels";
+import { saleShareLabelLanguage, saleShareLabels } from "./sale-share-labels";
 import { formatItemNo } from "./item-number";
 
 // **What the buyer's link is allowed to do** (#699; ADR-0013 §7) — the pure half, with no database
@@ -20,43 +20,34 @@ export function isSaleShareTokenShape(raw: string): boolean {
 }
 
 /**
- * Why a link is not being served at all.
+ * Why a link is not being served at all: only an address that is not (or no longer) a live link —
+ * invented, replaced by a newer one, or withdrawn.
  *
- * Told apart because they are different news for a reader with no account, no history and nobody to
- * ask: *expired* says the seller once meant to ask this and the address has run out, *unknown* says
- * it is simply wrong. A parcel already packed is **not** in here — that link still opens and still
- * shows what was chosen; it just no longer takes an answer (see {@link canChooseSaleSet}). Nor is a
- * choice the seller has locked (#2802): the same page, read-only ({@link isSaleChoiceOpen}).
+ * Everything else still opens. A parcel already packed still shows what was chosen; it just no longer
+ * takes an answer (see {@link canChooseSaleSet}). So does a choice the seller has locked (#2802), and
+ * so, since #2886, does a link whose expiry has passed: the owner wants an expired link to behave
+ * like a locked one, not like a withdrawn one (the owner, 2026-12-08) — the buyer keeps the page and
+ * the record of what they picked ({@link isSaleChoiceOpen}).
  */
-export type SaleShareRefusal = "unknown" | "expired";
+export type SaleShareRefusal = "unknown";
 
 export const SALE_SHARE_REFUSAL_MESSAGE: Record<SaleShareRefusal, string> = {
   unknown: saleShareLabels("en").refusalUnknown,
-  expired: saleShareLabels("en").refusalExpired,
 };
 
 /** The refusal in a language (#2759). A refused link has no stored language, so the page passes the
  *  one the buyer's address asks for, or English. */
-export function saleShareRefusalMessage(reason: SaleShareRefusal, language?: string | null): string {
-  const labels = saleShareLabels(language);
-  return reason === "expired" ? labels.refusalExpired : labels.refusalUnknown;
+export function saleShareRefusalMessage(_reason: SaleShareRefusal, language?: string | null): string {
+  return saleShareLabels(language).refusalUnknown;
 }
 
 /**
- * Whether a verified token may still be served, given the sale it names.
- *
- * Only the expiry refuses. Every fulfillment status serves, `received` included: a buyer who opens
- * the link after the parcel arrived is entitled to see which copy went, and a page that had gone
- * blank would read as the seller having withdrawn it.
+ * Whether the link's expiry has passed (#2886). It no longer refuses the link: it closes the choice,
+ * the way the seller's lock does ({@link isSaleChoiceOpen}). The moment itself counts as passed, so
+ * the countdown reaching zero and the server refusing a pick agree.
  */
-export function resolveSaleShareAccess(
-  token: { expiresAt: Date | null },
-  now: Date
-): { ok: true } | { ok: false; reason: SaleShareRefusal } {
-  if (token.expiresAt && token.expiresAt.getTime() <= now.getTime()) {
-    return { ok: false, reason: "expired" };
-  }
-  return { ok: true };
+export function isSaleShareExpired(expiresAt: Date | null, now: Date): boolean {
+  return expiresAt !== null && expiresAt.getTime() <= now.getTime();
 }
 
 /** The first status at which the copies are in the envelope. */
@@ -80,46 +71,78 @@ export function canChooseSaleSet(status: SaleStatus): boolean {
 }
 
 /**
- * **Whether the buyer may still choose on this link** — the sale's status ({@link canChooseSaleSet})
- * and the seller's own lock (#2802), both of which must leave it open.
+ * **Whether the buyer may still choose on this link** — the sale's status ({@link canChooseSaleSet}),
+ * the seller's own lock (#2802) and the link's expiry (#2886), all of which must leave it open.
  *
  * The lock is the seller saying *I have started packing* before the status says so: the link keeps
- * working and keeps showing what was picked, it just takes no new pick. The status still closes the
- * question on its own once the parcel is packed, lock or no lock.
+ * working and keeps showing what was picked, it just takes no new pick. A passed expiry closes it the
+ * same way. The status still closes the question on its own once the parcel is packed.
  */
-export function isSaleChoiceOpen(status: SaleStatus, choiceLocked: boolean): boolean {
-  return !choiceLocked && canChooseSaleSet(status);
+export function isSaleChoiceOpen(status: SaleStatus, choiceLocked: boolean, expired = false): boolean {
+  return !choiceLocked && !expired && canChooseSaleSet(status);
 }
 
 /** Said in place of the picker once the window has closed, so a buyer is told why rather than left
  *  looking for a control that is not there. Names the step that closed it, since *packed* and *sent*
  *  are different news about the same parcel. A status that has closed the question is the more
- *  telling news, so it wins over the seller's lock (#2802), which is said only while the status alone
- *  would still have taken a pick. */
+ *  telling news, so it wins over the seller's lock (#2802) and the expiry (#2886), which are said
+ *  only while the status alone would still have taken a pick — the lock first, being the seller's
+ *  own act. */
 export function describeSaleChoiceClosed(
   status: SaleStatus,
   language?: string | null,
-  choiceLocked = false
+  choiceLocked = false,
+  expired = false
 ): string {
   const labels = saleShareLabels(language);
   if (status === "packed") return labels.closedPacked;
   if (status === "sent" || status === "received") return labels.closedSent;
   if (choiceLocked && canChooseSaleSet(status)) return labels.closedLocked;
+  if (expired && canChooseSaleSet(status)) return labels.closedExpired;
   // Not reachable while `canChooseSaleSet` and this function agree on the lifecycle, and stated
   // rather than left to a cast: a status added later should read as closed until somebody decides
   // otherwise.
   return labels.closedSettled;
 }
 
-/** The closed banner's title (#2828): *Choice locked* only where the seller's lock is what closed the
- *  question, the same case `describeSaleChoiceClosed` names the lock in; *Choice closed* otherwise. */
+/** The closed banner's title (#2828): *Choice locked* only where the seller's lock or the link's
+ *  expiry (#2886) is what closed the question, the cases `describeSaleChoiceClosed` names them in;
+ *  *Choice closed* otherwise. */
 export function describeSaleChoiceClosedTitle(
   status: SaleStatus,
   language?: string | null,
-  choiceLocked = false
+  choiceLocked = false,
+  expired = false
 ): string {
   const labels = saleShareLabels(language);
-  return choiceLocked && canChooseSaleSet(status) ? labels.closedTitleLocked : labels.closedTitle;
+  return (choiceLocked || expired) && canChooseSaleSet(status)
+    ? labels.closedTitleLocked
+    : labels.closedTitle;
+}
+
+/**
+ * The time left on an open link with an expiry, as the countdown shows it (#2886): `HH:MM:SS`, with
+ * the whole days in front when there are any — *2 days 03:14:05*, *1 dzień 00:00:09*. The day word
+ * follows the language's plural rules, since Polish and Czech have more than two forms. Never
+ * negative: a passed expiry reads as zero, and the page refreshes into its closed state.
+ */
+export function formatSaleChoiceCountdown(msLeft: number, language?: string | null): string {
+  const total = Math.max(0, Math.floor(msLeft / 1000));
+  const days = Math.floor(total / 86_400);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const clock = `${pad(Math.floor((total % 86_400) / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
+  if (days === 0) return clock;
+  const labels = saleShareLabels(language);
+  const category = new Intl.PluralRules(saleShareLabelLanguage(language)).select(days);
+  const word =
+    category === "one"
+      ? labels.dayOne
+      : category === "few"
+        ? labels.dayFew
+        : category === "many"
+          ? labels.dayMany
+          : labels.dayOther;
+  return `${days} ${word} ${clock}`;
 }
 
 /**

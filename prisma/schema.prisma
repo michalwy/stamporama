@@ -6956,6 +6956,8 @@ model SaleShareToken {
   tokenSealed String?
   // Optional. Null is a link that stays live until it is revoked, which is the common case — the
   // question is only open until the parcel is packed anyway, and that is a better fence than a date.
+  // Once it passes, the link still opens and the choice is locked, as with `choiceLockedAt` (#2886);
+  // the buyer's page counts down to it.
   expiresAt   DateTime?
   createdAt   DateTime  @default(now())
   // When the buyer last opened it. The one signal the seller has that the question was actually

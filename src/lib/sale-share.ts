@@ -4,8 +4,8 @@ import { prisma } from "./db";
 import { readShareAddress, sealShareToken, type ShareAddress } from "./share-address";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
 import {
+  isSaleShareExpired,
   isSaleShareTokenShape,
-  resolveSaleShareAccess,
   SALE_SHARE_TOKEN_PREFIX,
   type SaleShareRefusal,
 } from "./sale-share-rules";
@@ -79,7 +79,7 @@ export interface SaleShareLinkData {
 
 export interface SaleShareOptions {
   /** Null is "no expiry", which is the default and the common case — the question closes when the
-   *  parcel is packed anyway. */
+   *  parcel is packed anyway. Once it passes, the link still opens but the choice is locked (#2886). */
   expiresAt: Date | null;
   /** The language the page opens in (#2759); null leaves it to English. A code is normalised, and
    *  whether the page has words in it is the seller's dialog's warning, not a refusal here. */
@@ -268,9 +268,14 @@ export interface SaleShareAccess {
   /** What decides whether the buyer may still answer (`canChooseSaleSet`), read at resolve time so
    *  the page and the write behind it cannot disagree about the parcel. */
   status: SaleStatus;
-  /** Whether the seller has locked the choice (#2802) — the other half of `isSaleChoiceOpen`, read
+  /** Whether the seller has locked the choice (#2802) — the second half of `isSaleChoiceOpen`, read
    *  with the status for the same reason. */
   choiceLocked: boolean;
+  /** When the link's expiry falls, or null for none (#2886) — what the page's countdown counts to. */
+  expiresAt: Date | null;
+  /** Whether that moment has passed at resolve time — the third half of `isSaleChoiceOpen`. A passed
+   *  expiry closes the choice like the seller's lock; it no longer refuses the link (#2886). */
+  expired: boolean;
   /** The language stored on the link (#2759), or null. The page's own choice comes first. */
   language: string | null;
 }
@@ -314,8 +319,10 @@ export async function verifySaleShareToken(
   });
   if (!row || !hashesEqual(row.tokenHash, hash)) return { ok: false, reason: "unknown" };
 
-  const allowed = resolveSaleShareAccess({ expiresAt: row.expiresAt }, now);
-  if (!allowed.ok) return allowed;
+  // A passed expiry is not a refusal (#2886, the owner, 2026-12-08): the page still opens, with the
+  // choice locked as if the seller had locked it, and the choice route refuses a pick through
+  // `isSaleChoiceOpen`.
+  const expired = isSaleShareExpired(row.expiresAt, now);
 
   if (touch) {
     await prisma.saleShareToken.update({ where: { id: row.id }, data: { lastUsedAt: now } });
@@ -328,6 +335,8 @@ export async function verifySaleShareToken(
       collectionId: row.sale.collectionId,
       status: row.sale.status as SaleStatus,
       choiceLocked: row.choiceLockedAt !== null,
+      expiresAt: row.expiresAt,
+      expired,
       language: row.language,
     },
   };

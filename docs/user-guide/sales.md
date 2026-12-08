@@ -763,6 +763,14 @@ prices, not the rest of your collection, not where the copies are filed.
   ([Who opened a share link](share-links.md)). The footer carries **New link** (the old address stops
   working) and **Withdraw**. An optional expiry date sits beside the language; left blank, the link
   lives until you withdraw it. The longer explanations are behind each field's ⓘ.
+- **An expiry date gives the buyer a deadline, not a dead link.** While the choice is open, the
+  buyer's page shows a *Time left to choose* box under the intro, with a clock counting down every
+  second and the closing date and time in the buyer's own time zone. The date you pick lasts to the
+  end of that day (UTC). When the clock runs out the page refreshes itself and the choice is locked,
+  exactly as if you had locked it: the link still opens, the buyer still sees the copies they picked
+  under the *Choice locked* banner (saying the time for choosing has ended), and a pick sent after
+  the deadline is refused. Moving the date later, or clearing it, opens the choice again on the same
+  address.
 - **The page speaks the buyer's language.** The dialog has a **Language** selector, which starts on
   the language of the sale's buyer contact (else the platform's listing language, else your
   collection's) and is saved with the link. The page opens in it, and the buyer can switch to another
