@@ -387,7 +387,7 @@ export function keyPatch(key: MarkKey, targets: readonly (TileMark | null | unde
 export type SeedOrigin = "marked" | "last-used" | "repeated";
 
 export const SEED_ORIGIN_LABEL: Record<SeedOrigin, string> = {
-  marked: "marked on the tile",
+  marked: "from tile",
   "last-used": "last used",
   repeated: "as repeated",
 };

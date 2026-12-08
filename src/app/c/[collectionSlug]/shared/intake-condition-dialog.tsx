@@ -141,6 +141,7 @@ import {
 import type { FaultEntry } from "@/lib/fault-entry";
 import { tagEntryKey, type TagEntry } from "@/lib/tag-entry";
 import { FaultEntryField } from "./fault-entry-field";
+import { InfoHint } from "./info-hint";
 import { TagEntryField } from "./tag-entry-field";
 import { useCollectionFaults } from "./use-faults";
 import { useCollectionTags } from "./use-tags";
@@ -326,6 +327,22 @@ function DispositionChips({
           </button>
         );
       })}
+    </span>
+  );
+}
+
+/** "optional" after a label, small and muted (#2894), rather than "(optional)" in the label itself. */
+function OptionalNote() {
+  return (
+    <span
+      style={{
+        marginLeft: "0.375rem",
+        fontSize: "0.75rem",
+        fontWeight: 400,
+        color: "var(--color-text-muted)",
+      }}
+    >
+      optional
     </span>
   );
 }
@@ -1652,7 +1669,14 @@ function IntakeConditionDialog({
                     it explicitly alongside remembering it, so the two cannot fall out of step. */}
                 {asksForLot && (
                   <div style={{ marginBottom: "0.75rem" }}>
-                    <LabelWithError htmlFor="intake-lot">Lot</LabelWithError>
+                    <LabelWithError htmlFor="intake-lot">
+                      Lot{" "}
+                      <InfoHint>
+                        One card can hold pieces from several lots, so this is
+                        asked per copy — and the last answer leads, since a card
+                        is usually worked through before the next is started.
+                      </InfoHint>
+                    </LabelWithError>
                     <select
                       id="intake-lot"
                       value={lotId}
@@ -1666,17 +1690,6 @@ function IntakeConditionDialog({
                         </option>
                       ))}
                     </select>
-                    <p
-                      style={{
-                        margin: "0.25rem 0 0",
-                        fontSize: "0.75rem",
-                        color: "var(--color-text-muted)",
-                      }}
-                    >
-                      One card can hold pieces from several lots, so this is
-                      asked per copy — and the last answer leads, since a card
-                      is usually worked through before the next is started.
-                    </p>
                   </div>
                 )}
 
@@ -1810,14 +1823,20 @@ function IntakeConditionDialog({
                     {askFaults && (
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <LabelWithError htmlFor="intake-faults">
-                          Faults (optional)
-                          <SeedOriginNote origin={faultsOrigin} />
+                          Faults
+                          <OptionalNote />
+                          <SeedOriginNote origin={faultsOrigin} />{" "}
+                          <InfoHint>
+                            Pick from your faults, or type a new one and press
+                            Enter.
+                          </InfoHint>
                         </LabelWithError>
                         {faultDictionary ? (
                           <FaultEntryField
                             collectionId={collectionId}
                             inputId="intake-faults"
                             initialFaults={seededFaults}
+                            hint={null}
                             disabled={isPending}
                             onChange={(entries) => {
                               const ids = entries.map(
@@ -1842,8 +1861,13 @@ function IntakeConditionDialog({
                     {askTags && (
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <LabelWithError htmlFor="intake-tags">
-                          Tags (optional)
-                          <SeedOriginNote origin={tagsOrigin} />
+                          Tags
+                          <OptionalNote />
+                          <SeedOriginNote origin={tagsOrigin} />{" "}
+                          <InfoHint>
+                            Separate tags with a space. A new name becomes a tag
+                            when you save.
+                          </InfoHint>
                         </LabelWithError>
                         {tagDictionary ? (
                           <TagEntryField
@@ -1851,6 +1875,7 @@ function IntakeConditionDialog({
                             name="copyTags"
                             inputId="intake-tags"
                             initialTags={seededTags}
+                            hint={null}
                             disabled={isPending}
                             onChange={(entries) => {
                               if (
@@ -1924,7 +1949,8 @@ function IntakeConditionDialog({
                     An in-location ref (#148) sits beside it, disabled until a location is chosen. */}
                 <div style={{ marginTop: columns ? 0 : "0.75rem" }}>
                   <LabelWithError htmlFor="intake-locationId-button">
-                    Location (optional)
+                    Location
+                    <OptionalNote />
                   </LabelWithError>
                   {locations.length === 0 ? (
                     <p
@@ -1981,7 +2007,8 @@ function IntakeConditionDialog({
                     — no separate save; the choice rides along on the intake submit. */}
                 <div style={{ marginTop: "0.75rem" }}>
                   <LabelWithError htmlFor="">
-                    Disposition (optional)
+                    Disposition
+                    <OptionalNote />
                   </LabelWithError>
                   <div
                     style={{
@@ -2055,18 +2082,6 @@ function IntakeConditionDialog({
                   </div>
                 )}
 
-                <p
-                  style={{
-                    margin: "0.75rem 0 0",
-                    fontSize: "0.6875rem",
-                    color: "var(--color-text-muted)",
-                  }}
-                >
-                  Copies are added <strong>not yet in your collection</strong> (
-                  <strong>to sort</strong> once the order has arrived, otherwise{" "}
-                  <strong>ordered</strong>). Cost-basis stays pending until the
-                  lot is closed.
-                </p>
               </>
             }
           />
@@ -2075,6 +2090,23 @@ function IntakeConditionDialog({
           actionLabel={actionLabel}
           cancelLabel="Back"
           onCancel={onBack}
+          // The step's one standing note (#2894), short beside the buttons, the full sentence in ⓘ.
+          leading={
+            <span
+              style={{
+                fontSize: "0.75rem",
+                color: "var(--color-text-muted)",
+              }}
+            >
+              Added as <strong>to sort</strong> or <strong>ordered</strong> ·
+              cost pending until the lot closes{" "}
+              <InfoHint>
+                Copies are added not yet in your collection: to sort once the
+                order has arrived, otherwise ordered. Cost-basis stays pending
+                until the lot is closed.
+              </InfoHint>
+            </span>
+          }
           disabled={
             isPending ||
             (!coverPiece && !conditionId) ||
