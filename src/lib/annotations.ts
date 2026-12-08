@@ -121,6 +121,9 @@ export function styleFieldsOf(kind: SnapshotMark["kind"]): { thickness: boolean;
   return { thickness: true, fontSize: true };
 }
 
+/** The thinnest a measurement's line is drawn, in screen pixels (#2912). */
+export const MIN_MEASUREMENT_THICKNESS = 2;
+
 /** What marks look like until the collector says otherwise — #674's white hairline on a dark halo. */
 export const DEFAULT_ANNOTATION_STYLE: AnnotationStyle = { colour: "white", thickness: 1, fontSize: 16 };
 
@@ -434,8 +437,12 @@ export function markPrimitives(mark: SnapshotMark, place: MarkPlacement): Primit
     x: (p.x - place.origin.x) * place.scale,
     y: (p.y - place.origin.y) * place.scale,
   });
-  const width = style.thickness * s;
-  const haloWidth = width + 2 * s;
+  // A measurement's line and rings (the Ruler, the Perforation run, the Size box) are what the eye
+  // aims along, over light paper and dark ink alike: at least 2 px over a halo 2 px each side
+  // (#2912). A mark drawn on purpose keeps the weight picked for it.
+  const measurement = mark.kind === "distance" || mark.kind === "box";
+  const width = (measurement ? Math.max(style.thickness, MIN_MEASUREMENT_THICKNESS) : style.thickness) * s;
+  const haloWidth = width + (measurement ? 4 : 2) * s;
 
   type Shape =
     | { type: "line"; x1: number; y1: number; x2: number; y2: number }
@@ -476,7 +483,7 @@ export function markPrimitives(mark: SnapshotMark, place: MarkPlacement): Primit
 
   if (mark.kind === "distance") {
     // Rings rather than dots: the thing aimed at is the centre of a perforation hole.
-    const r = (3 + style.thickness) * s;
+    const r = (3 + Math.max(style.thickness, MIN_MEASUREMENT_THICKNESS)) * s;
     shapes.push({ type: "circle", cx: a.x, cy: a.y, r }, { type: "circle", cx: b.x, cy: b.y, r });
   }
 

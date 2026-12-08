@@ -202,6 +202,24 @@ describe("annotation style (#1300)", () => {
     assert.equal(lines[1].width, 3);
   });
 
+  it("draws a measurement's line at least 2 px over a halo 2 px each side, whatever the style (#2912)", () => {
+    for (const kind of ["distance", "box"] as const) {
+      const prims = markPrimitives(
+        { kind, a: { x: 0, y: 0 }, b: { x: 10, y: 10 }, label: "", style: D },
+        PLACE_ON_SCREEN
+      );
+      const strokes = prims.filter((p) => p.type === "line" || p.type === "rect" || p.type === "circle");
+      const halos = strokes.slice(0, strokes.length / 2);
+      const lines = strokes.slice(strokes.length / 2);
+      for (const p of lines) assert.ok("width" in p && p.width >= 2, `${kind} stroke`);
+      for (const p of halos) assert.ok("width" in p && p.width >= 6, `${kind} halo`);
+    }
+    // A mark drawn on purpose keeps its own weight.
+    const line = markPrimitives({ kind: "line", a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, style: D }, PLACE_ON_SCREEN);
+    const drawn = line.filter((p): p is Extract<Primitive, { type: "line" }> => p.type === "line");
+    assert.equal(drawn[drawn.length - 1].width, D.thickness);
+  });
+
   it("keeps a stroke's screen thickness in a snapshot taken at another resolution", () => {
     // Shown at zoom 0.5, kept at 1:1: every screen pixel covers two snapshot pixels.
     const svg = snapshotOverlaySvg(
