@@ -65,6 +65,7 @@ import { resumeColnectApply, runColnectApply } from "./colnect-apply";
 import { runColnectExport } from "./colnect-export";
 import { runColnectClose } from "./colnect-close";
 import { runRateBuyer } from "./rate-buyer";
+import { runWriteBuyer } from "./write-buyer";
 import { runColnectMarket } from "./colnect-market";
 
 // Background service worker: routes match/confirm requests from the popup to the active profile's
@@ -547,6 +548,15 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
   // filled or the run gave up. Fill and stop: the collector submits on the marketplace's own page.
   if (msg?.type === "rate-buyer") {
     runRateBuyer(msg.task, sender.tab)
+      .then(sendResponse)
+      .catch((e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+    return true;
+  }
+
+  // "Open a message to this buyer and write the invitation into it" (#2919) — answered once the form
+  // is filled or the run gave up. Fill and stop: the collector sends it on the marketplace's page.
+  if (msg?.type === "write-buyer") {
+    runWriteBuyer(msg.task, sender.tab)
       .then(sendResponse)
       .catch((e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }));
     return true;

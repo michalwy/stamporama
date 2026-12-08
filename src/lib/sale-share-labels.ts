@@ -109,6 +109,13 @@ export interface SaleShareLabels {
   tooManyRequests: string;
   /** The language switcher's label. */
   language: string;
+  /**
+   * The private message that invites the buyer to this page (#2919), written into Colnect's own
+   * message form by *Write on Colnect* in *Ask the buyer* for the collector to read and send. Plain
+   * text with `{link}` where the page's address goes; built in, never the collector's own words (the
+   * owner, 2026-12-09), and impersonal like the page (#2766).
+   */
+  invitationMessage: string;
 }
 
 const EN: SaleShareLabels = {
@@ -163,6 +170,8 @@ const EN: SaleShareLabels = {
   refusalUnknown: "This link is not valid. It may have been withdrawn, or replaced by a newer one.",
   tooManyRequests: "Too many requests. Please wait a moment and reload the page.",
   language: "Language",
+  invitationMessage:
+    "Hello,\n\nSome stamps in this order are available in more than one copy. You can choose the ones you like best here:\n{link}\n\nBest regards",
 };
 
 const LABELS: Record<string, SaleShareLabels> = {
@@ -219,6 +228,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     refusalUnknown: "Ten link jest nieprawidłowy. Mógł zostać wycofany albo zastąpiony nowszym.",
     tooManyRequests: "Zbyt wiele żądań. Poczekaj chwilę i odśwież stronę.",
     language: "Język",
+    invitationMessage:
+      "Dzień dobry,\n\nniektóre znaczki z tego zamówienia są dostępne w kilku egzemplarzach. Tutaj możesz wybrać te, które najbardziej Ci odpowiadają:\n{link}\n\nPozdrowienia",
   },
   es: {
     title: "Elige tu ejemplar",
@@ -272,6 +283,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     refusalUnknown: "Este enlace no es válido. Puede que se haya retirado o sustituido por uno más reciente.",
     tooManyRequests: "Demasiadas solicitudes. Espera un momento y recarga la página.",
     language: "Idioma",
+    invitationMessage:
+      "Hola:\n\nAlgunos sellos de este pedido están disponibles en más de un ejemplar. Aquí puedes elegir los que más te gusten:\n{link}\n\nSaludos cordiales",
   },
   de: {
     title: "Wählen Sie Ihr Exemplar",
@@ -325,6 +338,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     refusalUnknown: "Dieser Link ist ungültig. Er wurde möglicherweise zurückgezogen oder durch einen neueren ersetzt.",
     tooManyRequests: "Zu viele Anfragen. Bitte warten Sie einen Moment und laden Sie die Seite neu.",
     language: "Sprache",
+    invitationMessage:
+      "Hallo,\n\neinige Marken dieser Bestellung sind in mehreren Exemplaren verfügbar. Hier können Sie die auswählen, die Ihnen am besten gefallen:\n{link}\n\nMit freundlichen Grüßen",
   },
   fr: {
     title: "Choisissez votre exemplaire",
@@ -378,6 +393,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     refusalUnknown: "Ce lien n'est pas valide. Il a peut-être été retiré ou remplacé par un plus récent.",
     tooManyRequests: "Trop de requêtes. Patientez un instant et rechargez la page.",
     language: "Langue",
+    invitationMessage:
+      "Bonjour,\n\nCertains timbres de cette commande sont disponibles en plusieurs exemplaires. Vous pouvez choisir ici ceux qui vous conviennent le mieux :\n{link}\n\nCordialement",
   },
   it: {
     title: "Scegli il tuo esemplare",
@@ -431,6 +448,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     refusalUnknown: "Questo link non è valido. Potrebbe essere stato ritirato o sostituito da uno più recente.",
     tooManyRequests: "Troppe richieste. Attendi un momento e ricarica la pagina.",
     language: "Lingua",
+    invitationMessage:
+      "Buongiorno,\n\nalcuni francobolli di questo ordine sono disponibili in più esemplari. Qui puoi scegliere quelli che preferisci:\n{link}\n\nCordiali saluti",
   },
   nl: {
     title: "Kies uw exemplaar",
@@ -484,6 +503,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     refusalUnknown: "Deze link is ongeldig. Hij is mogelijk ingetrokken of vervangen door een nieuwere.",
     tooManyRequests: "Te veel verzoeken. Wacht even en laad de pagina opnieuw.",
     language: "Taal",
+    invitationMessage:
+      "Hallo,\n\nEnkele postzegels in deze bestelling zijn in meer dan één exemplaar beschikbaar. Hier kunt u de exemplaren kiezen die u het meest aanspreken:\n{link}\n\nMet vriendelijke groet",
   },
   pt: {
     title: "Escolha o seu exemplar",
@@ -537,6 +558,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     refusalUnknown: "Esta ligação não é válida. Pode ter sido retirada ou substituída por uma mais recente.",
     tooManyRequests: "Demasiados pedidos. Aguarde um momento e volte a carregar a página.",
     language: "Idioma",
+    invitationMessage:
+      "Olá,\n\nAlguns selos desta encomenda estão disponíveis em mais de um exemplar. Pode escolher aqui os que mais lhe agradam:\n{link}\n\nCom os melhores cumprimentos",
   },
   cs: {
     title: "Vyberte si kus",
@@ -590,6 +613,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     refusalUnknown: "Tento odkaz není platný. Mohl být stažen nebo nahrazen novějším.",
     tooManyRequests: "Příliš mnoho požadavků. Chvíli počkejte a stránku znovu načtěte.",
     language: "Jazyk",
+    invitationMessage:
+      "Dobrý den,\n\nněkteré známky z této objednávky jsou k dispozici ve více kusech. Zde si můžete vybrat ty, které vám nejvíce vyhovují:\n{link}\n\nS pozdravem",
   },
 };
 
@@ -645,4 +670,10 @@ export function saleShareLanguageName(code: string): string {
 /** `{n}` filled in. */
 export function fillCount(template: string, n: number): string {
   return template.replace("{n}", String(n));
+}
+
+/** The private message inviting the buyer to the page (#2919), in `language` (English where the page
+ *  has no words in it), with the page's address in place of `{link}`. */
+export function saleShareInvitation(language: string | null | undefined, link: string): string {
+  return saleShareLabels(language).invitationMessage.replace("{link}", link);
 }

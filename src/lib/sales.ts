@@ -1,4 +1,5 @@
 import "server-only";
+import { colnectMessageTarget, type ColnectMessageTarget } from "./colnect-buyer-message-rules";
 import { buyerMaterialLanguage } from "./languages";
 import { searchTextFilter } from "./search-fields";
 import { catalogVendorWhere } from "./catalog-search-scope";
@@ -3609,6 +3610,10 @@ export interface SaleDetail {
    *  button is not offered: not a Colnect sale, no transaction link to open, or nothing to propose
    *  (unpaid, cancelled, already rated — `proposeBuyerRating`). */
   buyerRatingDraft: BuyerRatingDraft | null;
+  /** Where *Write on Colnect* in *Ask the buyer* goes (#2919), or null where it is not offered: not
+   *  a Colnect sale, or no Colnect transaction to write about. `composeUrl` is null while the buyer's
+   *  Colnect user id is not known (#2918) — the Assistant then follows the transaction page's link. */
+  colnectMessage: ColnectMessageTarget | null;
   baseCurrency: string;
   soldAt: Date;
   currency: string;
@@ -3857,7 +3862,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
       proposals: { orderBy: { proposalNo: "asc" }, select: { id: true, proposalNo: true } },
       collection: { select: { ownerId: true, baseCurrency: true, defaultLanguage: true } },
       platform: { select: { name: true, titleLanguage: true, platformModule: true, buyerLinkExpiryHours: true } },
-      buyer: { select: { name: true, language: true } },
+      buyer: { select: { name: true, language: true, colnectUserId: true } },
       // The buyer's link (#699). Metadata only — the address is sealed, and `readShareAddress` says
       // why it cannot be opened where it cannot.
       shareToken: {
@@ -4032,6 +4037,12 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
       transactionUrl: sale.transactionUrl,
       status: sale.status,
       buyerRating: sale.buyerRating,
+    }),
+    colnectMessage: colnectMessageTarget({
+      platformModule: sale.platform.platformModule,
+      externalRef: sale.externalRef,
+      transactionUrl: sale.transactionUrl,
+      buyerColnectUserId: sale.buyer?.colnectUserId ?? null,
     }),
     baseCurrency,
     soldAt: sale.soldAt,

@@ -27,8 +27,13 @@ import {
 } from "@/app/c/[collectionSlug]/auctions/auction-format";
 import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-visits";
 import { languageLabel, normalizeLanguage } from "@/lib/languages";
-import { hasSaleShareLabels, SALE_SHARE_LANGUAGES } from "@/lib/sale-share-labels";
+import { hasSaleShareLabels, SALE_SHARE_LANGUAGES, saleShareInvitation } from "@/lib/sale-share-labels";
 import { defaultSaleShareExpiry } from "@/lib/sale-share-rules";
+import type { ColnectMessageTarget } from "@/lib/colnect-buyer-message-rules";
+import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
+import { useAssistantPresence } from "../../offers/assistant-handoff";
+import { assistantHint } from "../../offers/assistant-listing";
+import { BuyerMessageHandoffNode, useAssistantBuyerMessage } from "./write-buyer-via-assistant";
 
 // The seller's end of the buyer's link (#699; ADR-0013 §7) — the trade share dialog's shape (#640,
 // #681), one screen over, and the differences are the interesting part.
@@ -52,6 +57,11 @@ import { defaultSaleShareExpiry } from "@/lib/sale-share-rules";
 // most and the explanation sits behind its ⓘ; the address is one ellipsised line with *Copy* and
 // *Open as buyer* attached; the visits are one line; the lock is an *Open / Locked* switch; language
 // and expiry share a row. The warnings that change what the seller does next stay on the surface.
+//
+// **Write on Colnect** (#2919) sits beside *Copy* on a Colnect sale: the Assistant opens Colnect's own
+// private-message form to the buyer about this transaction and writes the invitation into it, in the
+// language chosen here, built in (the owner, 2026-12-09). It fills and stops; the collector presses
+// Colnect's *Submit*. Only here, not on the sale page (the owner, 2026-12-09).
 
 const INPUT_STYLE: React.CSSProperties = {
   ...formControl,
@@ -225,11 +235,17 @@ export function SaleShareDialog({
   defaultLanguage,
   defaultExpiryHours = null,
   pendingCount,
+  colnectMessage = null,
+  buyerName = null,
   onClose,
   onChanged,
 }: {
   collectionId: string;
   saleId: string;
+  /** Where *Write on Colnect* goes (#2919), or null on a sale it is not offered for. */
+  colnectMessage?: ColnectMessageTarget | null;
+  /** The buyer's name, for the sentences the Assistant reports. */
+  buyerName?: string | null;
   /** The link this sale already has, or null. */
   share: SaleShareState | null;
   /** What the language selector opens on for a new link (#2759): the buyer contact's language, else
@@ -255,6 +271,8 @@ export function SaleShareDialog({
   // The lock as last saved from here, ahead of the refetch behind the dialog; the sale's own value
   // until then.
   const [lockedOverride, setLockedOverride] = useState<boolean | null>(null);
+  const assistantPresent = useAssistantPresence();
+  const buyerMessage = useAssistantBuyerMessage();
   const choiceLocked = lockedOverride ?? share?.choiceLockedAt != null;
   // The buyer's own confirmation (#2910) closes the choice through the same lock; *Open* clears both,
   // so once the seller has reopened it from here the confirmation is no longer said.
@@ -313,6 +331,21 @@ export function SaleShareDialog({
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const link = minted ?? (share?.address.readable ? `${origin}/s/${share.address.token}` : null);
   const unreadable = !link && share && !share.address.readable ? share.address.reason : null;
+
+  const writing = buyerMessage.handoff?.state === "running";
+  const writeHint = assistantHint({ blockerCount: 0, present: assistantPresent, busy: false, act: "write to the buyer" });
+
+  function writeOnColnect() {
+    if (!link || !colnectMessage) return;
+    buyerMessage.start({
+      saleId,
+      collectionId,
+      orderUrl: colnectMessage.orderUrl,
+      composeUrl: colnectMessage.composeUrl,
+      body: saleShareInvitation(language, link),
+      label: buyerName ? `the buyer ${buyerName}` : "the buyer",
+    });
+  }
 
   function toggleLock() {
     setError(undefined);
@@ -397,8 +430,43 @@ export function SaleShareDialog({
                       <Icon name="externalLink" size="sm" />
                       Open as buyer
                     </button>
+                    {colnectMessage && (
+                      <Tooltip
+                        content={
+                          writeHint ??
+                          "Open a Colnect message to the buyer about this transaction, with the link and a short invitation in the language chosen below. Nothing is sent: you read it there and press Colnect's Submit."
+                        }
+                      >
+                        <button
+                          type="button"
+                          style={{
+                            ...LINK_BUTTON,
+                            opacity: writeHint || writing ? 0.55 : 1,
+                            cursor: writeHint || writing ? "default" : "pointer",
+                          }}
+                          disabled={writeHint !== null || writing}
+                          onClick={writeOnColnect}
+                        >
+                          <Icon name="assistant" size="sm" />
+                          {writing ? "Opening…" : "Write on Colnect"}
+                        </button>
+                      </Tooltip>
+                    )}
                   </div>
                 )}
+                {buyerMessage.handoff?.message && buyerMessage.handoff.state !== "running" && (
+                  <p
+                    role="status"
+                    style={{
+                      ...HINT,
+                      color:
+                        buyerMessage.handoff.state === "error" ? "var(--color-error)" : HINT.color,
+                    }}
+                  >
+                    {buyerMessage.handoff.message}
+                  </p>
+                )}
+                <BuyerMessageHandoffNode message={buyerMessage} />
                 {unreadable && <p style={UNREADABLE}>{UNREADABLE_MESSAGE[unreadable]}</p>}
                 <ShareLinkVisitsLine
                   collectionId={collectionId}

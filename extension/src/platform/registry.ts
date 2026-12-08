@@ -46,6 +46,15 @@ export function findOrdersModuleForUrl(url: string): OrdersCapableModule | null 
   return modules.find((m): m is OrdersCapableModule => canReadOrders(m) && m.orders.matches(url)) ?? null;
 }
 
+/** The first registered module whose buyer-message half owns the compose page at `url` (#2919). */
+export function findMessageModuleForComposeUrl(url: string): OrdersCapableModule | null {
+  return (
+    modules.find(
+      (m): m is OrdersCapableModule => canReadOrders(m) && !!m.orders.message?.matchesCompose(url)
+    ) ?? null
+  );
+}
+
 /** The module with this id, or null. Ids come off a listing task (`platform.module`, #406) rather
  *  than off a URL: a listing starts from an offer, before any marketplace page is open. */
 export function findModuleById(id: string): PlatformModule | null {

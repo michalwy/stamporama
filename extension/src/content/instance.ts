@@ -70,7 +70,19 @@ import {
   parseRatingHandoff,
   type RatingHandoffState,
 } from "../core/rating-handoff";
+import {
+  BUYER_MESSAGE_ELEMENT_ID,
+  BUYER_MESSAGE_MESSAGE_ATTRIBUTE,
+  BUYER_MESSAGE_REQUEST_ATTRIBUTE,
+  BUYER_MESSAGE_STATE_ATTRIBUTE,
+  describeBuyerMessageFailure,
+  describeBuyerMessageFilled,
+  parseBuyerMessageHandoff,
+  type BuyerMessageHandoffState,
+} from "../core/buyer-message-handoff";
 import type {
+  WriteBuyerRequest,
+  WriteBuyerResponse,
   ColnectMarketRequest,
   ColnectMarketResponse,
   ColnectApplyProgressNotice,
@@ -483,6 +495,63 @@ async function pumpRating(): Promise<void> {
   }
 }
 
+// ── The buyer-message handoff (#2919) ────────────────────────────────────────
+// The rating's two motions on a ninth node. The worker opens the marketplace's message form to the
+// buyer and writes the message there; what lands here is only whether it was written. Nothing is
+// sent — the collector does that on the marketplace's page.
+
+const messagesHandled = new Set<string>();
+let lastMessagePayload: string | null = null;
+
+function buyerMessageElement(): HTMLElement | null {
+  return document.getElementById(BUYER_MESSAGE_ELEMENT_ID);
+}
+
+function reportBuyerMessage(requestId: string, state: BuyerMessageHandoffState, message: string): void {
+  const el = buyerMessageElement();
+  if (!el) return; // the dialog was closed; the form is filled (or not) on its own tab regardless
+  el.setAttribute(BUYER_MESSAGE_REQUEST_ATTRIBUTE, requestId);
+  el.setAttribute(BUYER_MESSAGE_STATE_ATTRIBUTE, state);
+  el.setAttribute(BUYER_MESSAGE_MESSAGE_ATTRIBUTE, message);
+}
+
+async function pumpBuyerMessage(): Promise<void> {
+  const el = buyerMessageElement();
+  if (!el) return;
+  const raw = el.textContent;
+  if (raw === lastMessagePayload) return;
+  lastMessagePayload = raw;
+  const handoff = parseBuyerMessageHandoff(raw);
+  if (!handoff || messagesHandled.has(handoff.requestId)) return;
+  messagesHandled.add(handoff.requestId);
+
+  reportBuyerMessage(handoff.requestId, "running", "Opening the message form…");
+
+  let res: WriteBuyerResponse | undefined;
+  try {
+    res = (await chrome.runtime.sendMessage({
+      type: "write-buyer",
+      task: handoff.task,
+      requestId: handoff.requestId,
+    } satisfies WriteBuyerRequest)) as WriteBuyerResponse | undefined;
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    reportBuyerMessage(
+      handoff.requestId,
+      "error",
+      describeBuyerMessageFailure(`The Assistant could not be reached from this page (${why}). Reload this page first`)
+    );
+    return;
+  }
+  if (!res) {
+    reportBuyerMessage(handoff.requestId, "error", describeBuyerMessageFailure("The Assistant stopped before the message was written"));
+  } else if (res.ok) {
+    reportBuyerMessage(handoff.requestId, "filled", describeBuyerMessageFilled(handoff.task, res.moduleName));
+  } else {
+    reportBuyerMessage(handoff.requestId, "error", res.error);
+  }
+}
+
 // ── The Colnect market handoff (#2454) ───────────────────────────────────────
 // The close's two motions on a seventh node. A read of a few pages and one answer: `running`, then the
 // read itself on `data-market-result` for the page to record — this script records nothing.
@@ -630,6 +699,7 @@ if (!window.__stamporamaAssistantInstanceLoaded) {
   void pumpClose();
   void pumpMarket();
   void pumpRating();
+  void pumpBuyerMessage();
 
   // The elements are written by a click inside a client-rendered screen, so they appear (and are
   // rewritten for the next offer) long after load. Watching the whole document is the cheap, obvious
@@ -655,6 +725,7 @@ if (!window.__stamporamaAssistantInstanceLoaded) {
       void pumpClose();
       void pumpMarket();
       void pumpRating();
+      void pumpBuyerMessage();
     });
   }).observe(document.documentElement, {
     childList: true,

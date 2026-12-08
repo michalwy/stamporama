@@ -278,6 +278,27 @@ are out of scope (the owner, same day).
   reading and reporting of a given rating there stays. What reaches Colnect is unchanged: the form is
   filled, the collector submits.
 
+### 13. A message to the buyer is filled, never sent (#2919)
+
+The owner decided on 2026-12-09, approving the marketplace guardrail for exactly this: **the
+Assistant fills Colnect's own private-message form to the buyer and stops; the collector presses
+Colnect's *Submit*.** It is §12's contract for a second form. The first message is the copy-choice
+invitation, started from *Ask the buyer* (only there, the owner's word), with built-in wording per
+page language (`SaleShareLabels.invitationMessage`), never the collector's own text.
+
+- The compose page is phpBB's (`/<lang>/forums/ucp.php?i=pm&mode=compose`), with Colnect's `ask`
+  parameter: base64 of `{"to_uid","mode":"trans","trans"}`. Opened with it, Colnect writes the
+  recipient (`address_list[u][<uid>]`), the subject (`Transaction <code>`) and a first line ending in
+  `[tr]<code>[/tr]`, its link to the transaction (read on the owner's account on 2026-12-09, nothing
+  typed or sent).
+- Stamporama builds that address itself from the buyer contact's `colnectUserId` (§9 amendment) and
+  `Sale.externalRef` (`colnect-buyer-message-rules.ts`); without the id the Assistant opens the
+  transaction page and follows Colnect's own link. Either address is checked to be Colnect's compose
+  page before a tab goes there.
+- `platform/colnect/message.ts` replaces Colnect's first line with the message, keeps the `[tr]` tag
+  under it, writes a subject only into an empty field, fires only `input`/`change` and has no send
+  path; a unit test asserts no `submit` and no `click`.
+
 ## Consequences
 
 - The Colnect loop is closed end to end: list a copy through the Assistant (#408), keep the listing's

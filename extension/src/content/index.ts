@@ -1,6 +1,7 @@
 import {
   findCaptureModuleForUrl,
   findModuleForUrl,
+  findMessageModuleForComposeUrl,
   findOrdersModuleForUrl,
 } from "../platform/modules";
 import {
@@ -53,6 +54,10 @@ import type {
   OrderBuyerUserIdResponse,
   RatingFillRequest,
   RatingFillResponse,
+  MessageFillRequest,
+  MessageFillResponse,
+  MessageLinkRequest,
+  MessageLinkResponse,
   ColnectWriteRequest,
   ColnectWriteResponse,
   ColnectCondQtyRequest,
@@ -586,6 +591,51 @@ function fillRatingHere(draft: BuyerRatingDraft): RatingFillResponse {
   return { ok: true };
 }
 
+/**
+ * The marketplace's own *message the buyer* address on this order's page (#2919), for the worker to
+ * take the tab to. A page that is not the order yet — Colnect's anti-bot page (#419) — is a retry.
+ */
+function messageLinkHere(): MessageLinkResponse {
+  const module = findOrdersModuleForUrl(location.href);
+  const writer = module?.orders.message;
+  if (!module || !writer) {
+    return { ok: false, error: "This page is not an order page the Assistant can write from", retry: true };
+  }
+  const order = module.orders.read(document, location.href).find((o) => o.canImport);
+  if (!order) {
+    return { ok: false, error: `${module.name} shows no transaction on this page`, retry: true };
+  }
+  const url = writer.composeLink(document, location.href, order.orderId);
+  return url
+    ? { ok: true, url }
+    : { ok: false, error: `${module.name} shows no link to message the buyer on this transaction` };
+}
+
+/**
+ * Write the message into this compose page's form (#2919), scroll to it, and **stop** — the collector
+ * reads it and presses the marketplace's own *Submit*. A page without the form is a retry (#419).
+ */
+function fillMessageHere(body: string): MessageFillResponse {
+  const module = findMessageModuleForComposeUrl(location.href);
+  const writer = module?.orders.message;
+  if (!module || !writer) {
+    return { ok: false, error: "This page is not a message form the Assistant can write in", retry: true };
+  }
+  const form = writer.findForm(document);
+  if (!form) {
+    return {
+      ok: false,
+      error: `${module.name} shows no message form (not signed in, or a page this Assistant does not recognise)`,
+      retry: true,
+    };
+  }
+  if (!writer.fill(form, body)) {
+    return { ok: false, error: `${module.name}'s message form has changed and could not be filled` };
+  }
+  form.scrollIntoView({ block: "center" });
+  return { ok: true };
+}
+
 /** Send the page's own rating word to the instance and redraw the mark from its answer. A failure is
  *  silent: the next visit to the page reads it again. */
 async function reportRating(module: string, order: PlatformOrder, ratingText: string): Promise<void> {
@@ -713,6 +763,30 @@ if (!window.__stamporamaAssistantLoaded) {
       if (msg?.type !== "rating-fill") return;
       try {
         sendResponse(fillRatingHere(msg.draft));
+      } catch (e) {
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+  );
+
+  // A message to an order's buyer, started from *Ask the buyer* in Stamporama (#2919). On the order's
+  // own page the worker asks for the marketplace's own *message the buyer* link; on the compose page it
+  // asks for the message to be written. Fill and stop — nothing is sent.
+  chrome.runtime.onMessage.addListener(
+    (msg: MessageLinkRequest, _sender, sendResponse: (r: MessageLinkResponse) => void) => {
+      if (msg?.type !== "message-link") return;
+      try {
+        sendResponse(messageLinkHere());
+      } catch (e) {
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+  );
+  chrome.runtime.onMessage.addListener(
+    (msg: MessageFillRequest, _sender, sendResponse: (r: MessageFillResponse) => void) => {
+      if (msg?.type !== "message-fill") return;
+      try {
+        sendResponse(fillMessageHere(msg.body));
       } catch (e) {
         sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
       }
