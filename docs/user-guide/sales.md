@@ -760,8 +760,8 @@ catalogue, the one that names the copy in the app) comes first, larger and highl
 catalogue and the number as two separate parts of one chip (`Fi` | `PL-ON GG 23`). The stamp's
 other catalogue numbers follow on a quieter line of their own, after *Also*. Beside the stamp's name
 sits the copies' **condition**, once for the unit (every copy of one listing is in the same
-condition), by your collection's name for it, translated where you have a translation in the page's
-language. Under each copy's pictures there is only the radio and its number; the copy the buyer
+condition), as the app shows it: its short code in the condition's colour, with the full name on
+hover, both translated where you have a translation in the page's language. Under each copy's pictures there is only the radio and its number; the copy the buyer
 picked is outlined and carries *Your choice* on its picture.
 
 **The buyer can look as closely as you can.** Clicking a copy's picture opens it in the app's own
@@ -770,7 +770,7 @@ viewer, with **Front** and **Back**, the zoom, and the **Ruler**, **Size**, **Pe
 saved. To put two copies next to each other, the buyer presses **⇄ Compare** in the corner of each
 copy's picture (it then reads **⇄ In comparison ✕**, and pressing it again takes the copy out); with
 two in, a bar at the bottom offers **Compare 2 copies**: the two open in equal viewers, drawn at the
-same scale where both pictures' scales are known. Compare is on the picture, never beside the radio,
+same scale where both pictures' scales are known. The viewer's tools, hints and readings are in the page's language. Compare is on the picture, never beside the radio,
 so it cannot be mistaken for the choice. Compare is offered where every option of the unit is a single copy. A
 picture is measured at the scale you gave it (its scanning profile, a typed resolution, or your
 collection's default); one marked *No scale*, or with no scale in a collection without a default, can

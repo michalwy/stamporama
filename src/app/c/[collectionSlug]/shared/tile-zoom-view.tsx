@@ -59,12 +59,13 @@ import {
 } from "@/lib/scan-measure";
 import {
   initialProfileId,
-  profileLabel,
   profileScale,
   scaleForTurn,
   typedScale,
   type MeasureScale,
+  type ScanningProfileView,
 } from "@/lib/scanning-profile";
+import { englishViewerWords, fillWords, splitKeys, type ViewerWords } from "@/lib/viewer-words";
 import {
   formatStampSize,
   sizeFromScanPixels,
@@ -196,6 +197,9 @@ interface Props {
    * snapshot, which are the collector's own and the one thing here that writes.
    */
   lookOnly?: boolean;
+  /** The words the viewer shows (#2913). Absent in the app, which reads English; the buyer's page
+   *  passes the page's language. */
+  words?: ViewerWords;
   /** Front, back, or a lone back — from `tileSideViews`, never assembled here — or one photo. */
   sides: ZoomSide[];
   /** The side to open on (#2350) — the one the Card scans strip was showing. The first side when
@@ -686,10 +690,10 @@ function describeReading(args: {
   /** The scale in the picture's own frame — already turned with it — or null when none is stated. */
   scale: MeasureScale | null;
   teeth: number | null;
-  /** What the picture is called — *tile* or *photo*. */
-  noun: string;
+  /** The viewer's words (#2913): English for the app, the page's language on a buyer page. */
+  words: ViewerWords;
 }): { text: string; muted: boolean; detail?: string; gauge?: number; size?: StampSize } {
-  const { tool, marks, scale, teeth, noun } = args;
+  const { tool, marks, scale, teeth, words } = args;
   if (tool === "off") return { text: "", muted: true };
   // The marks say nothing numeric, so they need no scale and are not refused for the lack of one.
   if (tool === "ellipse") return { text: "Drag across a detail to ring it.", muted: true };
@@ -698,27 +702,24 @@ function describeReading(args: {
     return { text: "Click where the note goes and type — click a note to edit it.", muted: true };
   }
   if (scale === null) {
-    return {
-      text: "State the resolution you scan at — a measurement is only as good as it.",
-      muted: true,
-    };
+    return { text: words.needScale, muted: true };
   }
   if (!marks) {
     return {
       text:
         tool === "ruler"
-          ? `Drag across the ${noun} to measure it.`
+          ? words.dragRuler
           : tool === "rulerMark"
             ? "Drag along what to measure — the line stays on the picture with its graduations."
           : tool === "size"
-            ? "Drag a box around the stamp, corner to corner."
-            : "Drag from the first hole of a run to the last.",
+            ? words.dragSize
+            : words.dragPerforation,
       muted: true,
     };
   }
   const { px, mm } = measureDistance(marks.a, marks.b, scale);
   if (px <= 0) {
-    return { text: "One mark placed — drag to the second.", muted: true };
+    return { text: words.oneMark, muted: true };
   }
   if (tool === "size") {
     // The two marks read as opposite corners. A box with no width or no height is a line, and a
@@ -727,7 +728,7 @@ function describeReading(args: {
     const h = Math.abs(marks.b.y - marks.a.y);
     const size = sizeFromScanPixels({ w, h }, scale, MM_PER_INCH);
     if (!size) {
-      return { text: "Drag a box around the stamp, corner to corner.", muted: true };
+      return { text: words.dragSize, muted: true };
     }
     return {
       text: `${formatStampSize(size)} — ${scale.label}`,
@@ -736,35 +737,35 @@ function describeReading(args: {
       // function refused to state.
       size,
       muted: false,
-      detail: `${Math.round(w)} × ${Math.round(h)} scan px`,
+      detail: fillWords(words.boxPx, { w: Math.round(w), h: Math.round(h) }),
     };
   }
   if (tool === "ruler" || tool === "rulerMark") {
     return {
       text: `${formatMillimetres(mm)} mm — ${scale.label}`,
       muted: false,
-      detail: `${Math.round(px)} scan px`,
+      detail: fillWords(words.scanPx, { n: Math.round(px) }),
     };
   }
   if (teeth === null) {
-    return { text: "How many teeth lie between the two marks?", muted: true };
+    return { text: words.howManyTeeth, muted: true };
   }
   const gauge = perforationGauge(mm, teeth);
   if (gauge === null || !isPlausibleGauge(gauge)) {
     return {
-      text: "That is not a perforation — check the marks and the tooth count.",
+      text: words.notPerforation,
       muted: true,
-      detail: `${formatMillimetres(mm)} mm, ${teeth} teeth`,
+      detail: fillWords(words.mmTeeth, { mm: formatMillimetres(mm), n: teeth }),
     };
   }
   return {
-    text: `Perf ${formatGaugeAt(gauge, scale.label)}`,
+    text: `${words.perf} ${formatGaugeAt(gauge, scale.label)}`,
     // The figure itself rides out beside the sentence (#740), so the one place that decided a
     // reading is real is also the one place that hands it to whatever compares it. A caller cannot
     // arrive at a gauge this function called a mistake.
     gauge,
     muted: false,
-    detail: `${formatMillimetres(mm)} mm over ${teeth} teeth`,
+    detail: fillWords(words.mmOverTeeth, { mm: formatMillimetres(mm), n: teeth }),
   };
 }
 
@@ -792,19 +793,25 @@ type TeethSource =
   | "no-picture";
 
 /** What the bar says for each, beside the field. Absent for the two that need no sentence. */
-const TEETH_SOURCE_NOTE: Partial<Record<TeethSource, string>> = {
-  counting: "counting…",
-  short: "too short to count — mark a longer run, or type it",
-  weak: "couldn't find a perforation here — check the marks, or type it",
-  "no-picture": "couldn't read the picture — type it",
-};
+function teethSourceNote(source: TeethSource, words: ViewerWords): string | undefined {
+  const notes: Partial<Record<TeethSource, string>> = {
+    counting: words.counting,
+    short: words.tooShort,
+    weak: words.weak,
+    "no-picture": words.noPicture,
+  };
+  return notes[source];
+}
 
 /** What the watermark bar says while the chain is between states. Absent for the two that need no
  * sentence — off, and a crop on screen. */
-const WATERMARK_STATUS_NOTE: Partial<Record<WatermarkStatus, string>> = {
-  working: "processing…",
-  "no-picture": "couldn't read the picture",
-};
+function watermarkStatusNote(status: WatermarkStatus, words: ViewerWords): string | undefined {
+  const notes: Partial<Record<WatermarkStatus, string>> = {
+    working: words.processing,
+    "no-picture": words.wmNoPicture,
+  };
+  return notes[status];
+}
 
 /** The natural size of a loaded photo, in its own pixels. Measured rather than stored: it is the
  * width of the derivative actually on screen, which is what decides whether the retained scan has
@@ -852,6 +859,7 @@ export function TileZoomView({
   collectionId,
   photoBase,
   lookOnly = false,
+  words,
   sides,
   initialSide,
   position,
@@ -869,6 +877,7 @@ export function TileZoomView({
   pairing,
 }: Props) {
   const noun = subject === "photo" ? "photo" : "tile";
+  const w = useMemo(() => words ?? englishViewerWords(subject), [words, subject]);
   const photosAt = photoBase ?? `/api/collections/${collectionId}/photos`;
   const [sideKey, setSideKey] = useState(
     () =>
@@ -1207,8 +1216,13 @@ export function TileZoomView({
   const scale = useMemo((): MeasureScale | null => {
     const profile = scanning.profiles.find((p) => p.id === scaleChoice);
     const base = profile ? profileScale(profile) : typedDpi === null ? null : typedScale(typedDpi);
-    return base ? scaleForTurn(base, turn) : null;
-  }, [scanning.profiles, scaleChoice, typedDpi, turn]);
+    if (!base) return null;
+    // The scale's name in the viewer's words (#2913); in English it is `profileLabel`'s own.
+    const label = profile
+      ? scaleName(profile, w)
+      : fillWords(w.typedScale, { dpi: typedDpi ?? "" });
+    return scaleForTurn({ ...base, label }, turn);
+  }, [scanning.profiles, scaleChoice, typedDpi, turn, w]);
 
   /**
    * How many teeth lie **between the marks** — the field, and where the figure in it came from.
@@ -1636,7 +1650,7 @@ export function TileZoomView({
    * in state: it is a function of the marks, the scale and the tooth count, and a cached copy of it
    * is a copy that can be stale — which for a number quoted as a measurement is not a bug worth
    * risking to save an arithmetic. */
-  const reading = describeReading({ tool, marks, scale, teeth, noun });
+  const reading = describeReading({ tool, marks, scale, teeth, words: w });
   /** Whether this viewer's figures are the ones standing (#1442). While the large window is open over
    * the panel the window is the one measuring, and a second voice reporting the panel's older reading
    * beside it would be two figures for one piece; the window reports through the same channels, and
@@ -1816,7 +1830,7 @@ export function TileZoomView({
             <ScanToolButton
               key={s.side}
               label={s.label}
-              hint={`Show the ${s.label.toLowerCase()} of this ${noun} — the zoom and the position are kept`}
+              hint={fillWords(w.sideHint, { side: s.label.toLowerCase() })}
               active={s.side === current.side}
               onClick={() => showSide(s.side)}
             />
@@ -1851,8 +1865,8 @@ export function TileZoomView({
           <>
             <ScanToolButton
               icon="measure"
-              label="Ruler"
-              hint={`Measure between two points of the ${subject === "photo" ? "picture" : "scan"}, in millimetres`}
+              label={w.ruler}
+              hint={w.rulerHint}
               active={tool === "ruler"}
               onClick={() => chooseTool("ruler")}
             />
@@ -1862,14 +1876,14 @@ export function TileZoomView({
                 stamp form when there is one beside this viewer, and nothing is ever written by the
                 act of measuring. */}
             <ScanToolButton
-              label="Size"
-              hint="Drag a box around the stamp — its width and height in millimetres, offered to the stamp's size when a stamp form is open beside this"
+              label={w.size}
+              hint={w.sizeHint}
               active={tool === "size"}
               onClick={() => chooseTool("size")}
             />
             <ScanToolButton
-              label="Perforation"
-              hint="Mark the first and last hole of a run — the teeth between them are counted for you, and you can correct the count"
+              label={w.perforation}
+              hint={w.perforationHint}
               active={tool === "perforation"}
               onClick={() => chooseTool("perforation")}
             />
@@ -1878,8 +1892,8 @@ export function TileZoomView({
                 the same moment. Not a `MeasureTool`: it takes no marks and leaves the drag as the
                 hand, so it can be down at the same time as the ruler. */}
             <ScanToolButton
-              label="Watermark"
-              hint="Redraw what is on screen so a watermark in the paper becomes readable — a way of looking, nothing is stored"
+              label={w.watermark}
+              hint={w.watermarkHint}
               active={watermarkOn}
               onClick={() => setChosenWatermark((on) => !on)}
             />
@@ -1933,15 +1947,15 @@ export function TileZoomView({
         </>
         )}
         <span style={{ flex: 1 }} />
-        <ScanToolButton icon="zoomOut" label="−" hint="Zoom out (−)" onClick={() => zoomStep(1 / ZOOM_STEP)} />
+        <ScanToolButton icon="zoomOut" label="−" hint={w.zoomOutHint} onClick={() => zoomStep(1 / ZOOM_STEP)} />
         {/* The percentage is against the **scan**, exactly as in the cut editor. The dot marks the
             visible part being served from the retained card rather than magnified out of the
             tile's own photo. */}
         <Tooltip
           content={
             detail
-              ? "Showing this part at full resolution from the retained card scan"
-              : `Showing the ${noun}'s own image`
+              ? w.retainedScan
+              : w.ownImage
           }
         >
         <span
@@ -1957,17 +1971,17 @@ export function TileZoomView({
           {detail ? " ·" : ""}
         </span>
         </Tooltip>
-        <ScanToolButton icon="zoomIn" label="+" hint="Zoom in (+)" onClick={() => zoomStep(ZOOM_STEP)} />
+        <ScanToolButton icon="zoomIn" label="+" hint={w.zoomInHint} onClick={() => zoomStep(ZOOM_STEP)} />
         <ScanToolButton
           icon="zoomFit"
-          label="Fit"
-          hint={`The whole ${noun} on screen (0)`}
+          label={w.fit}
+          hint={w.fitHint}
           active={fitted}
           onClick={fit}
         />
         <ScanToolButton
           label="1:1"
-          hint="One screen pixel per pixel of the scan itself — past this the picture is enlarged, not sharper"
+          hint={w.actualSizeHint}
           active={!fitted && atActualSize}
           onClick={actualSize}
         />
@@ -2290,7 +2304,7 @@ export function TileZoomView({
                   setTeethSource("typed");
                 }}
                 inputMode="numeric"
-                aria-label="Teeth between the marks"
+                aria-label={w.teethAria}
                 style={{
                   ...MEASURE_FIELD,
                   width: "3rem",
@@ -2302,9 +2316,9 @@ export function TileZoomView({
                       : "var(--color-border-strong)",
                 }}
               />
-              <span style={{ color: "var(--color-text-muted)" }}>teeth between the marks</span>
+              <span style={{ color: "var(--color-text-muted)" }}>{w.teethBetween}</span>
               {teethSource === "counted" && (
-                <Tooltip content="Counted off the edge between your marks. Check it against the picture — it is a reading, not a fact, and typing over it takes it back.">
+                <Tooltip content={w.countedHint}>
                   <span
                     style={{
                       padding: "0.0625rem 0.3125rem",
@@ -2314,16 +2328,16 @@ export function TileZoomView({
                       fontSize: "0.6875rem",
                     }}
                   >
-                    counted
+                    {w.counted}
                   </span>
                 </Tooltip>
               )}
               {/* Said, rather than filled with a guess: a run too short or too ragged to carry a
                   period is exactly the case a plausible number would be worst in — and which of
                   those it was is a different instruction, so it is a different sentence. */}
-              {TEETH_SOURCE_NOTE[teethSource] && (
+              {teethSourceNote(teethSource, w) && (
                 <span style={{ color: "var(--color-text-muted)", fontSize: "0.75rem" }}>
-                  {TEETH_SOURCE_NOTE[teethSource]}
+                  {teethSourceNote(teethSource, w)}
                 </span>
               )}
             </label>
@@ -2332,21 +2346,19 @@ export function TileZoomView({
           {/* The scale (#598, #1443): a scanning profile, opened on what the card was scanned with,
               or a resolution typed for the sitting when no profile fits. Switching holds for this
               sitting only — the scan keeps its profile and the collection its default. */}
-          <Tooltip
-            content={`What this ${subject === "photo" ? "picture" : "card"} was scanned with. Switching here holds for this sitting only — the ${subject === "photo" ? "collection keeps its default" : "scan keeps its profile"}, set in Settings → Scanners.`}
-          >
+          <Tooltip content={w.scaleHint}>
             <select
               value={typing ? TYPED_SCALE : scaleChoice}
               onChange={(e) => setChosenScale(e.target.value)}
-              aria-label="Scanning profile"
+              aria-label={w.scaleAria}
               style={{ ...MEASURE_FIELD, textAlign: "left", maxWidth: "20rem" }}
             >
               {scanning.profiles.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {profileLabel(p)}
+                  {scaleName(p, w)}
                 </option>
               ))}
-              <option value={TYPED_SCALE}>Another resolution…</option>
+              <option value={TYPED_SCALE}>{w.anotherResolution}</option>
             </select>
           </Tooltip>
           {typing && (
@@ -2355,7 +2367,7 @@ export function TileZoomView({
                 value={dpiText}
                 onChange={(e) => setDpiText(e.target.value)}
                 inputMode="numeric"
-                aria-label="Scan resolution in dots per inch"
+                aria-label={w.dpiAria}
                 style={{
                   ...MEASURE_FIELD,
                   width: "4rem",
@@ -2368,7 +2380,7 @@ export function TileZoomView({
           )}
 
           {marks && (
-            <ScanToolButton label="Clear" hint="Take the marks off (Esc)" onClick={() => setMarks(null)} />
+            <ScanToolButton label={w.clear} hint={w.clearHint} onClick={() => setMarks(null)} />
           )}
         </div>
       )}
@@ -2387,13 +2399,13 @@ export function TileZoomView({
               control: one of N, and the one you are on is the lit one. */}
           <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
             <span style={{ color: "var(--color-text-muted)", marginRight: "0.125rem" }}>
-              Channel
+              {w.channel}
             </span>
             {WATERMARK_CHANNELS.map((c) => (
               <ScanToolButton
                 key={c.value}
-                label={c.label}
-                hint={c.hint}
+                label={w[c.value]}
+                hint={w[`${c.value}Hint`]}
                 active={watermarkChannel === c.value}
                 tint={WATERMARK_CHANNEL_TINT[c.value]}
                 onClick={() => setWatermarkChannel(c.value)}
@@ -2401,9 +2413,9 @@ export function TileZoomView({
             ))}
           </div>
 
-          <Tooltip content="How hard the local contrast is stretched. Push it too far and paper grain organises itself into a watermark that is not there — if a mark only appears at the top of this slider, it is not a mark.">
+          <Tooltip content={w.strengthHint}>
             <label style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-              <span style={{ color: "var(--color-text-muted)" }}>Strength</span>
+              <span style={{ color: "var(--color-text-muted)" }}>{w.strength}</span>
               <input
                 type="range"
                 min={MIN_WATERMARK_STRENGTH}
@@ -2411,7 +2423,7 @@ export function TileZoomView({
                 step={0.05}
                 value={watermarkStrength}
                 onChange={(e) => setWatermarkStrength(Number(e.target.value))}
-                aria-label="Strength of the watermark filter"
+                aria-label={w.strengthAria}
                 style={{ width: "8rem" }}
               />
             </label>
@@ -2419,16 +2431,16 @@ export function TileZoomView({
 
           {/* Said rather than left to guess, for the reason every note in this dialog is: a filter
               that has done nothing looks exactly like one that is not wired up. */}
-          {WATERMARK_STATUS_NOTE[watermarkStatus] && (
+          {watermarkStatusNote(watermarkStatus, w) && (
             <span style={{ color: "var(--color-text-muted)", fontSize: "0.75rem" }}>
-              {WATERMARK_STATUS_NOTE[watermarkStatus]}
+              {watermarkStatusNote(watermarkStatus, w)}
             </span>
           )}
 
           <span style={{ flex: 1 }} />
 
           <span style={{ color: "var(--color-text-muted)", fontSize: "0.75rem" }}>
-            The design printed on the front lifts with the watermark — nothing is stored
+            {w.wmCaveat}
           </span>
         </div>
       )}
@@ -2442,24 +2454,30 @@ export function TileZoomView({
       >
         {measuring ? (
           <>
-            {tool === "text" ? "Click to place a note, or on a note to change it" : "Drag to mark · click a mark to select it"} · hold <kbd>space</kbd> or the middle button to move · <kbd>Esc</kbd> clears
+            {tool === "text" ? (
+              <>
+                Click to place a note, or on a note to change it · hold <kbd>space</kbd> or the middle button to move · <kbd>Esc</kbd> clears
+              </>
+            ) : (
+              <WithKeys text={w.helpMeasure} />
+            )}
             {/* Said only when it is true, and it is the accuracy warning rather than a tip: the
                 reading is taken on the scan's own pixels either way, but below 1:1 a mark is placed
                 to within more than one of them, and a gauge separates 11½ from 12 by under 4%. */}
             {ready && view.scale < 1 && (
-              <> · zoom to <kbd>1:1</kbd> or closer to place the marks accurately</>
+              <WithKeys text={w.helpMeasureZoom} />
             )}
           </>
         ) : (
           <>
-            Drag to move · wheel or <kbd>+</kbd>/<kbd>−</kbd> zooms · <kbd>0</kbd> fits
+            <WithKeys text={w.helpLook} />
             {annotations.length > 0 ? " · click a mark to select it" : ""}
-            {sides.length > 1 ? " · the zoom is kept when you switch sides" : ""}
+            {sides.length > 1 ? w.helpSides : ""}
             {/* Said for a photo, where the tools' absence has a reason worth knowing (#1290): a
                 tile without a box is rare and explained on the purchase screen, while an old photo
                 whose original size was never recorded looks like any other. */}
             {subject === "photo" && !canMeasure
-              ? " · this photo's original size was not recorded, so it cannot be measured"
+              ? w.helpNoSize
               : ""}
           </>
         )}
@@ -2688,3 +2706,24 @@ const MEASURE_FIELD: React.CSSProperties = {
   textAlign: "right",
   fontVariantNumeric: "tabular-nums",
 };
+
+/** A scale's name in the viewer's words (#2913): `profileLabel`'s *Scan, 1200 dpi (calibrated)*. */
+function scaleName(
+  profile: Pick<ScanningProfileView, "name" | "nominalDpi" | "calibration">,
+  words: ViewerWords
+): string {
+  return fillWords(words.profileScale, {
+    name: profile.name,
+    dpi: profile.nominalDpi,
+    state: profile.calibration ? words.calibrated : words.uncalibrated,
+  });
+}
+
+/** A help line with its keys drawn as keys (#2913): `[[Esc]] clears`. */
+function WithKeys({ text }: { text: string }) {
+  return (
+    <>
+      {splitKeys(text).map((part, i) => (part.key ? <kbd key={i}>{part.text}</kbd> : part.text))}
+    </>
+  );
+}

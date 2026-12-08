@@ -7,6 +7,7 @@ import { pictureDpi } from "@/lib/compare-scale";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import type { SaleShareCopyView } from "@/lib/sale-share-choice";
 import type { SaleShareLabels } from "@/lib/sale-share-labels";
+import { viewerWords } from "@/lib/viewer-words";
 import { TileZoomView, type ZoomSide } from "@/app/c/[collectionSlug]/shared/tile-zoom-view";
 import { useViewerPair, type PairKey } from "@/app/c/[collectionSlug]/shared/use-viewer-pair";
 
@@ -61,9 +62,12 @@ export function CopyViewer({
   copies,
   scanning,
   labels,
+  language,
   onClose,
 }: {
   token: string;
+  /** The page's language, for the viewer's own words (#2913). */
+  language: string;
   /** One copy, or the two to compare. */
   copies: SaleShareCopyView[];
   scanning: ScanningSetup;
@@ -73,6 +77,19 @@ export function CopyViewer({
   const measure = useFinePointer();
   const photoBase = `/api/s/${encodeURIComponent(token)}/photos`;
   const pairedKeys: PairKey[] = ["piece", "held"];
+  const words = useMemo(() => viewerWords(language), [language]);
+  // The scales go out under plain English names (*Scan*, *Stated resolution*); the page says them in
+  // its own language (#2913). A stated resolution is the one whose id is its dpi.
+  const localScanning = useMemo(
+    (): ScanningSetup => ({
+      ...scanning,
+      profiles: scanning.profiles.map((profile) => ({
+        ...profile,
+        name: profile.id.startsWith("dpi:") ? labels.scaleStated : labels.scaleScan,
+      })),
+    }),
+    [scanning, labels]
+  );
 
   // What each picture's scale says, for the pair's one scale. A side without a frame cannot be
   // measured and is not drawn to scale either.
@@ -109,10 +126,11 @@ export function CopyViewer({
               collectionId=""
               photoBase={photoBase}
               lookOnly
+              words={words}
               largeWindow
               sides={zoomSides(copy, labels, measure)}
               position={index}
-              scanning={scanning}
+              scanning={localScanning}
               subject="photo"
               pairing={two ? pair.pairing[pairedKeys[index]] : undefined}
             />

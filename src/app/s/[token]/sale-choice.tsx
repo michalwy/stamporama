@@ -226,6 +226,7 @@ export function LineSetChoice({
           copies={viewing}
           scanning={scanning}
           labels={labels}
+          language={language}
           onClose={() => setViewing(null)}
         />
       )}
