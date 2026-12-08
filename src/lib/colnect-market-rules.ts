@@ -720,3 +720,11 @@ export function colnectMarketHeadlineTotal(items: readonly MarketHeadlineItem[])
   if (priced === 0) return null;
   return { lowest: (lowest / 100).toFixed(2), median: (median / 100).toFixed(2), priced, of: items.length };
 }
+
+/**
+ * Whether a set offer's Colnect figure covers only some of its stamps (#2885): the sum then stands
+ * for part of the set, and a Listing row flags it so it is not read as the whole set's price.
+ */
+export function isPartialHeadlineTotal(total: MarketHeadlineTotal | null): boolean {
+  return total !== null && total.priced < total.of;
+}

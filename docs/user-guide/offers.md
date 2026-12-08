@@ -2248,7 +2248,9 @@ Each row shows:
   [Colnect market prices](#colnect-market-prices)). Market stays what your recorded sales paid;
   Colnect is what sellers ask now. For an offer of several stamps (a set) the figures are the
   **whole offer**: each stamp's lowest price and median added up, and the note under them says
-  **N of M stamps ▾** — click it to see the stamps one by one in a popup. Click a figure to price the
+  **N of M stamps ▾** — click it to see the stamps one by one in a popup. When only some of the
+  stamps have a Colnect price, the figures and the note turn amber with a ⚠ in front: the sum then
+  covers only those stamps and is **not** the whole set's price. Click a figure to price the
   offer just under it. **↗** beside the column's name opens Colnect's market page for the offer's
   first stamp in a new tab.
 
@@ -2363,7 +2365,7 @@ you ask, so opening or scrolling the screen sends no request to Colnect:
   **Check Colnect market** on the offer's own screen, which shows it too.
 - Once read, the column shows the **lowest** price and the **median** **in the offer's own condition**,
   and under them how many offers Colnect has (for a set, *N of M stamps ▾*, whose popup gives each
-  stamp's lowest, median and offers); your own Colnect listings are left out and counted apart
+  stamp's lowest, median and offers; amber with a ⚠ when not every stamp has a price); your own Colnect listings are left out and counted apart
   (*+1 yours*). A read that failed says *read failed* there; hover it for why. The other conditions and the dot strips are on the offer's own screen.
 - Click the lowest or the median to price the offer one step under it — the same step as on the
   offer's screen (the Colnect platform's **market price step**, 0.01 when none is set).

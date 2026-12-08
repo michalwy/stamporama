@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import {
   colnectMarketHeadline,
   colnectMarketHeadlineTotal,
+  isPartialHeadlineTotal,
   priceUnder,
   type MarketHeadlineItem,
   type OfferColnectMarket,
@@ -26,6 +27,9 @@ import { Icon } from "@/app/icons";
 //   own. Unread, it is **Check**, which reads this row.
 // - The note says what the figure stands on: `N of M stamps ▾` for a set, which opens the per-stamp
 //   breakdown in a popup, `N offers` for one stamp, `not read`, `not linked`, or a failed read.
+// - A set's figure that covers only some of its stamps (#2885) is drawn in the warning colour with a
+//   ⚠ before it, and so is its note: the sum is part of the set's price, not the set's, and must not
+//   read as a full set's (the owner, 2026-12-08).
 //
 // Market stays its own column: it is what recorded sales paid, Colnect what sellers ask now.
 //
@@ -58,6 +62,13 @@ const FIGURE_BTN: React.CSSProperties = {
 
 const MUTED: React.CSSProperties = { color: "var(--color-text-muted)" };
 
+const WARNING: React.CSSProperties = { color: "var(--color-warning)" };
+
+/** The hover of a partial set figure (#2885). */
+function partialHint(priced: number, of: number) {
+  return `Only ${priced} of ${of} stamps have a Colnect price in this offer's condition — the figure is not the whole set's price`;
+}
+
 const CELL: React.CSSProperties = { justifySelf: "end", whiteSpace: "nowrap" };
 
 function Figure({
@@ -65,18 +76,28 @@ function Figure({
   what,
   market,
   disabled,
+  partial = null,
   onApply,
 }: {
   amount: string;
   what: string;
   market: OfferColnectMarket;
   disabled: boolean;
+  /** Set when the figure is a set's sum over only some of its stamps (#2885). */
+  partial?: { priced: number; of: number } | null;
   onApply: (amount: string) => void;
 }) {
   const setsTo = priceUnder(amount, market.step);
+  const of = partial ? ` of only ${partial.priced} of ${partial.of} stamps` : "";
   return (
-    <Tooltip content={`Colnect ${what} — price this offer at ${setsTo} ${market.currency}`} align="end">
-      <button type="button" tabIndex={-1} disabled={disabled} onClick={() => onApply(setsTo)} style={FIGURE_BTN}>
+    <Tooltip content={`Colnect ${what}${of} — price this offer at ${setsTo} ${market.currency}`} align="end">
+      <button
+        type="button"
+        tabIndex={-1}
+        disabled={disabled}
+        onClick={() => onApply(setsTo)}
+        style={partial ? { ...FIGURE_BTN, ...WARNING } : FIGURE_BTN}
+      >
         {amount}
       </button>
     </Tooltip>
@@ -112,6 +133,7 @@ function BreakdownPopup({
   label: string;
   onApply: (amount: string) => void;
 }) {
+  const partial = isPartialHeadlineTotal(total) ? total : null;
   const { open, setOpen, pos, triggerRef, menuRef } = useFilterPopover<HTMLButtonElement>();
   const th: React.CSSProperties = {
     ...MUTED,
@@ -139,7 +161,7 @@ function BreakdownPopup({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        style={LINK_BTN}
+        style={partial ? { ...LINK_BTN, ...WARNING } : LINK_BTN}
       >
         {label} {open ? "▴" : "▾"}
       </button>
@@ -262,27 +284,35 @@ function BreakdownPopup({
                         ...td,
                         textAlign: "left",
                         fontWeight: 600,
-                        color: "var(--color-text-primary)",
+                        color: partial ? "var(--color-warning)" : "var(--color-text-primary)",
                       }}
                     >
-                      Whole offer
-                      {total.priced < total.of ? ` (${total.priced} of ${total.of})` : ""}
+                      {partial ? (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+                          <Icon name="warning" size="xs" />
+                          Only {partial.priced} of {partial.of} stamps
+                        </span>
+                      ) : (
+                        "Whole offer"
+                      )}
                     </td>
                     <td style={{ ...td, fontWeight: 600 }}>
                       <Figure
                         amount={total.lowest}
-                        what="lowest, whole offer"
+                        what={partial ? "lowest, summed" : "lowest, whole offer"}
                         market={market}
                         disabled={disabled}
+                        partial={partial}
                         onApply={apply}
                       />
                     </td>
                     <td style={{ ...td, fontWeight: 600 }}>
                       <Figure
                         amount={total.median}
-                        what="median, whole offer"
+                        what={partial ? "median, summed" : "median, whole offer"}
                         market={market}
                         disabled={disabled}
+                        partial={partial}
                         onApply={apply}
                       />
                     </td>
@@ -291,6 +321,12 @@ function BreakdownPopup({
                 )}
               </tbody>
             </table>
+            {partial && (
+              <div style={{ ...WARNING, marginTop: "0.375rem" }}>
+                The sum leaves out {partial.of - partial.priced} of the set&apos;s {partial.of} stamps — it is not the
+                whole set&apos;s price.
+              </div>
+            )}
             <div style={{ ...MUTED, marginTop: "0.375rem" }}>A click on a figure prices the offer just under it.</div>
           </div>,
           document.body,
@@ -348,6 +384,7 @@ export function ColnectPriceCells({
 
   const items = read ? colnectMarketHeadline(market.view) : [];
   const total = colnectMarketHeadlineTotal(items);
+  const partial = isPartialHeadlineTotal(total) ? total : null;
   const several = items.length > 1;
   const single = items.length === 1 ? items[0] : null;
   const singleRow = single && !single.unread && single.rows.length === 1 ? single.rows[0] : null;
@@ -404,11 +441,21 @@ export function ColnectPriceCells({
 
   // The figure: lowest / median, Check while unread, the read under way while busy.
   let figure: React.ReactNode;
-  const pair = (lowest: string, median: string) => (
+  const pair = (lowest: string, median: string, of: typeof partial = null) => (
     <>
-      <Figure amount={lowest} what="lowest" market={market} disabled={disabled} onApply={onApply} />
-      <span style={MUTED}> / </span>
-      <Figure amount={median} what="median" market={market} disabled={disabled} onApply={onApply} />
+      {of && (
+        <Tooltip content={partialHint(of.priced, of.of)} align="end">
+          <span
+            aria-label={partialHint(of.priced, of.of)}
+            style={{ ...WARNING, display: "inline-flex", verticalAlign: "-0.125em", marginRight: "0.25rem" }}
+          >
+            <Icon name="warning" size="xs" />
+          </span>
+        </Tooltip>
+      )}
+      <Figure amount={lowest} what="lowest" market={market} disabled={disabled} partial={of} onApply={onApply} />
+      <span style={of ? WARNING : MUTED}> / </span>
+      <Figure amount={median} what="median" market={market} disabled={disabled} partial={of} onApply={onApply} />
     </>
   );
   if (busy) {
@@ -433,7 +480,7 @@ export function ColnectPriceCells({
       </Tooltip>
     );
   } else if (total) {
-    figure = pair(total.lowest, total.median);
+    figure = pair(total.lowest, total.median, partial);
   } else if (singleRow && singleRow.count > 0) {
     figure = pair(singleRow.lowest!, singleRow.median!);
   } else {
