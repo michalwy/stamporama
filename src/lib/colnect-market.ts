@@ -7,6 +7,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { getOrFetchRate } from "./exchange-rates";
 import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
 import {
+  colnectMarketGap,
   colnectMarketTargets,
   colnectMarketView,
   DEFAULT_MARKET_PRICE_STEP,
@@ -64,6 +65,7 @@ export function buildOfferColnectMarket(
   const current = currentRead(input);
   return {
     targets,
+    gap: targets.length > 0 ? null : colnectMarketGap(input.platformItems),
     view: colnectMarketView(current, targets, current ? names : new Map()),
     readAt: current ? input.readAt : null,
     step: input.step ?? DEFAULT_MARKET_PRICE_STEP,

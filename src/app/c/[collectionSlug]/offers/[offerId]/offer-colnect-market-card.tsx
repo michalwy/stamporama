@@ -572,7 +572,9 @@ export function OfferColnectMarketCard({
   const failure = handoff?.state === "error" ? handoff.message : error;
   const noItems = market.targets.length === 0;
   const hint = noItems
-    ? "No stamp of this offer is linked to Colnect yet — link them in the items list below"
+    ? market.gap === "variant-unknown"
+      ? "Which variant this offer lists under is not known until all its variants are priced — price them first, then read Colnect's market"
+      : "No stamp of this offer is linked to Colnect yet — link them in the items list below"
     : assistantHint({ blockerCount: 0, present: assistantPresent, busy: false, act: "read Colnect's market" });
   const apply = editable ? onApply : null;
   const { view, currency, step } = market;

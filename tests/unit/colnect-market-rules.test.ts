@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   axisPosition,
   axisZones,
+  colnectMarketGap,
   colnectMarketHeadline,
   colnectMarketView,
   dotAreaScale,
@@ -12,6 +13,7 @@ import {
   priceUnder,
   storeColnectMarketRead,
   type ColnectMarketOfferInput,
+  type MarketItemSource,
   type StoredColnectMarketRead,
 } from "../../src/lib/colnect-market-rules";
 
@@ -409,5 +411,43 @@ describe("colnectMarketHeadline (#2808)", () => {
   it("states no row for an item whose condition maps to no Colnect grade", () => {
     const view = colnectMarketView(read(), [{ colnectId: "60512", label: "x", grades: [] }], names);
     assert.deepEqual(colnectMarketHeadline(view)[0].rows, []);
+  });
+});
+
+// #2905: why an offer has no Colnect item to read — the Listing row must not say *not linked* for an
+// offer the *Linked* filter keeps.
+describe("colnectMarketGap", () => {
+  const row = (over: Partial<MarketItemSource> = {}): MarketItemSource => ({
+    colnectItemId: null,
+    colnectGrade: null,
+    catalogItemVariant: null,
+    catalogNumbers: ["Mi 1"],
+    label: "Mi 1",
+    unpricedVariantStampId: null,
+    ...over,
+  });
+
+  it("is null once any row has an item to read", () => {
+    assert.equal(colnectMarketGap([row({ colnectItemId: "123" }), row()]), null);
+  });
+
+  it("says not linked for a stamp with no Colnect link", () => {
+    assert.equal(colnectMarketGap([row()]), "not-linked");
+  });
+
+  it("says variant unknown when the only gap is an umbrella with unpriced variants", () => {
+    assert.equal(colnectMarketGap([row({ unpricedVariantStampId: "s1" })]), "variant-unknown");
+    assert.equal(
+      colnectMarketGap([row({ unpricedVariantStampId: "s1" }), row({ unpricedVariantStampId: "s2" })]),
+      "variant-unknown"
+    );
+  });
+
+  it("says not linked when an unlinked stamp sits beside an unpriced umbrella", () => {
+    assert.equal(colnectMarketGap([row({ unpricedVariantStampId: "s1" }), row()]), "not-linked");
+  });
+
+  it("says not linked for an offer with no rows", () => {
+    assert.equal(colnectMarketGap([]), "not-linked");
   });
 });

@@ -2325,7 +2325,9 @@ stops the stamps still waiting (the ones already linked stay linked).
 
 To see which offers still need linking, use the **Colnect links** filter above the list (shown when
 the platform filter is set to a platform with its own catalogue): **All**, **Linked** — every stamp
-has its item-ID — or **Missing links** — at least one does not.
+has its item-ID — or **Missing links** — at least one does not. A stamp of unknown variant whose
+variants are not all priced counts as linked here: what it is missing is a price, not a link (its row
+says *N variants are unpriced*).
 
 ### Checking covers
 
@@ -2372,7 +2374,10 @@ you ask, so opening or scrolling the screen sends no request to Colnect:
   offer's screen (the Colnect platform's **market price step**, 0.01 when none is set).
 - The ↻ beside the column's name reads the offer again; hover it for when it was last read.
 
-A row whose stamps are not linked to Colnect yet says *not linked* there: link them first.
+A row whose stamps are not linked to Colnect yet says *not linked* there: link them first. A row whose
+only stamp is of unknown variant, with its variants not all priced, says *variant unknown*: which
+variant it lists under — and so which Colnect item to read — is not known until every variant is
+priced, so price them first.
 
 ### Acting on several offers
 
