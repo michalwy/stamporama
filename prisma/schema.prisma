@@ -6422,6 +6422,16 @@ model Sale {
   // derived = this − gross (sum of line prices) and recomputed as sold sets change, so `buyerHandling`
   // is null. Null when handling is entered directly.
   buyerPaidTotal Decimal? @db.Decimal(10, 2)
+  // The currency `buyerPaidTotal` was paid in (#2888) — an offer priced in EUR is often paid by a
+  // transfer in PLN. Null means the sale's own `currency`, which is how every sale recorded before
+  // reads; a write naming the sale's currency stores null, so there is one way to say it. Null too
+  // when no total is recorded.
+  buyerPaidCurrency String?
+  // Base-currency FX rate for `buyerPaidCurrency`, frozen when the total is saved (DECIMAL(65,30),
+  // like `shippingFxRateToBase`). Null when the payment is in the sale's currency, in the base
+  // currency (identity), or no rate is known. With it the net proceeds are the payment converted
+  // straight to base, and handling (total − gross) is derived through the two frozen rates.
+  buyerPaidFxRateToBase Decimal?
   // Which shipping option the buyer chose (#468, #1909), from the platform's own list. Nullable —
   // a sale recorded before the list existed, or one whose shipping was a one-off, carries none.
   // `onDelete: Restrict`: an option a sale points at cannot be deleted without first detaching it

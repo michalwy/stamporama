@@ -45,6 +45,10 @@ export interface SaleMergeSide {
   gross: string;
   buyerHandling: string | null;
   buyerPaidTotal: string | null;
+  /** The currency the total was paid in when not the sale's (#2888), else null. */
+  buyerPaidCurrency: string | null;
+  /** Its frozen base rate, at full precision; null with no currency of its own or no rate. */
+  buyerPaidFxRateToBase: string | null;
   commission: string | null;
   shippingCost: string | null;
   shippingCurrency: string | null;
@@ -55,6 +59,8 @@ export interface SaleMergeSide {
 export interface MergedSaleAmounts {
   buyerHandling: string | null;
   buyerPaidTotal: string | null;
+  buyerPaidCurrency: string | null;
+  buyerPaidFxRateToBase: string | null;
   commission: string | null;
   shippingCost: string | null;
   shippingCurrency: string | null;
@@ -106,6 +112,26 @@ export function postageSumRefusal(
   return `The postages are in ${a.shippingCurrency} and ${b.shippingCurrency} — take one of them.`;
 }
 
+/** The currency what the buyer paid on one sale is in: the total's own (#2888), else the sale's. */
+function buyerPaidCurrencyOf(side: SaleMergeSide): string {
+  return (side.buyerPaidTotal != null ? side.buyerPaidCurrency : null) ?? side.currency;
+}
+
+/**
+ * Why the two buyer sides cannot be summed, or null when they can (#2888). A total paid in another
+ * currency than the sale's sums only with a total paid in that same currency — two amounts in two
+ * currencies have no sum to store — so the merged sale takes one of them instead.
+ */
+export function buyerSumRefusal(
+  a: Pick<SaleMergeSide, "currency" | "buyerPaidTotal" | "buyerPaidCurrency">,
+  b: Pick<SaleMergeSide, "currency" | "buyerPaidTotal" | "buyerPaidCurrency">
+): string | null {
+  const ca = buyerPaidCurrencyOf(a as SaleMergeSide);
+  const cb = buyerPaidCurrencyOf(b as SaleMergeSide);
+  if (ca === cb) return null;
+  return `What the buyers paid is in ${ca} and ${cb} — take one of them.`;
+}
+
 /** What the buyer paid on one sale: the total where that is the anchor, else gross + handling. */
 function buyerPaid(side: SaleMergeSide): string {
   return side.buyerPaidTotal ?? fromCents(cents(side.gross) + cents(side.buyerHandling ?? "0"));
@@ -133,16 +159,31 @@ export function mergedSaleAmounts(
 
   let buyerHandling: string | null;
   let buyerPaidTotal: string | null;
+  let buyerPaidCurrency: string | null = null;
+  let buyerPaidFxRateToBase: string | null = null;
   if (choices.buyer !== "sum") {
     const side = pick(choices.buyer);
     buyerHandling = side.buyerPaidTotal == null ? side.buyerHandling : null;
     buyerPaidTotal = side.buyerPaidTotal;
+    if (side.buyerPaidTotal != null) {
+      buyerPaidCurrency = side.buyerPaidCurrency;
+      buyerPaidFxRateToBase = side.buyerPaidFxRateToBase;
+    }
   } else if (remaining.buyerPaidTotal == null && other.buyerPaidTotal == null) {
     buyerHandling = sumOf(remaining.buyerHandling, other.buyerHandling);
     buyerPaidTotal = null;
   } else {
+    const refusal = buyerSumRefusal(remaining, other);
+    if (refusal) throw new Error(refusal);
     buyerHandling = null;
     buyerPaidTotal = sumOf(buyerPaid(remaining), buyerPaid(other));
+    // One currency on both sides by now; the remaining sale's rate, as the postage sum takes it.
+    const anchor = remaining.buyerPaidTotal != null ? remaining : other;
+    buyerPaidCurrency = anchor.buyerPaidCurrency;
+    buyerPaidFxRateToBase =
+      buyerPaidCurrency == null
+        ? null
+        : (remaining.buyerPaidFxRateToBase ?? other.buyerPaidFxRateToBase);
   }
 
   const commission =
@@ -173,19 +214,22 @@ export function mergedSaleAmounts(
     };
   }
 
-  return { buyerHandling, buyerPaidTotal, commission, ...postage };
+  return { buyerHandling, buyerPaidTotal, buyerPaidCurrency, buyerPaidFxRateToBase, commission, ...postage };
 }
 
 /** The merged sale as the dialog previews it, before anything changes. */
 export interface MergedSalePreview extends MergedSaleAmounts {
   /** Both sales' line prices together. */
   gross: string;
-  /** The handling the merged sale works with — the stored one, or derived from the total (#205). */
-  effectiveHandling: string;
+  /** The handling the merged sale works with — the stored one, or derived from the total (#205).
+   * Null for a total paid in another currency (#2888): the sale screen derives it, at its rates. */
+  effectiveHandling: string | null;
   /** The total paid is below the merged sale's gross — the sale screen's own warning. */
   totalBelowGross: boolean;
-  /** What the buyer pays in all: gross plus handling. */
+  /** What the buyer pays in all: gross plus handling — or the total paid in another currency. */
   buyerTotal: string;
+  /** {@link buyerTotal}'s currency when it is not the sale's (#2888), else null. */
+  buyerTotalCurrency: string | null;
 }
 
 /** {@link mergedSaleAmounts} with the figures the dialog shows beside them. */
@@ -196,6 +240,16 @@ export function mergedSalePreview(
 ): MergedSalePreview {
   const amounts = mergedSaleAmounts(remaining, other, choices);
   const grossCents = cents(remaining.gross) + cents(other.gross);
+  if (amounts.buyerPaidTotal != null && amounts.buyerPaidCurrency != null) {
+    return {
+      ...amounts,
+      gross: fromCents(grossCents),
+      effectiveHandling: null,
+      totalBelowGross: false,
+      buyerTotal: amounts.buyerPaidTotal,
+      buyerTotalCurrency: amounts.buyerPaidCurrency,
+    };
+  }
   let handlingCents: number;
   let totalBelowGross = false;
   if (amounts.buyerPaidTotal != null) {
@@ -211,6 +265,7 @@ export function mergedSalePreview(
     effectiveHandling: fromCents(handlingCents),
     totalBelowGross,
     buyerTotal: fromCents(grossCents + handlingCents),
+    buyerTotalCurrency: null,
   };
 }
 

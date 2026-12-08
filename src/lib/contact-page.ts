@@ -420,6 +420,8 @@ export async function readSales(
         fxRateToBase: true,
         buyerHandling: true,
         buyerPaidTotal: true,
+        buyerPaidCurrency: true,
+        buyerPaidFxRateToBase: true,
         platform: { select: { name: true } },
         lines: { select: { price: true, _count: { select: { items: true } } } },
       },
@@ -429,7 +431,9 @@ export async function readSales(
 
   const rows: ContactSaleRow[] = sales.map((s) => {
     const gross = s.lines.reduce((sum, l) => sum + Number(l.price), 0);
-    const { handling } = resolveBuyerHandling(s.buyerHandling, s.buyerPaidTotal, gross);
+    // A total paid in another currency (#2888) reads converted to the sale's, its exchange
+    // difference (`shortfall`) included.
+    const { handling, shortfall } = resolveBuyerHandling(s, gross, baseCurrency);
     return {
       id: s.id,
       saleNo: s.saleNo,
@@ -437,7 +441,7 @@ export async function readSales(
       status: s.status,
       platformName: s.platform.name,
       currency: s.currency,
-      paid: (Math.round((gross + handling) * 100) / 100).toFixed(2),
+      paid: (Math.round((gross + handling - shortfall) * 100) / 100).toFixed(2),
       copyCount: s.lines.reduce((sum, l) => sum + l._count.items, 0),
     };
   });

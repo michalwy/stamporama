@@ -34,8 +34,11 @@ const MESSAGE_SALE_SELECT = {
   currency: true,
   buyerHandling: true,
   buyerPaidTotal: true,
+  buyerPaidCurrency: true,
+  buyerPaidFxRateToBase: true,
+  fxRateToBase: true,
   shippingOptionName: true,
-  collection: { select: { ownerId: true } },
+  collection: { select: { ownerId: true, baseCurrency: true } },
   buyer: { select: { name: true } },
   platform: {
     select: { id: true, name: true, platformModule: true, buyerMessageTemplate: true },
@@ -117,7 +120,7 @@ export async function readSaleBuyerMessage(ownerId: string, saleId: string): Pro
   const handling =
     sale.buyerHandling == null && sale.buyerPaidTotal == null
       ? null
-      : resolveBuyerHandling(sale.buyerHandling, sale.buyerPaidTotal, gross).handling.toFixed(2);
+      : resolveBuyerHandling(sale, gross, sale.collection.baseCurrency).handling.toFixed(2);
   const options = await prisma.shippingOption.findMany({
     where: { platformId: sale.platform.id },
     orderBy: { name: "asc" },

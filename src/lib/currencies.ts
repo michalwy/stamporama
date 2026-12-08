@@ -24,6 +24,20 @@ export const COMMON_CURRENCIES = [
 
 export type CommonCurrency = (typeof COMMON_CURRENCIES)[number];
 
+/**
+ * The currencies a money picker offers where one currency is the expected answer and another the
+ * exception (#2888, the total a buyer paid): the `first` ones in that order — the sale's currency,
+ * then the base — followed by the rest of {@link COMMON_CURRENCIES}. Each listed once; a code outside
+ * the list (a stored value) is kept rather than dropped.
+ */
+export function currencyChoices(...first: (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const code of [...first, ...COMMON_CURRENCIES]) {
+    if (code && !out.includes(code)) out.push(code);
+  }
+  return out;
+}
+
 /** A currency's symbol and which side of the amount it is written on. */
 export interface CurrencySymbol {
   symbol: string;

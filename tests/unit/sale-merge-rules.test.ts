@@ -6,6 +6,7 @@ import {
   mergedSalePreview,
   matchesSaleMergeSearch,
   postageSumRefusal,
+  buyerSumRefusal,
   saleMergeCandidateGroups,
   saleMergeRefusal,
   type SaleMergeChoices,
@@ -25,6 +26,8 @@ function side(overrides: Partial<SaleMergeSide> = {}): SaleMergeSide {
     gross: "20.00",
     buyerHandling: null,
     buyerPaidTotal: null,
+    buyerPaidCurrency: null,
+    buyerPaidFxRateToBase: null,
     commission: null,
     shippingCost: null,
     shippingCurrency: null,
@@ -74,6 +77,8 @@ describe("mergedSaleAmounts", () => {
     assert.deepEqual(mergedSaleAmounts(remaining, other, all("remaining")), {
       buyerHandling: "5.00",
       buyerPaidTotal: null,
+      buyerPaidCurrency: null,
+      buyerPaidFxRateToBase: null,
       commission: "1.10",
       shippingCost: "8.50",
       shippingCurrency: "PLN",
@@ -82,6 +87,8 @@ describe("mergedSaleAmounts", () => {
     assert.deepEqual(mergedSaleAmounts(remaining, other, all("other")), {
       buyerHandling: "6.00",
       buyerPaidTotal: null,
+      buyerPaidCurrency: null,
+      buyerPaidFxRateToBase: null,
       commission: "2.20",
       shippingCost: "9.00",
       shippingCurrency: "PLN",
@@ -90,6 +97,8 @@ describe("mergedSaleAmounts", () => {
     assert.deepEqual(mergedSaleAmounts(remaining, other, all("sum")), {
       buyerHandling: "11.00",
       buyerPaidTotal: null,
+      buyerPaidCurrency: null,
+      buyerPaidFxRateToBase: null,
       // In cents: 1.10 + 2.20 is 3.30, not 3.3000000000000003.
       commission: "3.30",
       shippingCost: "17.50",
@@ -171,6 +180,45 @@ describe("mergedSalePreview", () => {
     );
     assert.equal(preview.totalBelowGross, true);
     assert.equal(preview.effectiveHandling, "0.00");
+  });
+});
+
+describe("a total paid in another currency (#2888)", () => {
+  const pln = side({ buyerPaidTotal: "52.00", buyerPaidCurrency: "PLN", currency: "EUR" });
+  const eur = side({ saleNo: 2, currency: "EUR", buyerPaidTotal: "13.00" });
+
+  it("sums only with a total paid in the same currency", () => {
+    assert.equal(buyerSumRefusal(pln, side({ saleNo: 2, currency: "EUR", buyerPaidTotal: "8.00", buyerPaidCurrency: "PLN" })), null);
+    assert.match(buyerSumRefusal(pln, eur) ?? "", /PLN and EUR/);
+    // A sale with nothing recorded pays its gross, in the sale's currency.
+    assert.match(buyerSumRefusal(pln, side({ saleNo: 2, currency: "EUR" })) ?? "", /PLN and EUR/);
+    assert.equal(buyerSumRefusal(eur, side({ saleNo: 3, currency: "EUR", buyerHandling: "2.00" })), null);
+    assert.throws(() => mergedSaleAmounts(pln, eur, { ...all("remaining"), buyer: "sum" }), /PLN and EUR/);
+  });
+
+  it("keeps the currency and rate of the total it takes, or sums in it", () => {
+    const usd = side({ buyerPaidTotal: "16.00", buyerPaidCurrency: "USD", buyerPaidFxRateToBase: "3.2", currency: "EUR" });
+    const taken = mergedSaleAmounts(eur, usd, { ...all("remaining"), buyer: "other" });
+    assert.equal(taken.buyerPaidTotal, "16.00");
+    assert.equal(taken.buyerPaidCurrency, "USD");
+    assert.equal(taken.buyerPaidFxRateToBase, "3.2");
+
+    const summed = mergedSaleAmounts(
+      usd,
+      side({ saleNo: 2, currency: "EUR", buyerPaidTotal: "4.00", buyerPaidCurrency: "USD", buyerPaidFxRateToBase: "3.3" }),
+      { ...all("remaining"), buyer: "sum" }
+    );
+    assert.equal(summed.buyerPaidTotal, "20.00");
+    assert.equal(summed.buyerPaidCurrency, "USD");
+    assert.equal(summed.buyerPaidFxRateToBase, "3.2");
+  });
+
+  it("previews the total as paid, leaving the handling to the sale screen", () => {
+    const preview = mergedSalePreview(pln, eur, { ...all("remaining") });
+    assert.equal(preview.effectiveHandling, null);
+    assert.equal(preview.buyerTotal, "52.00");
+    assert.equal(preview.buyerTotalCurrency, "PLN");
+    assert.equal(preview.totalBelowGross, false);
   });
 });
 

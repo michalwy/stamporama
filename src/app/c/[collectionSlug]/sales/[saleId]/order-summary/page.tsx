@@ -162,9 +162,15 @@ export default async function OrderSummaryPage({ params, searchParams }: OrderSu
 
   const totals = orderSummaryTotals({
     setPrices,
-    // A total-anchored sale's handling is derived from the total; the helper derives it itself.
-    buyerHandling: sale.buyerPaidTotal != null ? null : sale.buyerHandling,
-    buyerPaidTotal: sale.buyerPaidTotal,
+    // A total-anchored sale's handling is derived from the total; the helper derives it itself —
+    // unless the total was paid in another currency (#2888), which a summary in the sale's currency
+    // cannot print: it shows the handling the sale screen derives, held at zero.
+    buyerHandling: sale.buyerHandlingApprox
+      ? Math.max(0, Number(sale.buyerHandling ?? "0")).toFixed(2)
+      : sale.buyerPaidTotal != null
+        ? null
+        : sale.buyerHandling,
+    buyerPaidTotal: sale.buyerHandlingApprox ? null : sale.buyerPaidTotal,
   });
 
   return (

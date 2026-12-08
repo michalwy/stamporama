@@ -8,6 +8,7 @@ import {
   createSale,
   updateSaleHeader,
   updateSaleAmount,
+  updateSaleBuyerPaidTotal,
   updateSaleTransactionUrl,
   updateSaleNote,
   updateSaleShipment,
@@ -131,6 +132,7 @@ export async function createSaleAction(
       currency: header.currency,
       buyerHandling: header.buyerHandling,
       buyerPaidTotal: header.buyerPaidTotal,
+      buyerPaidCurrency: header.buyerPaidCurrency,
       commission: header.commission,
       shipping: header.shipping,
     }, offerCurrency ? { offerCurrency } : {});
@@ -192,6 +194,7 @@ export async function updateSaleHeaderAction(
       currency: header.currency,
       buyerHandling: header.buyerHandling,
       buyerPaidTotal: header.buyerPaidTotal,
+      buyerPaidCurrency: header.buyerPaidCurrency,
       commission: header.commission,
       shipping: header.shipping,
     });
@@ -282,6 +285,25 @@ export async function updateSaleAmountAction(
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to save the amount.");
+  }
+}
+
+/** Set (or clear) the total the buyer paid and the currency it was paid in (#205, #2888), in place
+ * from the detail screen or the *Mark as paid* prompt. A currency other than the sale's has its rate
+ * to base frozen server-side; blank clears the total. */
+export async function updateSaleBuyerPaidTotalAction(
+  saleId: string,
+  raw: string,
+  currency: string
+): Promise<SaleActionState> {
+  const session = await getSession();
+  const parsed = parseAmount(raw, AMOUNT_LABEL.buyerPaidTotal);
+  if (!parsed.ok) return { status: "error", message: parsed.message };
+  try {
+    await updateSaleBuyerPaidTotal(session.user.id, saleId, parsed.value, currency.trim() || null);
+    return { status: "success" };
+  } catch (e) {
+    return fail(e, "Failed to save the total paid.");
   }
 }
 

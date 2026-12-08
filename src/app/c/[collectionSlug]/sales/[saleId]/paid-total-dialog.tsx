@@ -11,6 +11,7 @@ import {
 } from "@/app/dialog-shell";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
 import { formControl } from "@/app/control-style";
+import { currencyChoices } from "@/lib/currencies";
 
 const INPUT_STYLE: React.CSSProperties = {
   ...formControl,
@@ -27,11 +28,13 @@ interface PaidTotalDialogProps {
   /** Sum of the sale's line prices, in the sale currency — the floor for the total (#205). */
   grossProceeds: string;
   currency: string;
+  /** The collection's base currency — offered right after the sale's, as the usual other one. */
+  baseCurrency: string;
   isPending: boolean;
   /** A failed save — shown here, since the dialog covers the panel's own error line. */
   error?: string;
-  /** Record the total and advance to Paid. */
-  onSubmit: (totalPaid: string) => void;
+  /** Record the total, in the currency it was paid in (#2888), and advance to Paid. */
+  onSubmit: (totalPaid: string, currency: string) => void;
   /** Advance to Paid without recording a total — the money can be filled in later. */
   onSkip: () => void;
   onClose: () => void;
@@ -49,6 +52,7 @@ interface PaidTotalDialogProps {
 export function PaidTotalDialog({
   grossProceeds,
   currency,
+  baseCurrency,
   isPending,
   error,
   onSubmit,
@@ -56,20 +60,24 @@ export function PaidTotalDialog({
   onClose,
 }: PaidTotalDialogProps) {
   const [totalPaid, setTotalPaid] = useState("");
+  // The currency the money arrived in (#2888): an offer in EUR is often paid by a transfer in PLN.
+  const [paidCurrency, setPaidCurrency] = useState(currency);
+  const otherCurrency = paidCurrency !== currency;
   const gross = Number(grossProceeds);
   const grossNum = Number.isNaN(gross) ? 0 : gross;
   const totalNum = totalPaid.trim() === "" ? null : Number(totalPaid);
-  const derivedHandling =
-    totalNum == null || Number.isNaN(totalNum) ? null : totalNum - grossNum;
+  const totalValid = totalNum != null && !Number.isNaN(totalNum);
+  const derivedHandling = !totalValid || otherCurrency ? null : (totalNum as number) - grossNum;
   // A total below the offer prices would make handling negative — the same invalid case the sale
-  // form blocks (#205), refused here rather than stored and flagged afterwards.
+  // form blocks (#205), refused here rather than stored and flagged afterwards. A total in another
+  // currency is converted on the server, where a shortfall is the exchange difference, not an error.
   const totalTooLow = derivedHandling != null && derivedHandling < 0;
-  const canSave = derivedHandling != null && !totalTooLow;
+  const canSave = totalValid && !totalTooLow;
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!canSave || isPending) return;
-    onSubmit(totalPaid.trim());
+    onSubmit(totalPaid.trim(), paidCurrency);
   }
 
   return (
@@ -80,20 +88,37 @@ export function PaidTotalDialog({
       >
         <DialogBody>
           <LabelWithError htmlFor="sale-paid-total">Total paid by buyer</LabelWithError>
-          <NumericInput
-            kind="amount"
-            id="sale-paid-total"
-            data-autofocus-select
-            placeholder="0.00"
-            value={totalPaid}
-            onChange={(e) => setTotalPaid(e.target.value)}
-            disabled={isPending}
-            aria-invalid={totalTooLow}
-            style={{
-              ...INPUT_STYLE,
-              ...(totalTooLow ? { borderColor: "var(--color-error)" } : {}),
-            }}
-          />
+          <div style={{ display: "flex", gap: "0.5rem" }}>
+            <NumericInput
+              kind="amount"
+              id="sale-paid-total"
+              data-autofocus-select
+              placeholder="0.00"
+              value={totalPaid}
+              onChange={(e) => setTotalPaid(e.target.value)}
+              disabled={isPending}
+              aria-invalid={totalTooLow}
+              style={{
+                ...INPUT_STYLE,
+                flex: 1,
+                minWidth: 0,
+                ...(totalTooLow ? { borderColor: "var(--color-error)" } : {}),
+              }}
+            />
+            <select
+              aria-label="Currency paid in"
+              value={paidCurrency}
+              onChange={(e) => setPaidCurrency(e.target.value)}
+              disabled={isPending}
+              style={{ ...INPUT_STYLE, width: "5.5rem", flex: "none", cursor: "pointer" }}
+            >
+              {currencyChoices(currency, baseCurrency, paidCurrency).map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
           <p
             style={{
               fontSize: "0.75rem",
@@ -103,7 +128,9 @@ export function PaidTotalDialog({
           >
             {totalTooLow
               ? `Total must be at least ${grossNum.toFixed(2)} ${currency} (the offer prices).`
-              : `− ${grossNum.toFixed(2)} ${currency} offers = ${
+              : otherCurrency
+                ? `Converted to ${currency} at today's rate to derive buyer handling`
+                : `− ${grossNum.toFixed(2)} ${currency} offers = ${
                   derivedHandling != null ? derivedHandling.toFixed(2) : "0.00"
                 } ${currency} buyer handling`}
           </p>
