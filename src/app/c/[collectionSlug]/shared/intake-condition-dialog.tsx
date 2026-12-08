@@ -1,7 +1,14 @@
 "use client";
 
 import type { ScanningSetup } from "@/lib/scanning-profile";
-import { useCallback, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   DialogShell,
@@ -14,7 +21,10 @@ import {
   LabelWithError,
 } from "@/app/dialog-shell";
 import { Icon } from "@/app/icons";
-import { LocationTreeSelect, buildLocationTree } from "@/app/location-tree-select";
+import {
+  LocationTreeSelect,
+  buildLocationTree,
+} from "@/app/location-tree-select";
 import { defaultTreeSelectButtonClassName } from "@/app/tree-select";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
 import type { StampConditionData } from "@/lib/conditions";
@@ -65,7 +75,11 @@ import {
   usePiecePreview,
   type PiecePreviewSubject,
 } from "./identified-piece-value";
-import { ValueModifierDisclosure, ValueModifierFields, ValueModifierResult } from "./value-modifier-fields";
+import {
+  ValueModifierDisclosure,
+  ValueModifierFields,
+  ValueModifierResult,
+} from "./value-modifier-fields";
 import {
   PieceMissingNote,
   PiecePriceCell,
@@ -78,7 +92,10 @@ import {
   type PieceColumnConditions,
 } from "./piece-stamp-prices";
 import { onPiecePriceHeading } from "./piece-value-breakdown";
-import { TileStampPhotoField, pieceFrontPhotoId } from "./tile-stamp-photo-field";
+import {
+  TileStampPhotoField,
+  pieceFrontPhotoId,
+} from "./tile-stamp-photo-field";
 import { useStampPhotos } from "@/app/c/[collectionSlug]/stamps/use-stamps-query";
 import { PieceStampThumb } from "./piece-stamp-thumb";
 import {
@@ -128,6 +145,10 @@ import { TagEntryField } from "./tag-entry-field";
 import { useCollectionFaults } from "./use-faults";
 import { useCollectionTags } from "./use-tags";
 import { dispositionToggleColors } from "./disposition-colors";
+import {
+  exclusiveIdentifyDisposition,
+  toggleIdentifyDisposition,
+} from "@/lib/disposition-choice";
 import { ConditionCertificateChips } from "./dictionary-chip";
 import { formControl } from "@/app/control-style";
 
@@ -200,7 +221,12 @@ type PendingSelection =
       chips?: CatalogChipLabel[];
       name?: string | null;
     }
-  | { kind: "checklist"; checklistId: string; label: string; requiredCount: number };
+  | {
+      kind: "checklist";
+      checklistId: string;
+      label: string;
+      requiredCount: number;
+    };
 
 /** A stamp off the picker as the selection the condition step names it by — its one-line label,
  * and its numbers as chips (#1525). */
@@ -247,7 +273,9 @@ function StampChipsLine({
     >
       <CatalogNumberChips chips={chips} />
       {(name || chips.length === 0) && (
-        <span style={{ color: "var(--color-text-primary)" }}>{name || "(unnamed stamp)"}</span>
+        <span style={{ color: "var(--color-text-primary)" }}>
+          {name || "(unnamed stamp)"}
+        </span>
       )}
       {detail && <span>{detail}</span>}
     </span>
@@ -265,13 +293,18 @@ function DispositionChips({
   tabIndex,
 }: {
   values: { inCollection: boolean; forSale: boolean; forTrade: boolean };
-  onToggle: (flag: "inCollection" | "forSale" | "forTrade", value: boolean) => void;
+  onToggle: (
+    flag: "inCollection" | "forSale" | "forTrade",
+    value: boolean,
+  ) => void;
   disabled?: boolean;
   /** -1 on a run row (#1583), where nothing sits in Tab between two catalogue values (#1223). */
   tabIndex?: number;
 }) {
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+    <span
+      style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}
+    >
       {DISPOSITION_FLAGS.map((d) => {
         const on = values[d.key];
         return (
@@ -307,7 +340,10 @@ export function SeedOriginNote({ origin }: { origin: SeedOrigin | null }) {
         marginLeft: "0.375rem",
         fontSize: "0.75rem",
         fontWeight: 400,
-        color: origin === "marked" ? "var(--color-accent)" : "var(--color-text-muted)",
+        color:
+          origin === "marked"
+            ? "var(--color-accent)"
+            : "var(--color-text-muted)",
       }}
     >
       {SEED_ORIGIN_LABEL[origin]}
@@ -552,15 +588,23 @@ function IntakeConditionDialog({
   // `markedCertificate`), so the last used one never lands on it.
   const [seeds] = useState(() => {
     const fallbackOrigin: SeedOrigin = prefill ? "repeated" : "last-used";
-    const lastCondition = prefill ? prefill.conditionId : readLast(LS_LAST_CONDITION, collectionId);
-    const lastCert = prefill ? prefill.certificateStatusId : readLast(LS_LAST_CERT, collectionId);
+    const lastCondition = prefill
+      ? prefill.conditionId
+      : readLast(LS_LAST_CONDITION, collectionId);
+    const lastCert = prefill
+      ? prefill.certificateStatusId
+      : readLast(LS_LAST_CERT, collectionId);
     const fallback = {
       condition: {
-        value: conditions.some((c) => c.id === lastCondition) ? lastCondition : "",
+        value: conditions.some((c) => c.id === lastCondition)
+          ? lastCondition
+          : "",
         origin: fallbackOrigin,
       },
       certificate: {
-        value: certificateStatuses.some((c) => c.id === lastCert) ? lastCert : "",
+        value: certificateStatuses.some((c) => c.id === lastCert)
+          ? lastCert
+          : "",
         origin: fallbackOrigin,
       },
     };
@@ -570,34 +614,60 @@ function IntakeConditionDialog({
     const noTags: TagSeed = { tagIds: [], origin: null, keepers: [] };
     if (!seedFromMarks || !pieces) {
       return {
-        condition: { value: fallback.condition.value, origin: null, keepers: [] },
-        certificate: { value: fallback.certificate.value, origin: null, keepers: [] },
+        condition: {
+          value: fallback.condition.value,
+          origin: null,
+          keepers: [],
+        },
+        certificate: {
+          value: fallback.certificate.value,
+          origin: null,
+          keepers: [],
+        },
         faults: noFaults,
         tags: noTags,
       };
     }
-    const known = (id: string | null | undefined, list: readonly { id: string }[]) =>
-      id && list.some((x) => x.id === id) ? id : null;
+    const known = (
+      id: string | null | undefined,
+      list: readonly { id: string }[],
+    ) => (id && list.some((x) => x.id === id) ? id : null);
     return {
       condition: seedField(
-        pieces.map((p) => ({ tileId: p.tileId, marked: known(p.mark?.conditionId, conditions) })),
-        fallback.condition
+        pieces.map((p) => ({
+          tileId: p.tileId,
+          marked: known(p.mark?.conditionId, conditions),
+        })),
+        fallback.condition,
       ),
       certificate: seedField(
         pieces.map((p) => ({
           tileId: p.tileId,
           marked: markedCertificate({
             conditionId: known(p.mark?.conditionId, conditions),
-            certificateStatusId: known(p.mark?.certificateStatusId, certificateStatuses),
+            certificateStatusId: known(
+              p.mark?.certificateStatusId,
+              certificateStatuses,
+            ),
           }),
         })),
-        fallback.certificate
+        fallback.certificate,
       ),
       faults: askFaults
-        ? seedFaults(pieces.map((p) => ({ tileId: p.tileId, faultIds: markFaultIds(p.mark) })))
+        ? seedFaults(
+            pieces.map((p) => ({
+              tileId: p.tileId,
+              faultIds: markFaultIds(p.mark),
+            })),
+          )
         : noFaults,
       tags: askTags
-        ? seedTags(pieces.map((p) => ({ tileId: p.tileId, tagIds: markTagIds(p.mark) })))
+        ? seedTags(
+            pieces.map((p) => ({
+              tileId: p.tileId,
+              tagIds: markTagIds(p.mark),
+            })),
+          )
         : noTags,
     };
   });
@@ -605,7 +675,9 @@ function IntakeConditionDialog({
   const [certId, setCertId] = useState(seeds.certificate.value);
   /** Where each seeded value came from, said beside its field (#1550) — until the field is changed,
    * when the value is the collector's own answer and the label goes. */
-  const [conditionOrigin, setConditionOrigin] = useState(seeds.condition.origin);
+  const [conditionOrigin, setConditionOrigin] = useState(
+    seeds.condition.origin,
+  );
   const [certOrigin, setCertOrigin] = useState(seeds.certificate.origin);
   const [faultsOrigin, setFaultsOrigin] = useState(seeds.faults.origin);
   // The dictionary the field names its chips from — the field is drawn once it is here, so the faults
@@ -618,14 +690,17 @@ function IntakeConditionDialog({
   const [tagsOrigin, setTagsOrigin] = useState(seeds.tags.origin);
   // The value modifier (#2398), asked where the faults are: empty as the step opens, never the last
   // tile's — a modifier belongs to one piece, as a fault does. What parses is valued as it is typed.
-  const [modifierDraft, setModifierDraft] = useState<ValueModifierDraft>(EMPTY_VALUE_MODIFIER_DRAFT);
+  const [modifierDraft, setModifierDraft] = useState<ValueModifierDraft>(
+    EMPTY_VALUE_MODIFIER_DRAFT,
+  );
   const [modifierError, setModifierError] = useState<string | undefined>();
   const parsedModifier = parseValueModifierInput(
     modifierDraft.percent,
     modifierDraft.amount,
-    modifierDraft.note
+    modifierDraft.note,
   );
-  const typedModifier = askFaults && parsedModifier.ok ? parsedModifier.value : null;
+  const typedModifier =
+    askFaults && parsedModifier.ok ? parsedModifier.value : null;
   // The tags the field opens on (#1599), named and coloured from the dictionary once it is here.
   const { data: tagDictionary } = useCollectionTags(collectionId);
   const seededTags: TagEntry[] = seeds.tags.tagIds.flatMap((id) => {
@@ -638,14 +713,17 @@ function IntakeConditionDialog({
   /** The tiles keeping their own marks, in words — *3 tiles keep their marked MNG*. */
   const keepersSaid = [
     ...keeperGroups(seeds.condition.keepers).map(({ value, count }) => {
-      const abbr = conditions.find((c) => c.id === value)?.abbreviation ?? "condition";
+      const abbr =
+        conditions.find((c) => c.id === value)?.abbreviation ?? "condition";
       return `${count} ${count === 1 ? "tile keeps its" : "tiles keep their"} marked ${abbr}`;
     }),
     ...keeperGroups(seeds.certificate.keepers).map(({ value, count }) => {
       if (!value) {
         return `${count} ${count === 1 ? "tile keeps" : "tiles keep"} no certificate, as marked`;
       }
-      const abbr = certificateStatuses.find((c) => c.id === value)?.abbreviation ?? "certificate";
+      const abbr =
+        certificateStatuses.find((c) => c.id === value)?.abbreviation ??
+        "certificate";
       return `${count} ${count === 1 ? "tile keeps its" : "tiles keep their"} marked ${abbr}`;
     }),
     ...(seeds.faults.keepers.length > 0
@@ -689,10 +767,14 @@ function IntakeConditionDialog({
   // lead's.
   const pieceMode = identifyAs === "piece";
   const [formatId, setFormatId] = useState(
-    () => prefill?.formatId ?? (pieceMode ? readLast(LS_LAST_PIECE_FORMAT, collectionId) : "")
+    () =>
+      prefill?.formatId ??
+      (pieceMode ? readLast(LS_LAST_PIECE_FORMAT, collectionId) : ""),
   );
   const [formatOrigin, setFormatOrigin] = useState<SeedOrigin | null>(() =>
-    !prefill && pieceMode && readLast(LS_LAST_PIECE_FORMAT, collectionId) ? "last-used" : null
+    !prefill && pieceMode && readLast(LS_LAST_PIECE_FORMAT, collectionId)
+      ? "last-used"
+      : null,
   );
   // The copy the piece replaces (#1937), held against the pick for the same reason: a copy of the
   // previous stamp is never an answer about this one.
@@ -708,20 +790,28 @@ function IntakeConditionDialog({
   }
   // Fetched here rather than threaded through the purchase screen, the reason the copy dialog
   // fetches it: it is one more dictionary and the screens that need it are not the ones that have it.
-  const { data: formats = [], isSuccess: formatsLoaded } = useCollectionFormats(collectionId);
+  const { data: formats = [], isSuccess: formatsLoaded } =
+    useCollectionFormats(collectionId);
   // What the Format field offers (#2401): a loose stamp none of a kind, a piece only those.
   const offeredFormats = formatsToIdentifyAs(formats, identifyAs);
   // A remembered or prefilled format this step does not offer — deleted since, or its kind taken
   // away — is not an answer: it falls back to none, as a deleted condition does. Adjusted while
   // rendering, once the dictionary is in, rather than in an effect that would draw the stale one.
-  if (formatsLoaded && formatId && !offeredFormats.some((f) => f.id === formatId)) {
+  if (
+    formatsLoaded &&
+    formatId &&
+    !offeredFormats.some((f) => f.id === formatId)
+  ) {
     setFormatId("");
     setFormatOrigin(null);
   }
   /** A piece's format must be one of a kind before it is saved (#2401). */
-  const pieceFormatMissing = pieceMode && !offeredFormats.some((f) => f.id === formatId);
+  const pieceFormatMissing =
+    pieceMode && !offeredFormats.some((f) => f.id === formatId);
   const [locationId, setLocationId] = useState(() => {
-    const last = prefill ? prefill.locationId : readLast(LS_LAST_LOCATION, collectionId);
+    const last = prefill
+      ? prefill.locationId
+      : readLast(LS_LAST_LOCATION, collectionId);
     // Only restore an assignable location that still exists (grouping-only nodes and
     // deleted ones fall back to none).
     return locations.some((l) => l.id === last && l.assignable) ? last : "";
@@ -731,12 +821,14 @@ function IntakeConditionDialog({
   // choices, to speed up bulk intake.
   const [disposition, setDisposition] = useState(() => {
     if (prefill) return prefill.disposition;
-    const active = new Set(readLast(LS_LAST_DISPOSITION, collectionId).split(",").filter(Boolean));
-    return {
+    const active = new Set(
+      readLast(LS_LAST_DISPOSITION, collectionId).split(",").filter(Boolean),
+    );
+    return exclusiveIdentifyDisposition({
       inCollection: active.has("inCollection"),
       forSale: active.has("forSale"),
       forTrade: active.has("forTrade"),
-    };
+    });
   });
   // The lot a tile's copy goes onto (#586), pre-filled with the last one answered for this order.
   // A single open lot is used without being drawn at all — see `lotChoice`. A remembered lot that
@@ -759,7 +851,8 @@ function IntakeConditionDialog({
   const photoStampId =
     offerStampPhoto && selection.kind === "stamp" ? selection.stampId : null;
   const { data: stampPhotos } = useStampPhotos(collectionId, photoStampId);
-  const [stampPhotoChoice, setStampPhotoChoice] = useState<StampPhotoChoice | null>(null);
+  const [stampPhotoChoice, setStampPhotoChoice] =
+    useState<StampPhotoChoice | null>(null);
   const firstFrontTileId =
     pieces?.find((p) => pieceFrontPhotoId(p) !== null)?.tileId ?? null;
   const stampPhoto =
@@ -788,7 +881,9 @@ function IntakeConditionDialog({
   // stamps, or a format of a piece kind — is not offered the section at all (#2370): its picture is
   // of none of its stamps, so there is nothing to compare.
   const coverPiece =
-    pieceMode || severalStamps || formats.some((f) => f.id === formatId && f.pieceKind !== null);
+    pieceMode ||
+    severalStamps ||
+    formats.some((f) => f.id === formatId && f.pieceKind !== null);
   // The stamps of a piece valued by its method (#2359), as their rows list them — several, or one
   // once on a format of a kind, which is a piece like any other (#2382): its prices and computed value
   // are shown, never the loose stamp's catalogue value. Null while the pick is not a piece.
@@ -800,15 +895,23 @@ function IntakeConditionDialog({
         : [
             {
               chips: selection.chips ?? [],
-              name: selection.chips ? (selection.name ?? null) : selection.label,
+              name: selection.chips
+                ? (selection.name ?? null)
+                : selection.label,
               detail: null,
-              entry: { stampId: selection.stampId, quantity: 1, formatId: null },
+              entry: {
+                stampId: selection.stampId,
+                quantity: 1,
+                formatId: null,
+              },
             },
           ];
-  const stampPhotoOffered = !pieceMode && pieceIsItsStamp({ formatId, stampCount: carriedStampCount });
+  const stampPhotoOffered =
+    !pieceMode && pieceIsItsStamp({ formatId, stampCount: carriedStampCount });
   // The section comes back unticked unless the stamp has no photo: an answer given before it was
   // taken away is not carried over.
-  if (!stampPhotoOffered && stampPhotoChoice !== null) setStampPhotoChoice(null);
+  if (!stampPhotoOffered && stampPhotoChoice !== null)
+    setStampPhotoChoice(null);
 
   // The franking (#2359) and what the piece will be worth by it (#2353): each stamp's used price and
   // its price on the piece, and the computed value under them, re-read as the answers change. Only
@@ -818,7 +921,8 @@ function IntakeConditionDialog({
     singleStamp &&
     (pieceMode ||
       (onEditStamps !== undefined &&
-        (listsStamps || formats.some((f) => f.id === formatId && f.pieceKind !== null))));
+        (listsStamps ||
+          formats.some((f) => f.id === formatId && f.pieceKind !== null))));
   const [franking, setFranking] = useState<Franking>(DEFAULT_FRANKING);
   // The piece's own method (#2369), beside the franking and asked with it; null is *As inherited*.
   const [method, setMethod] = useState<ValuationMethod | null>(null);
@@ -826,7 +930,10 @@ function IntakeConditionDialog({
   // framed, the value following the typing; saved with *Identify the tile*, before the copy is made.
   // The columns are the method's (#2375), known once the piece has been read — the last preview's,
   // held here because the preview below is read with this typing.
-  const [priceColumns, setPriceColumns] = useState<{ key: string; columns: PieceColumnConditions | null }>({
+  const [priceColumns, setPriceColumns] = useState<{
+    key: string;
+    columns: PieceColumnConditions | null;
+  }>({
     key: "null",
     columns: null,
   });
@@ -836,20 +943,19 @@ function IntakeConditionDialog({
     stampIds: pieceStamps ? pieceStamps.map((line) => line.entry.stampId) : [],
   });
   // Rebuilt every render; the query keys on its contents, not on the object.
-  const previewSubject: PiecePreviewSubject | null =
-    pieceStamps
-      ? {
-          collectionId,
-          conditionId,
-          formatId,
-          stamps: pieceStamps.map((line) => line.entry),
-          franking: correctedCopyId ? null : franking,
-          ...(correctedCopyId ? {} : { method }),
-          itemId: correctedCopyId ?? null,
-          typed: priceTyping.previewTyped,
-          valueModifier: typedModifier,
-        }
-      : null;
+  const previewSubject: PiecePreviewSubject | null = pieceStamps
+    ? {
+        collectionId,
+        conditionId,
+        formatId,
+        stamps: pieceStamps.map((line) => line.entry),
+        franking: correctedCopyId ? null : franking,
+        ...(correctedCopyId ? {} : { method }),
+        itemId: correctedCopyId ?? null,
+        typed: priceTyping.previewTyped,
+        valueModifier: typedModifier,
+      }
+    : null;
   const piecePreview = usePiecePreview(previewSubject);
   const previewColumns = columnConditionsOf(piecePreview?.piece);
   const previewColumnsKey = JSON.stringify(previewColumns);
@@ -858,7 +964,10 @@ function IntakeConditionDialog({
     setPriceColumns({ key: previewColumnsKey, columns: previewColumns });
   }
   const prices = usePiecePriceEntry(priceTyping, piecePreview?.piece ?? null);
-  const pricedPiece = piecePreview?.piece && previewSubject && prices.rows ? piecePreview.piece : null;
+  const pricedPiece =
+    piecePreview?.piece && previewSubject && prices.rows
+      ? piecePreview.piece
+      : null;
   // …and never when the images are already in hand (#567): a tile hands the copy its own crops.
   const photos = singleStamp && !hidePhotos;
   const photoValueRef = useRef<PhotoEditorValue>({
@@ -886,16 +995,24 @@ function IntakeConditionDialog({
   // certificate or format, and nothing in this form depends on what is currently in it. Single-stamp
   // intake only — a whole-checklist intake fans out across many stamps, and one figure could not be
   // the catalogue value of all of them, which is the rule photos and the format field follow.
-  const catalogValueRef = useRef<IntakeCatalogValue>(EMPTY_INTAKE_CATALOG_VALUE);
+  const catalogValueRef = useRef<IntakeCatalogValue>(
+    EMPTY_INTAKE_CATALOG_VALUE,
+  );
   // …and in state as well, for the one thing that does read it: what the value modifier comes to
   // on a loose stamp (#2398).
-  const [catalogFigure, setCatalogFigure] = useState<{ amount: string; currency: string | null }>({
+  const [catalogFigure, setCatalogFigure] = useState<{
+    amount: string;
+    currency: string | null;
+  }>({
     amount: "",
     currency: null,
   });
   const handleCatalogValueChange = useCallback((value: IntakeCatalogValue) => {
     catalogValueRef.current = value;
-    setCatalogFigure({ amount: value.loading ? "" : value.amount, currency: value.currency ?? null });
+    setCatalogFigure({
+      amount: value.loading ? "" : value.amount,
+      currency: value.currency ?? null,
+    });
   }, []);
   /** A failed price write, reported in the dialog's own footer beside the caller's errors. */
   const [priceError, setPriceError] = useState<string | undefined>();
@@ -914,7 +1031,10 @@ function IntakeConditionDialog({
   // knows them by on every list (#728); the words are kept for the inputs' accessible names.
   const subjectCondition = conditions.find((c) => c.id === conditionId);
   const subjectCertificate = certificateStatuses.find((c) => c.id === certId);
-  const subjectLabel = [subjectCondition?.abbreviation, subjectCertificate?.abbreviation]
+  const subjectLabel = [
+    subjectCondition?.abbreviation,
+    subjectCertificate?.abbreviation,
+  ]
     .filter(Boolean)
     .join(" · ");
   const subjectChips = subjectCondition ? (
@@ -928,7 +1048,9 @@ function IntakeConditionDialog({
   // the grid fixes all three axes of the piece in hand, where the one figure above lands on the
   // single whatever the format. The format has no colour of its own, so it stays a word.
   const subjectFormat = formats.find((f) => f.id === formatId)?.abbreviation;
-  const variantGridLabel = [subjectLabel, subjectFormat].filter(Boolean).join(" · ");
+  const variantGridLabel = [subjectLabel, subjectFormat]
+    .filter(Boolean)
+    .join(" · ");
   const variantGridSubject = (
     <>
       {subjectChips}
@@ -953,16 +1075,27 @@ function IntakeConditionDialog({
     writeLast(
       LS_LAST_DISPOSITION,
       collectionId,
-      DISPOSITION_FLAGS.filter((d) => disposition[d.key]).map((d) => d.key).join(",")
+      DISPOSITION_FLAGS.filter((d) => disposition[d.key])
+        .map((d) => d.key)
+        .join(","),
     );
     if (lotChoice && lotId) {
-      writeLast(LS_LAST_SCAN_LOT, `${collectionId}:${lotChoice.purchaseId}`, lotId);
+      writeLast(
+        LS_LAST_SCAN_LOT,
+        `${collectionId}:${lotChoice.purchaseId}`,
+        lotId,
+      );
     }
     const fd = new FormData(e.currentTarget);
     if (lotChoice && lotId) fd.set("lotId", lotId);
     // The tiles keeping their own marks (#1550) — exactly what the step said, so the write creates
     // what was read here rather than re-reading the marks behind it.
-    const own = keeperAnswers(seeds.condition, seeds.certificate, seeds.faults, seeds.tags);
+    const own = keeperAnswers(
+      seeds.condition,
+      seeds.certificate,
+      seeds.faults,
+      seeds.tags,
+    );
     if (own.length > 0) fd.set("tileAnswers", JSON.stringify(own));
     fd.set("inCollection", String(disposition.inCollection));
     fd.set("forSale", String(disposition.forSale));
@@ -973,7 +1106,11 @@ function IntakeConditionDialog({
     }
     if (offerStampPhoto) {
       const value = stampPhoto
-        ? stampPhotoFormValue({ offered: stampPhotoOffered, on: stampPhoto.on, tileId: stampPhoto.tileId })
+        ? stampPhotoFormValue({
+            offered: stampPhotoOffered,
+            on: stampPhoto.on,
+            tileId: stampPhoto.tileId,
+          })
         : // No piece with a front: nothing to give the stamp, and the seed would find nothing either.
           "";
       if (value !== undefined) fd.set("stampPhotoTileId", value);
@@ -991,7 +1128,9 @@ function IntakeConditionDialog({
     // stamps, blocking on failure, and written once — the fields then open on what is on file.
     if (pieceStamps && (prices.changes.length > 0 || prices.invalid)) {
       if (prices.invalid) {
-        setPriceError("Enter a valid non-negative amount, - or ? in every price.");
+        setPriceError(
+          "Enter a valid non-negative amount, - or ? in every price.",
+        );
         return;
       }
       setSavingPrice(true);
@@ -1011,13 +1150,17 @@ function IntakeConditionDialog({
       if (entry) {
         setSavingPrice(true);
         setPriceError(undefined);
-        const { quickSetCatalogPricesAction } = await import("@/app/actions/stamps");
+        const { quickSetCatalogPricesAction } =
+          await import("@/app/actions/stamps");
         // At the **single**, whatever the format field says — which is what the action does for
         // every quick price now, the intake field included: the figure comes off a paper catalogue,
         // which quotes singles, and a multiple's value is that figure times the format's factor.
-        const r = await quickSetCatalogPricesAction(selection.stampId, conditionId, certId || null, [
-          entry,
-        ]);
+        const r = await quickSetCatalogPricesAction(
+          selection.stampId,
+          conditionId,
+          certId || null,
+          [entry],
+        );
         setSavingPrice(false);
         if (r.status === "error") {
           setPriceError(r.message);
@@ -1031,11 +1174,19 @@ function IntakeConditionDialog({
   // the value — before the faults' reduction, as the Valuation window states it. A piece's figure is
   // its computed value, read with the modifier; a loose stamp's the catalogue value in its field, at
   // the single only, since a multiple's value is that figure times the format's factor.
-  const modifierResult = ((): React.ComponentProps<typeof ValueModifierResult> | null => {
+  const modifierResult = ((): React.ComponentProps<
+    typeof ValueModifierResult
+  > | null => {
     if (!typedModifier) return null;
     if (pieceStamps) {
       const applied = piecePreview?.valueModifier;
-      if (!piecePreview || piecePreview.unpriced || !applied || piecePreview.amount === null) return null;
+      if (
+        !piecePreview ||
+        piecePreview.unpriced ||
+        !applied ||
+        piecePreview.amount === null
+      )
+        return null;
       return {
         from: "Computed value",
         fullAmount: applied.fullAmount,
@@ -1046,7 +1197,8 @@ function IntakeConditionDialog({
     }
     if (selection.kind !== "stamp" || formatId !== "") return null;
     const figure = Number(normalizeDecimalInput(catalogFigure.amount.trim()));
-    if (catalogFigure.amount.trim() === "" || !Number.isFinite(figure)) return null;
+    if (catalogFigure.amount.trim() === "" || !Number.isFinite(figure))
+      return null;
     return {
       from: "Catalog value",
       fullAmount: figure.toFixed(2),
@@ -1062,7 +1214,9 @@ function IntakeConditionDialog({
   const modifierSection = askFaults ? (
     <ValueModifierDisclosure
       draft={modifierDraft}
-      currency={pieceStamps ? (piecePreview?.currency ?? null) : catalogFigure.currency}
+      currency={
+        pieceStamps ? (piecePreview?.currency ?? null) : catalogFigure.currency
+      }
       error={modifierError}
     >
       <ValueModifierFields
@@ -1087,7 +1241,10 @@ function IntakeConditionDialog({
       // A piece is named as the piece (#2392): its stamps are the list under this line, the first
       // stamp first, so its numbers here were that stamp twice — and read as if the piece were it.
       <span style={{ color: "var(--color-text-primary)" }}>
-        {pieceHeading(formats.find((f) => f.id === formatId)?.name ?? null, carriedStampCount)}
+        {pieceHeading(
+          formats.find((f) => f.id === formatId)?.name ?? null,
+          carriedStampCount,
+        )}
       </span>
     ) : selection.chips && selection.chips.length > 0 ? (
       // The numbers are what the piece is checked against, so they are the chips every stamp row
@@ -1103,11 +1260,11 @@ function IntakeConditionDialog({
     : savingPrice
       ? "Saving the catalog value…"
       : photosUploading
-      ? "Uploading photos…"
-      : (submitLabel ??
-        (selection.kind === "checklist"
-          ? `Add ${count} cop${count === 1 ? "y" : "ies"}`
-          : "Add copy"));
+        ? "Uploading photos…"
+        : (submitLabel ??
+          (selection.kind === "checklist"
+            ? `Add ${count} cop${count === 1 ? "y" : "ies"}`
+            : "Add copy"));
 
   // The picture beside the form rather than above it (#592): a thumbnail over a form this long
   // pushes the fields it exists to serve off the screen. Beside a piece the form is one column of
@@ -1115,7 +1272,11 @@ function IntakeConditionDialog({
   // one the form is two columns (#1931): in one it ran past a 1080px window.
   const pieceAside =
     pieces && pieces.some((p) => p.sides.length > 0) ? (
-      <IdentifiedPieceAside collectionId={collectionId} pieces={pieces} scanning={scanning} />
+      <IdentifiedPieceAside
+        collectionId={collectionId}
+        pieces={pieces}
+        scanning={scanning}
+      />
     ) : undefined;
   const columns = !pieceAside;
 
@@ -1134,7 +1295,15 @@ function IntakeConditionDialog({
       aside={pieceAside}
       asideWidth="max(16rem, 100% - 50rem)"
     >
-      <form style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }} onSubmit={handleSubmit}>
+      <form
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+          minHeight: 0,
+        }}
+        onSubmit={handleSubmit}
+      >
         <DialogBody>
           {/* Two columns without a piece (#1931): the copy itself on the left — what it is, its
               condition and what it is worth — and where it goes and what comes with it on the
@@ -1165,13 +1334,13 @@ function IntakeConditionDialog({
                       <div style={{ color: "var(--color-text-primary)" }}>
                         {severalStamps || !pieceStamps ? (
                           <>
-                            <strong>Several stamps on this piece</strong> — one copy, counted towards none
-                            of them:
+                            <strong>Several stamps on this piece</strong> — one
+                            copy, counted towards none of them:
                           </>
                         ) : (
                           <>
-                            <strong>One stamp on this piece</strong> — a copy of it, valued by the
-                            piece&apos;s method:
+                            <strong>One stamp on this piece</strong> — a copy of
+                            it, valued by the piece&apos;s method:
                           </>
                         )}
                       </div>
@@ -1181,13 +1350,27 @@ function IntakeConditionDialog({
                         </div>
                       )}
                       {/* Numbered, so a stamp's second row can say which row its price is typed on. */}
-                      <ol style={{ margin: "0.25rem 0 0", paddingLeft: "1.5rem" }}>
+                      <ol
+                        style={{ margin: "0.25rem 0 0", paddingLeft: "1.5rem" }}
+                      >
                         {pricedPiece && (
-                          <li style={{ listStyle: "none", ...PIECE_PRICE_ROW, color: "var(--color-text-muted)", fontSize: "0.75rem" }}>
+                          <li
+                            style={{
+                              listStyle: "none",
+                              ...PIECE_PRICE_ROW,
+                              color: "var(--color-text-muted)",
+                              fontSize: "0.75rem",
+                            }}
+                          >
                             <span style={{ flex: 1 }} />
                             {prices.columns.map((price, c) => (
-                              <span key={price} style={{ minWidth: "6rem", textAlign: "right" }}>
-                                {c === 0 ? prices.heading("used") : onPiecePriceHeading(pricedPiece)}
+                              <span
+                                key={price}
+                                style={{ minWidth: "6rem", textAlign: "right" }}
+                              >
+                                {c === 0
+                                  ? prices.heading("used")
+                                  : onPiecePriceHeading(pricedPiece)}
                               </span>
                             ))}
                           </li>
@@ -1195,19 +1378,42 @@ function IntakeConditionDialog({
                         {(pieceStamps ?? carriedStamps ?? []).map((line, i) => {
                           const rowIndex =
                             pricedPiece && previewSubject
-                              ? pricedPiece.components.findIndex((c) => c.id === componentIdAt(previewSubject, i))
+                              ? pricedPiece.components.findIndex(
+                                  (c) =>
+                                    c.id === componentIdAt(previewSubject, i),
+                                )
                               : -1;
-                          const row = rowIndex >= 0 ? prices.rows?.[rowIndex] : undefined;
+                          const row =
+                            rowIndex >= 0 ? prices.rows?.[rowIndex] : undefined;
                           const label =
-                            (line.chips.find((c) => c.primary) ?? line.chips[0])?.label ?? line.name ?? `stamp ${i + 1}`;
+                            (line.chips.find((c) => c.primary) ?? line.chips[0])
+                              ?.label ??
+                            line.name ??
+                            `stamp ${i + 1}`;
                           return (
                             <li key={i} style={{ marginTop: "0.125rem" }}>
                               <div style={PIECE_PRICE_ROW}>
                                 {/* The stamp's own picture (#2390), so a set's rows that read alike can
                                     be checked against the piece beside them. */}
-                                <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                                  <PieceStampThumb collectionId={collectionId} stampId={line.entry.stampId} size="2.5rem" />
-                                  <StampChipsLine chips={line.chips} name={line.name} detail={line.detail} />
+                                <span
+                                  style={{
+                                    flex: 1,
+                                    minWidth: 0,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "0.5rem",
+                                  }}
+                                >
+                                  <PieceStampThumb
+                                    collectionId={collectionId}
+                                    stampId={line.entry.stampId}
+                                    size="2.5rem"
+                                  />
+                                  <StampChipsLine
+                                    chips={line.chips}
+                                    name={line.name}
+                                    detail={line.detail}
+                                  />
                                 </span>
                                 {row &&
                                   prices.columns.map((price) =>
@@ -1217,12 +1423,17 @@ function IntakeConditionDialog({
                                       <PiecePriceCell
                                         key={price}
                                         entry={prices}
-                                        slot={row.slots.find((s) => s.price === price)}
+                                        slot={row.slots.find(
+                                          (s) => s.price === price,
+                                        )}
                                         rowIndex={rowIndex}
-                                        label={piecePriceLabel(label, prices.heading(price))}
+                                        label={piecePriceLabel(
+                                          label,
+                                          prices.heading(price),
+                                        )}
                                         disabled={isPending || savingPrice}
                                       />
-                                    )
+                                    ),
                                   )}
                               </div>
                               {row?.variants && (
@@ -1249,74 +1460,93 @@ function IntakeConditionDialog({
                       scan-tile chain only, where the piece is on screen; a correction leaves the
                       copy's own answer alone, to its Edit dialog. */}
                   {askFranking && (
-                      <div
+                    <div
+                      style={{
+                        marginTop: "0.375rem",
+                        display: "flex",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: "0.5rem",
+                        color: "var(--color-text-primary)",
+                      }}
+                    >
+                      <label htmlFor="intake-franking">Franking</label>
+                      <select
+                        id="intake-franking"
+                        name="franking"
+                        value={franking}
+                        onChange={(e) => {
+                          if (isFranking(e.target.value))
+                            setFranking(e.target.value);
+                        }}
+                        disabled={isPending}
                         style={{
-                          marginTop: "0.375rem",
-                          display: "flex",
-                          alignItems: "center",
-                          flexWrap: "wrap",
-                          gap: "0.5rem",
-                          color: "var(--color-text-primary)",
+                          ...formControl,
+                          padding: "0.15rem 0.4rem",
+                          fontSize: "0.8125rem",
                         }}
                       >
-                        <label htmlFor="intake-franking">Franking</label>
-                        <select
-                          id="intake-franking"
-                          name="franking"
-                          value={franking}
-                          onChange={(e) => {
-                            if (isFranking(e.target.value)) setFranking(e.target.value);
-                          }}
-                          disabled={isPending}
-                          style={{ ...formControl, padding: "0.15rem 0.4rem", fontSize: "0.8125rem" }}
-                        >
-                          {FRANKINGS.map((f) => (
-                            <option key={f} value={f}>
-                              {FRANKING_LABELS[f]}
-                            </option>
-                          ))}
-                        </select>
-                        {/* The piece's own method (#2369), saved with the copy; *As inherited*
-                            leaves it without one, following its area. */}
-                        <label htmlFor="intake-valuation-method" style={{ marginLeft: "0.5rem" }}>
-                          Method
-                        </label>
-                        <select
-                          id="intake-valuation-method"
-                          name="valuationMethod"
-                          value={method ?? ""}
-                          onChange={(e) =>
-                            setMethod(isValuationMethod(e.target.value) ? e.target.value : null)
-                          }
-                          disabled={isPending}
-                          style={{ ...formControl, padding: "0.15rem 0.4rem", fontSize: "0.8125rem" }}
-                        >
-                          <option value="">
-                            {piecePreview?.piece
-                              ? inheritedMethodLabel(piecePreview.piece.inherited)
-                              : "As inherited"}
+                        {FRANKINGS.map((f) => (
+                          <option key={f} value={f}>
+                            {FRANKING_LABELS[f]}
                           </option>
-                          {VALUATION_METHODS.map((m) => (
-                            <option key={m} value={m}>
-                              {VALUATION_METHOD_LABELS[m]}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
+                        ))}
+                      </select>
+                      {/* The piece's own method (#2369), saved with the copy; *As inherited*
+                            leaves it without one, following its area. */}
+                      <label
+                        htmlFor="intake-valuation-method"
+                        style={{ marginLeft: "0.5rem" }}
+                      >
+                        Method
+                      </label>
+                      <select
+                        id="intake-valuation-method"
+                        name="valuationMethod"
+                        value={method ?? ""}
+                        onChange={(e) =>
+                          setMethod(
+                            isValuationMethod(e.target.value)
+                              ? e.target.value
+                              : null,
+                          )
+                        }
+                        disabled={isPending}
+                        style={{
+                          ...formControl,
+                          padding: "0.15rem 0.4rem",
+                          fontSize: "0.8125rem",
+                        }}
+                      >
+                        <option value="">
+                          {piecePreview?.piece
+                            ? inheritedMethodLabel(piecePreview.piece.inherited)
+                            : "As inherited"}
+                        </option>
+                        {VALUATION_METHODS.map((m) => (
+                          <option key={m} value={m}>
+                            {VALUATION_METHOD_LABELS[m]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   {piecePreview && previewSubject && pieceStamps && (
                     <IdentifiedPieceFigure
                       value={piecePreview}
                       labels={pieceStamps.map(
                         (line) =>
-                          (line.chips.find((c) => c.primary) ?? line.chips[0])?.label ??
+                          (line.chips.find((c) => c.primary) ?? line.chips[0])
+                            ?.label ??
                           line.name ??
-                          "(unnamed stamp)"
+                          "(unnamed stamp)",
                       )}
                     />
                   )}
                   {/* A piece's modifier, under its price panel and computed value (#2404). */}
-                  {modifierSection && pieceStamps && <div style={{ marginTop: "0.5rem" }}>{modifierSection}</div>}
+                  {modifierSection && pieceStamps && (
+                    <div style={{ marginTop: "0.5rem" }}>{modifierSection}</div>
+                  )}
                   {onEditStamps && selection.kind === "stamp" && (
                     <div style={{ marginTop: "0.375rem" }}>
                       <button
@@ -1343,22 +1573,31 @@ function IntakeConditionDialog({
                       condition, one certificate, one format, one lot, and this many pieces of paper.
                       Silent for the ordinary single tile, which needs no count to read as one copy. */}
                   {copyCount != null && copyCount > 1 && (
-                    <div style={{ marginTop: "0.25rem", color: "var(--color-text-primary)" }}>
-                      <strong>{copyCount} copies</strong> will be created — one per tile, each keeping its
-                      own pictures.
+                    <div
+                      style={{
+                        marginTop: "0.25rem",
+                        color: "var(--color-text-primary)",
+                      }}
+                    >
+                      <strong>{copyCount} copies</strong> will be created — one
+                      per tile, each keeping its own pictures.
                       {/* The tiles marked before identifying keep their marks (#1550); the answers below
                           apply to the rest. Said before anything is created, as the count is. */}
                       {keepersSaid.length > 0 && (
                         <>
                           {" "}
-                          <strong>{keepersSaid.join(", ")}</strong>; the answers below apply to the rest.
+                          <strong>{keepersSaid.join(", ")}</strong>; the answers
+                          below apply to the rest.
                         </>
                       )}
                       {tagKeepers > 0 && (
                         <>
                           {" "}
                           <strong>
-                            {tagKeepers} {tagKeepers === 1 ? "tile keeps the tags" : "tiles keep the tags"}{" "}
+                            {tagKeepers}{" "}
+                            {tagKeepers === 1
+                              ? "tile keeps the tags"
+                              : "tiles keep the tags"}{" "}
                             marked on {tagKeepers === 1 ? "it" : "them"}
                           </strong>{" "}
                           besides the tags below.
@@ -1373,30 +1612,32 @@ function IntakeConditionDialog({
                       below are single-stamp only (#148). */}
                   {/* Not for a piece carrying several (#750): it will count towards none of them, so what
                       the collection holds of the first is not a fact about this intake. */}
-                  {selection.kind === "stamp" && !(carriedStamps && carriedStamps.length > 0) && (
-                    <IntakeHoldingsLine
-                      collectionId={collectionId}
-                      stampId={selection.stampId}
-                      conditions={conditions}
-                      conditionId={conditionId}
-                      certificateStatusId={certId}
-                      formatId={formatId}
-                      onCompare={() => setComparing(null)}
-                    />
-                  )}
+                  {selection.kind === "stamp" &&
+                    !(carriedStamps && carriedStamps.length > 0) && (
+                      <IntakeHoldingsLine
+                        collectionId={collectionId}
+                        stampId={selection.stampId}
+                        conditions={conditions}
+                        conditionId={conditionId}
+                        certificateStatusId={certId}
+                        formatId={formatId}
+                        onCompare={() => setComparing(null)}
+                      />
+                    )}
                   {/* The in-collection copies themselves (#1621), and those being sorted (#1728), since
                       whether the piece should take one of their places is judged by looking. Under the
                       line, on the line's own terms. */}
-                  {selection.kind === "stamp" && !(carriedStamps && carriedStamps.length > 0) && (
-                    <HeldCopyThumbs
-                      collectionId={collectionId}
-                      stampId={selection.stampId}
-                      conditions={conditions}
-                      certificateStatuses={certificateStatuses}
-                      excludeItemId={correctedCopyId ?? null}
-                      onOpen={setComparing}
-                    />
-                  )}
+                  {selection.kind === "stamp" &&
+                    !(carriedStamps && carriedStamps.length > 0) && (
+                      <HeldCopyThumbs
+                        collectionId={collectionId}
+                        stampId={selection.stampId}
+                        conditions={conditions}
+                        certificateStatuses={certificateStatuses}
+                        excludeItemId={correctedCopyId ?? null}
+                        onOpen={setComparing}
+                      />
+                    )}
                 </div>
 
                 {/* Which lot the copy belongs to (#586) — drawn only when the order has more than one
@@ -1426,8 +1667,9 @@ function IntakeConditionDialog({
                         color: "var(--color-text-muted)",
                       }}
                     >
-                      One card can hold pieces from several lots, so this is asked per copy — and the last
-                      answer leads, since a card is usually worked through before the next is started.
+                      One card can hold pieces from several lots, so this is
+                      asked per copy — and the last answer leads, since a card
+                      is usually worked through before the next is started.
                     </p>
                   </div>
                 )}
@@ -1512,19 +1754,30 @@ function IntakeConditionDialog({
                         {/* No "single" row exists in the dictionary — a copy with no format *is* the
                             single, exactly as no certificate means none. A piece has no single: its
                             format is chosen. */}
-                        <option value="">{pieceMode ? "— Choose —" : "— Single —"}</option>
+                        <option value="">
+                          {pieceMode ? "— Choose —" : "— Single —"}
+                        </option>
                         {offeredFormats.map((f) => (
                           <option key={f.id} value={f.id}>
                             {f.name} ({f.abbreviation})
                           </option>
                         ))}
                       </select>
-                      {pieceMode && formatsLoaded && offeredFormats.length === 0 && (
-                        <p style={{ margin: "0.25rem 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-                          No format has the kind <em>On cover</em> or <em>On piece</em> — give one a kind
-                          under Settings → Formats.
-                        </p>
-                      )}
+                      {pieceMode &&
+                        formatsLoaded &&
+                        offeredFormats.length === 0 && (
+                          <p
+                            style={{
+                              margin: "0.25rem 0 0",
+                              fontSize: "0.75rem",
+                              color: "var(--color-text-muted)",
+                            }}
+                          >
+                            No format has the kind <em>On cover</em> or{" "}
+                            <em>On piece</em> — give one a kind under Settings →
+                            Formats.
+                          </p>
+                        )}
                     </div>
                   )}
                 </div>
@@ -1541,7 +1794,12 @@ function IntakeConditionDialog({
                     on a copy. */}
                 {(askFaults || askTags) && (
                   <div
-                    style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start", marginTop: "0.75rem" }}
+                    style={{
+                      display: "flex",
+                      gap: "0.75rem",
+                      alignItems: "flex-start",
+                      marginTop: "0.75rem",
+                    }}
                   >
                     {askFaults && (
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -1556,12 +1814,22 @@ function IntakeConditionDialog({
                             initialFaults={seededFaults}
                             disabled={isPending}
                             onChange={(entries) => {
-                              const ids = entries.map((e) => e.id ?? `new:${e.name}`);
-                              if (!sameFaults(ids, seeds.faults.faultIds)) setFaultsOrigin(null);
+                              const ids = entries.map(
+                                (e) => e.id ?? `new:${e.name}`,
+                              );
+                              if (!sameFaults(ids, seeds.faults.faultIds))
+                                setFaultsOrigin(null);
                             }}
                           />
                         ) : (
-                          <div style={{ ...INPUT_STYLE, color: "var(--color-text-muted)" }}>Loading…</div>
+                          <div
+                            style={{
+                              ...INPUT_STYLE,
+                              color: "var(--color-text-muted)",
+                            }}
+                          >
+                            Loading…
+                          </div>
                         )}
                       </div>
                     )}
@@ -1579,11 +1847,24 @@ function IntakeConditionDialog({
                             initialTags={seededTags}
                             disabled={isPending}
                             onChange={(entries) => {
-                              if (!sameFaults(entries.map(tagEntryKey), seeds.tags.tagIds)) setTagsOrigin(null);
+                              if (
+                                !sameFaults(
+                                  entries.map(tagEntryKey),
+                                  seeds.tags.tagIds,
+                                )
+                              )
+                                setTagsOrigin(null);
                             }}
                           />
                         ) : (
-                          <div style={{ ...INPUT_STYLE, color: "var(--color-text-muted)" }}>Loading…</div>
+                          <div
+                            style={{
+                              ...INPUT_STYLE,
+                              color: "var(--color-text-muted)",
+                            }}
+                          >
+                            Loading…
+                          </div>
                         )}
                       </div>
                     )}
@@ -1626,7 +1907,9 @@ function IntakeConditionDialog({
                 )}
                 {/* A loose stamp's modifier, under the prices it adjusts (#2404); a piece's is under its
                     price panel, above. */}
-                {modifierSection && !pieceStamps && <div style={{ marginTop: "0.75rem" }}>{modifierSection}</div>}
+                {modifierSection && !pieceStamps && (
+                  <div style={{ marginTop: "0.75rem" }}>{modifierSection}</div>
+                )}
               </>
             }
             right={
@@ -1634,13 +1917,28 @@ function IntakeConditionDialog({
                 {/* Storage location (#56/#121): optional at intake, shared by every created copy.
                     An in-location ref (#148) sits beside it, disabled until a location is chosen. */}
                 <div style={{ marginTop: columns ? 0 : "0.75rem" }}>
-                  <LabelWithError htmlFor="intake-locationId-button">Location (optional)</LabelWithError>
+                  <LabelWithError htmlFor="intake-locationId-button">
+                    Location (optional)
+                  </LabelWithError>
                   {locations.length === 0 ? (
-                    <p style={{ margin: "0.25rem 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-                      No locations defined yet. Add some on the Locations screen to file copies away.
+                    <p
+                      style={{
+                        margin: "0.25rem 0 0",
+                        fontSize: "0.75rem",
+                        color: "var(--color-text-muted)",
+                      }}
+                    >
+                      No locations defined yet. Add some on the Locations screen
+                      to file copies away.
                     </p>
                   ) : (
-                    <div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "0.75rem",
+                        alignItems: "flex-start",
+                      }}
+                    >
                       <div style={{ flex: 3 }}>
                         <LocationTreeSelect
                           locations={locations}
@@ -1676,7 +1974,9 @@ function IntakeConditionDialog({
                 {/* Disposition (#160): preset where the copies land once sorted. Instant-toggle chips
                     — no separate save; the choice rides along on the intake submit. */}
                 <div style={{ marginTop: "0.75rem" }}>
-                  <LabelWithError htmlFor="">Disposition (optional)</LabelWithError>
+                  <LabelWithError htmlFor="">
+                    Disposition (optional)
+                  </LabelWithError>
                   <div
                     style={{
                       marginTop: "0.25rem",
@@ -1689,7 +1989,11 @@ function IntakeConditionDialog({
                     <DispositionChips
                       values={disposition}
                       disabled={isPending}
-                      onToggle={(flag, value) => setDisposition((d) => ({ ...d, [flag]: value }))}
+                      onToggle={(flag, value) =>
+                        setDisposition((d) =>
+                          toggleIdentifyDisposition(d, flag, value),
+                        )
+                      }
                     />
                     {/* Which held copy the piece takes the place of (#1937), beside the dispositions
                         (#1972) because choosing one decides them: a copy replacing one in the
@@ -1703,7 +2007,8 @@ function IntakeConditionDialog({
                         disabled={isPending}
                         onChange={(itemId) => {
                           setReplacesItemId(itemId);
-                          if (itemId) setDisposition({ ...REPLACING_DISPOSITION });
+                          if (itemId)
+                            setDisposition({ ...REPLACING_DISPOSITION });
                         }}
                       />
                     )}
@@ -1722,7 +2027,9 @@ function IntakeConditionDialog({
                     on={stampPhoto.on}
                     tileId={stampPhoto.tileId}
                     disabled={isPending}
-                    onChange={(next) => setStampPhotoChoice({ stampId: photoStampId, ...next })}
+                    onChange={(next) =>
+                      setStampPhotoChoice({ stampId: photoStampId, ...next })
+                    }
                   />
                 )}
 
@@ -1732,7 +2039,9 @@ function IntakeConditionDialog({
                     copy is being identified from a scan tile (#567), whose crops it already gets. */}
                 {photos && (
                   <div style={{ marginTop: "0.75rem" }}>
-                    <LabelWithError htmlFor="">Photos (optional)</LabelWithError>
+                    <LabelWithError htmlFor="">
+                      Photos (optional)
+                    </LabelWithError>
                     <PhotoEditor
                       collectionId={collectionId}
                       initialPhotos={[]}
@@ -1744,10 +2053,17 @@ function IntakeConditionDialog({
                   </div>
                 )}
 
-                <p style={{ margin: "0.75rem 0 0", fontSize: "0.6875rem", color: "var(--color-text-muted)" }}>
+                <p
+                  style={{
+                    margin: "0.75rem 0 0",
+                    fontSize: "0.6875rem",
+                    color: "var(--color-text-muted)",
+                  }}
+                >
                   Copies are added <strong>not yet in your collection</strong> (
-                  <strong>to sort</strong> once the order has arrived, otherwise <strong>ordered</strong>).
-                  Cost-basis stays pending until the lot is closed.
+                  <strong>to sort</strong> once the order has arrived, otherwise{" "}
+                  <strong>ordered</strong>). Cost-basis stays pending until the
+                  lot is closed.
                 </p>
               </>
             }
@@ -1789,7 +2105,7 @@ function IntakeConditionDialog({
             scanning={scanning}
             onClose={() => setComparing(false)}
           />,
-          document.body
+          document.body,
         )}
     </DialogShell>
   );

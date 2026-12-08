@@ -1902,7 +1902,8 @@ stamps first, then the other stamps of its issue — and **its own details**.
 - **The tile's disposition is on the same line**, as the chips *In collection*, *For sale* and *For
   trade* — so you decide keep or sell right where you see what you hold. A row starts on the shared
   disposition from *For all N tiles*; pressing a chip makes it the tile's own, exactly as ticking it
-  under *its own details* does, and the row then says *own disposition*. Tab passes over the chips,
+  under *its own details* does, and the row then says *own disposition*. As everywhere in the run,
+  *In collection* stands alone and *For sale* and *For trade* combine. Tab passes over the chips,
   so it still goes from one catalogue value to the next.
 - **Each row can replace a copy you hold**, as a single tile can: when the row's stamp has a copy in
   your collection, the **Replaces** button beside the row's disposition chips opens the same picker,
@@ -2384,7 +2385,9 @@ You are then asked once for the **condition**, an optional **certificate**, an o
 **storage location** — with an optional **in-location ref** (e.g. a page or pocket like
 `A234`) once a location is chosen — and an optional **disposition**. Disposition shows the
 three flags (**In collection / For sale / For trade**) as chips you click to toggle on the
-spot; they preset where each created copy is headed and can be combined. All of these apply to
+spot; they preset where each created copy is headed. *In collection* stands alone: pressing it
+clears *For sale* and *For trade*, and pressing either of those clears *In collection*; *For sale*
+and *For trade* combine. All of these apply to
 every copy created in that step. Your last choices — disposition included — are remembered and
 pre-filled for the next stamp, so sorting a parcel into the same box, condition, and
 disposition is quick. When you are adding a **single stamp** you can also **attach
