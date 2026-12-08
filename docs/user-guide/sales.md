@@ -764,6 +764,18 @@ condition), by your collection's name for it, translated where you have a transl
 language. Under each copy's pictures there is only the radio and its number; the copy the buyer
 picked is outlined and carries *Your choice* on its picture.
 
+**The buyer can look as closely as you can.** Clicking a copy's picture opens it in the app's own
+viewer, with **Front** and **Back**, the zoom, and the **Ruler**, **Size**, **Perforation** and
+**Watermark** tools; the marks and the snapshot stay yours alone, and nothing the buyer does there is
+saved. To put two copies next to each other, the buyer ticks the small **⇄** box under each of them and
+presses **Compare side by side**: the two open in equal viewers, drawn at the same scale where both
+pictures' scales are known. Compare is offered where every option of the unit is a single copy. A
+picture is measured at the scale you gave it (its scanning profile, a typed resolution, or your
+collection's default); one marked *No scale*, or with no scale in a collection without a default, can
+be looked at but not measured. The buyer sees the scale as *Scan* or *Stated resolution* with its dpi,
+never your name for the scanner. On a phone the viewers stack and keep the zoom and the sides;
+measuring is for a mouse.
+
 - The buyer's pick **moves the copies straight away**, exactly as your own **Choose set** does: the
   price stands, the flag clears, and the unit card gains a green **Buyer chose** chip so you know at
   the packing table that the copy in front of you was asked for.

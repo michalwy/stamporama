@@ -40,7 +40,17 @@ function scanLabel(index: number, total: number): string {
   return total === 1 ? "Scan" : `Scan ${index + 1}`;
 }
 
-export function SharePhotos({ base, photoIds }: { base: string; photoIds: string[] }) {
+export function SharePhotos({
+  base,
+  photoIds,
+  onOpen,
+}: {
+  base: string;
+  photoIds: string[];
+  /** Opens something else on a click in place of the lightbox — the buyer's page opens its measuring
+   *  viewer (#2898). Given the scan's id. */
+  onOpen?: (photoId: string) => void;
+}) {
   // Which scan the lightbox is open on, or null for closed. The strip owns it so that opening on
   // the second thumbnail opens *there* rather than at the start of the copy's pictures.
   const [openAt, setOpenAt] = useState<number | null>(null);
@@ -69,7 +79,7 @@ export function SharePhotos({ base, photoIds }: { base: string; photoIds: string
             type="button"
             className="ts-thumb-btn"
             aria-label={`View ${photo.label}`}
-            onClick={() => setOpenAt(index)}
+            onClick={() => (onOpen ? onOpen(photo.key) : setOpenAt(index))}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="ts-thumb" src={photoUrl(base, photo.key, "thumb")} alt="" />

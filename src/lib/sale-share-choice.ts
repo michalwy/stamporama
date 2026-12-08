@@ -7,7 +7,10 @@ import {
   type CatalogNumberParts,
   type StampLabelRow,
 } from "./offer-labels";
-import { sortPhotos } from "./photos";
+import { measureFrameOf, PHOTO_FRAME_SELECT, sortPhotos } from "./photos";
+import { photoScaleOf, resolvePhotoScale } from "./photo-scale";
+import { getScanningSetup } from "./scanning-profiles";
+import type { ScanningProfileView, ScanningSetup } from "./scanning-profile";
 import {
   describeSaleChoiceClosed,
   describeSaleChoiceClosedTitle,
@@ -55,10 +58,32 @@ export interface SaleShareOptionView {
   photoIds: string[];
   /** The set's copy numbers, `#1234` (#2772). */
   label: string;
+  /** Each copy of the set as the measuring viewer opens it (#2898): its front and back. A copy with
+   *  no picture is left out. */
+  copies: SaleShareCopyView[];
   /** The buyer's own standing answer. Absent from every option while nobody has chosen: the set the
    *  line happens to name then was **picked, not chosen** (#697), and marking it would present an
    *  automatic pick as a decision the buyer had somehow already taken part in. */
   chosen: boolean;
+}
+
+/** One side of a copy, as the viewer takes it (#2898). */
+export interface SaleShareSideView {
+  side: "front" | "back";
+  photoId: string;
+  /** The upload's own pixels, the frame a measurement is taken in — and null wherever the picture
+   *  cannot be measured: its size was never recorded, or it has no scale (marked *No scale*, or never
+   *  given one in a collection without a default). The viewer then offers no measuring tools, rather
+   *  than a reading at a resolution nobody stated. */
+  frame: { width: number; height: number } | null;
+  /** The scale it opens on: an entry of the view's `scanning`. Null with `frame`. */
+  scanningProfileId: string | null;
+}
+
+export interface SaleShareCopyView {
+  /** The copy's number, `#1234`, for the viewer's heading. */
+  label: string;
+  sides: SaleShareSideView[];
 }
 
 /** One line still open to the buyer — what they bought, and what it could be. */
@@ -100,6 +125,10 @@ export interface SaleShareView {
   /** When the choice closes by the link's expiry (#2886), ISO — set only while the choice is open
    *  and the link has an expiry, which is when the page shows its countdown. */
   closesAt: string | null;
+  /** The scales the page's pictures were taken at (#2898), and only those — each named plainly
+   *  (*Scan*) rather than by the collector's own name for the scanner. `defaultProfileId` is null:
+   *  every side already names its own. */
+  scanning: ScanningSetup;
   /** When this view was read, ISO: the countdown's first render counts from it, so the server's HTML
    *  and the browser's first render agree before the browser's own clock takes over. */
   readAt: string;
@@ -171,6 +200,7 @@ export async function readSaleShareView(
         offerSetId: set.offerSetId,
         photoIds: [],
         label: "",
+        copies: [],
         // Only ever true where the buyer answered: an automatic pick is not an answer, and marking
         // it as one would ask them to un-choose something they never chose.
         chosen: line.setChosenByBuyerAt !== null && set.offerSetId === choice.currentSetId,
@@ -212,6 +242,7 @@ export async function readSaleShareView(
   const allItemIds = new Set([...itemsBySet.values()].flat());
   const photos = await photoIdsFor(allItemIds);
   const itemNos = await itemNosFor(allItemIds);
+  const viewer = await viewerSidesFor(allItemIds, access.collectionId);
   for (const line of lines) {
     for (const option of line.options) {
       option.label = saleChoiceOptionLabel(
@@ -223,6 +254,11 @@ export async function readSaleShareView(
       option.photoIds = (itemsBySet.get(option.offerSetId) ?? []).flatMap(
         (itemId) => photos.get(itemId) ?? []
       );
+      option.copies = (itemsBySet.get(option.offerSetId) ?? []).flatMap((itemId) => {
+        const sides = viewer.sides.get(itemId) ?? [];
+        const no = itemNos.get(itemId);
+        return sides.length === 0 ? [] : [{ label: no === undefined ? "" : `#${no}`, sides }];
+      });
     }
   }
 
@@ -239,6 +275,7 @@ export async function readSaleShareView(
       ? null
       : describeSaleChoiceClosedTitle(access.status, language, access.choiceLocked, access.expired),
     closesAt: open && access.expiresAt ? access.expiresAt.toISOString() : null,
+    scanning: viewer.scanning,
     readAt: new Date().toISOString(),
   };
 }
@@ -323,6 +360,78 @@ async function photoIdsFor(itemIds: Set<string>): Promise<Map<string, string[]>>
     );
   }
   return out;
+}
+
+/**
+ * The copies' front and back as the measuring viewer opens them (#2898), with the scales they were
+ * taken at. Read beside `photoIdsFor` rather than folded into it because the trade page shares that
+ * reader's shape and has no viewer.
+ *
+ * A picture's scale is the collector's own statement (`photo-scale.ts`): the profile it was given, a
+ * resolution typed for it, or the collection's default for one never given a scale. The profiles go
+ * out **under a plain name** (*Scan*), with their resolution and calibration — the buyer needs the scale,
+ * not the name the collector gave the scanner. A typed resolution goes out as a profile of its own so
+ * the viewer has one kind of thing to open on.
+ */
+async function viewerSidesFor(
+  itemIds: Set<string>,
+  collectionId: string
+): Promise<{ sides: Map<string, SaleShareSideView[]>; scanning: ScanningSetup }> {
+  const sides = new Map<string, SaleShareSideView[]>();
+  const scanning: ScanningSetup = { profiles: [], defaultProfileId: null };
+  if (itemIds.size === 0) return { sides, scanning };
+  const [rows, setup] = await Promise.all([
+    prisma.photo.findMany({
+      where: { itemId: { in: [...itemIds] }, role: { in: ["front", "back"] } },
+      select: {
+        id: true,
+        itemId: true,
+        role: true,
+        scanningProfileId: true,
+        scanDpi: true,
+        noScale: true,
+        ...PHOTO_FRAME_SELECT,
+      },
+    }),
+    getScanningSetup(collectionId),
+  ]);
+  const used = new Map<string, ScanningProfileView>();
+  const profileFor = (row: (typeof rows)[number]): string | null => {
+    const { scale } = resolvePhotoScale(photoScaleOf(row), setup.defaultProfileId);
+    if (scale.kind === "typed") {
+      const id = `dpi:${scale.dpi}`;
+      if (!used.has(id)) {
+        used.set(id, { id, name: "Stated resolution", nominalDpi: scale.dpi, calibration: null });
+      }
+      return id;
+    }
+    if (scale.kind !== "profile") return null;
+    const profile = setup.profiles.find((p) => p.id === scale.profileId);
+    if (!profile) return null;
+    if (!used.has(profile.id)) {
+      // The viewer prints the resolution and whether it is calibrated beside the name itself.
+      used.set(profile.id, { ...profile, name: "Scan" });
+    }
+    return profile.id;
+  };
+  for (const row of rows) {
+    if (!row.itemId || (row.role !== "front" && row.role !== "back")) continue;
+    const frame = measureFrameOf(row);
+    const profileId = frame ? profileFor(row) : null;
+    const side: SaleShareSideView = {
+      side: row.role,
+      photoId: row.id,
+      frame: profileId ? frame : null,
+      scanningProfileId: profileId,
+    };
+    const list = sides.get(row.itemId) ?? [];
+    // One picture per side: the reserved slots are front and back, as everywhere a copy is listed.
+    if (!list.some((s) => s.side === side.side)) list.push(side);
+    sides.set(row.itemId, list);
+  }
+  for (const list of sides.values()) list.sort((a, b) => (a.side === b.side ? 0 : a.side === "front" ? -1 : 1));
+  scanning.profiles = [...used.values()];
+  return { sides, scanning };
 }
 
 // ── The answer ──────────────────────────────────────────────────────────────────────────────────

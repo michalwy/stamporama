@@ -110,7 +110,7 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
 /* An option's frame is as wide as its pictures (#2897): only the radio and the copy's number sit
    under them, and the pick is marked on the picture and by the frame, not by a caption beside the
    radio that would widen it. */
-.ss-line .ts-choice-opt { width: min-content; }
+.ss-line .ts-choice-opt { width: max-content; max-width: 100%; }
 .ss-line .ts-choice-pick { white-space: nowrap; }
 .ss-line .ts-choice-pics { position: relative; }
 .ss-line .ts-choice-opt[data-picked="true"] {
@@ -177,4 +177,64 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
    did not pick step back so the pick is the one that reads. */
 .ss-choice-closed { cursor: default; font-weight: 600; }
 .ts-choice-opt[data-closed="true"]:not([data-picked="true"]) { opacity: 0.55; }
+/* Under an option's pictures: the radio and the number, and the compare tick at the far end (#2898). */
+.ss-opt-foot { display: flex; align-items: center; gap: 0.5rem; }
+.ss-compare-tick {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.ss-compare-tick:has(input:checked) { color: var(--color-action-primary); }
+.ss-compare-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.875rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-action-primary);
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.ss-compare-gap { flex: 1; }
+.ss-btn {
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0.375rem;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ss-btn-primary {
+  border-color: var(--color-action-primary);
+  background: var(--color-action-primary);
+  color: var(--color-bg-page);
+}
+/* The viewer (#2898): one pane, or two equal columns that stack on a narrow screen. */
+.ss-viewer {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: 1rem 1.25rem 0.5rem;
+}
+.ss-viewer[data-two="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ss-viewer-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ss-viewer-label { margin: 0 0 0.5rem; font-weight: 700; color: var(--color-text-primary); }
+.ss-viewer-note { margin: 0; padding: 0 1.25rem 1rem; font-size: 0.8125rem; color: var(--color-text-muted); }
+/* On a narrow screen the two stack, each tall enough to look at, and the window scrolls between them. */
+@media (max-width: 40rem) {
+  .ss-viewer { padding: 0.75rem; overflow-y: auto; }
+  .ss-viewer[data-two="true"] { grid-template-columns: minmax(0, 1fr); }
+  .ss-viewer[data-two="true"] .ss-viewer-pane { min-height: 70vh; }
+}
 `;
