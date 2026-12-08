@@ -24,6 +24,7 @@ import { fromLocalInputValue, toLocalInputValue } from "@/app/c/[collectionSlug]
 import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-visits";
 import { languageLabel, normalizeLanguage } from "@/lib/languages";
 import { hasSaleShareLabels, SALE_SHARE_LANGUAGES } from "@/lib/sale-share-labels";
+import { defaultSaleShareExpiry } from "@/lib/sale-share-rules";
 
 // The seller's end of the buyer's link (#699; ADR-0013 §7) — the trade share dialog's shape (#640,
 // #681), one screen over, and the differences are the interesting part.
@@ -213,12 +214,12 @@ const UNREADABLE_MESSAGE: Record<ShareAddressRefusal, string> = {
     "This link cannot be shown because this install has no STAMPORAMA_SECRET_KEY set, so there is nothing to unlock it with. The buyer's copy still works, and a new link would be just as unreadable — set the key first.",
 };
 
-/** A stored timestamp as the `yyyy-mm-dd` a date input takes. */
 export function SaleShareDialog({
   collectionId,
   saleId,
   share,
   defaultLanguage,
+  defaultExpiryHours = null,
   pendingCount,
   onClose,
   onChanged,
@@ -230,6 +231,9 @@ export function SaleShareDialog({
   /** What the language selector opens on for a new link (#2759): the buyer contact's language, else
    *  the platform's, else the collection's. */
   defaultLanguage: string | null;
+  /** The sale's platform's default buyer-link expiry in hours (#2893), or null for none: a new link's
+   *  *Expires* starts at now + that, rounded up to a full hour. */
+  defaultExpiryHours?: number | null;
   /** How many lines are still waiting for a set to be chosen — what the buyer would be asked. */
   pendingCount: number;
   onClose: () => void;
@@ -252,6 +256,14 @@ export function SaleShareDialog({
   // buyer. The buyer can switch on the page; this is only where it starts.
   const [language, setLanguage] = useState<string>(
     normalizeLanguage(share?.language) ?? normalizeLanguage(defaultLanguage) ?? "en"
+  );
+  // Where *Expires* starts (#2893): the link's own expiry once it has one; for a new link, now plus the
+  // platform's default hours, rounded up to a full hour; else empty, no expiry. Taken once, when the
+  // dialog opens, so the field does not move under the seller's cursor.
+  const [initialExpiry] = useState(() =>
+    share
+      ? toLocalInputValue(share.expiresAt)
+      : toLocalInputValue(defaultSaleShareExpiry(Date.now(), defaultExpiryHours))
   );
   // A language the page has no words in opens in English, which the seller is told rather than left
   // to find out from a buyer.
@@ -490,17 +502,18 @@ export function SaleShareDialog({
                 <LabelWithError htmlFor="sale-share-expires">
                   Expires <span style={{ fontWeight: 400, color: "var(--color-text-muted)" }}>(optional)</span>{" "}
                   <InfoHint>
-                    The buyer’s page counts down to this date and time (your time zone). Once it passes, the link
-                    still opens but the choice is locked, as if you had locked it. Left blank, the
-                    choice stays open until you lock it or mark the sale packed — the page then shows
-                    the picks and says the copies are settled.
+                    The buyer’s page counts down to this date and time (your time zone). Once it
+                    passes, the link still opens but the choice is locked, as if you had locked it.
+                    A new link starts from the platform’s default (its settings), if it has one. Left
+                    blank, the choice stays open until you lock it or mark the sale packed — the page
+                    then shows the picks and says the copies are settled.
                   </InfoHint>
                 </LabelWithError>
                 <input
                   id="sale-share-expires"
                   name="expiresAt"
                   type="datetime-local"
-                  defaultValue={toLocalInputValue(share?.expiresAt ?? null)}
+                  defaultValue={initialExpiry}
                   disabled={isPending}
                   style={INPUT_STYLE}
                 />

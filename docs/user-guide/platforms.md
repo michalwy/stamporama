@@ -171,6 +171,13 @@ platform does not show it: there it is set on the Groups tab of Settings → Fac
 can follow it or set its own. Nor does the Allegro platform, whose quick buys never need reposting
 ([Allegro](allegro.md#the-allegro-platforms-settings)).
 
+A platform can also have **Buyer link expires after (hours)**: how long a new
+[buyer link](sales.md) — *Ask the buyer* on a sale — runs by default for sales on that platform. When
+you generate a link, its *Expires* field starts at now plus that many hours, rounded up to a full
+hour (48 hours asked at 20:47 gives 21:00 two days later), and you can still change or clear it. Leave
+it empty and a new link starts with no expiry. Every platform has it, Facebook's included; changing
+it never moves a link already given out.
+
 ## Listing language
 
 A platform's **Listing language** is the language its listings are

@@ -7912,6 +7912,13 @@ model Platform {
   // Facebook's own is `FacebookDefaults.refreshQuickBuysAfterDays`, which its groups follow; this
   // column is not read for the Facebook platform.
   refreshQuickBuysAfterDays Int?
+  // How long a new buyer link (#699) for a sale on this platform runs by default, in hours (#2893;
+  // the owner, 2026-12-08: per platform, not per collection). The *Ask the buyer* dialog prefills
+  // *Expires* with now + this, rounded up to a full hour, and the seller can still change it. **Read
+  // live**, never seeded: a link keeps the instant it was saved with. Null is no default — the link
+  // starts with no expiry, as before. Positive when set (CHECK `platform_buyer_link_expiry_positive`),
+  // Facebook's platform included.
+  buyerLinkExpiryHours Int?
   // ── Free extras (#2409) ────────────────────────────────────────────────────────────────────
   // When this platform's sales are due free extras and how generous they are: the free-extras
   // action on a sale (#2408) opens from them. All optional (null = not stated; none set = the action

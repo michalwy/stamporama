@@ -228,6 +228,24 @@ describe("the buyer's copy choice link (#699)", () => {
       const detail = await getSaleDetail(userId, saleId);
       assert.ok(detail?.share, "the link is a fact about the sale, not a second fetch");
     });
+
+    it("hands the dialog the platform's default expiry in hours, or none (#2893)", async () => {
+      const { saleId } = await saleWithPendingLine();
+      assert.equal((await getSaleDetail(userId, saleId))?.shareExpiryHoursDefault, null);
+      await prisma.platform.update({ where: { id: platformId }, data: { buyerLinkExpiryHours: 48 } });
+      try {
+        assert.equal((await getSaleDetail(userId, saleId))?.shareExpiryHoursDefault, 48);
+      } finally {
+        await prisma.platform.update({ where: { id: platformId }, data: { buyerLinkExpiryHours: null } });
+      }
+    });
+
+    it("stores the exact instant the seller picked, time included (#2893)", async () => {
+      const { saleId } = await saleWithPendingLine();
+      const expiresAt = new Date("2099-12-10T17:30:00.000Z");
+      await createSaleShareToken(userId, saleId, { expiresAt });
+      assert.equal((await getSaleDetail(userId, saleId))?.share?.expiresAt, expiresAt.toISOString());
+    });
   });
 
   describe("the page", () => {

@@ -782,9 +782,10 @@ prices, not the rest of your collection, not where the copies are filed.
   says when the buyer last opened it and how often — **Visit history** at its end lists every opening
   ([Who opened a share link](share-links.md)). The footer carries **New link** (the old address stops
   working) and **Withdraw**. An optional expiry date and time sits beside the language; left blank, the link
-  lives until you withdraw it. The longer explanations are behind each field's ⓘ.
+  lives until you withdraw it. A new link's expiry starts from the sale platform's default, if it has
+  one ([Platforms](platforms.md)). The longer explanations are behind each field's ⓘ.
 - **An expiry date gives the buyer a deadline, not a dead link.** While the choice is open, the
-  buyer's page shows a *Time left to choose* box under the intro, with a clock counting down every
+  buyer's page shows a *Time left to choose* box under the intro, with a quiet clock counting down every
   second and the closing date and time in the buyer's own time zone. You pick the date and the time
   in your own time zone, and the choice closes at exactly that moment (a link saved before times
   could be picked keeps closing at the end of its day, UTC). When the clock runs out the page refreshes itself and the choice is locked,

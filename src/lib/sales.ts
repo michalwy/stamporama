@@ -3719,6 +3719,9 @@ export interface SaleDetail {
   /** The language a new buyer link opens in unless the seller picks another (#2759): the buyer
    *  contact's, else the platform's listing language, else the collection's. Null when none is set. */
   shareLanguageDefault: string | null;
+  /** How many hours a new buyer link runs by default (#2893): the sale's platform's setting, or null
+   *  for none. The dialog prefills *Expires* from it, rounded up to a full hour. */
+  shareExpiryHoursDefault: number | null;
   /** The *to review* marker (#1948), off the columns the list's chip reads, or null when nothing
    * waits. Cleared only by {@link confirmSaleReview}. */
   apiReview: SaleApiReviewMark | null;
@@ -3850,7 +3853,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
       createdAt: true,
       proposals: { orderBy: { proposalNo: "asc" }, select: { id: true, proposalNo: true } },
       collection: { select: { ownerId: true, baseCurrency: true, defaultLanguage: true } },
-      platform: { select: { name: true, titleLanguage: true, platformModule: true } },
+      platform: { select: { name: true, titleLanguage: true, platformModule: true, buyerLinkExpiryHours: true } },
       buyer: { select: { name: true, language: true } },
       // The buyer's link (#699). Metadata only — the address is sealed, and `readShareAddress` says
       // why it cannot be opened where it cannot.
@@ -4125,6 +4128,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
       sale.platform.titleLanguage,
       sale.collection.defaultLanguage
     ),
+    shareExpiryHoursDefault: sale.platform.buyerLinkExpiryHours,
     apiReview: readSaleApiReviewMark(sale),
     note: sale.note,
     createdAt: sale.createdAt,

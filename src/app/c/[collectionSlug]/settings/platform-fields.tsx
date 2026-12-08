@@ -33,6 +33,7 @@ import {
 import { MAX_LISTING_TEXT_LENGTH_LIMIT } from "@/lib/listing-text-limits";
 import { OFFER_LISTING_TYPES, OFFER_LISTING_TYPE_LABEL } from "@/lib/offer-rules";
 import { REFRESH_QUICK_BUYS_DAYS_MAX } from "@/lib/offer-refresh-rules";
+import { BUYER_LINK_EXPIRY_HOURS_MAX } from "@/lib/sale-share-rules";
 import {
   COLNECT_PLATFORM_MODULE,
   DIRECT_PLATFORM_MODULE,
@@ -569,6 +570,26 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
               />
             </div>
           )}
+
+          {/* How long a new buyer link runs by default (#2893) — every platform, Facebook's included:
+              the link is a sale's, whatever it was sold on. */}
+          <div>
+            <LabelWithError htmlFor="platform-buyer-link-expiry">
+              Buyer link expires after (hours, optional)
+            </LabelWithError>
+            <input
+              id="platform-buyer-link-expiry"
+              name="buyerLinkExpiryHours"
+              type="number"
+              step={1}
+              min={1}
+              max={BUYER_LINK_EXPIRY_HOURS_MAX}
+              defaultValue={platform?.buyerLinkExpiryHours ?? ""}
+              placeholder="no expiry"
+              style={INPUT_STYLE}
+            />
+            <FieldNote>Prefills a new Ask the buyer link&rsquo;s expiry, rounded up to a full hour.</FieldNote>
+          </div>
 
           {/* The message a proposal's buyer is sent (#2288) — Direct's alone, the platform a proposal's
               lots are on — one text per language (#2603). */}
