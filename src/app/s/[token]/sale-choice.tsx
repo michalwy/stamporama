@@ -106,6 +106,9 @@ export function LineSetChoice({
               data-closed={open ? undefined : "true"}
             >
               <div className="ts-choice-pics">
+                {/* On the picture rather than beside the radio (#2897): a caption there widened the
+                    frame past its pictures. */}
+                {isPicked && <span className="ss-answered">✓ {labels.picked}</span>}
                 <SharePhotos
                   base={`/api/s/${encodeURIComponent(token)}/photos`}
                   photoIds={option.photoIds}
@@ -131,9 +134,6 @@ export function LineSetChoice({
                 // Closed (#2828): no radio at all, so nothing looks like it could still be pressed;
                 // the copy's number stays, and the pick keeps its badge.
                 <span className="ts-choice-pick ss-choice-closed">{option.label}</span>
-              )}
-              {isPicked && (
-                <span className="ts-choice-badge ss-answered">{labels.picked}</span>
               )}
             </div>
           );

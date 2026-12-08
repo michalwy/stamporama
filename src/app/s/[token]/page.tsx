@@ -5,6 +5,7 @@ import { clientAddress, rateLimit } from "@/lib/rate-limit";
 import { recordShareLinkPageVisit } from "@/lib/share-link-page-visit";
 import { verifySaleShareToken } from "@/lib/sale-share";
 import { readSaleShareView, type SaleShareLineView } from "@/lib/sale-share-choice";
+import type { CatalogNumberParts } from "@/lib/offer-labels";
 import { saleShareRefusalMessage } from "@/lib/sale-share-rules";
 import {
   fillCount,
@@ -32,8 +33,8 @@ import { SharedPageFeedback } from "@/app/feedback/report-problem";
 // no query here that could be widened by accident.
 //
 // **What is not on it** is the point as much as what is. Not the prices — the buyer knows what they
-// paid and the seller's costs are nobody else's business — not the other lines of the order, not the
-// copies' numbers or where they are filed, and not one other thing in the collection. The page is
+// paid and the seller's costs are nobody else's business — not the other lines of the order, not
+// where the copies are filed, and not one other thing in the collection. The page is
 // the pictures of the copies it is asking about, and a radio under each.
 
 /** The page's language (#2759): the buyer's own switch (`?lang=`) first, then the one the seller set
@@ -166,26 +167,59 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
   );
 }
 
-/** What the line is about, in the buyer's own terms: the catalogue numbers and the stamp's name.
- *  A line can be a set of several stamps — a series listed as one lot — so every one of them is
- *  named rather than only the first. */
+/** What the line is about, in the buyer's own terms: the catalogue numbers, the stamp's name and the
+ *  copies' condition. A line can be a set of several stamps — a series listed as one lot — so every
+ *  one of them is named rather than only the first.
+ *
+ *  The **main number leads**, larger and highlighted, as one chip whose catalogue and number are two
+ *  visibly separate parts; the others follow on a quieter line of their own (#2897). Run together
+ *  in one string they read as a single code nobody could split. The condition is said **once, in the
+ *  header**: every copy of one listing is in the same condition (the owner, 2026-12-08), so repeating
+ *  it under each copy would say nothing the header has not. */
 function LineHead({ line, labels }: { line: SaleShareLineView; labels: SaleShareLabels }) {
   return (
     <>
-      {line.stamps.map((stamp, index) => (
-        <div key={index} className="ss-line-head">
-          {stamp.numbers.map((number) => (
-            <span key={number} className="ss-cn">
-              {number}
-            </span>
-          ))}
-          {stamp.name && <span className="ss-name">{stamp.name}</span>}
-        </div>
-      ))}
+      {line.stamps.map((stamp, index) => {
+        const [main, ...others] = stamp.numbers;
+        return (
+          <div key={index} className="ss-stamp">
+            <div className="ss-line-head">
+              {main && <CatalogNumber parts={main} />}
+              {stamp.name && <span className="ss-name">{stamp.name}</span>}
+              {index === 0 &&
+                line.conditions.map((condition) => (
+                  <span key={condition} className="ss-cond">
+                    {condition}
+                  </span>
+                ))}
+            </div>
+            {others.length > 0 && (
+              <div className="ss-cn-others">
+                <span className="ss-cn-also">{labels.alsoNumbers}</span>
+                {others.map((number) => (
+                  <CatalogNumber key={`${number.catalog}·${number.number}`} parts={number} />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
       {line.copyCount > 1 && (
         <p className="ss-meta">{fillCount(labels.setNote, line.copyCount)}</p>
       )}
     </>
+  );
+}
+
+/** One catalogue number as two parts — the catalogue, then the number — so where one ends and the
+ *  next begins is never a guess (#2897). A number whose catalogue the area does not know is the
+ *  number alone. */
+function CatalogNumber({ parts }: { parts: CatalogNumberParts }) {
+  return (
+    <span className="ss-cn" data-main={parts.main ? "true" : undefined}>
+      {parts.catalog && <span className="ss-cn-cat">{parts.catalog}</span>}
+      <span className="ss-cn-no">{parts.number}</span>
+    </span>
   );
 }
 

@@ -755,6 +755,15 @@ radio under each, labelled with the copy's own number as you see it in the app (
 buyer can name the copy they mean when they ask you something. Nothing else is on it: not the
 prices, not the rest of your collection, not where the copies are filed.
 
+Each unit is headed by what the buyer bought. The **main catalogue number** (your area's leading
+catalogue, the one that names the copy in the app) comes first, larger and highlighted, with the
+catalogue and the number as two separate parts of one chip (`Fi` | `PL-ON GG 23`). The stamp's
+other catalogue numbers follow on a quieter line of their own, after *Also*. Beside the stamp's name
+sits the copies' **condition**, once for the unit (every copy of one listing is in the same
+condition), by your collection's name for it, translated where you have a translation in the page's
+language. Under each copy's pictures there is only the radio and its number; the copy the buyer
+picked is outlined and carries *Your choice* on its picture.
+
 - The buyer's pick **moves the copies straight away**, exactly as your own **Choose set** does: the
   price stands, the flag clears, and the unit card gains a green **Buyer chose** chip so you know at
   the packing table that the copy in front of you was asked for.

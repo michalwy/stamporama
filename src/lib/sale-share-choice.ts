@@ -1,7 +1,12 @@
 import "server-only";
 import { prisma } from "./db";
 import { listSaleLineSetOptions, swapSaleLineSet } from "./sales";
-import { makeOfferLabeller, STAMP_LABEL_SELECT, type StampLabelRow } from "./offer-labels";
+import {
+  makeOfferLabeller,
+  STAMP_LABEL_SELECT,
+  type CatalogNumberParts,
+  type StampLabelRow,
+} from "./offer-labels";
 import { sortPhotos } from "./photos";
 import {
   describeSaleChoiceClosed,
@@ -62,8 +67,13 @@ export interface SaleShareLineView {
   /** What the line is about, as a buyer would read it: the catalogue numbers with their vendors and
    *  the stamp's name — its own, else its series' (#2770), in the page's language where the
    *  collection has a translation. Enough to tell one line of an order from another, and nothing about where the
-   *  copies live. */
-  stamps: { numbers: string[]; name: string | null }[];
+   *  copies live. The numbers come in parts, the main one first and marked (#2897), so the page can
+   *  set it apart from the others. */
+  stamps: { numbers: CatalogNumberParts[]; name: string | null }[];
+  /** The copies' condition, by the collection's name for it in the page's language (#2897). Said
+   *  once for the line: every copy of one listing is in the same condition (the owner, 2026-12-08),
+   *  so in practice this holds one name; should copies ever differ, each name is listed once. */
+  conditions: string[];
   /** How many copies leave on this line — a set can be a series, and choosing between two sets is
    *  then choosing between two runs of stamps. */
   copyCount: number;
@@ -154,6 +164,7 @@ export async function readSaleShareView(
     lines.push({
       lineId: line.id,
       stamps: [],
+      conditions: [],
       copyCount: current?.itemIds.length ?? 0,
       answered: line.setChosenByBuyerAt !== null,
       options: choice.sets.map((set) => ({
@@ -174,7 +185,7 @@ export async function readSaleShareView(
   const names = await loadTradeShareNames([], sale.collection.defaultLanguage, language, {
     stampIds: allStamps.map((stamp) => stamp.id),
     issueIds: allStamps.flatMap((stamp) => stamp.issueMemberships.map((m) => m.issueId)),
-    conditionIds: [],
+    conditionIds: allStamps.flatMap((stamp) => (stamp.condition ? [stamp.condition.id] : [])),
     certificateStatusIds: [],
     formatIds: [],
   });
@@ -182,12 +193,19 @@ export async function readSaleShareView(
     line.stamps = (stampsByLine.get(line.lineId) ?? []).map((stamp) => {
       const membership = stamp.issueMemberships[0];
       return {
-        numbers: labeller.catalogNumbers(stamp),
+        numbers: labeller.catalogNumberParts(stamp),
         name:
           names.stamp(stamp.id, stamp.name) ??
           (membership ? names.issue(membership.issueId, membership.issue.name) : null),
       };
     });
+    const conditionNames = (stampsByLine.get(line.lineId) ?? []).flatMap((stamp) => {
+      if (!stamp.condition) return [];
+      const own = { name: stamp.condition.name, abbreviation: stamp.condition.abbreviation };
+      const name = names.condition(stamp.condition.id, own).name ?? own.name;
+      return name ? [name] : [];
+    });
+    line.conditions = [...new Set(conditionNames)];
   }
 
   // Every scan on the page in one query, never one per option; the copies' numbers likewise.
@@ -230,6 +248,8 @@ export async function readSaleShareView(
 type SetStampRow = StampLabelRow & {
   id: string;
   issueMemberships: { issueId: string; issue: { name: string | null } }[];
+  /** The copy's own condition (#2897) — a fact about the copy, carried beside its stamp. */
+  condition: { id: string; name: string; abbreviation: string } | null;
 };
 
 async function readSetStamps(itemIds: string[]): Promise<SetStampRow[]> {
@@ -238,6 +258,7 @@ async function readSetStamps(itemIds: string[]): Promise<SetStampRow[]> {
     where: { id: { in: itemIds } },
     select: {
       id: true,
+      condition: { select: { id: true, name: true, abbreviation: true } },
       stamp: {
         select: {
           ...STAMP_LABEL_SELECT.stamp.select,
@@ -250,10 +271,10 @@ async function readSetStamps(itemIds: string[]): Promise<SetStampRow[]> {
   });
   // Back into the set's own order (#306), which the candidate read already resolved: a series listed
   // as one set reads as a series or it reads as a bag.
-  const byItem = new Map(rows.map((row) => [row.id, row.stamp]));
+  const byItem = new Map(rows.map((row) => [row.id, row]));
   return itemIds.flatMap((itemId) => {
-    const stamp = byItem.get(itemId);
-    return stamp ? [stamp] : [];
+    const row = byItem.get(itemId);
+    return row?.stamp ? [{ ...row.stamp, condition: row.condition }] : [];
   });
 }
 
