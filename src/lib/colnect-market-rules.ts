@@ -722,6 +722,16 @@ export function colnectMarketHeadlineTotal(items: readonly MarketHeadlineItem[])
 }
 
 /**
+ * Whether a set offer's read found no Colnect offers at all (#2903): every stamp read, in one
+ * condition, with none on sale. The Listing row then says `no offers`, as it does for one stamp,
+ * rather than `0 of M stamps` (the owner, 2026-12-08). A stamp unread or in no or several conditions
+ * keeps the count, since the read does not say Colnect has nothing.
+ */
+export function isNoOffersHeadline(items: readonly MarketHeadlineItem[]): boolean {
+  return items.length > 1 && items.every((item) => !item.unread && item.rows.length === 1 && item.rows[0].count === 0);
+}
+
+/**
  * Whether a set offer's Colnect figure covers only some of its stamps (#2885): the sum then stands
  * for part of the set, and a Listing row flags it so it is not read as the whole set's price.
  */

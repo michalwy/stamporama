@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import {
   colnectMarketHeadline,
   colnectMarketHeadlineTotal,
+  isNoOffersHeadline,
   isPartialHeadlineTotal,
   priceUnder,
   type MarketHeadlineItem,
@@ -26,7 +27,8 @@ import { Icon } from "@/app/icons";
 //   each a click pricing the offer just under it, exactly as on the card; nothing here prices on its
 //   own. Unread, it is **Check**, which reads this row.
 // - The note says what the figure stands on: `N of M stamps ▾` for a set, which opens the per-stamp
-//   breakdown in a popup, `N offers` for one stamp, `not read`, `not linked`, or a failed read.
+//   breakdown in a popup, `N offers` for one stamp, `not read`, `not linked`, or a failed read. A set
+//   none of whose stamps has a Colnect offer says `no offers`, as one stamp does (#2903).
 // - A set's figure that covers only some of its stamps (#2885) is drawn in the warning colour with a
 //   ⚠ before it, and so is its note: the sum is part of the set's price, not the set's, and must not
 //   read as a full set's (the owner, 2026-12-08).
@@ -499,6 +501,18 @@ export function ColnectPriceCells({
     note = <span>&nbsp;</span>;
   } else if (!read) {
     note = <span style={MUTED}>not read</span>;
+  } else if (isNoOffersHeadline(items)) {
+    const own = items.reduce((sum, item) => sum + item.rows[0].ownCount, 0);
+    note = (
+      <span style={MUTED}>
+        no offers
+        {own > 0 && (
+          <Tooltip content="Your own Colnect offers in this condition — left out of the figures" align="end">
+            <span> +{own} yours</span>
+          </Tooltip>
+        )}
+      </span>
+    );
   } else if (several || (single && single.rows.length > 1)) {
     const label = several ? `${total ? total.priced : 0} of ${items.length} stamps` : `${single!.rows.length} grades`;
     note = (
