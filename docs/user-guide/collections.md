@@ -617,7 +617,7 @@ To nest a *new* stamp **under an existing one**, use **Add child stamp** in that
 
 When the catalogue splits one stamp into a lettered run — `240a` through `240f` — adding them one at a time is six passes through the same dialog for six stamps that differ in one character. **Add variant range…** in the stamp's **⋮** menu (on the Issues list or on the [issue's own page](detail-pages.md#the-issue-page)), or **Add range** on the [stamp's own page](detail-pages.md#the-stamp-page), creates the whole run in one save.
 
-There is one field of numbers, and it is for your area's **primary catalog** only: a second catalogue's variant lettering rarely runs alongside the first's, so filling it in from a range would be guesswork. Fill the other catalogues in per stamp afterwards, the way you always did.
+There is one field of numbers, and it is for your area's **primary catalog** only — its label names it (*Variant numbers · Fischer*): a second catalogue's variant lettering rarely runs alongside the first's, so filling it in from a range would be guesswork. Fill the other catalogues in per stamp afterwards, the way you always did.
 
 Beside the field, choose how the numbers are read. The dialog always opens on **Suffixes**:
 
@@ -632,11 +632,11 @@ Beside the field, choose how the numbers are read. The dialog always opens on **
 
 Suffix ranges run over the same sequences the rest of the app knows — lowercase letters, uppercase letters and Roman numerals — under [the same rules](#writing-the-numbers) the issue's own range field follows, so `A-F` under `240` is `240A` … `240F`. A range whose ends differ only in a trailing number runs that number: `x2-x4` under `88B` is `88Bx2`, `88Bx3`, `88Bx4`. Any other range is refused. A **single** suffix is taken literally instead of enumerated, so a base that is itself a variant takes whatever its catalogue prints: `P` under `309A` is `309AP`.
 
-Some catalogues print the suffix apart from the base number — `88B T.I` rather than `88BT.I`. Under **Suffixes**, tick **Separate with a space** under the field and every suffix in the run is joined to the base number with one space: `T.I, T.II, T.III` under `88B` gives `88B T.I`, `88B T.II`, `88B T.III`, and `a-c` gives `88B a`, `88B b`, `88B c`. The box starts the way you last left it. **Full numbers** are written exactly as typed, so the box is not offered there.
+Some catalogues print the suffix apart from the base number — `88B T.I` rather than `88BT.I`. Under **Suffixes**, tick **Space before suffix** under the field and every suffix in the run is joined to the base number with one space: `T.I, T.II, T.III` under `88B` gives `88B T.I`, `88B T.II`, `88B T.III`, and `a-c` gives `88B a`, `88B b`, `88B c`. The box starts the way you last left it. **Full numbers** are written exactly as typed, so the box is not offered there.
 
-The preview shows the numbers exactly as they will be saved, for the choice you made.
+While the field is empty, the line under it gives examples. Once you type, that line becomes the preview: the numbers as chips, exactly as they will be saved for the choice you made (*2 variants: 112a 112b*), with any number already in the collection marked amber. The button says how many it adds (*Add 2 variants*).
 
-Pick the **Subtype** every stamp in the run should carry — it starts on the one you used last, exactly as the single add dialog does — and the dialog shows how many stamps it will create, with a preview of the numbers and the same [duplicate check](duplicate-catalog-numbers.md) the other range dialog runs.
+Pick the **Subtype** every stamp in the run should carry (*Subtype · for all*) — it starts on the one you used last, exactly as the single add dialog does. The same [duplicate check](duplicate-catalog-numbers.md) the other range dialog runs reports under the field (*112b already exists.*).
 
 Each variant comes out the way one added through the single dialog does: the base stamp as its parent, that subtype, the **base stamp's** year, no name, and — because a variant is not part of the issue's set — no [checklist](#checklists) tick. Everything else is filled in by editing the variants themselves.
 

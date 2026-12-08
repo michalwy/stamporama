@@ -22,6 +22,8 @@ import { TextInput } from "./text-input";
 import { ParentMainTypeCheckbox } from "./parent-main-type-checkbox";
 import { Segmented } from "./segmented";
 import { formControl } from "@/app/control-style";
+import { Icon } from "@/app/icons";
+import { Tooltip } from "./tooltip";
 
 // A whole run of variants under one base stamp, in one save (#722).
 //
@@ -45,6 +47,20 @@ const INPUT_STYLE: React.CSSProperties = {
   color: "var(--color-text-primary)",
   background: "var(--color-bg-elevated)",
 };
+
+// The short line under the field and the label suffixes (#2891): one muted size for every hint.
+const HINT_STYLE: React.CSSProperties = {
+  marginTop: "0.375rem",
+  fontSize: "0.75rem",
+  color: "var(--color-text-muted)",
+};
+const LABEL_SUFFIX_STYLE: React.CSSProperties = {
+  fontWeight: 400,
+  color: "var(--color-text-muted)",
+};
+const CODE_STYLE: React.CSSProperties = { marginRight: "0.25rem" };
+// How many numbers the preview shows as chips before it says how many more there are.
+const PREVIEW_CHIPS = 12;
 
 export interface AddVariantRangeParent {
   stampId: string;
@@ -173,6 +189,12 @@ export function AddVariantRangeDialog({
   }, [collectionId, areaId, issueId, catalogVendorId, numbersKey]);
 
   const dupBlocking = dup.mode === "block" && dup.groups.length > 0;
+  const dupNumbers = new Set(dup.groups.map((g) => g.number));
+  const dupList =
+    dup.groups
+      .slice(0, 5)
+      .map((g) => g.number)
+      .join(", ") + (dup.groups.length > 5 ? ` and ${dup.groups.length - 5} more` : "");
   const canSubmit =
     !isPending && !!vendor && numbers.length > 0 && !specError && !overLimit && !dupBlocking;
 
@@ -209,24 +231,59 @@ export function AddVariantRangeDialog({
             </p>
           ) : (
             <>
+              {/* One line of context, not a paragraph (#2891); the catalogue sits in the label. */}
               <p
                 style={{
                   margin: "0 0 1rem",
                   fontSize: "0.875rem",
-                  color: "var(--color-text-secondary)",
+                  color: "var(--color-text-muted)",
                 }}
               >
-                Add variants under <strong>{baseLabel}</strong>
-                {parent.name ? ` — ${parent.name}` : ""}, filed under {issueName}. They are
-                numbered in <strong>{vendor.vendorName}</strong>; other catalogs are filled in per
-                stamp.
+                Under{" "}
+                <strong style={{ color: "var(--color-text-primary)" }}>
+                  {baseLabel}
+                </strong>
+                {parent.name ? ` — ${parent.name}` : ""} · {issueName}
               </p>
 
-              <input type="hidden" name="catalogVendorId" value={vendor.catalogVendorId} />
+              <input
+                type="hidden"
+                name="catalogVendorId"
+                value={vendor.catalogVendorId}
+              />
               <input type="hidden" name="variantMode" value={mode} />
 
-              <LabelWithError htmlFor="f-variant-numbers">Variant numbers</LabelWithError>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+              <LabelWithError htmlFor="f-variant-numbers">
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.375rem",
+                  }}
+                >
+                  Variant numbers
+                  <span style={LABEL_SUFFIX_STYLE}>· {vendor.vendorName}</span>
+                  <Tooltip
+                    content={`Numbered in ${vendor.vendorName} (the area's primary catalogue). Other catalogues are filled in per stamp afterwards.`}
+                  >
+                    <span
+                      style={{
+                        color: "var(--color-text-muted)",
+                        display: "inline-flex",
+                      }}
+                    >
+                      <Icon name="info" size="sm" />
+                    </span>
+                  </Tooltip>
+                </span>
+              </LabelWithError>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.75rem",
+                }}
+              >
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <TextInput
                     id="f-variant-numbers"
@@ -236,8 +293,8 @@ export function AddVariantRangeDialog({
                     disabled={isPending}
                     placeholder={
                       mode === "suffixes"
-                        ? "e.g. a-f, or x2, y3"
-                        : `e.g. ${baseNumber || "240"}a-${baseNumber || "240"}f`
+                        ? "a-f, I-III, x2, y3"
+                        : `${baseNumber || "240"}a-${baseNumber || "240"}f`
                     }
                     onChange={(e) => setSpec(e.target.value)}
                     style={INPUT_STYLE}
@@ -255,25 +312,96 @@ export function AddVariantRangeDialog({
                   ]}
                 />
               </div>
-              <div
-                style={{
-                  marginTop: "0.25rem",
-                  fontSize: "0.75rem",
-                  color: "var(--color-text-muted)",
-                }}
-              >
-                {mode === "suffixes" ? (
-                  <>
-                    Each one is added to{" "}
-                    {baseNumber ? <strong>{baseNumber}</strong> : "the base number"}:{" "}
-                    <code>a-f</code>, <code>I-III</code>, <code>x2-x5</code>, <code>x2, y3</code>.
-                  </>
-                ) : (
-                  <>
-                    Each one is a whole catalogue number, as written: <code>240a-240f</code>.
-                  </>
-                )}
-              </div>
+
+              {/* The line under the field: examples while it is empty, then the live preview of
+                  the numbers as they will be saved, or what stops them (#2891). */}
+              {specError ? (
+                <div style={{ ...HINT_STYLE, color: "var(--color-error)" }}>
+                  {specError}
+                </div>
+              ) : numbers.length === 0 ? (
+                <div style={HINT_STYLE}>
+                  {mode === "suffixes" ? (
+                    <>
+                      Added to{" "}
+                      {baseNumber ? (
+                        <strong>{baseNumber}</strong>
+                      ) : (
+                        "the base number"
+                      )}
+                      , e.g. <code style={CODE_STYLE}>a-f</code>
+                      <code style={CODE_STYLE}>I-III</code>
+                      <code style={CODE_STYLE}>x2-x5</code>
+                    </>
+                  ) : (
+                    <>
+                      Whole numbers, e.g.{" "}
+                      <code>{`${baseNumber || "240"}a-${baseNumber || "240"}f`}</code>
+                    </>
+                  )}
+                </div>
+              ) : overLimit ? (
+                <div style={{ ...HINT_STYLE, color: "var(--color-error)" }}>
+                  Too many: {numbers.length} (max {AUTO_CREATE_MAX_STAMPS}).
+                </div>
+              ) : (
+                <div
+                  data-testid="variant-range-preview"
+                  style={{
+                    ...HINT_STYLE,
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: "0.375rem",
+                  }}
+                >
+                  {numbers.length}{" "}
+                  {numbers.length === 1 ? "variant" : "variants"}:
+                  {numbers.slice(0, PREVIEW_CHIPS).map((n) => {
+                    const isDup = dupNumbers.has(n);
+                    return (
+                      <span
+                        key={n}
+                        style={{
+                          padding: "0 0.5rem",
+                          borderRadius: "0.375rem",
+                          border: "1px solid",
+                          borderColor: isDup
+                            ? "var(--color-warning)"
+                            : "var(--color-border-strong)",
+                          color: isDup
+                            ? "var(--color-warning)"
+                            : "var(--color-text-primary)",
+                          fontWeight: 600,
+                          whiteSpace: "pre",
+                        }}
+                      >
+                        {n}
+                      </span>
+                    );
+                  })}
+                  {numbers.length > PREVIEW_CHIPS ? (
+                    <span>+{numbers.length - PREVIEW_CHIPS} more</span>
+                  ) : null}
+                </div>
+              )}
+
+              {dup.groups.length > 0 && (
+                <div
+                  style={{
+                    ...HINT_STYLE,
+                    color: dupBlocking
+                      ? "var(--color-error)"
+                      : "var(--color-warning)",
+                  }}
+                >
+                  {dupBlocking ? "Blocked: " : ""}
+                  {dupList} already{" "}
+                  {dup.groups.length === 1 ? "exists" : "exist"}
+                  {dupBlocking ? " (Settings → Duplicate numbers)" : ""}.
+                </div>
+              )}
+
               {mode === "suffixes" && (
                 <label
                   style={{
@@ -293,16 +421,15 @@ export function AddVariantRangeDialog({
                     disabled={isPending}
                     onChange={(e) => setSeparateWithSpace(e.target.checked)}
                   />
-                  Separate with a space
-                  <span style={{ color: "var(--color-text-muted)" }}>
-                    — {baseNumber || "240"} a, not {baseNumber || "240"}a
-                  </span>
+                  Space before suffix
                 </label>
               )}
 
               {subtypes.length > 0 && (
                 <div style={{ marginTop: "1rem" }}>
-                  <LabelWithError htmlFor="f-variant-subtype">Subtype</LabelWithError>
+                  <LabelWithError htmlFor="f-variant-subtype">
+                    Subtype <span style={LABEL_SUFFIX_STYLE}>· for all</span>
+                  </LabelWithError>
                   <select
                     id="f-variant-subtype"
                     name="subtypeId"
@@ -318,73 +445,36 @@ export function AddVariantRangeDialog({
                       </option>
                     ))}
                   </select>
-                  <div
-                    style={{
-                      marginTop: "0.25rem",
-                      fontSize: "0.75rem",
-                      color: "var(--color-text-muted)",
-                    }}
-                  >
-                    Every variant in the run gets this subtype.
-                  </div>
                 </div>
               )}
 
-              {/* The parent's umbrella option, set with the run (#2877). */}
-              <ParentMainTypeCheckbox
-                parentStampId={parent.stampId}
-                newStampIsVariant={!!subtypes.find((s) => s.id === subtypeId)?.actsAsVariant}
-                disabled={isPending}
-              />
-
-              {/* Live summary */}
-              <div style={{ marginTop: "1rem", fontSize: "0.8125rem" }}>
-                {specError ? (
-                  <span style={{ color: "var(--color-error)" }}>{specError}</span>
-                ) : numbers.length === 0 ? (
-                  <span style={{ color: "var(--color-text-muted)" }}>
-                    Enter the variant numbers to preview.
-                  </span>
-                ) : overLimit ? (
-                  <span style={{ color: "var(--color-error)" }}>
-                    Range cannot exceed {AUTO_CREATE_MAX_STAMPS} stamps ({numbers.length}{" "}
-                    requested).
-                  </span>
-                ) : (
-                  <span style={{ color: "var(--color-text-secondary)" }}>
-                    Will create <strong>{numbers.length}</strong>{" "}
-                    {numbers.length === 1 ? "variant" : "variants"}{" "}
-                    <span style={{ color: "var(--color-text-muted)" }}>
-                      ({numbers.slice(0, 8).join(", ")}
-                      {numbers.length > 8 ? "…" : ""})
-                    </span>
-                    .
-                  </span>
-                )}
+              {/* The parent's umbrella option, set with the run (#2877), at the size of the space
+                  option above (#2891). */}
+              <div
+                style={{
+                  fontSize: "0.8125rem",
+                  color: "var(--color-text-secondary)",
+                }}
+              >
+                <ParentMainTypeCheckbox
+                  parentStampId={parent.stampId}
+                  newStampIsVariant={
+                    !!subtypes.find((s) => s.id === subtypeId)?.actsAsVariant
+                  }
+                  disabled={isPending}
+                />
               </div>
-
-              {dup.groups.length > 0 && (
-                <div
-                  style={{
-                    marginTop: "0.5rem",
-                    fontSize: "0.8125rem",
-                    color: dupBlocking ? "var(--color-error)" : "var(--color-warning)",
-                  }}
-                >
-                  {dupBlocking ? "Blocked — duplicate" : "Warning — duplicate"} catalog{" "}
-                  {dup.groups.length === 1 ? "number" : "numbers"} already in this collection:{" "}
-                  {dup.groups.slice(0, 5).map((g) => g.label).join(", ")}
-                  {dup.groups.length > 5 ? ` and ${dup.groups.length - 5} more` : ""}.
-                  {dupBlocking
-                    ? " Switch to warnings under Settings → Duplicate numbers to save anyway."
-                    : ""}
-                </div>
-              )}
             </>
           )}
         </DialogBody>
         <DialogActions
-          actionLabel={isPending ? "Adding…" : "Add variants"}
+          actionLabel={
+            isPending
+              ? "Adding…"
+              : numbers.length > 0 && !overLimit && !specError
+                ? `Add ${numbers.length} ${numbers.length === 1 ? "variant" : "variants"}`
+                : "Add variants"
+          }
           onCancel={onClose}
           disabled={!canSubmit}
           cancelDisabled={isPending}
