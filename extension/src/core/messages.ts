@@ -7,6 +7,7 @@ import type {
   DateProposal,
   MatchResult,
 } from "./decisions";
+import type { BuyerMessageTask } from "./buyer-message-handoff";
 import type { CaptureOutcome } from "./capture";
 import type { OfferMarkerTarget } from "./offer-marker";
 import type { LotMarkerTarget } from "./lot-marker";
@@ -203,6 +204,33 @@ export interface RateBuyerRequest {
   requestId: string;
 }
 export type RateBuyerResponse = { ok: true; moduleName: string } | { ok: false; error: string };
+
+// instance content script (on a sale's *Ask the buyer*) → background: "open a message to this buyer
+// on the marketplace and write this into it" (#2919). Answered once the form is filled or the run gave
+// up. `ok: true` means the form holds the message, and nothing more: the collector sends it.
+export interface WriteBuyerRequest {
+  type: "write-buyer";
+  task: BuyerMessageTask;
+  requestId: string;
+}
+export type WriteBuyerResponse = { ok: true; moduleName: string } | { ok: false; error: string };
+
+// background → content script on an order's own page: "which address does this page's own *message
+// the buyer* link go to?" (#2919). Read only. `retry` marks a page that is not the order yet (#419).
+export interface MessageLinkRequest {
+  type: "message-link";
+}
+export type MessageLinkResponse =
+  | { ok: true; url: string }
+  | { ok: false; error: string; retry?: boolean };
+
+// background → content script on the marketplace's compose page: "write this message" (#2919). Fill
+// and stop — the content script sends nothing.
+export interface MessageFillRequest {
+  type: "message-fill";
+  body: string;
+}
+export type MessageFillResponse = { ok: true } | { ok: false; error: string; retry?: boolean };
 
 // background → content script on the transaction's own marketplace page: "fill the rating form with
 // this" (#2792). Fill and stop — the content script submits nothing. `retry` marks a page that is not
@@ -660,6 +688,7 @@ export type BackgroundMessage =
   | OrderRatingRequest
   | OrderBuyerUserIdRequest
   | RateBuyerRequest
+  | WriteBuyerRequest
   | ColnectApplyRequest
   | ColnectExportRequest
   | ColnectCloseRequest

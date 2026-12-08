@@ -156,6 +156,26 @@ export interface PlatformBuyerRating {
   readGiven(doc: Document): string | null;
 }
 
+/**
+ * A private message to an order's buyer, on the marketplace's own message form (#2919). **Filled,
+ * never sent**: there is a `fill` and no `send`, and nothing here presses a button (the owner,
+ * 2026-12-09). The collector reads the message there and sends it with the marketplace's own button.
+ */
+export interface PlatformBuyerMessage {
+  /** True when `url` is this marketplace's message-compose page. */
+  matchesCompose(url: string): boolean;
+  /** True when `url` is a compose page this module would open for an order — checked before the
+   *  worker opens an address it was handed. */
+  isComposeUrl(url: string): boolean;
+  /** The marketplace's own "message the buyer" address on an order's page, absolute, or null. */
+  composeLink(doc: Document, pageUrl: string, orderId: string): string | null;
+  /** The message form on a compose page, or null where the page holds none this build knows. */
+  findForm(doc: Document): Element | null;
+  /** Write `body` into `form` as typing would, and send nothing. False where the form lacks a field
+   *  this build expects. */
+  fill(form: Element, body: string): boolean;
+}
+
 /** The orders half of a module: recognise a seller's order screen, and read the orders on it. */
 export interface PlatformOrders {
   /** True when `url` is a page of this marketplace's own **sold** orders. */
@@ -171,4 +191,7 @@ export interface PlatformOrders {
   /** The buyer rating on an order's own page (#2788). Absent = a marketplace whose ratings the
    *  Assistant does not prepare. */
   rating?: PlatformBuyerRating;
+  /** A message to an order's buyer (#2919). Absent = a marketplace the Assistant writes no messages
+   *  on. */
+  message?: PlatformBuyerMessage;
 }

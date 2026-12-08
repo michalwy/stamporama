@@ -755,6 +755,18 @@ radio under each, labelled with the copy's own number as you see it in the app (
 buyer can name the copy they mean when they ask you something. Nothing else is on it: not the
 prices, not the rest of your collection, not where the copies are filed.
 
+**On a Colnect sale you can write the message from the dialog.** Beside **Copy** and **Open as
+buyer**, **Write on Colnect** has the [Assistant](assistant.md) open Colnect's own private-message
+form to the buyer, about this transaction, in a tab beside Stamporama, and write a short invitation
+with the link into it — in the language chosen in the dialog (the buyer's language when the contact
+has one; English where the page has no words in it). Colnect's own subject and its link to the
+transaction stay as Colnect wrote them. **Nothing is sent**: read the message there, change it if you
+want, and press **Colnect's Submit** yourself — or close the tab. If the Assistant cannot open or fill
+the form, the dialog says why and nothing was sent; **Copy** still works as before. The button needs
+the sale's transaction link; the buyer's Colnect user number, read when the transaction was imported,
+lets the Assistant go straight to the form, and without it the Assistant goes through the transaction
+page's own *send a message* link.
+
 Each unit is headed by what the buyer bought. The **main catalogue number** (your area's leading
 catalogue, the one that names the copy in the app) comes first, larger and highlighted, with the
 catalogue and the number as two separate parts of one chip (`Fi` | `PL-ON GG 23`). The stamp's

@@ -12,6 +12,7 @@ import {
   recordColnectBuyerUserId,
 } from "../../src/lib/colnect-order";
 import type { ColnectOrderInput } from "../../src/lib/colnect-order-rules";
+import { getSaleDetail } from "../../src/lib/sales";
 
 // Recording a Colnect transaction from the screen the collector packs from (#698). What each row
 // *says* is asserted against page text in `tests/unit/colnect-order-rules.test.ts`; what needs a
@@ -494,6 +495,12 @@ describe("Colnect transaction import (#698)", () => {
     );
     const [before] = await findSalesForColnectOrders(userId, collectionId, ["hflVE15"]);
     assert.equal(before.buyerUserIdWanted, true);
+    // *Write on Colnect* (#2919) goes through the transaction page while the id is not known.
+    const unknown = await getSaleDetail(userId, before.saleId);
+    assert.deepEqual(unknown?.colnectMessage, {
+      orderUrl: "https://colnect.com/en/transaction/show/id/hflVE15",
+      composeUrl: null,
+    });
 
     const filled = await recordColnectBuyerUserId(userId, collectionId, "hflVE15", "4242");
     assert.equal(filled.buyerUserIdWanted, false);
@@ -504,6 +511,14 @@ describe("Colnect transaction import (#698)", () => {
       select: { colnectUserId: true },
     });
     assert.equal(contact.colnectUserId, "4242");
+    // …and straight to Colnect's compose form once it is.
+    const known = await getSaleDetail(userId, before.saleId);
+    assert.equal(
+      known?.colnectMessage?.composeUrl,
+      `https://colnect.com/en/forums/ucp.php?i=pm&mode=compose&ask=${encodeURIComponent(
+        btoa(JSON.stringify({ to_uid: "4242", mode: "trans", trans: "hflVE15" }))
+      )}`
+    );
 
     // A re-import of the recorded transaction fills an empty id the same way.
     await listedOffer("Poland 1978", "5.00", "uIdEe16");

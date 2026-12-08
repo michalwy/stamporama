@@ -1569,6 +1569,8 @@ export function SaleDetailPanel({
           defaultLanguage={sale.shareLanguageDefault}
           defaultExpiryHours={sale.shareExpiryHoursDefault}
           pendingCount={pendingSetCount}
+          colnectMessage={sale.colnectMessage}
+          buyerName={sale.buyerName}
           onClose={() => {
             if (!isPending) {
               setDialog({ kind: "none" });

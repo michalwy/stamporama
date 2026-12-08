@@ -12,4 +12,9 @@ registerPlatformModule(allegroModule);
 registerPlatformModule(delcampeModule);
 registerPlatformModule(philasearchModule);
 
-export { findCaptureModuleForUrl, findModuleForUrl, findOrdersModuleForUrl } from "./registry";
+export {
+  findCaptureModuleForUrl,
+  findMessageModuleForComposeUrl,
+  findModuleForUrl,
+  findOrdersModuleForUrl,
+} from "./registry";
