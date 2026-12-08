@@ -6982,6 +6982,11 @@ model SaleShareToken {
   // packing and the answer must stop moving. Set and cleared from the seller's dialog; regenerating
   // the address leaves it as it was, because it is a fact about the sale's question, not the address.
   choiceLockedAt DateTime?
+  // When the buyer marked their choice as final (#2910), or null. Confirming also sets
+  // `choiceLockedAt`, so the choice closes exactly as with the seller's lock; this column only says
+  // who closed it and when, for the buyer's banner and the seller's screens. The seller's *Unlock*
+  // clears both, and regenerating the address leaves both as they were, as with the lock.
+  choiceConfirmedAt DateTime?
 
   sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
 

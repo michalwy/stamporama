@@ -3552,8 +3552,11 @@ export interface SaleShareState {
   lastUsedAt: string | null;
   /** The language the page opens in (#2759), or null for a link made before the choice. */
   language: string | null;
-  /** When the seller locked the buyer's choice (#2802), or null while it is open. */
+  /** When the seller locked the buyer's choice (#2802), or null while it is open. Also set when the
+   *  buyer confirmed (#2910). */
   choiceLockedAt: string | null;
+  /** When the buyer marked their choice as final (#2910), or null. */
+  choiceConfirmedAt: string | null;
 }
 
 /** One packing-supply line of a sale (#1898). */
@@ -3865,6 +3868,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
           lastUsedAt: true,
           language: true,
           choiceLockedAt: true,
+          choiceConfirmedAt: true,
         },
       },
       lines: {
@@ -4119,6 +4123,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
           lastUsedAt: sale.shareToken.lastUsedAt?.toISOString() ?? null,
           language: sale.shareToken.language,
           choiceLockedAt: sale.shareToken.choiceLockedAt?.toISOString() ?? null,
+          choiceConfirmedAt: sale.shareToken.choiceConfirmedAt?.toISOString() ?? null,
         }
       : null,
     // What a new link's language selector opens on (#2759): the buyer's, else the platform's listing
@@ -4230,6 +4235,65 @@ export async function salesToReview(
         },
       ];
     }),
+  };
+}
+
+/** A sale whose buyer confirmed the copy choice (#2910), as the Action items bell lists it. */
+export interface SaleWithConfirmedChoice {
+  id: string;
+  saleNo: number;
+  platformName: string;
+  buyerName: string | null;
+  confirmedAt: string;
+}
+
+/**
+ * The sales whose buyer marked the copy choice as final (#2910) and that are not packed yet — the
+ * seller's cue that the parcel can be packed without waiting for the link's expiry. Latest first,
+ * with how many there are. A sale leaves the set once it is packed (or later, or cancelled) or once
+ * the seller reopens the choice, which clears the confirmation.
+ */
+export async function salesWithConfirmedBuyerChoice(
+  ownerId: string,
+  collectionId: string,
+  limit: number
+): Promise<{ total: number; sales: SaleWithConfirmedChoice[] }> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const where = {
+    collectionId,
+    status: { in: ["ordered", "paid"] },
+    shareToken: { is: { choiceConfirmedAt: { not: null }, choiceLockedAt: { not: null } } },
+  } satisfies Prisma.SaleWhereInput;
+  const [total, rows] = await Promise.all([
+    prisma.sale.count({ where }),
+    prisma.sale.findMany({
+      where,
+      orderBy: [{ shareToken: { choiceConfirmedAt: "desc" } }, { id: "asc" }],
+      take: limit,
+      select: {
+        id: true,
+        saleNo: true,
+        platform: { select: { name: true } },
+        buyer: { select: { name: true } },
+        shareToken: { select: { choiceConfirmedAt: true } },
+      },
+    }),
+  ]);
+  return {
+    total,
+    sales: rows.flatMap((row) =>
+      row.shareToken?.choiceConfirmedAt
+        ? [
+            {
+              id: row.id,
+              saleNo: row.saleNo,
+              platformName: row.platform.name,
+              buyerName: row.buyer?.name ?? null,
+              confirmedAt: row.shareToken.choiceConfirmedAt.toISOString(),
+            },
+          ]
+        : []
+    ),
   };
 }
 

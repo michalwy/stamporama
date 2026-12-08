@@ -77,6 +77,7 @@ import {
   type SavedSaleStatus,
 } from "@/lib/sale-status-choice";
 import { Icon } from "@/app/icons";
+import { formatInstant } from "@/app/c/[collectionSlug]/auctions/auction-format";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 
 const CHIP: React.CSSProperties = {
@@ -610,6 +611,34 @@ export function SaleDetailPanel({
               the same columns. *Confirm*, under *Next* in the status row, is the only thing that
               takes it off: editing anything on this screen leaves it standing. */}
           <SaleApiReviewChip mark={sale.apiReview} chipStyle={CHIP} />
+          {/* The buyer marked the copy choice as final (#2910): the parcel can be packed without
+              waiting for the link's expiry. Shown until the sale is packed; the time is in the hint
+              and in the *Ask the buyer* dialog, where *Open* reopens the choice. */}
+          {sale.share?.choiceConfirmedAt &&
+            sale.share.choiceLockedAt &&
+            (sale.status === "ordered" || sale.status === "paid") && (
+              <Tooltip
+                content={`The buyer confirmed the copy choice as final on ${formatInstant(
+                  sale.share.choiceConfirmedAt
+                )}. Ready to pack.`}
+              >
+                <span
+                  style={{
+                    ...CHIP,
+                    color: "var(--color-success)",
+                    borderColor: "var(--color-success-border, var(--color-border))",
+                    background: "var(--color-success-soft, var(--color-bg-page))",
+                    fontWeight: 600,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.25rem",
+                  }}
+                >
+                  <Icon name="check" size="sm" />
+                  Buyer confirmed choice
+                </span>
+              </Tooltip>
+            )}
           {sale.externalRef && (
             <Tooltip content="Order number in the marketplace">
               <span style={CHIP}># {sale.externalRef}</span>

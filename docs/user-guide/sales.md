@@ -782,8 +782,17 @@ measuring is for a mouse.
   price stands, the flag clears, and the unit card gains a green **Buyer chose** chip so you know at
   the packing table that the copy in front of you was asked for.
 - They can **change their mind** as often as they like — until you mark the sale **packed**. From
-  then on the page says the copies are settled and takes no more answers, which is why marking a
+  then on the page says the choice can no longer be changed and takes no more answers, which is why marking a
   sale packed is worth doing when you actually pack it.
+- **The buyer can confirm the choice as final**, so you need not wait for the link's expiry. Under the
+  copies the page asks *Done choosing?* with a **Confirm my choice** button; a confirm step asks once
+  more and, if some stamp still has no copy picked, says a copy will be chosen for it. Confirming locks
+  the choice exactly as your own lock does, and the page then shows the picks under a green *Choice
+  confirmed* banner. On your side the sale shows a green **Buyer confirmed choice** chip (its hint
+  gives the time) until it is packed, the **Ask the buyer…** dialog says when the buyer confirmed, and
+  the notification bell lists it under *Buyer confirmed the copy choice, ready to pack*. Lines the
+  buyer left unpicked stay **⚠ Set not chosen** for you to settle. Switching **Buyer's choice** back to
+  **Open** reopens it and clears the confirmation; the buyer can then change and confirm again.
 - **You can lock the choice without breaking the link.** When you start packing before the sale is
   marked packed, switch **Buyer's choice** to **Locked** in the **Ask the buyer…** dialog. The link keeps working: the
   buyer still opens the page and sees the copies they picked, marked *Your choice*, but the radios are
@@ -809,7 +818,8 @@ measuring is for a mouse.
   one ([Platforms](platforms.md)). The longer explanations are behind each field's ⓘ.
 - **An expiry date gives the buyer a deadline, not a dead link.** While the choice is open, the
   buyer's page shows a *Time left to choose* box under the intro, with a quiet clock counting down every
-  second and the closing date and time in the buyer's own time zone. You pick the date and the time
+  second and a line saying until when the choice can be changed, with the date and time in the buyer's
+  own time zone. You pick the date and the time
   in your own time zone, and the choice closes at exactly that moment (a link saved before times
   could be picked keeps closing at the end of its day, UTC). When the clock runs out the page refreshes itself and the choice is locked,
   exactly as if you had locked it: the link still opens, the buyer still sees the copies they picked

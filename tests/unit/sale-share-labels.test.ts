@@ -31,6 +31,19 @@ describe("the buyer's copy-choice page words (#2759)", () => {
     }
   });
 
+  it("says until when the choice can be changed, and carries the date, in every language (#2910)", () => {
+    assert.equal(english.countdownCloses, "You can change your choice until {date}.");
+    assert.equal(saleShareLabels("pl").countdownCloses, "Wybór możesz zmieniać do {date}.");
+    for (const code of SALE_SHARE_LANGUAGES) {
+      const labels = saleShareLabels(code);
+      assert.ok(labels.countdownCloses.includes("{date}"), `${code}.countdownCloses {date}`);
+      // The owner found *the copies will be settled* odd (2026-12-08): no closed or countdown line says it.
+      for (const key of keys) {
+        assert.doesNotMatch(labels[key], /settled|ustalone|będą ustalone/, `${code}.${key}`);
+      }
+    }
+  });
+
   it("keeps the em-dash out of the copy and the collection name out of the intro", () => {
     for (const code of SALE_SHARE_LANGUAGES) {
       for (const key of keys) assert.ok(!saleShareLabels(code)[key].includes("—"), `${code}.${key}`);

@@ -73,8 +73,11 @@ export interface SaleShareLinkData {
   /** The language the page opens in (#2759), or null for a link made before the choice existed,
    *  which opens in English. The buyer can switch it on the page. */
   language: string | null;
-  /** When the seller locked the buyer's choice (#2802), or null while it is open. */
+  /** When the seller locked the buyer's choice (#2802), or null while it is open. Also set when the
+   *  buyer confirmed (#2910). */
   choiceLockedAt: string | null;
+  /** When the buyer marked their choice as final (#2910), or null. */
+  choiceConfirmedAt: string | null;
 }
 
 export interface SaleShareOptions {
@@ -95,6 +98,7 @@ const LINK_SELECT = {
   lastUsedAt: true,
   language: true,
   choiceLockedAt: true,
+  choiceConfirmedAt: true,
 } as const;
 
 /** The link on a sale, or null when it has none. */
@@ -117,6 +121,7 @@ function toLinkData(row: {
   lastUsedAt: Date | null;
   language: string | null;
   choiceLockedAt: Date | null;
+  choiceConfirmedAt: Date | null;
 }): SaleShareLinkData {
   return {
     address: readShareAddress(row.tokenSealed),
@@ -125,6 +130,7 @@ function toLinkData(row: {
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
     language: row.language,
     choiceLockedAt: row.choiceLockedAt?.toISOString() ?? null,
+    choiceConfirmedAt: row.choiceConfirmedAt?.toISOString() ?? null,
   };
 }
 
@@ -171,7 +177,8 @@ export async function createSaleShareToken(
         lastUsedAt: null,
         // `choiceLockedAt` is left as it was (#2802): the lock is about the sale's question — the
         // seller has started packing — not about which address asks it, and a new address must not
-        // quietly reopen a choice the seller closed.
+        // quietly reopen a choice the seller closed. `choiceConfirmedAt` (#2910) likewise: the
+        // buyer's confirmation is about the same question.
         createdAt: new Date(),
       },
       select: LINK_SELECT,
@@ -220,6 +227,10 @@ export async function setSaleShareOptions(
  * picked. Expiring or withdrawing the link would take that away, so this is a third setting beside
  * them: the address, the expiry and the language stay as they were. Locking an already locked link
  * keeps its original time. Refused when there is no link, `setSaleShareOptions`'s rule.
+ *
+ * **Unlocking also clears the buyer's confirmation** (#2910): the buyer's *Confirm my choice* closes
+ * the choice by setting this same lock, and the seller's way to reopen it is this same *Open*. Kept,
+ * the confirmation would go on telling the buyer they had confirmed a choice they can change again.
  */
 export async function setSaleShareChoiceLocked(
   ownerId: string,
@@ -234,7 +245,9 @@ export async function setSaleShareChoiceLocked(
   if (!existing) throw new Error("This sale has no buyer link.");
   const row = await prisma.saleShareToken.update({
     where: { saleId },
-    data: { choiceLockedAt: locked ? (existing.choiceLockedAt ?? new Date()) : null },
+    data: locked
+      ? { choiceLockedAt: existing.choiceLockedAt ?? new Date() }
+      : { choiceLockedAt: null, choiceConfirmedAt: null },
     select: LINK_SELECT,
   });
   return toLinkData(row);
@@ -271,6 +284,9 @@ export interface SaleShareAccess {
   /** Whether the seller has locked the choice (#2802) — the second half of `isSaleChoiceOpen`, read
    *  with the status for the same reason. */
   choiceLocked: boolean;
+  /** Whether the buyer marked the choice as final (#2910). It closes the choice through the lock
+   *  above; this only says the lock is the buyer's own, for the banner. */
+  choiceConfirmed: boolean;
   /** When the link's expiry falls, or null for none (#2886) — what the page's countdown counts to. */
   expiresAt: Date | null;
   /** Whether that moment has passed at resolve time — the third half of `isSaleChoiceOpen`. A passed
@@ -307,6 +323,7 @@ export async function verifySaleShareToken(
       expiresAt: true,
       language: true,
       choiceLockedAt: true,
+      choiceConfirmedAt: true,
       sale: {
         select: {
           id: true,
@@ -335,6 +352,9 @@ export async function verifySaleShareToken(
       collectionId: row.sale.collectionId,
       status: row.sale.status as SaleStatus,
       choiceLocked: row.choiceLockedAt !== null,
+      // Only with the lock: a confirmation the seller has since unlocked is not standing (they are
+      // cleared together, so this is belt and braces).
+      choiceConfirmed: row.choiceLockedAt !== null && row.choiceConfirmedAt !== null,
       expiresAt: row.expiresAt,
       expired,
       language: row.language,

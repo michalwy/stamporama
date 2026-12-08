@@ -10,7 +10,7 @@ import {
   offersWithPlatformSale,
 } from "./offers";
 import { unseenFailedMail } from "./mail/messages";
-import { salesToReview } from "./sales";
+import { salesToReview, salesWithConfirmedBuyerChoice } from "./sales";
 import { failedScanPreparations } from "./scan-notices";
 
 /**
@@ -88,7 +88,8 @@ export type ActionItemGroupId =
   | "offer-listing-to-close"
   | "mail-undelivered"
   | "scan-preparation-failed"
-  | "sale-api-review";
+  | "sale-api-review"
+  | "sale-buyer-confirmed";
 
 /**
  * How much is at stake, which is what decides both the tint and the reading order.
@@ -669,6 +670,34 @@ const saleReviewProvider: ActionItemProvider = {
   },
 };
 
+/**
+ * Sales whose buyer marked the copy choice as final (#2910; the owner, 2026-12-08) and that are not
+ * packed yet: the parcel can be packed now, without waiting for the buyer link's expiry. `info`:
+ * nothing is at risk, it is good news the seller would otherwise only find by opening the sale. It
+ * lasts until the sale is marked packed or the seller reopens the choice.
+ */
+const saleBuyerConfirmedProvider: ActionItemProvider = {
+  async load({ ownerId, collectionId, limit }) {
+    const confirmed = await salesWithConfirmedBuyerChoice(ownerId, collectionId, limit);
+    return [
+      {
+        id: "sale-buyer-confirmed" as const,
+        title: "Buyer confirmed the copy choice, ready to pack",
+        severity: "info" as const,
+        count: confirmed.total,
+        items: confirmed.sales.map((sale) => ({
+          key: sale.id,
+          label: `${sale.buyerName ?? "Buyer unknown"} · s${sale.saleNo}`,
+          detail: sale.platformName,
+          at: sale.confirmedAt,
+          href: `sales/${sale.id}`,
+        })),
+        href: "sales",
+      },
+    ];
+  },
+};
+
 /** Provider order is only the tie-break — {@link SEVERITY_ORDER} decides what the panel leads with,
  * so a source's place in this list never quietly outranks a worse problem from another one. */
 const PROVIDERS: ActionItemProvider[] = [
@@ -683,6 +712,7 @@ const PROVIDERS: ActionItemProvider[] = [
   mailProvider,
   scanProvider,
   saleReviewProvider,
+  saleBuyerConfirmedProvider,
 ];
 
 /**

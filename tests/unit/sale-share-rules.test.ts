@@ -132,6 +132,15 @@ describe("the buyer's link (#699)", () => {
       assert.equal(describeSaleChoiceClosedTitle("packed", "en", true), "Choice closed");
       assert.equal(describeSaleChoiceClosedTitle("sent", "en"), "Choice closed");
     });
+
+    it("names the buyer's own confirmation first, unless the parcel already says more (#2910)", () => {
+      assert.equal(describeSaleChoiceClosedTitle("paid", "en", true, false, true), "Choice confirmed");
+      assert.equal(describeSaleChoiceClosedTitle("ordered", "pl", true, true, true), "Wybór potwierdzony");
+      assert.match(describeSaleChoiceClosed("paid", "en", true, false, true), /You confirmed your choice/);
+      assert.match(describeSaleChoiceClosed("paid", "en", true, true, true), /You confirmed/, "over the expiry");
+      assert.match(describeSaleChoiceClosed("packed", "en", true, false, true), /packed/);
+      assert.equal(describeSaleChoiceClosedTitle("packed", "en", true, false, true), "Choice closed");
+    });
   });
 
   describe("wording", () => {
