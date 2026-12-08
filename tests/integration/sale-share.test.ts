@@ -278,6 +278,44 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.equal(JSON.stringify(view).includes("4.25"), false);
     });
 
+    it("gives the numbers in parts, the main one first, and the condition once, translated (#2897)", async () => {
+      const { saleId } = await saleWithPendingLine();
+      const { access: a } = await access(saleId);
+      const mi = await prisma.catalogVendor.create({ data: { collectionId, name: "Michel 2897", abbreviation: "Mi" } });
+      const fi = await prisma.catalogVendor.create({ data: { collectionId, name: "Fischer 2897", abbreviation: "Fi" } });
+      const area = await prisma.collectionArea.create({
+        data: {
+          collectionId,
+          name: "Area 2897",
+          primaryCatalogVendorId: fi.id,
+          collectionAreaVendors: {
+            create: [{ catalogVendorId: mi.id, areaPrefix: "DE-GO" }, { catalogVendorId: fi.id }],
+          },
+        },
+      });
+      // Recorded Michel first: the area's leading catalogue still leads.
+      await prisma.stampCatalogNumber.create({ data: { stampId, catalogVendorId: mi.id, number: "23" } });
+      await prisma.stampCatalogNumber.create({ data: { stampId, catalogVendorId: fi.id, number: "GG 23" } });
+      await prisma.stampCollectionArea.create({ data: { stampId, collectionAreaId: area.id, isPrimary: true } });
+      await prisma.stampConditionTranslation.create({
+        data: { stampConditionId: conditionId, language: "pl", name: "Używany" },
+      });
+      try {
+        const en = await readSaleShareView(a, "en");
+        assert.deepEqual(en?.lines[0].stamps[0].numbers, [
+          { catalog: "Fi", number: "GG 23", main: true },
+          { catalog: "Mi", number: "DE-GO 23", main: false },
+        ]);
+        // Every copy of the listing is in one condition, said once for the line.
+        assert.deepEqual(en?.lines[0].conditions, ["Used"]);
+        assert.deepEqual((await readSaleShareView(a, "pl"))?.lines[0].conditions, ["Używany"]);
+      } finally {
+        await prisma.stampConditionTranslation.deleteMany({ where: { stampConditionId: conditionId } });
+        await prisma.stampCollectionArea.deleteMany({ where: { stampId } });
+        await prisma.stampCatalogNumber.deleteMany({ where: { stampId } });
+      }
+    });
+
     it("names a stamp by its own name, else by its series', in the page's language (#2770)", async () => {
       const { saleId } = await saleWithPendingLine();
       const { access: a } = await access(saleId);

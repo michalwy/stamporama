@@ -3,6 +3,7 @@ import { candidateSetLabel } from "./candidate-set-rules";
 import { readCollectionAreas } from "./areas";
 import { buildAreaVendorMaps, formatStampCN } from "./area-vendor";
 import { loadIssuePrefixMap } from "./issue-prefix";
+import { joinCatalogPrefix } from "./catalog-number";
 import { deriveOfferLabel, deriveSetLabel } from "./offer-set-rules";
 import { compareSetItems } from "./offer-set-order";
 import type { CatalogNumberGroupEntry } from "./offer-title-template";
@@ -31,6 +32,16 @@ export const STAMP_LABEL_SELECT = {
     },
   },
 } as const;
+
+/** One catalogue number in two parts (#2897): `{ catalog: "Fi", number: "PL-ON GG 23" }`. */
+export interface CatalogNumberParts {
+  /** The catalogue's abbreviation; empty when the stamp's area has no entry for that vendor. */
+  catalog: string;
+  /** The number behind the area's (or issue's) prefix, as `joinCatalogPrefix` writes it. */
+  number: string;
+  /** The leading vendor's number — the one that names the copy everywhere else. */
+  main: boolean;
+}
 
 export type StampLabelRow = {
   name: string | null;
@@ -88,6 +99,10 @@ export interface OfferLabeller {
    * and a stamp the collector recorded in two is being looked up in both. Empty when it carries
    * none. */
   catalogNumbers(stamp: StampLabelRow): string[];
+  /** The same numbers in the same order, split into the catalogue's abbreviation and the number as
+   *  written behind its prefix, the leading one marked `main` (#2897) — for a page that draws the two
+   *  parts apart rather than as one string. */
+  catalogNumberParts(stamp: StampLabelRow): CatalogNumberParts[];
   set(set: LabelSetRow): string;
   offer(sets: readonly LabelSetRow[]): string;
 }
@@ -138,15 +153,32 @@ export async function makeOfferLabeller(collectionId: string): Promise<OfferLabe
     };
   }
 
-  function catalogNumbers(stamp: StampLabelRow): string[] {
+  /** Leading vendor first, the rest in the order they were recorded: the same number that names
+   *  the copy everywhere else opens the line, with the others reading as alternatives. */
+  function orderedNumbers(stamp: StampLabelRow) {
     const { primaryVendorId, vendors } = vendorContext(stamp);
-    // Leading vendor first, the rest in the order they were recorded: the same number that names
-    // the copy everywhere else opens the line here too, with the others reading as alternatives.
     const ordered = [...stamp.catalogNumbers].sort(
       (a, b) =>
         Number(b.catalogVendorId === primaryVendorId) - Number(a.catalogVendorId === primaryVendorId)
     );
+    return { ordered, vendors };
+  }
+
+  function catalogNumbers(stamp: StampLabelRow): string[] {
+    const { ordered, vendors } = orderedNumbers(stamp);
     return ordered.map((cn) => formatStampCN(cn.number, vendors.get(cn.catalogVendorId)));
+  }
+
+  function catalogNumberParts(stamp: StampLabelRow): CatalogNumberParts[] {
+    const { ordered, vendors } = orderedNumbers(stamp);
+    return ordered.map((cn, index) => {
+      const vendor = vendors.get(cn.catalogVendorId);
+      return {
+        catalog: vendor?.vendorAbbreviation ?? "",
+        number: joinCatalogPrefix(vendor?.prefix ?? null, cn.number, vendor?.prefixJoined ?? false),
+        main: index === 0,
+      };
+    });
   }
 
   function set(row: LabelSetRow): string {
@@ -168,6 +200,7 @@ export async function makeOfferLabeller(collectionId: string): Promise<OfferLabe
         ? candidateSetLabel(item.candidates.map((c) => copy(c.stamp)))
         : copy(item.stamp),
     catalogNumbers,
+    catalogNumberParts,
     set,
     offer: (sets) => deriveOfferLabel(sets.map(set)),
   };

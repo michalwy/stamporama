@@ -22,20 +22,68 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
   margin-top: 1.25rem;
   background: var(--color-bg-elevated);
 }
+.ss-stamp + .ss-stamp { margin-top: 0.5rem; }
 .ss-line-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.25rem;
+  gap: 0.5rem 0.75rem;
 }
+/* One catalogue number, two parts (#2897): the catalogue on a tinted cell, the number beside it. The
+   main number is larger and in the accent; the others, on their own line, smaller and muted. */
 .ss-cn {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--color-border);
+  border-radius: 0.375rem;
+  overflow: hidden;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
-.ss-name { font-size: 1rem; font-weight: 600; }
+.ss-cn-cat {
+  padding: 0.0625rem 0.4rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  background: var(--color-bg-page);
+  border-right: 1px solid var(--color-border);
+}
+.ss-cn-no { padding: 0.0625rem 0.45rem; font-weight: 600; color: var(--color-text-secondary); }
+.ss-cn[data-main="true"] {
+  font-size: 0.9375rem;
+  border: 1.5px solid var(--color-action-primary);
+}
+.ss-cn[data-main="true"] .ss-cn-cat {
+  color: var(--color-bg-page);
+  background: var(--color-action-primary);
+  border-right: 0;
+}
+.ss-cn[data-main="true"] .ss-cn-no { font-weight: 700; color: var(--color-text-primary); }
+.ss-cn-others {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.4rem;
+}
+.ss-cn-also {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+/* The copies' condition, once for the line (#2897). */
+.ss-cond {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 0.0625rem 0.65rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text-primary);
+  background: var(--color-bg-page);
+  white-space: nowrap;
+}
 .ss-meta { font-size: 0.8125rem; color: var(--color-text-muted); }
 /* The choice sits directly under the stamps it is about, so the rule down its side is not needed to
    tie it to anything — on this page the card already does that. */
@@ -59,8 +107,31 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
   .ss-line { padding: 0.75rem; }
   .ss-line .ts-choice-opts { gap: 0.75rem; }
 }
-/* Said once the buyer has answered, beside the option they chose. */
-.ss-answered { color: var(--color-success); font-weight: 600; }
+/* An option's frame is as wide as its pictures (#2897): only the radio and the copy's number sit
+   under them, and the pick is marked on the picture and by the frame, not by a caption beside the
+   radio that would widen it. */
+.ss-line .ts-choice-opt { width: min-content; }
+.ss-line .ts-choice-pick { white-space: nowrap; }
+.ss-line .ts-choice-pics { position: relative; }
+.ss-line .ts-choice-opt[data-picked="true"] {
+  border-color: var(--color-action-primary);
+  box-shadow: 0 0 0 1px var(--color-action-primary);
+}
+/* Said once the buyer has answered, on the picture of the option they chose. */
+.ss-answered {
+  position: absolute;
+  top: 0.375rem;
+  left: 0.375rem;
+  z-index: 1;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--color-bg-page);
+  background: var(--color-success);
+  pointer-events: none;
+}
 /* The question is closed (#2828): said in a banner at the top rather than in a grey line among the
    notes, which buyers read past. */
 .ss-closed {
