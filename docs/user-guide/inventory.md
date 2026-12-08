@@ -24,7 +24,9 @@ Each row shows:
   Each has its own colour wherever it appears — *In collection* green, *For sale* blue,
   *For trade* violet — on the rows, the filters, the copy page, the Overview and the held-copies
   lines. Where you choose a disposition (adding or identifying a copy, the run, storing a lot), the
-  ones you picked take their colour and the others stay grey.
+  ones you picked take their colour and the others stay grey. When you identify a piece (the
+  condition step and the run), *In collection* cannot be combined with *For sale* or *For trade*:
+  pressing one clears the other.
 - The copy's **catalog value** (see [Copy value and holdings total](#copy-value-and-holdings-total)).
 - Its **cost-basis** — what the copy actually cost you — when it came from a
   [purchase](purchases.md) (see [Cost-basis](#cost-basis)).

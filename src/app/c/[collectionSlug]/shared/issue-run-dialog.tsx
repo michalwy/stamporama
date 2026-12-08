@@ -1,7 +1,18 @@
 "use client";
 
 import type { ScanningSetup } from "@/lib/scanning-profile";
-import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import {
+  exclusiveIdentifyDisposition,
+  toggleIdentifyDisposition,
+} from "@/lib/disposition-choice";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -12,7 +23,10 @@ import {
   LabelWithError,
 } from "@/app/dialog-shell";
 import { Icon } from "@/app/icons";
-import { LocationTreeSelect, buildLocationTree } from "@/app/location-tree-select";
+import {
+  LocationTreeSelect,
+  buildLocationTree,
+} from "@/app/location-tree-select";
 import { defaultTreeSelectButtonClassName } from "@/app/tree-select";
 import { addStampToIssueAction } from "@/app/actions/issues";
 import type { CollectionAreaData } from "@/lib/areas";
@@ -94,7 +108,12 @@ import { IntakeHoldingsLine } from "@/app/c/[collectionSlug]/purchases/[purchase
 import { ReplacesButton } from "@/app/c/[collectionSlug]/inventory/replacements/replaces-field";
 import { REPLACING_DISPOSITION } from "@/lib/replacement-rules";
 import { CREATE_LINK_STYLE, ROW_CHIP } from "./chip-styles";
-import { markFaultIds, markTagIds, markedCertificate, sameFaults } from "@/lib/tile-marks";
+import {
+  markFaultIds,
+  markTagIds,
+  markedCertificate,
+  sameFaults,
+} from "@/lib/tile-marks";
 import type { FaultEntry } from "@/lib/fault-entry";
 import { tagEntryKey, type TagEntry } from "@/lib/tag-entry";
 import { FaultEntryField } from "./fault-entry-field";
@@ -128,9 +147,15 @@ import {
 } from "./add-copy-defaults";
 import { TextInput } from "./text-input";
 import { usePersistedFlag } from "./use-persisted-flag";
-import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collectionSlug]/shared/umbrella-prices-question";
+import {
+  useUmbrellaPricesQuestion,
+  withUmbrellaAnswer,
+} from "@/app/c/[collectionSlug]/shared/umbrella-prices-question";
 import { useVariantPriceGrid } from "./use-variant-price-grid";
-import { CaretCell, CARET_GLYPH_WIDTH } from "@/app/c/[collectionSlug]/shared/cell-target";
+import {
+  CaretCell,
+  CARET_GLYPH_WIDTH,
+} from "@/app/c/[collectionSlug]/shared/cell-target";
 import { markedChecklistName } from "@/lib/checklist-kind";
 
 /**
@@ -265,19 +290,22 @@ export function IssueRunDialog({
   const runChecklist = useQuery({
     queryKey: ["checklists", collectionId, "run", checklistId] as const,
     queryFn: async () => {
-      const { getRunChecklistAction } = await import("@/app/actions/checklists");
+      const { getRunChecklistAction } =
+        await import("@/app/actions/checklists");
       return getRunChecklistAction(collectionId, checklistId);
     },
   });
   const checklist = runChecklist.data ?? null;
   const coveredIssues = useMemo(() => checklist?.issues ?? [], [checklist]);
-  const coveredIssueIds = useMemo(() => coveredIssues.map((i) => i.id), [coveredIssues]);
-  const { members: membersByIssue, isLoading: issuesLoading } = useIssuesMembers(
-    collectionId,
-    coveredIssueIds
+  const coveredIssueIds = useMemo(
+    () => coveredIssues.map((i) => i.id),
+    [coveredIssues],
   );
+  const { members: membersByIssue, isLoading: issuesLoading } =
+    useIssuesMembers(collectionId, coveredIssueIds);
   const membersLoading = runChecklist.isLoading || issuesLoading;
-  const checklistGone = !runChecklist.isLoading && !runChecklist.isError && checklist === null;
+  const checklistGone =
+    !runChecklist.isLoading && !runChecklist.isError && checklist === null;
   const { data: formats = [] } = useCollectionFormats(collectionId);
   const locationTree = useMemo(() => buildLocationTree(locations), [locations]);
 
@@ -296,7 +324,8 @@ export function IssueRunDialog({
   /** A stamp's catalogue labels read through its own issue's area and prefix (#377) — a checklist
    * spanning issues may span areas too. */
   const vendorsOf = (stampId: string | null) => {
-    const owner = (stampId ? issueOfStamp.get(stampId) : undefined) ?? coveredIssues[0];
+    const owner =
+      (stampId ? issueOfStamp.get(stampId) : undefined) ?? coveredIssues[0];
     const areaId = owner?.collectionAreaId ?? issue.collectionAreaId;
     return {
       vendorMap: maps.vendorMapFor(areaId, owner?.id ?? issue.id),
@@ -339,7 +368,8 @@ export function IssueRunDialog({
       ? `“${markedChecklistName(checklist)}” — ${issueLabel(ownIssue.name, ownIssue.year)}`
       : `“${markedChecklistName(checklist)}” — spanning ${coveredIssues.length} ${coveredIssues.length === 1 ? "issue" : "issues"}`;
   /** A stamp added during the run joins the checklist, which only the checklist's own issue can do. */
-  const canAddStamp = checklist?.issueId != null && checklist.issueId === issue.id;
+  const canAddStamp =
+    checklist?.issueId != null && checklist.issueId === issue.id;
 
   // ── The run ──────────────────────────────────────────────────────────────────────────────────
   /** Tiles taken out of the run — kept in hand so one can be put back. */
@@ -356,17 +386,21 @@ export function IssueRunDialog({
    * or taken back on the row like any other. A tile marked with a condition and no certificate holds
    * *no certificate* of its own (#2159, `markedCertificate`), not the run's.
    */
-  const [overrides, setOverrides] = useState<ReadonlyMap<string, RunCopyOverrides>>(() => {
+  const [overrides, setOverrides] = useState<
+    ReadonlyMap<string, RunCopyOverrides>
+  >(() => {
     const seeded = new Map<string, RunCopyOverrides>();
     for (const p of pieces) {
       const own: RunCopyOverrides = {};
       const conditionId = p.mark?.conditionId;
       const certificateStatusId = p.mark?.certificateStatusId;
-      if (conditionId && conditions.some((c) => c.id === conditionId)) own.conditionId = conditionId;
+      if (conditionId && conditions.some((c) => c.id === conditionId))
+        own.conditionId = conditionId;
       const certificate = markedCertificate({
         conditionId: own.conditionId ?? null,
         certificateStatusId:
-          certificateStatusId && certificateStatuses.some((c) => c.id === certificateStatusId)
+          certificateStatusId &&
+          certificateStatuses.some((c) => c.id === certificateStatusId)
             ? certificateStatusId
             : null,
       });
@@ -380,7 +414,9 @@ export function IssueRunDialog({
    * has no shared answer for it. Absent while the tile still holds the faults marked on it, which is
    * what it opens on; set once the collector changes them.
    */
-  const [faults, setFaults] = useState<ReadonlyMap<string, FaultEntry[]>>(new Map());
+  const [faults, setFaults] = useState<ReadonlyMap<string, FaultEntry[]>>(
+    new Map(),
+  );
   /**
    * The copy each row replaces (#1937), held against the stamp it was chosen for: a row re-pointed at
    * another stamp no longer replaces anything, rather than carrying a copy of the old stamp over.
@@ -395,7 +431,8 @@ export function IssueRunDialog({
   const { data: faultDictionary } = useCollectionFaults(collectionId);
   /** The faults a tile's copy is created with: the collector's, or the ones marked on the tile. */
   const faultsOf = (piece: IdentifiedPiece): FaultEntry[] =>
-    faults.get(piece.tileId) ?? markFaultIds(piece.mark).map((id) => ({ id, name: "" }));
+    faults.get(piece.tileId) ??
+    markFaultIds(piece.mark).map((id) => ({ id, name: "" }));
   /**
    * The run's tags (#1599) — reaching every tile, and starting empty: tags are never carried over
    * from the previous identification (settled with the collector).
@@ -405,18 +442,25 @@ export function IssueRunDialog({
    * A tile's own tags (#1599): what it adds to the run's and which of the run's it drops. **A tile's
    * marked tags start here**, as its marked condition does in `overrides`, so its row says *own tags*.
    */
-  const [ownTags, setOwnTags] = useState<ReadonlyMap<string, RunTileOwnTags>>(() => {
-    const seeded = new Map<string, RunTileOwnTags>();
-    for (const p of pieces) {
-      const marked = markTagIds(p.mark);
-      if (marked.length > 0) {
-        seeded.set(p.tileId, { add: marked.map((id) => ({ id, name: "", color: null })), drop: [] });
+  const [ownTags, setOwnTags] = useState<ReadonlyMap<string, RunTileOwnTags>>(
+    () => {
+      const seeded = new Map<string, RunTileOwnTags>();
+      for (const p of pieces) {
+        const marked = markTagIds(p.mark);
+        if (marked.length > 0) {
+          seeded.set(p.tileId, {
+            add: marked.map((id) => ({ id, name: "", color: null })),
+            drop: [],
+          });
+        }
       }
-    }
-    return seeded;
-  });
+      return seeded;
+    },
+  );
   /** Tiles whose tags the collector has changed — until then a tile's own tags are its marks. */
-  const [tagsTouched, setTagsTouched] = useState<ReadonlySet<string>>(new Set());
+  const [tagsTouched, setTagsTouched] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
   /** Bumped by *As for all*, so the tile's field opens afresh on the run's tags. Never by an edit in
    * the field itself, which reports half-typed words and must keep its text. */
   const [tagResets, setTagResets] = useState(0);
@@ -436,12 +480,15 @@ export function IssueRunDialog({
   const assignments = assignInTurn(
     inRun.map((p) => p.tileId),
     sequence,
-    corrections
+    corrections,
   );
   const repeated = repeatedStamps(assignments);
   /** Tiles on a stamp with variants of its own rather than a final variant (#1247) — flagged, never
    * refused: a copy of an umbrella is a legitimate unknown-variant copy. */
-  const onUmbrella = tilesOnUmbrella(assignments, (id) => memberById.get(id)?.isUmbrella ?? false);
+  const onUmbrella = tilesOnUmbrella(
+    assignments,
+    (id) => memberById.get(id)?.isUmbrella ?? false,
+  );
   const blockers = runBlockers(assignments);
   const turnOf = new Map(inRun.map((p, i) => [p.tileId, i + 1]));
 
@@ -454,13 +501,19 @@ export function IssueRunDialog({
    * long checklist assigned by hand shows what is still left. Off by default, remembered per
    * collection for the next run. */
   const [hideAssigned, setHideAssigned] = usePersistedFlag(
-    `stamporama:intake:runHideAssigned:${collectionId}`
+    `stamporama:intake:runHideAssigned:${collectionId}`,
   );
-  const unassigned = withoutAssigned(choices, assignments, active?.tileId ?? "");
+  const unassigned = withoutAssigned(
+    choices,
+    assignments,
+    active?.tileId ?? "",
+  );
   const listed = hideAssigned ? unassigned.choices : choices;
   /** The branches folded in the stamp list (#1584), each with the stamp the tile in hand had when it
    * was folded — so the branch holding the current stamp opens when another tile comes into hand. */
-  const [folds, setFolds] = useState<ReadonlyMap<string, string | null>>(() => new Map());
+  const [folds, setFolds] = useState<ReadonlyMap<string, string | null>>(
+    () => new Map(),
+  );
 
   /** How the run starts (#1526), decided once, as the checklist is first read: in turn when the ticked
    * tiles are as many as its stamps, otherwise as after *Clear assignments*, the first tile in hand.
@@ -485,9 +538,12 @@ export function IssueRunDialog({
   const watermarks: { id: string; name: string }[] = [];
   for (const m of members) {
     const name = m.attributes.watermark;
-    if (name && !watermarks.some((w) => w.id === name)) watermarks.push({ id: name, name });
+    if (name && !watermarks.some((w) => w.id === name))
+      watermarks.push({ id: name, name });
   }
-  const watermarkSeen = watermarks.some((w) => w.id === watermarkPick) ? watermarkPick : "";
+  const watermarkSeen = watermarks.some((w) => w.id === watermarkPick)
+    ? watermarkPick
+    : "";
   const anyPerforation = members.some((m) => m.attributes.perforation);
 
   // ── The shared details, remembered the way the condition step remembers them ────────────────
@@ -518,22 +574,29 @@ export function IssueRunDialog({
   const [location, setLocation] = useState(() => {
     const last = readLast(LS_LAST_LOCATION, collectionId);
     return {
-      locationId: locations.some((l) => l.id === last && l.assignable) ? last : "",
+      locationId: locations.some((l) => l.id === last && l.assignable)
+        ? last
+        : "",
       locationRef: "",
     };
   });
   const [disposition, setDisposition] = useState(() => {
-    const flags = new Set(readLast(LS_LAST_DISPOSITION, collectionId).split(",").filter(Boolean));
-    return {
+    const flags = new Set(
+      readLast(LS_LAST_DISPOSITION, collectionId).split(",").filter(Boolean),
+    );
+    return exclusiveIdentifyDisposition({
       inCollection: flags.has("inCollection"),
       forSale: flags.has("forSale"),
       forTrade: flags.has("forTrade"),
-    };
+    });
   });
   const lotOptions = lotChoice?.lots ?? [];
   const [lotId, setLotId] = useState(() => {
     if (!lotChoice || lotOptions.length === 0) return "";
-    const last = readLast(LS_LAST_SCAN_LOT, `${collectionId}:${lotChoice.purchaseId}`);
+    const last = readLast(
+      LS_LAST_SCAN_LOT,
+      `${collectionId}:${lotChoice.purchaseId}`,
+    );
     return lotOptions.some((l) => l.id === last) ? last : lotOptions[0].id;
   });
   const asksForLot = lotChoice != null && lotOptions.length > 1;
@@ -547,17 +610,23 @@ export function IssueRunDialog({
   };
   /** The fields this collection and this card ask at all. */
   const fields = RUN_DETAIL_FIELDS.filter(
-    (f) => (f !== "formatId" || formats.length > 0) && (f !== "lotId" || asksForLot)
+    (f) =>
+      (f !== "formatId" || formats.length > 0) && (f !== "lotId" || asksForLot),
   );
 
-  const resolved = assignments.map((a) => resolveRunCopyDetails(shared, overrides.get(a.tileId)));
-  const withoutCondition = assignments.filter((_, i) => !resolved[i].conditionId);
+  const resolved = assignments.map((a) =>
+    resolveRunCopyDetails(shared, overrides.get(a.tileId)),
+  );
+  const withoutCondition = assignments.filter(
+    (_, i) => !resolved[i].conditionId,
+  );
 
   // ── Catalogue values (#1220's scope change, #593's rules) ───────────────────────────────────
   /** The umbrellas the run lands on, each read as the variant grid's own subtree (#2161) — the tree
    * the single tile's section prices (#1337), so the two agree on which stamps are an umbrella's
    * variants, in which order, and which of them a catalogue prices directly. */
-  const isUmbrella = (stampId: string) => memberById.get(stampId)?.isUmbrella === true;
+  const isUmbrella = (stampId: string) =>
+    memberById.get(stampId)?.isUmbrella === true;
   /**
    * What the run has read of its values, kept across reads (#2260): the trees, what is on file per
    * subject and the catalogues they name. **One read answers the whole run** — every umbrella's tree,
@@ -565,10 +634,17 @@ export function IssueRunDialog({
    * brings, so every other row keeps its field and what was typed in it meanwhile.
    */
   const [runValues, setRunValues] = useState(() =>
-    emptyRunValues<VariantPriceRow[], BulkQuickPriceRow, BulkQuickPriceCatalog>()
+    emptyRunValues<
+      VariantPriceRow[],
+      BulkQuickPriceRow,
+      BulkQuickPriceCatalog
+    >(),
   );
   /** The rows' own subjects — what the run asks the read for; it adds the umbrellas' variants. */
-  const toRead = runSubjectsToRead(runPriceSubjects(assignments, resolved), runValues);
+  const toRead = runSubjectsToRead(
+    runPriceSubjects(assignments, resolved),
+    runValues,
+  );
   const valuesRead = useQuery({
     queryKey: [
       "issueRunCatalogValues",
@@ -577,18 +653,27 @@ export function IssueRunDialog({
     ] as const,
     queryFn: async () => {
       const generation = runValues.generation;
-      const asked = toRead.map(({ stampId, conditionId, certificateStatusId }) => ({
-        stampId,
-        conditionId,
-        certificateStatusId,
-      }));
-      const { getRunCatalogValuesAction } = await import("@/app/actions/checklists");
+      const asked = toRead.map(
+        ({ stampId, conditionId, certificateStatusId }) => ({
+          stampId,
+          conditionId,
+          certificateStatusId,
+        }),
+      );
+      const { getRunCatalogValuesAction } =
+        await import("@/app/actions/checklists");
       const r = await getRunCatalogValuesAction({
         subjects: asked,
-        umbrellaIds: [...new Set(asked.flatMap((s) => (isUmbrella(s.stampId) ? [s.stampId] : [])))],
+        umbrellaIds: [
+          ...new Set(
+            asked.flatMap((s) => (isUmbrella(s.stampId) ? [s.stampId] : [])),
+          ),
+        ],
       });
       if (r.status === "error") throw new Error(r.message);
-      setRunValues((prev) => mergeRunValues(prev, generation, asked, r, (c) => c.catalogNameId));
+      setRunValues((prev) =>
+        mergeRunValues(prev, generation, asked, r, (c) => c.catalogNameId),
+      );
       return true;
     },
     // Not before the members are in: they say which stamps are umbrellas, and a subject read as
@@ -617,12 +702,17 @@ export function IssueRunDialog({
   /** What was typed, by subject — so a figure typed on one tile is the figure of every tile sharing
    * its stamp and condition, and a change of condition leaves it under the subject it was typed for
    * rather than moving it onto another. */
-  const [typedPrices, setTypedPrices] = useState<ReadonlyMap<string, string>>(new Map());
+  const [typedPrices, setTypedPrices] = useState<ReadonlyMap<string, string>>(
+    new Map(),
+  );
   const [savingPrices, setSavingPrices] = useState(false);
   const [priceError, setPriceError] = useState<string | undefined>();
   /** The field for one subject, or null where there is none — no primary catalogue, or the read for
    * it not in yet. `typed` is what was typed, for a submit that cannot wait for the state (#2540). */
-  const priceField = (key: string | null, typed: ReadonlyMap<string, string> = typedPrices) => {
+  const priceField = (
+    key: string | null,
+    typed: ReadonlyMap<string, string> = typedPrices,
+  ) => {
     if (!key) return null;
     const row = runValues.rows.get(key);
     if (!row?.primaryCatalogNameId) return null;
@@ -661,12 +751,17 @@ export function IssueRunDialog({
    * many variants are still unpriced — `summarizeUmbrellaCell`, the single tile's section's own rule,
    * so the two cannot disagree. Null while its tree is being read.
    */
-  const umbrellaValue = (umbrellaId: string, treeRootId: string, d: RunCopyDetails) => {
+  const umbrellaValue = (
+    umbrellaId: string,
+    treeRootId: string,
+    d: RunCopyDetails,
+  ) => {
     const rows = treeOf.get(treeRootId);
     if (!rows) return null;
     const amountOf = (id: string) =>
-      priceField(catalogValueSubjectKey(id, d.conditionId, d.certificateStatusId))?.value.amount ??
-      "";
+      priceField(
+        catalogValueSubjectKey(id, d.conditionId, d.certificateStatusId),
+      )?.value.amount ?? "";
     return summarizeUmbrellaCell({
       rows,
       umbrellaId,
@@ -680,14 +775,17 @@ export function IssueRunDialog({
   const priceInputs = useRef(new Map<string, HTMLInputElement | null>());
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   /** Tab walks the values and nothing else, and off the last one lands on Identify (#726). */
-  function tabThroughValues(e: React.KeyboardEvent<HTMLInputElement>, key: string) {
+  function tabThroughValues(
+    e: React.KeyboardEvent<HTMLInputElement>,
+    key: string,
+  ) {
     if (e.key !== "Tab") return;
     const confirm = confirmRef.current;
     const target = runValueTabTarget(
       valueKeys,
       key,
       e.shiftKey,
-      confirm != null && !confirm.disabled
+      confirm != null && !confirm.disabled,
     );
     if (target === null) return;
     e.preventDefault();
@@ -730,7 +828,7 @@ export function IssueRunDialog({
       valueSlots,
       missingRows,
       (k) => priceField(k) != null,
-      (k) => priceField(k)?.value.amount ?? ""
+      (k) => priceField(k)?.value.amount ?? "",
     );
     // After the question has gone, or its shell would take the focus back on the way out.
     requestAnimationFrame(() => {
@@ -782,38 +880,58 @@ export function IssueRunDialog({
     },
   });
   const subjectFields = priceSubjects.map((s) => priceField(s.key));
-  const runCatalogs = new Set(subjectFields.flatMap((f) => (f ? [f.value.catalogNameId] : [])));
+  const runCatalogs = new Set(
+    subjectFields.flatMap((f) => (f ? [f.value.catalogNameId] : [])),
+  );
   const runCatalog =
-    runCatalogs.size === 1 ? subjectFields.find((f) => f != null)?.catalog : undefined;
+    runCatalogs.size === 1
+      ? subjectFields.find((f) => f != null)?.catalog
+      : undefined;
   /** The rows still without a value — on an umbrella's row, while none of its variants is priced
    * (#2161); a row whose fields are not read yet is not counted. */
   const missingRows = valueSlots.flatMap((slot, i) => {
     if (slot.entryIndex !== i) return [];
     const stampId = assignments[i].stampId;
     if (slot.variants && stampId) {
-      const asked = slot.variants.some((v) => v.entryIndex !== null && priceField(v.key));
-      return asked && umbrellaValue(stampId, stampId, resolved[i])?.value == null ? [i] : [];
+      const asked = slot.variants.some(
+        (v) => v.entryIndex !== null && priceField(v.key),
+      );
+      return asked &&
+        umbrellaValue(stampId, stampId, resolved[i])?.value == null
+        ? [i]
+        : [];
     }
     return valueFields[i]?.value.amount.trim() === "" ? [i] : [];
   });
   const valuesMissing = missingRows.length;
   /** Whether any row asks for an umbrella's variants — what the note above the run then says. */
-  const asksForVariants = valueSlots.some((slot) => slot.variants && slot.variants.length > 0);
+  const asksForVariants = valueSlots.some(
+    (slot) => slot.variants && slot.variants.length > 0,
+  );
 
   const describe = (field: RunDetailField, d: RunCopyDetails): string => {
     switch (field) {
       case "conditionId":
-        return conditions.find((c) => c.id === d.conditionId)?.name ?? "none chosen";
+        return (
+          conditions.find((c) => c.id === d.conditionId)?.name ?? "none chosen"
+        );
       case "certificateStatusId":
-        return certificateStatuses.find((c) => c.id === d.certificateStatusId)?.name ?? "none";
+        return (
+          certificateStatuses.find((c) => c.id === d.certificateStatusId)
+            ?.name ?? "none"
+        );
       case "formatId":
         return formats.find((f) => f.id === d.formatId)?.name ?? "single";
       case "lotId":
         return lotOptions.find((l) => l.id === d.lotId)?.label ?? "—";
       case "location": {
-        const name = locations.find((l) => l.id === d.location.locationId)?.name;
+        const name = locations.find(
+          (l) => l.id === d.location.locationId,
+        )?.name;
         if (!name) return "none";
-        return d.location.locationRef ? `${name} · ${d.location.locationRef}` : name;
+        return d.location.locationRef
+          ? `${name} · ${d.location.locationRef}`
+          : name;
       }
       case "disposition": {
         const on = [
@@ -829,7 +947,7 @@ export function IssueRunDialog({
   function setOwn<K extends RunDetailField>(
     tileId: string,
     field: K,
-    value: RunCopyDetails[K] | undefined
+    value: RunCopyDetails[K] | undefined,
   ) {
     setOverrides((prev) => {
       const next = new Map(prev);
@@ -852,9 +970,9 @@ export function IssueRunDialog({
       assignInTurn(
         inRun.map((p) => p.tileId),
         sequence,
-        next
+        next,
       ),
-      tileId
+      tileId,
     );
     if (ahead) setActiveId(ahead);
   }
@@ -900,11 +1018,15 @@ export function IssueRunDialog({
     // The prices go **first** and on their own (#593's rule): a figure read off the paper catalogue
     // must not be dropped in silence, so a failed write stops here and nothing is created. A retry
     // after a later refusal writes nothing twice — the fields now prefill from what is on file.
-    const changed = changedRunPrices(priceSubjects, (key) => priceField(key, typed)?.value ?? null);
+    const changed = changedRunPrices(
+      priceSubjects,
+      (key) => priceField(key, typed)?.value ?? null,
+    );
     if (changed.length > 0) {
       setSavingPrices(true);
       setPriceError(undefined);
-      const { quickSetCatalogPricesBulkAction } = await import("@/app/actions/stamps");
+      const { quickSetCatalogPricesBulkAction } =
+        await import("@/app/actions/stamps");
       const r = await quickSetCatalogPricesBulkAction(changed);
       setSavingPrices(false);
       if (r.savedRows > 0) rereadValues();
@@ -919,10 +1041,16 @@ export function IssueRunDialog({
     writeLast(
       LS_LAST_DISPOSITION,
       collectionId,
-      (["inCollection", "forSale", "forTrade"] as const).filter((k) => disposition[k]).join(",")
+      (["inCollection", "forSale", "forTrade"] as const)
+        .filter((k) => disposition[k])
+        .join(","),
     );
     if (lotChoice && lotId) {
-      writeLast(LS_LAST_SCAN_LOT, `${collectionId}:${lotChoice.purchaseId}`, lotId);
+      writeLast(
+        LS_LAST_SCAN_LOT,
+        `${collectionId}:${lotChoice.purchaseId}`,
+        lotId,
+      );
     }
     onSubmit({
       checklistId,
@@ -948,7 +1076,11 @@ export function IssueRunDialog({
   function createStamp(issueId: string, fd: FormData) {
     startCreatingStamp(async () => {
       const result = await askUmbrella((answer) =>
-        addStampToIssueAction(collectionId, issueId, withUmbrellaAnswer(fd, answer))
+        addStampToIssueAction(
+          collectionId,
+          issueId,
+          withUmbrellaAnswer(fd, answer),
+        ),
       );
       if (result.status === "success") {
         // The checklist and the members re-read, and a tile still waiting for its turn takes the new
@@ -1042,7 +1174,11 @@ export function IssueRunDialog({
             values={value.disposition}
             disabled={isPending}
             onToggle={(flag, on) =>
-              setOwn(tileId, "disposition", { ...value.disposition, [flag]: on })
+              setOwn(
+                tileId,
+                "disposition",
+                toggleIdentifyDisposition(value.disposition, flag, on),
+              )
             }
           />
         )}
@@ -1053,14 +1189,19 @@ export function IssueRunDialog({
   /** The row whose held copies are open beside its tile (#1583) — the single tile's comparison
    * (#1207), reached from the run's held line. */
   const [comparingId, setComparingId] = useState<string | null>(null);
-  const comparingIndex = comparingId ? inRun.findIndex((p) => p.tileId === comparingId) : -1;
-  const comparingStampId = comparingIndex >= 0 ? assignments[comparingIndex].stampId : null;
+  const comparingIndex = comparingId
+    ? inRun.findIndex((p) => p.tileId === comparingId)
+    : -1;
+  const comparingStampId =
+    comparingIndex >= 0 ? assignments[comparingIndex].stampId : null;
 
   /** The row whose pictures are open enlarged side by side (#1920), by tile so a row taken out or
    * re-pointed meanwhile is still the one shown — read from the run as it stands, so a new stamp or
    * tile on the row is what the overlay shows. */
   const [viewingId, setViewingId] = useState<string | null>(null);
-  const viewingIndex = viewingId ? inRun.findIndex((p) => p.tileId === viewingId) : -1;
+  const viewingIndex = viewingId
+    ? inRun.findIndex((p) => p.tileId === viewingId)
+    : -1;
   /** The stamp's own picture — its main photo first — and never another stamp's (#1920). */
   const stampPhotoOf = (stampId: string | null) =>
     (stampId ? memberById.get(stampId)?.photos[0] : undefined) ?? null;
@@ -1085,8 +1226,12 @@ export function IssueRunDialog({
               {
                 key: `stamp:${stampId ?? ""}`,
                 label: stampLabel ?? "No stamp",
-                src: stampPhoto ? photoFullUrl(collectionId, stampPhoto.id) : null,
-                empty: stampId ? "This stamp has no picture of its own" : "No stamp yet",
+                src: stampPhoto
+                  ? photoFullUrl(collectionId, stampPhoto.id)
+                  : null,
+                empty: stampId
+                  ? "This stamp has no picture of its own"
+                  : "No stamp yet",
               },
             ],
           };
@@ -1094,7 +1239,8 @@ export function IssueRunDialog({
 
   /** Whether the values are still being read — the run's, or an umbrella's tree (#2161), whose row
    * asks for nothing until it is in. */
-  const valuesReading = toRead.length > 0 && !valuesRead.isError && valueKeys.length === 0;
+  const valuesReading =
+    toRead.length > 0 && !valuesRead.isError && valueKeys.length === 0;
   /** Whether any subject of the run can be recorded at all — a primary catalogue with an edition. */
   const anyValueField = subjectFields.some((f) => f != null);
   /** Whether the run's values note is drawn, which the run's counts then sit beside. */
@@ -1109,10 +1255,16 @@ export function IssueRunDialog({
     (blockers.length > 0 && !membersLoading) || onUmbrella.size > 0 ? (
       <>
         {blockers.length > 0 && !membersLoading && (
-          <span style={{ color: "var(--color-error)" }}> {blockers.length} without a stamp.</span>
+          <span style={{ color: "var(--color-error)" }}>
+            {" "}
+            {blockers.length} without a stamp.
+          </span>
         )}
         {onUmbrella.size > 0 && (
-          <span style={{ color: "var(--color-warning)" }}> {onUmbrella.size} on an umbrella.</span>
+          <span style={{ color: "var(--color-warning)" }}>
+            {" "}
+            {onUmbrella.size} on an umbrella.
+          </span>
         )}
       </>
     ) : null;
@@ -1136,10 +1288,24 @@ export function IssueRunDialog({
         dismissable={!addingStamp && !askingMissing}
       >
         <div
-          style={{ display: "flex", flex: 1, minHeight: 0, gap: "1rem", padding: "1rem 1.25rem" }}
+          style={{
+            display: "flex",
+            flex: 1,
+            minHeight: 0,
+            gap: "1rem",
+            padding: "1rem 1.25rem",
+          }}
         >
           {/* The piece in hand, with every tool a single tile has. */}
-          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0 }}>
+          <div
+            style={{
+              flex: 1,
+              minWidth: 0,
+              display: "flex",
+              flexDirection: "column",
+              minHeight: 0,
+            }}
+          >
             {active ? (
               <>
                 <div
@@ -1204,18 +1370,25 @@ export function IssueRunDialog({
             <p style={{ ...MUTED, fontSize: "0.8125rem" }}>
               {unassignedStart === null ? (
                 <>
-                  The tiles take this checklist&rsquo;s stamps in its own order, in the order you
-                  ticked them. Correct a tile that skips a value, or is another stamp, on the right.
+                  The tiles take this checklist&rsquo;s stamps in its own order,
+                  in the order you ticked them. Correct a tile that skips a
+                  value, or is another stamp, on the right.
                 </>
               ) : (
                 <>
-                  Pick each tile&rsquo;s stamp on the right; picking one moves to the next tile
-                  without a stamp.
+                  Pick each tile&rsquo;s stamp on the right; picking one moves
+                  to the next tile without a stamp.
                 </>
               )}
             </p>
 
-            <section style={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
+            <section
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.625rem",
+              }}
+            >
               <h3 style={SECTION_HEADING}>For all {inRun.length} tiles</h3>
               {asksForLot && (
                 <div>
@@ -1239,7 +1412,9 @@ export function IssueRunDialog({
                 <div style={{ flex: 1 }}>
                   <LabelWithError htmlFor="run-condition">
                     Condition
-                    <SeedOriginNote origin={sharedFromLast.condition ? "last-used" : null} />
+                    <SeedOriginNote
+                      origin={sharedFromLast.condition ? "last-used" : null}
+                    />
                   </LabelWithError>
                   <ConditionSelect
                     id="run-condition"
@@ -1252,7 +1427,9 @@ export function IssueRunDialog({
                 <div style={{ flex: 1 }}>
                   <LabelWithError htmlFor="run-cert">
                     Certificate
-                    <SeedOriginNote origin={sharedFromLast.certificate ? "last-used" : null} />
+                    <SeedOriginNote
+                      origin={sharedFromLast.certificate ? "last-used" : null}
+                    />
                   </LabelWithError>
                   <CertificateSelect
                     id="run-cert"
@@ -1276,7 +1453,9 @@ export function IssueRunDialog({
                 )}
               </div>
               <div>
-                <LabelWithError htmlFor="run-location-button">Location (optional)</LabelWithError>
+                <LabelWithError htmlFor="run-location-button">
+                  Location (optional)
+                </LabelWithError>
                 <LocationFields
                   name="run-location"
                   locations={locations}
@@ -1287,19 +1466,27 @@ export function IssueRunDialog({
                 />
               </div>
               <div>
-                <LabelWithError htmlFor="">Disposition (optional)</LabelWithError>
+                <LabelWithError htmlFor="">
+                  Disposition (optional)
+                </LabelWithError>
                 <div style={{ marginTop: "0.25rem" }}>
                   <DispositionChips
                     values={disposition}
                     disabled={isPending}
-                    onToggle={(flag, value) => setDisposition((d) => ({ ...d, [flag]: value }))}
+                    onToggle={(flag, value) =>
+                      setDisposition((d) =>
+                        toggleIdentifyDisposition(d, flag, value),
+                      )
+                    }
                   />
                 </div>
               </div>
               {/* The run's tags (#1599): every tile takes them, and a tile can add its own or drop
                   one of these under its own details. Empty to start — never the last run's. */}
               <div>
-                <LabelWithError htmlFor="run-tags">Tags (optional)</LabelWithError>
+                <LabelWithError htmlFor="run-tags">
+                  Tags (optional)
+                </LabelWithError>
                 <TagEntryField
                   collectionId={collectionId}
                   name={null}
@@ -1311,15 +1498,32 @@ export function IssueRunDialog({
               </div>
             </section>
 
-            <section style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+            <section
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.375rem",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.375rem",
+                }}
+              >
                 <h3 style={{ ...SECTION_HEADING, flex: 1, minWidth: 0 }}>
                   The run
                   {runCatalog && (
-                    <span style={{ fontWeight: 400, color: "var(--color-text-muted)" }}>
+                    <span
+                      style={{
+                        fontWeight: 400,
+                        color: "var(--color-text-muted)",
+                      }}
+                    >
                       {" "}
-                      — values in {runCatalog.catalogLabel} {runCatalog.editionYear} ·{" "}
-                      {runCatalog.currency}
+                      — values in {runCatalog.catalogLabel}{" "}
+                      {runCatalog.editionYear} · {runCatalog.currency}
                     </span>
                   )}
                 </h3>
@@ -1327,14 +1531,20 @@ export function IssueRunDialog({
                     clearing lets each tile be assigned by hand, one click each (#1523). */}
                 {anyCorrected && (
                   <Tooltip content="Give every tile its turn again — the checklist's stamps in order, every correction dropped">
-                    <DialogSecondaryButton onClick={assignAllInTurn} disabled={isPending}>
+                    <DialogSecondaryButton
+                      onClick={assignAllInTurn}
+                      disabled={isPending}
+                    >
                       Assign in turn
                     </DialogSecondaryButton>
                   </Tooltip>
                 )}
                 {anyAssigned && (
                   <Tooltip content="Leave every tile without a stamp and assign each by hand: picking a stamp moves to the next tile without one">
-                    <DialogSecondaryButton onClick={clearAll} disabled={isPending}>
+                    <DialogSecondaryButton
+                      onClick={clearAll}
+                      disabled={isPending}
+                    >
                       Clear assignments
                     </DialogSecondaryButton>
                   </Tooltip>
@@ -1343,9 +1553,9 @@ export function IssueRunDialog({
               {/* Why nothing is assigned (#1526), under the Assign in turn that undoes it. */}
               {unassignedStart !== null && (
                 <p style={MUTED}>
-                  {pieces.length} {pieces.length === 1 ? "tile" : "tiles"}, {unassignedStart}{" "}
-                  {unassignedStart === 1 ? "stamp" : "stamps"} on the checklist, so the run starts
-                  with nothing assigned.
+                  {pieces.length} {pieces.length === 1 ? "tile" : "tiles"},{" "}
+                  {unassignedStart} {unassignedStart === 1 ? "stamp" : "stamps"}{" "}
+                  on the checklist, so the run starts with nothing assigned.
                 </p>
               )}
               {/* The values are typed on the rows below (#1229); what the rows cannot say goes here. */}
@@ -1354,38 +1564,47 @@ export function IssueRunDialog({
                   <p style={MUTED}>Reading the catalog values on file…</p>
                 ) : valuesRead.isError ? (
                   <p style={{ ...MUTED, color: "var(--color-error)" }}>
-                    The catalog values on file could not be read: {valuesRead.error.message}
+                    The catalog values on file could not be read:{" "}
+                    {valuesRead.error.message}
                   </p>
                 ) : !anyValueField ? (
                   <p style={MUTED}>
-                    This checklist&rsquo;s area has no primary catalog with an edition to record a
-                    value on.
+                    This checklist&rsquo;s area has no primary catalog with an
+                    edition to record a value on.
                   </p>
                 ) : (
                   <p style={MUTED}>
-                    Type each catalog value on its row and press Tab for the next; Tab from the last
-                    goes to <em>Identify</em>. Tiles of one stamp in one condition share a value, typed
-                    on the first of them.
+                    Type each catalog value on its row and press Tab for the
+                    next; Tab from the last goes to <em>Identify</em>. Tiles of
+                    one stamp in one condition share a value, typed on the first
+                    of them.
                     {asksForVariants &&
                       " A tile on an umbrella asks for its variants’ prices under its row, and shows the lowest of them."}
                     {valuesMissing > 0 && (
                       <span style={{ color: "var(--color-warning)" }}>
                         {" "}
-                        {valuesMissing} {valuesMissing === 1 ? "has" : "have"} no value yet.
+                        {valuesMissing} {valuesMissing === 1 ? "has" : "have"}{" "}
+                        no value yet.
                       </span>
                     )}
                     {runCounts}
                   </p>
                 )
-              ) : assignments.some((a) => a.stampId) && withoutCondition.length > 0 ? (
-                <p style={MUTED}>Choose a condition to record the run&rsquo;s catalog values.</p>
+              ) : assignments.some((a) => a.stampId) &&
+                withoutCondition.length > 0 ? (
+                <p style={MUTED}>
+                  Choose a condition to record the run&rsquo;s catalog values.
+                </p>
               ) : null}
               {/* Where the values note is not drawn, the counts still are — at the top, so a long run
                   need not be scrolled to find them (#1247, #1523). */}
-              {!valuesNoteShown && runCounts && <p style={MUTED}>{runCounts}</p>}
+              {!valuesNoteShown && runCounts && (
+                <p style={MUTED}>{runCounts}</p>
+              )}
               {!membersLoading && checklist && sequence.length === 0 && (
                 <p style={{ ...MUTED, color: "var(--color-warning)" }}>
-                  This checklist has no stamps yet. Add them, and the tiles take them in turn.
+                  This checklist has no stamps yet. Add them, and the tiles take
+                  them in turn.
                 </p>
               )}
               {checklistGone && (
@@ -1395,9 +1614,12 @@ export function IssueRunDialog({
               )}
               {assignments.map((a, i) => {
                 const piece = inRun[i];
-                const front = piece.sides.find((s) => s.side === "front") ?? piece.sides[0];
+                const front =
+                  piece.sides.find((s) => s.side === "front") ?? piece.sides[0];
                 const back = piece.sides.find((s) => s.side === "back") ?? null;
-                const thumb = front ? photoThumbUrl(collectionId, front.photoId) : null;
+                const thumb = front
+                  ? photoThumbUrl(collectionId, front.photoId)
+                  : null;
                 const stampPhoto = stampPhotoOf(a.stampId);
                 const ownDetails = overrides.get(a.tileId);
                 const own = overriddenFields(ownDetails);
@@ -1409,27 +1631,39 @@ export function IssueRunDialog({
                   markedFaults.length > 0 &&
                   sameFaults(
                     tileFaults.map((f) => f.id ?? `new:${f.name}`),
-                    markedFaults
+                    markedFaults,
                   );
-                const ownTagsHere = hasOwnTags(sharedTags, ownTags.get(piece.tileId));
+                const ownTagsHere = hasOwnTags(
+                  sharedTags,
+                  ownTags.get(piece.tileId),
+                );
                 const tagsFromMarks =
-                  ownTagsHere && !tagsTouched.has(piece.tileId) && markTagIds(piece.mark).length > 0;
+                  ownTagsHere &&
+                  !tagsTouched.has(piece.tileId) &&
+                  markTagIds(piece.mark).length > 0;
                 const fromMarks =
                   (ownDetails?.conditionId !== undefined &&
                     ownDetails.conditionId === piece.mark?.conditionId) ||
                   (ownDetails?.certificateStatusId !== undefined &&
-                    ownDetails.certificateStatusId === markedCertificate(piece.mark)) ||
+                    ownDetails.certificateStatusId ===
+                      markedCertificate(piece.mark)) ||
                   faultsFromMarks ||
                   tagsFromMarks;
                 const isActive = piece.tileId === active?.tileId;
                 const sameAs = a.stampId
                   ? assignments
-                      .filter((b) => b.tileId !== a.tileId && b.stampId === a.stampId)
+                      .filter(
+                        (b) => b.tileId !== a.tileId && b.stampId === a.stampId,
+                      )
                       .map((b) => `#${turnOf.get(b.tileId)}`)
                   : [];
                 const d = resolved[i];
-                const condition = conditions.find((c) => c.id === d.conditionId);
-                const certificate = certificateStatuses.find((c) => c.id === d.certificateStatusId);
+                const condition = conditions.find(
+                  (c) => c.id === d.conditionId,
+                );
+                const certificate = certificateStatuses.find(
+                  (c) => c.id === d.certificateStatusId,
+                );
                 const notes = [
                   // A cleared tile says *No stamp*, which is the whole of it.
                   a.corrected && a.stampId ? "corrected" : null,
@@ -1468,11 +1702,18 @@ export function IssueRunDialog({
                       flexDirection: "column",
                       borderRadius: "0.375rem",
                       border: `1px solid ${isActive ? "var(--color-accent)" : "var(--color-border)"}`,
-                      background: isActive ? "var(--color-accent-soft)" : "var(--color-bg-elevated)",
+                      background: isActive
+                        ? "var(--color-accent-soft)"
+                        : "var(--color-bg-elevated)",
                     }}
                   >
                     <div
-                      style={{ display: "flex", alignItems: "center", gap: "0.375rem", paddingRight: "0.25rem" }}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.375rem",
+                        paddingRight: "0.25rem",
+                      }}
                     >
                       <button
                         type="button"
@@ -1496,7 +1737,13 @@ export function IssueRunDialog({
                           cursor: "pointer",
                         }}
                       >
-                        <strong style={{ width: "1.75rem", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+                        <strong
+                          style={{
+                            width: "1.75rem",
+                            flexShrink: 0,
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
                           #{i + 1}
                         </strong>
                         {/* The tile beside the stamp it is being called (#1920): what is in hand first,
@@ -1505,31 +1752,74 @@ export function IssueRunDialog({
                             (#1223) — and opens both enlarged together. */}
                         <span
                           onMouseDown={(e) => e.preventDefault()}
-                          style={{ display: "flex", gap: "0.25rem", flexShrink: 0 }}
+                          style={{
+                            display: "flex",
+                            gap: "0.25rem",
+                            flexShrink: 0,
+                          }}
                         >
                           <RunPicture
-                            src={front ? photoFullUrl(collectionId, front.photoId) : null}
+                            src={
+                              front
+                                ? photoFullUrl(collectionId, front.photoId)
+                                : null
+                            }
                             thumbSrc={thumb}
                             label={`Tile ${piece.position + 1}${back ? " — front; a press shows its back too" : ""}`}
                             empty="No picture"
                             onOpen={() => setViewingId(a.tileId)}
                           />
                           <RunPicture
-                            src={stampPhoto ? photoFullUrl(collectionId, stampPhoto.id) : null}
-                            thumbSrc={stampPhoto ? photoThumbUrl(collectionId, stampPhoto.id) : null}
+                            src={
+                              stampPhoto
+                                ? photoFullUrl(collectionId, stampPhoto.id)
+                                : null
+                            }
+                            thumbSrc={
+                              stampPhoto
+                                ? photoThumbUrl(collectionId, stampPhoto.id)
+                                : null
+                            }
                             label={a.stampId ? label : "No stamp yet"}
                             empty={a.stampId ? "No picture" : "No stamp"}
                             onOpen={() => setViewingId(a.tileId)}
                           />
                         </span>
-                        <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+                        <span
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            display: "flex",
+                            flexDirection: "column",
+                          }}
+                        >
                           {a.stampId ? (
-                            <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.3rem", minWidth: 0 }}>
+                            <span
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                alignItems: "center",
+                                gap: "0.3rem",
+                                minWidth: 0,
+                              }}
+                            >
                               {/* Inert: the row is the button that takes this tile in hand. */}
-                              {named && <CatalogNumberChips chips={named.chips} />}
-                              {(!named || named.name || named.chips.length === 0) && (
-                                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                  {named ? named.name || "(unnamed stamp)" : label}
+                              {named && (
+                                <CatalogNumberChips chips={named.chips} />
+                              )}
+                              {(!named ||
+                                named.name ||
+                                named.chips.length === 0) && (
+                                <span
+                                  style={{
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {named
+                                    ? named.name || "(unnamed stamp)"
+                                    : label}
                                 </span>
                               )}
                               {onUmbrella.has(a.tileId) && (
@@ -1539,16 +1829,29 @@ export function IssueRunDialog({
                               )}
                             </span>
                           ) : (
-                            <span style={{ color: "var(--color-error)" }}>No stamp</span>
+                            <span style={{ color: "var(--color-error)" }}>
+                              No stamp
+                            </span>
                           )}
                           {notes && (
-                            <span style={{ fontSize: "0.6875rem", color: "var(--color-text-muted)" }}>
+                            <span
+                              style={{
+                                fontSize: "0.6875rem",
+                                color: "var(--color-text-muted)",
+                              }}
+                            >
                               {notes}
                             </span>
                           )}
                           {a.stampId && repeated.has(a.stampId) && (
-                            <span style={{ fontSize: "0.6875rem", color: "var(--color-warning)" }}>
-                              <Icon name="warning" size="xs" /> Same stamp as {sameAs.join(", ")}
+                            <span
+                              style={{
+                                fontSize: "0.6875rem",
+                                color: "var(--color-warning)",
+                              }}
+                            >
+                              <Icon name="warning" size="xs" /> Same stamp as{" "}
+                              {sameAs.join(", ")}
                             </span>
                           )}
                         </span>
@@ -1603,17 +1906,37 @@ export function IssueRunDialog({
                       {umbrella ? (
                         // Not a field (#2161): the umbrella's figure follows from its variants'.
                         <UmbrellaValue
-                          value={a.stampId && field ? umbrellaValue(a.stampId, a.stampId, d) : null}
-                          entryTurn={slot.entryIndex != null && slot.entryIndex !== i ? slot.entryIndex + 1 : null}
-                          currency={runCatalog ? null : (field?.catalog?.currency ?? null)}
+                          value={
+                            a.stampId && field
+                              ? umbrellaValue(a.stampId, a.stampId, d)
+                              : null
+                          }
+                          entryTurn={
+                            slot.entryIndex != null && slot.entryIndex !== i
+                              ? slot.entryIndex + 1
+                              : null
+                          }
+                          currency={
+                            runCatalog
+                              ? null
+                              : (field?.catalog?.currency ?? null)
+                          }
                         />
                       ) : (
                         <RowValue
                           entry={slot.key != null && slot.entryIndex === i}
-                          entryTurn={slot.entryIndex != null && slot.entryIndex !== i ? slot.entryIndex + 1 : null}
+                          entryTurn={
+                            slot.entryIndex != null && slot.entryIndex !== i
+                              ? slot.entryIndex + 1
+                              : null
+                          }
                           amount={field?.value.amount ?? null}
                           reading={valueReading(slot.key)}
-                          currency={runCatalog ? null : (field?.catalog?.currency ?? null)}
+                          currency={
+                            runCatalog
+                              ? null
+                              : (field?.catalog?.currency ?? null)
+                          }
                           label={`#${i + 1} ${label} ${subjectLabel} catalog value`}
                           {...fieldProps(slot.key)}
                         />
@@ -1628,7 +1951,10 @@ export function IssueRunDialog({
                           disabled={isPending}
                           tabIndex={-1}
                           aria-label={`Take #${i + 1} out of the run`}
-                          style={{ ...TAKE_OUT_BUTTON, cursor: isPending ? "not-allowed" : "pointer" }}
+                          style={{
+                            ...TAKE_OUT_BUTTON,
+                            cursor: isPending ? "not-allowed" : "pointer",
+                          }}
                         >
                           <Icon name="close" size="sm" />
                         </button>
@@ -1638,32 +1964,46 @@ export function IssueRunDialog({
                         them (#1337): a field per variant down the tree, under the row and lined up
                         with its value, so Tab goes through them and on to the next row. */}
                     {/* Only where the umbrella has a catalogue to be priced in, as a row's field. */}
-                    {slot.variants && a.stampId && (field || valueReading(slot.key)) && (
-                      <RunVariantPrices
-                        rows={treeOf.get(a.stampId) ?? null}
-                        error={
-                          valuesRead.isError && !treeOf.has(a.stampId)
-                            ? valuesRead.error.message
-                            : null
-                        }
-                        rootId={a.stampId}
-                        variants={slot.variants}
-                        index={i}
-                        summary={umbrellaValue(a.stampId, a.stampId, d)}
-                        valueOf={(vkey) => priceField(vkey)?.value.amount ?? null}
-                        readingOf={valueReading}
-                        currencyOf={(vkey) =>
-                          runCatalog ? null : (priceField(vkey)?.catalog?.currency ?? null)
-                        }
-                        umbrellaValueOf={(id) => umbrellaValue(id, a.stampId as string, d)}
-                        labelOf={(row) => `#${i + 1} ${row.label} ${subjectLabel} catalog value`}
-                        fieldProps={fieldProps}
-                        onFullGrid={() =>
-                          fullGrid.open({ kind: "stamp", stampId: a.stampId as string, subtree: true })
-                        }
-                        disabled={isPending}
-                      />
-                    )}
+                    {slot.variants &&
+                      a.stampId &&
+                      (field || valueReading(slot.key)) && (
+                        <RunVariantPrices
+                          rows={treeOf.get(a.stampId) ?? null}
+                          error={
+                            valuesRead.isError && !treeOf.has(a.stampId)
+                              ? valuesRead.error.message
+                              : null
+                          }
+                          rootId={a.stampId}
+                          variants={slot.variants}
+                          index={i}
+                          summary={umbrellaValue(a.stampId, a.stampId, d)}
+                          valueOf={(vkey) =>
+                            priceField(vkey)?.value.amount ?? null
+                          }
+                          readingOf={valueReading}
+                          currencyOf={(vkey) =>
+                            runCatalog
+                              ? null
+                              : (priceField(vkey)?.catalog?.currency ?? null)
+                          }
+                          umbrellaValueOf={(id) =>
+                            umbrellaValue(id, a.stampId as string, d)
+                          }
+                          labelOf={(row) =>
+                            `#${i + 1} ${row.label} ${subjectLabel} catalog value`
+                          }
+                          fieldProps={fieldProps}
+                          onFullGrid={() =>
+                            fullGrid.open({
+                              kind: "stamp",
+                              stampId: a.stampId as string,
+                              subtree: true,
+                            })
+                          }
+                          disabled={isPending}
+                        />
+                      )}
                     {/* What is already held of the row's stamp, worded as the single tile's line
                         (#562), and the tile's disposition beside it (#1583): keeping or selling the
                         piece is decided here, on the row. Gone with the stamp. Copies this run creates
@@ -1709,7 +2049,15 @@ export function IssueRunDialog({
                             disabled={isPending}
                             tabIndex={-1}
                             onToggle={(flag, on) =>
-                              setOwn(a.tileId, "disposition", { ...d.disposition, [flag]: on })
+                              setOwn(
+                                a.tileId,
+                                "disposition",
+                                toggleIdentifyDisposition(
+                                  d.disposition,
+                                  flag,
+                                  on,
+                                ),
+                              )
                             }
                           />
                           {/* Each row its own *Replaces…* (#1937), beside the dispositions it
@@ -1725,11 +2073,15 @@ export function IssueRunDialog({
                               const stampId = a.stampId as string;
                               setReplaces((prev) => {
                                 const next = new Map(prev);
-                                if (itemId) next.set(a.tileId, { stampId, itemId });
+                                if (itemId)
+                                  next.set(a.tileId, { stampId, itemId });
                                 else next.delete(a.tileId);
                                 return next;
                               });
-                              if (itemId) setOwn(a.tileId, "disposition", { ...REPLACING_DISPOSITION });
+                              if (itemId)
+                                setOwn(a.tileId, "disposition", {
+                                  ...REPLACING_DISPOSITION,
+                                });
                             }}
                           />
                         </span>
@@ -1739,7 +2091,14 @@ export function IssueRunDialog({
                 );
               })}
               {removed.size > 0 && (
-                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.375rem" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: "0.375rem",
+                  }}
+                >
                   <span style={MUTED}>Taken out:</span>
                   {pieces
                     .filter((p) => removed.has(p.tileId))
@@ -1782,7 +2141,13 @@ export function IssueRunDialog({
           >
             {active && activeAssignment ? (
               <>
-                <section style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+                <section
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.375rem",
+                  }}
+                >
                   <h3 style={SECTION_HEADING}>
                     #{activeIndex + 1} — its stamp
                   </h3>
@@ -1794,7 +2159,8 @@ export function IssueRunDialog({
                         disabled={isPending}
                         style={CREATE_LINK_STYLE}
                       >
-                        Back to its turn ({labelOf(sequence[activeIndex] ?? null) ?? "no stamp"})
+                        Back to its turn (
+                        {labelOf(sequence[activeIndex] ?? null) ?? "no stamp"})
                       </button>
                     </div>
                   )}
@@ -1807,7 +2173,9 @@ export function IssueRunDialog({
                       onWatermark={setWatermarkPick}
                     />
                   )}
-                  {membersLoading && <p style={MUTED}>Loading the checklist&rsquo;s stamps…</p>}
+                  {membersLoading && (
+                    <p style={MUTED}>Loading the checklist&rsquo;s stamps…</p>
+                  )}
                   <label style={SWITCH_STYLE}>
                     <input
                       type="checkbox"
@@ -1821,9 +2189,11 @@ export function IssueRunDialog({
                     const choice = (
                       { node, depth, offChecklist }: RunRow<StampNodeData>,
                       hasBranch: boolean,
-                      folded: boolean
+                      folded: boolean,
                     ) => {
-                      const { vendorMap, primaryVendorId } = vendorsOf(node.stampId);
+                      const { vendorMap, primaryVendorId } = vendorsOf(
+                        node.stampId,
+                      );
                       return (
                         <StampChoice
                           key={node.stampId}
@@ -1847,9 +2217,16 @@ export function IssueRunDialog({
                           }
                           chosen={node.stampId === current}
                           takenBy={assignments
-                            .filter((b) => b.tileId !== active.tileId && b.stampId === node.stampId)
+                            .filter(
+                              (b) =>
+                                b.tileId !== active.tileId &&
+                                b.stampId === node.stampId,
+                            )
                             .map((b) => `#${turnOf.get(b.tileId)}`)}
-                          perforation={perforationMatches(gauge, node.attributes.perforation)}
+                          perforation={perforationMatches(
+                            gauge,
+                            node.attributes.perforation,
+                          )}
                           watermark={
                             !watermarkSeen || !node.attributes.watermark
                               ? "unknown"
@@ -1869,13 +2246,21 @@ export function IssueRunDialog({
                     // that *Hide assigned* (#1579) leaves empty keeps its heading and says so. Each
                     // part is a tree, its branches folding (#1584).
                     const tree = (rows: RunRow<StampNodeData>[]) =>
-                      unfoldedRows(rows, (id, branch) => branchFolded(folds, id, branch, current)).map(
-                        ({ row, hasBranch, folded }) => choice(row, hasBranch, folded)
+                      unfoldedRows(rows, (id, branch) =>
+                        branchFolded(folds, id, branch, current),
+                      ).map(({ row, hasBranch, folded }) =>
+                        choice(row, hasBranch, folded),
                       );
-                    const allAssigned = <p style={{ ...MUTED, fontStyle: "italic" }}>all assigned</p>;
+                    const allAssigned = (
+                      <p style={{ ...MUTED, fontStyle: "italic" }}>
+                        all assigned
+                      </p>
+                    );
                     return (
                       <>
-                        {choices.onChecklist.length > 0 && <p style={MUTED}>On the checklist</p>}
+                        {choices.onChecklist.length > 0 && (
+                          <p style={MUTED}>On the checklist</p>
+                        )}
                         {choices.onChecklist.length > 0 &&
                           listed.onChecklist.length === 0 &&
                           allAssigned}
@@ -1883,12 +2268,16 @@ export function IssueRunDialog({
                         {choices.others.map((group, i) => {
                           if (group.nodes.length === 0) return null;
                           const shown = listed.others[i].nodes;
-                          const owner = coveredIssues.find((o) => o.id === group.issueId);
+                          const owner = coveredIssues.find(
+                            (o) => o.id === group.issueId,
+                          );
                           return (
                             <Fragment key={group.issueId}>
                               <p style={{ ...MUTED, marginTop: "0.5rem" }}>
                                 Other stamps of{" "}
-                                {owner ? issueLabel(owner.name, owner.year) : "the issue"}
+                                {owner
+                                  ? issueLabel(owner.name, owner.year)
+                                  : "the issue"}
                               </p>
                               {shown.length === 0 && allAssigned}
                               {tree(shown)}
@@ -1900,11 +2289,20 @@ export function IssueRunDialog({
                   })()}
                 </section>
 
-                <section style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                  <h3 style={SECTION_HEADING}>#{activeIndex + 1} — its own details</h3>
+                <section
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.5rem",
+                  }}
+                >
+                  <h3 style={SECTION_HEADING}>
+                    #{activeIndex + 1} — its own details
+                  </h3>
                   <p style={MUTED}>
-                    Everything follows <em>For all tiles</em> unless this tile has its own value — and
-                    its own value stays when the shared one changes.
+                    Everything follows <em>For all tiles</em> unless this tile
+                    has its own value — and its own value stays when the shared
+                    one changes.
                   </p>
                   {/* What describes the piece first, then its faults and tags with it, then where it
                       goes (#1593, #1599). */}
@@ -1913,7 +2311,13 @@ export function IssueRunDialog({
                     .map((field) => ownField(field, active.tileId))}
                   {/* The tile's faults and tags side by side, each half the row (#1640), as in the
                       condition step: both are short lists of chips. */}
-                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "0.5rem",
+                      alignItems: "flex-start",
+                    }}
+                  >
                     {/* The tile's faults (#1558) — its own and nothing else, so no *as for all*: a
                         fault belongs to one piece. Opened on the faults marked on the tile. */}
                     <div
@@ -1933,10 +2337,14 @@ export function IssueRunDialog({
                         }}
                       >
                         <strong>Faults</strong>
-                        <span style={{ color: "var(--color-text-muted)" }}> — this tile&apos;s only</span>
+                        <span style={{ color: "var(--color-text-muted)" }}>
+                          {" "}
+                          — this tile&apos;s only
+                        </span>
                         <SeedOriginNote
                           origin={
-                            !faults.has(active.tileId) && markFaultIds(active.mark).length > 0
+                            !faults.has(active.tileId) &&
+                            markFaultIds(active.mark).length > 0
                               ? "marked"
                               : null
                           }
@@ -1950,12 +2358,18 @@ export function IssueRunDialog({
                           name={null}
                           initialFaults={faultsOf(active).flatMap((f) => {
                             if (f.id === null) return [f];
-                            const fault = faultDictionary.find((d) => d.id === f.id);
-                            return fault ? [{ id: fault.id, name: fault.name }] : [];
+                            const fault = faultDictionary.find(
+                              (d) => d.id === f.id,
+                            );
+                            return fault
+                              ? [{ id: fault.id, name: fault.name }]
+                              : [];
                           })}
                           disabled={isPending}
                           onChange={(entries) =>
-                            setFaults((prev) => new Map(prev).set(active.tileId, entries))
+                            setFaults((prev) =>
+                              new Map(prev).set(active.tileId, entries),
+                            )
                           }
                         />
                       ) : (
@@ -1976,7 +2390,9 @@ export function IssueRunDialog({
                             padding: "0.375rem 0.5rem",
                             borderRadius: "0.375rem",
                             border: `1px solid ${isOwn ? "var(--color-accent)" : "var(--color-border)"}`,
-                            background: isOwn ? "var(--color-accent-soft)" : "transparent",
+                            background: isOwn
+                              ? "var(--color-accent-soft)"
+                              : "transparent",
                           }}
                         >
                           <div
@@ -1991,12 +2407,16 @@ export function IssueRunDialog({
                           >
                             <span style={{ flex: 1, minWidth: 0 }}>
                               <strong>Tags</strong>
-                              <span style={{ color: "var(--color-text-muted)" }}>
+                              <span
+                                style={{ color: "var(--color-text-muted)" }}
+                              >
                                 {isOwn ? " — this tile's own" : " — as for all"}
                               </span>
                               <SeedOriginNote
                                 origin={
-                                  isOwn && !tagsTouched.has(tileId) && markTagIds(active.mark).length > 0
+                                  isOwn &&
+                                  !tagsTouched.has(tileId) &&
+                                  markTagIds(active.mark).length > 0
                                     ? "marked"
                                     : null
                                 }
@@ -2012,10 +2432,16 @@ export function IssueRunDialog({
                                     next.delete(tileId);
                                     return next;
                                   });
-                                  setTagsTouched((prev) => new Set(prev).add(tileId));
+                                  setTagsTouched((prev) =>
+                                    new Set(prev).add(tileId),
+                                  );
                                   setTagResets((n) => n + 1);
                                 }}
-                                style={{ ...CREATE_LINK_STYLE, border: "none", padding: 0 }}
+                                style={{
+                                  ...CREATE_LINK_STYLE,
+                                  border: "none",
+                                  padding: 0,
+                                }}
                               >
                                 As for all
                               </button>
@@ -2034,9 +2460,14 @@ export function IssueRunDialog({
                               hint={null}
                               onChange={(entries) => {
                                 setOwnTags((prev) =>
-                                  new Map(prev).set(tileId, ownTagsFrom(sharedTags, entries))
+                                  new Map(prev).set(
+                                    tileId,
+                                    ownTagsFrom(sharedTags, entries),
+                                  ),
                                 );
-                                setTagsTouched((prev) => new Set(prev).add(tileId));
+                                setTagsTouched((prev) =>
+                                  new Set(prev).add(tileId),
+                                );
                               }}
                             />
                           ) : (
@@ -2073,7 +2504,9 @@ export function IssueRunDialog({
             <span
               style={{
                 fontSize: "0.8125rem",
-                color: canConfirm ? "var(--color-text-secondary)" : "var(--color-warning)",
+                color: canConfirm
+                  ? "var(--color-text-secondary)"
+                  : "var(--color-warning)",
               }}
             >
               {summary}
@@ -2103,7 +2536,9 @@ export function IssueRunDialog({
           mode="add"
           collectionId={collectionId}
           issues={[issue]}
-          areaVendors={[...maps.vendorMapFor(issue.collectionAreaId, issue.id).values()]}
+          areaVendors={[
+            ...maps.vendorMapFor(issue.collectionAreaId, issue.id).values(),
+          ]}
           prefilledIssueId={issue.id}
           prefilledParentStampId={null}
           prefilledChecklistIds={[checklistId]}
@@ -2151,7 +2586,7 @@ export function IssueRunDialog({
             scanning={scanning}
             onClose={() => setComparingId(null)}
           />,
-          document.body
+          document.body,
         )}
       {/* An umbrella row's *Full grid…* (#2161) — the grid portals itself out of the panel. */}
       {fullGrid.dialog}
@@ -2323,7 +2758,9 @@ function RowValue({
               border: `1px solid ${empty ? "var(--color-warning)" : "var(--color-border-strong)"}`,
             }}
           />
-          {currency && <span style={{ color: "var(--color-text-muted)" }}>{currency}</span>}
+          {currency && (
+            <span style={{ color: "var(--color-text-muted)" }}>{currency}</span>
+          )}
         </>
       ) : entryTurn != null ? (
         <>
@@ -2336,12 +2773,18 @@ function RowValue({
               textAlign: "right",
               fontSize: "0.875rem",
               fontVariantNumeric: "tabular-nums",
-              color: empty ? "var(--color-warning)" : "var(--color-text-secondary)",
+              color: empty
+                ? "var(--color-warning)"
+                : "var(--color-text-secondary)",
             }}
           >
             {empty ? "—" : amount}
           </span>
-          <span style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}>as #{entryTurn}</span>
+          <span
+            style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}
+          >
+            as #{entryTurn}
+          </span>
         </>
       ) : null}
     </span>
@@ -2409,9 +2852,17 @@ function UmbrellaValue({
             </span>
           </Tooltip>
           {entryTurn != null ? (
-            <span style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}>as #{entryTurn}</span>
+            <span
+              style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}
+            >
+              as #{entryTurn}
+            </span>
           ) : (
-            currency && <span style={{ color: "var(--color-text-muted)" }}>{currency}</span>
+            currency && (
+              <span style={{ color: "var(--color-text-muted)" }}>
+                {currency}
+              </span>
+            )
           )}
         </>
       )}
@@ -2495,14 +2946,20 @@ function RunVariantPrices({
       >
         <span style={{ flex: 1, minWidth: 0 }}>
           {error && !rows ? (
-            <span style={{ color: "var(--color-error)" }}>Its variants could not be read: {error}</span>
-          ) : !rows
-            ? "Reading its variants…"
-            : summary && summary.variantCount > 0
-              ? summary.unpricedCount === 0
-                ? `Variant prices · all ${summary.variantCount} priced`
-                : `Variant prices · ${summary.unpricedCount} of ${summary.variantCount} unpriced`
-              : "Variant prices"}
+            <span style={{ color: "var(--color-error)" }}>
+              Its variants could not be read: {error}
+            </span>
+          ) : !rows ? (
+            "Reading its variants…"
+          ) : summary && summary.variantCount > 0 ? (
+            summary.unpricedCount === 0 ? (
+              `Variant prices · all ${summary.variantCount} priced`
+            ) : (
+              `Variant prices · ${summary.unpricedCount} of ${summary.variantCount} unpriced`
+            )
+          ) : (
+            "Variant prices"
+          )}
         </span>
         <Tooltip content="Every condition, certificate and format of this tree, and the umbrella's own override.">
           <DialogSecondaryButton
@@ -2510,7 +2967,11 @@ function RunVariantPrices({
             disabled={disabled || !rows}
             // Out of the Tab order: nothing sits between two values (#1223).
             tabIndex={-1}
-            style={{ minHeight: "1.5rem", padding: "0 0.5rem", fontSize: "0.75rem" }}
+            style={{
+              minHeight: "1.5rem",
+              padding: "0 0.5rem",
+              fontSize: "0.75rem",
+            }}
           >
             <Icon name="prices" size="xs" /> Full grid…
           </DialogSecondaryButton>
@@ -2522,7 +2983,10 @@ function RunVariantPrices({
           const row = rows.find((r) => r.stampId === v.stampId);
           if (!row) return null;
           return (
-            <div key={v.stampId} style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+            <div
+              key={v.stampId}
+              style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}
+            >
               <span
                 style={{
                   flex: 1,
@@ -2535,13 +2999,30 @@ function RunVariantPrices({
                 }}
               >
                 <span style={{ fontWeight: 500 }}>{row.label}</span>
-                {row.name && <span style={{ color: "var(--color-text-muted)" }}> {row.name}</span>}
+                {row.name && (
+                  <span style={{ color: "var(--color-text-muted)" }}>
+                    {" "}
+                    {row.name}
+                  </span>
+                )}
                 {!row.identified && (
-                  <span style={{ color: "var(--color-text-muted)", fontStyle: "italic" }}> umbrella</span>
+                  <span
+                    style={{
+                      color: "var(--color-text-muted)",
+                      fontStyle: "italic",
+                    }}
+                  >
+                    {" "}
+                    umbrella
+                  </span>
                 )}
               </span>
               {v.entryIndex === null ? (
-                <UmbrellaValue value={umbrellaValueOf(v.stampId)} entryTurn={null} currency={null} />
+                <UmbrellaValue
+                  value={umbrellaValueOf(v.stampId)}
+                  entryTurn={null}
+                  currency={null}
+                />
               ) : (
                 <RowValue
                   entry={v.entryIndex === index}
@@ -2723,7 +3204,10 @@ function LocationFields({
 }) {
   if (locations.length === 0) {
     return (
-      <p style={MUTED}>No locations defined yet. Add some on the Locations screen to file copies away.</p>
+      <p style={MUTED}>
+        No locations defined yet. Add some on the Locations screen to file
+        copies away.
+      </p>
     );
   }
   return (
@@ -2735,7 +3219,10 @@ function LocationFields({
           name={name}
           selectedId={value.locationId}
           onSelectedIdChange={(locationId) =>
-            onChange({ locationId, locationRef: locationId ? value.locationRef : "" })
+            onChange({
+              locationId,
+              locationRef: locationId ? value.locationRef : "",
+            })
           }
           onlyAssignableSelectable
           disabled={disabled}
@@ -2794,7 +3281,12 @@ function StampChoice({
   // The caret sits beside the row's button rather than in it, so folding never picks the stamp.
   return (
     <div
-      style={{ display: "flex", alignItems: "center", gap: "0.25rem", marginLeft: `${depth * 1.25}rem` }}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "0.25rem",
+        marginLeft: `${depth * 1.25}rem`,
+      }}
     >
       {/* The caret's cell runs the row's full height (#1589). */}
       {fold ? (
@@ -2814,41 +3306,94 @@ function StampChoice({
           padding: "0.35rem 0.5rem",
           borderRadius: "0.375rem",
           border: `1px solid ${chosen ? "var(--color-accent)" : "var(--color-border)"}`,
-          background: chosen ? "var(--color-accent-soft)" : "var(--color-bg-elevated)",
+          background: chosen
+            ? "var(--color-accent-soft)"
+            : "var(--color-bg-elevated)",
           color: "var(--color-text-primary)",
           font: "inherit",
           fontSize: "0.8125rem",
           cursor: disabled ? "not-allowed" : "pointer",
         }}
       >
-        <div style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem" }}>
-          <PhotoThumb collectionId={collectionId} photos={node.photos} reserveWhenEmpty />
+        <div
+          style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem" }}
+        >
+          <PhotoThumb
+            collectionId={collectionId}
+            photos={node.photos}
+            reserveWhenEmpty
+          />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>
+            <span
+              style={{
+                display: "block",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
               <StampTitle node={node} />
               {node.isUmbrella && (
-                <span style={{ color: "var(--color-text-muted)" }}> — unknown variant</span>
+                <span style={{ color: "var(--color-text-muted)" }}>
+                  {" "}
+                  — unknown variant
+                </span>
               )}
-              {chosen && <span style={{ color: "var(--color-accent)" }}> — this tile</span>}
+              {chosen && (
+                <span style={{ color: "var(--color-accent)" }}>
+                  {" "}
+                  — this tile
+                </span>
+              )}
             </span>
             {(offChecklist || takenBy.length > 0) && (
-              <span style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem", marginTop: "0.2rem" }}>
+              <span
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "0.25rem",
+                  marginTop: "0.2rem",
+                }}
+              >
                 {offChecklist && (
-                  <span style={{ ...ROW_CHIP, fontSize: "0.6875rem" }}>not on the checklist</span>
+                  <span style={{ ...ROW_CHIP, fontSize: "0.6875rem" }}>
+                    not on the checklist
+                  </span>
                 )}
                 {takenBy.length > 0 && (
-                  <span style={{ ...ROW_CHIP, fontSize: "0.6875rem" }}>taken by {takenBy.join(", ")}</span>
+                  <span style={{ ...ROW_CHIP, fontSize: "0.6875rem" }}>
+                    taken by {takenBy.join(", ")}
+                  </span>
                 )}
               </span>
             )}
-            <StampDetailLine collectionId={collectionId} node={node} vendorMap={vendorMap} primaryVendorId={primaryVendorId} />
+            <StampDetailLine
+              collectionId={collectionId}
+              node={node}
+              vendorMap={vendorMap}
+              primaryVendorId={primaryVendorId}
+            />
             {(perforation !== "unknown" || watermark !== "unknown") && (
-              <span style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem", marginTop: "0.2rem" }}>
+              <span
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "0.25rem",
+                  marginTop: "0.2rem",
+                }}
+              >
                 {perforation !== "unknown" && node.attributes.perforation && (
-                  <MeasuredMark match={perforation} label={node.attributes.perforation} what="perforation" />
+                  <MeasuredMark
+                    match={perforation}
+                    label={node.attributes.perforation}
+                    what="perforation"
+                  />
                 )}
                 {watermark !== "unknown" && node.attributes.watermark && (
-                  <MeasuredMark match={watermark} label={node.attributes.watermark} what="watermark" />
+                  <MeasuredMark
+                    match={watermark}
+                    label={node.attributes.watermark}
+                    what="watermark"
+                  />
                 )}
               </span>
             )}
