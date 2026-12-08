@@ -7,6 +7,7 @@ import { saleChoicePrompt } from "@/lib/sale-share-rules";
 import type { SaleShareLabels } from "@/lib/sale-share-labels";
 import { SharePhotos } from "@/app/share/share-photos";
 import { CopyViewer } from "./copy-viewer";
+import { useChoiceProgress } from "./confirm-choice";
 
 // **Which of these copies would you like?** (#699) — the buyer's half, and the only client code on
 // this page.
@@ -71,6 +72,8 @@ export function LineSetChoice({
   const answered = line.options.find((option) => option.chosen) ?? null;
   const [picked, setPicked] = useState<string | null>(answered?.offerSetId ?? null);
   const [state, setState] = useState<SaveState>({ kind: "idle" });
+  /** The confirm panel (#2910), told of each saved pick so its *no pick yet* warning stays true. */
+  const progress = useChoiceProgress();
   /** What the viewer shows (#2898): one copy, or the two being compared; null while closed. */
   const [viewing, setViewing] = useState<SaleShareCopyView[] | null>(null);
   /** The options put in the comparison, in the order pressed, at most two. Offered only where every option
@@ -105,6 +108,7 @@ export function LineSetChoice({
       const saved = await postChoice(token, line.lineId, offerSetId, labels.saveFailed);
       setPicked(saved);
       setState({ kind: "saved" });
+      progress?.markAnswered(line.lineId);
     } catch (error) {
       // Back to what the server last said, so the page does not keep a choice the order never took.
       setPicked(previous);

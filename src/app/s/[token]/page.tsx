@@ -18,6 +18,8 @@ import {
 import { SALE_SHARE_STYLESHEET } from "./share-styles";
 import { LineSetChoice } from "./sale-choice";
 import { ChoiceCountdown } from "./choice-countdown";
+import { ChoiceConfirm } from "./confirm-choice";
+import { Icon } from "@/app/icons";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { ROW_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
@@ -111,6 +113,20 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
   // the buyer has no way to tell the two apart and nothing they could do differently either.
   if (!view) return <Refusal labels={labels} message={labels.refusalUnknown} />;
 
+  const lineSections = view.lines.map((line) => (
+    <section key={line.lineId} className="ss-line">
+      <LineHead line={line} labels={labels} />
+      <LineSetChoice
+        token={token}
+        line={line}
+        open={view.open}
+        language={language}
+        labels={labels}
+        scanning={view.scanning}
+      />
+    </section>
+  ));
+
   return (
     <>
       <style>{SALE_SHARE_STYLESHEET}</style>
@@ -146,8 +162,19 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
                 )}
               </>
             ) : (
-              <div className="ss-closed" role="status">
-                <Lock className="ss-closed-icon" size={22} strokeWidth={2} aria-hidden="true" />
+              <div
+                className="ss-closed"
+                role="status"
+                data-confirmed={view.confirmed ? "true" : undefined}
+              >
+                {view.confirmed ? (
+                  // The buyer's own confirmation (#2910): a tick, not a lock — nothing was taken away.
+                  <span className="ss-closed-icon">
+                    <Icon name="check" size="lg" />
+                  </span>
+                ) : (
+                  <Lock className="ss-closed-icon" size={22} strokeWidth={2} aria-hidden="true" />
+                )}
                 <div>
                   <p className="ss-closed-title">{view.closedTitle}</p>
                   <p className="ss-closed-text">{view.closedMessage}</p>
@@ -155,19 +182,19 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
               </div>
             )}
             <hr className="ts-rule" />
-            {view.lines.map((line) => (
-              <section key={line.lineId} className="ss-line">
-                <LineHead line={line} labels={labels} />
-                <LineSetChoice
-                  token={token}
-                  line={line}
-                  open={view.open}
-                  language={language}
-                  labels={labels}
-                  scanning={view.scanning}
-                />
-              </section>
-            ))}
+            {view.open ? (
+              // *Done choosing?* under the lines (#2910): the buyer can close the choice early so the
+              // parcel can be packed sooner.
+              <ChoiceConfirm
+                token={token}
+                unansweredLineIds={view.lines.filter((line) => !line.answered).map((line) => line.lineId)}
+                labels={labels}
+              >
+                {lineSections}
+              </ChoiceConfirm>
+            ) : (
+              lineSections
+            )}
           </>
         )}
         <LanguageSwitch current={language} label={labels.language} />

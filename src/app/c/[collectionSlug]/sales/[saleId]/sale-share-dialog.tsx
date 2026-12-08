@@ -20,7 +20,11 @@ import {
 import { formControl } from "@/app/control-style";
 import { Icon } from "@/app/icons";
 import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
-import { fromLocalInputValue, toLocalInputValue } from "@/app/c/[collectionSlug]/auctions/auction-format";
+import {
+  formatInstant,
+  fromLocalInputValue,
+  toLocalInputValue,
+} from "@/app/c/[collectionSlug]/auctions/auction-format";
 import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-visits";
 import { languageLabel, normalizeLanguage } from "@/lib/languages";
 import { hasSaleShareLabels, SALE_SHARE_LANGUAGES } from "@/lib/sale-share-labels";
@@ -252,6 +256,9 @@ export function SaleShareDialog({
   // until then.
   const [lockedOverride, setLockedOverride] = useState<boolean | null>(null);
   const choiceLocked = lockedOverride ?? share?.choiceLockedAt != null;
+  // The buyer's own confirmation (#2910) closes the choice through the same lock; *Open* clears both,
+  // so once the seller has reopened it from here the confirmation is no longer said.
+  const confirmedAt = choiceLocked && lockedOverride === null ? (share?.choiceConfirmedAt ?? null) : null;
   // The language the page opens in (#2759): the link's own once it has one, else the default for this
   // buyer. The buyer can switch on the page; this is only where it starts.
   const [language, setLanguage] = useState<string>(
@@ -429,14 +436,17 @@ export function SaleShareDialog({
                     Buyer&apos;s choice
                     <InfoHint>
                       Open: the buyer can pick and change copies until you lock it or mark the sale
-                      packed. Locked: the buyer still sees what they picked but cannot change it. Saved
-                      as soon as you click.
+                      packed. Locked: the buyer still sees what they picked but cannot change it. The
+                      buyer can also lock it themselves by confirming the choice as final; Open
+                      reopens it. Saved as soon as you click.
                     </InfoHint>
                   </div>
                   <p style={META}>
-                    {choiceLocked
-                      ? "Buyer sees the picks but can’t change them"
-                      : "Buyer can still change picks"}
+                    {confirmedAt
+                      ? `Buyer confirmed the choice ${formatInstant(confirmedAt)}`
+                      : choiceLocked
+                        ? "Buyer sees the picks but can’t change them"
+                        : "Buyer can still change picks"}
                   </p>
                 </div>
                 {/* A two-way switch rather than one *Lock choice* button: the state is what the

@@ -139,6 +139,33 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
 .ss-closed-icon { flex: 0 0 auto; color: var(--color-warning); margin-top: 0.1rem; }
 .ss-closed-title { margin: 0; font-size: 1rem; font-weight: 700; color: var(--color-warning); }
 .ss-closed-text { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--color-text-primary); }
+/* The buyer's own confirmation (#2910) closed it: the same banner, in the success colours, since
+   nothing went wrong. */
+.ss-closed[data-confirmed="true"] {
+  border-color: var(--color-success-border);
+  background: var(--color-success-soft);
+}
+.ss-closed[data-confirmed="true"] .ss-closed-icon,
+.ss-closed[data-confirmed="true"] .ss-closed-title { color: var(--color-success); }
+/* *Done choosing?* (#2910): under the lines while the choice is open, with the confirm step in place. */
+.ss-confirm {
+  margin-top: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: var(--color-bg-elevated);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+}
+.ss-confirm-text { flex: 1 1 18rem; min-width: 0; }
+.ss-confirm-title { margin: 0; font-size: 1rem; font-weight: 700; color: var(--color-text-primary); }
+.ss-confirm-note { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--color-text-secondary); }
+.ss-confirm-warn { margin: 0.375rem 0 0; font-size: 0.875rem; color: var(--color-warning); }
+.ss-confirm-actions { display: flex; gap: 0.5rem; flex: 0 0 auto; }
+.ss-confirm .ss-btn { font-size: 0.875rem; padding: 0.45rem 1rem; }
+.ss-confirm .ss-btn:disabled { opacity: 0.6; cursor: default; }
 /* The time left to choose (#2886), while an open link has an expiry: the banner's shape in the info
    colours, since nothing is closed yet. */
 .ss-countdown {

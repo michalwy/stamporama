@@ -129,7 +129,8 @@ export function canChooseSaleSet(status: SaleStatus): boolean {
 
 /**
  * **Whether the buyer may still choose on this link** — the sale's status ({@link canChooseSaleSet}),
- * the seller's own lock (#2802) and the link's expiry (#2886), all of which must leave it open.
+ * the seller's own lock (#2802) and the link's expiry (#2886), all of which must leave it open. The
+ * buyer's own confirmation (#2910) sets the lock, so it needs no argument of its own here.
  *
  * The lock is the seller saying *I have started packing* before the status says so: the link keeps
  * working and keeps showing what was picked, it just takes no new pick. A passed expiry closes it the
@@ -142,18 +143,21 @@ export function isSaleChoiceOpen(status: SaleStatus, choiceLocked: boolean, expi
 /** Said in place of the picker once the window has closed, so a buyer is told why rather than left
  *  looking for a control that is not there. Names the step that closed it, since *packed* and *sent*
  *  are different news about the same parcel. A status that has closed the question is the more
- *  telling news, so it wins over the seller's lock (#2802) and the expiry (#2886), which are said
- *  only while the status alone would still have taken a pick — the lock first, being the seller's
- *  own act. */
+ *  telling news, so it wins over the buyer's confirmation (#2910), the seller's lock (#2802) and the
+ *  expiry (#2886), which are said only while the status alone would still have taken a pick. The
+ *  buyer's own confirmation comes first of those — it is what set the lock, and the buyer should
+ *  recognise their own act — then the lock, being the seller's, then the expiry. */
 export function describeSaleChoiceClosed(
   status: SaleStatus,
   language?: string | null,
   choiceLocked = false,
-  expired = false
+  expired = false,
+  confirmed = false
 ): string {
   const labels = saleShareLabels(language);
   if (status === "packed") return labels.closedPacked;
   if (status === "sent" || status === "received") return labels.closedSent;
+  if (confirmed && canChooseSaleSet(status)) return labels.closedConfirmed;
   if (choiceLocked && canChooseSaleSet(status)) return labels.closedLocked;
   if (expired && canChooseSaleSet(status)) return labels.closedExpired;
   // Not reachable while `canChooseSaleSet` and this function agree on the lifecycle, and stated
@@ -162,19 +166,20 @@ export function describeSaleChoiceClosed(
   return labels.closedSettled;
 }
 
-/** The closed banner's title (#2828): *Choice locked* only where the seller's lock or the link's
- *  expiry (#2886) is what closed the question, the cases `describeSaleChoiceClosed` names them in;
- *  *Choice closed* otherwise. */
+/** The closed banner's title (#2828): *Choice confirmed* where the buyer's own confirmation closed
+ *  the question (#2910), *Choice locked* where the seller's lock or the link's expiry (#2886) did —
+ *  the cases `describeSaleChoiceClosed` names them in — and *Choice closed* otherwise. */
 export function describeSaleChoiceClosedTitle(
   status: SaleStatus,
   language?: string | null,
   choiceLocked = false,
-  expired = false
+  expired = false,
+  confirmed = false
 ): string {
   const labels = saleShareLabels(language);
-  return (choiceLocked || expired) && canChooseSaleSet(status)
-    ? labels.closedTitleLocked
-    : labels.closedTitle;
+  if (!canChooseSaleSet(status)) return labels.closedTitle;
+  if (confirmed) return labels.closedTitleConfirmed;
+  return choiceLocked || expired ? labels.closedTitleLocked : labels.closedTitle;
 }
 
 /**

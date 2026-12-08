@@ -14,9 +14,11 @@ import {
 } from "../../src/lib/sale-share";
 import {
   canServeSaleSharePhoto,
+  confirmBuyerChoice,
   readSaleShareView,
   saveBuyerSetChoice,
 } from "../../src/lib/sale-share-choice";
+import { salesWithConfirmedBuyerChoice } from "../../src/lib/sales";
 
 // The buyer chooses their own copy through a share link (#699).
 //
@@ -567,6 +569,101 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.equal(again.ok && again.access.expired, false);
       await saveBuyerSetChoice(again.ok ? again.access : null!, lineId, setIds[1]);
       assert.equal((await lineOf(lineId)).offerSetId, setIds[1]);
+    });
+  });
+
+  describe("the buyer's confirmation (#2910)", () => {
+    it("closes the choice like the seller's lock, under a banner that names the buyer's own act", async () => {
+      const { saleId, lineId, setIds } = await saleWithPendingLine();
+      const { token, access: before } = await access(saleId);
+      await saveBuyerSetChoice(before, lineId, setIds[2]);
+
+      const { confirmedAt } = await confirmBuyerChoice(before);
+
+      const verified = await verifySaleShareToken(token);
+      assert.equal(verified.ok, true, "the page still opens");
+      const confirmed = verified.ok ? verified.access : null!;
+      assert.equal(confirmed.choiceLocked, true, "confirming sets the lock");
+      assert.equal(confirmed.choiceConfirmed, true);
+
+      const view = await readSaleShareView(confirmed, "pl");
+      assert.equal(view?.open, false);
+      assert.equal(view?.confirmed, true);
+      assert.equal(view?.closedTitle, "Wybór potwierdzony");
+      assert.match(view?.closedMessage ?? "", /potwierdzony/);
+      assert.deepEqual(
+        view?.lines[0].options.filter((o) => o.chosen).map((o) => o.offerSetId),
+        [setIds[2]],
+        "the buyer still sees what they picked"
+      );
+
+      // Enforced by the server: no pick and no second confirmation.
+      await assert.rejects(() => saveBuyerSetChoice(confirmed, lineId, setIds[1]), /confirmed/);
+      await assert.rejects(() => confirmBuyerChoice(confirmed), /confirmed/);
+      assert.equal((await lineOf(lineId)).offerSetId, setIds[2]);
+
+      // The seller sees it, and when.
+      const share = (await getSaleDetail(userId, saleId))?.share;
+      assert.equal(share?.choiceConfirmedAt, confirmedAt);
+      assert.equal(share?.choiceLockedAt, confirmedAt);
+      assert.equal((await readSaleShareLink(userId, saleId))?.choiceConfirmedAt, confirmedAt);
+    });
+
+    it("is listed for the seller until the parcel is packed", async () => {
+      const { saleId } = await saleWithPendingLine();
+      const { access: a } = await access(saleId);
+      const listed = async () =>
+        (await salesWithConfirmedBuyerChoice(userId, collectionId, 100)).sales.some((s) => s.id === saleId);
+      assert.equal(await listed(), false);
+      await confirmBuyerChoice(a);
+      assert.equal(await listed(), true);
+      await setSaleStatus(userId, saleId, "packed");
+      assert.equal(await listed(), false, "packed: nothing left to wait for");
+      await assert.rejects(() => salesWithConfirmedBuyerChoice("someone-else", collectionId, 10));
+    });
+
+    it("is reopened, confirmation and all, by the seller's Open", async () => {
+      const { saleId, lineId, setIds } = await saleWithPendingLine();
+      const { access: a } = await access(saleId);
+      await confirmBuyerChoice(a);
+
+      const reopened = await setSaleShareChoiceLocked(userId, saleId, false);
+      assert.equal(reopened.choiceLockedAt, null);
+      assert.equal(reopened.choiceConfirmedAt, null, "Open clears the buyer's confirmation too");
+
+      const { access: open } = await access(saleId);
+      assert.equal(open.choiceLocked, false);
+      assert.equal(open.choiceConfirmed, false);
+      await saveBuyerSetChoice(open, lineId, setIds[1]);
+      assert.equal((await lineOf(lineId)).offerSetId, setIds[1]);
+      // And the buyer can confirm again.
+      await confirmBuyerChoice(open);
+    });
+
+    it("is refused once the choice is closed by the seller, the expiry or the parcel", async () => {
+      const locked = await saleWithPendingLine();
+      const { access: lockedAccess } = await access(locked.saleId);
+      await setSaleShareChoiceLocked(userId, locked.saleId, true);
+      const { access: afterLock } = await access(locked.saleId);
+      await assert.rejects(() => confirmBuyerChoice(afterLock), /locked/);
+      // A page read before the lock landed is refused too: the write only takes a clear lock.
+      await assert.rejects(() => confirmBuyerChoice(lockedAccess), /locked/);
+      assert.equal((await readSaleShareLink(userId, locked.saleId))?.choiceConfirmedAt, null);
+
+      const expired = await saleWithPendingLine();
+      const { token } = await createSaleShareToken(userId, expired.saleId, {
+        expiresAt: new Date("2020-01-01"),
+      });
+      const verified = await verifySaleShareToken(token);
+      await assert.rejects(
+        () => confirmBuyerChoice(verified.ok ? verified.access : null!),
+        /time for choosing has ended/
+      );
+
+      const packed = await saleWithPendingLine();
+      await setSaleStatus(userId, packed.saleId, "packed");
+      const { access: packedAccess } = await access(packed.saleId);
+      await assert.rejects(() => confirmBuyerChoice(packedAccess), /packed/);
     });
   });
 

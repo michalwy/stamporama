@@ -67,11 +67,12 @@ export function ChoiceCountdown({
     return () => window.clearInterval(retry);
   }, [runOut, router]);
 
-  const date = new Intl.DateTimeFormat(language, {
-    dateStyle: "long",
-    timeStyle: "short",
-    ...(local ? {} : { timeZone: "UTC" }),
-  }).format(new Date(closes));
+  // The day and the time apart, joined by a comma (*10 grudnia 2026, 15:00*, #2910): run together, as
+  // `dateStyle` + `timeStyle` give them in several languages, the time reads like part of the date.
+  const zone = local ? {} : { timeZone: "UTC" };
+  const date = `${new Intl.DateTimeFormat(language, { dateStyle: "long", ...zone }).format(
+    new Date(closes)
+  )}, ${new Intl.DateTimeFormat(language, { timeStyle: "short", ...zone }).format(new Date(closes))}`;
 
   return (
     <div className="ss-countdown" role="timer" aria-live="off">

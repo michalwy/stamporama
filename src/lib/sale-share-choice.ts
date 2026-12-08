@@ -12,6 +12,7 @@ import { photoScaleOf, resolvePhotoScale } from "./photo-scale";
 import { getScanningSetup } from "./scanning-profiles";
 import type { ScanningProfileView, ScanningSetup } from "./scanning-profile";
 import {
+  canChooseSaleSet,
   describeSaleChoiceClosed,
   describeSaleChoiceClosedTitle,
   isSaleChoiceOpen,
@@ -123,6 +124,9 @@ export interface SaleShareView {
   closedMessage: string | null;
   /** The closed banner's title (#2828), null while open. */
   closedTitle: string | null;
+  /** True when what closed the question is the buyer's own confirmation (#2910), which the banner
+   *  draws in the success colours rather than as a lock. */
+  confirmed: boolean;
   /** When the choice closes by the link's expiry (#2886), ISO — set only while the choice is open
    *  and the link has an expiry, which is when the page shows its countdown. */
   closesAt: string | null;
@@ -274,10 +278,23 @@ export async function readSaleShareView(
     open,
     closedMessage: open
       ? null
-      : describeSaleChoiceClosed(access.status, language, access.choiceLocked, access.expired),
+      : describeSaleChoiceClosed(
+          access.status,
+          language,
+          access.choiceLocked,
+          access.expired,
+          access.choiceConfirmed
+        ),
     closedTitle: open
       ? null
-      : describeSaleChoiceClosedTitle(access.status, language, access.choiceLocked, access.expired),
+      : describeSaleChoiceClosedTitle(
+          access.status,
+          language,
+          access.choiceLocked,
+          access.expired,
+          access.choiceConfirmed
+        ),
+    confirmed: !open && access.choiceConfirmed && canChooseSaleSet(access.status),
     closesAt: open && access.expiresAt ? access.expiresAt.toISOString() : null,
     scanning: viewer.scanning,
     readAt: new Date().toISOString(),
@@ -471,7 +488,13 @@ export async function saveBuyerSetChoice(
 ): Promise<{ offerSetId: string }> {
   if (!isSaleChoiceOpen(access.status, access.choiceLocked, access.expired)) {
     throw new Error(
-      describeSaleChoiceClosed(access.status, "en", access.choiceLocked, access.expired)
+      describeSaleChoiceClosed(
+        access.status,
+        "en",
+        access.choiceLocked,
+        access.expired,
+        access.choiceConfirmed
+      )
     );
   }
 
@@ -491,6 +514,44 @@ export async function saveBuyerSetChoice(
 
   await swapSaleLineSet(access.ownerId, lineId, offerSetId, { byBuyer: true });
   return { offerSetId };
+}
+
+/**
+ * **The buyer marks the choice as final** (#2910; the owner, 2026-12-08): *I am done choosing*, so the
+ * seller can pack without waiting for the link's expiry.
+ *
+ * It closes the choice the way the seller's lock does (#2802) — by setting that same lock — so every
+ * reader of the lock (the page, the choice route, the seller's dialog) treats it alike with nothing
+ * new to learn, and `choiceConfirmedAt` beside it says the lock is the buyer's: the page's banner
+ * names it, the seller's screens show when. The seller's *Open* clears both (`setSaleShareChoiceLocked`).
+ *
+ * Refused while the choice is already closed — packed or later, locked, or expired — by the same
+ * `isSaleChoiceOpen` the pick is refused by, so a confirmation never lands on a question somebody else
+ * has closed. The write is conditional on the lock still being clear, so a seller locking in the same
+ * moment wins and keeps their own time. Lines the buyer left unanswered stay as they are, for the
+ * seller to settle: the confirm step tells the buyer so before they confirm.
+ */
+export async function confirmBuyerChoice(access: SaleShareAccess): Promise<{ confirmedAt: string }> {
+  if (!isSaleChoiceOpen(access.status, access.choiceLocked, access.expired)) {
+    throw new Error(
+      describeSaleChoiceClosed(
+        access.status,
+        "en",
+        access.choiceLocked,
+        access.expired,
+        access.choiceConfirmed
+      )
+    );
+  }
+  const now = new Date();
+  const written = await prisma.saleShareToken.updateMany({
+    where: { saleId: access.saleId, choiceLockedAt: null },
+    data: { choiceLockedAt: now, choiceConfirmedAt: now },
+  });
+  if (written.count === 0) {
+    throw new Error(describeSaleChoiceClosed(access.status, "en", true, access.expired));
+  }
+  return { confirmedAt: now.toISOString() };
 }
 
 // ── The scans ───────────────────────────────────────────────────────────────────────────────────
