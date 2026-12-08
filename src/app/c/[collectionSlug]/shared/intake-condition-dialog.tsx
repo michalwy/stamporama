@@ -872,6 +872,12 @@ function IntakeConditionDialog({
   // *Replaces…* (#1937): one stamp on the piece, so there is one stamp whose copies it can replace.
   const listsStamps = carriedStamps !== undefined && carriedStamps.length > 0;
   const replacing = offerReplaces === true && singleStamp && !listsStamps;
+  // Choosing a copy makes *In collection* alone the disposition (#1972) — from the button beside
+  // the dispositions and from the comparison alike (#2883).
+  const chooseReplaces = (itemId: string | null) => {
+    setReplacesItemId(itemId);
+    if (itemId) setDisposition({ ...REPLACING_DISPOSITION });
+  };
   // Several stamps, counted as `Item.stampCount` counts them — one stamp as a block is still one.
   const carriedStampCount = listsStamps
     ? carriedStamps.reduce((sum, line) => sum + line.entry.quantity, 0)
@@ -2005,11 +2011,7 @@ function IntakeConditionDialog({
                         excludeItemId={correctedCopyId ?? null}
                         value={replacesItemId}
                         disabled={isPending}
-                        onChange={(itemId) => {
-                          setReplacesItemId(itemId);
-                          if (itemId)
-                            setDisposition({ ...REPLACING_DISPOSITION });
-                        }}
+                        onChange={chooseReplaces}
                       />
                     )}
                   </div>
@@ -2103,6 +2105,12 @@ function IntakeConditionDialog({
             pieces={pieces}
             previews={photos ? photoPreviews : []}
             scanning={scanning}
+            // The same *Replaces…*, from the comparison where the choice is made (#2883).
+            replaces={
+              replacing
+                ? { value: replacesItemId, onChange: chooseReplaces }
+                : undefined
+            }
             onClose={() => setComparing(false)}
           />,
           document.body,
