@@ -2250,7 +2250,8 @@ Each row shows:
   **whole offer**: each stamp's lowest price and median added up, and the note under them says
   **N of M stamps ▾** — click it to see the stamps one by one in a popup. When only some of the
   stamps have a Colnect price, the figures and the note turn amber with a ⚠ in front: the sum then
-  covers only those stamps and is **not** the whole set's price. Click a figure to price the
+  covers only those stamps and is **not** the whole set's price. When Colnect has no offers for
+  any of the set's stamps, the note says **no offers**, as it does for a single stamp. Click a figure to price the
   offer just under it. **↗** beside the column's name opens Colnect's market page for the offer's
   first stamp in a new tab.
 
