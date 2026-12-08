@@ -73,7 +73,7 @@ export function LineSetChoice({
   const [state, setState] = useState<SaveState>({ kind: "idle" });
   /** What the viewer shows (#2898): one copy, or the two being compared; null while closed. */
   const [viewing, setViewing] = useState<SaleShareCopyView[] | null>(null);
-  /** The options ticked to compare, in the order ticked, at most two. Offered only where every option
+  /** The options put in the comparison, in the order pressed, at most two. Offered only where every option
    *  is one copy with a picture: two sets of a series are not two things to put side by side. */
   const [ticked, setTicked] = useState<string[]>([]);
   const comparable =
@@ -126,6 +126,7 @@ export function LineSetChoice({
       <div className="ts-choice-opts">
         {line.options.map((option) => {
           const isPicked = picked === option.offerSetId;
+          const isTicked = ticked.includes(option.offerSetId);
           return (
             <div
               key={option.offerSetId}
@@ -137,6 +138,27 @@ export function LineSetChoice({
                 {/* On the picture rather than beside the radio (#2897): a caption there widened the
                     frame past its pictures. */}
                 {isPicked && <span className="ss-answered">✓ {labels.picked}</span>}
+                {comparable && (
+                  // On the picture, never beside the radio (#2909): a tick there read as the choice
+                  // itself. A text button that says what it does, and what it did once pressed.
+                  <button
+                    type="button"
+                    className="ss-compare-btn"
+                    aria-pressed={isTicked}
+                    data-on={isTicked ? "true" : undefined}
+                    onClick={() => toggleTick(option.offerSetId)}
+                    aria-label={`${isTicked ? labels.inComparison : labels.compare} ${option.label}`}
+                  >
+                    <span aria-hidden="true">⇄</span>{" "}
+                    {isTicked ? (
+                      <>
+                        {labels.inComparison} <span aria-hidden="true">✕</span>
+                      </>
+                    ) : (
+                      labels.compare
+                    )}
+                  </button>
+                )}
                 <SharePhotos
                   base={`/api/s/${encodeURIComponent(token)}/photos`}
                   photoIds={option.photoIds}
@@ -169,17 +191,6 @@ export function LineSetChoice({
                 // the copy's number stays, and the pick keeps its badge.
                 <span className="ts-choice-pick ss-choice-closed">{option.label}</span>
               )}
-              {comparable && (
-                <label className="ss-compare-tick" title={labels.compare}>
-                  <input
-                    type="checkbox"
-                    checked={ticked.includes(option.offerSetId)}
-                    onChange={() => toggleTick(option.offerSetId)}
-                    aria-label={`${labels.compare} ${option.label}`}
-                  />
-                  <span aria-hidden="true">⇄</span>
-                </label>
-              )}
               </div>
             </div>
           );
@@ -187,6 +198,8 @@ export function LineSetChoice({
       </div>
 
       {tickedCopies.length === 2 && (
+        // At the bottom of the window while two copies wait (#2909), so the next step is in sight
+        // wherever the buyer scrolled to.
         <div className="ss-compare-bar">
           <span>
             {labels.comparing

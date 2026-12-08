@@ -36,11 +36,14 @@ export interface SaleShareLabels {
   /** The viewer's side switch (#2898). */
   front: string;
   back: string;
-  /** The tick on a copy that puts it in the comparison (#2898). */
+  /** The button on a copy's picture that puts it in the comparison (#2898, #2909). It is on the
+   *  picture, not beside the radio, so it cannot be read as the buyer's choice. */
   compare: string;
-  /** The button that opens the two ticked copies side by side. */
+  /** The same button once the copy is in the comparison; a ✕ follows it. */
+  inComparison: string;
+  /** The button in the bar that opens the two copies side by side. */
   compareBoth: string;
-  /** Untick both. */
+  /** Take both out of the comparison. */
   clearCompare: string;
   /** The bar above the button: `{a}` and `{b}` are the two copies' numbers. */
   comparing: string;
@@ -100,7 +103,8 @@ const EN: SaleShareLabels = {
   front: "Front",
   back: "Back",
   compare: "Compare",
-  compareBoth: "Compare side by side",
+  inComparison: "In comparison",
+  compareBoth: "Compare 2 copies",
   clearCompare: "Clear",
   comparing: "Comparing {a} and {b}",
   sameScale: "Same scale: equal sizes on screen are equal sizes on paper.",
@@ -147,7 +151,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     front: "Przód",
     back: "Tył",
     compare: "Porównaj",
-    compareBoth: "Porównaj obok siebie",
+    inComparison: "W porównaniu",
+    compareBoth: "Porównaj 2 egzemplarze",
     clearCompare: "Wyczyść",
     comparing: "Porównujesz {a} i {b}",
     sameScale: "Ta sama skala: równe rozmiary na ekranie to równe rozmiary na papierze.",
@@ -191,7 +196,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     front: "Anverso",
     back: "Reverso",
     compare: "Comparar",
-    compareBoth: "Comparar lado a lado",
+    inComparison: "En comparación",
+    compareBoth: "Comparar 2 ejemplares",
     clearCompare: "Borrar",
     comparing: "Comparando {a} y {b}",
     sameScale: "Misma escala: tamaños iguales en pantalla son tamaños iguales en papel.",
@@ -235,7 +241,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     front: "Vorderseite",
     back: "Rückseite",
     compare: "Vergleichen",
-    compareBoth: "Nebeneinander vergleichen",
+    inComparison: "Im Vergleich",
+    compareBoth: "2 Exemplare vergleichen",
     clearCompare: "Leeren",
     comparing: "Vergleich von {a} und {b}",
     sameScale: "Gleicher Maßstab: gleich groß auf dem Bildschirm ist gleich groß auf Papier.",
@@ -279,7 +286,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     front: "Recto",
     back: "Verso",
     compare: "Comparer",
-    compareBoth: "Comparer côte à côte",
+    inComparison: "En comparaison",
+    compareBoth: "Comparer 2 exemplaires",
     clearCompare: "Effacer",
     comparing: "Comparaison de {a} et {b}",
     sameScale: "Même échelle : des tailles égales à l’écran sont des tailles égales sur papier.",
@@ -323,7 +331,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     front: "Fronte",
     back: "Retro",
     compare: "Confronta",
-    compareBoth: "Confronta affiancati",
+    inComparison: "In confronto",
+    compareBoth: "Confronta 2 esemplari",
     clearCompare: "Cancella",
     comparing: "Confronto tra {a} e {b}",
     sameScale: "Stessa scala: dimensioni uguali sullo schermo sono dimensioni uguali sulla carta.",
@@ -367,7 +376,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     front: "Voorkant",
     back: "Achterkant",
     compare: "Vergelijken",
-    compareBoth: "Naast elkaar vergelijken",
+    inComparison: "In vergelijking",
+    compareBoth: "2 exemplaren vergelijken",
     clearCompare: "Wissen",
     comparing: "{a} en {b} vergelijken",
     sameScale: "Zelfde schaal: even groot op het scherm is even groot op papier.",
@@ -411,7 +421,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     front: "Frente",
     back: "Verso",
     compare: "Comparar",
-    compareBoth: "Comparar lado a lado",
+    inComparison: "Em comparação",
+    compareBoth: "Comparar 2 exemplares",
     clearCompare: "Limpar",
     comparing: "A comparar {a} e {b}",
     sameScale: "Mesma escala: tamanhos iguais no ecrã são tamanhos iguais no papel.",
@@ -455,7 +466,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     front: "Líc",
     back: "Rub",
     compare: "Porovnat",
-    compareBoth: "Porovnat vedle sebe",
+    inComparison: "V porovnání",
+    compareBoth: "Porovnat 2 exempláře",
     clearCompare: "Zrušit",
     comparing: "Porovnání {a} a {b}",
     sameScale: "Stejné měřítko: stejná velikost na obrazovce je stejná velikost na papíře.",

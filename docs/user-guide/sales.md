@@ -767,9 +767,11 @@ picked is outlined and carries *Your choice* on its picture.
 **The buyer can look as closely as you can.** Clicking a copy's picture opens it in the app's own
 viewer, with **Front** and **Back**, the zoom, and the **Ruler**, **Size**, **Perforation** and
 **Watermark** tools; the marks and the snapshot stay yours alone, and nothing the buyer does there is
-saved. To put two copies next to each other, the buyer ticks the small **⇄** box under each of them and
-presses **Compare side by side**: the two open in equal viewers, drawn at the same scale where both
-pictures' scales are known. Compare is offered where every option of the unit is a single copy. A
+saved. To put two copies next to each other, the buyer presses **⇄ Compare** in the corner of each
+copy's picture (it then reads **⇄ In comparison ✕**, and pressing it again takes the copy out); with
+two in, a bar at the bottom offers **Compare 2 copies**: the two open in equal viewers, drawn at the
+same scale where both pictures' scales are known. Compare is on the picture, never beside the radio,
+so it cannot be mistaken for the choice. Compare is offered where every option of the unit is a single copy. A
 picture is measured at the scale you gave it (its scanning profile, a typed resolution, or your
 collection's default); one marked *No scale*, or with no scale in a collection without a default, can
 be looked at but not measured. The buyer sees the scale as *Scan* or *Stated resolution* with its dpi,

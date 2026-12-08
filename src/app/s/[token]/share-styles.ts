@@ -177,19 +177,35 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
    did not pick step back so the pick is the one that reads. */
 .ss-choice-closed { cursor: default; font-weight: 600; }
 .ts-choice-opt[data-closed="true"]:not([data-picked="true"]) { opacity: 0.55; }
-/* Under an option's pictures: the radio and the number, and the compare tick at the far end (#2898). */
+/* Under an option's pictures: only the radio and the number (#2909). */
 .ss-opt-foot { display: flex; align-items: center; gap: 0.5rem; }
-.ss-compare-tick {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  font-size: 0.875rem;
-  color: var(--color-text-muted);
+/* Compare sits on the picture's top right corner, opposite *Your choice*, so it is never read as
+   the choice (#2909). Solid background: it must read on any scan. */
+.ss-compare-btn {
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  z-index: 1;
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
-.ss-compare-tick:has(input:checked) { color: var(--color-action-primary); }
+.ss-compare-btn:hover { color: var(--color-text-primary); }
+.ss-compare-btn[data-on="true"] {
+  border-color: var(--color-action-primary);
+  color: var(--color-action-primary);
+}
 .ss-compare-bar {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 2;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -198,6 +214,8 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--color-action-primary);
   border-radius: 0.5rem;
+  background: var(--color-bg-elevated);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
   font-size: 0.875rem;
   font-weight: 600;
 }
