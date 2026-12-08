@@ -19,6 +19,15 @@ import { SALE_SHARE_STYLESHEET } from "./share-styles";
 import { LineSetChoice } from "./sale-choice";
 import { ChoiceCountdown } from "./choice-countdown";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
+import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
+import { ROW_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
+import { tagColorTokens } from "@/lib/tag-colors";
+
+/** A condition's chip, in the colours `ConditionChip` gives it in the app (#2915). */
+function conditionChipStyle(color: string | null): React.CSSProperties {
+  const tokens = tagColorTokens(color);
+  return { ...ROW_CHIP, color: tokens.color, borderColor: tokens.border, background: tokens.background };
+}
 
 // **The buyer's copy choice** (#699; ADR-0013 §7): one question, addressed by a secret link, for
 // somebody with no account and no session.
@@ -189,9 +198,13 @@ function LineHead({ line, labels }: { line: SaleShareLineView; labels: SaleShare
               {stamp.name && <span className="ss-name">{stamp.name}</span>}
               {index === 0 &&
                 line.conditions.map((condition) => (
-                  <span key={condition} className="ss-cond">
-                    {condition}
-                  </span>
+                  // As the app draws a condition (#2915, `ConditionChip`): the short code in the
+                  // condition's own colour, the full name on hover.
+                  <Tooltip key={condition.label} content={condition.name}>
+                    <span style={conditionChipStyle(condition.color)}>
+                      {condition.label}
+                    </span>
+                  </Tooltip>
                 ))}
             </div>
             {others.length > 0 && (

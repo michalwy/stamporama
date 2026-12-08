@@ -95,10 +95,11 @@ export interface SaleShareLineView {
    *  copies live. The numbers come in parts, the main one first and marked (#2897), so the page can
    *  set it apart from the others. */
   stamps: { numbers: CatalogNumberParts[]; name: string | null }[];
-  /** The copies' condition, by the collection's name for it in the page's language (#2897). Said
-   *  once for the line: every copy of one listing is in the same condition (the owner, 2026-12-08),
-   *  so in practice this holds one name; should copies ever differ, each name is listed once. */
-  conditions: string[];
+  /** The copies' condition (#2897), said once for the line: every copy of one listing is in the same
+   *  condition (the owner, 2026-12-08), so in practice this holds one; should copies ever differ,
+   *  each is listed once. Shown as the app shows a condition (#2915): its short code in its own
+   *  colour, the full name on hover — both in the page's language where there is a translation. */
+  conditions: SaleShareConditionView[];
   /** How many copies leave on this line — a set can be a series, and choosing between two sets is
    *  then choosing between two runs of stamps. */
   copyCount: number;
@@ -229,13 +230,16 @@ export async function readSaleShareView(
           (membership ? names.issue(membership.issueId, membership.issue.name) : null),
       };
     });
-    const conditionNames = (stampsByLine.get(line.lineId) ?? []).flatMap((stamp) => {
-      if (!stamp.condition) return [];
+    const seen = new Set<string>();
+    line.conditions = (stampsByLine.get(line.lineId) ?? []).flatMap((stamp) => {
+      if (!stamp.condition || seen.has(stamp.condition.id)) return [];
+      seen.add(stamp.condition.id);
       const own = { name: stamp.condition.name, abbreviation: stamp.condition.abbreviation };
-      const name = names.condition(stamp.condition.id, own).name ?? own.name;
-      return name ? [name] : [];
+      const translated = names.condition(stamp.condition.id, own);
+      const name = translated.name ?? own.name;
+      const label = translated.abbreviation || own.abbreviation || name;
+      return label ? [{ label, name, color: stamp.condition.color }] : [];
     });
-    line.conditions = [...new Set(conditionNames)];
   }
 
   // Every scan on the page in one query, never one per option; the copies' numbers likewise.
@@ -282,11 +286,20 @@ export async function readSaleShareView(
 
 /** What the line is about, in the buyer's terms. The copies of the set the line names today — every
  *  set of one quantity listing holds the same stamps, which is why it is one listing. */
+export interface SaleShareConditionView {
+  /** The abbreviation, *MNH*; the name when there is none. */
+  label: string;
+  /** The full name, *Mint never hinged*. */
+  name: string;
+  /** The condition's chip colour (#728), read as `ConditionChip` reads it. */
+  color: string | null;
+}
+
 type SetStampRow = StampLabelRow & {
   id: string;
   issueMemberships: { issueId: string; issue: { name: string | null } }[];
   /** The copy's own condition (#2897) — a fact about the copy, carried beside its stamp. */
-  condition: { id: string; name: string; abbreviation: string } | null;
+  condition: { id: string; name: string; abbreviation: string; color: string | null } | null;
 };
 
 async function readSetStamps(itemIds: string[]): Promise<SetStampRow[]> {
@@ -295,7 +308,7 @@ async function readSetStamps(itemIds: string[]): Promise<SetStampRow[]> {
     where: { id: { in: itemIds } },
     select: {
       id: true,
-      condition: { select: { id: true, name: true, abbreviation: true } },
+      condition: { select: { id: true, name: true, abbreviation: true, color: true } },
       stamp: {
         select: {
           ...STAMP_LABEL_SELECT.stamp.select,

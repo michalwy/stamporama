@@ -307,8 +307,11 @@ describe("the buyer's copy choice link (#699)", () => {
           { catalog: "Mi", number: "DE-GO 23", main: false },
         ]);
         // Every copy of the listing is in one condition, said once for the line.
-        assert.deepEqual(en?.lines[0].conditions, ["Used"]);
-        assert.deepEqual((await readSaleShareView(a, "pl"))?.lines[0].conditions, ["Używany"]);
+        // As the app shows it (#2915): the short code, the full name beside it for the hover.
+        assert.deepEqual(en?.lines[0].conditions, [{ label: "U", name: "Used", color: null }]);
+        assert.deepEqual((await readSaleShareView(a, "pl"))?.lines[0].conditions, [
+          { label: "U", name: "Używany", color: null },
+        ]);
       } finally {
         await prisma.stampConditionTranslation.deleteMany({ where: { stampConditionId: conditionId } });
         await prisma.stampCollectionArea.deleteMany({ where: { stampId } });

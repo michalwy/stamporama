@@ -47,6 +47,10 @@ export interface SaleShareLabels {
   clearCompare: string;
   /** The bar above the button: `{a}` and `{b}` are the two copies' numbers. */
   comparing: string;
+  /** A picture's scale as the viewer names it (#2913): a scanner, never the collector's name for it,
+   *  or a resolution stated for the picture. */
+  scaleScan: string;
+  scaleStated: string;
   /** Under two viewers drawn at one scale, and under two that could not be. */
   sameScale: string;
   notSameScale: string;
@@ -107,6 +111,8 @@ const EN: SaleShareLabels = {
   compareBoth: "Compare 2 copies",
   clearCompare: "Clear",
   comparing: "Comparing {a} and {b}",
+  scaleScan: "Scan",
+  scaleStated: "Stated resolution",
   sameScale: "Same scale: equal sizes on screen are equal sizes on paper.",
   notSameScale: "Not to the same scale: the scan resolution of one of these pictures is not known.",
   noScan: "No scan",
@@ -155,6 +161,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     compareBoth: "Porównaj 2 egzemplarze",
     clearCompare: "Wyczyść",
     comparing: "Porównujesz {a} i {b}",
+    scaleScan: "Skan",
+    scaleStated: "Podana rozdzielczość",
     sameScale: "Ta sama skala: równe rozmiary na ekranie to równe rozmiary na papierze.",
     notSameScale: "Nie w tej samej skali: rozdzielczość skanu jednego ze zdjęć nie jest znana.",
     noScan: "Brak skanu",
@@ -200,6 +208,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     compareBoth: "Comparar 2 ejemplares",
     clearCompare: "Borrar",
     comparing: "Comparando {a} y {b}",
+    scaleScan: "Escaneo",
+    scaleStated: "Resolución indicada",
     sameScale: "Misma escala: tamaños iguales en pantalla son tamaños iguales en papel.",
     notSameScale: "No están a la misma escala: no se conoce la resolución de escaneo de una de las imágenes.",
     noScan: "Sin escaneo",
@@ -245,6 +255,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     compareBoth: "2 Exemplare vergleichen",
     clearCompare: "Leeren",
     comparing: "Vergleich von {a} und {b}",
+    scaleScan: "Scan",
+    scaleStated: "Angegebene Auflösung",
     sameScale: "Gleicher Maßstab: gleich groß auf dem Bildschirm ist gleich groß auf Papier.",
     notSameScale: "Nicht im gleichen Maßstab: Die Scanauflösung eines der Bilder ist nicht bekannt.",
     noScan: "Kein Scan",
@@ -290,6 +302,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     compareBoth: "Comparer 2 exemplaires",
     clearCompare: "Effacer",
     comparing: "Comparaison de {a} et {b}",
+    scaleScan: "Scan",
+    scaleStated: "Résolution indiquée",
     sameScale: "Même échelle : des tailles égales à l’écran sont des tailles égales sur papier.",
     notSameScale: "Pas à la même échelle : la résolution de numérisation de l’une des images n’est pas connue.",
     noScan: "Pas de scan",
@@ -335,6 +349,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     compareBoth: "Confronta 2 esemplari",
     clearCompare: "Cancella",
     comparing: "Confronto tra {a} e {b}",
+    scaleScan: "Scansione",
+    scaleStated: "Risoluzione indicata",
     sameScale: "Stessa scala: dimensioni uguali sullo schermo sono dimensioni uguali sulla carta.",
     notSameScale: "Non alla stessa scala: la risoluzione di scansione di una delle immagini non è nota.",
     noScan: "Nessuna scansione",
@@ -380,6 +396,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     compareBoth: "2 exemplaren vergelijken",
     clearCompare: "Wissen",
     comparing: "{a} en {b} vergelijken",
+    scaleScan: "Scan",
+    scaleStated: "Opgegeven resolutie",
     sameScale: "Zelfde schaal: even groot op het scherm is even groot op papier.",
     notSameScale: "Niet op dezelfde schaal: de scanresolutie van een van de afbeeldingen is niet bekend.",
     noScan: "Geen scan",
@@ -425,6 +443,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     compareBoth: "Comparar 2 exemplares",
     clearCompare: "Limpar",
     comparing: "A comparar {a} e {b}",
+    scaleScan: "Digitalização",
+    scaleStated: "Resolução indicada",
     sameScale: "Mesma escala: tamanhos iguais no ecrã são tamanhos iguais no papel.",
     notSameScale: "Não estão à mesma escala: a resolução de digitalização de uma das imagens não é conhecida.",
     noScan: "Sem digitalização",
@@ -470,6 +490,8 @@ const LABELS: Record<string, SaleShareLabels> = {
     compareBoth: "Porovnat 2 exempláře",
     clearCompare: "Zrušit",
     comparing: "Porovnání {a} a {b}",
+    scaleScan: "Sken",
+    scaleStated: "Uvedené rozlišení",
     sameScale: "Stejné měřítko: stejná velikost na obrazovce je stejná velikost na papíře.",
     notSameScale: "Není ve stejném měřítku: rozlišení skenu jednoho z obrázků není známé.",
     noScan: "Bez skenu",

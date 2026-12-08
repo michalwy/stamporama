@@ -73,17 +73,8 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
   letter-spacing: 0.04em;
   color: var(--color-text-muted);
 }
-/* The copies' condition, once for the line (#2897). */
-.ss-cond {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  padding: 0.0625rem 0.65rem;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
-  color: var(--color-text-primary);
-  background: var(--color-bg-page);
-  white-space: nowrap;
-}
+/* The copies' condition, once for the line (#2897), is the app's own chip (#2915): drawn inline from
+   \`ROW_CHIP\` and the condition's colour, so it needs no rule here. */
 .ss-meta { font-size: 0.8125rem; color: var(--color-text-muted); }
 /* The choice sits directly under the stamps it is about, so the rule down its side is not needed to
    tie it to anything — on this page the card already does that. */
