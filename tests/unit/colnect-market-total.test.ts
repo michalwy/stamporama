@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { colnectMarketHeadlineTotal, type MarketHeadlineItem } from "../../src/lib/colnect-market-rules";
+import { colnectMarketHeadlineTotal, isPartialHeadlineTotal, type MarketHeadlineItem } from "../../src/lib/colnect-market-rules";
 
 // A set offer's Colnect figure (#2848): its stamps' figures added up.
 
@@ -40,5 +40,13 @@ describe("colnectMarketHeadlineTotal (#2848)", () => {
   it("is nothing for one stamp, or when no stamp has a figure", () => {
     assert.equal(colnectMarketHeadlineTotal([item("1", "0.25", "0.30")]), null);
     assert.equal(colnectMarketHeadlineTotal([item("1", null, null, 0), item("2", null, null, 0)]), null);
+  });
+});
+
+describe("isPartialHeadlineTotal (#2885)", () => {
+  it("is true only when the sum covers fewer stamps than the offer has", () => {
+    assert.equal(isPartialHeadlineTotal({ lowest: "0.60", median: "0.60", priced: 1, of: 4 }), true);
+    assert.equal(isPartialHeadlineTotal({ lowest: "0.30", median: "0.30", priced: 2, of: 2 }), false);
+    assert.equal(isPartialHeadlineTotal(null), false);
   });
 });
