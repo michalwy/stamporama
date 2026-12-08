@@ -50,6 +50,34 @@ export function isSaleShareExpired(expiresAt: Date | null, now: Date): boolean {
   return expiresAt !== null && expiresAt.getTime() <= now.getTime();
 }
 
+/**
+ * The seller's expiry as sent by the *Ask the buyer* dialog → the instant it falls, or null for none
+ * (#2893).
+ *
+ * Since #2893 the dialog takes a date **and a time** in the seller's own zone and sends the exact
+ * instant (ISO with `Z` or an offset), converted in the browser — the only place that zone is known.
+ * A bare day (`YYYY-MM-DD`), the only thing the dialog sent before, is still read the old way, as the
+ * end of that day in UTC, so nothing that sends one changes meaning. Blank is no expiry. Anything
+ * else — including a date and time with no zone, which the server could only guess at — is refused
+ * rather than quietly saved as *no expiry*.
+ */
+export function parseSaleShareExpiry(
+  raw: string
+): { ok: true; value: Date | null } | { ok: false; message: string } {
+  const value = raw.trim();
+  if (!value) return { ok: true, value: null };
+  const invalid = { ok: false as const, message: "Enter a valid expiry date and time." };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const endOfDay = new Date(`${value}T23:59:59.999Z`);
+    return Number.isNaN(endOfDay.getTime()) ? invalid : { ok: true, value: endOfDay };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(value)) {
+    return invalid;
+  }
+  const instant = new Date(value);
+  return Number.isNaN(instant.getTime()) ? invalid : { ok: true, value: instant };
+}
+
 /** The first status at which the copies are in the envelope. */
 const PACKED_INDEX = SALE_STATUS_ORDER.indexOf("packed");
 

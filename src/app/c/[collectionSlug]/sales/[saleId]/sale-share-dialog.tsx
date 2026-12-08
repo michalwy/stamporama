@@ -20,6 +20,7 @@ import {
 import { formControl } from "@/app/control-style";
 import { Icon } from "@/app/icons";
 import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
+import { fromLocalInputValue, toLocalInputValue } from "@/app/c/[collectionSlug]/auctions/auction-format";
 import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-visits";
 import { languageLabel, normalizeLanguage } from "@/lib/languages";
 import { hasSaleShareLabels, SALE_SHARE_LANGUAGES } from "@/lib/sale-share-labels";
@@ -213,10 +214,6 @@ const UNREADABLE_MESSAGE: Record<ShareAddressRefusal, string> = {
 };
 
 /** A stored timestamp as the `yyyy-mm-dd` a date input takes. */
-function dayValue(iso: string | null): string {
-  return iso ? iso.slice(0, 10) : "";
-}
-
 export function SaleShareDialog({
   collectionId,
   saleId,
@@ -264,7 +261,10 @@ export function SaleShareDialog({
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const expiresAt = String(new FormData(e.currentTarget).get("expiresAt") ?? "");
+    // A date and a time in the seller's own zone (#2893), sent as the exact instant: the browser is
+    // the only place that zone is known, so the conversion happens here and the server stores what
+    // it is given.
+    const expiresAt = fromLocalInputValue(String(new FormData(e.currentTarget).get("expiresAt") ?? ""));
     setError(undefined);
     // With a link already in place the button saves its expiry; without one, or when the seller has
     // asked for a new address, it mints.
@@ -490,7 +490,7 @@ export function SaleShareDialog({
                 <LabelWithError htmlFor="sale-share-expires">
                   Expires <span style={{ fontWeight: 400, color: "var(--color-text-muted)" }}>(optional)</span>{" "}
                   <InfoHint>
-                    The buyer’s page counts down to the end of this day (UTC). Once it passes, the link
+                    The buyer’s page counts down to this date and time (your time zone). Once it passes, the link
                     still opens but the choice is locked, as if you had locked it. Left blank, the
                     choice stays open until you lock it or mark the sale packed — the page then shows
                     the picks and says the copies are settled.
@@ -499,8 +499,8 @@ export function SaleShareDialog({
                 <input
                   id="sale-share-expires"
                   name="expiresAt"
-                  type="date"
-                  defaultValue={dayValue(share?.expiresAt ?? null)}
+                  type="datetime-local"
+                  defaultValue={toLocalInputValue(share?.expiresAt ?? null)}
                   disabled={isPending}
                   style={INPUT_STYLE}
                 />
