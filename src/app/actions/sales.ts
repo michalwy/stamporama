@@ -53,6 +53,7 @@ import {
   setSaleShareChoiceLocked,
 } from "@/lib/sale-share";
 import { parseAmount, parsePrice } from "@/lib/sale-rules";
+import { parseSaleShareExpiry } from "@/lib/sale-share-rules";
 import { assertCollectionOwner } from "@/lib/platform-category";
 import { facebookOfferSaleCurrency } from "@/lib/facebook-sales";
 import { sellPhoneOffer, type PhoneOfferSaleInput } from "@/lib/phone-offers";
@@ -735,20 +736,6 @@ export type SaleShareLinkActionState =
   | { status: "success"; token: string }
   | { status: "error"; message: string };
 
-/**
- * A day from a date input → the moment that day ends.
- *
- * End of the day rather than its start, because a seller who types a date means "good through then".
- * Blank means no expiry, which is the default and the common case — the question closes when the
- * parcel is packed anyway.
- */
-function parseShareExpiry(raw: string): Date | null {
-  const value = raw.trim();
-  if (!value) return null;
-  const parsed = new Date(`${value}T23:59:59.999Z`);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
 /** Generate the sale's buyer link, replacing any it had. Regeneration is the same act, because a
  *  sale has one link and asking for a new one is asking for the old one to stop working. */
 export async function createSaleShareLinkAction(
@@ -757,9 +744,12 @@ export async function createSaleShareLinkAction(
   language: string | null
 ): Promise<SaleShareLinkActionState> {
   const session = await getSession();
+  // The instant the seller picked, in their own zone, or a bare day read as its end (#2893).
+  const expiry = parseSaleShareExpiry(rawExpiresAt);
+  if (!expiry.ok) return { status: "error", message: expiry.message };
   try {
     const { token } = await createSaleShareToken(session.user.id, saleId, {
-      expiresAt: parseShareExpiry(rawExpiresAt),
+      expiresAt: expiry.value,
       language,
     });
     return { status: "success", token };
@@ -776,9 +766,11 @@ export async function setSaleShareOptionsAction(
   language: string | null
 ): Promise<SaleActionState> {
   const session = await getSession();
+  const expiry = parseSaleShareExpiry(rawExpiresAt);
+  if (!expiry.ok) return { status: "error", message: expiry.message };
   try {
     await setSaleShareOptions(session.user.id, saleId, {
-      expiresAt: parseShareExpiry(rawExpiresAt),
+      expiresAt: expiry.value,
       language,
     });
     return { status: "success" };

@@ -8,6 +8,7 @@ import {
   isSaleChoiceOpen,
   isSaleShareExpired,
   isSaleShareTokenShape,
+  parseSaleShareExpiry,
   saleChoiceOptionLabel,
   saleChoicePrompt,
   SALE_SHARE_TOKEN_PREFIX,
@@ -140,5 +141,37 @@ describe("the buyer's link (#699)", () => {
       assert.match(saleChoicePrompt(1) ?? "", /One copy/);
       assert.equal(saleChoicePrompt(3), null, "a line with several copies asks nothing of its own (#2770)");
     });
+  });
+});
+
+describe("the seller's expiry with a time (#2893)", () => {
+  it("is no expiry when blank", () => {
+    assert.deepEqual(parseSaleShareExpiry(""), { ok: true, value: null });
+    assert.deepEqual(parseSaleShareExpiry("   "), { ok: true, value: null });
+  });
+
+  it("stores the exact instant the browser sends", () => {
+    // 18:30 in Warsaw in winter, converted in the seller's browser.
+    const parsed = parseSaleShareExpiry("2026-12-10T17:30:00.000Z");
+    assert.ok(parsed.ok);
+    assert.equal(parsed.value?.toISOString(), "2026-12-10T17:30:00.000Z");
+  });
+
+  it("honours an explicit offset", () => {
+    const parsed = parseSaleShareExpiry("2026-12-10T18:30+01:00");
+    assert.ok(parsed.ok);
+    assert.equal(parsed.value?.toISOString(), "2026-12-10T17:30:00.000Z");
+  });
+
+  it("still reads a bare day as the end of that day in UTC, as before", () => {
+    const parsed = parseSaleShareExpiry("2026-12-10");
+    assert.ok(parsed.ok);
+    assert.equal(parsed.value?.toISOString(), "2026-12-10T23:59:59.999Z");
+  });
+
+  it("refuses a date and time with no zone, and anything else", () => {
+    for (const raw of ["2026-12-10T18:30", "tomorrow", "2026-13-45", "2026-12-10T25:00:00Z"]) {
+      assert.equal(parseSaleShareExpiry(raw).ok, false, raw);
+    }
   });
 });
