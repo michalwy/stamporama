@@ -91,12 +91,15 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
   background: var(--color-info-soft);
 }
 .ss-countdown-title { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--color-info); }
+/* The clock itself is quiet (#2893; the owner, 2026-12-08: the frame is fine, the counter too
+   aggressive): body size and weight in the secondary text colour, so the ticking seconds inform
+   without pulling the eye from the copies. Tabular figures keep it from jittering as it ticks. */
 .ss-countdown-clock {
   margin: 0.125rem 0 0;
-  font-size: 1.5rem;
-  font-weight: 700;
+  font-size: 0.875rem;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
+  color: var(--color-text-secondary);
 }
 .ss-countdown-text { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--color-text-primary); }
 /* While closed, a copy is something to look at, not to pick: no pointer, and the copies the buyer

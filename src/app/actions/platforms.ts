@@ -79,6 +79,7 @@ function parsePlatformFields(formData: FormData): PlatformInput {
   });
   if (!textLimits.ok) throw new LimitsError(textLimits.message);
   const refresh = str(formData, "refreshQuickBuysAfterDays");
+  const linkHours = str(formData, "buyerLinkExpiryHours");
 
   return {
     name: str(formData, "name"),
@@ -96,6 +97,7 @@ function parsePlatformFields(formData: FormData): PlatformInput {
     marketPriceStep: normalizeDecimalInput(str(formData, "marketPriceStep")) || null,
     defaultListingType: str(formData, "defaultListingType") || null,
     refreshQuickBuysAfterDays: refresh !== "" ? Number(refresh) : null,
+    buyerLinkExpiryHours: linkHours !== "" ? Number(linkHours) : null,
     freeExtrasMinimumOrder: normalizeDecimalInput(str(formData, "freeExtrasMinimumOrder")) || null,
     freeExtrasBudgetPercent: normalizeDecimalInput(str(formData, "freeExtrasBudgetPercent")) || null,
     freeExtrasMaximumBudget: normalizeDecimalInput(str(formData, "freeExtrasMaximumBudget")) || null,

@@ -1538,6 +1538,7 @@ export function SaleDetailPanel({
           saleId={sale.id}
           share={sale.share}
           defaultLanguage={sale.shareLanguageDefault}
+          defaultExpiryHours={sale.shareExpiryHoursDefault}
           pendingCount={pendingSetCount}
           onClose={() => {
             if (!isPending) {

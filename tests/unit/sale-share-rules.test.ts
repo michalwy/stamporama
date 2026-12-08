@@ -1,7 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  BUYER_LINK_EXPIRY_HOURS_MAX,
   canChooseSaleSet,
+  cleanBuyerLinkExpiryHours,
+  defaultSaleShareExpiry,
   describeSaleChoiceClosed,
   describeSaleChoiceClosedTitle,
   formatSaleChoiceCountdown,
@@ -172,6 +175,32 @@ describe("the seller's expiry with a time (#2893)", () => {
   it("refuses a date and time with no zone, and anything else", () => {
     for (const raw of ["2026-12-10T18:30", "tomorrow", "2026-13-45", "2026-12-10T25:00:00Z"]) {
       assert.equal(parseSaleShareExpiry(raw).ok, false, raw);
+    }
+  });
+});
+
+describe("a platform's default buyer-link expiry (#2893)", () => {
+  it("prefills now plus the hours, rounded up to a full hour", () => {
+    const now = Date.parse("2026-12-08T19:47:12.345Z");
+    assert.equal(defaultSaleShareExpiry(now, 48)?.toISOString(), "2026-12-10T20:00:00.000Z");
+  });
+
+  it("leaves a time already on the hour where it is", () => {
+    const now = Date.parse("2026-12-08T19:00:00.000Z");
+    assert.equal(defaultSaleShareExpiry(now, 24)?.toISOString(), "2026-12-09T19:00:00.000Z");
+  });
+
+  it("is no expiry when the platform has no default", () => {
+    assert.equal(defaultSaleShareExpiry(Date.now(), null), null);
+  });
+
+  it("takes whole hours from 1 to a year, or empty", () => {
+    assert.equal(cleanBuyerLinkExpiryHours(null), null);
+    assert.equal(cleanBuyerLinkExpiryHours(Number.NaN), null);
+    assert.equal(cleanBuyerLinkExpiryHours(48), 48);
+    assert.equal(cleanBuyerLinkExpiryHours(BUYER_LINK_EXPIRY_HOURS_MAX), BUYER_LINK_EXPIRY_HOURS_MAX);
+    for (const bad of [0, -3, 1.5, BUYER_LINK_EXPIRY_HOURS_MAX + 1]) {
+      assert.throws(() => cleanBuyerLinkExpiryHours(bad), String(bad));
     }
   });
 });

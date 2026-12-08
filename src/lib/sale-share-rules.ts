@@ -78,6 +78,35 @@ export function parseSaleShareExpiry(
   return Number.isNaN(instant.getTime()) ? invalid : { ok: true, value: instant };
 }
 
+/** The longest default a platform may give a buyer link (#2893): a year. Nothing sets one; this only
+ *  stops a typo. */
+export const BUYER_LINK_EXPIRY_HOURS_MAX = 24 * 365;
+
+/** A platform's default buyer-link expiry (#2893) held to its shape: a whole number of hours from 1 to
+ *  a year, or null for no default. */
+export function cleanBuyerLinkExpiryHours(value: number | null | undefined): number | null {
+  if (value == null || Number.isNaN(value)) return null;
+  if (!Number.isInteger(value) || value < 1 || value > BUYER_LINK_EXPIRY_HOURS_MAX) {
+    throw new Error(
+      `Buyer link expires after must be a whole number of hours between 1 and ${BUYER_LINK_EXPIRY_HOURS_MAX}, or empty for no default.`
+    );
+  }
+  return value;
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Where a new buyer link's *Expires* starts (#2893; the owner, 2026-12-08): now plus the platform's
+ * default hours, **rounded up to a full hour** so the seller sees 21:00 rather than 20:47, or null
+ * when the platform has no default — the link then starts with no expiry, as before. Rounded on the
+ * hour in UTC, which is the full hour in every zone offset by whole hours (Europe/Warsaw among them).
+ */
+export function defaultSaleShareExpiry(now: number, hours: number | null): Date | null {
+  if (hours == null || hours <= 0) return null;
+  return new Date(Math.ceil((now + hours * HOUR_MS) / HOUR_MS) * HOUR_MS);
+}
+
 /** The first status at which the copies are in the envelope. */
 const PACKED_INDEX = SALE_STATUS_ORDER.indexOf("packed");
 

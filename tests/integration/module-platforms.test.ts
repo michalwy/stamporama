@@ -131,6 +131,22 @@ describe("Module platforms (#1955)", () => {
     assert.equal(allegro.maxTitleLength, 75);
   });
 
+  it("saves a default buyer-link expiry in hours on any platform, Facebook's included, and refuses a bad one (#2893)", async () => {
+    await ensureModulePlatforms(collectionId);
+    const facebook = await prisma.platform.findFirstOrThrow({
+      where: { collectionId, platformModule: "facebook" },
+      select: { id: true },
+    });
+    const saved = await updatePlatform(userId, facebook.id, { name: "ignored", buyerLinkExpiryHours: 48 });
+    assert.equal(saved.buyerLinkExpiryHours, 48);
+    await assert.rejects(() => updatePlatform(userId, facebook.id, { name: "ignored", buyerLinkExpiryHours: 0 }));
+    const cleared = await updatePlatform(userId, facebook.id, { name: "ignored", buyerLinkExpiryHours: null });
+    assert.equal(cleared.buyerLinkExpiryHours, null);
+    await assert.rejects(() =>
+      prisma.platform.update({ where: { id: facebook.id }, data: { buyerLinkExpiryHours: -1 } })
+    );
+  });
+
   it("saves Colnect's listing type, starting price, format and title cap empty, and Allegro's as sent (#1959)", async () => {
     await ensureModulePlatforms(collectionId);
     const platformOf = (platformModule: string) =>

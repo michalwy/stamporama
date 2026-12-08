@@ -9,6 +9,7 @@ import { normalizeDescriptionFormat } from "./description-format";
 import { isOfferListingType } from "./offer-rules";
 import { normalizeMarketCode } from "./market-anchoring";
 import { cleanRefreshQuickBuysAfterDays } from "./offer-refresh-rules";
+import { cleanBuyerLinkExpiryHours } from "./sale-share-rules";
 import {
   COLNECT_PLATFORM_MODULE,
   DIRECT_PLATFORM_MODULE,
@@ -139,6 +140,9 @@ export interface PlatformData {
   /** After how many days an active quick buy here needs posting again (#1718), or null for never.
    * Not read for the Facebook platform, whose threshold is on Settings → Facebook (#1661). */
   refreshQuickBuysAfterDays: number | null;
+  /** How many hours a new buyer link (#699) on a sale here runs by default (#2893), or null for no
+   *  default. Read live to prefill the *Ask the buyer* dialog's *Expires*, never seeded. */
+  buyerLinkExpiryHours: number | null;
   /** When this platform's sales are due free extras and how generous they are (#2409), each null
    * when the platform states none: the minimum order value and the maximum budget as 2-dp strings in
    * the platform's currency (the collection's where it has none), the default budget as a percentage
@@ -206,6 +210,7 @@ const PLATFORM_SELECT = {
   marketPriceStep: true,
   defaultListingType: true,
   refreshQuickBuysAfterDays: true,
+  buyerLinkExpiryHours: true,
   freeExtrasMinimumOrder: true,
   freeExtrasBudgetPercent: true,
   freeExtrasMaximumBudget: true,
@@ -335,6 +340,8 @@ export interface PlatformInput {
   defaultListingType?: string | null;
   /** The quick-buy refresh threshold (#1718) in days, or null for never. Out of range is refused. */
   refreshQuickBuysAfterDays?: number | null;
+  /** The default buyer-link expiry (#2893) in hours, or null for none. Out of range is refused. */
+  buyerLinkExpiryHours?: number | null;
   /** The free-extras settings (#2409), each null for none. Blank stores null; a figure that is not
    * positive — or a percentage over 100 — is refused. */
   freeExtrasMinimumOrder?: string | null;
@@ -378,6 +385,15 @@ export interface PlatformInput {
 function refreshDays(value: number | null | undefined): number | null {
   try {
     return cleanRefreshQuickBuysAfterDays(value);
+  } catch (err) {
+    throw new PlatformFieldError((err as Error).message);
+  }
+}
+
+/** The default buyer-link expiry (#2893), held to its shape — the rule's own message on a bad one. */
+function buyerLinkHours(value: number | null | undefined): number | null {
+  try {
+    return cleanBuyerLinkExpiryHours(value);
   } catch (err) {
     throw new PlatformFieldError((err as Error).message);
   }
@@ -481,6 +497,8 @@ async function settingsData(
     refreshQuickBuysAfterDays: uses("refreshQuickBuysAfterDays")
       ? refreshDays(data.refreshQuickBuysAfterDays)
       : null,
+    // Every platform, Facebook's included: a buyer link is a sale's, whatever it was sold on.
+    buyerLinkExpiryHours: buyerLinkHours(data.buyerLinkExpiryHours),
     freeExtrasMinimumOrder: freeExtrasFigure(data.freeExtrasMinimumOrder, "minimum order for free extras"),
     freeExtrasBudgetPercent: freeExtrasFigure(data.freeExtrasBudgetPercent, "free-extras budget", 100),
     freeExtrasMaximumBudget: freeExtrasFigure(data.freeExtrasMaximumBudget, "maximum free-extras budget"),
