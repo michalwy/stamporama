@@ -155,6 +155,7 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
                   open={view.open}
                   language={language}
                   labels={labels}
+                  scanning={view.scanning}
                 />
               </section>
             ))}

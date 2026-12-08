@@ -72,6 +72,28 @@ export async function GET(
   const storage = getStorage(photo.storageBackend);
   const key = variantKey(photo.storageKey, variant as PhotoVariant, photo.mime);
 
+  // `?inline=1`: the bytes from this origin rather than a redirect to the bucket (#2898), as the
+  // collection route serves them to the measuring viewer (#614) — a picture from another origin
+  // taints the canvas the perforation count and the watermark view read pixels out of. Asked once per
+  // measurement, never per thumbnail, so the proxy hop is the cheap side.
+  if (request.nextUrl.searchParams.get("inline") !== null) {
+    let object;
+    try {
+      object = await storage.get(key, photo.mime, "delivery");
+    } catch {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    return new Response(toWebStream(object.stream), {
+      status: 200,
+      headers: {
+        "X-Content-Type-Options": "nosniff",
+        "Content-Type": object.mime,
+        "Content-Length": String(object.sizeBytes),
+        "Cache-Control": "private, max-age=3600",
+      },
+    });
+  }
+
   let resolved;
   try {
     resolved = await storage.resolveUrl(key, photo.mime);

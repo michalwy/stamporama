@@ -606,5 +606,56 @@ describe("the buyer's copy choice link (#699)", () => {
       );
       await prisma.photo.deleteMany({ where: { id: { in: [mine.id, theirs.id] } } });
     });
+
+    it("hands the viewer each copy's sides with a scale, named plainly (#2898)", async () => {
+      const { saleId } = await saleWithPendingLine();
+      const { access: a } = await access(saleId);
+      const [first, second] = (await readSaleShareView(a))!.lines[0].options;
+      const [firstItem] = await setItemIds(first.offerSetId);
+      const [secondItem] = await setItemIds(second.offerSetId);
+      const profile = await prisma.scanningProfile.create({
+        data: { collectionId, name: "PRIVATE-SCANNER-2898", nominalDpi: 1200 },
+      });
+      const photo = (itemId: string, role: string, scale: object) =>
+        prisma.photo.create({
+          data: {
+            itemId,
+            role,
+            storageBackend: "local",
+            storageKey: `saleshare-viewer-${Date.now()}-${Math.random()}`,
+            mime: "image/jpeg",
+            width: 800,
+            height: 1000,
+            originalWidth: 800,
+            originalHeight: 1000,
+            sizeBytes: 1,
+            ...scale,
+          },
+        });
+      const front = await photo(firstItem, "front", { scanningProfileId: profile.id });
+      const back = await photo(firstItem, "back", { scanDpi: 600 });
+      const phone = await photo(secondItem, "front", { noScale: true });
+      try {
+        const view = (await readSaleShareView(a))!;
+        const byId = new Map(view.lines[0].options.map((o) => [o.offerSetId, o]));
+        assert.deepEqual(byId.get(first.offerSetId)!.copies[0].sides, [
+          { side: "front", photoId: front.id, frame: { width: 800, height: 1000 }, scanningProfileId: profile.id },
+          { side: "back", photoId: back.id, frame: { width: 800, height: 1000 }, scanningProfileId: "dpi:600" },
+        ]);
+        // A picture marked *No scale* is looked at, never measured.
+        assert.deepEqual(byId.get(second.offerSetId)!.copies[0].sides, [
+          { side: "front", photoId: phone.id, frame: null, scanningProfileId: null },
+        ]);
+        assert.deepEqual(
+          view.scanning.profiles.map((p) => p.name).sort(),
+          ["Scan", "Stated resolution"],
+          "the scales go out under a plain name, never the collector's name for the scanner"
+        );
+        assert.equal(JSON.stringify(view).includes("PRIVATE-SCANNER-2898"), false);
+      } finally {
+        await prisma.photo.deleteMany({ where: { id: { in: [front.id, back.id, phone.id] } } });
+        await prisma.scanningProfile.delete({ where: { id: profile.id } });
+      }
+    });
   });
 });

@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import type { SaleShareLineView } from "@/lib/sale-share-choice";
+import type { SaleShareCopyView, SaleShareLineView } from "@/lib/sale-share-choice";
+import type { ScanningSetup } from "@/lib/scanning-profile";
 import { saleChoicePrompt } from "@/lib/sale-share-rules";
 import type { SaleShareLabels } from "@/lib/sale-share-labels";
 import { SharePhotos } from "@/app/share/share-photos";
+import { CopyViewer } from "./copy-viewer";
 
 // **Which of these copies would you like?** (#699) — the buyer's half, and the only client code on
 // this page.
@@ -55,9 +57,12 @@ export function LineSetChoice({
   open,
   language,
   labels,
+  scanning,
 }: {
   token: string;
   line: SaleShareLineView;
+  /** The scales the page's pictures were taken at, for the viewer (#2898). */
+  scanning: ScanningSetup;
   /** The page's language, for the prompt's wording. */
   language: string;
   labels: SaleShareLabels;
@@ -66,6 +71,29 @@ export function LineSetChoice({
   const answered = line.options.find((option) => option.chosen) ?? null;
   const [picked, setPicked] = useState<string | null>(answered?.offerSetId ?? null);
   const [state, setState] = useState<SaveState>({ kind: "idle" });
+  /** What the viewer shows (#2898): one copy, or the two being compared; null while closed. */
+  const [viewing, setViewing] = useState<SaleShareCopyView[] | null>(null);
+  /** The options ticked to compare, in the order ticked, at most two. Offered only where every option
+   *  is one copy with a picture: two sets of a series are not two things to put side by side. */
+  const [ticked, setTicked] = useState<string[]>([]);
+  const comparable =
+    line.options.length > 1 && line.options.every((option) => option.copies.length === 1);
+  const tickedCopies = ticked.flatMap((id) => line.options.find((o) => o.offerSetId === id)?.copies ?? []);
+
+  function toggleTick(offerSetId: string) {
+    setTicked((current) =>
+      current.includes(offerSetId)
+        ? current.filter((id) => id !== offerSetId)
+        : // A third tick takes the place of the oldest, so the pair is always the last two asked for.
+          [...current, offerSetId].slice(-2)
+    );
+  }
+
+  /** The copy whose picture was clicked, opened in the viewer on its own. */
+  function openPhoto(option: SaleShareLineView["options"][number], photoId: string) {
+    const copy = option.copies.find((c) => c.sides.some((side) => side.photoId === photoId));
+    if (copy) setViewing([copy]);
+  }
 
   async function save(offerSetId: string) {
     const previous = picked;
@@ -112,6 +140,11 @@ export function LineSetChoice({
                 <SharePhotos
                   base={`/api/s/${encodeURIComponent(token)}/photos`}
                   photoIds={option.photoIds}
+                  // A copy with a front or back opens in the measuring viewer; a set whose pictures
+                  // are other scans only keeps the plain lightbox.
+                  onOpen={
+                    option.copies.length > 0 ? (photoId) => openPhoto(option, photoId) : undefined
+                  }
                 />
                 {option.photoIds.length === 0 && (
                   // Said rather than left as a gap: a copy with no scan is a copy the buyer cannot
@@ -119,6 +152,7 @@ export function LineSetChoice({
                   <span className="ts-choice-nopic">{labels.noScan}</span>
                 )}
               </div>
+              <div className="ss-opt-foot">
               {open ? (
                 <label className="ts-choice-pick">
                   <input
@@ -135,10 +169,53 @@ export function LineSetChoice({
                 // the copy's number stays, and the pick keeps its badge.
                 <span className="ts-choice-pick ss-choice-closed">{option.label}</span>
               )}
+              {comparable && (
+                <label className="ss-compare-tick" title={labels.compare}>
+                  <input
+                    type="checkbox"
+                    checked={ticked.includes(option.offerSetId)}
+                    onChange={() => toggleTick(option.offerSetId)}
+                    aria-label={`${labels.compare} ${option.label}`}
+                  />
+                  <span aria-hidden="true">⇄</span>
+                </label>
+              )}
+              </div>
             </div>
           );
         })}
       </div>
+
+      {tickedCopies.length === 2 && (
+        <div className="ss-compare-bar">
+          <span>
+            {labels.comparing
+              .replace("{a}", tickedCopies[0].label)
+              .replace("{b}", tickedCopies[1].label)}
+          </span>
+          <span className="ss-compare-gap" />
+          <button type="button" className="ss-btn" onClick={() => setTicked([])}>
+            {labels.clearCompare}
+          </button>
+          <button
+            type="button"
+            className="ss-btn ss-btn-primary"
+            onClick={() => setViewing(tickedCopies)}
+          >
+            {labels.compareBoth}
+          </button>
+        </div>
+      )}
+
+      {viewing && (
+        <CopyViewer
+          token={token}
+          copies={viewing}
+          scanning={scanning}
+          labels={labels}
+          onClose={() => setViewing(null)}
+        />
+      )}
 
       {state.kind !== "idle" && (
         <span className={state.kind === "error" ? "ts-fb-state ts-fb-bad" : "ts-fb-state"}>

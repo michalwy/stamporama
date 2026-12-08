@@ -184,6 +184,18 @@ export interface ZoomSide extends TileSideView {
 
 interface Props {
   collectionId: string;
+  /**
+   * Where the pictures are served from: the collection's photo route by default, `<base>/<id>/full`.
+   * The buyer's copy choice page passes its own token route (#2898), which serves this sale's
+   * candidates and nothing else — the viewer only builds addresses under it.
+   */
+  photoBase?: string;
+  /**
+   * The viewer on a page somebody **outside** the collection reads (#2898): the looking and measuring
+   * tools only — sides, zoom, Ruler, Size, Perforation, Watermark — and none of the marks or the
+   * snapshot, which are the collector's own and the one thing here that writes.
+   */
+  lookOnly?: boolean;
   /** Front, back, or a lone back — from `tileSideViews`, never assembled here — or one photo. */
   sides: ZoomSide[];
   /** The side to open on (#2350) — the one the Card scans strip was showing. The first side when
@@ -838,6 +850,8 @@ export interface ViewerState {
 
 export function TileZoomView({
   collectionId,
+  photoBase,
+  lookOnly = false,
   sides,
   initialSide,
   position,
@@ -855,6 +869,7 @@ export function TileZoomView({
   pairing,
 }: Props) {
   const noun = subject === "photo" ? "photo" : "tile";
+  const photosAt = photoBase ?? `/api/collections/${collectionId}/photos`;
   const [sideKey, setSideKey] = useState(
     () =>
       carried?.side ??
@@ -1337,7 +1352,7 @@ export function TileZoomView({
     if (held?.photoId === photoId) return held.bitmap;
     try {
       const res = await fetch(
-        `/api/collections/${collectionId}/photos/${photoId}/full?inline=1`,
+        `${photosAt}/${photoId}/full?inline=1`,
         { credentials: "same-origin" }
       );
       if (!res.ok) return null;
@@ -1348,7 +1363,7 @@ export function TileZoomView({
     } catch {
       return null;
     }
-  }, [collectionId, photoId]);
+  }, [photosAt, photoId]);
 
   /**
    * Count the teeth between two marks off the picture itself (#614), and fill the field.
@@ -1873,6 +1888,8 @@ export function TileZoomView({
         {/* Marking a detail and keeping it (#674). Not under the measuring gate: a ring says nothing
             numeric, so it needs no scale and no scan geometry, and a picture that cannot be measured
             can still have its flaw pointed at. */}
+        {!lookOnly && (
+        <>
         <ScanToolButton
           icon="annotateRing"
           label="Ring"
@@ -1913,6 +1930,8 @@ export function TileZoomView({
           disabled={!ready}
           onClick={takeSnapshot}
         />
+        </>
+        )}
         <span style={{ flex: 1 }} />
         <ScanToolButton icon="zoomOut" label="−" hint="Zoom out (−)" onClick={() => zoomStep(1 / ZOOM_STEP)} />
         {/* The percentage is against the **scan**, exactly as in the cut editor. The dot marks the
@@ -2016,7 +2035,7 @@ export function TileZoomView({
               case `next/image`'s loader cannot size or optimise. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={`/api/collections/${collectionId}/photos/${current.photoId}/full`}
+            src={`${photosAt}/${current.photoId}/full`}
             alt={subject === "photo" ? current.label : `Tile ${position + 1}, ${current.label.toLowerCase()}`}
             draggable={false}
             // No `crossOrigin`: the route is same-origin, so the canvas the tooth count reads from
@@ -2467,6 +2486,8 @@ export function TileZoomView({
           carried={viewerState()}
           onClose={takeBack}
           collectionId={collectionId}
+          photoBase={photoBase}
+          lookOnly={lookOnly}
           sides={sides}
           subject={subject}
           position={position}
