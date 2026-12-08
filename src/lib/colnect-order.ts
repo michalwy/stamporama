@@ -21,6 +21,7 @@ import {
   type ColnectOrderCandidate,
   type ColnectOrderInput,
   type ColnectOrderProblem,
+  normalizeColnectUserId,
 } from "./colnect-order-rules";
 
 // Recording one Colnect **transaction** as a `Sale` (#698; ADR-0041) — the write half of the marks
@@ -79,12 +80,34 @@ export interface ColnectOrderSaleMatch {
   /** What the Assistant would fill into Colnect's rating form, or null when nothing should be
    *  proposed — before payment, for a cancelled sale, or once a rating is recorded (#2788). */
   ratingDraft: BuyerRatingDraft | null;
+  /** True when the sale has a buyer whose Colnect user id is not known yet (#2918): the transaction
+   *  page states it, and the Assistant reports it once on a visit, so a sale imported before the id
+   *  was read gains it the next time its page is opened. */
+  buyerUserIdWanted: boolean;
 }
 
-function saleMatch(
-  slug: string,
-  sale: { id: string; saleNo: number; externalRef: string; status: string; buyerRating: string | null }
-): ColnectOrderSaleMatch {
+/** What every answer about a recorded transaction reads off the sale. */
+const SALE_MATCH_SELECT = {
+  id: true,
+  saleNo: true,
+  externalRef: true,
+  status: true,
+  buyerRating: true,
+  buyerId: true,
+  buyer: { select: { colnectUserId: true } },
+} as const;
+
+interface SaleMatchRow {
+  id: string;
+  saleNo: number;
+  externalRef: string | null;
+  status: string;
+  buyerRating: string | null;
+  buyerId: string | null;
+  buyer: { colnectUserId: string | null } | null;
+}
+
+function saleMatch(slug: string, sale: SaleMatchRow & { externalRef: string }): ColnectOrderSaleMatch {
   const buyerRating = parseReportedBuyerRating(sale.buyerRating);
   return {
     orderId: sale.externalRef,
@@ -94,7 +117,26 @@ function saleMatch(
     status: sale.status,
     buyerRating,
     ratingDraft: proposeBuyerRating({ status: sale.status, buyerRating }),
+    buyerUserIdWanted: sale.buyerId !== null && !sale.buyer?.colnectUserId,
   };
+}
+
+/**
+ * Give a buyer contact the Colnect user id a transaction page states (#2918) — **only where it has
+ * none**. The filter carries the rule, so two tabs reporting at once cannot overwrite each other, and
+ * an id already on the contact is never replaced by a page's: the login → id pairing is Colnect's and
+ * does not change, so a different one is a misreading rather than news.
+ */
+async function fillBuyerColnectUserId(
+  collectionId: string,
+  contactId: string,
+  colnectUserId: string | null
+): Promise<void> {
+  if (!colnectUserId) return;
+  await prisma.contact.updateMany({
+    where: { id: contactId, collectionId, colnectUserId: null },
+    data: { colnectUserId },
+  });
 }
 
 /** How many transactions one lookup may ask about. The transaction list shows a page of them, never
@@ -138,7 +180,7 @@ export async function findSalesForColnectOrders(
 
   const sales = await prisma.sale.findMany({
     where: { collectionId, platformId: platform.id, externalRef: { in: ids } },
-    select: { id: true, saleNo: true, externalRef: true, status: true, buyerRating: true },
+    select: SALE_MATCH_SELECT,
   });
   return sales.flatMap((sale) =>
     sale.externalRef ? [saleMatch(collection.slug, { ...sale, externalRef: sale.externalRef })] : []
@@ -172,7 +214,7 @@ export async function recordColnectBuyerRating(
 
   const sale = await prisma.sale.findFirst({
     where: { collectionId, platformId: platform.id, externalRef: orderId.trim() },
-    select: { id: true, saleNo: true, externalRef: true, status: true, buyerRating: true },
+    select: SALE_MATCH_SELECT,
   });
   if (!sale?.externalRef) {
     throw new ColnectOrderError("That Colnect transaction is not recorded as a sale here.");
@@ -186,9 +228,43 @@ export async function recordColnectBuyerRating(
   });
   const stored = await prisma.sale.findUniqueOrThrow({
     where: { id: sale.id },
-    select: { id: true, saleNo: true, externalRef: true, status: true, buyerRating: true },
+    select: SALE_MATCH_SELECT,
   });
   return saleMatch(collection.slug, { ...stored, externalRef: sale.externalRef });
+}
+
+/**
+ * Record the buyer's Colnect user id that an already-recorded transaction's page states (#2918).
+ *
+ * The backfill for sales imported before the import read the id: the Assistant reports it on a visit
+ * when the lookup said the buyer has none. Filled only where the contact has none
+ * (`fillBuyerColnectUserId`), so a second visit, or a second tab, changes nothing.
+ */
+export async function recordColnectBuyerUserId(
+  ownerId: string,
+  collectionId: string,
+  orderId: string,
+  buyerUserId: string
+): Promise<ColnectOrderSaleMatch> {
+  const collection = await collectionOf(ownerId, collectionId);
+  const uid = normalizeColnectUserId(buyerUserId);
+  if (!uid) throw new ColnectOrderError("That is not a Colnect user id.");
+
+  const platform = await getModulePlatform(collectionId, COLNECT_PLATFORM_MODULE);
+  if (!platform) throw new ColnectOrderError("This collection has no Colnect platform.");
+
+  const sale = await prisma.sale.findFirst({
+    where: { collectionId, platformId: platform.id, externalRef: orderId.trim() },
+    select: { id: true, buyerId: true },
+  });
+  if (!sale) throw new ColnectOrderError("That Colnect transaction is not recorded as a sale here.");
+  if (sale.buyerId) await fillBuyerColnectUserId(collectionId, sale.buyerId, uid);
+
+  const stored = await prisma.sale.findUniqueOrThrow({
+    where: { id: sale.id },
+    select: SALE_MATCH_SELECT,
+  });
+  return saleMatch(collection.slug, { ...stored, externalRef: stored.externalRef ?? orderId.trim() });
 }
 
 /** What one import produced: the sale, and whether this call is what created it. */
@@ -225,24 +301,23 @@ export async function importColnectOrder(
     );
   }
 
-  const salePath = (saleId: string) => `/c/${encodeURIComponent(collection.slug)}/sales/${saleId}`;
-
   // One transaction is one sale. The existing one is the answer, not a conflict: the collector
   // pressed *Import* on a page whose mark had not caught up, or on the same page twice.
-  const existing = await prisma.sale.findFirst({
+  const buyerUserId = normalizeColnectUserId(order.buyerUserId);
+  const found = await prisma.sale.findFirst({
     where: { collectionId, platformId: platform.id, externalRef: orderId },
-    select: { id: true, saleNo: true, status: true, buyerRating: true },
+    select: { id: true, buyerId: true },
   });
-  if (existing) {
-    const buyerRating = parseReportedBuyerRating(existing.buyerRating);
+  if (found) {
+    // Nothing about the sale is written again, but a buyer still missing their Colnect id gains the
+    // one this page states (#2918) — the same fill the revisit report makes.
+    if (found.buyerId) await fillBuyerColnectUserId(collectionId, found.buyerId, buyerUserId);
+    const existing = await prisma.sale.findUniqueOrThrow({
+      where: { id: found.id },
+      select: SALE_MATCH_SELECT,
+    });
     return {
-      orderId,
-      saleId: existing.id,
-      saleNo: existing.saleNo,
-      path: salePath(existing.id),
-      status: existing.status,
-      buyerRating,
-      ratingDraft: proposeBuyerRating({ status: existing.status, buyerRating }),
+      ...saleMatch(collection.slug, { ...existing, externalRef: orderId }),
       created: false,
       summary: await saleImportSummary(collectionId, existing.id),
     };
@@ -333,18 +408,16 @@ export async function importColnectOrder(
     }
   }
 
-  const sale = await prisma.sale.findUnique({
+  // The buyer's Colnect user id (#2918), off the page's own "send message" link: what Colnect's
+  // private-message address takes. Filled only where the contact has none.
+  if (buyerId) await fillBuyerColnectUserId(collectionId, buyerId, buyerUserId);
+
+  const sale = await prisma.sale.findUniqueOrThrow({
     where: { id: saleId },
-    select: { saleNo: true, status: true },
+    select: SALE_MATCH_SELECT,
   });
   return {
-    orderId,
-    saleId,
-    saleNo: sale?.saleNo ?? 0,
-    path: salePath(saleId),
-    status: sale?.status ?? "ordered",
-    buyerRating: null,
-    ratingDraft: proposeBuyerRating({ status: sale?.status ?? "ordered", buyerRating: null }),
+    ...saleMatch(collection.slug, { ...sale, externalRef: orderId }),
     created: true,
     summary: await saleImportSummary(collectionId, saleId),
   };

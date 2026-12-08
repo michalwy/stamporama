@@ -33,6 +33,8 @@ interface OrderSaleMatch {
   /** The recorded buyer rating and the proposed one (#2788); absent from an older instance. */
   buyerRating?: unknown;
   ratingDraft?: unknown;
+  /** The sale's buyer has no marketplace user id yet (#2918); absent from an older instance. */
+  buyerUserIdWanted?: unknown;
 }
 
 export type OrderLookupResult =
@@ -69,6 +71,7 @@ function saleTarget(base: string, match: OrderSaleMatch): OrderSaleTarget {
     status: match.status,
     buyerRating: ratingValue(match.buyerRating),
     ratingDraft: ratingDraft(match.ratingDraft),
+    buyerUserIdWanted: match.buyerUserIdWanted === true,
   };
 }
 
@@ -170,6 +173,7 @@ export async function callOrderImport(
     summary?: OrderImportSummary | null;
     buyerRating?: unknown;
     ratingDraft?: unknown;
+    buyerUserIdWanted?: unknown;
   };
   if (!res.ok || typeof body.path !== "string") {
     const error = body.error ?? `The import failed (HTTP ${res.status}).`;
@@ -190,6 +194,7 @@ export async function callOrderImport(
       status: body.status ?? "ordered",
       buyerRating: body.buyerRating,
       ratingDraft: body.ratingDraft,
+      buyerUserIdWanted: body.buyerUserIdWanted,
     }),
     summary: body.summary ?? null,
     created: body.created !== false,
@@ -238,6 +243,52 @@ export async function callOrderRating(
       status: body.status ?? "ordered",
       buyerRating: body.buyerRating,
       ratingDraft: body.ratingDraft,
+      buyerUserIdWanted: body.buyerUserIdWanted,
+    }),
+  };
+}
+
+export type OrderBuyerUserIdResult = OrderRatingResult;
+
+/**
+ * Tell `profile`'s instance the buyer's marketplace user id that a recorded order's page states
+ * (#2918) — the backfill for a sale imported before the import read it. Sent once per page, and only
+ * when the lookup said the sale's buyer has none; the instance fills it only where it is empty.
+ */
+export async function callOrderBuyerUserId(
+  profile: Profile,
+  module: string,
+  orderId: string,
+  buyerUserId: string
+): Promise<OrderBuyerUserIdResult> {
+  const base = normalizeBaseUrl(profile.apiBaseUrl);
+  const url = `${orderEndpoints(profile, module).import}/buyer`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${profile.token}` },
+      body: JSON.stringify({ orderId, buyerUserId }),
+    });
+  } catch {
+    return { ok: false, error: "Could not reach the instance." };
+  }
+  if (res.status === 401) return { ok: false, error: "Unauthorized — check the profile token." };
+  const body = (await res.json().catch(() => ({}))) as Partial<OrderSaleMatch> & { error?: string };
+  if (!res.ok || typeof body.path !== "string") {
+    return { ok: false, error: body.error ?? `Recording the buyer's id failed (HTTP ${res.status}).` };
+  }
+  return {
+    ok: true,
+    sale: saleTarget(base, {
+      orderId: body.orderId ?? orderId,
+      saleId: body.saleId ?? "",
+      saleNo: body.saleNo ?? 0,
+      path: body.path,
+      status: body.status ?? "ordered",
+      buyerRating: body.buyerRating,
+      ratingDraft: body.ratingDraft,
+      buyerUserIdWanted: body.buyerUserIdWanted,
     }),
   };
 }

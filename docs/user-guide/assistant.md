@@ -768,8 +768,11 @@ left](sales.md#choosing-which-set-left).
 
 ### What it never does
 
-It keeps the buyer's **login** and the **name printed beside it**, and nothing else — the postal
-address printed on the same page is not read, so it cannot be stored. And it **writes nothing to
+It keeps the buyer's **login**, the **name printed beside it** and the buyer's **Colnect user
+number** — the one in Colnect's own *send a message* link on the page, which Colnect's message and
+profile addresses use — and nothing else: the postal address printed on the same page is not read, so
+it cannot be stored. A sale recorded before the user number was read gains it the next time you open
+its transaction page; a number already on the contact is never replaced. And it **writes nothing to
 Colnect**: the sale opens at **Ordered**, your own [fulfillment status](sales.md#fulfillment-status),
 and Colnect's own *Items sent* / *Items received* buttons are never pressed for you.
 

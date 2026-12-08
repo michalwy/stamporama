@@ -180,6 +180,18 @@ export interface OrderRatingRequest {
 }
 export type OrderRatingResponse = { ok: true; sale: OrderSaleTarget } | { ok: false; error: string };
 
+// content script → background service worker: "this recorded order's page states the buyer's
+// marketplace user id" (#2918). Sent once per page, only when the lookup said the sale's buyer has
+// none — the backfill for sales imported before the import read it. Reading only: nothing goes to
+// the marketplace.
+export interface OrderBuyerUserIdRequest {
+  type: "order-buyer";
+  module: string;
+  orderId: string;
+  buyerUserId: string;
+}
+export type OrderBuyerUserIdResponse = OrderRatingResponse;
+
 // instance content script (on a sale's own screen) → background: "open this sale's transaction and
 // fill the buyer rating" (#2792). Answered in this one message once the form is filled or the run
 // gave up. `ok: true` means the form on the opened page holds the proposal, and nothing more: the
@@ -646,6 +658,7 @@ export type BackgroundMessage =
   | OrderLookupRequest
   | OrderImportRequest
   | OrderRatingRequest
+  | OrderBuyerUserIdRequest
   | RateBuyerRequest
   | ColnectApplyRequest
   | ColnectExportRequest

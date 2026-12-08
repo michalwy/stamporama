@@ -11,6 +11,7 @@ import {
   readColnectTotal,
   type ColnectOrderCandidate,
   type ColnectOrderInput,
+  normalizeColnectUserId,
 } from "../../src/lib/colnect-order-rules";
 import type { MappableSet } from "../../src/lib/order-sale-rules";
 
@@ -265,5 +266,19 @@ describe("planColnectOrderSale", () => {
     const result = plan({ buyerLogin: null, buyerName: null });
     assert.equal(result.ok, true);
     if (result.ok) assert.deepEqual(result.buyer, { name: null, fullName: null });
+  });
+});
+
+describe("normalizeColnectUserId (#2918)", () => {
+  it("takes digits, as a string or a number", () => {
+    assert.equal(normalizeColnectUserId("252271"), "252271");
+    assert.equal(normalizeColnectUserId(" 42 "), "42");
+    assert.equal(normalizeColnectUserId(77), "77");
+  });
+
+  it("refuses anything else", () => {
+    for (const value of [null, undefined, "", "0", "012", "12a", "-5", "1.5", "1234567890123", {}, "samplebuyer"]) {
+      assert.equal(normalizeColnectUserId(value), null, String(value));
+    }
   });
 });

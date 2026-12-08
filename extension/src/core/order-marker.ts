@@ -53,6 +53,9 @@ export interface OrderSaleTarget {
   /** What the instance proposes for rating the buyer, or null / absent when it proposes nothing —
    *  before payment, for a cancelled sale, or once a rating is recorded (#2788). */
   ratingDraft?: BuyerRatingDraft | null;
+  /** True when the sale's buyer has no marketplace user id recorded yet and this page may report the
+   *  one it states (#2918); false / absent otherwise — an older instance answers without it. */
+  buyerUserIdWanted?: boolean;
 }
 
 /**

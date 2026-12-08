@@ -192,6 +192,16 @@ greets the signed-in collector in its site header with a link of exactly that sh
 it filed a sale under its own owner. A page stating no buyer line leaves the sale anonymous: better
 nobody than somebody else.
 
+> **Amended by #2918**: the buyer's **numeric Colnect user id** is read too, and stored on the
+> contact (`Contact.colnectUserId`). Colnect's private-message and profile addresses take it and the
+> login does not give it. It is the `to_uid` of the page's own "send message" link
+> (`…/forums/ucp.php?i=pm&mode=compose&ask=<base64 of {"to_uid","mode":"trans","trans"}>`), taken
+> only from a link whose `trans` is this transaction and only as digits — the header's and any other
+> transaction's links never answer. Filled only where the contact has none, never overwritten. A
+> sale imported before this gains it on a revisit: the lookup answers `buyerUserIdWanted` and the
+> Assistant posts the page's id once to `POST …/sales/colnect-order/buyer`. Reading only; nothing goes
+> to Colnect.
+
 ### 10. Colnect's phases are not mirrored, and nothing is written to Colnect
 
 `Sale.status` is the collector's own workflow with its own transition log (#191/#492); an imported

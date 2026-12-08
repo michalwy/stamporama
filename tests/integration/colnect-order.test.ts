@@ -9,6 +9,7 @@ import {
   findSalesForColnectOrders,
   importColnectOrder,
   recordColnectBuyerRating,
+  recordColnectBuyerUserId,
 } from "../../src/lib/colnect-order";
 import type { ColnectOrderInput } from "../../src/lib/colnect-order-rules";
 
@@ -430,6 +431,106 @@ describe("Colnect transaction import (#698)", () => {
     const after = await prisma.sale.findUniqueOrThrow({ where: { id: recorded.saleId } });
     assert.equal(after.buyerRating, "positive");
     assert.equal(after.buyerRatedAt?.getTime(), stored.buyerRatedAt?.getTime());
+  });
+
+  it("stores the buyer's Colnect user id on import, and never overwrites one (#2918)", async () => {
+    await listedOffer("Poland 1974", "5.00", "uIdAa12");
+    const recorded = await importColnectOrder(
+      userId,
+      collectionId,
+      transaction("hflVE12", [{ saleCode: "uIdAa12" }], {
+        buyerLogin: "uidbuyer",
+        buyerUserId: "252271",
+      })
+    );
+    const contact = await prisma.contact.findFirstOrThrow({
+      where: { collectionId, name: "uidbuyer" },
+      select: { colnectUserId: true },
+    });
+    assert.equal(contact.colnectUserId, "252271");
+    assert.equal(recorded.buyerUserIdWanted, false);
+
+    // Another transaction from the same login stating a different id leaves the stored one alone.
+    await listedOffer("Poland 1975", "5.00", "uIdBb13");
+    await importColnectOrder(
+      userId,
+      collectionId,
+      transaction("hflVE13", [{ saleCode: "uIdBb13" }], {
+        buyerLogin: "uidbuyer",
+        buyerUserId: "999",
+      })
+    );
+    const after = await prisma.contact.findFirstOrThrow({
+      where: { collectionId, name: "uidbuyer" },
+      select: { colnectUserId: true },
+    });
+    assert.equal(after.colnectUserId, "252271");
+  });
+
+  it("ignores an id that is not digits", async () => {
+    await listedOffer("Poland 1976", "5.00", "uIdCc14");
+    const recorded = await importColnectOrder(
+      userId,
+      collectionId,
+      transaction("hflVE14", [{ saleCode: "uIdCc14" }], {
+        buyerLogin: "badidbuyer",
+        buyerUserId: "12; DROP",
+      })
+    );
+    const contact = await prisma.contact.findFirstOrThrow({
+      where: { collectionId, name: "badidbuyer" },
+      select: { colnectUserId: true },
+    });
+    assert.equal(contact.colnectUserId, null);
+    assert.equal(recorded.buyerUserIdWanted, true);
+  });
+
+  it("backfills the id of a sale imported without one when its page is visited again (#2918)", async () => {
+    await listedOffer("Poland 1977", "5.00", "uIdDd15");
+    await importColnectOrder(
+      userId,
+      collectionId,
+      transaction("hflVE15", [{ saleCode: "uIdDd15" }], { buyerLogin: "oldbuyer" })
+    );
+    const [before] = await findSalesForColnectOrders(userId, collectionId, ["hflVE15"]);
+    assert.equal(before.buyerUserIdWanted, true);
+
+    const filled = await recordColnectBuyerUserId(userId, collectionId, "hflVE15", "4242");
+    assert.equal(filled.buyerUserIdWanted, false);
+    const again = await recordColnectBuyerUserId(userId, collectionId, "hflVE15", "5353");
+    assert.equal(again.buyerUserIdWanted, false);
+    const contact = await prisma.contact.findFirstOrThrow({
+      where: { collectionId, name: "oldbuyer" },
+      select: { colnectUserId: true },
+    });
+    assert.equal(contact.colnectUserId, "4242");
+
+    // A re-import of the recorded transaction fills an empty id the same way.
+    await listedOffer("Poland 1978", "5.00", "uIdEe16");
+    await importColnectOrder(
+      userId,
+      collectionId,
+      transaction("hflVE16", [{ saleCode: "uIdEe16" }], { buyerLogin: "laterbuyer" })
+    );
+    await importColnectOrder(
+      userId,
+      collectionId,
+      transaction("hflVE16", [{ saleCode: "uIdEe16" }], { buyerLogin: "laterbuyer", buyerUserId: "6060" })
+    );
+    const later = await prisma.contact.findFirstOrThrow({
+      where: { collectionId, name: "laterbuyer" },
+      select: { colnectUserId: true },
+    });
+    assert.equal(later.colnectUserId, "6060");
+
+    await assert.rejects(
+      () => recordColnectBuyerUserId(userId, collectionId, "hflVE15", "abc"),
+      (err: unknown) => err instanceof ColnectOrderError
+    );
+    await assert.rejects(
+      () => recordColnectBuyerUserId(userId, collectionId, "noSuchTx", "1"),
+      (err: unknown) => err instanceof ColnectOrderError && /not recorded/.test(err.message)
+    );
   });
 
   it("refuses words that state no rating, and a transaction that is not a sale here", async () => {

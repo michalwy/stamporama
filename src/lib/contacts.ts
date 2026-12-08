@@ -819,7 +819,7 @@ export async function mergeContacts(
   await prisma.$transaction(async (tx) => {
     const rows = await tx.contact.findMany({
       where: { collectionId, id: { in: [remainingId, otherId] } },
-      select: { ...CONTACT_SELECT, defaultAuctionPlatformId: true },
+      select: { ...CONTACT_SELECT, defaultAuctionPlatformId: true, colnectUserId: true },
     });
     const remainingRow = rows.find((r) => r.id === remainingId);
     const otherRow = rows.find((r) => r.id === otherId);
@@ -869,6 +869,8 @@ export async function mergeContacts(
         freeExtrasMaximumBudget: merged.freeExtrasMaximumBudget,
         // A remembered value, not a detail on the form — still the other's memory is better than none.
         defaultAuctionPlatformId: remainingRow.defaultAuctionPlatformId ?? otherRow.defaultAuctionPlatformId,
+        // Read off a marketplace page, not typed (#2918): the remaining contact's own, else the other's.
+        colnectUserId: remainingRow.colnectUserId ?? otherRow.colnectUserId,
       },
       select: { id: true },
     });
