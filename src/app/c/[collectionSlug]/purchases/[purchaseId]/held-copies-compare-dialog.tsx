@@ -6,11 +6,16 @@ import {
   DIALOG_MAX_HEIGHT,
   DIALOG_MAX_WIDTH,
   DialogFooter,
+  DialogPrimaryButton,
   DialogSecondaryButton,
   DialogShell,
 } from "@/app/dialog-shell";
+import { useReplaceableCopies } from "@/app/c/[collectionSlug]/inventory/replacements/replaces-field";
 import { Icon } from "@/app/icons";
-import { PhotoLightbox as PhotoLightboxView, THUMB_OBJECT_FIT } from "@/app/photo-viewer";
+import {
+  PhotoLightbox as PhotoLightboxView,
+  THUMB_OBJECT_FIT,
+} from "@/app/photo-viewer";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
 import type { StampConditionData } from "@/lib/conditions";
 import {
@@ -29,12 +34,17 @@ import {
   type HeldCopyPicture,
 } from "@/lib/held-copies";
 import { formatItemNo } from "@/lib/item-number";
-import { fitScale, type Viewport, type ViewportSize } from "@/lib/scan-viewport";
 import {
-  useHeldCopyPictures,
-} from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
+  fitScale,
+  type Viewport,
+  type ViewportSize,
+} from "@/lib/scan-viewport";
+import { useHeldCopyPictures } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
 import type { PhotoEditorPreview } from "@/app/c/[collectionSlug]/inventory/photo-editor";
-import { PhotoLightbox, photoThumbUrl } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
+import {
+  PhotoLightbox,
+  photoThumbUrl,
+} from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { COPY_BUCKET_COLOR } from "@/app/c/[collectionSlug]/wants/want-copy-counts";
 import {
   CertificateStatusChip,
@@ -65,10 +75,13 @@ const STRIP_THUMB = "3rem";
  * coming back. So this opens over the intake step, and closing it returns there with every answer
  * as it was left.
  *
- * **Only looking.** Nothing here is preset or written, and nothing ranks the copies: which one is
- * better is the collector's call, and what happens to either copy is done afterwards exactly as it
- * is today — the disposition chips of the step underneath included, which nothing on this screen
- * touches (#562's reasoning for not presetting them holds here too).
+ * **Only looking — and, where the step offers it, *Replaces*.** Nothing here is written, and nothing
+ * ranks the copies: which one is better is the collector's call. The one answer this screen can give
+ * is the step's own *Replaces…* (#1937) for the held copy in the viewer (#2883): the comparison is
+ * where that is decided, so it is chosen here rather than by going back and picking the same copy
+ * again from pictures. It sets exactly what *Choose* in the *Replaces…* picker sets — the step's
+ * choice, and *In collection* alone as its disposition — and closes the comparison as *Choose* closes
+ * the picker. Nothing else of the step is touched (#562's reasoning for not presetting it holds).
  *
  * **As large as the window, in two equal viewers** (#1641; the size settled with the collector on
  * 2026-10-04, the rest taken as written in the issue). The window takes `DIALOG_MAX_WIDTH` ×
@@ -110,6 +123,7 @@ export function HeldCopiesCompareDialog({
   pieces,
   previews,
   scanning,
+  replaces,
   onClose,
 }: {
   collectionId: string;
@@ -127,23 +141,44 @@ export function HeldCopiesCompareDialog({
   /** The photos added in the intake step, for an intake with no tile. */
   previews: PhotoEditorPreview[];
   scanning: ScanningSetup;
+  /** The step's *Replaces…* (#1937), when it offers one: the copy chosen, and choosing one — which
+   * the step handles exactly as its own picker's *Choose* (#2883). */
+  replaces?: {
+    value: string | null;
+    onChange: (itemId: string | null) => void;
+  };
   onClose: () => void;
 }) {
-  const { data, isLoading, isError } = useHeldCopyPictures(collectionId, stampId, excludeItemId);
+  const { data, isLoading, isError } = useHeldCopyPictures(
+    collectionId,
+    stampId,
+    excludeItemId,
+  );
   const copies = useMemo(
     () =>
       orderHeldCopyPictures(
         data ?? [],
-        conditions.map((c) => c.id)
+        conditions.map((c) => c.id),
       ),
-    [conditions, data]
+    [conditions, data],
   );
   const [chosenId, setChosenId] = useState<string | null>(focusItemId);
   const chosen = copies.find((c) => c.id === chosenId) ?? copies[0] ?? null;
+  // The copies *Replaces…* offers (#2883) — the picker's own list, so a copy it would not take (not in
+  // the collection, or already being replaced) is not offered here either.
+  const { data: replaceable } = useReplaceableCopies(
+    collectionId,
+    replaces ? stampId : null,
+    excludeItemId,
+  );
+  const replaceCandidate =
+    replaces && chosen && !isLoading && !isError
+      ? (replaceable?.find((c) => c.id === chosen.id) ?? null)
+      : null;
 
   const shownPieces = useMemo(
     () => (pieces ?? []).filter((p) => p.sides.length > 0),
-    [pieces]
+    [pieces],
   );
 
   /** Each picture's resolution, by photo: a tile side's from its card, a held copy's photo's from the
@@ -154,13 +189,20 @@ export function HeldCopiesCompareDialog({
       for (const side of piece.sides) {
         dpi.set(
           side.photoId,
-          side.box ? pictureDpi(scanning, { scanningProfileId: side.scanningProfileId }) : null
+          side.box
+            ? pictureDpi(scanning, {
+                scanningProfileId: side.scanningProfileId,
+              })
+            : null,
         );
       }
     }
     for (const copy of copies) {
       for (const photo of copy.photos) {
-        dpi.set(photo.id, photo.frame ? pictureDpi(scanning, photo.scan) : null);
+        dpi.set(
+          photo.id,
+          photo.frame ? pictureDpi(scanning, photo.scan) : null,
+        );
       }
     }
     return dpi;
@@ -191,11 +233,23 @@ export function HeldCopiesCompareDialog({
       // All the room the window has, as *Set condition* takes (#1613, #1641).
       maxWidth={DIALOG_MAX_WIDTH}
       height={DIALOG_MAX_HEIGHT}
-      aside={
-        <div
-          onPointerEnter={() => pair.setKeys("piece")}
-          style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}
-        >
+    >
+      {/* Two equal columns on one grid whose rows both share (#2883): the headings, the held
+          copies' strip, the viewers and the line under a viewer. The strip and that line take
+          their height in both columns, so the two viewers always have the same size — and *Fit*
+          opens two pictures of one stamp at the same scale rather than the held copy's smaller. */}
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+          gridTemplateRows: "auto auto minmax(0, 1fr) auto",
+          columnGap: "1.5rem",
+          padding: "1.5rem",
+        }}
+      >
+        <div onPointerEnter={() => pair.setKeys("piece")} style={COLUMN}>
           <IncomingColumn
             collectionId={collectionId}
             pieces={shownPieces.length > 0 ? shownPieces : undefined}
@@ -204,79 +258,90 @@ export function HeldCopiesCompareDialog({
             pairing={pair.pairing.piece}
           />
         </div>
-      }
-      // Two equal halves: the aside's own left padding and the body's two sides make up the rest.
-      asideWidth="calc(50% - 0.75rem)"
-    >
-      <div
-        onPointerEnter={() => pair.setKeys("held")}
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
-          padding: "1.5rem",
-          gap: "0.625rem",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "baseline", gap: "0.75rem", flexWrap: "wrap" }}>
-          <h3 style={{ ...COLUMN_HEADING, margin: 0 }}>
-            {copies.length > 1 ? `The ${copies.length} copies you hold` : "The copy you hold"}
-          </h3>
-          <span style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
-            {stampLabel}
-          </span>
-          {/* The copy in the viewer on its own page, in a new tab so this window and the step under
+        <div onPointerEnter={() => pair.setKeys("held")} style={COLUMN}>
+          <div
+            style={{
+              ...HEADING_ROW,
+              display: "flex",
+              alignItems: "baseline",
+              gap: "0.75rem",
+              flexWrap: "wrap",
+            }}
+          >
+            <h3 style={{ ...COLUMN_HEADING, margin: 0 }}>
+              {copies.length > 1
+                ? `The ${copies.length} copies you hold`
+                : "The copy you hold"}
+            </h3>
+            <span
+              style={{
+                fontSize: "0.8125rem",
+                color: "var(--color-text-secondary)",
+              }}
+            >
+              {stampLabel}
+            </span>
+            {/* The copy in the viewer on its own page, in a new tab so this window and the step under
               it stay as they are (#2072). The strip's cards are buttons choosing a copy, so the
               link is the chosen one's, here, rather than a link inside each card. */}
-          {chosen && !isLoading && !isError && (
-            <span style={{ marginLeft: "auto" }}>
-              <HeldCopyPageLink
-                itemId={chosen.id}
-                itemNo={formatItemNo(chosen.itemNo)}
-                named
-                focusable
-                fontSize="0.8125rem"
+            {chosen && !isLoading && !isError && (
+              <span style={{ marginLeft: "auto" }}>
+                <HeldCopyPageLink
+                  itemId={chosen.id}
+                  itemNo={formatItemNo(chosen.itemNo)}
+                  named
+                  focusable
+                  fontSize="0.8125rem"
+                />
+              </span>
+            )}
+          </div>
+          {isLoading ? (
+            <p style={{ ...MUTED, gridRow: VIEWER_ROW }}>
+              Loading the copies you hold…
+            </p>
+          ) : isError ? (
+            // Named as a failed read, never left blank — an empty column reads as "you hold none".
+            <p style={{ ...MUTED, gridRow: VIEWER_ROW }}>
+              Could not load the copies you hold.
+            </p>
+          ) : copies.length === 0 || !chosen ? (
+            <p style={{ ...MUTED, gridRow: VIEWER_ROW }}>
+              {excludeItemId
+                ? "You hold no other copy of this stamp — the only one is the copy this piece already became."
+                : "You hold no copy of this stamp."}
+            </p>
+          ) : (
+            <>
+              <HeldCopyStrip
+                collectionId={collectionId}
+                copies={copies}
+                chosenId={chosen.id}
+                conditions={conditions}
+                certificateStatuses={certificateStatuses}
+                onChoose={choose}
               />
-            </span>
+              <HeldCopyViewer
+                // Remounted per copy, so the viewer opens fitted on the copy chosen rather than carrying
+                // the last one's zoom onto a different picture.
+                key={chosen.id}
+                collectionId={collectionId}
+                copy={chosen}
+                scanning={scanning}
+                pairing={pair.pairing.held}
+              />
+            </>
           )}
         </div>
-        {isLoading ? (
-          <p style={MUTED}>Loading the copies you hold…</p>
-        ) : isError ? (
-          // Named as a failed read, never left blank — an empty column reads as "you hold none".
-          <p style={MUTED}>Could not load the copies you hold.</p>
-        ) : copies.length === 0 || !chosen ? (
-          <p style={MUTED}>
-            {excludeItemId
-              ? "You hold no other copy of this stamp — the only one is the copy this piece already became."
-              : "You hold no copy of this stamp."}
-          </p>
-        ) : (
-          <>
-            <HeldCopyStrip
-              collectionId={collectionId}
-              copies={copies}
-              chosenId={chosen.id}
-              conditions={conditions}
-              certificateStatuses={certificateStatuses}
-              onChoose={choose}
-            />
-            <HeldCopyViewer
-              // Remounted per copy, so the viewer opens fitted on the copy chosen rather than carrying
-              // the last one's zoom onto a different picture.
-              key={chosen.id}
-              collectionId={collectionId}
-              copy={chosen}
-              scanning={scanning}
-              pairing={pair.pairing.held}
-            />
-          </>
-        )}
       </div>
       <DialogFooter>
         {scaleNote && (
-          <span style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
+          <span
+            style={{
+              fontSize: "0.8125rem",
+              color: "var(--color-text-secondary)",
+            }}
+          >
             {scaleNote}
           </span>
         )}
@@ -300,9 +365,73 @@ export function HeldCopiesCompareDialog({
           </label>
         )}
         <span style={{ flex: 1 }} />
-        <DialogSecondaryButton onClick={onClose}>Back to the identification</DialogSecondaryButton>
+        {replaces && replaceCandidate && (
+          <ReplacesAction
+            itemNo={formatItemNo(replaceCandidate.itemNo)}
+            unavailable={replaceCandidate.unavailable ?? null}
+            chosen={replaces.value === replaceCandidate.id}
+            onChoose={() => {
+              replaces.onChange(replaceCandidate.id);
+              onClose();
+            }}
+            onClear={() => replaces.onChange(null)}
+          />
+        )}
+        <DialogSecondaryButton onClick={onClose}>
+          Back to the identification
+        </DialogSecondaryButton>
       </DialogFooter>
     </DialogShell>
+  );
+}
+
+/** *Replaces* for the held copy in the viewer (#2883): the choice, the copy already chosen with a way
+ * to undo it, or why this copy cannot be replaced — the picker's own reason. */
+function ReplacesAction({
+  itemNo,
+  unavailable,
+  chosen,
+  onChoose,
+  onClear,
+}: {
+  itemNo: string;
+  unavailable: string | null;
+  chosen: boolean;
+  onChoose: () => void;
+  onClear: () => void;
+}) {
+  const note: React.CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "0.375rem",
+    fontSize: "0.8125rem",
+    color: "var(--color-text-secondary)",
+  };
+  if (unavailable) return <span style={note}>{unavailable}</span>;
+  if (chosen) {
+    return (
+      <>
+        <span style={note}>
+          <Icon name="replace" size="xs" /> This piece replaces {itemNo}
+        </span>
+        <DialogSecondaryButton onClick={onClear}>
+          Replaces nothing
+        </DialogSecondaryButton>
+      </>
+    );
+  }
+  return (
+    <DialogPrimaryButton type="button" onClick={onChoose}>
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "0.375rem",
+        }}
+      >
+        <Icon name="replace" size="xs" /> Replaces {itemNo}
+      </span>
+    </DialogPrimaryButton>
   );
 }
 
@@ -323,8 +452,13 @@ const OTHER: Record<PairKey, PairKey> = { piece: "held", held: "piece" };
  * each move carried to the other. The arithmetic is `compare-scale.ts`'s; this only holds the two
  * layouts it needs.
  */
-function useViewerPair(dpiByPhoto: Map<string, number | null>, linked: boolean) {
-  const [layouts, setLayouts] = useState<Record<PairKey, ReportedLayout | null>>({
+function useViewerPair(
+  dpiByPhoto: Map<string, number | null>,
+  linked: boolean,
+) {
+  const [layouts, setLayouts] = useState<
+    Record<PairKey, ReportedLayout | null>
+  >({
     piece: null,
     held: null,
   });
@@ -336,7 +470,10 @@ function useViewerPair(dpiByPhoto: Map<string, number | null>, linked: boolean) 
   const seqRef = useRef(0);
 
   const paired = useCallback(
-    (key: PairKey, all: Record<PairKey, ReportedLayout | null>): PairedLayout | null => {
+    (
+      key: PairKey,
+      all: Record<PairKey, ReportedLayout | null>,
+    ): PairedLayout | null => {
       const layout = all[key];
       if (!layout) return null;
       return {
@@ -345,7 +482,7 @@ function useViewerPair(dpiByPhoto: Map<string, number | null>, linked: boolean) 
         dpi: dpiByPhoto.get(layout.photoId) ?? null,
       };
     },
-    [dpiByPhoto]
+    [dpiByPhoto],
   );
 
   /** What *Fit* means in each, from both layouts — the pair's scale, or each viewer's own. */
@@ -354,16 +491,24 @@ function useViewerPair(dpiByPhoto: Map<string, number | null>, linked: boolean) 
       const piece = paired("piece", all);
       const held = paired("held", all);
       const shared = piece && held ? pairedFitScales(piece, held) : null;
-      return { piece, held, shared: shared ? { piece: shared.a, held: shared.b } : null };
+      return {
+        piece,
+        held,
+        shared: shared ? { piece: shared.a, held: shared.b } : null,
+      };
     },
-    [paired]
+    [paired],
   );
 
   const onPieceLayout = useCallback((layout: ReportedLayout | null) => {
-    setLayouts((all) => (sameLayout(all.piece, layout) ? all : { ...all, piece: layout }));
+    setLayouts((all) =>
+      sameLayout(all.piece, layout) ? all : { ...all, piece: layout },
+    );
   }, []);
   const onHeldLayout = useCallback((layout: ReportedLayout | null) => {
-    setLayouts((all) => (sameLayout(all.held, layout) ? all : { ...all, held: layout }));
+    setLayouts((all) =>
+      sameLayout(all.held, layout) ? all : { ...all, held: layout },
+    );
   }, []);
 
   const carry = useCallback(
@@ -382,7 +527,7 @@ function useViewerPair(dpiByPhoto: Map<string, number | null>, linked: boolean) 
         : carryView(
             move.view,
             { ...source, fit: fitIn(from, source) },
-            { ...dest, fit: fitIn(to, dest) }
+            { ...dest, fit: fitIn(to, dest) },
           );
       seqRef.current += 1;
       const next: Incoming = {
@@ -393,15 +538,15 @@ function useViewerPair(dpiByPhoto: Map<string, number | null>, linked: boolean) 
       };
       setIncoming((all) => ({ ...all, [to]: next }));
     },
-    [fitsOf, layouts, linked]
+    [fitsOf, layouts, linked],
   );
   const onPieceMove = useCallback(
     (move: { view: Viewport; fitted: boolean }) => carry("piece", move),
-    [carry]
+    [carry],
   );
   const onHeldMove = useCallback(
     (move: { view: Viewport; fitted: boolean }) => carry("held", move),
-    [carry]
+    [carry],
   );
 
   const fits = fitsOf(layouts);
@@ -443,7 +588,10 @@ function useViewerPair(dpiByPhoto: Map<string, number | null>, linked: boolean) 
   };
 }
 
-function sameLayout(a: ReportedLayout | null, b: ReportedLayout | null): boolean {
+function sameLayout(
+  a: ReportedLayout | null,
+  b: ReportedLayout | null,
+): boolean {
   if (a === null || b === null) return a === b;
   return (
     a.photoId === b.photoId &&
@@ -460,8 +608,35 @@ const MUTED: React.CSSProperties = {
   color: "var(--color-text-muted)",
 };
 
+/** One column of the dialog's grid: it spans the four rows and takes them as its own (`subgrid`),
+ * so what one column puts in a row sizes that row in the other too (#2883). */
+const COLUMN: React.CSSProperties = {
+  gridRow: "1 / span 4",
+  display: "grid",
+  gridTemplateRows: "subgrid",
+  minWidth: 0,
+  minHeight: 0,
+};
+
+const HEADING_ROW: React.CSSProperties = {
+  gridRow: 1,
+  marginBottom: "0.625rem",
+};
+const STRIP_ROW = 2;
+const VIEWER_ROW = 3;
+const UNDER_VIEWER_ROW = 4;
+
+/** A cell holding a viewer, which fills it. */
+const VIEWER_CELL: React.CSSProperties = {
+  gridRow: VIEWER_ROW,
+  display: "flex",
+  flexDirection: "column",
+  minWidth: 0,
+  minHeight: 0,
+};
+
 const COLUMN_HEADING: React.CSSProperties = {
-  margin: "0 0 0.5rem",
+  margin: 0,
   fontWeight: 600,
   fontSize: "0.875rem",
   color: "var(--color-text-primary)",
@@ -484,19 +659,21 @@ function IncomingColumn({
 }) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   return (
-    <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
-      <h3 style={COLUMN_HEADING}>This piece</h3>
+    <>
+      <h3 style={{ ...COLUMN_HEADING, ...HEADING_ROW }}>This piece</h3>
       {pieces ? (
-        <IdentifiedPieceAside
-          collectionId={collectionId}
-          pieces={pieces}
-          scanning={scanning}
-          pairing={pairing}
-        />
+        <div style={VIEWER_CELL}>
+          <IdentifiedPieceAside
+            collectionId={collectionId}
+            pieces={pieces}
+            scanning={scanning}
+            pairing={pairing}
+          />
+        </div>
       ) : previews.length > 0 ? (
         <div
           style={{
-            flex: 1,
+            gridRow: VIEWER_ROW,
             minHeight: 0,
             overflowY: "auto",
             display: "flex",
@@ -516,9 +693,9 @@ function IncomingColumn({
           ))}
         </div>
       ) : (
-        <p style={MUTED}>
-          No picture of this piece yet. Add one under <strong>Photos</strong> in the identification
-          to see it here.
+        <p style={{ ...MUTED, gridRow: VIEWER_ROW }}>
+          No picture of this piece yet. Add one under <strong>Photos</strong> in
+          the identification to see it here.
         </p>
       )}
       {lightboxIndex !== null && (
@@ -529,7 +706,7 @@ function IncomingColumn({
           onClose={() => setLightboxIndex(null)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -560,11 +737,12 @@ function HeldCopyStrip({
   return (
     <div
       style={{
+        gridRow: STRIP_ROW,
         display: "flex",
         gap: "0.5rem",
         overflowX: "auto",
-        flexShrink: 0,
         paddingBottom: "0.25rem",
+        marginBottom: "0.625rem",
       }}
     >
       {copies.map((copy) => {
@@ -616,14 +794,30 @@ function HeldCopyStrip({
                 <img
                   src={photoThumbUrl(collectionId, photo.id)}
                   alt=""
-                  style={{ width: "100%", height: "100%", objectFit: THUMB_OBJECT_FIT }}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: THUMB_OBJECT_FIT,
+                  }}
                 />
               ) : (
                 <Icon name="noPhoto" size="md" />
               )}
             </span>
-            <span style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-              <span style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+            <span
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.25rem",
+              }}
+            >
+              <span
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.375rem",
+                }}
+              >
                 <span
                   style={{
                     fontSize: "0.8125rem",
@@ -636,7 +830,9 @@ function HeldCopyStrip({
                 <ConditionChip
                   collectionId={collectionId}
                   conditionId={copy.conditionId}
-                  label={condition ? condition.abbreviation || condition.name : "?"}
+                  label={
+                    condition ? condition.abbreviation || condition.name : "?"
+                  }
                 />
                 {certificate && (
                   <CertificateStatusChip
@@ -651,7 +847,12 @@ function HeldCopyStrip({
                 {place.kind === "held" ? (
                   place.markers.map((marker, i) => (
                     <span key={marker.key}>
-                      {i > 0 && <span style={{ color: "var(--color-text-muted)" }}> · </span>}
+                      {i > 0 && (
+                        <span style={{ color: "var(--color-text-muted)" }}>
+                          {" "}
+                          ·{" "}
+                        </span>
+                      )}
                       <span
                         style={{
                           fontWeight: 500,
@@ -665,7 +866,12 @@ function HeldCopyStrip({
                     </span>
                   ))
                 ) : (
-                  <span style={{ fontWeight: 500, color: COPY_BUCKET_COLOR[place.state] }}>
+                  <span
+                    style={{
+                      fontWeight: 500,
+                      color: COPY_BUCKET_COLOR[place.state],
+                    }}
+                  >
                     {place.label}
                   </span>
                 )}
@@ -680,7 +886,11 @@ function HeldCopyStrip({
 
 /** A held copy's front and back as the viewer's sides — its other pictures are a click away. */
 function heldCopySides(copy: HeldCopyPicture): ZoomSide[] {
-  const side = (key: "front" | "back", label: string, photo: HeldCopyPhoto): ZoomSide => ({
+  const side = (
+    key: "front" | "back",
+    label: string,
+    photo: HeldCopyPhoto,
+  ): ZoomSide => ({
     side: key,
     label,
     photoId: photo.id,
@@ -721,6 +931,8 @@ function HeldCopyViewer({
     return (
       <div
         style={{
+          gridRow: VIEWER_ROW,
+          alignSelf: "start",
           display: "flex",
           alignItems: "center",
           gap: "0.5rem",
@@ -735,21 +947,25 @@ function HeldCopyViewer({
   }
   const more = copy.photos.length - sides.length;
   return (
-    <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
-      <TileZoomView
-        collectionId={collectionId}
-        sides={sides}
-        position={0}
-        scanning={scanning}
-        subject="photo"
-        pairing={pairing}
-      />
+    <>
+      <div style={VIEWER_CELL}>
+        <TileZoomView
+          collectionId={collectionId}
+          sides={sides}
+          position={0}
+          scanning={scanning}
+          subject="photo"
+          pairing={pairing}
+        />
+      </div>
+      {/* Under the viewer, in a row both columns share: the left viewer gives up the same line. */}
       {more > 0 && (
         <button
           type="button"
           onClick={() => setLightboxIndex(0)}
           style={{
-            alignSelf: "flex-start",
+            gridRow: UNDER_VIEWER_ROW,
+            justifySelf: "start",
             marginTop: "0.375rem",
             padding: 0,
             border: "none",
@@ -772,7 +988,7 @@ function HeldCopyViewer({
           onClose={() => setLightboxIndex(null)}
         />
       )}
-    </div>
+    </>
   );
 }
 

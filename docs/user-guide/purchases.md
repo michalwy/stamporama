@@ -2552,7 +2552,9 @@ large as your browser window, split into two equal halves:
   for trade and with no disposition, then any not filed yet (*being sorted*, *in the post*, *on its
   way*), each with its copy number, condition and certificate chips, and its disposition — or, for a
   copy not filed yet, where it is. A copy with more pictures than a front and a back has **All N
-  pictures of this copy…** under the viewer. **Copy 0012**, above the viewer on the right, opens the
+  pictures of this copy…** under the viewer. The two viewers stay **exactly the same size** — the
+  strip and that link take their room on both sides — so **Fit** opens two pictures of one stamp at
+  the same scale. **Copy 0012**, above the viewer on the right, opens the
   copy shown there on its own page **in a new tab** — where it is filed, its faults, its offers, its
   history — so this window and the step under it stay exactly as they are.
 - **Both are drawn at the same scale when both scan resolutions are known**, so a stamp that looks
@@ -2585,10 +2587,15 @@ collection's first and each group in your conditions' own order; beyond that **+
 photo shows the usual empty frame, so the number of thumbnails is the number of copies. With nothing
 in your collection and nothing being sorted, no thumbnails are drawn and the line reads as before.
 
-It is **only for looking**. Nothing in the window changes anything, and nothing decides which copy is
-better: that call is yours. **Back to the identification** (or Escape) returns you to the step with
-everything as you left it, and whatever you then decide — keeping the new piece in the collection,
-letting your old copy go with **Replaces** beside the dispositions — you do in the step itself. When you use
+It is **for looking**, and nothing decides which copy is better: that call is yours. The one thing
+you can settle here is **Replaces**: when the step offers it (see below) and the copy on the right is
+in your collection, the bottom of the window has **Replaces #1234** for that copy. It does exactly
+what **Choose** does in the *Replaces…* picker — the piece will replace that copy, and *In
+collection* alone becomes its disposition — and takes you back to the step. Open the window again
+on the copy you chose and it says *This piece replaces #1234*, with **Replaces nothing** to undo it;
+a copy already being replaced says so instead. **Back to the identification** (or Escape) returns
+you to the step with everything else as you left it, and the rest of what you decide you do in the
+step itself. When you use
 **Identify again** on a tile that is already a copy, that copy is the piece on the left, so it is not
 listed among the ones you compare it with.
 

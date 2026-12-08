@@ -960,6 +960,22 @@ export function IssueRunDialog({
     });
   }
 
+  /** A row's *Replaces…* (#1937): choosing a copy makes *In collection* alone the row's own
+   * disposition (#1972) — from the row's button and from the comparison alike (#2883). */
+  function chooseReplaces(
+    tileId: string,
+    stampId: string,
+    itemId: string | null,
+  ) {
+    setReplaces((prev) => {
+      const next = new Map(prev);
+      if (itemId) next.set(tileId, { stampId, itemId });
+      else next.delete(tileId);
+      return next;
+    });
+    if (itemId) setOwn(tileId, "disposition", { ...REPLACING_DISPOSITION });
+  }
+
   /** A stamp picked for the tile in hand: it is assigned, and the next tile still without a stamp
    * comes into hand, so assigning by hand is one click per tile (#1523). With none left the tile in
    * hand stays. */
@@ -2069,20 +2085,13 @@ export function IssueRunDialog({
                             value={replacesOf(a.tileId, a.stampId)}
                             disabled={isPending}
                             tabIndex={-1}
-                            onChange={(itemId) => {
-                              const stampId = a.stampId as string;
-                              setReplaces((prev) => {
-                                const next = new Map(prev);
-                                if (itemId)
-                                  next.set(a.tileId, { stampId, itemId });
-                                else next.delete(a.tileId);
-                                return next;
-                              });
-                              if (itemId)
-                                setOwn(a.tileId, "disposition", {
-                                  ...REPLACING_DISPOSITION,
-                                });
-                            }}
+                            onChange={(itemId) =>
+                              chooseReplaces(
+                                a.tileId,
+                                a.stampId as string,
+                                itemId,
+                              )
+                            }
                           />
                         </span>
                       </div>
@@ -2584,6 +2593,16 @@ export function IssueRunDialog({
             pieces={[inRun[comparingIndex]]}
             previews={[]}
             scanning={scanning}
+            // The row's own *Replaces…*, from the comparison where the choice is made (#2883).
+            replaces={{
+              value: replacesOf(inRun[comparingIndex].tileId, comparingStampId),
+              onChange: (itemId) =>
+                chooseReplaces(
+                  inRun[comparingIndex].tileId,
+                  comparingStampId,
+                  itemId,
+                ),
+            }}
             onClose={() => setComparingId(null)}
           />,
           document.body,
