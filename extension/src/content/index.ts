@@ -49,6 +49,8 @@ import type {
   OrderLookupResponse,
   OrderRatingRequest,
   OrderRatingResponse,
+  OrderBuyerUserIdRequest,
+  OrderBuyerUserIdResponse,
   RatingFillRequest,
   RatingFillResponse,
   ColnectWriteRequest,
@@ -488,6 +490,38 @@ function drawOrderMark(module: string, order: PlatformOrder, refusal?: string): 
     order.markPlacement
   );
   if (mark && sale) reportGivenRating(module, order, sale);
+  if (mark && sale) reportBuyerUserId(module, order, sale);
+}
+
+// ── The buyer's marketplace user id on an order's own page (#2918) ──────────
+
+/** Orders whose buyer id has been sent from this page, so a page that redraws itself reports once. */
+const buyerIdsReported = new Set<string>();
+
+/**
+ * Beside a recorded order whose buyer has no marketplace user id yet, on a page that states one: send
+ * it to the instance once. The backfill for sales imported before the import read the id — reading
+ * only, nothing goes to the marketplace. Silent wherever it has nothing to say; a failure is retried
+ * on the next visit.
+ */
+function reportBuyerUserId(module: string, order: PlatformOrder, sale: OrderSaleTarget): void {
+  const buyerUserId = order.buyerUserId;
+  if (!sale.buyerUserIdWanted || !buyerUserId || buyerIdsReported.has(order.orderId)) return;
+  buyerIdsReported.add(order.orderId);
+  void (async () => {
+    let res: OrderBuyerUserIdResponse;
+    try {
+      res = (await chrome.runtime.sendMessage({
+        type: "order-buyer",
+        module,
+        orderId: order.orderId,
+        buyerUserId,
+      } satisfies OrderBuyerUserIdRequest)) as OrderBuyerUserIdResponse;
+    } catch {
+      return;
+    }
+    if (res?.ok) knownOrders.set(order.orderId, res.sale);
+  })();
 }
 
 // ── The buyer rating on an order's own page (#2788) ─────────────────────────

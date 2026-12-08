@@ -7681,6 +7681,11 @@ model Contact {
   // collection's. Choosing another language in such a material **writes it here**, so the next one
   // for this contact opens in it; a proposal reads it live, so its live link follows.
   language         String?
+  // The buyer's numeric Colnect user id (#2918), read off Colnect's own "send message" link on a
+  // transaction page the Assistant imported. What Colnect's private-message (and profile) addresses
+  // take — the login in `name` is not enough. Digits only; null is *not known*. Filled when empty and
+  // never overwritten.
+  colnectUserId    String?
   createdAt        DateTime @default(now())
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)

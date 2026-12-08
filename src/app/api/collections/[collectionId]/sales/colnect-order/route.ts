@@ -28,6 +28,7 @@ interface OrderBody {
   orderUrl?: unknown;
   buyerLogin?: unknown;
   buyerName?: unknown;
+  buyerUserId?: unknown;
   soldAtText?: unknown;
   shippingMethodText?: unknown;
   totalTexts?: unknown;
@@ -83,6 +84,8 @@ export async function POST(
     orderUrl: text(body.orderUrl) ?? "",
     buyerLogin: text(body.buyerLogin),
     buyerName: text(body.buyerName),
+    // Checked where it is used (`normalizeColnectUserId`): digits, or nothing.
+    buyerUserId: text(body.buyerUserId),
     soldAtText: text(body.soldAtText),
     shippingMethodText: text(body.shippingMethodText),
     totalTexts: Array.isArray(body.totalTexts)

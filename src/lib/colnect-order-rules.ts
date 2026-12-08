@@ -64,6 +64,9 @@ export interface ColnectOrderInput {
   orderUrl: string;
   buyerLogin: string | null;
   buyerName: string | null;
+  /** The buyer's numeric Colnect user id, off the page's own "send message" link (#2918), or null /
+   *  absent when the page states none — an older Assistant sends no such field. */
+  buyerUserId?: string | null;
   /** The transaction's own start, as printed — `"August 23, 2026 2:21 PM"`. */
   soldAtText: string | null;
   /** The delivery method as printed, with Colnect's own label already off it —
@@ -78,6 +81,17 @@ export interface ColnectOrderInput {
 // ---------------------------------------------------------------------------
 // Reading what the page printed
 // ---------------------------------------------------------------------------
+
+/**
+ * A Colnect user id as the Assistant reported it (#2918), or null when it is not one: digits only, at
+ * most twelve. It goes into Colnect's own addresses later (a private-message link), so anything else —
+ * a login, a stray character from a page that changed — is refused here rather than carried there.
+ */
+export function normalizeColnectUserId(value: unknown): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value).trim();
+  return /^[1-9]\d{0,11}$/.test(text) ? text : null;
+}
 
 /**
  * The currency symbols Colnect's transaction screens print, and what they are.

@@ -493,6 +493,7 @@ function readTransaction(doc: Document, pageUrl: string, orderId: string): Platf
     orderUrl: pageUrl.split("?")[0],
     buyerLogin: buyerLoginOf(buyerAnchor),
     buyerName: buyerNameBeside(root, buyerAnchor),
+    buyerUserId: buyerUserIdOf(root, orderId),
     totalTexts: readTotals(totalsBlock ?? root),
     soldAtText: labelledValue(root, STARTED_LABEL),
     shippingMethodText: shippingMethodOf(root),
@@ -628,6 +629,55 @@ function buyerLoginOf(buyerAnchor: Element | null): string | null {
   if (!buyerAnchor) return null;
   const match = COLLECTOR_HREF.exec(hrefOf(buyerAnchor));
   return match ? decodeSegment(match[1]) : null;
+}
+
+/** Colnect's private-message compose page — phpBB's `ucp.php?i=pm&mode=compose` under `/forums/`. */
+const COMPOSE_PATH = /(?:^|\/)forums\/ucp\.php$/i;
+
+/**
+ * The buyer's numeric Colnect user id (#2918), off the page's **own** "send message" link.
+ *
+ * Colnect links a transaction's buyer to `…/forums/ucp.php?i=pm&mode=compose&ask=<base64>`, the
+ * `ask` decoding to `{"to_uid":"252271","mode":"trans","trans":"hOSzs"}` — the recipient and the
+ * transaction the message is about. The login on the page is not what Colnect's own addresses take;
+ * this is. **Only a link about this transaction counts** (`trans` equal to the page's own id), so
+ * a compose link anywhere else on the page — the site header's, another transaction's — never
+ * answers for the buyer; and `to_uid` must be digits. Anything else is null: better no id than
+ * somebody else's.
+ */
+function buyerUserIdOf(root: Element, orderId: string): string | null {
+  for (const anchor of root.querySelectorAll("a[href]")) {
+    const payload = composeAskOf(hrefOf(anchor));
+    if (!payload) continue;
+    if (payload.trans !== orderId) continue;
+    if (typeof payload.to_uid !== "string" && typeof payload.to_uid !== "number") continue;
+    const uid = String(payload.to_uid).trim();
+    if (/^[1-9]\d{0,11}$/.test(uid)) return uid;
+  }
+  return null;
+}
+
+/** The decoded `ask` of a Colnect compose link, or null for any other link or an `ask` that is not
+ *  base64-encoded JSON. Exported for the message fill (#2919), which follows the same link. */
+export function composeAskOf(href: string): Record<string, unknown> | null {
+  let url: URL;
+  try {
+    url = new URL(href, "https://colnect.com/");
+  } catch {
+    return null;
+  }
+  if (!/(^|\.)colnect\.com$/i.test(url.hostname) || !COMPOSE_PATH.test(url.pathname)) return null;
+  if (url.searchParams.get("mode") !== "compose") return null;
+  const ask = url.searchParams.get("ask");
+  if (!ask) return null;
+  try {
+    const data: unknown = JSON.parse(atob(ask));
+    return typeof data === "object" && data !== null && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

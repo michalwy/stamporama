@@ -175,6 +175,21 @@ describe("merging two contacts (#2043)", () => {
     }
   });
 
+  it("keeps the Colnect user id across a merge, the remaining contact's own first (#2918)", async () => {
+    const kept = await createContact(userId, collectionId, { name: "Colnect kept" });
+    const gone = await createContact(userId, collectionId, { name: "Colnect gone" });
+    await prisma.contact.update({ where: { id: gone.id }, data: { colnectUserId: "4711" } });
+    await mergeContacts(userId, { remainingContactId: kept.id, otherContactId: gone.id });
+    const merged = await prisma.contact.findUniqueOrThrow({ where: { id: kept.id } });
+    assert.equal(merged.colnectUserId, "4711");
+
+    const third = await createContact(userId, collectionId, { name: "Colnect third" });
+    await prisma.contact.update({ where: { id: third.id }, data: { colnectUserId: "999" } });
+    await mergeContacts(userId, { remainingContactId: kept.id, otherContactId: third.id });
+    const again = await prisma.contact.findUniqueOrThrow({ where: { id: kept.id } });
+    assert.equal(again.colnectUserId, "4711");
+  });
+
   it("refuses to merge a contact with itself", async () => {
     const solo = await createContact(userId, collectionId, { name: "Solo" });
     await assert.rejects(

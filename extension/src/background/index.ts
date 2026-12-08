@@ -21,6 +21,7 @@ import type {
   OrderImportResponse,
   OrderLookupResponse,
   OrderRatingResponse,
+  OrderBuyerUserIdResponse,
   ReportedOrder,
   OpenMatchResponse,
   OverwriteDateResponse,
@@ -42,7 +43,12 @@ import { callCapture } from "./capture-client";
 import { callSearch } from "./search-client";
 import { callOfferLookup } from "./offer-lookup-client";
 import { callLotLookup } from "./lot-lookup-client";
-import { callOrderImport, callOrderLookup, callOrderRating } from "./order-client";
+import {
+  callOrderBuyerUserId,
+  callOrderImport,
+  callOrderLookup,
+  callOrderRating,
+} from "./order-client";
 import { findCaptureModuleForUrl } from "../platform/modules";
 import { instancePatterns, syncInstanceContentScripts } from "./instance-scripts";
 import {
@@ -347,6 +353,17 @@ async function recordOrderRating(
   return callOrderRating(profile, module, orderId, ratingText);
 }
 
+/** Record the buyer's marketplace user id a recorded order's page states (#2918). */
+async function recordOrderBuyerUserId(
+  module: string,
+  orderId: string,
+  buyerUserId: string
+): Promise<OrderBuyerUserIdResponse> {
+  const profile = await getActiveProfile();
+  if (!profile) return { ok: false, error: "No active profile. Set one in the extension options." };
+  return callOrderBuyerUserId(profile, module, orderId, buyerUserId);
+}
+
 chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendResponse) => {
   // Fire-and-forget page report from a content script: show what's there, then refine the badge
   // into "work to do" once the dry-run comes back. No response expected.
@@ -474,6 +491,20 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
           ok: false,
           error: e instanceof Error ? e.message : String(e),
         } satisfies OrderRatingResponse)
+      );
+    return true;
+  }
+
+  // "The buyer's id is on this page" (#2918) — a recorded order's own page, whose buyer has no
+  // marketplace user id recorded yet.
+  if (msg?.type === "order-buyer") {
+    recordOrderBuyerUserId(msg.module, msg.orderId, msg.buyerUserId)
+      .then(sendResponse)
+      .catch((e) =>
+        sendResponse({
+          ok: false,
+          error: e instanceof Error ? e.message : String(e),
+        } satisfies OrderBuyerUserIdResponse)
       );
     return true;
   }

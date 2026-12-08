@@ -55,6 +55,13 @@ export interface PlatformOrder {
    *  from a screen that also prints their address and an e-mail relay. */
   buyerName: string | null;
   /**
+   * The buyer's numeric user id on the marketplace, where the screen states one (#2918) — Colnect's
+   * `to_uid` inside the transaction page's own "send message" link. Digits only; null or absent where
+   * the screen has none (every Delcampe screen, Colnect's transaction list). The marketplace's own
+   * message and profile addresses take it, which the login alone does not give.
+   */
+  buyerUserId?: string | null;
+  /**
    * Every amount printed in the order's own header, in document order and exactly as printed —
    * including whatever the marketplace marks a converted figure with, since "about €13.95" and
    * "€13.95" are different claims.

@@ -366,6 +366,62 @@ describe("readColnectOrders — the transaction's own page", () => {
   });
 });
 
+describe("readColnectOrders — the buyer's Colnect user id (#2918)", () => {
+  const ask = (payload: unknown) => encodeURIComponent(btoa(JSON.stringify(payload)));
+  const compose = (payload: unknown) =>
+    `<a href="https://colnect.com/en/forums/ucp.php?i=pm&amp;mode=compose&amp;ask=${ask(payload)}">Send a message</a>`;
+
+  it("reads to_uid off the page's own message link for this transaction", () => {
+    const [order] = read(
+      SINGLE + compose({ to_uid: "252271", mode: "trans", trans: "hflVE" }),
+      DETAIL_URL
+    );
+    assert.equal(order.buyerUserId, "252271");
+  });
+
+  it("takes a relative link and a numeric to_uid", () => {
+    const [order] = read(
+      SINGLE +
+        `<a href="/en/forums/ucp.php?i=pm&amp;mode=compose&amp;ask=${ask({ to_uid: 77, mode: "trans", trans: "hflVE" })}">PM</a>`,
+      DETAIL_URL
+    );
+    assert.equal(order.buyerUserId, "77");
+  });
+
+  it("is null without a message link", () => {
+    const [order] = read(SINGLE, DETAIL_URL);
+    assert.equal(order.buyerUserId, null);
+  });
+
+  it("ignores a link about another transaction, and one that is not a compose link", () => {
+    const [order] = read(
+      SINGLE +
+        compose({ to_uid: "1", mode: "trans", trans: "other" }) +
+        `<a href="https://colnect.com/en/forums/ucp.php?i=pm&amp;mode=view&amp;ask=${ask({ to_uid: "2", trans: "hflVE" })}">x</a>` +
+        `<a href="https://example.com/forums/ucp.php?i=pm&amp;mode=compose&amp;ask=${ask({ to_uid: "3", trans: "hflVE" })}">y</a>`,
+      DETAIL_URL
+    );
+    assert.equal(order.buyerUserId, null);
+  });
+
+  it("refuses an ask that is not base64 JSON, and a to_uid that is not digits", () => {
+    const [order] = read(
+      SINGLE +
+        `<a href="https://colnect.com/en/forums/ucp.php?i=pm&amp;mode=compose&amp;ask=%%%">bad</a>` +
+        compose({ to_uid: "12a", mode: "trans", trans: "hflVE" }) +
+        compose({ to_uid: "0", mode: "trans", trans: "hflVE" }),
+      DETAIL_URL
+    );
+    assert.equal(order.buyerUserId, null);
+  });
+
+  it("states no id on the list, which reads no buyer at all", () => {
+    for (const order of read(LIST + compose({ to_uid: "5", mode: "trans", trans: "hflVE" }), LIST_URL)) {
+      assert.ok(!order.buyerUserId);
+    }
+  });
+});
+
 describe("readColnectOrders — the seller's list", () => {
   it("states which order each row is, and offers to record none of them", () => {
     const orders = read(LIST, LIST_URL);
