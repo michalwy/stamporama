@@ -41,6 +41,8 @@ export interface SaleHeaderRaw {
   handlingMode: "direct" | "total";
   buyerHandling: string;
   buyerPaidTotal: string;
+  /** The currency `buyerPaidTotal` was paid in (#2888); blank or absent is the sale's own. */
+  buyerPaidCurrency?: string;
   commission: string;
   /** How the parcel is going and what it costs me (#468/#206), as the form's shipping block
    * submitted it. Absent when the form did not ask, which leaves an existing sale's shipping
@@ -69,6 +71,9 @@ export interface ResolvedSaleHeader {
   currency: string;
   buyerHandling: string | null;
   buyerPaidTotal: string | null;
+  /** The total's currency as submitted (#2888), or null for the sale's own. The domain stores null
+   *  when it names the sale's currency. Absent from a header built by hand (the order imports). */
+  buyerPaidCurrency?: string | null;
   commission: string | null;
   shipping: SaleShippingInput | null;
 }
@@ -159,6 +164,8 @@ export async function resolveSaleHeader(
     currency,
     buyerHandling: raw.handlingMode === "total" ? null : buyerHandling.value,
     buyerPaidTotal: raw.handlingMode === "total" ? buyerPaidTotal.value : null,
+    buyerPaidCurrency:
+      raw.handlingMode === "total" && buyerPaidTotal.value != null ? raw.buyerPaidCurrency?.trim() || null : null,
     commission: commission.value,
     shipping: shipping.value,
   };

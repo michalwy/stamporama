@@ -9,7 +9,7 @@ import {
   FORM_DIALOG_COLUMNS_WIDTH,
   LabelWithError,
 } from "@/app/dialog-shell";
-import { COMMON_CURRENCIES } from "@/lib/currencies";
+import { COMMON_CURRENCIES, currencyChoices } from "@/lib/currencies";
 import { PurchaseContactSelect } from "@/app/c/[collectionSlug]/purchases/purchase-contact-select";
 import { PlatformSelect } from "@/app/c/[collectionSlug]/shared/platform-select";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
@@ -54,6 +54,8 @@ export interface SaleFormDialogInitial {
   /** The stored buyer-paid total when the sale is total-anchored (#205), else "". Drives which
    * mode the dialog opens in. */
   buyerPaidTotal: string;
+  /** The currency the stored total was paid in when it is not the sale's (#2888), else "" or absent. */
+  buyerPaidCurrency?: string;
   commission: string;
   /** The platform's shipping option the sale is recorded against (#468), `CUSTOM_SHIPPING_OPTION`
    * for a one-off, or "" for none. */
@@ -269,12 +271,17 @@ export function SaleFormDialog({
     const n = Number(h);
     return Number.isNaN(n) ? "" : (n + grossNum).toFixed(2);
   });
+  const resolvedCurrency = lockedCurrency ?? currency;
+  // The currency the total was paid in (#2888): blank is the sale's own. Another one is converted on
+  // the server at the rate of the day, so nothing is derived from it here.
+  const [paidCurrency, setPaidCurrency] = useState(initial?.buyerPaidCurrency ?? "");
+  const effectivePaidCurrency = paidCurrency || resolvedCurrency;
+  const paidInOtherCurrency = effectivePaidCurrency !== resolvedCurrency;
   const totalNum = totalPaid.trim() === "" ? null : Number(totalPaid);
   const derivedHandling =
-    totalNum == null || Number.isNaN(totalNum) ? null : totalNum - grossNum;
+    paidInOtherCurrency || totalNum == null || Number.isNaN(totalNum) ? null : totalNum - grossNum;
   // Total below gross would make handling negative — the issue's invalid case.
   const totalTooLow = derivedHandling != null && derivedHandling < 0;
-  const resolvedCurrency = lockedCurrency ?? currency;
 
   /** Swap entry modes, seeding the target field from the current one so neither jumps to blank. */
   function switchHandlingMode(next: "direct" | "total") {
@@ -320,6 +327,7 @@ export function SaleFormDialog({
       handlingMode,
       buyerHandling,
       buyerPaidTotal: totalPaid,
+      buyerPaidCurrency: effectivePaidCurrency,
       commission,
       shipping: {
         optionId: effectiveShippingOptionId,
@@ -554,19 +562,36 @@ export function SaleFormDialog({
                     </>
                   ) : (
                     <>
-                      <NumericInput
-                        kind="amount"
-                        id="sale-total-paid"
-                        placeholder="0.00"
-                        value={totalPaid}
-                        onChange={(e) => setTotalPaid(e.target.value)}
-                        disabled={isPending}
-                        aria-invalid={totalTooLow}
-                        style={{
-                          ...INPUT_STYLE,
-                          ...(totalTooLow ? { borderColor: "var(--color-error)" } : {}),
-                        }}
-                      />
+                      <div style={{ display: "flex", gap: "0.5rem" }}>
+                        <NumericInput
+                          kind="amount"
+                          id="sale-total-paid"
+                          placeholder="0.00"
+                          value={totalPaid}
+                          onChange={(e) => setTotalPaid(e.target.value)}
+                          disabled={isPending}
+                          aria-invalid={totalTooLow}
+                          style={{
+                            ...INPUT_STYLE,
+                            flex: 1,
+                            minWidth: 0,
+                            ...(totalTooLow ? { borderColor: "var(--color-error)" } : {}),
+                          }}
+                        />
+                        <select
+                          aria-label="Currency paid in"
+                          value={effectivePaidCurrency}
+                          onChange={(e) => setPaidCurrency(e.target.value === resolvedCurrency ? "" : e.target.value)}
+                          disabled={isPending}
+                          style={{ ...INPUT_STYLE, width: "5.5rem", flex: "none", cursor: "pointer" }}
+                        >
+                          {currencyChoices(resolvedCurrency, baseCurrency, effectivePaidCurrency).map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                       <p
                         style={{
                           fontSize: "0.6875rem",
@@ -576,6 +601,8 @@ export function SaleFormDialog({
                       >
                         {totalTooLow
                           ? `Total must be at least ${grossNum.toFixed(2)} ${resolvedCurrency} (the offer prices).`
+                          : paidInOtherCurrency
+                            ? `Converted to ${resolvedCurrency} at today's rate to derive handling`
                           : hasGross
                             ? `− ${grossNum.toFixed(2)} offers = ${
                                 derivedHandling != null ? derivedHandling.toFixed(2) : "0.00"

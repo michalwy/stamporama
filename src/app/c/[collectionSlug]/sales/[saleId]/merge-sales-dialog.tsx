@@ -18,6 +18,7 @@ import type { SaleMergeCandidate } from "@/lib/sales";
 import {
   mergedSalePreview,
   postageSumRefusal,
+  buyerSumRefusal,
   saleMergeCandidateGroups,
   type SaleMergeChoices,
   type SaleMergePick,
@@ -165,11 +166,14 @@ export function MergeSalesDialog({
   const sumRefusal = a && b ? postageSumRefusal(a, b) : null;
   // A sum the currencies no longer allow falls back to this sale's postage.
   const postageChoice: AmountChoice = postage === "sum" && sumRefusal ? "a" : postage;
+  // The same for what the buyers paid, when one paid in another currency (#2888).
+  const buyerRefusal = a && b ? buyerSumRefusal(a, b) : null;
+  const buyerChoice: AmountChoice = buyer === "sum" && buyerRefusal ? "a" : buyer;
 
   const toPick = (choice: AmountChoice): SaleMergePick =>
     choice === "sum" ? "sum" : choice === remains ? "remaining" : "other";
   const choices: SaleMergeChoices = {
-    buyer: toPick(buyer),
+    buyer: toPick(buyerChoice),
     commission: toPick(commission),
     postage: toPick(postageChoice),
   };
@@ -331,16 +335,18 @@ export function MergeSalesDialog({
                   <AmountRow
                     label="Buyer handling or total paid"
                     name="merge-buyer"
-                    value={buyer}
+                    value={buyerChoice}
                     onChange={setBuyer}
                     disabled={isPending}
                     a={buyerSide(a, currency)}
                     b={buyerSide(b, currency)}
-                    sum={null}
+                    sum={buyerRefusal}
                     merged={
                       <>
                         {preview.buyerPaidTotal != null
-                          ? `total paid ${preview.buyerPaidTotal} ${currency} (handling ${preview.effectiveHandling})`
+                          ? preview.effectiveHandling == null
+                            ? `total paid ${preview.buyerPaidTotal} ${preview.buyerPaidCurrency ?? currency}`
+                            : `total paid ${preview.buyerPaidTotal} ${currency} (handling ${preview.effectiveHandling})`
                           : preview.buyerHandling != null
                             ? `handling ${preview.buyerHandling} ${currency}`
                             : "—"}
@@ -380,7 +386,7 @@ export function MergeSalesDialog({
                     <td style={CELL} />
                     <td style={CELL} />
                     <td style={MERGED_CELL}>
-                      {preview.buyerTotal} {currency}
+                      {preview.buyerTotal} {preview.buyerTotalCurrency ?? currency}
                     </td>
                   </tr>
                 </tbody>
@@ -553,7 +559,7 @@ function amount(value: string | null, currency: string | null): string {
 }
 
 function buyerSide(sale: SaleMergeCandidate, currency: string): string {
-  if (sale.buyerPaidTotal != null) return `total paid ${sale.buyerPaidTotal} ${currency}`;
+  if (sale.buyerPaidTotal != null) return `total paid ${sale.buyerPaidTotal} ${sale.buyerPaidCurrency ?? currency}`;
   if (sale.buyerHandling != null) return `handling ${sale.buyerHandling} ${currency}`;
   return "—";
 }

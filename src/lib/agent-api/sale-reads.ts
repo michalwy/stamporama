@@ -111,6 +111,9 @@ export interface AgentSale {
   readonly gross: string;
   readonly buyerHandling: string | null;
   readonly buyerPaidTotal: string | null;
+  /** The currency `buyerPaidTotal` was paid in (#2888) — the sale's own unless the buyer paid in
+   *  another; null when no total is recorded. */
+  readonly buyerPaidCurrency: string | null;
   readonly commission: string | null;
   readonly shippingCost: string | null;
   readonly shippingCurrency: string | null;
@@ -217,6 +220,7 @@ export function saleRecord(
     grossProceeds: string;
     buyerHandling: string | null;
     buyerPaidTotal: string | null;
+    buyerPaidCurrency?: string | null;
     commission: string | null;
     shippingCost: string | null;
     shippingCurrency: string | null;
@@ -266,6 +270,7 @@ export function saleRecord(
     gross: detail.grossProceeds,
     buyerHandling: detail.buyerHandling,
     buyerPaidTotal: detail.buyerPaidTotal,
+    buyerPaidCurrency: detail.buyerPaidTotal == null ? null : (detail.buyerPaidCurrency ?? detail.currency),
     commission: detail.commission,
     shippingCost: detail.shippingCost,
     shippingCurrency: detail.shippingCurrency,

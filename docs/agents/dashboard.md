@@ -74,7 +74,8 @@ operational dashboard*; read the ADR before changing what the screen is.
   `SaleStatusEvent` *of that status*, never simply the latest event (two can share an instant, which
   the integration test hit), the sale's creation where there is none — oldest first. Its amount is
   **what the buyer pays**, in the sale's currency (the collector, 2026-10-11): `buyerPaidTotal` where
-  that is the anchor (#205), otherwise the lines plus buyer handling — not the list's net in base
+  that is the anchor (#205) — in the currency it was paid in, when that is another (#2888) —
+  otherwise the lines plus buyer handling — not the list's net in base
   currency, because on an unpaid sale this is the money being waited for. The same reader, groups and
   order feed the phone's *Sales to do* (#2007, `phone.md`), which is why it also returns each sale's
   parcel and unpacked count.

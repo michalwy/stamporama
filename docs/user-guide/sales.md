@@ -340,6 +340,25 @@ remove sold sets. If the total ever falls below the offer prices, handling is he
 warning asks you to raise the total. Switch a sale between the two modes any time from **Edit
 header**.
 
+**The total paid can be in another currency than the sale's.** An offer priced in EUR on Colnect is
+often paid by a bank transfer in PLN — record what actually arrived: click the total, type the amount
+and pick its currency next to it (the same choice is beside the total on **Edit header** and on the
+**Mark as paid** prompt). The sale's currency is the default, and your base currency is offered right
+after it. A total in another currency is converted to your base currency at the rate of the day you
+save it, so:
+
+- **Net proceeds** are the payment as it arrived — paid in your base currency, it is exactly the
+  amount on your bank statement (less the commission and your shipping), with no estimate in it;
+- **buyer handling** is still derived (total − offer prices), with the total converted to the sale's
+  currency, so it is shown with **≈**. If the transfer comes to a little less than the offer prices at
+  that rate, handling shows the small negative difference instead of a warning: it is the exchange
+  difference, and the net still equals what was paid;
+- if no exchange rate is known for that currency yet, the total shows **no rate** and the sale has no
+  base figure until one is.
+
+Merging two sales sums their totals only when both were paid in the same currency; otherwise take
+one of them.
+
 Once a transaction link is set, a **Transaction** link appears on the sale row and in the detail
 header, and opens the marketplace's order page in a new tab. On the row it opens the link only — the
 sale itself doesn't open — and it's also in the row's **⋮** menu as **Open transaction**. In the
@@ -535,7 +554,8 @@ the amount off the marketplace, so if the sale doesn't have a buyer-side figure 
 uses, with buyer handling derived from it (total − offer prices) and shown as you type. Save it and
 the sale moves to Paid in one step; **Skip** moves it without recording anything, and you can fill
 the total in later on the amounts card. A total below the offer prices is refused there and then,
-since handling can't be negative.
+since handling can't be negative — unless you pick another currency for it, which is converted when
+it is saved (see above).
 
 The prompt only appears when the buyer side has **no** figure at all. A sale that already carries a
 total paid — or a buyer handling you entered directly — is not asked again: the two are alternate

@@ -25,7 +25,7 @@ import { CopiesWithoutCost } from "./copies-without-cost";
 import { COST_ESTIMATE_STYLE, ESTIMATE_MARK_STYLE } from "@/app/c/[collectionSlug]/shared/cost-estimate-text";
 import { DIRECTION_COLOR } from "@/app/c/[collectionSlug]/shared/figure-direction-color";
 import { figureDirection } from "@/lib/summary-figure";
-import { COMMON_CURRENCIES } from "@/lib/currencies";
+import { COMMON_CURRENCIES, currencyChoices } from "@/lib/currencies";
 import { CUSTOM_SHIPPING_OPTION, shipmentGoingBy } from "@/lib/sale-rules";
 import type { ShippingOptionData } from "@/lib/shipping-options";
 import type { CarrierData } from "@/lib/carriers";
@@ -892,17 +892,21 @@ export function SaleDetailPanel({
             // Total-anchored (#205): the buyer-paid total is the editable anchor and handling is
             // derived (total − gross), shown read-only and recomputed as sold units change.
             <>
-              <EditableAmountRow
-                label="Total paid by buyer"
-                value={sale.buyerPaidTotal}
-                currency={sale.currency}
-                baseEquivalent={toBase(sale.buyerPaidTotal)}
+              <EditablePaidTotalRow
+                amount={sale.buyerPaidTotal}
+                currency={sale.buyerPaidCurrency ?? sale.currency}
+                saleCurrency={sale.currency}
                 baseCurrency={sale.baseCurrency}
+                // Paid in the sale's currency: converted at the sale's rate, as every other row.
+                // Paid in another (#2888): its own figure in base, frozen for its currency.
+                baseEquivalent={sale.buyerHandlingApprox ? sale.buyerPaidBase : toBase(sale.buyerPaidTotal)}
+                baseColumnInUse={showBase}
+                rateMissing={sale.buyerPaidRateMissing}
                 disabled={isPending}
-                onSave={(next) =>
+                onSave={(next, currency) =>
                   run(async () => {
-                    const { updateSaleAmountAction } = await import("@/app/actions/sales");
-                    return updateSaleAmountAction(sale.id, "buyerPaidTotal", next);
+                    const { updateSaleBuyerPaidTotalAction } = await import("@/app/actions/sales");
+                    return updateSaleBuyerPaidTotalAction(sale.id, next, currency);
                   })
                 }
               />
@@ -911,9 +915,19 @@ export function SaleDetailPanel({
               {/* The tooltip wrapper *is* the grid cell here: wrapping the cell instead would put a
                   stretched span between the grid and it, and `justifySelf: end` on a non-item does
                   nothing — the amount would drift to the left of the column the others end at. */}
-              <Tooltip content="Derived from the total paid minus the offer prices" align="end" style={ORIG_CELL}>
+              <Tooltip
+                content={
+                  sale.buyerHandlingApprox
+                    ? `Derived from the total paid in ${sale.buyerPaidCurrency}, converted to ${sale.currency} at the stored exchange rates, minus the offer prices. Net proceeds use the payment as it arrived.`
+                    : "Derived from the total paid minus the offer prices"
+                }
+                align="end"
+                style={ORIG_CELL}
+              >
                 <span style={{ paddingRight: VALUE_INSET }}>
-                  {sale.buyerHandling} {sale.currency}
+                  {sale.buyerHandling == null
+                    ? "—"
+                    : `${sale.buyerHandlingApprox ? "≈ " : ""}${sale.buyerHandling} ${sale.currency}`}
                 </span>
               </Tooltip>
               <div style={BASE_CELL}>{baseEqText(toBase(sale.buyerHandling), sale.baseCurrency)}</div>
@@ -1206,6 +1220,7 @@ export function SaleDetailPanel({
             currency: sale.currency,
             buyerHandling: sale.buyerPaidTotal != null ? "" : (sale.buyerHandling ?? ""),
             buyerPaidTotal: sale.buyerPaidTotal ?? "",
+            buyerPaidCurrency: sale.buyerHandlingApprox ? (sale.buyerPaidCurrency ?? "") : "",
             commission: sale.commission ?? "",
             // A stored option id means a listed option; a name without one is the one-off (#468).
             shippingOptionId:
@@ -1369,6 +1384,7 @@ export function SaleDetailPanel({
         <PaidTotalDialog
           grossProceeds={sale.grossProceeds}
           currency={sale.currency}
+          baseCurrency={sale.baseCurrency}
           isPending={isPending}
           error={error}
           onClose={() => {
@@ -1381,14 +1397,14 @@ export function SaleDetailPanel({
             setDialog({ kind: "none" });
             setStatus("paid");
           }}
-          onSubmit={(totalPaid) =>
+          onSubmit={(totalPaid, paidCurrency) =>
             runWithStatus(
               "paid",
               async () => {
-                const { updateSaleAmountAction, setSaleStatusAction } = await import(
+                const { updateSaleBuyerPaidTotalAction, setSaleStatusAction } = await import(
                   "@/app/actions/sales"
                 );
-                const saved = await updateSaleAmountAction(sale.id, "buyerPaidTotal", totalPaid);
+                const saved = await updateSaleBuyerPaidTotalAction(sale.id, totalPaid, paidCurrency);
                 if (saved.status !== "success") return saved;
                 return setSaleStatusAction(sale.id, "paid");
               },
@@ -1972,6 +1988,145 @@ function EditableAmountRow({
         )}
       </div>
       <div style={BASE_CELL}>{baseEqText(baseEquivalent, baseCurrency ?? "")}</div>
+    </>
+  );
+}
+
+/** The "Total paid by buyer" row (#205): the amount and the currency it was paid in (#2888) — an
+ * offer priced in EUR is often paid by a transfer in PLN. Edited like the shipping row: amount and
+ * currency together, committed with ✓ (Enter) or dropped with ✕ (Escape). The base column shows the
+ * payment in the base currency: exact, without "≈", when it was paid in the base. */
+function EditablePaidTotalRow({
+  amount,
+  currency,
+  saleCurrency,
+  baseCurrency,
+  baseEquivalent,
+  baseColumnInUse,
+  rateMissing,
+  disabled,
+  onSave,
+}: {
+  amount: string | null;
+  /** The currency the total is in — the sale's own unless it was paid in another. */
+  currency: string;
+  saleCurrency: string;
+  baseCurrency: string;
+  baseEquivalent: string | null;
+  /** Whether the surrounding grid's base column carries anything at all. */
+  baseColumnInUse: boolean;
+  rateMissing: boolean;
+  disabled: boolean;
+  onSave: (amount: string, currency: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [draftAmount, setDraftAmount] = useState("");
+  const [draftCcy, setDraftCcy] = useState(currency);
+  const currencies = currencyChoices(saleCurrency, baseCurrency, currency);
+
+  function open() {
+    if (disabled) return;
+    setDraftAmount(amount ?? "");
+    setDraftCcy(currency);
+    setEditing(true);
+  }
+  function commit() {
+    setEditing(false);
+    if (draftAmount.trim() === (amount ?? "") && draftCcy === currency) return;
+    onSave(draftAmount, draftCcy);
+  }
+
+  return (
+    <>
+      <div style={ROW_LABEL}>Total paid by buyer</div>
+      <div style={ORIG_CELL}>
+        {editing ? (
+          <span style={{ display: "inline-flex", gap: "0.375rem", alignItems: "center" }}>
+            <NumericInput
+              kind="amount"
+              placeholder="0.00"
+              autoFocus
+              aria-label="Total paid by buyer"
+              value={draftAmount}
+              onChange={(e) => setDraftAmount(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commit();
+                } else if (e.key === "Escape") {
+                  setEditing(false);
+                }
+              }}
+              style={{ ...INPUT_STYLE, width: "7rem", textAlign: "right", padding: "0.125rem 0.375rem" }}
+            />
+            <select
+              aria-label="Currency paid in"
+              value={draftCcy}
+              onChange={(e) => setDraftCcy(e.target.value)}
+              style={{ ...INPUT_STYLE, width: "5.5rem", padding: "0.125rem 0.375rem", cursor: "pointer" }}
+            >
+              {currencies.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <Tooltip content="Save">
+              <button type="button" onClick={commit} aria-label="Save total paid" style={SHIP_ICON_BTN}>
+                <Icon name="check" size="sm" />
+              </button>
+            </Tooltip>
+            <Tooltip content="Cancel">
+              <button type="button" onClick={() => setEditing(false)} aria-label="Cancel" style={SHIP_ICON_BTN}>
+                <Icon name="close" size="sm" />
+              </button>
+            </Tooltip>
+          </span>
+        ) : (
+          <Tooltip content="Click to edit">
+            <button
+              type="button"
+              onClick={open}
+              onMouseEnter={() => setHovered(true)}
+              onMouseLeave={() => setHovered(false)}
+              disabled={disabled}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.375rem",
+                border: "none",
+                background: hovered && !disabled ? "var(--color-bg-muted)" : "transparent",
+                cursor: disabled ? "default" : "pointer",
+                padding: `0.125rem ${VALUE_INSET}`,
+                borderRadius: "0.25rem",
+                fontVariantNumeric: "tabular-nums",
+                fontSize: "0.8125rem",
+                color: amount ? "var(--color-text-primary)" : "var(--color-text-muted)",
+              }}
+            >
+              <span aria-hidden style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", opacity: hovered ? 1 : 0.55 }}>
+                <Icon name="edit" size="sm" />
+              </span>
+              <span>{amount ? `${amount} ${currency}` : "Set"}</span>
+            </button>
+          </Tooltip>
+        )}
+      </div>
+      <div style={rateMissing ? { ...BASE_CELL, color: "var(--color-error)" } : BASE_CELL}>
+        {rateMissing ? (
+          <Tooltip
+            content={`No exchange rate from ${currency} to ${baseCurrency} is known yet, so no handling is derived and the sale has no base figure.`}
+          >
+            <span>no rate</span>
+          </Tooltip>
+        ) : !baseEquivalent ? null : currency !== baseCurrency ? (
+          baseEqText(baseEquivalent, baseCurrency)
+        ) : baseColumnInUse ? (
+          // Paid in base already, so this is exact, not a conversion — no "≈".
+          `${baseEquivalent} ${baseCurrency}`
+        ) : null}
+      </div>
     </>
   );
 }

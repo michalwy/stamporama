@@ -42,6 +42,14 @@ import { offerSetOrdinal, saleLineName, type SaleLineName } from "./sale-line-na
 import { offerSaleRefusal, SELLABLE_OFFER_STATES, SELLABLE_PREPARED_POST_LOT_STATES, shipmentGoingBy } from "./sale-rules";
 import { distributeSaleShared, type SaleLineInput, type SaleLineNet } from "./sale-allocation";
 import {
+  buyerPaidCurrencyOf,
+  buyerPaidInBase,
+  buyerPaidInOtherCurrency,
+  buyerPaidInSaleCurrency,
+  storedBuyerPaidCurrency,
+  type BuyerPaidSale,
+} from "./sale-buyer-paid";
+import {
   computeCopySaleProfit,
   computeSaleProfit,
   copiesNeedingWeights,
@@ -101,6 +109,7 @@ import {
   mergedSaleAmounts,
   mergedSaleApiReview,
   postageSumRefusal,
+  buyerSumRefusal,
   saleMergeRefusal,
   type SaleMergeChoices,
   type SaleMergeSide,
@@ -508,6 +517,9 @@ export interface SaleHeaderInput {
   /** The total the buyer paid, when it is the anchor instead of handling (#205). Mutually exclusive
    * with `buyerHandling` — at most one is non-null; the other is stored null. */
   buyerPaidTotal: string | null;
+  /** The currency `buyerPaidTotal` was paid in (#2888) — an offer in EUR paid by a transfer in PLN.
+   * Omitted, null or the sale's own currency all mean the sale's currency. Ignored with no total. */
+  buyerPaidCurrency?: string | null;
   commission: string | null;
   /** How it was sent and what that cost (#468/#206), when the caller asked. Omitted (or null)
    * leaves a sale's existing shipping exactly as it is — which is what an edit that never showed
@@ -775,6 +787,8 @@ interface PreparedSaleHeader {
   input: SaleHeaderInput;
   currency: string;
   fxRateToBase: Prisma.Decimal | null;
+  /** The total's own currency and its frozen rate (#2888). */
+  buyerPaid: BuyerPaidColumns;
   shipping: ResolvedSaleShipping | null;
   sentAsServiceId: string | null;
   /** The service the parcel goes as — its own, else its option's — whose supplies are filled in. */
@@ -804,6 +818,13 @@ async function prepareSaleHeader(
     opts.offerCurrency ?? (await resolvePlatformCurrency(input.platformId, platformCurrency, input.currency));
 
   const fxRateToBase = await freezeFxRate(collectionId, currency, baseCurrency);
+  const buyerPaid = await resolveBuyerPaidColumns(
+    collectionId,
+    currency,
+    baseCurrency,
+    input.buyerPaidTotal,
+    input.buyerPaidCurrency
+  );
   // How it is being sent, when the form asked (#468). Recorded at creation because the buyer picks
   // the option *when they order* — it is known before the parcel, let alone the receipt, exists.
   const shipping = input.shipping
@@ -812,7 +833,7 @@ async function prepareSaleHeader(
   // What the parcel is sent as (#1923): the service the form named, or the option's.
   const sentAsServiceId = shipping ? storedSentAs(shipping.sentAs, null) : null;
   const sentAs = sentAsServiceId ?? shipping?.sentAs.optionServiceId ?? null;
-  return { input, currency, fxRateToBase, shipping, sentAsServiceId, sentAs };
+  return { input, currency, fxRateToBase, buyerPaid, shipping, sentAsServiceId, sentAs };
 }
 
 /** Insert a prepared sale header, numbered, with its first status event and its service's usual
@@ -836,6 +857,7 @@ async function insertSaleHeader(
       fxRateToBase: prepared.fxRateToBase,
       buyerHandling: input.buyerHandling,
       buyerPaidTotal: input.buyerPaidTotal,
+      ...prepared.buyerPaid,
       commission: input.commission,
       ...prepared.shipping?.columns,
       sentAsServiceId: prepared.sentAsServiceId,
@@ -969,6 +991,13 @@ export async function updateSaleHeader(
     }
   }
   const fxRateToBase = await freezeFxRate(ref.collectionId, ref.currency, ref.baseCurrency);
+  const buyerPaid = await resolveBuyerPaidColumns(
+    ref.collectionId,
+    ref.currency,
+    ref.baseCurrency,
+    input.buyerPaidTotal,
+    input.buyerPaidCurrency
+  );
   // Resolved against the platform the sale is *moving to*, so an option can never outlive the
   // platform whose list it came from.
   const shipping = input.shipping
@@ -988,6 +1017,7 @@ export async function updateSaleHeader(
         fxRateToBase,
         buyerHandling: input.buyerHandling,
         buyerPaidTotal: input.buyerPaidTotal,
+        ...buyerPaid,
         commission: input.commission,
         ...(shipping ? { ...shipping.columns, sentAsServiceId } : {}),
         // An option belongs to a platform's list, so moving the sale to another platform drops
@@ -1024,11 +1054,59 @@ export async function updateSaleAmount(
   field: SaleAmountField,
   value: string | null
 ): Promise<void> {
+  if (field === "buyerPaidTotal") return updateSaleBuyerPaidTotal(ownerId, saleId, value, null);
   refuseCancelledSale((await assertSaleOwner(ownerId, saleId)).status);
   const data: Prisma.SaleUpdateInput = { [field]: value };
-  if (field === "buyerHandling") data.buyerPaidTotal = null;
-  else if (field === "buyerPaidTotal") data.buyerHandling = null;
+  // Handling is the other anchor (#205): writing it clears the total, and the total's currency.
+  if (field === "buyerHandling") Object.assign(data, { buyerPaidTotal: null, ...NO_BUYER_PAID_CURRENCY });
   await prisma.sale.update({ where: { id: saleId }, data });
+}
+
+/** The total-paid currency columns of a sale (#2888), written together with the total. */
+interface BuyerPaidColumns {
+  buyerPaidCurrency: string | null;
+  buyerPaidFxRateToBase: Prisma.Decimal | null;
+}
+
+const NO_BUYER_PAID_CURRENCY: BuyerPaidColumns = { buyerPaidCurrency: null, buyerPaidFxRateToBase: null };
+
+/** The currency columns for a total paid in `currency` on a sale in `saleCurrency` (#2888): null for
+ * the sale's own currency (or no total at all), else the currency with its base rate frozen now —
+ * the moment the collector records what arrived, as *My shipping*'s rate is frozen (#206). */
+async function resolveBuyerPaidColumns(
+  collectionId: string,
+  saleCurrency: string,
+  baseCurrency: string,
+  total: string | null,
+  currency: string | null | undefined
+): Promise<BuyerPaidColumns> {
+  const stored = total == null ? null : storedBuyerPaidCurrency(currency, saleCurrency);
+  if (stored == null) return NO_BUYER_PAID_CURRENCY;
+  return {
+    buyerPaidCurrency: stored,
+    buyerPaidFxRateToBase: await freezeFxRate(collectionId, stored, baseCurrency),
+  };
+}
+
+/**
+ * Set (or, with null, clear) the total the buyer paid and the currency it was paid in (#205, #2888),
+ * in place from the sale screen or the *Mark as paid* prompt. The total is the buyer side's anchor,
+ * so it clears a directly entered handling. A currency other than the sale's is stored with its base
+ * rate frozen now; the sale's own (or none named) stores null.
+ */
+export async function updateSaleBuyerPaidTotal(
+  ownerId: string,
+  saleId: string,
+  total: string | null,
+  currency: string | null
+): Promise<void> {
+  const ref = await assertSaleOwner(ownerId, saleId);
+  refuseCancelledSale(ref.status);
+  const columns = await resolveBuyerPaidColumns(ref.collectionId, ref.currency, ref.baseCurrency, total, currency);
+  await prisma.sale.update({
+    where: { id: saleId },
+    data: { buyerPaidTotal: total, buyerHandling: null, ...columns },
+  });
 }
 
 /** Set (or clear) the link to the transaction on the marketplace (#292). Editable whatever the
@@ -1127,18 +1205,60 @@ export async function updateSaleShipping(
   });
 }
 
+/** What {@link resolveBuyerHandling} reads off a sale: both buyer-side anchors, and what converting a
+ * total paid in another currency needs (#2888). */
+export interface BuyerHandlingSale extends BuyerPaidSale {
+  buyerHandling: Prisma.Decimal | null;
+}
+
+/** The buyer side of a sale resolved (#205, #2888), in the sale's currency. */
+export interface ResolvedBuyerHandling {
+  /** Handling fed to the net and the allocation — never negative. */
+  handling: number;
+  /** A total in the sale's own currency below the offer prices: handling is held at 0, and the
+   * sale screen flags it as an error. */
+  totalBelowGross: boolean;
+  /** A total paid in **another** currency that converts to less than the offer prices (#2888) —
+   * the exchange difference, not an error. Subtracted from the buyer side with the commission, so
+   * the net is the payment as it arrived. 0 otherwise. */
+  shortfall: number;
+  /** Total − gross as it came out, signed — what the sale screen shows for a total paid in another
+   * currency. Null when the total is not the anchor or cannot be converted. */
+  derived: number | null;
+  /** The total is in another currency and a rate it needs is missing: nothing is derived from it. */
+  rateMissing: boolean;
+}
+
 /** Resolve the effective buyer handling (the number fed to net + allocation) from a sale's two
  * mutually-exclusive anchors and its gross (#205). Total-anchored handling is derived as
  * `total − gross` and clamped at 0 — the allocation engine requires non-negative shared amounts, and
- * a total below the offer prices is an error state surfaced separately (`totalBelowGross`). */
+ * a total below the offer prices is an error state surfaced separately (`totalBelowGross`).
+ *
+ * A total paid in another currency (#2888) is converted to the sale's first, through the two frozen
+ * rates (`buyerPaidInSaleCurrency`). Falling short of the gross there is the exchange difference —
+ * the bank's rate is not the frozen one — so it is carried as `shortfall` rather than flagged, and
+ * the net still comes out as what was paid. */
 export function resolveBuyerHandling(
-  buyerHandling: Prisma.Decimal | null,
-  buyerPaidTotal: Prisma.Decimal | null,
-  gross: number
-): { handling: number; totalBelowGross: boolean } {
-  if (buyerPaidTotal == null) return { handling: num(buyerHandling), totalBelowGross: false };
-  const derived = Number(buyerPaidTotal) - gross;
-  return { handling: Math.max(0, derived), totalBelowGross: derived < 0 };
+  sale: BuyerHandlingSale,
+  gross: number,
+  baseCurrency: string
+): ResolvedBuyerHandling {
+  const none = { totalBelowGross: false, shortfall: 0, derived: null, rateMissing: false };
+  if (sale.buyerPaidTotal == null) return { handling: num(sale.buyerHandling), ...none };
+  if (!buyerPaidInOtherCurrency(sale)) {
+    const derived = Number(sale.buyerPaidTotal) - gross;
+    return { handling: Math.max(0, derived), totalBelowGross: derived < 0, shortfall: 0, derived, rateMissing: false };
+  }
+  const total = buyerPaidInSaleCurrency(sale, baseCurrency);
+  if (total == null) return { handling: 0, ...none, rateMissing: true };
+  const derived = total - gross;
+  return {
+    handling: Math.max(0, derived),
+    totalBelowGross: false,
+    shortfall: Math.max(0, -derived),
+    derived,
+    rateMissing: false,
+  };
 }
 
 /**
@@ -2802,6 +2922,8 @@ const SALE_LIST_SELECT = {
   fxRateToBase: true,
   buyerHandling: true,
   buyerPaidTotal: true,
+  buyerPaidCurrency: true,
+  buyerPaidFxRateToBase: true,
   shippingCost: true,
   shippingCurrency: true,
   shippingFxRateToBase: true,
@@ -2876,6 +2998,8 @@ const SALE_AMOUNTS_SELECT = {
   fxRateToBase: true,
   buyerHandling: true,
   buyerPaidTotal: true,
+  buyerPaidCurrency: true,
+  buyerPaidFxRateToBase: true,
   commission: true,
   shippingCost: true,
   shippingCurrency: true,
@@ -2888,6 +3012,8 @@ interface SaleAmountsRow {
   fxRateToBase: Prisma.Decimal | null;
   buyerHandling: Prisma.Decimal | null;
   buyerPaidTotal: Prisma.Decimal | null;
+  buyerPaidCurrency: string | null;
+  buyerPaidFxRateToBase: Prisma.Decimal | null;
   commission: Prisma.Decimal | null;
   shippingCost: Prisma.Decimal | null;
   shippingCurrency: string | null;
@@ -2907,11 +3033,8 @@ interface SaleAmountsRow {
 function resolveSaleNets(sale: SaleAmountsRow, baseCurrency: string) {
   const gross = sale.lines.reduce((s, l) => s + Number(l.price), 0);
   // Resolve the buyer-side anchor first: total-anchored handling is derived from gross (#205).
-  const { handling, totalBelowGross } = resolveBuyerHandling(
-    sale.buyerHandling,
-    sale.buyerPaidTotal,
-    gross
-  );
+  const buyer = resolveBuyerHandling(sale, gross, baseCurrency);
+  const { handling, totalBelowGross } = buyer;
   // Shipping is my cost in my own currency, converted straight to base (#206): the postage plus the
   // packing supplies the parcel used (#1898).
   const shipping = myShipping(sale, baseCurrency);
@@ -2919,7 +3042,9 @@ function resolveSaleNets(sale: SaleAmountsRow, baseCurrency: string) {
   const shared = {
     buyerHandling: handling,
     shippingBase,
-    commission: num(sale.commission),
+    // A total paid in another currency short of the gross at the frozen rates (#2888): the exchange
+    // difference comes off the buyer side with the commission, so the net is what was paid.
+    commission: num(sale.commission) + buyer.shortfall,
     fxRateToBase: sale.fxRateToBase == null ? null : Number(sale.fxRateToBase),
   };
   const lineInputs: SaleLineInput[] = sale.lines.map((l) => ({ id: l.id, price: Number(l.price) }));
@@ -2929,6 +3054,7 @@ function resolveSaleNets(sale: SaleAmountsRow, baseCurrency: string) {
     gross,
     handling,
     totalBelowGross,
+    buyer,
     shippingBase,
     postageBase: shipping.postageBase,
     supplies: shipping.supplies,
@@ -3072,6 +3198,8 @@ function toSaleListItem(
     fxRateToBase: Prisma.Decimal | null;
     buyerHandling: Prisma.Decimal | null;
     buyerPaidTotal: Prisma.Decimal | null;
+    buyerPaidCurrency: string | null;
+    buyerPaidFxRateToBase: Prisma.Decimal | null;
     shippingCost: Prisma.Decimal | null;
     shippingCurrency: string | null;
     shippingFxRateToBase: Prisma.Decimal | null;
@@ -3092,10 +3220,10 @@ function toSaleListItem(
 ): SaleListItem {
   if (isSaleCancelled(row.status)) return toCancelledSaleListItem(row, baseCurrency);
   const gross = row.lines.reduce((s, l) => s + Number(l.price), 0);
-  const { handling } = resolveBuyerHandling(row.buyerHandling, row.buyerPaidTotal, gross);
+  const { handling, shortfall } = resolveBuyerHandling(row, gross, baseCurrency);
   // Buyer-side net (transaction ccy) → base, then my shipping (already base). Rate defaults to 1
   // (base == transaction, or the rare unknown-rate window the detail flags separately).
-  const buyerNetTx = gross + handling - num(row.commission);
+  const buyerNetTx = gross + handling - shortfall - num(row.commission);
   const rate = row.fxRateToBase == null ? 1 : Number(row.fxRateToBase);
   const netBase = buyerNetTx * rate - myShipping(row, baseCurrency).totalBase;
   return {
@@ -3265,6 +3393,8 @@ export async function listSalesAwaitingFulfilment(
       currency: true,
       buyerHandling: true,
       buyerPaidTotal: true,
+      buyerPaidCurrency: true,
+      buyerPaidFxRateToBase: true,
       createdAt: true,
       platform: { select: { name: true } },
       buyer: { select: { name: true } },
@@ -3298,7 +3428,8 @@ export async function listSalesAwaitingFulfilment(
         buyerName: row.buyer?.name ?? null,
         platformName: row.platform.name,
         buyerTotal: buyerTotal.toFixed(2),
-        currency: row.currency,
+        // A total paid in another currency (#2888) is shown as it was paid.
+        currency: row.buyerPaidTotal != null ? buyerPaidCurrencyOf(row) : row.currency,
         since: entered ?? row.createdAt,
         trackingCode: row.trackingCode,
         carrierId: parcel.carrier?.id ?? null,
@@ -3485,6 +3616,19 @@ export interface SaleDetail {
   /** The stored buyer-paid total when it is the anchor, else null. When non-null, handling is
    * derived and read-only in the UI. */
   buyerPaidTotal: string | null;
+  /** The currency {@link buyerPaidTotal} was paid in (#2888) — the sale's own unless the buyer paid
+   * in another; null when no total is recorded. */
+  buyerPaidCurrency: string | null;
+  /** {@link buyerPaidTotal} in the base currency (#2888): exact when paid in the base, else at the
+   * rate frozen for its currency. Null when no total is recorded or no rate is known. */
+  buyerPaidBase: string | null;
+  /** The total was paid in another currency than the sale's (#2888), so {@link buyerHandling} is
+   * derived through two exchange rates — an approximation, and it may be negative (the exchange
+   * difference), which the net absorbs. */
+  buyerHandlingApprox: boolean;
+  /** The total is in another currency and no rate to convert it is known: no handling is derived
+   * and the sale has no base figure. */
+  buyerPaidRateMissing: boolean;
   /** True when total-anchored and the total is below the offer prices — handling would be negative,
    * so it is clamped to 0 and this flags the error state. */
   totalBelowGross: boolean;
@@ -3665,6 +3809,8 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
       fxRateToBase: true,
       buyerHandling: true,
       buyerPaidTotal: true,
+      buyerPaidCurrency: true,
+      buyerPaidFxRateToBase: true,
       shippingOptionId: true,
       shippingOptionName: true,
       shippingCost: true,
@@ -3885,8 +4031,23 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
     currency: sale.currency,
     fxRateToBase: sale.fxRateToBase == null ? null : String(sale.fxRateToBase),
     // Total-anchored: show the derived (clamped) handling; handling-anchored: the stored value.
-    buyerHandling: sale.buyerPaidTotal != null ? effHandling.toFixed(2) : money(sale.buyerHandling),
+    buyerHandling:
+      sale.buyerPaidTotal == null
+        ? money(sale.buyerHandling)
+        : resolved.buyer.rateMissing
+          ? null
+          : (resolved.buyer.derived != null && buyerPaidInOtherCurrency(sale)
+              ? resolved.buyer.derived
+              : effHandling
+            ).toFixed(2),
     buyerPaidTotal: money(sale.buyerPaidTotal),
+    buyerPaidCurrency: sale.buyerPaidTotal == null ? null : buyerPaidCurrencyOf(sale),
+    buyerPaidBase: (() => {
+      const base = buyerPaidInBase(sale, baseCurrency);
+      return base == null ? null : base.toFixed(2);
+    })(),
+    buyerHandlingApprox: buyerPaidInOtherCurrency(sale),
+    buyerPaidRateMissing: resolved.buyer.rateMissing,
     totalBelowGross,
     shippingOptionId: sale.shippingOptionId,
     shippingOptionName: sale.shippingOptionName,
@@ -4350,6 +4511,8 @@ const SALE_MERGE_SELECT = {
   externalRef: true,
   buyerHandling: true,
   buyerPaidTotal: true,
+  buyerPaidCurrency: true,
+  buyerPaidFxRateToBase: true,
   commission: true,
   shippingCost: true,
   shippingCurrency: true,
@@ -4381,6 +4544,10 @@ function toSaleMergeCandidate(row: SaleMergeRow): SaleMergeCandidate {
     gross: row.lines.reduce((s, l) => s + Number(l.price), 0).toFixed(2),
     buyerHandling: money(row.buyerHandling),
     buyerPaidTotal: money(row.buyerPaidTotal),
+    buyerPaidCurrency: row.buyerPaidTotal == null ? null : row.buyerPaidCurrency,
+    // Written back as it is, never shown — like the shipping rate below.
+    buyerPaidFxRateToBase:
+      row.buyerPaidTotal == null || row.buyerPaidFxRateToBase == null ? null : row.buyerPaidFxRateToBase.toString(),
     commission: money(row.commission),
     shippingCost: money(row.shippingCost),
     shippingCurrency: row.shippingCost == null ? null : row.shippingCurrency,
@@ -4560,6 +4727,7 @@ export async function mergeSales(ownerId: string, input: SaleMergeInput): Promis
     const other = toSaleMergeCandidate(otherRow);
     const refusal =
       saleMergeRefusal(remaining, other) ??
+      (choices.buyer === "sum" ? buyerSumRefusal(remaining, other) : null) ??
       (choices.postage === "sum" ? postageSumRefusal(remaining, other) : null);
     if (refusal) throw new SaleActionBlockedError("cannot-merge", refusal);
 

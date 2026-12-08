@@ -57,8 +57,9 @@ function fromCents(cents: number): string {
   return (cents / 100).toFixed(2);
 }
 
-/** Whether a sale has no base-currency figure at all: its transaction currency, or the currency
- * its shipping was paid in, differs from the base and no rate to base is frozen for it. */
+/** Whether a sale has no base-currency figure at all: its transaction currency, the currency its
+ * shipping was paid in, or the currency the buyer paid in (#2888) differs from the base and no rate
+ * to base is frozen for it. */
 export function saleRateMissing(sale: {
   baseCurrency: string;
   currency: string;
@@ -66,8 +67,20 @@ export function saleRateMissing(sale: {
   shippingCost: unknown;
   shippingCurrency: string | null;
   shippingFxRateToBase: unknown;
+  buyerPaidTotal?: unknown;
+  buyerPaidCurrency?: string | null;
+  buyerPaidFxRateToBase?: unknown;
 }): boolean {
   if (sale.currency !== sale.baseCurrency && sale.fxRateToBase == null) return true;
+  if (
+    sale.buyerPaidTotal != null &&
+    sale.buyerPaidCurrency != null &&
+    sale.buyerPaidCurrency !== sale.currency &&
+    sale.buyerPaidCurrency !== sale.baseCurrency &&
+    sale.buyerPaidFxRateToBase == null
+  ) {
+    return true;
+  }
   return (
     sale.shippingCost != null &&
     sale.shippingCurrency != null &&

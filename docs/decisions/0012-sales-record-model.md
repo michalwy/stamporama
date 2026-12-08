@@ -246,6 +246,8 @@ Sale                                             -- table "sale"
   fxRateToBase  Decimal?                          -- DECIMAL(65,30)
   buyerHandling Decimal? @db.Decimal(10, 2)       -- + proceeds (or derived from buyerPaidTotal, #205)
   buyerPaidTotal Decimal? @db.Decimal(10, 2)      -- + alt anchor: total buyer paid, handling = total − gross (#205)
+  buyerPaidCurrency String?                       -- currency buyerPaidTotal was paid in; null = sale currency (#2888)
+  buyerPaidFxRateToBase Decimal?                  -- DECIMAL(65,30), buyerPaidCurrency→base frozen when saved (#2888)
   shippingCost  Decimal? @db.Decimal(10, 2)       -- − my cost, in shippingCurrency (#206)
   shippingCurrency String?                        -- currency shipping was paid in, any currency (#206)
   shippingFxRateToBase Decimal?                   -- DECIMAL(65,30), shipping→base frozen at soldAt (#206)
