@@ -458,6 +458,13 @@ const RECORD_PIN_ICONS: Record<SidebarPinRecordKind, IconName> = {
   contact: "contacts",
 };
 
+/**
+ * How tall the pinned entries may grow before they scroll inside their own panel (#2901). Pinned sits
+ * above the scrolling menu and never moves, so without a cap a long list would leave the menu no
+ * room; with it, the menu under it keeps at least the rest of the window.
+ */
+const PINNED_MAX_HEIGHT = "40vh";
+
 interface PinnedEntry {
   pin: SidebarPinData;
   label: string;
@@ -498,7 +505,8 @@ function PinnedSection({
 
   if (pins.length === 0) return null;
   return (
-    <div
+    <nav
+      aria-label="Pinned"
       style={{
         border: "1px solid var(--color-border)",
         borderRadius: "0.5rem",
@@ -525,7 +533,16 @@ function PinnedSection({
       </div>
       <div
         {...(drag?.containerProps ?? {})}
-        style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "0.125rem",
+          // The panel stays put while the menu scrolls (#2901), so a long list of pins would eat the
+          // menu's room: past this height the pins scroll inside the panel, under its heading.
+          maxHeight: PINNED_MAX_HEIGHT,
+          overflowY: "auto",
+          overscrollBehavior: "contain",
+        }}
       >
         {pins.map((entry, i) => (
           <div key={entry.pin.id}>
@@ -546,7 +563,7 @@ function PinnedSection({
         ))}
         {showLineAt(drag, pins.length) && <InsertionLine />}
       </div>
-    </div>
+    </nav>
   );
 }
 
@@ -938,8 +955,9 @@ export function CollectionSidebar({
           position: "sticky",
           top: 0,
           height: "100vh",
-          overflowY: "auto",
-          overflowX: "hidden",
+          // As in the whole sidebar (#2901): the top of the rail, *Jump to…* and the pinned icons
+          // stay put, and only what is under them scrolls.
+          overflow: "hidden",
         }}
       >
         {/* The collection's mark and the way back to the whole sidebar, where the expanded one
@@ -1000,22 +1018,36 @@ export function CollectionSidebar({
           <ActionItemsBell collectionId={collectionId} collectionSlug={collectionSlug} rail />
         </div>
 
-        <nav
-          aria-label="Main"
-          style={{
-            flex: 1,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            gap: "0.125rem",
-            padding: "0.25rem 0 0.5rem",
-          }}
-        >
-          {/* Pinned first, as in the whole sidebar: a screen by its entry's icon, a record by its
-              kind's, each named in its tooltip. Reordering stays with the whole sidebar. */}
-          {pinnedEntries.length > 0 ? (
-            <>
-              <RailDivider />
+        {/* Pinned first, as in the whole sidebar: a screen by its entry's icon, a record by its
+            kind's, each named in its tooltip. Reordering stays with the whole sidebar. Fixed above
+            the scrolling part (#2901); past the same cap as the panel, the icons scroll among
+            themselves. */}
+        {pinnedEntries.length > 0 ? (
+          <nav
+            aria-label="Pinned"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              flexShrink: 0,
+              width: "100%",
+              paddingTop: "0.25rem",
+            }}
+          >
+            <RailDivider />
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: "0.125rem",
+                width: "100%",
+                maxHeight: PINNED_MAX_HEIGHT,
+                overflowY: "auto",
+                overflowX: "hidden",
+                overscrollBehavior: "contain",
+              }}
+            >
               {pinnedEntries.map((entry) => (
                 <RailLink
                   key={entry.pin.id}
@@ -1026,95 +1058,122 @@ export function CollectionSidebar({
                   active={entry.active}
                 />
               ))}
-            </>
-          ) : null}
-          <RailDivider />
-          {/* Dashboard and Overview stay single icons: outside every section, never folded. The
-              Overview lights for its own breakdown too, which has no icon of its own here. */}
-          {NAV_TOP.map((node) => {
-            const head = node.type === "item" ? node.screen : node.head;
-            if (!head) return null;
-            const screens = node.type === "item" ? [node.screen] : [head, ...node.children];
-            return (
-              <RailLink
-                key={head.path}
-                href={`${base}${head.path}`}
-                icon={node.type === "item" ? node.screen.icon : node.icon}
-                label={head.label}
-                tint={null}
-                active={screens.some((s) => isNavScreenActive(pathname, base, s))}
-              />
-            );
-          })}
-          <RailDivider />
-          {SECTION_ORDER.map((key) => (
-            <RailSection
-              key={key}
-              label={SECTION_LABELS[key]}
-              icon={SECTION_ICONS[key]}
-              tint={SECTION_TINTS[key]}
-              holdsActive={activeSection === key}
-              open={flyout === key}
-              onToggle={() => setFlyout((current) => (current === key ? null : key))}
-              onClose={() => setFlyout((current) => (current === key ? null : current))}
-            >
-              {NAV_SECTIONS[key].map((node) => renderNode(node))}
-            </RailSection>
-          ))}
-        </nav>
+            </div>
+          </nav>
+        ) : null}
 
+        {/* The one part of the rail that scrolls (#2901): the top screens, the sections, the foot. */}
         <div
           style={{
+            flex: 1,
+            minHeight: 0,
+            width: "100%",
+            overflowY: "auto",
+            overflowX: "hidden",
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            gap: "0.125rem",
-            width: "100%",
-            padding: "0.5rem 0",
-            borderTop: "1px solid var(--color-border)",
           }}
         >
-          <RailLink
-            href="/collections"
-            icon="collections"
-            label="All collections"
-            tint={null}
-            active={false}
-          />
-          <RailLink
-            href={`${base}/settings`}
-            icon="settings"
-            label="Settings"
-            tint={null}
-            active={isNavScreenActive(pathname, base, { path: "/settings" })}
-          />
-          <RailLink
-            href={phoneHomePath(collectionSlug)}
-            icon="phone"
-            label="Phone screens"
-            tint={null}
-            active={false}
-          />
-          <ThemeCycleButton placement="right" />
-          <ReportProblem collectionSlug={collectionSlug}>
-            {(open) => (
-              <Tooltip content="Report a problem" placement="right">
-                <button type="button" aria-label="Report a problem" onClick={open} style={railIconButtonStyle(false)}>
-                  <Icon name="feedback" />
-                </button>
-              </Tooltip>
-            )}
-          </ReportProblem>
-          <Tooltip content="Sign out" placement="right">
-            <button
-              type="button"
-              aria-label="Sign out"
-              onClick={() => void signOut()}
-              style={railIconButtonStyle(false)}
-            >
-              <Icon name="signOut" />
-            </button>
-          </Tooltip>
+          <nav
+            aria-label="Main"
+            style={{
+              flex: "1 0 auto",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "0.125rem",
+              padding: pinnedEntries.length > 0 ? "0 0 0.5rem" : "0.25rem 0 0.5rem",
+            }}
+          >
+            <RailDivider />
+            {/* Dashboard and Overview stay single icons: outside every section, never folded. The
+                Overview lights for its own breakdown too, which has no icon of its own here. */}
+            {NAV_TOP.map((node) => {
+              const head = node.type === "item" ? node.screen : node.head;
+              if (!head) return null;
+              const screens = node.type === "item" ? [node.screen] : [head, ...node.children];
+              return (
+                <RailLink
+                  key={head.path}
+                  href={`${base}${head.path}`}
+                  icon={node.type === "item" ? node.screen.icon : node.icon}
+                  label={head.label}
+                  tint={null}
+                  active={screens.some((s) => isNavScreenActive(pathname, base, s))}
+                />
+              );
+            })}
+            <RailDivider />
+            {SECTION_ORDER.map((key) => (
+              <RailSection
+                key={key}
+                label={SECTION_LABELS[key]}
+                icon={SECTION_ICONS[key]}
+                tint={SECTION_TINTS[key]}
+                holdsActive={activeSection === key}
+                open={flyout === key}
+                onToggle={() => setFlyout((current) => (current === key ? null : key))}
+                onClose={() => setFlyout((current) => (current === key ? null : current))}
+              >
+                {NAV_SECTIONS[key].map((node) => renderNode(node))}
+              </RailSection>
+            ))}
+          </nav>
+
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "0.125rem",
+              width: "100%",
+              padding: "0.5rem 0",
+              borderTop: "1px solid var(--color-border)",
+            }}
+          >
+            <RailLink
+              href="/collections"
+              icon="collections"
+              label="All collections"
+              tint={null}
+              active={false}
+            />
+            <RailLink
+              href={`${base}/settings`}
+              icon="settings"
+              label="Settings"
+              tint={null}
+              active={isNavScreenActive(pathname, base, { path: "/settings" })}
+            />
+            <RailLink
+              href={phoneHomePath(collectionSlug)}
+              icon="phone"
+              label="Phone screens"
+              tint={null}
+              active={false}
+            />
+            <ThemeCycleButton placement="right" />
+            <ReportProblem collectionSlug={collectionSlug}>
+              {(open) => (
+                <Tooltip content="Report a problem" placement="right">
+                  <button type="button" aria-label="Report a problem" onClick={open} style={railIconButtonStyle(false)}>
+                    <Icon name="feedback" />
+                  </button>
+                </Tooltip>
+              )}
+            </ReportProblem>
+            <Tooltip content="Sign out" placement="right">
+              <button
+                type="button"
+                aria-label="Sign out"
+                onClick={() => void signOut()}
+                style={railIconButtonStyle(false)}
+              >
+                <Icon name="signOut" />
+              </button>
+            </Tooltip>
+          </div>
         </div>
       </aside>
     );
@@ -1134,7 +1193,9 @@ export function CollectionSidebar({
         position: "sticky",
         top: 0,
         height: "100vh",
-        overflowY: "auto",
+        // The column itself does not scroll (#2901): the header, *Jump to…* and Pinned stay put and
+        // only the menu under them scrolls, in its own region below.
+        overflow: "hidden",
       }}
     >
       {/* The collection this sidebar is scoped to, and the notification bell (#367) beside it.
@@ -1203,118 +1264,124 @@ export function CollectionSidebar({
           collection, so the field belongs to that identity rather than floating above the nav. */}
       <QuickJumpBox collectionId={collectionId} collectionSlug={collectionSlug} />
 
-      {/* Main navigation */}
-      <nav
-        style={{
-          padding: "0.5rem 0.5rem 0",
-          display: "flex",
-          flexDirection: "column",
-          gap: "0.125rem",
-          flex: 1,
-        }}
-      >
-        {/* Pinned (#2504): the screens and records the collector keeps at hand, above everything
-            else and never folded away. Absent until something is pinned. */}
+      {/* Pinned (#2504): the screens and records the collector keeps at hand, above everything
+          else and never folded away. Absent until something is pinned. Outside the scrolling
+          region (#2901), so it stays in view however far the menu is scrolled. */}
+      <div style={{ padding: "0.5rem 0.5rem 0", flexShrink: 0 }}>
         <PinnedSection
           base={base}
           pins={pinnedEntries}
           onUnpin={(kind, target) => void unpin(kind, target)}
           onReorder={(ids) => void reorder(ids)}
         />
+      </div>
 
-        {NAV_TOP.map((node) => renderNode(node))}
-
-        {SECTION_ORDER.map((key) => (
-          <NavSection key={key} {...sectionProps(key)}>
-            {NAV_SECTIONS[key].map((node) => renderNode(node))}
-          </NavSection>
-        ))}
-      </nav>
-
-      {/* Footer (#2778): the rarely used account actions as one row of icons, each named by its
-          hint and its accessible name, rather than six full-width rows. The same buttons as the
-          folded rail's foot, in the same order. */}
-      <div
-        style={{
-          padding: "0.5rem",
-          borderTop: "1px solid var(--color-border)",
-          display: "flex",
-          flexDirection: "column",
-          gap: "0.125rem",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          {/* The way out of this collection. A link, not a switcher: changing collection happens
-              rarely enough that a dropdown in the header was a permanent control for an occasional
-              act, and the collections page already lists them all. Never `active` — it is not one
-              of this collection's screens. */}
-          <RailLink
-            href="/collections"
-            icon="collections"
-            label="All collections"
-            tint={null}
-            active={false}
-            placement="top"
-            size={FOOTER_BUTTON_SIZE}
-          />
-          <RailLink
-            href={`${base}/settings`}
-            icon="settings"
-            label="Settings"
-            tint={null}
-            active={isNavScreenActive(pathname, base, { path: "/settings" })}
-            placement="top"
-            size={FOOTER_BUTTON_SIZE}
-          />
-          {/* The way to the phone start screen (#2002, ADR-0072 §3), for a desk page opened on a
-              phone — there is no redirect by device. Never `active`: a phone screen has no sidebar. */}
-          <RailLink
-            href={phoneHomePath(collectionSlug)}
-            icon="phone"
-            label="Phone screens"
-            tint={null}
-            active={false}
-            placement="top"
-            size={FOOTER_BUTTON_SIZE}
-          />
-          <ThemeCycleButton placement="top" size={FOOTER_BUTTON_SIZE} />
-          {/* "Report a problem" (#2720): sends a remark about the app itself, with the screen's
-              address and the browser attached. */}
-          <ReportProblem collectionSlug={collectionSlug}>
-            {(open) => (
-              <Tooltip content="Report a problem">
-                <button
-                  type="button"
-                  aria-label="Report a problem"
-                  onClick={open}
-                  style={railIconButtonStyle(false, FOOTER_BUTTON_SIZE)}
-                >
-                  <Icon name="feedback" />
-                </button>
-              </Tooltip>
-            )}
-          </ReportProblem>
-          <Tooltip content="Sign out" align="end">
-            <button
-              type="button"
-              aria-label="Sign out"
-              onClick={() => void signOut()}
-              style={railIconButtonStyle(false, FOOTER_BUTTON_SIZE)}
-            >
-              <Icon name="signOut" />
-            </button>
-          </Tooltip>
-        </div>
-        <p
+      {/* The one region that scrolls (#2901): the menu and the footer under it. */}
+      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
+        {/* Main navigation */}
+        <nav
           style={{
-            margin: 0,
-            padding: "0.25rem 0.75rem 0.125rem",
-            fontSize: "0.6875rem",
-            color: "var(--color-text-muted)",
+            padding: "0 0.5rem",
+            display: "flex",
+            flexDirection: "column",
+            gap: "0.125rem",
+            flex: "1 0 auto",
           }}
         >
-          <AppVersionLabel version={appVersion} releaseDate={appReleaseDate} />
-        </p>
+          {NAV_TOP.map((node) => renderNode(node))}
+
+          {SECTION_ORDER.map((key) => (
+            <NavSection key={key} {...sectionProps(key)}>
+              {NAV_SECTIONS[key].map((node) => renderNode(node))}
+            </NavSection>
+          ))}
+        </nav>
+
+        {/* Footer (#2778): the rarely used account actions as one row of icons, each named by its
+            hint and its accessible name, rather than six full-width rows. The same buttons as the
+            folded rail's foot, in the same order. */}
+        <div
+          style={{
+            padding: "0.5rem",
+            borderTop: "1px solid var(--color-border)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "0.125rem",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            {/* The way out of this collection. A link, not a switcher: changing collection happens
+                rarely enough that a dropdown in the header was a permanent control for an occasional
+                act, and the collections page already lists them all. Never `active` — it is not one
+                of this collection's screens. */}
+            <RailLink
+              href="/collections"
+              icon="collections"
+              label="All collections"
+              tint={null}
+              active={false}
+              placement="top"
+              size={FOOTER_BUTTON_SIZE}
+            />
+            <RailLink
+              href={`${base}/settings`}
+              icon="settings"
+              label="Settings"
+              tint={null}
+              active={isNavScreenActive(pathname, base, { path: "/settings" })}
+              placement="top"
+              size={FOOTER_BUTTON_SIZE}
+            />
+            {/* The way to the phone start screen (#2002, ADR-0072 §3), for a desk page opened on a
+                phone — there is no redirect by device. Never `active`: a phone screen has no sidebar. */}
+            <RailLink
+              href={phoneHomePath(collectionSlug)}
+              icon="phone"
+              label="Phone screens"
+              tint={null}
+              active={false}
+              placement="top"
+              size={FOOTER_BUTTON_SIZE}
+            />
+            <ThemeCycleButton placement="top" size={FOOTER_BUTTON_SIZE} />
+            {/* "Report a problem" (#2720): sends a remark about the app itself, with the screen's
+                address and the browser attached. */}
+            <ReportProblem collectionSlug={collectionSlug}>
+              {(open) => (
+                <Tooltip content="Report a problem">
+                  <button
+                    type="button"
+                    aria-label="Report a problem"
+                    onClick={open}
+                    style={railIconButtonStyle(false, FOOTER_BUTTON_SIZE)}
+                  >
+                    <Icon name="feedback" />
+                  </button>
+                </Tooltip>
+              )}
+            </ReportProblem>
+            <Tooltip content="Sign out" align="end">
+              <button
+                type="button"
+                aria-label="Sign out"
+                onClick={() => void signOut()}
+                style={railIconButtonStyle(false, FOOTER_BUTTON_SIZE)}
+              >
+                <Icon name="signOut" />
+              </button>
+            </Tooltip>
+          </div>
+          <p
+            style={{
+              margin: 0,
+              padding: "0.25rem 0.75rem 0.125rem",
+              fontSize: "0.6875rem",
+              color: "var(--color-text-muted)",
+            }}
+          >
+            <AppVersionLabel version={appVersion} releaseDate={appReleaseDate} />
+          </p>
+        </div>
       </div>
     </aside>
   );

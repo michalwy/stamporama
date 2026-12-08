@@ -75,6 +75,11 @@ Klaser 1*; rename the record and the pin follows the next time you open it.
 - **Unpin** with the pin that appears when you hover over a pinned entry, or with the same pin on the
   entry in its section, or with **Unpin** on the record's screen.
 
+*Jump to…* and **Pinned** **stay at the top of the sidebar** while you scroll the rest of the menu,
+so they are always in view, folded column included. With many pins, Pinned stops growing at
+about two fifths of the window's height and its entries scroll inside the panel, leaving room for
+the menu below.
+
 Pins belong to the collection and are kept on the server, so they are the same on every device you
 sign in from. Pinned starts empty — nothing is pinned for you. A pinned record that is deleted
 disappears from Pinned by itself; one that is only closed — a sold offer, a completed purchase —
