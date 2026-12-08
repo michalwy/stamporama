@@ -446,33 +446,39 @@ export function PhotoEditor({
 
   return (
     <div>
-      <div style={SECTION_LABEL}>Photos</div>
-
-      {/* Always rendered (only its visibility toggles) so the dialog height stays put whether or
-          not an upload is in flight — otherwise the bar appearing/vanishing makes it jump. */}
+      {/* The upload's progress rides the heading's row (#2879), shown only while one is in flight:
+          a band of its own above the photos stood empty the rest of the time, between the heading
+          and what it heads. Only its visibility toggles, so the dialog does not jump either way. */}
       <div
         style={{
-          marginBottom: "0.75rem",
-          visibility: uploadingEntries.length > 0 ? "visible" : "hidden",
+          display: "flex",
+          alignItems: "center",
+          gap: "0.75rem",
+          marginBottom: SECTION_LABEL.marginBottom,
         }}
-        aria-hidden={uploadingEntries.length === 0}
       >
+        <span style={{ ...SECTION_LABEL, marginBottom: 0 }}>Photos</span>
         <div
           style={{
+            marginLeft: "auto",
             display: "flex",
-            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.5rem",
             fontSize: "0.75rem",
             color: "var(--color-text-secondary)",
-            marginBottom: "0.25rem",
+            visibility: uploadingEntries.length > 0 ? "visible" : "hidden",
           }}
+          aria-hidden={uploadingEntries.length === 0}
         >
           <span>
             Uploading {uploadingEntries.length}{" "}
-            {uploadingEntries.length === 1 ? "photo" : "photos"}…
+            {uploadingEntries.length === 1 ? "photo" : "photos"}…{" "}
+            {Math.round(aggregateFraction * 100)}%
           </span>
-          <span>{Math.round(aggregateFraction * 100)}%</span>
+          <div style={{ width: "6rem" }}>
+            <ProgressBar fraction={aggregateFraction} />
+          </div>
         </div>
-        <ProgressBar fraction={aggregateFraction} />
       </div>
 
       {/* With no photos yet, the dropzone expands to fill the whole reserved photo area, making a

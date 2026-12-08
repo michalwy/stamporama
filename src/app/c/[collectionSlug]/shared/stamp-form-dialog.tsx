@@ -131,6 +131,33 @@ const DETAILS_SECTION_RULE: React.CSSProperties = {
   borderTop: "1px solid var(--color-border)",
 };
 
+/** A section's heading on the Details tab (#2879): the same small capitals in both columns — the
+ *  photo editor's own *Photos* heading is set the same way — so the two read as one form. */
+const DETAILS_SECTION_HEADING: React.CSSProperties = {
+  fontSize: "0.75rem",
+  fontWeight: 600,
+  color: "var(--color-text-muted)",
+  textTransform: "uppercase",
+  letterSpacing: "0.05em",
+  marginBottom: "0.5rem",
+};
+
+/** The space between two fields of a Details section (#2879) — one rhythm for all of them. */
+const DETAILS_FIELD_GAP = "1rem";
+
+/** "optional" after a field's label (#2879): a muted note rather than "(optional)" in the label's
+ *  own words, so a label stays one line and the field it heads lines up with its neighbour's. */
+const OPTIONAL_NOTE_STYLE: React.CSSProperties = {
+  marginLeft: "0.375rem",
+  fontSize: "0.75rem",
+  fontWeight: 400,
+  color: "var(--color-text-muted)",
+};
+
+function OptionalNote() {
+  return <span style={OPTIONAL_NOTE_STYLE}>optional</span>;
+}
+
 const CHECKLIST_OPTION_STYLE: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
@@ -803,18 +830,7 @@ export function StampFormDialog(props: StampFormDialogProps) {
   // creating the issue. In columns it sits under the photos; in one column, under the numbers.
   const countsTowardsSection = (addProps || editedMembership) && (
     <div style={detailsInColumns ? DETAILS_SECTION_RULE : { marginBottom: "0.875rem" }}>
-      <div
-        style={{
-          fontSize: "0.75rem",
-          fontWeight: 600,
-          letterSpacing: "0.02em",
-          textTransform: "uppercase",
-          color: "var(--color-text-muted)",
-          marginBottom: "0.35rem",
-        }}
-      >
-        Counts towards
-      </div>
+      <div style={DETAILS_SECTION_HEADING}>Counts towards</div>
       {offeredChecklists.length === 0 ? (
         <label style={CHECKLIST_OPTION_STYLE}>
           <input
@@ -954,9 +970,7 @@ export function StampFormDialog(props: StampFormDialogProps) {
             {/* Issue selection (add only) */}
             {showIssueStep && addProps && (
               <div style={{ marginBottom: "1.25rem", paddingBottom: "1.25rem", borderBottom: "1px solid var(--color-border)" }}>
-                <div style={{ marginBottom: "0.75rem", fontSize: "0.75rem", fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                  Issue
-                </div>
+                <div style={DETAILS_SECTION_HEADING}>Issue</div>
 
                 {!autoCreateIssue && (
                   <div style={{ marginBottom: "0.75rem" }}>
@@ -1049,7 +1063,7 @@ export function StampFormDialog(props: StampFormDialogProps) {
             {/* Catalog numbers (Colnect item-ID rides along as another number cell, #247) */}
             {(vendors.length > 0 || showColnect) && (
               <div style={{ marginBottom: "0.875rem" }}>
-                <LabelWithError>Catalog numbers</LabelWithError>
+                <div style={DETAILS_SECTION_HEADING}>Catalog numbers</div>
                 {/* Three to a row in the one-column form; two in a column of the two (#1931), where
                     three would leave each box too narrow for its number. */}
                 <div
@@ -1203,14 +1217,16 @@ export function StampFormDialog(props: StampFormDialogProps) {
               </div>
             )}
 
-            {/* Name + issued date on one row */}
-            <div style={{ display: "flex", gap: "1rem", alignItems: "flex-start" }}>
-              {/* Name */}
-              <div style={{ flex: 1, minWidth: 0 }}>
+            {/* What the stamp is (#2879): its name, date, format, classification and tags, under a
+                heading of their own like the numbers above and the photos beside them. */}
+            <div style={DETAILS_SECTION_RULE}>
+              <div style={DETAILS_SECTION_HEADING}>Stamp</div>
+
+              {/* Name, the whole width of its column with its translations button beside it */}
+              <div>
                 <LabelWithError htmlFor="f-stamp-name">
-                  {translatable
-                    ? `Name — ${languageLabel(defaultLanguage)} (optional)`
-                    : "Name (optional)"}
+                  {translatable ? `Name — ${languageLabel(defaultLanguage)}` : "Name"}
+                  <OptionalNote />
                 </LabelWithError>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                   <TextInput
@@ -1247,165 +1263,184 @@ export function StampFormDialog(props: StampFormDialogProps) {
                 </div>
               </div>
 
-              {/* Issued date */}
-              <div style={{ flexShrink: 0 }}>
-                <LabelWithError>Issued date (optional)</LabelWithError>
-                <div style={{ display: "flex", gap: "0.5rem" }}>
-                  <input
-                    name="issuedDay"
-                    type="number"
-                    disabled={isPending}
-                    placeholder="Day"
-                    defaultValue={editProps?.stamp.issuedDay ?? ""}
-                    min={1}
-                    max={31}
-                    style={{ ...INPUT_STYLE, width: "4.5rem", flex: "none" }}
-                  />
-                  <input
-                    name="issuedMonth"
-                    type="number"
-                    disabled={isPending}
-                    placeholder="Month"
-                    defaultValue={editProps?.stamp.issuedMonth ?? ""}
-                    min={1}
-                    max={12}
-                    style={{ ...INPUT_STYLE, width: "5rem", flex: "none" }}
-                  />
-                  {/* Uncontrolled, so re-seed it by key when the derived default changes —
-                      picking a different parent (or issue) must move the year with it. */}
-                  <input
-                    key={editProps ? "edit" : `add-${defaultIssuedYear ?? ""}`}
-                    name="issuedYear"
-                    type="number"
-                    disabled={isPending}
-                    placeholder="Year"
-                    defaultValue={
-                      editProps ? (editProps.stamp.issuedYear ?? "") : (defaultIssuedYear ?? "")
-                    }
-                    min={1840}
-                    max={2100}
-                    style={{ ...INPUT_STYLE, width: "5.5rem", flex: "none" }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Subtype classification (child stamps only) */}
-            {isChildContext && subtypes.length > 0 && (
+              {/* Issued date and issue format on one row: the date at the widths its three boxes need
+                  (a number box keeps room for its spinner, so narrower ones cut "Month" off), the
+                  format the rest of the column — the date does not move while the formats load. */}
               <div
                 style={{
-                  marginTop: "1.25rem",
-                  display: "flex",
-                  gap: "1rem",
-                  alignItems: "flex-end",
+                  marginTop: DETAILS_FIELD_GAP,
+                  display: "grid",
+                  gridTemplateColumns: "auto minmax(0, 1fr)",
+                  gap: DETAILS_FIELD_GAP,
+                  alignItems: "start",
                 }}
               >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <LabelWithError htmlFor="f-stamp-subtype">Subtype</LabelWithError>
-                  <select
-                    id="f-stamp-subtype"
-                    name="subtypeId"
-                    value={selectedSubtypeId}
-                    onChange={(e) => setSelectedSubtypeId(e.target.value)}
-                    disabled={isPending}
-                    style={INPUT_STYLE}
-                  >
-                    {subtypes.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}{s.actsAsVariant ? " (variant)" : ""}
-                      </option>
-                    ))}
-                  </select>
+                <div>
+                  <LabelWithError>
+                    Issued date
+                    <OptionalNote />
+                  </LabelWithError>
+                  <div style={{ display: "flex", gap: "0.5rem" }}>
+                    <input
+                      name="issuedDay"
+                      type="number"
+                      disabled={isPending}
+                      placeholder="Day"
+                      defaultValue={editProps?.stamp.issuedDay ?? ""}
+                      min={1}
+                      max={31}
+                      style={{ ...INPUT_STYLE, width: "4.5rem", flex: "none" }}
+                    />
+                    <input
+                      name="issuedMonth"
+                      type="number"
+                      disabled={isPending}
+                      placeholder="Month"
+                      defaultValue={editProps?.stamp.issuedMonth ?? ""}
+                      min={1}
+                      max={12}
+                      style={{ ...INPUT_STYLE, width: "5.5rem", flex: "none" }}
+                    />
+                    {/* Uncontrolled, so re-seed it by key when the derived default changes —
+                        picking a different parent (or issue) must move the year with it. */}
+                    <input
+                      key={editProps ? "edit" : `add-${defaultIssuedYear ?? ""}`}
+                      name="issuedYear"
+                      type="number"
+                      disabled={isPending}
+                      placeholder="Year"
+                      defaultValue={
+                        editProps ? (editProps.stamp.issuedYear ?? "") : (defaultIssuedYear ?? "")
+                      }
+                      min={1840}
+                      max={2100}
+                      style={{ ...INPUT_STYLE, width: "5.5rem", flex: "none" }}
+                    />
+                  </div>
                 </div>
-                <input type="hidden" name="actsAsVariantOverride" value={overrideValue} />
-                <Segmented
-                  label="Acts as variant"
-                  value={overrideValue}
-                  onChange={setOverrideValue}
-                  disabled={isPending}
-                  options={[
-                    { value: "", label: "↳", title: `Use subtype setting${inheritLabel}` },
-                    { value: "true", label: <Icon name="check" size="sm" />, title: "Acts as variant" },
-                    { value: "false", label: <Icon name="reject" size="sm" />, title: "Not a variant" },
-                  ]}
-                />
+
+                {/* The form the stamp was issued in (#2439) — catalogue identity, so on Details
+                    beside the number and the subtype rather than among the usually-empty
+                    attributes. Empty is an ordinary stamp and says so. Rendered only once the stored
+                    value has loaded, so a save made before then leaves it untouched rather than
+                    clearing it; not inherited from the parent, as no attribute is. */}
+                {attributesLoaded && issueFormats.length > 0 && (
+                  <div style={{ minWidth: 0 }}>
+                    <LabelWithError htmlFor="f-stamp-issue-format">Issue format</LabelWithError>
+                    <select
+                      id="f-stamp-issue-format"
+                      name="issueFormatId"
+                      value={attributes.issueFormatId ?? ""}
+                      onChange={(e) => setAttribute("issueFormatId", e.target.value)}
+                      disabled={isPending}
+                      style={INPUT_STYLE}
+                    >
+                      <option value="">{NO_ISSUE_FORMAT_LABEL}</option>
+                      {issueFormats.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name} ({f.abbreviation})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
-            )}
 
-            {/* The same option set from here, while adding the variant (#2877). */}
-            {addProps && isChildContext && (
-              <ParentMainTypeCheckbox
-                parentStampId={addedParentId}
-                newStampIsVariant={newStampIsVariant}
-                disabled={isPending}
-              />
-            )}
-
-            {/* An umbrella that is also a stamp of its own (#2873): Fischer's 768 beside 768a. Off,
-                the umbrella is a meta-stamp, as before; turning it on changes no copy already filed. */}
-            {mainTypeOption?.isUmbrella && (
-              <div style={{ marginTop: "1.25rem" }}>
-                <input
-                  type="hidden"
-                  name="canBeMainType"
-                  value={mainTypeOption.canBeMainType ? "true" : "false"}
-                />
-                <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
-                  <input
-                    type="checkbox"
-                    checked={mainTypeOption.canBeMainType}
-                    onChange={(e) =>
-                      setMainTypeOption({ ...mainTypeOption, canBeMainType: e.target.checked })
-                    }
-                    disabled={isPending}
-                  />
-                  Can also be the main type
-                  <Tooltip content="For a catalogue that prices this number as a stamp of its own beside its variants (Fischer 768 and 768a). Its prices are then the main type's, and each copy filed under it says whether it is the main type or still unsettled. Copies already filed stay unsettled.">
-                    <span style={{ color: "var(--color-text-muted)", display: "inline-flex" }}>
-                      <Icon name="info" size="sm" />
-                    </span>
-                  </Tooltip>
-                </label>
-              </div>
-            )}
-
-            {/* The form the stamp was issued in (#2439) — catalogue identity, so on Details beside the
-                number and the subtype rather than among the usually-empty attributes. Empty is an
-                ordinary stamp and says so. Rendered only once the stored value has loaded, so a save
-                made before then leaves it untouched rather than clearing it; not inherited from the
-                parent, as no attribute is. */}
-            {attributesLoaded && issueFormats.length > 0 && (
-              <div style={{ marginTop: "1.25rem", maxWidth: "20rem" }}>
-                <LabelWithError htmlFor="f-stamp-issue-format">Issue format</LabelWithError>
-                <select
-                  id="f-stamp-issue-format"
-                  name="issueFormatId"
-                  value={attributes.issueFormatId ?? ""}
-                  onChange={(e) => setAttribute("issueFormatId", e.target.value)}
-                  disabled={isPending}
-                  style={INPUT_STYLE}
+              {/* Subtype classification (child stamps only) */}
+              {isChildContext && subtypes.length > 0 && (
+                <div
+                  style={{
+                    marginTop: DETAILS_FIELD_GAP,
+                    display: "flex",
+                    gap: "1rem",
+                    alignItems: "flex-end",
+                  }}
                 >
-                  <option value="">{NO_ISSUE_FORMAT_LABEL}</option>
-                  {issueFormats.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name} ({f.abbreviation})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <LabelWithError htmlFor="f-stamp-subtype">Subtype</LabelWithError>
+                    <select
+                      id="f-stamp-subtype"
+                      name="subtypeId"
+                      value={selectedSubtypeId}
+                      onChange={(e) => setSelectedSubtypeId(e.target.value)}
+                      disabled={isPending}
+                      style={INPUT_STYLE}
+                    >
+                      {subtypes.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}{s.actsAsVariant ? " (variant)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <input type="hidden" name="actsAsVariantOverride" value={overrideValue} />
+                  <Segmented
+                    label="Acts as variant"
+                    value={overrideValue}
+                    onChange={setOverrideValue}
+                    disabled={isPending}
+                    options={[
+                      { value: "", label: "↳", title: `Use subtype setting${inheritLabel}` },
+                      { value: "true", label: <Icon name="check" size="sm" />, title: "Acts as variant" },
+                      { value: "false", label: <Icon name="reject" size="sm" />, title: "Not a variant" },
+                    ]}
+                  />
+                </div>
+              )}
 
-            {/* The collector's own labels on this stamp (#1192), saved with the rest of it. Nothing
-                is inherited: the issue's tags and the parent's are not here. */}
-            <div style={{ marginTop: "1.25rem" }}>
-              <LabelWithError htmlFor="f-stamp-tags">Tags (optional)</LabelWithError>
-              <TagEntryField
-                collectionId={collectionId}
-                name="stampTags"
-                inputId="f-stamp-tags"
-                initialTags={stampTags}
-                disabled={isPending}
-              />
+              {/* The same option set from here, while adding the variant (#2877). */}
+              {addProps && isChildContext && (
+                <ParentMainTypeCheckbox
+                  parentStampId={addedParentId}
+                  newStampIsVariant={newStampIsVariant}
+                  disabled={isPending}
+                />
+              )}
+
+              {/* An umbrella that is also a stamp of its own (#2873): Fischer's 768 beside 768a. Off,
+                  the umbrella is a meta-stamp, as before; turning it on changes no copy already filed. */}
+              {mainTypeOption?.isUmbrella && (
+                <div style={{ marginTop: DETAILS_FIELD_GAP }}>
+                  <input
+                    type="hidden"
+                    name="canBeMainType"
+                    value={mainTypeOption.canBeMainType ? "true" : "false"}
+                  />
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={mainTypeOption.canBeMainType}
+                      onChange={(e) =>
+                        setMainTypeOption({ ...mainTypeOption, canBeMainType: e.target.checked })
+                      }
+                      disabled={isPending}
+                    />
+                    Can also be the main type
+                    <Tooltip content="For a catalogue that prices this number as a stamp of its own beside its variants (Fischer 768 and 768a). Its prices are then the main type's, and each copy filed under it says whether it is the main type or still unsettled. Copies already filed stay unsettled.">
+                      <span style={{ color: "var(--color-text-muted)", display: "inline-flex" }}>
+                        <Icon name="info" size="sm" />
+                      </span>
+                    </Tooltip>
+                  </label>
+                </div>
+              )}
+
+              {/* The collector's own labels on this stamp (#1192), saved with the rest of it. Nothing
+                  is inherited: the issue's tags and the parent's are not here. */}
+              <div style={{ marginTop: DETAILS_FIELD_GAP }}>
+                <LabelWithError htmlFor="f-stamp-tags">
+                  Tags
+                  <OptionalNote />
+                </LabelWithError>
+                <TagEntryField
+                  collectionId={collectionId}
+                  name="stampTags"
+                  inputId="f-stamp-tags"
+                  initialTags={stampTags}
+                  disabled={isPending}
+                />
+              </div>
+
             </div>
 
             {!detailsInColumns && photosSection}
