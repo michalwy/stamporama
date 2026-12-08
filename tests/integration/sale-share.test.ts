@@ -169,7 +169,7 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.ok(link?.lastUsedAt, "opening the page is the one receipt the seller gets");
     });
 
-    it("refuses an invented address, another credential's prefix, and an expired link", async () => {
+    it("refuses an invented address and another credential's prefix", async () => {
       const { saleId } = await saleWithPendingLine();
       assert.deepEqual(await verifySaleShareToken("stmps_nonsense"), {
         ok: false,
@@ -182,8 +182,6 @@ describe("the buyer's copy choice link (#699)", () => {
         ok: false,
         reason: "unknown",
       });
-      await setSaleShareOptions(userId, saleId, { expiresAt: new Date("2020-01-01") });
-      assert.deepEqual(await verifySaleShareToken(token), { ok: false, reason: "expired" });
     });
 
     it("keeps the language the seller chose, and the buyer's page can read it back (#2759)", async () => {
@@ -453,6 +451,63 @@ describe("the buyer's copy choice link (#699)", () => {
       const view = await readSaleShareView(a);
       assert.equal(view?.open, false);
       assert.match(view?.closedMessage ?? "", /packed/);
+    });
+  });
+
+  describe("the link's expiry (#2886)", () => {
+    it("hands the page the closing time while the choice is open", async () => {
+      const { saleId } = await saleWithPendingLine();
+      const closesAt = new Date(Date.now() + 3 * 86_400_000);
+      const { token } = await createSaleShareToken(userId, saleId, { expiresAt: closesAt });
+      const verified = await verifySaleShareToken(token);
+      assert.equal(verified.ok, true);
+      const a = verified.ok ? verified.access : null!;
+      assert.equal(a.expired, false);
+      const view = await readSaleShareView(a);
+      assert.equal(view?.open, true);
+      assert.equal(view?.closesAt, closesAt.toISOString());
+
+      // No expiry, no countdown.
+      await setSaleShareOptions(userId, saleId, { expiresAt: null });
+      const { access: none } = await access(saleId);
+      assert.equal((await readSaleShareView(none))?.closesAt, null);
+    });
+
+    it("keeps the link working once it passes, with the choice locked like the seller's lock", async () => {
+      const { saleId, lineId, setIds } = await saleWithPendingLine();
+      const { token, access: before } = await access(saleId);
+      await saveBuyerSetChoice(before, lineId, setIds[2]);
+
+      await setSaleShareOptions(userId, saleId, { expiresAt: new Date("2020-01-01") });
+
+      // Not a refusal: the same address still resolves and the page still opens.
+      const verified = await verifySaleShareToken(token);
+      assert.equal(verified.ok, true);
+      const expired = verified.ok ? verified.access : null!;
+      assert.equal(expired.expired, true);
+      assert.equal(expired.choiceLocked, false, "the seller's own lock is untouched");
+
+      const view = await readSaleShareView(expired, "pl");
+      assert.equal(view?.open, false);
+      assert.equal(view?.closesAt, null, "nothing left to count down");
+      assert.equal(view?.closedTitle, "Wybór zablokowany");
+      assert.match(view?.closedMessage ?? "", /Czas na wybór minął/);
+      assert.deepEqual(
+        view?.lines[0].options.filter((o) => o.chosen).map((o) => o.offerSetId),
+        [setIds[2]],
+        "the buyer still sees what they picked"
+      );
+
+      // Enforced by the server, not only drawn by the page.
+      await assert.rejects(() => saveBuyerSetChoice(expired, lineId, setIds[1]), /time for choosing has ended/);
+      assert.equal((await lineOf(lineId)).offerSetId, setIds[2]);
+
+      // Moving the date forward opens the same address again.
+      await setSaleShareOptions(userId, saleId, { expiresAt: new Date(Date.now() + 86_400_000) });
+      const again = await verifySaleShareToken(token);
+      assert.equal(again.ok && again.access.expired, false);
+      await saveBuyerSetChoice(again.ok ? again.access : null!, lineId, setIds[1]);
+      assert.equal((await lineOf(lineId)).offerSetId, setIds[1]);
     });
   });
 

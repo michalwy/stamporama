@@ -16,6 +16,7 @@ import {
 } from "@/lib/sale-share-labels";
 import { SALE_SHARE_STYLESHEET } from "./share-styles";
 import { LineSetChoice } from "./sale-choice";
+import { ChoiceCountdown } from "./choice-countdown";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
 
 // **The buyer's copy choice** (#699; ADR-0013 §7): one question, addressed by a secret link, for
@@ -123,6 +124,16 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
               <>
                 <p className="ts-note">{labels.intro}</p>
                 <p className="ts-note">{labels.hint}</p>
+                {/* The link's expiry, counted down (#2886). When it runs out the page refreshes
+                    and is drawn closed, with the locked banner below in its place. */}
+                {view.closesAt && (
+                  <ChoiceCountdown
+                    closesAt={view.closesAt}
+                    serverNow={Date.parse(view.readAt)}
+                    language={language}
+                    labels={labels}
+                  />
+                )}
               </>
             ) : (
               <div className="ss-closed" role="status">

@@ -490,9 +490,10 @@ export function SaleShareDialog({
                 <LabelWithError htmlFor="sale-share-expires">
                   Expires <span style={{ fontWeight: 400, color: "var(--color-text-muted)" }}>(optional)</span>{" "}
                   <InfoHint>
-                    Left blank, the link stays live until you withdraw it. The question also closes when
-                    you lock the choice or mark the sale packed — the page then shows the picks and says
-                    the copies are settled.
+                    The buyer’s page counts down to the end of this day (UTC). Once it passes, the link
+                    still opens but the choice is locked, as if you had locked it. Left blank, the
+                    choice stays open until you lock it or mark the sale packed — the page then shows
+                    the picks and says the copies are settled.
                   </InfoHint>
                 </LabelWithError>
                 <input

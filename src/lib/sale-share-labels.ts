@@ -50,8 +50,21 @@ export interface SaleShareLabels {
   closedTitleLocked: string;
   /** The title of the closed banner for any other reason: packed, sent, settled (#2828). */
   closedTitle: string;
+  /** The link's expiry has passed before the parcel was marked packed (#2886): closed like the
+   *  seller's lock, under the same *Choice locked* title. */
+  closedExpired: string;
+  /** The title of the countdown shown while an open link has an expiry (#2886). */
+  countdownTitle: string;
+  /** Under the countdown; `{date}` is the closing date and time in the buyer's own time zone. */
+  countdownCloses: string;
+  /** The word after the number of days in the countdown, by the language's plural category
+   *  (`Intl.PluralRules`): *one*, *few*, *many* and *other*. A language without a category repeats
+   *  its *other* word, so every language carries all four. */
+  dayOne: string;
+  dayFew: string;
+  dayMany: string;
+  dayOther: string;
   refusalUnknown: string;
-  refusalExpired: string;
   tooManyRequests: string;
   /** The language switcher's label. */
   language: string;
@@ -80,8 +93,15 @@ const EN: SaleShareLabels = {
     "The choice is locked, so the copies for this parcel are settled. Message the seller if something needs to change.",
   closedTitleLocked: "Choice locked",
   closedTitle: "Choice closed",
+  closedExpired:
+    "The time for choosing has ended, so the copies for this parcel are settled. Message the seller if something needs to change.",
+  countdownTitle: "Time left to choose",
+  countdownCloses: "The choice closes on {date}. After that the copies are settled.",
+  dayOne: "day",
+  dayFew: "days",
+  dayMany: "days",
+  dayOther: "days",
   refusalUnknown: "This link is not valid. It may have been withdrawn, or replaced by a newer one.",
-  refusalExpired: "This link has expired. Ask the seller for a new one.",
   tooManyRequests: "Too many requests. Please wait a moment and reload the page.",
   language: "Language",
 };
@@ -111,8 +131,15 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Wybór został zablokowany, więc egzemplarze do tej paczki są ustalone. Napisz do sprzedawcy, jeśli trzeba coś zmienić.",
     closedTitleLocked: "Wybór zablokowany",
     closedTitle: "Wybór zamknięty",
+    closedExpired:
+      "Czas na wybór minął, więc egzemplarze do tej paczki są ustalone. Napisz do sprzedawcy, jeśli trzeba coś zmienić.",
+    countdownTitle: "Pozostały czas na wybór",
+    countdownCloses: "Wybór zostanie zamknięty {date}. Potem egzemplarze będą ustalone.",
+    dayOne: "dzień",
+    dayFew: "dni",
+    dayMany: "dni",
+    dayOther: "dni",
     refusalUnknown: "Ten link jest nieprawidłowy. Mógł zostać wycofany albo zastąpiony nowszym.",
-    refusalExpired: "Ten link wygasł. Poproś sprzedawcę o nowy.",
     tooManyRequests: "Zbyt wiele żądań. Poczekaj chwilę i odśwież stronę.",
     language: "Język",
   },
@@ -139,8 +166,15 @@ const LABELS: Record<string, SaleShareLabels> = {
       "La elección está bloqueada, así que los ejemplares de este paquete están decididos. Escribe al vendedor si hay que cambiar algo.",
     closedTitleLocked: "Elección bloqueada",
     closedTitle: "Elección cerrada",
+    closedExpired:
+      "El plazo para elegir ha terminado, así que los ejemplares de este paquete están decididos. Escribe al vendedor si hay que cambiar algo.",
+    countdownTitle: "Tiempo restante para elegir",
+    countdownCloses: "La elección se cierra el {date}. Después, los ejemplares quedan decididos.",
+    dayOne: "día",
+    dayFew: "días",
+    dayMany: "días",
+    dayOther: "días",
     refusalUnknown: "Este enlace no es válido. Puede que se haya retirado o sustituido por uno más reciente.",
-    refusalExpired: "Este enlace ha caducado. Pide uno nuevo al vendedor.",
     tooManyRequests: "Demasiadas solicitudes. Espera un momento y recarga la página.",
     language: "Idioma",
   },
@@ -167,8 +201,15 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Die Auswahl ist gesperrt, die Exemplare für dieses Paket stehen also fest. Schreiben Sie dem Verkäufer, wenn sich etwas ändern soll.",
     closedTitleLocked: "Auswahl gesperrt",
     closedTitle: "Auswahl abgeschlossen",
+    closedExpired:
+      "Die Zeit für die Auswahl ist abgelaufen, die Exemplare für dieses Paket stehen also fest. Schreiben Sie dem Verkäufer, wenn sich etwas ändern soll.",
+    countdownTitle: "Verbleibende Zeit für die Auswahl",
+    countdownCloses: "Die Auswahl schließt am {date}. Danach stehen die Exemplare fest.",
+    dayOne: "Tag",
+    dayFew: "Tage",
+    dayMany: "Tage",
+    dayOther: "Tage",
     refusalUnknown: "Dieser Link ist ungültig. Er wurde möglicherweise zurückgezogen oder durch einen neueren ersetzt.",
-    refusalExpired: "Dieser Link ist abgelaufen. Bitten Sie den Verkäufer um einen neuen.",
     tooManyRequests: "Zu viele Anfragen. Bitte warten Sie einen Moment und laden Sie die Seite neu.",
     language: "Sprache",
   },
@@ -195,8 +236,15 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Le choix est verrouillé, les exemplaires de ce colis sont donc fixés. Écrivez au vendeur si quelque chose doit changer.",
     closedTitleLocked: "Choix verrouillé",
     closedTitle: "Choix clos",
+    closedExpired:
+      "Le temps pour choisir est écoulé, les exemplaires de ce colis sont donc fixés. Écrivez au vendeur si quelque chose doit changer.",
+    countdownTitle: "Temps restant pour choisir",
+    countdownCloses: "Le choix se termine le {date}. Ensuite, les exemplaires sont fixés.",
+    dayOne: "jour",
+    dayFew: "jours",
+    dayMany: "jours",
+    dayOther: "jours",
     refusalUnknown: "Ce lien n'est pas valide. Il a peut-être été retiré ou remplacé par un plus récent.",
-    refusalExpired: "Ce lien a expiré. Demandez-en un nouveau au vendeur.",
     tooManyRequests: "Trop de requêtes. Patientez un instant et rechargez la page.",
     language: "Langue",
   },
@@ -223,8 +271,15 @@ const LABELS: Record<string, SaleShareLabels> = {
       "La scelta è bloccata, quindi gli esemplari di questo pacco sono stabiliti. Scrivi al venditore se qualcosa deve cambiare.",
     closedTitleLocked: "Scelta bloccata",
     closedTitle: "Scelta chiusa",
+    closedExpired:
+      "Il tempo per scegliere è scaduto, quindi gli esemplari di questo pacco sono stabiliti. Scrivi al venditore se qualcosa deve cambiare.",
+    countdownTitle: "Tempo rimasto per scegliere",
+    countdownCloses: "La scelta si chiude il {date}. Dopo, gli esemplari sono stabiliti.",
+    dayOne: "giorno",
+    dayFew: "giorni",
+    dayMany: "giorni",
+    dayOther: "giorni",
     refusalUnknown: "Questo link non è valido. Potrebbe essere stato ritirato o sostituito da uno più recente.",
-    refusalExpired: "Questo link è scaduto. Chiedine uno nuovo al venditore.",
     tooManyRequests: "Troppe richieste. Attendi un momento e ricarica la pagina.",
     language: "Lingua",
   },
@@ -251,8 +306,15 @@ const LABELS: Record<string, SaleShareLabels> = {
       "De keuze is vergrendeld, dus de exemplaren voor dit pakket liggen vast. Stuur de verkoper een bericht als er iets moet veranderen.",
     closedTitleLocked: "Keuze vergrendeld",
     closedTitle: "Keuze gesloten",
+    closedExpired:
+      "De tijd om te kiezen is voorbij, dus de exemplaren voor dit pakket liggen vast. Stuur de verkoper een bericht als er iets moet veranderen.",
+    countdownTitle: "Resterende tijd om te kiezen",
+    countdownCloses: "De keuze sluit op {date}. Daarna liggen de exemplaren vast.",
+    dayOne: "dag",
+    dayFew: "dagen",
+    dayMany: "dagen",
+    dayOther: "dagen",
     refusalUnknown: "Deze link is ongeldig. Hij is mogelijk ingetrokken of vervangen door een nieuwere.",
-    refusalExpired: "Deze link is verlopen. Vraag de verkoper om een nieuwe.",
     tooManyRequests: "Te veel verzoeken. Wacht even en laad de pagina opnieuw.",
     language: "Taal",
   },
@@ -279,8 +341,15 @@ const LABELS: Record<string, SaleShareLabels> = {
       "A escolha está bloqueada, por isso os exemplares desta encomenda estão decididos. Escreva ao vendedor se algo tiver de mudar.",
     closedTitleLocked: "Escolha bloqueada",
     closedTitle: "Escolha encerrada",
+    closedExpired:
+      "O prazo para escolher terminou, por isso os exemplares desta encomenda estão decididos. Escreva ao vendedor se algo tiver de mudar.",
+    countdownTitle: "Tempo restante para escolher",
+    countdownCloses: "A escolha fecha em {date}. Depois disso, os exemplares ficam decididos.",
+    dayOne: "dia",
+    dayFew: "dias",
+    dayMany: "dias",
+    dayOther: "dias",
     refusalUnknown: "Esta ligação não é válida. Pode ter sido retirada ou substituída por uma mais recente.",
-    refusalExpired: "Esta ligação expirou. Peça uma nova ao vendedor.",
     tooManyRequests: "Demasiados pedidos. Aguarde um momento e volte a carregar a página.",
     language: "Idioma",
   },
@@ -307,8 +376,15 @@ const LABELS: Record<string, SaleShareLabels> = {
       "Výběr je uzamčen, kusy pro tuto zásilku jsou tedy určeny. Napište prodávajícímu, pokud je třeba něco změnit.",
     closedTitleLocked: "Výběr uzamčen",
     closedTitle: "Výběr uzavřen",
+    closedExpired:
+      "Čas na výběr vypršel, kusy pro tuto zásilku jsou tedy určeny. Napište prodávajícímu, pokud je třeba něco změnit.",
+    countdownTitle: "Zbývající čas na výběr",
+    countdownCloses: "Výběr se uzavře {date}. Poté budou kusy určeny.",
+    dayOne: "den",
+    dayFew: "dny",
+    dayMany: "dne",
+    dayOther: "dní",
     refusalUnknown: "Tento odkaz není platný. Mohl být stažen nebo nahrazen novějším.",
-    refusalExpired: "Platnost tohoto odkazu vypršela. Požádejte prodávajícího o nový.",
     tooManyRequests: "Příliš mnoho požadavků. Chvíli počkejte a stránku znovu načtěte.",
     language: "Jazyk",
   },

@@ -77,6 +77,28 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
 .ss-closed-icon { flex: 0 0 auto; color: var(--color-warning); margin-top: 0.1rem; }
 .ss-closed-title { margin: 0; font-size: 1rem; font-weight: 700; color: var(--color-warning); }
 .ss-closed-text { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--color-text-primary); }
+/* The time left to choose (#2886), while an open link has an expiry: the banner's shape in the info
+   colours, since nothing is closed yet. */
+.ss-countdown {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 1rem 0 0.5rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--color-info-border);
+  border-left-width: 4px;
+  border-radius: 0.5rem;
+  background: var(--color-info-soft);
+}
+.ss-countdown-title { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--color-info); }
+.ss-countdown-clock {
+  margin: 0.125rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+.ss-countdown-text { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--color-text-primary); }
 /* While closed, a copy is something to look at, not to pick: no pointer, and the copies the buyer
    did not pick step back so the pick is the one that reads. */
 .ss-choice-closed { cursor: default; font-weight: 600; }

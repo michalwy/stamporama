@@ -150,6 +150,7 @@ import {
   Tag,
   Tags,
   Trash2,
+  Timer,
   TriangleAlert,
   Truck,
   Type,
@@ -367,6 +368,8 @@ const GLYPHS = {
    *  under the title. */
   info: Info,
   date: Calendar,
+  /** Time running out on something: the buyer link's countdown to closing (#2886). */
+  deadline: Timer,
   notes: StickyNote,
   /** What the partner said back through the shared link (#641). Told apart from `notes`, which is
    *  the collector's own writing about their own record: this is somebody else talking. */

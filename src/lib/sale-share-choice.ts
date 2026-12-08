@@ -87,6 +87,12 @@ export interface SaleShareView {
   closedMessage: string | null;
   /** The closed banner's title (#2828), null while open. */
   closedTitle: string | null;
+  /** When the choice closes by the link's expiry (#2886), ISO — set only while the choice is open
+   *  and the link has an expiry, which is when the page shows its countdown. */
+  closesAt: string | null;
+  /** When this view was read, ISO: the countdown's first render counts from it, so the server's HTML
+   *  and the browser's first render agree before the browser's own clock takes over. */
+  readAt: string;
 }
 
 /**
@@ -119,9 +125,10 @@ export async function readSaleShareView(
   });
   if (!sale) return null;
 
-  // Closed by the parcel's status or by the seller's lock (#2802). Either way the lines stay on the
-  // page with the buyer's picks marked; only the radios stop answering.
-  const open = isSaleChoiceOpen(access.status, access.choiceLocked);
+  // Closed by the parcel's status, by the seller's lock (#2802) or by the link's expiry (#2886).
+  // Either way the lines stay on the page with the buyer's picks marked; only the radios stop
+  // answering.
+  const open = isSaleChoiceOpen(access.status, access.choiceLocked, access.expired);
   const labeller = await makeOfferLabeller(access.collectionId);
 
   const lines: SaleShareLineView[] = [];
@@ -207,10 +214,14 @@ export async function readSaleShareView(
     soldAt: sale.soldAt.toISOString(),
     lines,
     open,
-    closedMessage: open ? null : describeSaleChoiceClosed(access.status, language, access.choiceLocked),
+    closedMessage: open
+      ? null
+      : describeSaleChoiceClosed(access.status, language, access.choiceLocked, access.expired),
     closedTitle: open
       ? null
-      : describeSaleChoiceClosedTitle(access.status, language, access.choiceLocked),
+      : describeSaleChoiceClosedTitle(access.status, language, access.choiceLocked, access.expired),
+    closesAt: open && access.expiresAt ? access.expiresAt.toISOString() : null,
+    readAt: new Date().toISOString(),
   };
 }
 
@@ -304,7 +315,8 @@ async function photoIdsFor(itemIds: Set<string>): Promise<Map<string, string[]>>
  * stamped `setChosenByBuyerAt`, which is how the seller sees who chose and how this page knows the
  * line is still the buyer's to change.
  *
- * Refused when the parcel has been packed or the seller has locked the choice (#2802), and refused for a line that is not this order's or is not
+ * Refused when the parcel has been packed, the seller has locked the choice (#2802) or the link's
+ * expiry has passed (#2886), and refused for a line that is not this order's or is not
  * the buyer's to answer. The candidate set itself is checked by `swapSaleLineSet`, which is where
  * *that* question already lived: another offer's set, or one whose copies have since sold, is
  * refused by name.
@@ -314,8 +326,10 @@ export async function saveBuyerSetChoice(
   lineId: string,
   offerSetId: string
 ): Promise<{ offerSetId: string }> {
-  if (!isSaleChoiceOpen(access.status, access.choiceLocked)) {
-    throw new Error(describeSaleChoiceClosed(access.status, "en", access.choiceLocked));
+  if (!isSaleChoiceOpen(access.status, access.choiceLocked, access.expired)) {
+    throw new Error(
+      describeSaleChoiceClosed(access.status, "en", access.choiceLocked, access.expired)
+    );
   }
 
   // The one place a reader-supplied id reaches a query, and it is bounded by the token's own sale
