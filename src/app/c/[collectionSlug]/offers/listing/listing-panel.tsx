@@ -498,13 +498,14 @@ export function ListingPanel({
   const listingBusy = queue.busy || !!handoffRunning;
   /** The ticked rows in view the row's own button could list: a platform the Assistant lists on,
    *  nothing but the photos in the way, not already waiting for its photos. */
-  const toList = selectedInView.filter(
-    (o) =>
-      hasListingModule(platforms.find((p) => p.id === o.platformId)?.platformModule ?? null) &&
-      listingBlockerCount(o) === 0 &&
-      !o.readyAfterPhotos
-  );
+  const listableNow = (o: PrepareOffer) =>
+    hasListingModule(platforms.find((p) => p.id === o.platformId)?.platformModule ?? null) &&
+    listingBlockerCount(o) === 0 &&
+    !o.readyAfterPhotos;
+  const toList = selectedInView.filter(listableNow);
   const listLabel = platform && hasListingModule(platform.platformModule) ? `List on ${platform.name}` : "List via Assistant";
+  const listAllLabel =
+    platform && hasListingModule(platform.platformModule) ? `List all on ${platform.name}` : "List all via Assistant";
   const wasQueueBusy = useRef(false);
   useEffect(() => {
     if (wasQueueBusy.current && !queue.busy) {
@@ -558,13 +559,43 @@ export function ListingPanel({
   const toLink = rows.filter((r) => selection.has(r.id) && r.readyBlockers.some((b) => b.code === "missing-catalog-id"));
   const anyUnlinkable = rows.some((r) => usesPlatformCatalogue(platforms.find((p) => p.id === r.platformId)?.platformModule ?? null));
 
-  function listTicked() {
-    const left = selectedInView.length - toList.length;
-    queue.enqueue(toList);
+  function enqueueListable(offers: readonly PrepareOffer[], what: string) {
+    const listable = offers.filter(listableNow);
+    const left = offers.length - listable.length;
+    queue.enqueue(listable);
     if (left > 0) {
       toast({
-        message: `${left} ticked offer${left === 1 ? " was" : "s were"} left out — ${left === 1 ? "it" : "they"} cannot be listed through the Assistant as ${left === 1 ? "it stands" : "they stand"}`,
+        message: `${left} ${what ? `${what} ` : ""}offer${left === 1 ? " was" : "s were"} left out — ${left === 1 ? "it" : "they"} cannot be listed through the Assistant as ${left === 1 ? "it stands" : "they stand"}`,
       });
+    }
+  }
+
+  function listTicked() {
+    enqueueListable(selectedInView, "ticked");
+  }
+
+  /** List every offer on Ready for listing, ticked or not (#2907): not only the rows loaded so far
+   *  but every one the filters match — the rest of the list is loaded first — in the list's order
+   *  (the owner, 2026-12-08). The queue's own rules hold: the next form only after Save. */
+  const [gatheringAll, setGatheringAll] = useState(false);
+  const listAllCount = listableTab ? (counts?.listable ?? rows.length) : 0;
+  async function listAll() {
+    setGatheringAll(true);
+    try {
+      let all = rows;
+      let more = !!hasNextPage;
+      while (more) {
+        const page = await fetchNextPage();
+        if (page.isError) {
+          toast({ message: "Could not load the rest of the list — nothing was queued. Try again." });
+          return;
+        }
+        all = page.data?.pages.flatMap((p) => p.items) ?? all;
+        more = !!page.hasNextPage;
+      }
+      enqueueListable(all, "");
+    } finally {
+      setGatheringAll(false);
     }
   }
 
@@ -1171,10 +1202,42 @@ export function ListingPanel({
                     )}
                   </>
                 ) : (
-                  <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
-                    Type each price — Enter or Tab moves to the next — or tick offers to price them at their
-                    estimate, mark them ready or work on their photos together
-                  </span>
+                  <>
+                    <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
+                      Type each price — Enter or Tab moves to the next — or tick offers to price them at their
+                      estimate, mark them ready or work on their photos together
+                    </span>
+                    {listableTab && listAllCount > 0 && (
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginLeft: "auto" }}>
+                        <Tooltip
+                          content={
+                            !assistantPresent
+                              ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
+                              : "List every offer on this tab that the filters match — not only the rows loaded so far — one after another, in the list's order: each one's form opens filled in, and the next one opens only after you have saved it on the platform. Nothing is submitted for you."
+                          }
+                          align="end"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void listAll()}
+                            disabled={!assistantPresent || listingBusy || gatheringAll}
+                            aria-busy={gatheringAll}
+                            style={{
+                              ...BULK_BTN,
+                              ...(!assistantPresent || listingBusy || gatheringAll
+                                ? { cursor: "default", color: "var(--color-text-muted)" }
+                                : {}),
+                            }}
+                          >
+                            <Icon name="assistant" size="sm" />{" "}
+                            {gatheringAll
+                              ? "Loading the list…"
+                              : `${listAllLabel} (${listAllCount})`}
+                          </button>
+                        </Tooltip>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 
