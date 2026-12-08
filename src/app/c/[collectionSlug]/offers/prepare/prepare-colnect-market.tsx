@@ -29,6 +29,10 @@ import { Icon } from "@/app/icons";
 // - The note says what the figure stands on: `N of M stamps ▾` for a set, which opens the per-stamp
 //   breakdown in a popup, `N offers` for one stamp, `not read`, `not linked`, or a failed read. A set
 //   none of whose stamps has a Colnect offer says `no offers`, as one stamp does (#2903).
+// - With no Colnect item to read, the note says why (#2905): `not linked` when a stamp still has no
+//   Colnect link, `variant unknown` when the only gap is an unknown-variant umbrella whose variants
+//   are not all priced — nothing is missing a link there, so the *Linked* filter keeps the offer and
+//   the row must not say it is not linked.
 // - A set's figure that covers only some of its stamps (#2885) is drawn in the warning colour with a
 //   ⚠ before it, and so is its note: the sum is part of the set's price, not the set's, and must not
 //   read as a full set's (the owner, 2026-12-08).
@@ -367,9 +371,18 @@ export function ColnectPriceCells({
         <span style={{ ...CELL, ...MUTED }}>Colnect</span>
         <span style={{ ...CELL, ...MUTED }}>—</span>
         <span style={{ ...CELL, ...MUTED }}>
-          <Tooltip content="No stamp of this offer is linked to Colnect yet" align="end">
-            <span>not linked</span>
-          </Tooltip>
+          {market.gap === "variant-unknown" ? (
+            <Tooltip
+              content="Which variant this offer lists under is not known until all its variants are priced, so there is no Colnect item to read yet — price the variants first"
+              align="end"
+            >
+              <span>variant unknown</span>
+            </Tooltip>
+          ) : (
+            <Tooltip content="No stamp of this offer is linked to Colnect yet" align="end">
+              <span>not linked</span>
+            </Tooltip>
+          )}
         </span>
       </div>
     );

@@ -600,6 +600,9 @@ export interface MarketItemSource {
   catalogItemVariant: string | null;
   catalogNumbers: readonly string[];
   label: string;
+  /** Set on an unknown-variant umbrella whose item-ID cannot be derived because its variants are not
+   *  all priced (#617) — the row has no item, but nothing is missing a link (#2905). */
+  unpricedVariantStampId?: string | null;
 }
 
 /**
@@ -622,10 +625,28 @@ export function colnectMarketTargets(rows: readonly MarketItemSource[]): MarketI
   return [...targets.values()];
 }
 
+/**
+ * Why an offer has no Colnect item to read (#2905), or null when it has one.
+ *
+ * - `not-linked` — a stamp still has no Colnect item-ID: the *Missing links* filter's offer.
+ * - `variant-unknown` — every item-less row is an unknown-variant umbrella whose variants are not all
+ *   priced (#617), so which variant it lists under is not known yet. Nothing is missing a link — the
+ *   *Linked* filter keeps such an offer — so the column must not say *not linked*.
+ */
+export type ColnectMarketGap = "not-linked" | "variant-unknown";
+
+export function colnectMarketGap(rows: readonly MarketItemSource[]): ColnectMarketGap | null {
+  if (rows.some((r) => r.colnectItemId?.trim())) return null;
+  const itemless = rows.filter((r) => !r.colnectItemId?.trim());
+  return itemless.length > 0 && itemless.every((r) => r.unpricedVariantStampId) ? "variant-unknown" : "not-linked";
+}
+
 /** What the offer's screen draws the Colnect market card from. */
 export interface OfferColnectMarket {
   /** What a read asks the Assistant about — empty when no stamp of the offer is linked to Colnect. */
   targets: MarketItemTarget[];
+  /** Why {@link targets} is empty (#2905); null when it is not. */
+  gap: ColnectMarketGap | null;
   view: ColnectMarketView;
   /** When the last read was taken, null before the first. */
   readAt: Date | null;
