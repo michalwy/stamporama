@@ -2514,7 +2514,7 @@ listing workspace, and the scan tiles of a purchase. Clicking still opens the fu
 the preview is for a quick look without leaving the list.
 
 Photos upload **as soon as you drop them** — each thumbnail shows its own upload progress bar,
-and an overall bar above the strip tracks all in-flight uploads together — but nothing is
+and an overall bar beside the **Photos** heading tracks all in-flight uploads together — but nothing is
 attached to the copy until you **Save** the dialog. The Save button waits while an upload is
 still in progress. If you **Cancel** or close the dialog instead, the
 staged uploads are discarded and never attached.
