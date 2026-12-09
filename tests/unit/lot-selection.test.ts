@@ -5,9 +5,11 @@ import {
   containerBoxState,
   dropDispositionContainers,
   dropFilteredContainers,
+  dropLotStateContainers,
   isRowSelected,
   isSelectionEmpty,
   resolveSelection,
+  selectionMayReachClosedLot,
   toggleContainer,
   toggleRow,
   type CopyRef,
@@ -216,5 +218,54 @@ describe("the disposition axis a container was taken under (#622)", () => {
     );
     sel = dropDispositionContainers(sel);
     assert.equal(isSelectionEmpty(sel), true);
+  });
+});
+
+describe("the lot state a container was taken under (#2936)", () => {
+  it("travels with it into the write", () => {
+    const sel = toggleContainer(EMPTY_SELECTION, { lotState: "closed" });
+    assert.deepEqual(resolveSelection(sel), {
+      kind: "scope",
+      scope: { selectors: [{ lotState: "closed" }] },
+    });
+  });
+
+  it("is retired when the lot-state chip is pressed, and leaves loose ticks standing", () => {
+    let sel = toggleContainer(EMPTY_SELECTION, { issueKey: "iss1", lotState: "open" });
+    sel = toggleContainer(sel, { lotId: "lotB" });
+    sel = toggleRow(sel, A3);
+    sel = dropLotStateContainers(sel);
+    assert.deepEqual(sel.containers, [{ lotId: "lotB" }]);
+    assert.equal(isRowSelected(sel, A3), true);
+  });
+
+  it("returns the same selection when nothing was taken under it", () => {
+    const sel = toggleContainer(EMPTY_SELECTION, { lotId: "lotA" });
+    assert.equal(dropLotStateContainers(sel), sel);
+  });
+});
+
+describe("whether a selection can reach a closed lot (#2936)", () => {
+  const closed = new Set(["lotB"]);
+  const reaches = (sel: CopySelection) => selectionMayReachClosedLot(sel, closed);
+
+  it("is no for anything when no lot is closed", () => {
+    assert.equal(selectionMayReachClosedLot(toggleContainer(EMPTY_SELECTION, {}), new Set()), false);
+  });
+
+  it("follows a loose copy's own lot", () => {
+    assert.equal(reaches(tick(EMPTY_SELECTION, A1)), false);
+    assert.equal(reaches(tick(EMPTY_SELECTION, A1, B1)), true);
+  });
+
+  it("follows a lot container's lot", () => {
+    assert.equal(reaches(toggleContainer(EMPTY_SELECTION, { lotId: "lotA" })), false);
+    assert.equal(reaches(toggleContainer(EMPTY_SELECTION, { lotId: "lotB" })), true);
+  });
+
+  it("takes a container naming no lot as reaching one, unless it was ticked under Open", () => {
+    assert.equal(reaches(toggleContainer(EMPTY_SELECTION, {})), true);
+    assert.equal(reaches(toggleContainer(EMPTY_SELECTION, { issueKey: "iss1" })), true);
+    assert.equal(reaches(toggleContainer(EMPTY_SELECTION, { lotState: "open" })), false);
   });
 });

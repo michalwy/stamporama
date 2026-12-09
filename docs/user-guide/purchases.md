@@ -2723,7 +2723,7 @@ you the view you left.
 
 **Showing only open or only closed lots.** A **Lot state** control on the same row has two chips —
 **Open** and **Closed**. Press **Open** to see only the lots still being worked, **Closed** to see
-only the ones already closed (their cost frozen, their copies read-only); press the lit chip again
+only the ones already closed (their cost frozen); press the lit chip again
 to see both, which is how an order opens until you choose. It applies in **every** view: grouped by
 lot it hides whole lot cards, and in the by-issue and flat views it hides the copies that belong to
 lots in the other state. It works **together with** the two filters below — **Open** with **N to
@@ -2735,8 +2735,10 @@ shown anyway — the row says *plus the lot you opened* — and everything else 
 The chip itself is not changed; opening the order again from the Purchases list shows only the lots
 you chose.
 
-Ticking works as it always has: only copies of **open** lots can be ticked, so **Closed** shows lots
-with nothing to tick, and a selection you made earlier is kept.
+Ticking follows the chip: **Select the whole order** and an issue heading's box take only the copies
+the chip is showing — under **Closed**, only the closed lots' copies. Pressing the chip drops those
+whole-order and heading ticks (a copy you ticked by itself stays ticked), so a tick never reaches
+copies you can no longer see.
 
 **Showing only what still needs something.** A **Still needs** control on the same row has up to
 three chips — **N to sort**, **⚠ N unpriced**, **N no photos** — counting the whole order. Press one
@@ -3093,15 +3095,20 @@ address *is* the act.
 
 On a purchase with more than one lot the bar carries a third button, **Move to lot…**, which is
 not a sorting act at all: it corrects which lot of this order the copies were identified into —
-see [Moving copies to another lot](#moving-copies-to-another-lot-of-the-same-purchase).
+see [Moving copies to another lot](#moving-copies-to-another-lot-of-the-same-purchase). It is
+greyed out while the selection could include a copy of a closed lot, since that lot's cost is
+already split.
 
 Ticked copies survive the filter chips and scrolling, so you can narrow to **N to sort**, tick
 your way down the list, and clear the chip without losing what you picked. The bar also offers
-**Select the whole order** — every copy of it still in an open lot, which is how you reach
-everything from the flat copy list, where there is no heading to tick. Press **Clear** to start
-again.
+**Select the whole order** — every copy the screen is showing, which is how you reach everything
+from the flat copy list, where there is no heading to tick. Press **Clear** to start again.
 
-Copies in a **closed** lot get no checkbox anywhere: they are read-only until you reopen it.
+Copies in a **closed** lot can be ticked and stored like any other: closing a lot freezes what its
+copies cost, not where you put them away. **Store** and **Move to location** never change a copy's
+cost, and Store only moves copies that are not yet sorted to *delivered* — a copy marked not
+delivered or damaged keeps that status. Everything else about a closed lot's copies — their delivery
+status chip, their catalog price, which lot they are on — stays read-only until you reopen it.
 
 #### The ref
 
