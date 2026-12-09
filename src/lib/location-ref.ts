@@ -7,6 +7,8 @@
 // Pure (no React / Prisma) so the printable packing list and the on-screen packing view share
 // one ordering.
 
+import type { StockbookRefScheme } from "./ref-scheme";
+
 const COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 /** A ref split into its leading label and its trailing number, when it has one. */
@@ -180,8 +182,19 @@ export interface LocationRefUsage {
   /** The card this location's counter is at — what filing offers by default (#629), or null when
    * the location uses no refs. */
   highest: string | null;
-  /** The next free ref, for starting a new card and for printing a strip of blank ones (#565). */
+  /** The next free ref, for starting a new card and for printing a strip of blank ones (#565). In a
+   * stockbook (#2928), the first free strip. */
   suggestion: string | null;
+  /** The stockbook scheme this location numbers its refs with (#2928), or null for the plain running
+   * counter. With a scheme, {@link highest} is the strip last filed into and {@link suggestion} the
+   * first free strip. */
+  scheme: LocationRefSchemeInfo | null;
+}
+
+/** A location's stockbook numbering as the ref field and the sheet read it (#2928). */
+export interface LocationRefSchemeInfo extends StockbookRefScheme {
+  /** The scheme's name, for the sentences that say a ref does not fit it. */
+  name: string;
 }
 
 /** How a ref field reads right now, given what the collector has typed and what the location holds. */
