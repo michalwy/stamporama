@@ -2265,9 +2265,17 @@ offered, because there is no longer a card to draw on.
 
 After a few stockbooks an order is mostly cards you will never do anything with again. You can
 delete them yourself — one at a time with **Delete batch** on the batch's own line, or several at
-once with **Delete scans…** beside the *worked-through batches* count, which lists every finished
-card by number, name, how many copies it became and the day you finished it, and deletes the ones
-you tick.
+once with **Delete scans…** beside the *worked-through batches* count. That dialog is a table of
+every finished card — batch number, card name, tiles, copies, discarded tiles and the day you
+finished it — and deletes the ones you tick. Click anywhere on a row to tick it, Shift+click to tick
+a range, or use the box in the table's header to tick every card shown.
+
+- **It opens on the cards whose scan is still stored**, because deleting those is what frees space.
+  A switch above the table also shows **Scan already deleted** — cards whose scan the retention
+  sweep has removed — and **All**. Those cards can still be deleted: what goes is the batch record,
+  its tiles and the discarded tiles with their notes, and it frees no space. Ticks are kept when you
+  switch, and the button counts every ticked card.
+- What the deletion does is spelled out in a red box under the table as soon as anything is ticked.
 
 - **Only a card you have finished with can go**, once copies have been made from it. A tile still
   waiting, or one you set aside to check, is work not done — so **Delete batch** is greyed out on

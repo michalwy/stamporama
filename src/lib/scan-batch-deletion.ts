@@ -72,3 +72,41 @@ export function batchDeletionRefusal(batchNo: number, deletion: BatchDeletion): 
     "scan can only be deleted once every tile on it has been dealt with."
   );
 }
+
+/**
+ * Which cards the *Delete worked-through card scans* dialog shows (#2948). A card whose scan the
+ * retention sweep has already taken (#578) is still deletable — its row, tiles and discard notes
+ * remain — but deleting it frees no space, so the dialog opens on the cards whose scan is still
+ * stored and keeps the rest one switch away rather than burying the few worth acting on.
+ */
+export type ScanDeletionView = "stored" | "purged" | "all";
+
+export function scanDeletionViewOf(
+  purged: boolean,
+): Exclude<ScanDeletionView, "all"> {
+  return purged ? "purged" : "stored";
+}
+
+/** The view the dialog opens on: *stored* while there is one, else *all*. */
+export function initialScanDeletionView(
+  purgedFlags: readonly boolean[],
+): ScanDeletionView {
+  return purgedFlags.some((p) => !p) ? "stored" : "all";
+}
+
+/**
+ * The batch numbers a Shift+click ticks: every visible row from the last one clicked to this one,
+ * inclusive, in list order. Without an anchor still in the list it is the clicked row alone.
+ */
+export function tickRange(
+  visible: readonly number[],
+  anchor: number | null,
+  clicked: number,
+): number[] {
+  const to = visible.indexOf(clicked);
+  const from = anchor == null ? -1 : visible.indexOf(anchor);
+  if (to < 0) return [];
+  if (from < 0) return [clicked];
+  const [a, b] = from < to ? [from, to] : [to, from];
+  return visible.slice(a, b + 1);
+}

@@ -41,7 +41,14 @@ import {
   type BackTurnover,
 } from "@/lib/back-turnover";
 import { formatItemNo } from "@/lib/item-number";
-import { batchDeletion, batchDeletionRefusal } from "@/lib/scan-batch-deletion";
+import {
+  batchDeletion,
+  batchDeletionRefusal,
+  initialScanDeletionView,
+  scanDeletionViewOf,
+  tickRange,
+  type ScanDeletionView,
+} from "@/lib/scan-batch-deletion";
 import {
   MAX_BATCH_LABEL_LENGTH,
   batchLabelsForFiles,
@@ -2183,13 +2190,20 @@ function BackRemovalMessage({
 }
 
 /**
- * Delete several worked-through card scans in one decision (#1218).
+ * Delete several worked-through card scans in one decision (#1218), laid out as a table (#2948).
  *
  * Offers only batches that are finished with — the same `doneAt` the *worked-through* count reads,
  * so the dialog lists exactly the cards that count is counting. Nothing is ticked when it opens: a
  * deletion that cannot be undone is chosen card by card, or all at once on purpose, never accepted by
  * default. Each card is named the way its batch line names it, since a folded or set-aside batch
  * is not on screen to be recognised from.
+ *
+ * #2948 split the list by whether the scan is still stored. A card the retention sweep (#578) has
+ * already emptied is still deletable — its row, tiles and discard notes are what is left — but
+ * deleting it frees nothing, and on a purchase of a few dozen cards those lines buried the few worth
+ * acting on. So the dialog opens on the stored ones and keeps the rest one switch away; ticks are
+ * kept across views, and the button and the warning count every ticked card, seen or not. The
+ * header box ticks the **current view** only, which is what the collector is looking at.
  */
 function DeleteScansDialog({
   batches,
@@ -2204,78 +2218,259 @@ function DeleteScansDialog({
   onDelete: (batchNos: number[]) => void;
   onClose: () => void;
 }) {
+  const purgedOf = (b: ScanBatchData) =>
+    (b.front?.purged ?? false) || (b.back?.purged ?? false);
+  const [view, setView] = useState<ScanDeletionView>(() =>
+    initialScanDeletionView(batches.map(purgedOf)),
+  );
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const storedCount = batches.filter((b) => !purgedOf(b)).length;
+  const purgedCount = batches.length - storedCount;
+  const visible = batches.filter(
+    (b) => view === "all" || scanDeletionViewOf(purgedOf(b)) === view,
+  );
+  const visibleNos = visible.map((b) => b.batchNo);
   const chosen = batches.filter((b) => ticked.has(b.batchNo));
+  const tickedVisible = visible.filter((b) => ticked.has(b.batchNo)).length;
   const allState: TileBoxState =
-    chosen.length === 0 ? "off" : chosen.length === batches.length ? "on" : "partial";
-  const toggle = (batchNo: number) =>
+    tickedVisible === 0
+      ? "off"
+      : tickedVisible === visible.length
+        ? "on"
+        : "partial";
+  const tickRow = (batchNo: number, shift: boolean) => {
     setTicked((s) => {
       const next = new Set(s);
-      if (next.has(batchNo)) next.delete(batchNo);
+      if (shift && anchor != null) {
+        // A range takes the clicked row's new state, the way a file list's Shift+click does.
+        const on = !s.has(batchNo);
+        for (const n of tickRange(visibleNos, anchor, batchNo)) {
+          if (on) next.add(n);
+          else next.delete(n);
+        }
+      } else if (next.has(batchNo)) next.delete(batchNo);
       else next.add(batchNo);
       return next;
     });
+    setAnchor(batchNo);
+  };
+  const toggleVisible = () =>
+    setTicked((s) => {
+      const next = new Set(s);
+      for (const n of visibleNos) {
+        if (allState === "on") next.delete(n);
+        else next.add(n);
+      }
+      return next;
+    });
+
+  const cell: React.CSSProperties = {
+    padding: "0.3rem 0.5rem",
+    borderTop: "1px solid var(--color-border)",
+    whiteSpace: "nowrap",
+  };
+  const num: React.CSSProperties = {
+    ...cell,
+    textAlign: "right",
+    fontVariantNumeric: "tabular-nums",
+  };
+  const head: React.CSSProperties = {
+    position: "sticky",
+    top: 0,
+    zIndex: 1,
+    background: "var(--color-bg-page)",
+    padding: "0.4rem 0.5rem",
+    fontSize: "0.75rem",
+    fontWeight: 600,
+    color: "var(--color-text-muted)",
+    textAlign: "left",
+    whiteSpace: "nowrap",
+  };
+  const muted = { color: "var(--color-text-muted)" };
 
   return (
-    <DialogShell title="Delete worked-through card scans" onClose={onClose} maxWidth="36rem">
+    <DialogShell
+      title="Delete worked-through card scans"
+      onClose={onClose}
+      maxWidth="42rem"
+    >
       <DialogBody>
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-          <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
-            Only cards whose tiles have all been dealt with are listed. A card with a tile still
-            waiting or set aside to check stays until it is finished.
-          </p>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.8125rem" }}>
-            <TickBox
-              state={allState}
-              label={allState === "on" ? "Untick every card" : "Tick every card"}
+        <div
+          style={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}
+        >
+          <div>
+            <Segmented<ScanDeletionView>
+              value={view}
+              onChange={(v) => {
+                setView(v);
+                setAnchor(null);
+              }}
               disabled={busy}
-              onToggle={() =>
-                setTicked(allState === "on" ? new Set() : new Set(batches.map((b) => b.batchNo)))
-              }
+              options={[
+                {
+                  value: "stored",
+                  label: (
+                    <>
+                      Scan stored{" "}
+                      <span style={{ opacity: 0.75 }}>{storedCount}</span>
+                    </>
+                  ),
+                },
+                {
+                  value: "purged",
+                  label: (
+                    <>
+                      Scan already deleted{" "}
+                      <span style={{ opacity: 0.75 }}>{purgedCount}</span>
+                    </>
+                  ),
+                },
+                {
+                  value: "all",
+                  label: (
+                    <>
+                      All{" "}
+                      <span style={{ opacity: 0.75 }}>{batches.length}</span>
+                    </>
+                  ),
+                },
+              ]}
             />
-            <span style={{ color: "var(--color-text-muted)" }}>
-              {chosen.length} of {batches.length} ticked
-            </span>
           </div>
-          <ul
-            style={{
-              listStyle: "none",
-              margin: 0,
-              padding: 0,
-              display: "flex",
-              flexDirection: "column",
-              gap: "0.375rem",
-            }}
-          >
-            {batches.map((b) => {
-              const d = batchDeletion(b.tiles);
-              const purged = (b.front?.purged ?? false) || (b.back?.purged ?? false);
-              return (
-                <li
-                  key={b.batchNo}
-                  style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.8125rem" }}
-                >
-                  <TickBox
-                    state={ticked.has(b.batchNo) ? "on" : "off"}
-                    label={`Delete the scan of batch ${b.batchNo}`}
-                    disabled={busy}
-                    onToggle={() => toggle(b.batchNo)}
-                  />
-                  <strong>Batch {b.batchNo}</strong>
-                  {b.label && <span>{b.label}</span>}
-                  <span style={{ color: "var(--color-text-muted)" }}>
-                    {b.tiles.length} {b.tiles.length === 1 ? "tile" : "tiles"}
-                    {d.copies > 0 && ` · ${d.copies} ${d.copies === 1 ? "copy" : "copies"}`}
-                    {d.discarded > 0 && ` · ${d.discarded} discarded`}
-                    {b.doneAt && ` · done ${b.doneAt.slice(0, 10)}`}
-                    {purged && " · scan deleted"}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          <p style={{ margin: 0, fontSize: "0.8125rem", ...muted }}>
+            {view === "purged"
+              ? "The retention sweep already removed these scans, so deleting them frees no space. It removes what is left: the batch record, its tiles, and the discarded tiles with their notes."
+              : "Finished cards only. A card with a tile still waiting stays until it is finished."}
+          </p>
+          {visible.length === 0 ? (
+            <p style={{ margin: 0, fontSize: "0.8125rem", ...muted }}>
+              No cards in this view.
+            </p>
+          ) : (
+            <div
+              style={{
+                border: "1px solid var(--color-border)",
+                borderRadius: "0.5rem",
+                maxHeight: "min(26rem, 50vh)",
+                overflowY: "auto",
+              }}
+            >
+              <table
+                style={{
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: "0.8125rem",
+                }}
+              >
+                <thead>
+                  <tr>
+                    <th style={{ ...head, width: "2rem" }}>
+                      <TickBox
+                        state={allState}
+                        label={
+                          allState === "on"
+                            ? "Untick every card shown"
+                            : "Tick every card shown"
+                        }
+                        disabled={busy}
+                        onToggle={toggleVisible}
+                      />
+                    </th>
+                    <th style={head}>Batch</th>
+                    <th style={head}>Card</th>
+                    <th style={{ ...head, textAlign: "right" }}>Tiles</th>
+                    <th style={{ ...head, textAlign: "right" }}>Copies</th>
+                    <th style={{ ...head, textAlign: "right" }}>Discarded</th>
+                    <th style={head}>Done</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((b) => {
+                    const d = batchDeletion(b.tiles);
+                    const on = ticked.has(b.batchNo);
+                    return (
+                      <tr
+                        key={b.batchNo}
+                        onClick={(e) => {
+                          if (busy) return;
+                          // Shift+click would otherwise select the row's text as well.
+                          if (e.shiftKey)
+                            window.getSelection()?.removeAllRanges();
+                          tickRow(b.batchNo, e.shiftKey);
+                        }}
+                        style={{
+                          cursor: busy ? "default" : "pointer",
+                          background: on
+                            ? "var(--color-error-soft)"
+                            : undefined,
+                        }}
+                      >
+                        <td style={cell}>
+                          <TickBox
+                            state={on ? "on" : "off"}
+                            label={`Delete the scan of batch ${b.batchNo}`}
+                            disabled={busy}
+                            onToggle={() => tickRow(b.batchNo, false)}
+                          />
+                        </td>
+                        <td style={{ ...cell, fontWeight: 600 }}>
+                          {b.batchNo}
+                        </td>
+                        <td style={cell}>
+                          {b.label ?? <span style={muted}>—</span>}
+                        </td>
+                        <td style={num}>{b.tiles.length}</td>
+                        <td style={num}>
+                          {d.copies > 0 ? (
+                            d.copies
+                          ) : (
+                            <span style={muted}>–</span>
+                          )}
+                        </td>
+                        <td style={num}>
+                          {d.discarded > 0 ? (
+                            d.discarded
+                          ) : (
+                            <span style={muted}>–</span>
+                          )}
+                        </td>
+                        <td style={cell}>
+                          {b.doneAt?.slice(0, 10)}
+                          {view === "all" && purgedOf(b) && (
+                            <span
+                              style={{
+                                marginLeft: "0.5rem",
+                                fontSize: "0.6875rem",
+                                padding: "0.05rem 0.4rem",
+                                borderRadius: "999px",
+                                background: "var(--color-tag-slate-soft)",
+                                color: "var(--color-tag-slate)",
+                              }}
+                            >
+                              scan deleted
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
           {chosen.length > 0 && (
-            <p style={{ margin: 0, fontSize: "0.875rem", lineHeight: 1.6 }}>
+            <p
+              style={{
+                margin: 0,
+                fontSize: "0.8125rem",
+                lineHeight: 1.55,
+                padding: "0.5rem 0.75rem",
+                borderRadius: "0.5rem",
+                border: "1px solid var(--color-error-border)",
+                background: "var(--color-error-soft)",
+              }}
+            >
               <DeletionMessage batches={chosen} />
             </p>
           )}
