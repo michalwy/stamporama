@@ -16,6 +16,7 @@ import {
 } from "@/lib/location-ref";
 import { stockbookRefProblem } from "@/lib/ref-scheme";
 import { InfoHint } from "./info-hint";
+import { locationRefUsageQueryOptions } from "./location-ref-usage-query";
 import { TextInput } from "./text-input";
 
 /** The refs already written in one storage location, and the next one to suggest (#565). Read when
@@ -23,17 +24,8 @@ import { TextInput } from "./text-input";
  * as it has cards in it, and having them client-side is what lets the dialog say how full `A147` is
  * the moment a ref is typed instead of a round trip per keystroke. */
 export function useLocationRefUsage(collectionId: string, locationId: string) {
-  return useQuery<LocationRefUsage>({
-    queryKey: ["location-ref-usage", collectionId, locationId] as const,
-    queryFn: async () => {
-      const res = await fetch(
-        `/api/collections/${collectionId}/locations/${locationId}/ref-usage`
-      );
-      if (!res.ok) throw new Error("Failed to fetch location refs");
-      return res.json();
-    },
-    enabled: !!locationId,
-  });
+  // Read afresh on every open, never from a previous dialog's answer (#2944) — see the options.
+  return useQuery<LocationRefUsage>(locationRefUsageQueryOptions(collectionId, locationId));
 }
 
 /**
