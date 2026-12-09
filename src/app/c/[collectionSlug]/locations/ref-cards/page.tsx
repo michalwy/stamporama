@@ -185,35 +185,42 @@ export default async function RefCardsPage({ params, searchParams }: RefCardsPag
             // margins, and A4 and Letter both come out right.
             gridTemplateColumns: `repeat(auto-fill, ${card.cardWidthMm}mm)`,
             justifyContent: "start",
-            // A strip can never need more columns than it has cards; without this the closing rules
-            // below would run the width of the page for a strip of three.
+            // A strip can never need more columns than it has cards; without this a strip of three
+            // would sit in a grid as wide as the page.
             //
-            // `content-box` against the app's global `border-box` (globals.css), and it is load
-            // bearing: the closing rules below are 1px of border, so under `border-box` the cap
-            // would leave a content box of `n × cardWidth − 1px` while every track is exactly
-            // `cardWidth` — `auto-fill` then fits one column fewer and a run of four that has room
-            // for four prints 3 + 1. The same 1px is what would cost a column on any printable
-            // width that is an exact multiple of the card.
+            // `content-box` against the app's global `border-box` (globals.css): the sheet has no
+            // border of its own now (each card draws all four rules, below), but should one ever
+            // come back, `border-box` would shave it off the cap and `auto-fill` would fit one
+            // column fewer — a run of four with room for four would print 3 + 1. The cards' 1px
+            // overhang (below) is outside the tracks, so it never costs a column either.
             boxSizing: "content-box",
             maxWidth: `${card.cardWidthMm * strip.length}mm`,
-            // Zero gap is not `gap: 0` alone. Each card draws its **right and bottom** only and the
-            // container closes the **top and left**, so every interior line is exactly one line —
-            // two neighbours keeping their own borders would print a double rule, and a cut down
-            // the middle of it leaves ink on both halves. One cut separates two cards.
-            borderTop: REF_CARD_CUT_RULE,
-            borderLeft: REF_CARD_CUT_RULE,
+            // Every row is exactly one card high; the card itself is 1px taller and wider (below).
+            gridAutoRows: `${card.cardHeightMm}mm`,
           }}
         >
           {strip.map((ref) => (
             // The card itself is `RefCard`, the drawing the Settings preview shows too (#1478).
+            //
+            // Each card draws **all four** cut rules and is 1px wider and taller than its grid cell,
+            // so its right and bottom rules land exactly on its neighbours' left and top ones: every
+            // interior line is still one line (two rules side by side would print a double line, and
+            // a cut down the middle of it leaves ink on both halves), and the pitch is still exactly
+            // one card. The card draws its own top rather than the sheet closing the top (#2941): a
+            // row the printer carries onto a new page starts that page, and a top rule drawn by the
+            // sheet stays behind on the first page with it.
             <RefCard
               key={ref}
               card={card}
               refText={ref}
               // Dashed, because the rule is a cut guide rather than part of the card.
-              edges={{ borderRight: REF_CARD_CUT_RULE, borderBottom: REF_CARD_CUT_RULE }}
-              // Cards never straddle a page break — half a card is waste paper.
-              style={{ breakInside: "avoid" }}
+              edges={{ border: REF_CARD_CUT_RULE }}
+              style={{
+                width: `calc(${card.cardWidthMm}mm + 1px)`,
+                height: `calc(${card.cardHeightMm}mm + 1px)`,
+                // Cards never straddle a page break — half a card is waste paper.
+                breakInside: "avoid",
+              }}
             />
           ))}
         </div>

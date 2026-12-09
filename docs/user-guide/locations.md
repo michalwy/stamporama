@@ -182,7 +182,9 @@ Stamporama never hands out a ref behind your back.
 
 A location's **⋮** menu → **Print blank ref cards…** opens a printable strip. It starts at the
 next free ref in that location and prints as many cards as you ask for; change the start ref
-if your strip is somewhere else, and use **Print** for the browser's print dialog. Cutting
+if your strip is somewhere else, and use **Print** for the browser's print dialog. The preview
+follows the controls as you change them — a pick applies at once, a typed number or ref as soon as
+you stop typing (or press Enter). Cutting
 guides are dashed and the cards carry the ref and nothing else.
 
 For a [stockbook](#stockbook-refs) the sheet has two modes, under **Print**:
@@ -194,7 +196,8 @@ For a [stockbook](#stockbook-refs) the sheet has two modes, under **Print**:
   cards of a fresh stockbook at once.
 
 Cards sit **flush against each other**, so one cut separates two of them — the sheet never prints a
-double line for you to cut down the middle of.
+double line for you to cut down the middle of. Every card has all four cutting lines on paper,
+including the first row of a new page.
 
 ### Card formats
 
