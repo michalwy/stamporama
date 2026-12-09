@@ -854,6 +854,12 @@ The tail eats a single slot at a time as it has to. Ten stamps on a platform tak
 a collage that holds six: four go up alone and the last six share one collage. The same ten with a
 collage of four: three alone, and the remaining seven fill two collages — five images either way.
 
+When the tail needs more than one collage, they run **smallest first**: the collage with the few
+stamps left over comes before the full ones, so the photos grow from one stamp to the big "everything
+else" collage at the end. In the example above the two collages hold three stamps and then four;
+thirty-one stamps on five photos with a collage of twenty-four are three alone, a collage of four and
+a last collage of twenty-four. The stamps keep their order across the collages.
+
 Two things fall out of this:
 
 - A platform that states **no photo limit** collages nothing: every single-stamp set is its own

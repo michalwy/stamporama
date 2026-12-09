@@ -877,10 +877,50 @@ describe("planOfferPhotos single-first grouping (#521)", () => {
       "g0:front:a",
       "g1:front:b",
       "g2:front:c",
-      "g3:front:d,e,f,g",
-      "g4:front:h,i,j",
+      "g3:front:d,e,f",
+      "g4:front:g,h,i,j",
     ]);
     assert.equal(plan.overLimitCount, 0);
+  });
+
+  it("orders the tail's collages smallest first (#2932)", () => {
+    // The collector's case: 31 one-stamp sets on five photos with a collage of 24. Three singles,
+    // then the 28 left over as 4 + 24 — not 24 + 4 — the copies staying in set order.
+    const ids = Array.from({ length: 31 }, (_, i) => `c${String(i).padStart(2, "0")}`);
+    const plan = planOfferPhotos({
+      sets: ids.map((id, i) => set(`s${i}`, i, [copy(id)])),
+      photoSides: "front",
+      collage: { collageRows: 4, collageColumns: 6 },
+      maxPhotos: 5,
+      preferSingles: true,
+    });
+
+    assert.deepEqual(shape(plan.images), [
+      "g0:front:c00",
+      "g1:front:c01",
+      "g2:front:c02",
+      `g3:front:${ids.slice(3, 7).join(",")}`,
+      `g4:front:${ids.slice(7).join(",")}`,
+    ]);
+    assert.equal(plan.overLimitCount, 0);
+  });
+
+  it("orders a tail of several full collages after its remainder (#2932)", () => {
+    // Twelve stamps, two slots, capacity four: one single and eleven over three collages — 3, 4, 4.
+    const plan = planOfferPhotos({
+      sets: singleSets(12),
+      photoSides: "front",
+      collage, // capacity 4
+      maxPhotos: 2,
+      preferSingles: true,
+    });
+
+    assert.deepEqual(shape(plan.images), [
+      "g0:front:a",
+      "g1:front:b,c,d",
+      "g2:front:e,f,g,h",
+      "g3:front:i,j,k,l",
+    ]);
   });
 
   it("counts the whole plan against the limit — a multi-copy set's collage included", () => {

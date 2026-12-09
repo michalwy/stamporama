@@ -69,6 +69,10 @@
 // - Placement follows the sets. Singles are emitted where their sets fall, and the tail collages sit
 //   at the end of the **last** run of singles — the arithmetic is over the whole pool, so a run
 //   split by a multi-copy set is still counted once.
+// - The tail's collages run **smallest first** (#2932, the collector's rule): the short remainder
+//   leads and the full collages close the plan — 28 left over at capacity 24 is 4 + 24, not 24 + 4 —
+//   so the photos grow from one stamp to the "everything else" collage. The copies keep set order
+//   across the split, and the budget above counts the same split.
 // - Off, grouping is exactly what it was before #521, which is what an offer prepared under the old
 //   rule keeps.
 //
@@ -502,6 +506,17 @@ function chunk<T>(rows: readonly T[], size: number): T[][] {
   return out;
 }
 
+/**
+ * Chunks like `chunk`, but with the short remainder **first** (#2932): 28 rows at 24 are 4 + 24,
+ * not 24 + 4. The rows keep their order across the split; only where it falls moves. Used for
+ * #521's tail, whose collages grow from the fewest stamps to the "everything else" one at the end.
+ */
+function chunkSmallestFirst<T>(rows: readonly T[], size: number): T[][] {
+  const head = rows.length % size;
+  if (head === 0) return chunk(rows, size);
+  return [rows.slice(0, head), ...chunk(rows.slice(head), size)];
+}
+
 /** One single-copy set, kept with its set id so a chunk can name every set it covers. */
 interface SingleEntry {
   setId: string;
@@ -582,7 +597,7 @@ function poolSlotCost(
 ): number {
   let cost = 0;
   for (let i = 0; i < k; i += 1) cost += groupSlotCost([singles[i].copy], sides, unpublished);
-  for (const part of chunk(singles.slice(k), capacity)) {
+  for (const part of chunkSmallestFirst(singles.slice(k), capacity)) {
     cost += groupSlotCost(part.map((e) => e.copy), sides, unpublished);
   }
   return cost;
@@ -693,7 +708,7 @@ function buildGroups(sets: readonly PlanSet[], options: GroupingOptions): CopyGr
   flushRun();
 
   if (tail.length > 0) {
-    groups.splice(tailAt, 0, ...chunk(tail, capacity).map(groupOf));
+    groups.splice(tailAt, 0, ...chunkSmallestFirst(tail, capacity).map(groupOf));
   }
 
   return groups;
