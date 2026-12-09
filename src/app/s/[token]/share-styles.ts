@@ -108,12 +108,24 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
   border-color: var(--color-action-primary);
   box-shadow: 0 0 0 1px var(--color-action-primary);
 }
-/* Said once the buyer has answered, on the picture of the option they chose. */
-.ss-answered {
+/* The pills on a copy's picture (#2922): *Your choice* top left, *Compare* top right. One wrapping
+   row rather than two absolutely placed pills, because the frame is only one picture wide and in
+   some languages the two do not fit side by side; then Compare drops under the badge, still on the
+   right. The row itself lets clicks through to the picture. */
+.ss-pic-badges {
   position: absolute;
   top: 0.375rem;
   left: 0.375rem;
+  right: 0.375rem;
   z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.25rem;
+  pointer-events: none;
+}
+/* Said once the buyer has answered, on the picture of the option they chose. */
+.ss-answered {
   padding: 0.0625rem 0.5rem;
   border-radius: 999px;
   font-size: 0.75rem;
@@ -197,13 +209,11 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
 .ts-choice-opt[data-closed="true"]:not([data-picked="true"]) { opacity: 0.55; }
 /* Under an option's pictures: only the radio and the number (#2909). */
 .ss-opt-foot { display: flex; align-items: center; gap: 0.5rem; }
-/* Compare sits on the picture's top right corner, opposite *Your choice*, so it is never read as
+/* Compare sits on the picture's top right corner, opposite *Your choice* (in .ss-pic-badges), so it is never read as
    the choice (#2909). Solid background: it must read on any scan. */
 .ss-compare-btn {
-  position: absolute;
-  top: 0.375rem;
-  right: 0.375rem;
-  z-index: 1;
+  margin-left: auto;
+  pointer-events: auto;
   padding: 0.0625rem 0.5rem;
   border: 1px solid var(--color-border-strong);
   border-radius: 999px;
@@ -216,6 +226,12 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
   cursor: pointer;
 }
 .ss-compare-btn:hover { color: var(--color-text-primary); }
+/* On a phone the picture is narrower than the longest *In comparison ✕*: the pills shrink a step
+   and, as a last resort, wrap inside the picture rather than run past its edge (#2922). */
+.ss-pic-badges > * { max-width: 100%; }
+@media (max-width: 40rem) {
+  .ss-answered, .ss-compare-btn { font-size: 0.6875rem; padding: 0 0.375rem; white-space: normal; }
+}
 .ss-compare-btn[data-on="true"] {
   border-color: var(--color-action-primary);
   color: var(--color-action-primary);
