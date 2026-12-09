@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
+import { OWN_REF_NUMBERS } from "@/lib/ref-scheme";
 import { auth } from "@/lib/auth";
 import {
   getLocations,
@@ -38,11 +39,23 @@ function bool(formData: FormData, key: string): boolean {
 }
 
 /** The numbering a location form states (#2928): absent when the form has no numbering field, so a
- * form without one changes nothing; a blank scheme is the running counter. */
+ * form without one changes nothing; a blank scheme is the running counter, and `own` the location's
+ * own stockbook numbers (#2940). A number that does not parse reaches the domain check as NaN, which
+ * refuses it with its own sentence. */
 function refNumbering(formData: FormData): LocationRefNumberingInput | null | undefined {
   if (!formData.has("refSchemeId")) return undefined;
   const refSchemeId = str(formData, "refSchemeId");
-  return refSchemeId ? { refSchemeId, refPrefix: str(formData, "refPrefix") } : null;
+  const refPrefix = str(formData, "refPrefix");
+  if (!refSchemeId) return null;
+  if (refSchemeId === OWN_REF_NUMBERS) {
+    const cards = str(formData, "refCardCount");
+    return {
+      refPrefix,
+      stripsPerPage: Number(str(formData, "refStripsPerPage")),
+      cardCount: cards ? Number(cards) : null,
+    };
+  }
+  return { refSchemeId, refPrefix };
 }
 
 /** Locations for the collection, for the client-side assignment/filter selects (#56).

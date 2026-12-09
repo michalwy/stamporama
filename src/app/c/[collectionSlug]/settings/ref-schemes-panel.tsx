@@ -28,6 +28,7 @@ import {
   type RefSchemeShape,
 } from "@/lib/ref-scheme";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
+import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
 import { Icon } from "@/app/icons";
 import { ListBesidePreview, useSettingsSelection } from "./list-beside-preview";
 import { SettingsPageAction } from "./settings-page-frame";
@@ -77,18 +78,15 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** What the numbers add up to, in a sentence — the editor's live line. */
+/** What the numbers add up to, in one short line — the editor's live hint (#2940); the rest is in
+ *  its ⓘ. */
 function sizeSentence(shape: RefSchemeShape): string {
   const last = lastPageOf(shape);
   const strips = stripCountOf(shape);
-  const lastRef = last == null ? null : formatStockbookRef("…", { page: last, strip: shape.stripsPerPage });
+  const ref = (page: number, strip: number) => formatStockbookRef("…", { page, strip });
   return last == null || strips == null
-    ? `A card has two pages. No card limit: refs …-1-1, …-1-${shape.stripsPerPage}, …-2-1 and on.`
-    : `A card has two pages. ${plural(shape.cardCount ?? 0, "card", "cards")} = ${plural(last, "page", "pages")} = ${plural(
-        strips,
-        "strip",
-        "strips"
-      )}, refs …-1-1 to ${lastRef}.`;
+    ? `No limit: refs ${ref(1, 1)}, ${ref(1, shape.stripsPerPage)}, ${ref(2, 1)} and on.`
+    : `Refs ${ref(1, 1)} to ${ref(last, shape.stripsPerPage)} · ${plural(strips, "strip", "strips")}.`;
 }
 
 /** The scheme's numbers as the form holds them, or null while a field does not read as one. */
@@ -122,7 +120,7 @@ function RefSchemeForm({ scheme, isPending }: { scheme?: RefSchemeData; isPendin
           name="name"
           defaultValue={scheme?.name}
           disabled={isPending}
-          placeholder="e.g. Klaser, 16 kart"
+          placeholder="e.g. Stockbook, 16 cards"
           style={INPUT_STYLE}
         />
       </div>
@@ -157,8 +155,12 @@ function RefSchemeForm({ scheme, isPending }: { scheme?: RefSchemeData; isPendin
             />
           </div>
         </div>
-        <p style={HINT_STYLE}>
-          {shape ? sizeSentence(shape) : "Whole numbers from 1."} Leave Cards empty for no limit.
+        <p style={{ ...HINT_STYLE, display: "flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap" }}>
+          {shape ? sizeSentence(shape) : "Whole numbers from 1."}
+          <InfoHint>
+            A card has two pages, so {shape?.cardCount ?? 16} cards are {(shape?.cardCount ?? 16) * 2} pages.
+            Leave Cards empty for no limit. Each location adds its own prefix in front (K2-1-1), or none.
+          </InfoHint>
         </p>
       </div>
       {users > 0 && (
@@ -344,7 +346,7 @@ export function RefSchemesPanel({
 
       {initialSchemes.length === 0 ? (
         <p style={{ color: "var(--color-text-muted)", fontSize: "0.9375rem", maxWidth: "40rem" }}>
-          No schemes yet. Add one for each make of stockbook you use, such as “Klaser, 16 kart”.
+          No schemes yet. Add one for each make of stockbook you use, such as “Stockbook, 16 cards”.
         </p>
       ) : (
         <ListBesidePreview

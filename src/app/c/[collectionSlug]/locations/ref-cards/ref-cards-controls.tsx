@@ -75,7 +75,7 @@ export function RefCardsControls({
   templateId: string;
   /** Set when the location numbers by a stockbook scheme (#2928): the sheet then offers its two modes,
    *  the next free strips (the default) and whole pages. Null for the running counter. */
-  stockbook: { name: string; mode: "free" | "pages"; fromPage: number; toPage: number } | null;
+  stockbook: { name: string | null; mode: "free" | "pages"; fromPage: number; toPage: number } | null;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();

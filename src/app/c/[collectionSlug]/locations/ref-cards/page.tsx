@@ -11,6 +11,7 @@ import { buildLocationPath } from "@/lib/location-path";
 import { locationRefStrip, parseRefCardCount, MAX_REF_CARDS } from "@/lib/location-ref";
 import {
   freeStockbookRefs,
+  formatStockbookRef,
   parseStockbookRef,
   skippedStrips,
   stockbookPageRefs,
@@ -148,7 +149,7 @@ export default async function RefCardsPage({ params, searchParams }: RefCardsPag
           {strip.length > 0 && (
             <>
               {" · "}
-              {scheme && <>{scheme.name} · </>}
+              {scheme?.name && <>{scheme.name} · </>}
               {strip[0]}–{strip[strip.length - 1]} · {strip.length}{" "}
               {strip.length === 1 ? "card" : "cards"}
               {skipped > 0 && ` · skips ${skipped} ${skipped === 1 ? "strip" : "strips"} in use`}
@@ -170,7 +171,7 @@ export default async function RefCardsPage({ params, searchParams }: RefCardsPag
               : scheme
                 ? usage?.suggestion == null && !sp.start
                   ? `Every strip of this stockbook holds copies, so there is no free strip to print.`
-                  : `Start at a strip of this stockbook, like ${scheme.prefix}-1-1.`
+                  : `Start at a strip of this stockbook, like ${formatStockbookRef(scheme.prefix, { page: 1, strip: 1 })}.`
             : usage?.suggestion == null && !sp.start
               ? "Nothing has been ref’d in this location yet, so there is no counter to continue. Type the ref your strip starts at — something ending in a number, like A1."
               : "A strip counts up from a ref ending in a number, like A147. Adjust “Start at” above."}

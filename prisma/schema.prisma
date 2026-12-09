@@ -8082,6 +8082,11 @@ model Location {
   // the tree is reorganised. Set together with the scheme and cleared with it.
   refSchemeId  String?
   refPrefix    String?
+  // A location's own stockbook numbers (#2940), for a one-off stockbook with no saved scheme: set
+  // instead of `refSchemeId`, never with it (a CHECK in the migration). The prefix is optional for
+  // either kind; with none the refs are bare `PAGE-STRIP`.
+  refStripsPerPage Int?
+  refCardCount     Int?
   createdAt    DateTime @default(now())
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)

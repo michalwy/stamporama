@@ -37,11 +37,16 @@ import {
   formatStockbookRef,
   lastPageOf,
   refPrefixProblem,
+  refSchemeShapeProblem,
   refSchemeSummary,
   suggestRefPrefix,
+  MAX_CARD_COUNT,
   MAX_REF_PREFIX_LENGTH,
+  MAX_STRIPS_PER_PAGE,
+  OWN_REF_NUMBERS,
   type RefSchemeShape,
 } from "@/lib/ref-scheme";
+import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
 
 /** A stockbook scheme a location can pick (#2928). */
 export interface RefSchemeOption extends RefSchemeShape {
@@ -121,6 +126,9 @@ interface LocationFormProps {
   defaultAssignable?: boolean;
   defaultRefSchemeId?: string | null;
   defaultRefPrefix?: string | null;
+  /** The location's own stockbook numbers (#2940), when it has them. */
+  defaultRefStripsPerPage?: number | null;
+  defaultRefCardCount?: number | null;
   locations: LocationData[];
   currentLocationId?: string;
   refSchemes: RefSchemeOption[];
@@ -136,6 +144,8 @@ function LocationForm({
   defaultAssignable = true,
   defaultRefSchemeId,
   defaultRefPrefix,
+  defaultRefStripsPerPage,
+  defaultRefCardCount,
   locations,
   currentLocationId,
   refSchemes,
@@ -208,7 +218,7 @@ function LocationForm({
             value={name}
             onChange={(e) => setName(e.target.value)}
             disabled={isPending}
-            placeholder="e.g. Klaser A"
+            placeholder="e.g. Stockbook A"
             style={INPUT_STYLE}
             required
           />
@@ -227,18 +237,11 @@ function LocationForm({
             style={{ ...INPUT_STYLE, ...codeStyle, fontSize: "0.875rem" }}
             required
           />
+          <p style={{ margin: "0.375rem 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+            Full code <span style={{ ...codeStyle, fontSize: "0.75rem" }}>{fullCode}</span>
+          </p>
         </div>
       </div>
-      <p
-        style={{
-          margin: "-0.5rem 0 1rem",
-          fontSize: "0.8125rem",
-          color: "var(--color-text-muted)",
-          textAlign: "right",
-        }}
-      >
-        Full code <span style={codeStyle}>{fullCode}</span>
-      </p>
 
       <div style={{ marginBottom: "1rem" }}>
         <LabelWithError htmlFor="f-location-parent-button">Parent location</LabelWithError>
@@ -255,15 +258,16 @@ function LocationForm({
 
       <div style={{ marginBottom: "1rem" }}>
         <LabelWithError htmlFor="f-location-description">
-          Description (optional)
+          Description{" "}
+          <span style={{ fontWeight: 400, fontSize: "0.75rem", color: "var(--color-text-muted)" }}>(optional)</span>
         </LabelWithError>
         <TextArea
           id="f-location-description"
           name="description"
-          rows={3}
+          rows={2}
           defaultValue={defaultDescription ?? ""}
           disabled={isPending}
-          style={{ ...INPUT_STYLE, ...multiLineFormControl, resize: "vertical", minHeight: "4.5rem" }}
+          style={{ ...INPUT_STYLE, ...multiLineFormControl, resize: "vertical", minHeight: "3.25rem" }}
         />
       </div>
 
@@ -271,7 +275,7 @@ function LocationForm({
         <label
           style={{
             display: "flex",
-            alignItems: "flex-start",
+            alignItems: "center",
             gap: "0.5rem",
             fontSize: "0.875rem",
             color: "var(--color-text-primary)",
@@ -288,21 +292,12 @@ function LocationForm({
             checked={assignable}
             onChange={(e) => setAssignable(e.target.checked)}
             disabled={isPending}
-            style={{ marginTop: "0.2rem" }}
           />
-          <span>
-            Can hold copies
-            <span
-              style={{
-                display: "block",
-                fontSize: "0.8125rem",
-                color: "var(--color-text-muted)",
-              }}
-            >
-              Leave unchecked for a grouping-only location (e.g. a cabinet) that just
-              organizes the ones inside it.
-            </span>
-          </span>
+          Can hold copies
+          <InfoHint>
+            Leave unchecked for a grouping-only location (e.g. a cabinet) that just organizes the ones
+            inside it.
+          </InfoHint>
         </label>
       </div>
 
@@ -313,6 +308,8 @@ function LocationForm({
           refSchemes={refSchemes}
           defaultRefSchemeId={defaultRefSchemeId ?? null}
           defaultRefPrefix={defaultRefPrefix ?? null}
+          defaultRefStripsPerPage={defaultRefStripsPerPage ?? null}
+          defaultRefCardCount={defaultRefCardCount ?? null}
           suggestedPrefix={suggestRefPrefix(normalizedCode)}
           collectionSlug={collectionSlug}
           isPending={isPending}
@@ -324,16 +321,22 @@ function LocationForm({
 
 /**
  * The *Ref numbering* section of the location dialog (#2928): the running counter, as every location
- * had before, or one of the collection's stockbook schemes with this location's own prefix.
+ * had before, one of the collection's stockbook schemes, or the location's own stockbook numbers
+ * (#2940) — strips per page and an optional card limit typed right here, for a one-off stockbook.
+ * With a saved scheme the same fields show its numbers, read-only: they are edited in Settings, for
+ * every location that uses it.
  *
- * The prefix is proposed from the location's code and follows it until the collector types one; once
- * saved it is the location's own, because the cards it is printed on do not change when the tree is
- * reorganised.
+ * The prefix is optional (#2940, the owner): with none, the refs are bare `PAGE-STRIP`. It is proposed
+ * from the location's code and follows it until the collector types one; once saved it is the
+ * location's own — blank included — because the cards it is printed on do not change when the tree
+ * is reorganised.
  */
 function RefNumberingSection({
   refSchemes,
   defaultRefSchemeId,
   defaultRefPrefix,
+  defaultRefStripsPerPage,
+  defaultRefCardCount,
   suggestedPrefix,
   collectionSlug,
   isPending,
@@ -341,99 +344,173 @@ function RefNumberingSection({
   refSchemes: RefSchemeOption[];
   defaultRefSchemeId: string | null;
   defaultRefPrefix: string | null;
+  defaultRefStripsPerPage: number | null;
+  defaultRefCardCount: number | null;
   suggestedPrefix: string;
   collectionSlug: string;
   isPending: boolean;
 }) {
-  const [schemeId, setSchemeId] = useState(
-    defaultRefSchemeId && refSchemes.some((s) => s.id === defaultRefSchemeId) ? defaultRefSchemeId : ""
+  const savedScheme =
+    defaultRefSchemeId && refSchemes.some((s) => s.id === defaultRefSchemeId) ? defaultRefSchemeId : null;
+  const [choice, setChoice] = useState(
+    savedScheme ?? (defaultRefStripsPerPage != null ? OWN_REF_NUMBERS : "")
   );
-  const [typedPrefix, setTypedPrefix] = useState<string | null>(defaultRefPrefix);
-  const scheme = refSchemes.find((s) => s.id === schemeId) ?? null;
+  // A location already numbered as a stockbook keeps its saved prefix, blank included; one switching
+  // to a stockbook is offered its code until the collector types.
+  const [typedPrefix, setTypedPrefix] = useState<string | null>(
+    savedScheme || defaultRefStripsPerPage != null ? (defaultRefPrefix ?? "") : null
+  );
+  const [ownStrips, setOwnStrips] = useState(defaultRefStripsPerPage != null ? String(defaultRefStripsPerPage) : "");
+  const [ownCards, setOwnCards] = useState(defaultRefCardCount != null ? String(defaultRefCardCount) : "");
+
+  const own = choice === OWN_REF_NUMBERS;
+  const scheme = refSchemes.find((s) => s.id === choice) ?? null;
+  const ownShape: RefSchemeShape | null = own
+    ? { stripsPerPage: Number(ownStrips), cardCount: ownCards.trim() ? Number(ownCards) : null }
+    : null;
+  const ownProblem = ownShape && ownStrips.trim() ? refSchemeShapeProblem(ownShape) : null;
+  const shape: RefSchemeShape | null = scheme ?? (ownShape && ownStrips.trim() && !ownProblem ? ownShape : null);
+  const stockbook = !!scheme || own;
   const prefix = typedPrefix ?? suggestedPrefix;
-  const prefixError = scheme ? (refPrefixProblem(prefix) ?? undefined) : undefined;
-  const last = scheme ? lastPageOf(scheme) : null;
-  const sample = prefix.trim() || "K1";
+  const prefixError = stockbook ? (refPrefixProblem(prefix) ?? undefined) : undefined;
+  const last = shape ? lastPageOf(shape) : null;
+
+  const numberInput = { ...INPUT_STYLE, fontSize: "0.875rem", fontVariantNumeric: "tabular-nums" } as const;
 
   return (
     <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid var(--color-border)" }}>
-      <div
-        style={{
-          fontSize: "0.75rem",
-          fontWeight: 700,
-          textTransform: "uppercase",
-          letterSpacing: "0.04em",
-          color: "var(--color-text-secondary)",
-          marginBottom: "0.625rem",
-        }}
+      <div style={{ display: "flex", alignItems: "baseline", gap: "0.375rem" }}>
+        <LabelWithError htmlFor="f-location-ref-scheme">
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+            Ref numbering
+            <InfoHint>
+              Counter: each new ref counts on from the last one (A1, A2, …). A stockbook numbers refs by
+              page and strip, with this location&rsquo;s optional prefix (K2-1-1). Pick a saved scheme,
+              or type the numbers for this location only.
+            </InfoHint>
+          </span>
+        </LabelWithError>
+        <Link
+          href={`/c/${collectionSlug}/settings?tab=ref-numbering`}
+          style={{ marginLeft: "auto", fontSize: "0.75rem", color: "var(--color-accent)" }}
+        >
+          Manage schemes
+        </Link>
+      </div>
+      <select
+        id="f-location-ref-scheme"
+        name="refSchemeId"
+        value={choice}
+        onChange={(e) => setChoice(e.target.value)}
+        disabled={isPending}
+        style={INPUT_STYLE}
       >
-        Ref numbering
-      </div>
-      <div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-end" }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <LabelWithError htmlFor="f-location-ref-scheme">Scheme</LabelWithError>
-          <select
-            id="f-location-ref-scheme"
-            name="refSchemeId"
-            value={schemeId}
-            onChange={(e) => setSchemeId(e.target.value)}
-            disabled={isPending}
-            style={INPUT_STYLE}
-          >
-            <option value="">Counter (A1, A2, …)</option>
-            {refSchemes.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} — {refSchemeSummary(s)}
-              </option>
-            ))}
-          </select>
-        </div>
-        {scheme && (
-          <div style={{ width: "9rem", flexShrink: 0 }}>
-            <LabelWithError htmlFor="f-location-ref-prefix" error={prefixError}>
-              Prefix
-            </LabelWithError>
-            <TextInput
-              id="f-location-ref-prefix"
-              name="refPrefix"
-              value={prefix}
-              onChange={(e) => setTypedPrefix(e.target.value)}
-              disabled={isPending}
-              maxLength={MAX_REF_PREFIX_LENGTH}
-              autoComplete="off"
-              style={{ ...INPUT_STYLE, fontSize: "0.875rem" }}
-            />
+        <option value="">Counter (A1, A2, …)</option>
+        {refSchemes.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name} — {refSchemeSummary(s)}
+          </option>
+        ))}
+        <option value={OWN_REF_NUMBERS}>Stockbook — own numbers</option>
+      </select>
+
+      {stockbook && (
+        <>
+          <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.75rem" }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <LabelWithError htmlFor="f-location-ref-prefix" error={prefixError}>
+                Prefix{" "}
+                <span style={{ fontWeight: 400, fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+                  (optional)
+                </span>
+              </LabelWithError>
+              <TextInput
+                id="f-location-ref-prefix"
+                name="refPrefix"
+                value={prefix}
+                onChange={(e) => setTypedPrefix(e.target.value)}
+                disabled={isPending}
+                maxLength={MAX_REF_PREFIX_LENGTH}
+                autoComplete="off"
+                style={{ ...INPUT_STYLE, fontSize: "0.875rem" }}
+              />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <LabelWithError htmlFor="f-location-ref-strips">Strips per page</LabelWithError>
+              <input
+                id="f-location-ref-strips"
+                name={own ? "refStripsPerPage" : undefined}
+                type="number"
+                min={1}
+                max={MAX_STRIPS_PER_PAGE}
+                value={own ? ownStrips : String(scheme?.stripsPerPage ?? "")}
+                onChange={(e) => setOwnStrips(e.target.value)}
+                disabled={isPending || !own}
+                required={own}
+                style={numberInput}
+              />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <LabelWithError htmlFor="f-location-ref-cards">
+                Cards{" "}
+                <span style={{ fontWeight: 400, fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+                  (optional)
+                </span>
+              </LabelWithError>
+              <input
+                id="f-location-ref-cards"
+                name={own ? "refCardCount" : undefined}
+                type="number"
+                min={1}
+                max={MAX_CARD_COUNT}
+                value={own ? ownCards : scheme?.cardCount != null ? String(scheme.cardCount) : ""}
+                onChange={(e) => setOwnCards(e.target.value)}
+                placeholder="no limit"
+                disabled={isPending || !own}
+                style={numberInput}
+              />
+            </div>
           </div>
-        )}
-      </div>
-      <p style={{ margin: "0.375rem 0 0", fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
-        {scheme ? (
-          <>
-            Refs <strong>{formatStockbookRef(sample, { page: 1, strip: 1 })}</strong>
-            {last != null ? (
+          <p
+            style={{
+              margin: "0.375rem 0 0",
+              fontSize: "0.75rem",
+              color: ownProblem ? "var(--color-error)" : "var(--color-text-muted)",
+              display: "flex",
+              alignItems: "center",
+              gap: "0.375rem",
+              flexWrap: "wrap",
+            }}
+          >
+            {ownProblem ? (
+              ownProblem
+            ) : shape ? (
               <>
-                {" "}to <strong>{formatStockbookRef(sample, { page: last, strip: scheme.stripsPerPage })}</strong>
+                <span>
+                  Refs <strong>{formatStockbookRef(prefix, { page: 1, strip: 1 })}</strong>
+                  {last != null ? (
+                    <>
+                      {" "}to <strong>{formatStockbookRef(prefix, { page: last, strip: shape.stripsPerPage })}</strong>.
+                    </>
+                  ) : (
+                    <>
+                      , <strong>{formatStockbookRef(prefix, { page: 1, strip: 2 })}</strong> and on.
+                    </>
+                  )}
+                  {scheme && " Numbers come from the scheme."}
+                </span>
+                <InfoHint>
+                  {scheme
+                    ? "Refs already written here stay as they are. Changing the scheme in Settings changes it for every location that uses it."
+                    : "Numbers only for this location, for a one-off stockbook. Refs already written here stay as they are."}
+                </InfoHint>
               </>
             ) : (
-              <>, {formatStockbookRef(sample, { page: 1, strip: 2 })} and on</>
+              "Type how many strips a page has."
             )}
-            . Refs already written here stay as they are.
-          </>
-        ) : refSchemes.length === 0 ? (
-          <>
-            Refs count on from the last one (A1, A2, …). Stockbook schemes are added in{" "}
-            <Link
-              href={`/c/${collectionSlug}/settings?tab=ref-numbering`}
-              style={{ color: "var(--color-accent)" }}
-            >
-              Settings → Ref numbering
-            </Link>
-            .
-          </>
-        ) : (
-          "Refs count on from the last one (A1, A2, …)."
-        )}
-      </p>
+          </p>
+        </>
+      )}
     </div>
   );
 }
@@ -730,6 +807,8 @@ export function LocationsPanel({
                 defaultAssignable={dialog.location.assignable}
                 defaultRefSchemeId={dialog.location.refSchemeId}
                 defaultRefPrefix={dialog.location.refPrefix}
+                defaultRefStripsPerPage={dialog.location.refStripsPerPage}
+                defaultRefCardCount={dialog.location.refCardCount}
                 locations={initialLocations}
                 currentLocationId={dialog.location.id}
                 refSchemes={refSchemes}

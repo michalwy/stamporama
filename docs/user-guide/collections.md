@@ -1702,12 +1702,12 @@ sheet is recorded, so editing or deleting one of these changes only what you pri
 
 **Settings → Ref numbering** holds the **stockbook schemes** a location can number its refs by: refs
 of the form *prefix-page-strip*, such as `K1-3-5` for strip 5 of page 3. Describe each make of
-stockbook once — *Klaser, 16 kart* — and every stockbook of that make picks it. See
+stockbook once — *Stockbook, 16 cards* — and every stockbook of that make picks it. See
 [Stockbook refs](locations.md#stockbook-refs) for how a stockbook location uses one.
 
 A scheme has a **name**, the number of **strips per page** (one number for the whole stockbook) and,
 optionally, the number of **cards**. A card has two pages, so 16 cards are 32 pages; leave Cards empty
-for no limit. The editor says what the numbers add up to as you type them.
+for no limit. The editor shows the refs the numbers make as you type them; the rest is behind its ⓘ. A location may also skip schemes and carry its own numbers (see [Stockbook refs](locations.md#stockbook-refs)), and its prefix is optional.
 
 The page lists your schemes on the left. Click one and the right side draws its first two pages and
 its last, with sample refs on the strips, and names the locations that use it with their prefixes.

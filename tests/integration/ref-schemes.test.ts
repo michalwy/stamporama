@@ -167,20 +167,85 @@ describe("stockbook ref schemes (#2928)", () => {
     assert.equal(back.suggestion, "A11");
   });
 
-  it("refuses a stockbook scheme without a prefix", async () => {
+  it("numbers a stockbook with no prefix as bare PAGE-STRIP (#2940)", async () => {
     const schemeId = await createRefScheme(userId, collectionId, {
-      name: "Needs prefix",
+      name: "No prefix needed",
       stripsPerPage: 8,
       cardCount: null,
     });
+    const { id: locationId } = await createLocation(userId, collectionId, {
+      name: "Only stockbook",
+      code: "NP",
+      refNumbering: { refSchemeId: schemeId, refPrefix: "  " },
+    });
+    const row = await prisma.location.findUniqueOrThrow({ where: { id: locationId } });
+    assert.equal(row.refSchemeId, schemeId);
+    assert.equal(row.refPrefix, null);
+
+    const [a] = await copies(1);
+    await bulkUpdateLotItems(userId, [a], { locationId, locationRef: "1-1" });
+    const usage = await getLocationRefUsage(userId, collectionId, locationId);
+    assert.equal(usage.scheme?.prefix, "");
+    assert.equal(usage.highest, "1-1");
+    assert.equal(usage.suggestion, "1-2");
+  });
+
+  it("numbers a location by its own stockbook numbers, with no saved scheme (#2940)", async () => {
+    const { id: locationId } = await createLocation(userId, collectionId, {
+      name: "One-off stockbook",
+      code: "OWN",
+      refNumbering: { refPrefix: "S", stripsPerPage: 2, cardCount: 1 },
+    });
+    const listed = (await getLocations(userId, collectionId)).find((l) => l.id === locationId)!;
+    assert.equal(listed.refSchemeId, null);
+    assert.equal(listed.refStripsPerPage, 2);
+    assert.equal(listed.refCardCount, 1);
+
+    const empty = await getLocationRefUsage(userId, collectionId, locationId);
+    assert.deepEqual(empty.scheme, { name: null, prefix: "S", stripsPerPage: 2, cardCount: 1 });
+    assert.equal(empty.suggestion, "S-1-1");
+
+    // One card = two pages of two strips: four strips, then full.
+    const ids = await copies(4);
+    const refs = ["S-1-1", "S-1-2", "S-2-1", "S-2-2"];
+    for (let i = 0; i < 4; i++) {
+      await bulkUpdateLotItems(userId, [ids[i]], { locationId, locationRef: refs[i] });
+    }
+    const full = await getLocationRefUsage(userId, collectionId, locationId);
+    assert.equal(full.suggestion, null);
+    assert.equal(full.highest, "S-2-2");
+
+    // Switching to a saved scheme clears the own numbers; back to the counter clears everything.
+    const schemeId = await createRefScheme(userId, collectionId, {
+      name: "Switch target",
+      stripsPerPage: 4,
+      cardCount: null,
+    });
+    await updateLocation(userId, locationId, {
+      name: "One-off stockbook",
+      refNumbering: { refSchemeId: schemeId, refPrefix: "S" },
+    });
+    let row = await prisma.location.findUniqueOrThrow({ where: { id: locationId } });
+    assert.equal(row.refSchemeId, schemeId);
+    assert.equal(row.refStripsPerPage, null);
+    assert.equal(row.refCardCount, null);
+
+    await updateLocation(userId, locationId, { name: "One-off stockbook", refNumbering: null });
+    row = await prisma.location.findUniqueOrThrow({ where: { id: locationId } });
+    assert.equal(row.refSchemeId, null);
+    assert.equal(row.refPrefix, null);
+    assert.equal(row.refStripsPerPage, null);
+  });
+
+  it("refuses own numbers that do not make a stockbook (#2940)", async () => {
     await assert.rejects(
       () =>
         createLocation(userId, collectionId, {
-          name: "No prefix",
-          code: "NP",
-          refNumbering: { refSchemeId: schemeId, refPrefix: "  " },
+          name: "Bad numbers",
+          code: "BAD",
+          refNumbering: { refPrefix: "", stripsPerPage: 0, cardCount: null },
         }),
-      /needs a prefix/
+      /Strips per page/
     );
   });
 
