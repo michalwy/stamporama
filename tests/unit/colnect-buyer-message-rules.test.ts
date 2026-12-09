@@ -1,7 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { colnectComposeUrl, colnectMessageTarget } from "../../src/lib/colnect-buyer-message-rules";
-import { SALE_SHARE_LANGUAGES, saleShareInvitation, saleShareLabels } from "../../src/lib/sale-share-labels";
+import { SALE_SHARE_LANGUAGES, saleShareLabels } from "../../src/lib/sale-share-labels";
+import { renderBuyerInvitation } from "../../src/lib/buyer-invitation-rules";
+
+/** The built-in invitation (#2919), as a collection with no texts of its own writes it (#2926). */
+const saleShareInvitation = (language: string, link: string) =>
+  renderBuyerInvitation({}, { language, link, expiresAt: null, buyerName: null });
 
 // Writing to a Colnect buyer from *Ask the buyer* (#2919): the compose address Stamporama builds, and
 // the built-in invitation in every language of the copy-choice page.

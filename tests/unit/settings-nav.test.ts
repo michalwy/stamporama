@@ -48,6 +48,8 @@ describe("settings navigation (#1469)", () => {
           "Collage templates",
           "Carriers",
           "Packing supplies",
+          // The collector's own wording of what is written to a buyer (#2926).
+          "Buyer messages",
           "Platforms",
           "Allegro",
           "Delcampe",

@@ -58,6 +58,7 @@ export type SettingsEntryKey =
   | "collages"
   | "shipping"
   | "packing-supplies"
+  | "buyer-messages"
   | "platforms"
   | "allegro"
   | "delcampe"
@@ -249,6 +250,14 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
     group: "selling",
     label: "Packing supplies",
     hint: "The envelopes, cards and the like your parcels are packed with. Their cost comes from the purchases they were bought on.",
+  },
+  // The collector's own wording of what is written to a buyer (#2926): today the copy-choice
+  // invitation, one text per language. Selling's, after the parcels: it is written after a sale.
+  {
+    key: "buyer-messages",
+    group: "selling",
+    label: "Buyer messages",
+    hint: "Your wording of the message that invites a buyer to choose copies, one text per language.",
   },
   // The collector's own platforms (#1955; ADR-0071) — one entry for all of them, ahead of the five
   // module platforms, which each keep a page of their own.

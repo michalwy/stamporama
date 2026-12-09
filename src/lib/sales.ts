@@ -1,5 +1,6 @@
 import "server-only";
 import { colnectMessageTarget, type ColnectMessageTarget } from "./colnect-buyer-message-rules";
+import type { BuyerInvitationTemplates } from "./buyer-invitation-rules";
 import { buyerMaterialLanguage } from "./languages";
 import { searchTextFilter } from "./search-fields";
 import { catalogVendorWhere } from "./catalog-search-scope";
@@ -3614,6 +3615,9 @@ export interface SaleDetail {
    *  a Colnect sale, or no Colnect transaction to write about. `composeUrl` is null while the buyer's
    *  Colnect user id is not known (#2918) — the Assistant then follows the transaction page's link. */
   colnectMessage: ColnectMessageTarget | null;
+  /** The collection's own wording of that message, by language (#2926); a language not here reads
+   *  the built-in text (`buyer-invitation-rules.ts`). */
+  buyerInvitationTemplates: BuyerInvitationTemplates;
   baseCurrency: string;
   soldAt: Date;
   currency: string;
@@ -3860,7 +3864,14 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
       apiReviewActions: true,
       createdAt: true,
       proposals: { orderBy: { proposalNo: "asc" }, select: { id: true, proposalNo: true } },
-      collection: { select: { ownerId: true, baseCurrency: true, defaultLanguage: true } },
+      collection: {
+        select: {
+          ownerId: true,
+          baseCurrency: true,
+          defaultLanguage: true,
+          buyerInvitationTemplates: { select: { language: true, text: true } },
+        },
+      },
       platform: { select: { name: true, titleLanguage: true, platformModule: true, buyerLinkExpiryHours: true } },
       buyer: { select: { name: true, language: true, colnectUserId: true } },
       // The buyer's link (#699). Metadata only — the address is sealed, and `readShareAddress` says
@@ -4049,6 +4060,9 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
       transactionUrl: sale.transactionUrl,
       buyerColnectUserId: sale.buyer?.colnectUserId ?? null,
     }),
+    buyerInvitationTemplates: Object.fromEntries(
+      sale.collection.buyerInvitationTemplates.map((t) => [t.language, t.text])
+    ),
     baseCurrency,
     soldAt: sale.soldAt,
     currency: sale.currency,

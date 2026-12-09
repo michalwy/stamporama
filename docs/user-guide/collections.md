@@ -130,8 +130,8 @@ it serves:
   Subtypes, Attributes, Size presets and Duplicate numbers.
 - **Collection** — Scanners, Tags, Album templates, Hawid stock, Corner ornaments and Ref card
   templates.
-- **Selling** — Collage templates, Carriers, Packing supplies, Platforms, Allegro, Delcampe, Facebook
-  and Philasearch.
+- **Selling** — Collage templates, Carriers, Packing supplies, Buyer messages, Platforms, Allegro,
+  Delcampe, Facebook and Philasearch.
 - **Intake** — Acceptance profiles, Bid recommendation and Auction reminder.
 - **Partners** — Colnect.
 - **System** — Assistant & API, [Email](email.md).

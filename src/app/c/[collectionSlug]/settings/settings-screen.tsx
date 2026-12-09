@@ -65,6 +65,7 @@ import { AlbumOrnamentsPanel } from "./album-ornaments-panel";
 import { AssistantPanel } from "./assistant-panel";
 import { EmailPanel } from "./email-panel";
 import { AuctionReminderPanel } from "./auction-reminder-panel";
+import { BuyerMessagesPanel } from "./buyer-messages-panel";
 import type { DuplicateCatalogMode } from "@/lib/duplicate-catalog";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { CatalogVendorData } from "@/lib/catalog";
@@ -74,6 +75,7 @@ import type { AssistantTokenData } from "@/lib/api-tokens";
 import type { OAuthGrantData } from "@/lib/oauth-server";
 import type { MailSettings } from "@/lib/mail/messages";
 import type { AuctionReminderSettings } from "@/lib/auction-reminder";
+import type { BuyerInvitationTemplates } from "@/lib/buyer-invitation-rules";
 import type { StampConditionData } from "@/lib/conditions";
 import type { StampFormatData } from "@/lib/stamp-formats";
 import type { FormatFactorData } from "@/lib/format-factors";
@@ -185,6 +187,8 @@ interface SettingsScreenProps {
   /** The morning auction reminder (#1373): on or off, its hour and zone, and whether the instance
    * can send mail at all. */
   auctionReminder: AuctionReminderSettings;
+  /** The collector's own copy-choice invitation texts by language (#2926). */
+  buyerInvitationTemplates: BuyerInvitationTemplates;
   /** The bid-recommendation percentages (#508), edited on Bid recommendation. */
   bidFloorPercent: number;
   bidCeilingPercent: number;
@@ -798,6 +802,7 @@ function SettingsEntryBody({
   mcpUrl,
   mailSettings,
   auctionReminder,
+  buyerInvitationTemplates,
   bidFloorPercent,
   bidCeilingPercent,
   bidFallbackPercent,
@@ -1065,6 +1070,8 @@ function SettingsEntryBody({
       );
     case "auction-reminder":
       return <AuctionReminderPanel collectionId={collectionId} settings={auctionReminder} />;
+    case "buyer-messages":
+      return <BuyerMessagesPanel collectionId={collectionId} templates={buyerInvitationTemplates} />;
     case "colnect":
       return (
         <ColnectSettingsBody

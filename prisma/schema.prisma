@@ -200,6 +200,7 @@ model Collection {
   refCardTemplates RefCardTemplate[]
   hawidStrips     HawidStrip[]
   stampSizePresets StampSizePreset[]
+  buyerInvitationTemplates BuyerInvitationTemplate[]
   tags            Tag[]
   faults          Fault[]
   listPresets     ListPreset[]
@@ -1029,6 +1030,26 @@ model HawidStrip {
 // to it. **Not translatable**, either: #344's rule turns on a dictionary value reaching a listing a
 // buyer reads, and a preset's name is never written to a stamp, so the only thing that travels is
 // the pair of numbers, which is not language.
+// The collector's own wording of the message that invites a buyer to the copy-choice page (#2926),
+// one per language of that page (`SALE_SHARE_LANGUAGES`). *Write on Colnect* in *Ask the buyer*
+// writes it into Colnect's message form (#2919). A language with no row here uses the built-in text
+// (`SaleShareLabels.invitationMessage`): saving an empty text deletes the row rather than storing an
+// empty one, so "no row" is the only way to say "built in". Placeholders `{link}`, `{expires}`,
+// `{buyer}` are filled where the message is written (`buyer-invitation-rules.ts`).
+model BuyerInvitationTemplate {
+  id           String   @id @default(cuid())
+  collectionId String
+  // An ISO 639-1 code the copy-choice page has words in.
+  language     String
+  text         String
+  updatedAt    DateTime @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, language])
+  @@map("buyer_invitation_template")
+}
+
 model StampSizePreset {
   id           String   @id @default(cuid())
   collectionId String

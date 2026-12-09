@@ -153,6 +153,9 @@ export const SETTINGS_FIELDS: Readonly<Record<SettingsEntryKey, readonly Setting
     { label: "Walk-away ceiling" },
     { label: "Catalogue fallback" },
   ],
+  "buyer-messages": [
+    { label: "Copy-choice invitation", words: ["template", "message", "buyer", "language", "text", "write"] },
+  ],
   "auction-reminder": [
     { label: "Email me the watched auctions ending each day" },
     { label: "Sent at" },
