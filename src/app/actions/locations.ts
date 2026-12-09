@@ -10,6 +10,7 @@ import {
   updateLocation,
   deleteLocation,
   type LocationData,
+  type LocationRefNumberingInput,
 } from "@/lib/locations";
 
 export type LocationActionState =
@@ -36,6 +37,14 @@ function bool(formData: FormData, key: string): boolean {
   return formData.get(key) === "true";
 }
 
+/** The numbering a location form states (#2928): absent when the form has no numbering field, so a
+ * form without one changes nothing; a blank scheme is the running counter. */
+function refNumbering(formData: FormData): LocationRefNumberingInput | null | undefined {
+  if (!formData.has("refSchemeId")) return undefined;
+  const refSchemeId = str(formData, "refSchemeId");
+  return refSchemeId ? { refSchemeId, refPrefix: str(formData, "refPrefix") } : null;
+}
+
 /** Locations for the collection, for the client-side assignment/filter selects (#56).
  * Mirrors `getCertificateStatusesAction` — used where threading server props to every
  * row would be awkward (stamp/issue add-copy dialogs). */
@@ -60,6 +69,7 @@ export async function createLocationAction(
       parentId: optionalStr(formData, "parentId"),
       description: optionalStr(formData, "description"),
       assignable: bool(formData, "assignable"),
+      refNumbering: refNumbering(formData),
     });
     return { status: "success" };
   } catch (e) {
@@ -85,6 +95,7 @@ export async function updateLocationAction(
       parentId: optionalStr(formData, "parentId"),
       description: optionalStr(formData, "description"),
       assignable: bool(formData, "assignable"),
+      refNumbering: refNumbering(formData),
     });
     return { status: "success" };
   } catch (e) {
