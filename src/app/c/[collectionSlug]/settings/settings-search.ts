@@ -75,6 +75,7 @@ export const SETTINGS_FIELDS: Readonly<Record<SettingsEntryKey, readonly Setting
   "hawid-stock": [],
   ornaments: [],
   refcards: [],
+  "ref-numbering": [],
   collages: [],
   shipping: [],
   "packing-supplies": [],

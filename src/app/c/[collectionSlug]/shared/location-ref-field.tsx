@@ -14,6 +14,7 @@ import {
   type LocationRefInUse,
   type LocationRefUsage,
 } from "@/lib/location-ref";
+import { stockbookRefProblem } from "@/lib/ref-scheme";
 import { TextInput } from "./text-input";
 
 /** The refs already written in one storage location, and the next one to suggest (#565). Read when
@@ -118,6 +119,10 @@ export function LocationRefField({
     typedRef,
     usage.data
   );
+  /** A stockbook's numbering (#2928): the wording speaks of strips, and a ref that does not fit the
+   *  scheme is warned about — never refused, the ref being free text. */
+  const scheme = usage.data?.scheme ?? null;
+  const misfit = scheme && locationId ? stockbookRefProblem(trimmed, scheme, scheme.name) : null;
 
   return (
     <div>
@@ -128,8 +133,18 @@ export function LocationRefField({
           value={locationId ? ref : ""}
           onChange={(e) => onTypedRefChange(e.target.value)}
           disabled={disabled || !locationId}
-          placeholder={locationId ? (highest ?? "No refs used here yet") : "Choose a location first"}
-          style={{ ...INPUT_STYLE, fontVariantNumeric: "tabular-nums" }}
+          placeholder={
+            locationId
+              ? (highest ?? (scheme ? (suggestion ?? "") : "No refs used here yet"))
+              : "Choose a location first"
+          }
+          style={{
+            ...INPUT_STYLE,
+            fontVariantNumeric: "tabular-nums",
+            ...(misfit
+              ? { borderColor: "var(--color-warning-border)", background: "var(--color-warning-soft)" }
+              : {}),
+          }}
         />
         {/* Starting a new card, on request (#629). Shown only where there is a counter to count on
             from: a location that has never been ref'd in has no next number to offer, and inventing
@@ -138,7 +153,11 @@ export function LocationRefField({
             file under, and can still change it. */}
         {locationId && suggestion != null && (
           <Tooltip
-            content={`Start a new card — fills in ${suggestion}, the first ref not yet used here`}
+            content={
+              scheme
+                ? `Take the first free strip — fills in ${suggestion}`
+                : `Start a new card — fills in ${suggestion}, the first ref not yet used here`
+            }
             style={{ flexShrink: 0 }}
           >
             <DialogSecondaryButton
@@ -150,13 +169,23 @@ export function LocationRefField({
             </DialogSecondaryButton>
           </Tooltip>
         )}
+        {/* A full stockbook has no free strip to offer; the button stays, greyed, and says why. */}
+        {locationId && scheme && suggestion == null && !usage.isLoading && (
+          <Tooltip content="Every strip of this stockbook holds copies" style={{ flexShrink: 0 }}>
+            <DialogSecondaryButton disabled style={{ whiteSpace: "nowrap" }}>
+              {nextRefLabel}
+            </DialogSecondaryButton>
+          </Tooltip>
+        )}
       </div>
       <p style={{ margin: "0.375rem 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
         {!locationId
           ? "The ref numbers a card inside a location, so pick the location first."
           : usage.isLoading
             ? "Reading this location’s refs…"
-            : highest == null
+            : scheme
+              ? stockbookHint(highest, suggestion, nextRefLabel)
+              : highest == null
               ? "Nothing has been ref’d in this location yet — leave it blank for an album, where the location is the address."
               : `${highest} is the card this location is up to — keep filling it${
                   suggestion ? `, or start ${suggestion} with ${nextRefLabel}` : ""
@@ -172,6 +201,23 @@ export function LocationRefField({
           </Link>
         )}
       </p>
+      {misfit && (
+        <p
+          style={{
+            margin: "0.375rem 0 0",
+            display: "flex",
+            gap: "0.375rem",
+            alignItems: "flex-start",
+            fontSize: "0.75rem",
+            color: "var(--color-warning)",
+          }}
+        >
+          <span style={{ display: "inline-flex", marginTop: "0.0625rem" }}>
+            <Icon name="warning" size="sm" />
+          </span>
+          {misfit} It can still be saved.
+        </p>
+      )}
       {/* What the card holds now, what is going on, and the total after (#1535). Shown for any
           ref, a fresh card included — *now 0* reads the same way — and only once both reads are
           in, since an *Adding* computed before the batch's own refs arrive would count a copy
@@ -192,6 +238,19 @@ export function LocationRefField({
       )}
     </div>
   );
+}
+
+/** The ref box's line for a stockbook (#2928): the strip last filed into is the one being packed, and
+ * *Next ref* takes the first free strip — a strip freed by a sale included. */
+function stockbookHint(current: string | null, firstFree: string | null, nextRefLabel: string): string {
+  if (firstFree == null) {
+    return current
+      ? `${current} is the strip you last filed into. Every strip of this stockbook holds copies.`
+      : "Every strip of this stockbook holds copies.";
+  }
+  return current
+    ? `${current} is the strip you last filed into — keep filling it, or take the first free strip, ${firstFree}, with ${nextRefLabel}.`
+    : `Nothing filed here yet — ${nextRefLabel} takes the first free strip, ${firstFree}.`;
 }
 
 /** The three figures under the ref box (#1535): *On A147 now 40 · Adding 10 · After 50*, the total

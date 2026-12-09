@@ -67,7 +67,42 @@ choose your own; the dialog shows the full code it makes under the chosen parent
 locations were given codes by the same rule, each from its own name.
 
 A code is only a label for the location: it is not part of a copy's **Ref** (`A147`), which is
-unchanged.
+unchanged. A stockbook's ref **prefix** is proposed from it, though — see
+[Stockbook refs](#stockbook-refs).
+
+## Stockbook refs
+
+A box of transport cards numbers its refs with a **running counter**: `A1`, `A2`, `A3` and on, every
+card its own number. That is what every location does unless you say otherwise.
+
+A **stockbook** is addressed differently — by page and strip. Give it a **stockbook scheme** and its
+refs read *prefix-page-strip*: `K1-3-5` is strip 5 on page 3 of the stockbook with prefix `K1`. A page
+is one side of a card, so a card holds pages 1 and 2, the next card pages 3 and 4, and so on.
+
+1. Describe the stockbook once, in [Settings → Ref numbering](collections.md#ref-numbering): how many
+   strips a page has and, optionally, how many cards the stockbook has.
+2. In the location's **Edit** dialog, under **Ref numbering**, pick the scheme and set the location's
+   **Prefix**. The prefix is proposed from the location's code and kept as you save it — it is printed
+   on the cards, so moving or recoding the location later does not change it.
+
+The section appears only for a location that **can hold copies**. Switching a location's numbering
+— to a scheme, to another one, or back to **Counter** — rewrites nothing: refs already on copies stay
+as they are, and only what is suggested next changes. A ref in another shape is simply not one of the
+stockbook's strips.
+
+What a stockbook location suggests:
+
+- **Next ref** is the **first free strip**, in page and strip order — a strip that holds no copies
+  now, including one emptied when its stamps were sold or packed. After the last strip of a page it
+  goes on to the next page; once every strip of a stockbook with a card limit holds copies, there is
+  none, and **Next ref** is greyed out.
+- When you **Store** or **Bulk edit**, the ref box opens on the **strip you last filed into** here, so
+  you carry on filling it.
+- A ref that does not fit the scheme — a strip past the page's last, a page past the last card, or no
+  prefix — is **warned about** under the box. It can still be saved: the ref is yours.
+
+A box keeps its own rule: its next number is one past the highest ever written, and a number once
+used is never offered again.
 
 The printed [packing list](sales.md#location-codes-and-the-legend) names locations by their codes,
 with a legend of what they stand for printed separately.
@@ -149,6 +184,14 @@ A location's **⋮** menu → **Print blank ref cards…** opens a printable str
 next free ref in that location and prints as many cards as you ask for; change the start ref
 if your strip is somewhere else, and use **Print** for the browser's print dialog. Cutting
 guides are dashed and the cards carry the ref and nothing else.
+
+For a [stockbook](#stockbook-refs) the sheet has two modes, under **Print**:
+
+- **Next free strips** (the default): as many cards as you ask for, starting at the first free strip
+  and **skipping strips that already hold copies** — their cards are in the pockets already. The
+  header says how many strips were skipped. Type another **Start at** to start later.
+- **Pages**: every strip of the pages **From page** to **To page**, in use or not — for cutting the
+  cards of a fresh stockbook at once.
 
 Cards sit **flush against each other**, so one cut separates two of them — the sheet never prints a
 double line for you to cut down the middle of.

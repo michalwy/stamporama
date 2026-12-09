@@ -161,6 +161,17 @@ export function freeStockbookRefs(
   return out;
 }
 
+/** How many strips a run of free strips stepped over — the strips in use between its first and its
+ * last, which the sheet's header names so a gap in the printed numbers is not taken for a mistake. */
+export function skippedStrips(scheme: StockbookRefScheme, run: readonly string[]): number {
+  if (run.length < 2) return 0;
+  const first = parseStockbookRef(run[0], scheme.prefix);
+  const last = parseStockbookRef(run[run.length - 1], scheme.prefix);
+  if (!first || !last) return 0;
+  const slot = (a: StripAddress) => (a.page - 1) * scheme.stripsPerPage + a.strip;
+  return slot(last) - slot(first) + 1 - run.length;
+}
+
 /** The first free strip of the stockbook, or null when every strip holds copies. */
 export function firstFreeStockbookRef(
   scheme: StockbookRefScheme,
@@ -208,6 +219,13 @@ export function currentStockbookRef(
     if (a) return formatStockbookRef(scheme.prefix, a);
   }
   return null;
+}
+
+/** One line for a scheme: `8 strips per page · 16 cards`. */
+export function refSchemeSummary(shape: RefSchemeShape): string {
+  return `${shape.stripsPerPage} ${shape.stripsPerPage === 1 ? "strip" : "strips"} per page · ${
+    shape.cardCount == null ? "no card limit" : `${shape.cardCount} ${shape.cardCount === 1 ? "card" : "cards"}`
+  }`;
 }
 
 /** Why a scheme's numbers cannot be saved, or null. Shared by the server action and the dialog. */

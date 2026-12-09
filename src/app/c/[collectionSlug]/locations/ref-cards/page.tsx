@@ -8,7 +8,13 @@ import { getLocations, getLocationRefUsage } from "@/lib/locations";
 import { getRefCardTemplates } from "@/lib/ref-card-templates";
 import { DEFAULT_REF_CARD_GEOMETRY, type RefCardGeometry } from "@/lib/ref-card-template-rules";
 import { buildLocationPath } from "@/lib/location-path";
-import { locationRefStrip, parseRefCardCount } from "@/lib/location-ref";
+import { locationRefStrip, parseRefCardCount, MAX_REF_CARDS } from "@/lib/location-ref";
+import {
+  freeStockbookRefs,
+  parseStockbookRef,
+  skippedStrips,
+  stockbookPageRefs,
+} from "@/lib/ref-scheme";
 import { getAppVersionLabel } from "@/lib/version";
 import { PrintButton } from "@/app/c/[collectionSlug]/shared/print-button";
 import { GeneratedAt } from "@/app/c/[collectionSlug]/shared/generated-at";
@@ -25,6 +31,11 @@ interface RefCardsPageProps {
     start?: string;
     count?: string;
     templateId?: string;
+    /** A stockbook's sheet (#2928): `pages` prints every strip of `fromPage`–`toPage`; anything else
+     *  is the default run of free strips. */
+    mode?: string;
+    fromPage?: string;
+    toPage?: string;
   }>;
 }
 
@@ -48,6 +59,12 @@ interface RefCardsPageProps {
  * is derived from it and never configured: `repeat(auto-fill, <cardWidth>)` fits as many cards per
  * row as the paper allows, so nothing here knows the page size and A4 and Letter both work.
  */
+/** A page number from the address: a whole number from 1, or `fallback` for none or nonsense. */
+function parsePageNumber(raw: string | undefined, fallback: number): number {
+  const n = raw ? parseInt(raw, 10) : NaN;
+  return Number.isFinite(n) && n >= 1 ? n : fallback;
+}
+
 export default async function RefCardsPage({ params, searchParams }: RefCardsPageProps) {
   const { collectionSlug } = await params;
   const sp = await searchParams;
@@ -70,7 +87,24 @@ export default async function RefCardsPage({ params, searchParams }: RefCardsPag
     : null;
   const start = (sp.start ?? usage?.suggestion ?? "").trim();
   const count = parseRefCardCount(sp.count);
-  const strip = locationRefStrip(start, count);
+
+  // A stockbook (#2928) is printed by strip: by default the next free strips from `start`, stepping
+  // over the strips that already hold copies (their card is in the pocket), or every strip of a page
+  // range. Any other location prints a running strip, exactly as before.
+  const scheme = usage?.scheme ?? null;
+  const pagesMode = scheme != null && sp.mode === "pages";
+  const fromPage = parsePageNumber(sp.fromPage, 1);
+  const toPage = parsePageNumber(sp.toPage, fromPage);
+  let strip: string[];
+  if (!scheme) {
+    strip = locationRefStrip(start, count);
+  } else if (pagesMode) {
+    strip = stockbookPageRefs(scheme, fromPage, toPage, MAX_REF_CARDS);
+  } else {
+    const from = parseStockbookRef(start, scheme.prefix);
+    strip = from ? freeStockbookRefs(scheme, usage?.refs.map((r) => r.ref) ?? [], count, from) : [];
+  }
+  const skipped = scheme && !pagesMode ? skippedStrips(scheme, strip) : 0;
 
   // The format is read *now*, not remembered from when the strip was described: the sheet keeps no
   // copy of it, so a template edited in Settings takes effect on the next print and on nothing else.
@@ -99,6 +133,7 @@ export default async function RefCardsPage({ params, searchParams }: RefCardsPag
           locationId={locationId}
           start={start}
           count={count}
+          stockbook={scheme ? { name: scheme.name, mode: pagesMode ? "pages" : "free", fromPage, toPage } : null}
           templates={templates}
           templateId={chosen?.id ?? ""}
         />
@@ -113,8 +148,10 @@ export default async function RefCardsPage({ params, searchParams }: RefCardsPag
           {strip.length > 0 && (
             <>
               {" · "}
+              {scheme && <>{scheme.name} · </>}
               {strip[0]}–{strip[strip.length - 1]} · {strip.length}{" "}
               {strip.length === 1 ? "card" : "cards"}
+              {skipped > 0 && ` · skips ${skipped} ${skipped === 1 ? "strip" : "strips"} in use`}
               {/* Which stationery this sheet is cut for — the one thing about a printed strip that
                   cannot be read off the paper once it is cut apart. */}
               {" · "}
@@ -128,6 +165,12 @@ export default async function RefCardsPage({ params, searchParams }: RefCardsPag
         <p className="no-print" style={{ marginTop: "1.5rem", fontSize: "0.875rem", color: "var(--color-text-muted)" }}>
           {!locationId
             ? "Choose a location to print a strip for."
+            : scheme && pagesMode
+              ? "No strips in that page range. Check From page and To page above."
+              : scheme
+                ? usage?.suggestion == null && !sp.start
+                  ? `Every strip of this stockbook holds copies, so there is no free strip to print.`
+                  : `Start at a strip of this stockbook, like ${scheme.prefix}-1-1.`
             : usage?.suggestion == null && !sp.start
               ? "Nothing has been ref’d in this location yet, so there is no counter to continue. Type the ref your strip starts at — something ending in a number, like A1."
               : "A strip counts up from a ref ending in a number, like A147. Adjust “Start at” above."}
