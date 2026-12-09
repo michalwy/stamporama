@@ -161,8 +161,11 @@ export async function readSaleShareView(
       externalRef: true,
       platform: { select: { name: true } },
       collection: { select: { defaultLanguage: true } },
+      // The seller's order (#2924): a buyer's pick writes to the line, and an unordered read would
+      // then move that lot to the end of the page under the buyer's cursor.
       lines: {
         where: { OR: [{ setChoicePending: true }, { setChosenByBuyerAt: { not: null } }] },
+        orderBy: { id: "asc" },
         select: { id: true, setChosenByBuyerAt: true },
       },
     },

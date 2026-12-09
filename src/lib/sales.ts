@@ -3876,7 +3876,12 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
           choiceConfirmedAt: true,
         },
       },
+      // In the order the lots were added to the sale (#2924). Without an order PostgreSQL hands the
+      // rows back as they lie on disk, and every write to a line — choosing its set, confirming it,
+      // resetting the choice — leaves a new row version that usually lies last, so the lot jumped to
+      // the end of the list. A cuid is time-ordered, so `id` is the order they were added in.
       lines: {
+        orderBy: { id: "asc" },
         select: {
           id: true,
           offerSetId: true,
