@@ -1,4 +1,4 @@
-import type { CopyDispositionFilter, LotCopyFilter } from "./items";
+import type { CopyDispositionFilter, LotCopyFilter, LotStateFilter } from "./items";
 
 /**
  * *Which copies the intake screen's action bar is about* (#571).
@@ -45,6 +45,14 @@ export interface CopyContainer {
    * write the other half too.
    */
   disposition?: CopyDispositionFilter;
+  /**
+   * The *Lot state* chip at the moment this container was ticked (#2936) — *Open* or *Closed*, the
+   * order-level narrowing of #1394 — carried and retired exactly like {@link filter}, by
+   * {@link dropLotStateContainers}. It became a third narrowing once a closed lot's copies could be
+   * ticked: *Select the whole order* under *Closed* must mean the closed lots' copies, not every
+   * copy. A lot's own container never needs it, since a lot is one state or the other.
+   */
+  lotState?: LotStateFilter;
 }
 
 /** A copy as the selection sees it: its own id, and the containers it falls under. */
@@ -203,6 +211,39 @@ export function dropDispositionContainers(sel: CopySelection): CopySelection {
     containers: sel.containers.filter((c) => !stale(c)),
     exContainers: sel.exContainers.filter((c) => !stale(c)),
   };
+}
+
+/** Drop every container taken under the *Lot state* chip (#2936). The counterpart of
+ *  {@link dropFilteredContainers} for the third axis: pressing *Open* or *Closed* changes which
+ *  lots the order-level view shows, so a whole-order or issue-group tick recorded under the old
+ *  state no longer names what is on screen. */
+export function dropLotStateContainers(sel: CopySelection): CopySelection {
+  const stale = (c: CopyContainer) => !!c.lotState;
+  if (!sel.containers.some(stale) && !sel.exContainers.some(stale)) return sel;
+  return {
+    ...sel,
+    containers: sel.containers.filter((c) => !stale(c)),
+    exContainers: sel.exContainers.filter((c) => !stale(c)),
+  };
+}
+
+/**
+ * Could this selection reach a copy on a closed lot (#2936)? Storing and moving to a location do
+ * not care — closing a lot froze its money, not where its copies are put away — but *Move to lot…*
+ * changes the cost split, which a closed lot no longer allows, so it is withheld while the answer
+ * is yes.
+ *
+ * Conservative on purpose: a container naming no lot reaches a closed one unless it was ticked
+ * under *Open*, and exclusions are not subtracted — a button withheld one tick too long costs less
+ * than a move that refuses half of what it was asked to do.
+ */
+export function selectionMayReachClosedLot(
+  sel: CopySelection,
+  closedLotIds: ReadonlySet<string>
+): boolean {
+  if (closedLotIds.size === 0) return false;
+  if (sel.ids.some((r) => r.lotId != null && closedLotIds.has(r.lotId))) return true;
+  return sel.containers.some((c) => (c.lotId ? closedLotIds.has(c.lotId) : c.lotState !== "open"));
 }
 
 /** The selection as the write layer's scope dimensions, or as a plain id list when that is all it

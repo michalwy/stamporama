@@ -406,6 +406,60 @@ describe("storing sorted copies (#565/#571)", () => {
     assert.deepEqual(await listLotBulkScopeRefs(userId, collectionId, {}, location.id), []);
   });
 
+  it("stores a closed lot's copies, leaving their frozen cost alone (#2936)", async () => {
+    const purchase = await createPurchase(userId, collectionId, {
+      currency: "EUR",
+      purchasedAt: "2026-01-01",
+    });
+    await setPurchaseStatus(userId, purchase.id, "arrived");
+    const purchaseId = purchase.id;
+    const openLot = await createLot(userId, purchaseId, 10);
+    const closedLot = await createLot(userId, purchaseId, 10);
+    const openIds = await addCopies(openLot, 2);
+    const closedIds = await addCopies(closedLot, 2);
+    // A lot closed before its parcel was put away: the cost is split, the copies still `to sort`.
+    // Closed by hand — what closing computes is not what is pinned here, only that storing keeps
+    // its hands off it.
+    await prisma.purchaseLot.update({ where: { id: closedLot }, data: { status: "closed" } });
+    await prisma.item.updateMany({ where: { id: { in: closedIds } }, data: { costBasis: 5 } });
+
+    // *Select the whole order* under *Closed*, under *Open*, and under neither.
+    const count = (selectors: { lotState?: "open" | "closed" }[]) =>
+      countLotBulkScope(userId, collectionId, { purchaseId, selectors });
+    assert.equal(await count([{ lotState: "closed" }]), 2);
+    assert.equal(await count([{ lotState: "open" }]), 2);
+    assert.equal(await count([{}]), 4);
+
+    const result = await bulkUpdateLotItemsScoped(
+      userId,
+      collectionId,
+      { purchaseId, selectors: [{ lotState: "closed" }] },
+      { markSorted: true, keepDisposition: true, locationId: boxId, locationRef: "C9" }
+    );
+    assert.equal(result.count, 2);
+    assert.deepEqual(result.lotIds, [closedLot]);
+
+    const stored = await prisma.item.findMany({
+      where: { id: { in: [...openIds, ...closedIds] } },
+      select: { id: true, locationId: true, locationRef: true, deliveryState: true, costBasis: true },
+    });
+    for (const id of closedIds) {
+      const copy = stored.find((c) => c.id === id)!;
+      assert.equal(copy.locationId, boxId);
+      assert.equal(copy.locationRef, "C9");
+      assert.equal(copy.deliveryState, "delivered");
+      assert.equal(Number(copy.costBasis), 5);
+    }
+    for (const id of openIds) {
+      const copy = stored.find((c) => c.id === id)!;
+      assert.equal(copy.locationRef, null);
+      assert.equal(copy.deliveryState, "to_sort");
+    }
+    // Storing is sorting, not a reopen.
+    const lot = await prisma.purchaseLot.findUniqueOrThrow({ where: { id: closedLot } });
+    assert.equal(lot.status, "closed");
+  });
+
   it("reads a selection off the wire exactly as it was sent", () => {
     // The containers travel as JSON because they are records with three optional fields, and the
     // count read and the write must agree about them down to which lot an issue key was paired
@@ -417,6 +471,8 @@ describe("storing sorted copies (#565/#571)", () => {
         { lotId: "lot1", issueKey: "iss1", filter: "to-sort" },
         { lotId: "lot2" },
         { lotId: "lot3", filter: "made-up" },
+        { issueKey: "iss2", lotState: "closed" },
+        { lotState: "half-open" },
         "not an object",
       ]),
       excludeSelectors: JSON.stringify([{ issueKey: "iss9" }]),
@@ -432,6 +488,9 @@ describe("storing sorted copies (#565/#571)", () => {
         { lotId: "lot2" },
         // An unknown chip is dropped, not refused: it could only ever narrow the target.
         { lotId: "lot3" },
+        { issueKey: "iss2", lotState: "closed" },
+        // An unknown lot state is dropped the same way.
+        {},
       ],
       excludeSelectors: [{ issueKey: "iss9" }],
       itemIds: ["i1", "i2", "i3"],

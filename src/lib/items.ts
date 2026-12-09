@@ -4115,9 +4115,10 @@ export function matchesDispositionFilter(
  * states, which is the default: nothing is hidden until the collector asks.
  *
  * Only the **order-level** reads take it. The by-lot view hides whole cards and does that from the
- * lots it already holds, so a lot's own reads never need to be told; and it never enters a
- * selection, because the bulk write reaches open lots only (`onlyOpenLots`, #571) — so *Open* names
- * the same copies a tick already did, and *Closed* leaves nothing a tick could reach.
+ * lots it already holds, so a lot's own reads never need to be told. Since a closed lot's copies can
+ * be ticked and stored (#2936) it **also enters a selection**: a whole-order or issue-group
+ * container records it (`CopyContainer.lotState` → `LotBulkSelector.lotState`) and is retired when
+ * the chip changes, exactly as the other two axes are.
  */
 export type LotStateFilter = "open" | "closed";
 

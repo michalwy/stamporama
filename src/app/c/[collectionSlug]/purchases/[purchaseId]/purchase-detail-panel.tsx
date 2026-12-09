@@ -67,8 +67,10 @@ import {
   containerBoxState,
   dropDispositionContainers,
   dropFilteredContainers,
+  dropLotStateContainers,
   isRowSelected,
   resolveSelection,
+  selectionMayReachClosedLot,
   toggleContainer,
   toggleRow,
   type CopyContainer,
@@ -696,9 +698,10 @@ export function PurchaseDetailPanel({
   const { sentinelRef: selectionBarSentinelRef, stuck: selectionBarStuck } =
     useStuck(pinnedHeaderHeight);
 
-  /** *Select the whole order* under both filter axes (#622/#743): what the bar offers is what the
-   *  screen is showing, so with a chip on it means every copy that chip leaves, not every copy. */
-  const wholeOrderContainer: CopyContainer = orderFilters;
+  /** *Select the whole order* under every filter axis (#622/#743), the lot state included since
+   *  closed lots' copies can be ticked (#2936): what the bar offers is what the screen is showing,
+   *  so with a chip on it means every copy that chip leaves, not every copy. */
+  const wholeOrderContainer: CopyContainer = orderReadFilters;
 
   /** Press a disposition chip — the same bargain `changeFilter` below strikes: the loose ticks are
    *  the collector's own and stay, the containers taken under the old axis go with it, since "every
@@ -826,13 +829,16 @@ export function PurchaseDetailPanel({
   });
 
   // Whole containers resolve to a server-side scope, since their copies run past the loaded rows;
-  // a handful of ticks is just a list (#565/#172/#571). `onlyOpenLots` because a closed lot's
-  // copies are read-only on this screen in every view, so none of them ever gets a checkbox.
+  // a handful of ticks is just a list (#565/#172/#571). Closed lots are in it (#2936): closing a
+  // lot froze its money, not the sorting of its copies, so Store and Move to location reach them —
+  // only *Move to lot…*, which changes the split, is withheld (`selectionReachesClosedLot`).
   const resolvedSelection = resolveSelection(selection);
   const selectionScope: BulkScopeClient | null =
     resolvedSelection.kind === "scope"
-      ? { purchaseId: purchase.id, onlyOpenLots: true, ...resolvedSelection.scope }
+      ? { purchaseId: purchase.id, ...resolvedSelection.scope }
       : null;
+  const closedLotIds = new Set(purchase.lots.filter((l) => l.status !== "open").map((l) => l.id));
+  const selectionReachesClosedLot = selectionMayReachClosedLot(selection, closedLotIds);
   // A scope cannot be counted on the client — a group ticked under a chip has no local figure and
   // `unpriced` is a valuation, not a column — so the bar's number comes from where the write will
   // read it. An id list needs no round trip.
@@ -1601,7 +1607,12 @@ export function PurchaseDetailPanel({
                   <button
                     type="button"
                     aria-pressed={on}
-                    onClick={() => setStoredLotState(on ? null : key)}
+                    onClick={() => {
+                      setStoredLotState(on ? null : key);
+                      // The same bargain as the other two chips (#2936): loose ticks stay, the
+                      // containers taken under the old lot state go with it.
+                      setSelection(dropLotStateContainers);
+                    }}
                     style={{
                       ...CHIP,
                       cursor: "pointer",
@@ -1838,6 +1849,7 @@ export function PurchaseDetailPanel({
                 ? () => selectionEditing.setMoveToLot({ target: selectionTarget, fromLotId: null })
                 : null
             }
+            moveToLotBlocked={selectionReachesClosedLot}
           />
         )}
       </div>
@@ -2989,6 +3001,7 @@ function CopySelectionBar({
   onStore,
   onMove,
   onMoveToLot,
+  moveToLotBlocked,
 }: {
   /** Undefined while the server is still counting a scope — the bar keeps its shape and says so
    *  rather than flashing a wrong number. */
@@ -3006,6 +3019,9 @@ function CopySelectionBar({
   onMove: () => void;
   /** *Move to lot…* (#1918); null when the purchase has no second lot to move to. */
   onMoveToLot: (() => void) | null;
+  /** The selection can reach a closed lot's copy (#2936), whose cost is already split — so the
+   *  button stays, disabled, and says why rather than offering a move that refuses those copies. */
+  moveToLotBlocked: boolean;
 }) {
   return (
     <div
@@ -3027,8 +3043,8 @@ function CopySelectionBar({
         <Tooltip
           content={
             wholeOrderIsFiltered
-              ? "Selects every copy this filter is showing across the order — including the ones further down that have not loaded yet — as long as its lot is still open."
-              : "Selects every copy in this order that is still in an open lot, including the ones further down that have not loaded yet."
+              ? "Selects every copy this filter is showing across the order, including the ones further down that have not loaded yet."
+              : "Selects every copy in this order, including the ones further down that have not loaded yet."
           }
         >
           <button type="button" onClick={onSelectAll} style={SELECTION_LINK}>
@@ -3041,15 +3057,21 @@ function CopySelectionBar({
       </button>
       <span style={{ flex: 1 }} />
       {onMoveToLot && (
-        <Tooltip content="Put these copies on another lot of this purchase, and change nothing else about them.">
+        <Tooltip
+          content={
+            moveToLotBlocked
+              ? "Some of these copies are on a closed lot, whose cost is already split. Reopen that lot, or select only copies of open lots, to move them to another lot."
+              : "Put these copies on another lot of this purchase, and change nothing else about them."
+          }
+        >
           <button
             type="button"
-            disabled={isPending || !count}
+            disabled={isPending || !count || moveToLotBlocked}
             onClick={onMoveToLot}
             style={{
               ...INPUT_STYLE,
               width: "auto",
-              cursor: isPending ? "not-allowed" : "pointer",
+              cursor: isPending || moveToLotBlocked ? "not-allowed" : "pointer",
               fontWeight: 600,
               padding: "0.3125rem 0.75rem",
               whiteSpace: "nowrap",
@@ -3618,9 +3640,8 @@ function LotCard({
         copy={copy}
       />
     );
-    // A closed lot's copies are read-only, so they get no checkbox — and no strip either, since
-    // there is no mixed list to keep aligned.
-    if (!open) return <div key={it.id}>{row}</div>;
+    // A closed lot's copies are ticked like any other (#2936): the row's own controls stay
+    // read-only, since they reach the lot's money, but storing a copy is sorting, not money.
     // Where the copy sits comes from the copy itself, not from the heading it happens to be under,
     // so the same selection reads correctly grouped or flat (#571).
     const ref: CopyRef = { id: it.id, lotId: it.lotId ?? null, issueKey: it.issueId ?? "__none__" };
@@ -3778,7 +3799,7 @@ function LotCard({
             expand would be the click the ⋮ entries used to save, back by another route. */}
         {/* The box and the caret are clickable across their whole cells, to the header line's top
             and bottom (#1589). */}
-        {open && filteredCount > 0 && (
+        {filteredCount > 0 && (
           <CheckCell bleed={{ top: "0.875rem", bottom: "0.875rem", left: "1.25rem", right: "0.3125rem" }}>
             <Tooltip
               content={
@@ -3806,7 +3827,7 @@ function LotCard({
           bleed={{
             top: "0.875rem",
             bottom: "0.875rem",
-            left: open && filteredCount > 0 ? "0.3125rem" : "1.25rem",
+            left: filteredCount > 0 ? "0.3125rem" : "1.25rem",
             right: "0.3125rem",
           }}
         />
@@ -4009,18 +4030,12 @@ function LotCard({
                     vendorMapFor,
                     setCompleteness,
                   }}
-                  selectForIssue={
-                    open
-                      ? ({ key: issueKey }) => ({
-                          state: containerBoxState(selection, { ...lotContainer, issueKey }),
-                          onChange: () =>
-                            setSelection((sel) =>
-                              toggleContainer(sel, { ...lotContainer, issueKey })
-                            ),
-                          label: "Select this issue's copies",
-                        })
-                      : undefined
-                  }
+                  selectForIssue={({ key: issueKey }) => ({
+                    state: containerBoxState(selection, { ...lotContainer, issueKey }),
+                    onChange: () =>
+                      setSelection((sel) => toggleContainer(sel, { ...lotContainer, issueKey })),
+                    label: "Select this issue's copies",
+                  })}
                   renderList={(scope) => (
                     <LotCopyFlatList
                       collectionId={collectionId}
@@ -4449,8 +4464,8 @@ function OrderCopiesView({
   // The same filters the panel reads this summary with, so both share one cached answer — and the
   // issue groups come back over the copies those filters show (#623).
   const intakeFilters: IntakeFilterParams = intakeFilterParams(filterMode, dispositionFilter);
-  // The reads add the lot state (#1394); the heading boxes below keep `intakeFilters`, since a
-  // tick reaches open lots only whatever this says.
+  // The reads add the lot state (#1394), and so do the heading boxes below (#2936): a closed lot's
+  // copies can be ticked, so an issue heading ticked under *Open* must not reach the closed ones.
   const readFilters: OrderFilterParams = { ...intakeFilters, ...(lotState ? { lotState } : {}) };
   const summary = usePurchaseSummary(collectionId, purchaseId, readFilters, groupAxes).data;
   const groupTree = summary?.groupTree ?? [];
@@ -4499,9 +4514,7 @@ function OrderCopiesView({
         copy={copy}
       />
     );
-    // A closed lot's copies are read-only here exactly as they are on their own lot card, so they
-    // get no checkbox — which is also why the scope carries `onlyOpenLots` (#571).
-    if (!open) return <div key={it.id}>{row}</div>;
+    // Every copy can be ticked, a closed lot's too (#2936), exactly as on its own lot card.
     const ref: CopyRef = { id: it.id, lotId: it.lotId ?? null, issueKey: it.issueId ?? "__none__" };
     const checked = isRowSelected(selection, ref);
     return (
@@ -4556,17 +4569,14 @@ function OrderCopiesView({
             setCompleteness,
           }}
           selectForIssue={(node) =>
-            // Only a heading with copies in a still-open lot can be ticked — the rest are
-            // read-only, and a box that writes nothing is worse than no box.
-            node.openCount > 0
+            // A heading the filters emptied (kept in place so the list does not jump) has nothing
+            // to tick, and a box that writes nothing is worse than no box.
+            node.count > 0
               ? {
-                  state: containerBoxState(selection, {
-                    issueKey: node.key,
-                    ...intakeFilters,
-                  }),
+                  state: containerBoxState(selection, { issueKey: node.key, ...readFilters }),
                   onChange: () =>
                     setSelection((sel) =>
-                      toggleContainer(sel, { issueKey: node.key, ...intakeFilters })
+                      toggleContainer(sel, { issueKey: node.key, ...readFilters })
                     ),
                   label: "Select this issue's copies",
                 }
