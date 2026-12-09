@@ -141,27 +141,34 @@ export function LineSetChoice({
               <div className="ts-choice-pics">
                 {/* On the picture rather than beside the radio (#2897): a caption there widened the
                     frame past its pictures. */}
-                {isPicked && <span className="ss-answered">✓ {labels.picked}</span>}
-                {comparable && (
-                  // On the picture, never beside the radio (#2909): a tick there read as the choice
-                  // itself. A text button that says what it does, and what it did once pressed.
-                  <button
-                    type="button"
-                    className="ss-compare-btn"
-                    aria-pressed={isTicked}
-                    data-on={isTicked ? "true" : undefined}
-                    onClick={() => toggleTick(option.offerSetId)}
-                    aria-label={`${isTicked ? labels.inComparison : labels.compare} ${option.label}`}
-                  >
-                    <span aria-hidden="true">⇄</span>{" "}
-                    {isTicked ? (
-                      <>
-                        {labels.inComparison} <span aria-hidden="true">✕</span>
-                      </>
-                    ) : (
-                      labels.compare
+                {(isPicked || comparable) && (
+                  // One row for both pills (#2922): each in its own corner while they fit, and
+                  // Compare wraps under the badge when they do not, so neither ever covers the other.
+                  <div className="ss-pic-badges">
+                    {isPicked && <span className="ss-answered">✓ {labels.picked}</span>}
+                    {comparable && (
+                      // On the picture, never beside the radio (#2909): a tick there read as the
+                      // choice itself. A text button that says what it does, and what it did once
+                      // pressed.
+                      <button
+                        type="button"
+                        className="ss-compare-btn"
+                        aria-pressed={isTicked}
+                        data-on={isTicked ? "true" : undefined}
+                        onClick={() => toggleTick(option.offerSetId)}
+                        aria-label={`${isTicked ? labels.inComparison : labels.compare} ${option.label}`}
+                      >
+                        <span aria-hidden="true">⇄</span>{" "}
+                        {isTicked ? (
+                          <>
+                            {labels.inComparison}{"\u00a0"}<span aria-hidden="true">✕</span>
+                          </>
+                        ) : (
+                          labels.compare
+                        )}
+                      </button>
                     )}
-                  </button>
+                  </div>
                 )}
                 <SharePhotos
                   base={`/api/s/${encodeURIComponent(token)}/photos`}
