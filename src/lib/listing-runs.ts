@@ -37,8 +37,38 @@ export function nextListingRun(runs: readonly ListingRun[]): ListingRun | null {
   return runs.find((r) => r.status === "queued") ?? null;
 }
 
-/** How many offers waiting in the queue get their listing photos made ahead (#2832). */
-export const LISTING_PHOTO_LOOKAHEAD = 2;
+/** How many offers waiting in the queue get their listing photos made ahead (#2832): 2 at first, 5
+ *  since the owner asked for a bigger margin on 2026-12-09 (#2930). The server's photo worker takes
+ *  them one after another, so this is how far ahead it may run, not how many run at once. */
+export const LISTING_PHOTO_LOOKAHEAD = 5;
+
+/**
+ * Every offer of a list from `loaded` on (#2930): the pages after `cursor`, asked one after another
+ * with `fetchPage`, appended in order, an offer met twice (pages shift as offers leave the list)
+ * kept once. *List all* gathers its queue this way rather than through the list's infinite query —
+ * loading every page into that query made each re-read of the list during the queue (every Save,
+ * every mark-ready, the 3 s photo poll) re-read the whole tab. A page that fails fails the whole
+ * gathering: half a list is not "all".
+ */
+export async function gatherRemainingPages<T extends { id: string }>(
+  loaded: readonly T[],
+  cursor: string | null | undefined,
+  fetchPage: (cursor: string) => Promise<{ items: readonly T[]; nextCursor: string | null }>
+): Promise<T[]> {
+  const all = [...loaded];
+  const seen = new Set(all.map((o) => o.id));
+  let next = cursor ?? null;
+  while (next) {
+    const page = await fetchPage(next);
+    for (const item of page.items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      all.push(item);
+    }
+    next = page.nextCursor;
+  }
+  return all;
+}
 
 /**
  * The waiting offers whose photos should start now (#2832): the first `lookahead` queued after the

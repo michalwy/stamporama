@@ -28,6 +28,7 @@ import { SELECT_STRIP } from "@/app/c/[collectionSlug]/inventory/inventory-copy-
 import { Icon } from "@/app/icons";
 import { useToast } from "@/app/toast-provider";
 import {
+  fetchPrepareOffersPage,
   useInvalidateOffers,
   useOfferPlatforms,
   usePrepareOffersInfinite,
@@ -55,7 +56,7 @@ import { catalogueFillEntries, unpricedVariantTreeLine, type CatalogueFillLine }
 import { useVariantPriceGrid } from "@/app/c/[collectionSlug]/shared/use-variant-price-grid";
 import { MATCH_ELEMENT_ID } from "../assistant-match-handoff";
 import { linkWalkSummary } from "@/lib/link-all-walk";
-import { listingRunLabel, listingRunSummary } from "@/lib/listing-runs";
+import { gatherRemainingPages, listingRunLabel, listingRunSummary } from "@/lib/listing-runs";
 import { DELCAMPE_PLATFORM_MODULE, hasListingModule, usesPlatformCatalogue } from "@/lib/platform-modules";
 import { isPhotoReadinessBlocker } from "@/lib/offer-photo-readiness";
 import { priceListStep } from "@/lib/price-list-step";
@@ -582,16 +583,17 @@ export function ListingPanel({
   async function listAll() {
     setGatheringAll(true);
     try {
-      let all = rows;
-      let more = !!hasNextPage;
-      while (more) {
-        const page = await fetchNextPage();
-        if (page.isError) {
-          toast({ message: "Could not load the rest of the list — nothing was queued. Try again." });
-          return;
-        }
-        all = page.data?.pages.flatMap((p) => p.items) ?? all;
-        more = !!page.hasNextPage;
+      // The rest of the tab is read outside the list's own query (#2930): loaded into it, every
+      // re-read during the queue — each Save, each mark-ready, the photo poll — re-read every page.
+      const lastPage = data?.pages.at(-1);
+      let all: PrepareOffer[];
+      try {
+        all = await gatherRemainingPages(rows, hasNextPage ? lastPage?.nextCursor : null, (cursor) =>
+          fetchPrepareOffersPage(collectionId, filters, cursor)
+        );
+      } catch {
+        toast({ message: "Could not load the rest of the list — nothing was queued. Try again." });
+        return;
       }
       enqueueListable(all, "");
     } finally {

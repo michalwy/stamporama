@@ -215,28 +215,38 @@ export type ListingTab = "preparing" | "ready" | "both" | "listable";
 
 /** The collection's Preparing offers for the Prepare screen (#1894), a page at a time. Asked again
  *  while a row it shows waits for its photos to turn it Ready (#1893), so the row leaves by itself. */
+export interface PrepareOffersPage {
+  items: PrepareOffer[];
+  nextCursor: string | null;
+  counts?: PrepareStateCounts;
+  yearFacets?: ListingYearFacet[];
+}
+
+/** One page of the Listing screen's offers — the infinite query's own request, also asked outside
+ *  it by *List all* (#2930), which must not load every page into the list. */
+export async function fetchPrepareOffersPage(
+  collectionId: string,
+  filters: PrepareFilters,
+  offset: string | undefined
+): Promise<PrepareOffersPage> {
+  const params = new URLSearchParams();
+  if (offset) params.set("offset", offset);
+  if (filters.platformId) params.set("platformId", filters.platformId);
+  if (filters.groupId) params.set("groupId", filters.groupId);
+  if (filters.areaIds?.length) params.set("areaIds", filters.areaIds.join(","));
+  if (filters.noPrice) params.set("noPrice", "1");
+  if (filters.links) params.set("links", filters.links);
+  if (filters.tab && filters.tab !== "preparing") params.set("state", filters.tab);
+  if (filters.year) params.set("year", filters.year);
+  const res = await fetch(`/api/collections/${collectionId}/offers/prepare?${params.toString()}`);
+  if (!res.ok) throw new Error("Failed to fetch the offers being prepared");
+  return res.json();
+}
+
 export function usePrepareOffersInfinite(collectionId: string, filters: PrepareFilters) {
-  return useInfiniteQuery<{
-    items: PrepareOffer[];
-    nextCursor: string | null;
-    counts?: PrepareStateCounts;
-    yearFacets?: ListingYearFacet[];
-  }>({
+  return useInfiniteQuery<PrepareOffersPage>({
     queryKey: offerKeys.prepare(collectionId, filters),
-    queryFn: async ({ pageParam }) => {
-      const params = new URLSearchParams();
-      if (pageParam) params.set("offset", pageParam as string);
-      if (filters.platformId) params.set("platformId", filters.platformId);
-      if (filters.groupId) params.set("groupId", filters.groupId);
-      if (filters.areaIds?.length) params.set("areaIds", filters.areaIds.join(","));
-      if (filters.noPrice) params.set("noPrice", "1");
-      if (filters.links) params.set("links", filters.links);
-      if (filters.tab && filters.tab !== "preparing") params.set("state", filters.tab);
-      if (filters.year) params.set("year", filters.year);
-      const res = await fetch(`/api/collections/${collectionId}/offers/prepare?${params.toString()}`);
-      if (!res.ok) throw new Error("Failed to fetch the offers being prepared");
-      return res.json();
-    },
+    queryFn: ({ pageParam }) => fetchPrepareOffersPage(collectionId, filters, pageParam as string | undefined),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     refetchInterval: (query) =>
