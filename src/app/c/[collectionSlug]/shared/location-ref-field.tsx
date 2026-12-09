@@ -15,6 +15,7 @@ import {
   type LocationRefUsage,
 } from "@/lib/location-ref";
 import { stockbookRefProblem } from "@/lib/ref-scheme";
+import { InfoHint } from "./info-hint";
 import { TextInput } from "./text-input";
 
 /** The refs already written in one storage location, and the next one to suggest (#565). Read when
@@ -178,18 +179,32 @@ export function LocationRefField({
           </Tooltip>
         )}
       </div>
+      {/* One short line under the box (#2937); the longer explanation sits behind an ⓘ. */}
       <p style={{ margin: "0.375rem 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-        {!locationId
-          ? "The ref numbers a card inside a location, so pick the location first."
-          : usage.isLoading
-            ? "Reading this location’s refs…"
-            : scheme
-              ? stockbookHint(highest, suggestion, nextRefLabel)
-              : highest == null
-              ? "Nothing has been ref’d in this location yet — leave it blank for an album, where the location is the address."
-              : `${highest} is the card this location is up to — keep filling it${
-                  suggestion ? `, or start ${suggestion} with ${nextRefLabel}` : ""
-                }.`}{" "}
+        {!locationId ? (
+          "Pick the location first."
+        ) : usage.isLoading ? (
+          "Reading this location’s refs…"
+        ) : scheme ? (
+          stockbookHint(highest, suggestion, nextRefLabel)
+        ) : highest == null ? (
+          <>
+            Leave blank for an album.{" "}
+            <InfoHint>
+              Nothing has been ref’d in this location yet. In an album the location itself is the
+              address, so no ref is needed.
+            </InfoHint>
+          </>
+        ) : (
+          <>
+            Filling {highest}
+            {suggestion ? ` · ${nextRefLabel} starts ${suggestion}` : ""}.{" "}
+            <InfoHint>
+              {highest} is the card this location is up to. Keep filling it
+              {suggestion ? `, or press ${nextRefLabel} to start ${suggestion}` : ""}.
+            </InfoHint>
+          </>
+        )}{" "}
         {locationId && extraHint}
         {locationId && printCardsHref && (
           <Link
@@ -244,13 +259,11 @@ export function LocationRefField({
  * *Next ref* takes the first free strip — a strip freed by a sale included. */
 function stockbookHint(current: string | null, firstFree: string | null, nextRefLabel: string): string {
   if (firstFree == null) {
-    return current
-      ? `${current} is the strip you last filed into. Every strip of this stockbook holds copies.`
-      : "Every strip of this stockbook holds copies.";
+    return current ? `Last filled ${current} · every strip holds copies.` : "Every strip holds copies.";
   }
   return current
-    ? `${current} is the strip you last filed into — keep filling it, or take the first free strip, ${firstFree}, with ${nextRefLabel}.`
-    : `Nothing filed here yet — ${nextRefLabel} takes the first free strip, ${firstFree}.`;
+    ? `Last filled ${current} · ${nextRefLabel}: first free strip ${firstFree}.`
+    : `${nextRefLabel} takes the first free strip, ${firstFree}.`;
 }
 
 /** The three figures under the ref box (#1535): *On A147 now 40 · Adding 10 · After 50*, the total
