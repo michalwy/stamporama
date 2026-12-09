@@ -207,6 +207,7 @@ describe("resolveLocationRefChoice", () => {
     ],
     highest: "A147",
     suggestion: "A148",
+    scheme: null,
   };
 
   it("offers the card being packed until the collector types (#629)", () => {
@@ -250,7 +251,7 @@ describe("resolveLocationRefChoice", () => {
   });
 
   it("offers nothing for a location that has never been ref'd in", () => {
-    const empty: LocationRefUsage = { refs: [], highest: null, suggestion: null };
+    const empty: LocationRefUsage = { refs: [], highest: null, suggestion: null, scheme: null };
     const choice = resolveLocationRefChoice(null, empty);
     assert.equal(choice.ref, "");
     assert.equal(choice.collision, 0);

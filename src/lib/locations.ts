@@ -13,13 +13,15 @@ import {
   foldLocationRefCounts,
   highestLocationRef,
   nextLocationRef,
+  type LocationRefSchemeInfo,
   type LocationRefUsage,
 } from "./location-ref";
+import { currentStockbookRef, firstFreeStockbookRef, refPrefixProblem } from "./ref-scheme";
 
 // The shape of a location's ref usage is declared beside the ordering and the counter that build
 // it (`location-ref.ts`), because the two dialogs that read it are client code and this module is
 // `server-only`. Re-exported here so callers keep asking the module that answers the question.
-export type { LocationRefInUse, LocationRefUsage } from "./location-ref";
+export type { LocationRefInUse, LocationRefSchemeInfo, LocationRefUsage } from "./location-ref";
 
 // Server-side CRUD for storage locations (`Location`), collection-scoped (#56).
 // Adjacency-list hierarchy mirroring `CollectionArea` (see areas.ts): grouping-only
@@ -58,6 +60,10 @@ export interface LocationData {
   parentId: string | null;
   description: string | null;
   assignable: boolean;
+  /** The stockbook scheme its refs are numbered by (#2928), or null for the running counter. */
+  refSchemeId: string | null;
+  /** The prefix its stockbook refs carry (`K1` in `K1-3-5`), set together with the scheme. */
+  refPrefix: string | null;
   /** Copies directly assigned to this location (not counting descendants). */
   itemCount: number;
   childCount: number;
@@ -78,6 +84,8 @@ export async function getLocations(
       parentId: true,
       description: true,
       assignable: true,
+      refSchemeId: true,
+      refPrefix: true,
       _count: { select: { items: true, children: true } },
     },
   });
@@ -89,6 +97,8 @@ export async function getLocations(
     parentId: l.parentId,
     description: l.description,
     assignable: l.assignable,
+    refSchemeId: l.refSchemeId,
+    refPrefix: l.refPrefix,
     itemCount: l._count.items,
     childCount: l._count.children,
   }));
@@ -113,35 +123,77 @@ export async function getLocationRefUsage(
   await assertCollectionOwner(ownerId, collectionId);
   const location = await prisma.location.findUnique({
     where: { id: locationId },
-    select: { collectionId: true },
+    select: {
+      collectionId: true,
+      refPrefix: true,
+      refScheme: { select: { name: true, stripsPerPage: true, cardCount: true } },
+    },
   });
   if (!location || location.collectionId !== collectionId) {
     throw new Error("Location not found or access denied.");
   }
 
-  const [grouped, everWritten] = await Promise.all([
-    prisma.item.groupBy({
-      by: ["locationRef"],
-      where: { collectionId, locationId, NOT: { locationRef: null } },
-      _count: { id: true },
-    }),
-    // Every ref a copy was ever filed under here (#2278), from the location's history (#2277): a
-    // card emptied by packing still had its number, and it is not handed out twice.
-    prisma.itemLocationMove.findMany({
-      where: { collectionId, toLocationId: locationId, NOT: { toRef: null } },
-      distinct: ["toRef"],
-      select: { toRef: true },
-    }),
-  ]);
-
+  const grouped = await prisma.item.groupBy({
+    by: ["locationRef"],
+    where: { collectionId, locationId, NOT: { locationRef: null } },
+    _count: { id: true },
+  });
   const refs = foldLocationRefCounts(
     grouped.map((g) => ({ ref: g.locationRef, count: g._count.id }))
   );
+
+  const scheme = locationRefSchemeInfo(location);
+  if (scheme) {
+    // A stockbook (#2928): the strip being packed is the one **last filed into**, and the next ref
+    // is the first strip that holds nothing now — a strip emptied by a sale is free again, so the
+    // history that keeps a box's numbers from being reused is not read here.
+    const recent = await prisma.itemLocationMove.findMany({
+      where: { collectionId, toLocationId: locationId, NOT: { toRef: null } },
+      orderBy: { movedAt: "desc" },
+      take: RECENT_FILINGS_READ,
+      select: { toRef: true },
+    });
+    return {
+      refs,
+      highest: currentStockbookRef(scheme, recent.map((m) => m.toRef)),
+      suggestion: firstFreeStockbookRef(scheme, refs.map((r) => r.ref)),
+      scheme,
+    };
+  }
+
+  // Every ref a copy was ever filed under here (#2278), from the location's history (#2277): a
+  // card emptied by packing still had its number, and it is not handed out twice.
+  const everWritten = await prisma.itemLocationMove.findMany({
+    where: { collectionId, toLocationId: locationId, NOT: { toRef: null } },
+    distinct: ["toRef"],
+    select: { toRef: true },
+  });
   const written = [...refs.map((r) => r.ref), ...everWritten.map((m) => m.toRef)];
   return {
     refs,
     highest: highestLocationRef(written),
     suggestion: nextLocationRef(written),
+    scheme: null,
+  };
+}
+
+/** How many of a stockbook's latest filings are read to find the strip being packed: the latest one
+ * that reads as a strip of the scheme is the answer, so a handful covers a ref or two typed by hand
+ * in another shape. */
+const RECENT_FILINGS_READ = 20;
+
+/** A location's stockbook numbering, or null for the running counter (#2928). A scheme with no
+ * prefix cannot count — the save refuses that pair — so it reads as the counter rather than failing. */
+export function locationRefSchemeInfo(location: {
+  refPrefix: string | null;
+  refScheme: { name: string; stripsPerPage: number; cardCount: number | null } | null;
+}): LocationRefSchemeInfo | null {
+  if (!location.refScheme || !location.refPrefix?.trim()) return null;
+  return {
+    name: location.refScheme.name,
+    prefix: location.refPrefix.trim(),
+    stripsPerPage: location.refScheme.stripsPerPage,
+    cardCount: location.refScheme.cardCount,
   };
 }
 
@@ -211,6 +263,29 @@ async function rethrowCodeClash(
   throw err;
 }
 
+/** A location's stockbook numbering as a form or a tool states it (#2928). */
+export interface LocationRefNumberingInput {
+  refSchemeId: string;
+  refPrefix: string;
+}
+
+/** The two columns a numbering choice writes: both set for a stockbook scheme of this collection with
+ * a usable prefix, both null for the running counter. */
+async function resolveRefNumbering(
+  collectionId: string,
+  input: LocationRefNumberingInput | null
+): Promise<{ refSchemeId: string | null; refPrefix: string | null }> {
+  if (!input) return { refSchemeId: null, refPrefix: null };
+  const scheme = await prisma.refScheme.findUnique({
+    where: { id: input.refSchemeId },
+    select: { collectionId: true },
+  });
+  if (!scheme || scheme.collectionId !== collectionId) throw new Error("Ref scheme not found.");
+  const problem = refPrefixProblem(input.refPrefix);
+  if (problem) throw new Error(problem);
+  return { refSchemeId: input.refSchemeId, refPrefix: input.refPrefix.trim() };
+}
+
 export async function createLocation(
   ownerId: string,
   collectionId: string,
@@ -221,9 +296,12 @@ export async function createLocation(
     parentId?: string | null;
     description?: string | null;
     assignable?: boolean;
+    /** Stockbook numbering (#2928): a scheme and the prefix, or null/absent for the counter. */
+    refNumbering?: LocationRefNumberingInput | null;
   }
 ): Promise<{ id: string }> {
   await assertCollectionOwner(ownerId, collectionId);
+  const numbering = await resolveRefNumbering(collectionId, data.refNumbering ?? null);
   if (data.parentId) {
     const parent = await prisma.location.findUnique({
       where: { id: data.parentId },
@@ -249,6 +327,7 @@ export async function createLocation(
         parentId: data.parentId ?? null,
         description: data.description ?? null,
         assignable: data.assignable ?? true,
+        ...numbering,
       },
       select: { id: true },
     })
@@ -269,10 +348,17 @@ export async function updateLocation(
     parentId?: string | null;
     description?: string | null;
     assignable?: boolean;
+    /** Absent: left as it is. Null: back to the running counter. Nothing already written changes
+     * either way (#2928) — only what is suggested next. */
+    refNumbering?: LocationRefNumberingInput | null;
   }
 ): Promise<void> {
   const collectionId = await resolveLocationCollection(locationId);
   await assertCollectionOwner(ownerId, collectionId);
+  const numbering =
+    data.refNumbering === undefined
+      ? {}
+      : await resolveRefNumbering(collectionId, data.refNumbering);
 
   if (data.parentId) {
     const parent = await prisma.location.findUnique({
@@ -333,6 +419,7 @@ export async function updateLocation(
         parentId,
         description: data.description ?? null,
         ...(data.assignable !== undefined ? { assignable: data.assignable } : {}),
+        ...numbering,
       },
     })
     .catch((err: unknown) => rethrowCodeClash(err, collectionId, locationId, parentId, code));

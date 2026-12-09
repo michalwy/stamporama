@@ -198,6 +198,7 @@ model Collection {
   acceptanceProfiles AcceptanceProfile[]
   collageTemplates CollageTemplate[]
   refCardTemplates RefCardTemplate[]
+  refSchemes       RefScheme[]
   hawidStrips     HawidStrip[]
   stampSizePresets StampSizePreset[]
   buyerInvitationTemplates BuyerInvitationTemplate[]
@@ -936,6 +937,34 @@ model RefCardTemplate {
   @@unique([collectionId, name])
   @@index([collectionId])
   @@map("ref_card_template")
+}
+
+// How refs are numbered inside a stockbook (#2928): `PREFIX-PAGE-STRIP`, e.g. `K1-3-5` for page 3,
+// strip 5. A collection-level, named dictionary ("Klaser, 16 kart") so a stockbook is described once
+// and picked by every location of that make; each location keeps its own prefix. A location with no
+// scheme numbers its refs with the plain running counter (`A1`, `A2`, …), which has no settings and so
+// no row. **Referenced, not seeded**: editing a scheme changes what every location using it suggests
+// next — the owner's decision — and nothing already written, since refs live on the copies.
+model RefScheme {
+  id             String   @id @default(cuid())
+  collectionId   String
+  name           String
+  // One number for the whole stockbook (owner, 2026-12-09): a page with a different count is filed
+  // into a location of its own.
+  stripsPerPage  Int
+  // Optional limit in **cards**; a card has two pages, so the last page is `2 × cardCount`. Null is
+  // no limit.
+  cardCount      Int?
+  createdAt      DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  // A scheme in use is not deleted (the domain layer refuses and names the locations); Restrict is
+  // the backstop.
+  locations  Location[]
+
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("ref_scheme")
 }
 
 // The hawid strips this collection actually owns (#765) — the stock an album page's boxes are cut
@@ -8047,9 +8076,16 @@ model Location {
   // Grouping-only nodes (e.g. a cabinet) have `assignable = false`; leaf storage
   // that can hold copies (e.g. a stockbook) has `assignable = true`. Defaults true (#56).
   assignable   Boolean  @default(true)
+  // How refs are numbered here (#2928): null is the plain running counter, as every location had
+  // before; a scheme makes them `refPrefix-PAGE-STRIP`. The prefix is stored as typed rather than
+  // derived from the code, because the cards it is printed on are paper and must not change when
+  // the tree is reorganised. Set together with the scheme and cleared with it.
+  refSchemeId  String?
+  refPrefix    String?
   createdAt    DateTime @default(now())
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  refScheme  RefScheme? @relation(fields: [refSchemeId], references: [id], onDelete: Restrict)
   // Adjacency-list hierarchy (same pattern as `CollectionArea`). Deleting a location
   // with children or items is blocked in the domain layer; the FK is SetNull as a
   // backstop, matching `CollectionArea`.
@@ -8061,6 +8097,7 @@ model Location {
   movesIn    ItemLocationMove[] @relation("ItemLocationMoveTo")
 
   @@index([collectionId])
+  @@index([refSchemeId])
   @@map("location")
 }
 
