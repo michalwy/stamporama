@@ -658,11 +658,12 @@ Every offer carries its **own** photo configuration, seeded from its platform wh
 created and edited afterwards from the **⚙** button in the [Photos](#generating-the-photos) card's
 button row — beside **Generate**, where its effect is.
 
-The dialog opens with a one-line reminder of what the platform accepts (how many photos, longest
-edge, file size). Those are the platform's limits, not the offer's — change them on the
+The dialog opens with a one-line reminder of what the platform accepts (how many photos, file
+size, longest edge). Those are the platform's limits, not the offer's — change them on the
 [platform](platforms.md#offer-photos). Below that sit the settings that belong to this
 listing, in two columns — what is photographed and how each stamp is labelled on the left, how the
-photos are gathered into collages on the right:
+photos are gathered into collages on the right. Each field's hint is kept to one short line; hover
+the **ⓘ** beside a field for the rest:
 
 - **Sides to photograph** — *Front only*, *Back only*, *Front and back*, or *Front and back,
   paired*. The last two photograph the same scans and arrange them differently; see
@@ -685,11 +686,11 @@ photos are gathered into collages on the right:
   labelled A234" names exactly one copy; put something descriptive like `{catalog}` on the other
   side. Fill only one and it is centred instead. A copy with nothing to write for a side — no ref,
   say — simply leaves that side blank, and both blank leaves the stamp unlabelled. The text is drawn
-  at the size the **Label strip (%)** below sets and at no other: a long label is cut with an
+  at the size the **Label strip** below sets and at no other: a long label is cut with an
   ellipsis rather than shrunk. If yours come out cut, lower the strip percentage or write shorter
   templates.
-- **Collage** — **Grid**, **Shape** (automatic grid only), **Rows**, **Columns**, **Gap (%)**,
-  **Label strip (%)** and **Background**. **Grid** says how the two numbers are read: a **fixed grid** fills every row to the
+- **Collage** — **Grid**, **Shape** (automatic grid only), **Rows**, **Columns**, **Gap** (% of
+  the stamp), **Label strip** (% of the image) and **Background**. **Grid** says how the two numbers are read: a **fixed grid** fills every row to the
   column count, while **automatic** treats them as **Max rows** / **Max columns** and arranges each
   image from the stamps it actually holds — four stamps 2 × 2, five as 3 + 2 — so one setting suits a
   listing of any size. It reads their **sizes**, not just how many there are: a souvenir sheet among

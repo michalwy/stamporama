@@ -10,6 +10,7 @@ import {
   LabelWithError,
 } from "@/app/dialog-shell";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
+import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
 import { getCollageTemplatesAction } from "@/app/actions/collage-templates";
 import type { CollageTemplateData } from "@/lib/collage-templates";
 import {
@@ -56,8 +57,24 @@ const INPUT_STYLE: React.CSSProperties = {
 
 const HINT: React.CSSProperties = {
   display: "block",
-  marginTop: "0.25rem",
-  fontSize: "0.6875rem",
+  marginTop: "0.375rem",
+  fontSize: "0.75rem",
+  color: "var(--color-text-muted)",
+};
+
+/** A tick box with its ⓘ beside it rather than inside the label, so the icon does not toggle it. */
+const TICK_ROW: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "0.375rem",
+  marginBottom: "0.5rem",
+};
+
+/** A field's unit, written after its name in the label (#2934) instead of a hint under the input. */
+const LABEL_UNIT: React.CSSProperties = {
+  marginLeft: "0.375rem",
+  fontSize: "0.75rem",
+  fontWeight: 400,
   color: "var(--color-text-muted)",
 };
 
@@ -180,11 +197,6 @@ function TriStateCheckbox({
   );
 }
 
-/** How a platform limit reads when it states none. */
-function limitText(value: number | null, unit: string): string {
-  return value == null ? "no limit" : `${value}${unit}`;
-}
-
 function NumberField({
   id,
   name,
@@ -193,25 +205,33 @@ function NumberField({
   min,
   max,
   step = 1,
-  hint,
+  unit,
+  info,
   isPending,
   onChange,
 }: {
   id: string;
   name: string;
   label: string;
+  /** Written muted after the name (#2934). */
+  unit?: string;
+  /** The rest of what the field means, behind an ⓘ (#2934). */
+  info?: ReactNode;
   value: string;
   min: number;
   max: number;
   /** Whole numbers everywhere except the label strip, which needs tenths (#337). */
   step?: number;
-  hint?: string;
   isPending: boolean;
   onChange: (value: string) => void;
 }) {
   return (
     <div style={{ flex: 1 }}>
-      <LabelWithError htmlFor={id}>{label}</LabelWithError>
+      <LabelWithError htmlFor={id}>
+        {label}
+        {unit && <span style={LABEL_UNIT}>{unit}</span>}
+        {info && <> <InfoHint>{info}</InfoHint></>}
+      </LabelWithError>
       <input
         id={id}
         name={name}
@@ -224,7 +244,6 @@ function NumberField({
         disabled={isPending}
         style={INPUT_STYLE}
       />
-      {hint && <span style={HINT}>{hint}</span>}
     </div>
   );
 }
@@ -453,35 +472,45 @@ export function PhotoSettingsDialog({
               {/* The platform's own limits, stated not editable here: they describe what the platform
                   accepts, are read when photos are generated, and are changed on the platform itself. */}
               <p style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", margin: "0 0 1.25rem" }}>
-                {platformName} accepts {limitText(limits.maxPhotos, "")} photo
-                {limits.maxPhotos === 1 ? "" : "s"}, longest edge{" "}
-                {limitText(limits.maxPhotoEdge, " px")}, up to{" "}
-                {limitText(limits.maxPhotoFileSizeMib, " MiB")} each. Change those on the platform.
-                {bulk && " A change goes to every lot; a setting that differs by lot is left as each lot has it."}
+                <strong style={{ fontWeight: 600, color: "var(--color-text-secondary)" }}>
+                  {platformName} limits:
+                </strong>{" "}
+                {limits.maxPhotos == null
+                  ? "any number of photos"
+                  : `${limits.maxPhotos} photo${limits.maxPhotos === 1 ? "" : "s"}`}
+                {" · "}
+                {limits.maxPhotoFileSizeMib == null ? "any file size" : `${limits.maxPhotoFileSizeMib} MiB each`}
+                {" · "}
+                {limits.maxPhotoEdge == null ? "any edge length" : `longest edge ${limits.maxPhotoEdge} px`}{" "}
+                <InfoHint>Set on the platform, not here.</InfoHint>
+                {bulk && (
+                  <span style={{ display: "block", marginTop: "0.25rem" }}>
+                    A change goes to every lot; a setting that differs by lot stays as each lot has it.
+                  </span>
+                )}
               </p>
 
               {/* Covering symbols (#1665): the platform's rule unless this listing says otherwise. Read
                   live, so *follow* keeps tracking the platform. */}
-              <div style={{ marginBottom: "1.25rem" }}>
-                <LabelWithError htmlFor="offer-cover-symbols">Cover symbols</LabelWithError>
-                <select
-                  id="offer-cover-symbols"
-                  name="coverSymbols"
-                  value={coverSymbols}
-                  onChange={(e) => setCoverSymbols(e.target.value)}
-                  disabled={isPending}
-                  style={{ ...INPUT_STYLE, cursor: "pointer", maxWidth: "20rem" }}
-                >
-                  {coverSymbols === DIFFERS && <option value={DIFFERS}>{DIFFERS}</option>}
-                  <option value="">
-                    As {platformName} ({platformCoverSymbols ? "covered" : "not covered"})
-                  </option>
-                  <option value="on">Covered on this {subject}</option>
-                  <option value="off">Not covered on this {subject}</option>
-                </select>
-              </div>
-
               <div style={{ ...GRID_PAIRS, marginBottom: "1.25rem" }}>
+                <div style={{ minWidth: 0 }}>
+                  <LabelWithError htmlFor="offer-cover-symbols">Cover symbols</LabelWithError>
+                  <select
+                    id="offer-cover-symbols"
+                    name="coverSymbols"
+                    value={coverSymbols}
+                    onChange={(e) => setCoverSymbols(e.target.value)}
+                    disabled={isPending}
+                    style={{ ...INPUT_STYLE, cursor: "pointer" }}
+                  >
+                    {coverSymbols === DIFFERS && <option value={DIFFERS}>{DIFFERS}</option>}
+                    <option value="">
+                      As {platformName} ({platformCoverSymbols ? "covered" : "not covered"})
+                    </option>
+                    <option value="on">Covered on this {subject}</option>
+                    <option value="off">Not covered on this {subject}</option>
+                  </select>
+                </div>
                 <div style={{ minWidth: 0 }}>
                   <LabelWithError htmlFor="offer-photo-sides">Sides to photograph</LabelWithError>
                   <select
@@ -541,17 +570,18 @@ export function PhotoSettingsDialog({
                   margin: photoSides === "paired" ? "-0.75rem 0 0.375rem" : "-0.75rem 0 1.25rem",
                 }}
               >
-                Written under each stamp, one flush left and one flush right at the same size. A single
-                one is centred; both blank leaves the tiles unlabelled.
+                Under each stamp; a single label is centred, none leaves the tiles bare.
               </span>
               {/* Said here rather than in the option's name (#694): what pairing changes is the picture,
                   and the one thing worth knowing before generating is that a half-scanned copy still
                   appears — it is not the all-or-nothing rule the other modes follow. */}
               {photoSides === "paired" && (
                 <span style={{ ...HINT, display: "block", margin: "0 0 1.25rem" }}>
-                  Paired puts each stamp&rsquo;s two scans side by side in one cell under one label, so a
-                  group is a single image instead of a page of fronts and a page of backs. A copy scanned
-                  on one side only takes a narrower cell in the same collage.
+                  Paired: front and back side by side in one cell.{" "}
+                  <InfoHint>
+                    A group becomes one image instead of a page of fronts and a page of backs. A copy scanned
+                    on one side only takes a narrower cell.
+                  </InfoHint>
                 </span>
               )}
             </div>
@@ -567,7 +597,7 @@ export function PhotoSettingsDialog({
               {collageMode?.packaging === "one-set" ? (
                 preferSingles && <input type="hidden" name="preferSingles" value="on" />
               ) : (
-                <>
+                <div style={TICK_ROW}>
                   <label
                     style={{
                       display: "flex",
@@ -576,7 +606,6 @@ export function PhotoSettingsDialog({
                       fontSize: "0.8125rem",
                       color: "var(--color-text-secondary)",
                       cursor: isPending ? "default" : "pointer",
-                      marginBottom: "0.25rem",
                     }}
                   >
                     <TriStateCheckbox
@@ -588,12 +617,12 @@ export function PhotoSettingsDialog({
                     Single photos while {platformName}&rsquo;s limit allows
                     {preferSingles === null && ` (${DIFFERS.toLowerCase()})`}
                   </label>
-                  <span style={{ ...HINT, display: "block", margin: "0 0 1.25rem" }}>
+                  <InfoHint>
                     {limits.maxPhotos == null
                       ? `${platformName} states no photo limit, so every single-stamp set gets its own photo.`
-                      : `Single-stamp sets go up one per photo while the ${limits.maxPhotos} allowed last; whatever is left over is collaged. Off, they are always collaged.`}
-                  </span>
-                </>
+                      : `Single-stamp sets get a photo each while the ${limits.maxPhotos} photos last; the rest go into collages. Off: always collaged.`}
+                  </InfoHint>
+                </div>
               )}
 
               {/* Series on photos of their own (#1673): a set's copies grouped by checklist, each group
@@ -603,7 +632,7 @@ export function PhotoSettingsDialog({
               {collageMode?.packaging === "per-copy" ? (
                 groupByChecklist && <input type="hidden" name="groupByChecklist" value="on" />
               ) : (
-                <Tooltip content={`Every series this ${subject}'s set holds two or more stamps of gets photos of its own, in the series' order; the other stamps follow on photos of their own.`}>
+                <div style={{ ...TICK_ROW, marginBottom: 0 }}>
                   <label
                     style={{
                       display: "flex",
@@ -612,8 +641,6 @@ export function PhotoSettingsDialog({
                       fontSize: "0.8125rem",
                       color: "var(--color-text-secondary)",
                       cursor: isPending ? "default" : "pointer",
-                      marginBottom: "0.25rem",
-                      width: "fit-content",
                     }}
                   >
                     <TriStateCheckbox
@@ -625,7 +652,11 @@ export function PhotoSettingsDialog({
                     Group series on their own photos
                     {groupByChecklist === null && ` (${DIFFERS.toLowerCase()})`}
                   </label>
-                </Tooltip>
+                  <InfoHint>
+                    Every series this {subject}&rsquo;s set holds two or more stamps of gets photos of its own,
+                    in the series&rsquo; order; the other stamps follow on photos of their own.
+                  </InfoHint>
+                </div>
               )}
               {/* The group template's numbers travel in hidden fields whether or not the box is
                   ticked, so turning grouping off and on again keeps the template. */}
@@ -641,7 +672,7 @@ export function PhotoSettingsDialog({
                 value={groupCollage.collageLabelPercent}
               />
               {groupByChecklist && collageMode?.packaging !== "per-copy" ? (
-                <div style={{ margin: "0.5rem 0 1.25rem" }}>
+                <div style={{ margin: "0.75rem 0 1.25rem" }}>
                   <LabelWithError htmlFor="offer-group-collage-template">Series template</LabelWithError>
                   <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     {/* One-shot, like the picker below: it copies the numbers and falls back. */}
@@ -696,7 +727,16 @@ export function PhotoSettingsDialog({
               )}
 
               <div style={{ marginBottom: "1rem" }}>
-                <LabelWithError htmlFor="offer-collage-template">Copy from template</LabelWithError>
+                <LabelWithError htmlFor="offer-collage-template">
+                  Copy from template{" "}
+                  <InfoHint>
+                    {bulk
+                      ? "Copies the template's numbers into the fields below, for every lot. Later template edits leave the lots alone."
+                      : collageMode
+                        ? "Copies the template's numbers into the fields below, where you can adjust them for this collage."
+                        : "Copies the template's numbers into the fields below. Later template edits don't change this offer."}
+                  </InfoHint>
+                </LabelWithError>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                   {/* A one-shot picker, not a stored reference: choosing a template copies its numbers
                       into the fields below and the select falls back to its placeholder. */}
@@ -738,13 +778,6 @@ export function PhotoSettingsDialog({
                     Clear
                   </button>
                 </div>
-                <span style={HINT}>
-                  {bulk
-                    ? "Copies the template's numbers into the fields below, for every lot. Editing the template later leaves the lots alone."
-                    : collageMode
-                      ? "Copies the template's numbers into the fields below, where you can adjust them for this collage."
-                      : "Copies the template's numbers into the fields below, where you can adjust them for this listing. Editing the template later leaves this offer alone."}
-                </span>
               </div>
 
               {/* The lots' collages differ (#2032): no numbers to show until a template gives them all
@@ -818,31 +851,32 @@ export function PhotoSettingsDialog({
                     />
                   </div>
 
-                  <div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+                  <div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-end" }}>
                     <NumberField
                       id="offer-collage-gap"
                       name="collageGapPercent"
-                      label="Gap (%)"
+                      label="Gap"
+                      unit="% of stamp"
                       value={collage.collageGapPercent}
                       min={MIN_COLLAGE_PERCENT}
                       max={MAX_COLLAGE_PERCENT}
-                      hint="Of the stamp."
                       isPending={isPending}
                       onChange={(v) => set("collageGapPercent", v)}
                     />
                     <NumberField
                       id="offer-collage-strip"
                       name="collageLabelPercent"
-                      label="Label strip (%)"
+                      label="Label strip"
+                      unit="% of image"
                       value={collage.collageLabelPercent}
                       min={MIN_COLLAGE_LABEL_PERCENT}
                       max={MAX_COLLAGE_LABEL_PERCENT}
                       step={COLLAGE_LABEL_STEP}
-                      hint="Of the image, and the label size. Tenths allowed; 0 for none."
+                      info="Also sets the label size. Tenths allowed; 0 for no labels."
                       isPending={isPending}
                       onChange={(v) => set("collageLabelPercent", v)}
                     />
-                    <div style={{ flex: 1 }}>
+                    <div>
                       <LabelWithError htmlFor="offer-collage-background">Background</LabelWithError>
                       {/* The colour travels in a hidden field so an untouched picker stays *blank*: a colour
                           input always reports a value, which would make "no collage yet" impossible to save. */}
@@ -858,14 +892,14 @@ export function PhotoSettingsDialog({
                     </div>
                   </div>
 
-                  <p style={{ fontSize: "0.6875rem", color: "var(--color-text-muted)", margin: "0.75rem 0 0" }}>
-                    {collage.collageGridMode === "auto"
-                      ? "The two numbers are limits only — each image is arranged from the stamps it actually holds, so a listing of four and one of nine both come out evenly."
-                      : "Every row is filled to the number of columns, and the last row is as short as it needs to be."}{" "}
-                    Their product is how many stamps go on one image either way, and it is a maximum rather
-                    than a frame — fewer stamps make a smaller collage. {collageMode
-                      ? "A collage needs them filled in."
-                      : `Leave the numbers blank for no collage on this ${subject} yet.`}
+                  <p style={{ ...HINT, margin: "0.75rem 0 0" }}>
+                    Up to rows × columns stamps per image.{" "}
+                    {collageMode ? "A collage needs them filled in." : "Blank: no collage yet."}{" "}
+                    <InfoHint>
+                      {collage.collageGridMode === "auto"
+                        ? "The numbers are limits, not a frame: each image is arranged from the stamps it holds, so four and nine both come out evenly, and fewer stamps make a smaller collage."
+                        : "Every row is filled to the number of columns and the last row is as short as it needs to be; fewer stamps make a smaller collage."}
+                    </InfoHint>
                   </p>
                 </>
               )}
