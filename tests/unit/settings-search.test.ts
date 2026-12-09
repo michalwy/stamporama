@@ -45,6 +45,7 @@ const SOURCES: Partial<Record<SettingsEntryKey, readonly string[]>> = {
   philasearch: ["platform-fields.tsx"],
   direct: ["platform-fields.tsx"],
   "auction-reminder": ["auction-reminder-panel.tsx"],
+  "buyer-messages": ["buyer-messages-panel.tsx"],
   colnect: [
     "colnect-settings-page.tsx",
     "colnect-catalogs-panel.tsx",

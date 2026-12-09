@@ -286,6 +286,13 @@ Colnect's *Submit*.** It is §12's contract for a second form. The first message
 invitation, started from *Ask the buyer* (only there, the owner's word), with built-in wording per
 page language (`SaleShareLabels.invitationMessage`), never the collector's own text.
 
+**Amended 2026-12-09 (#2926):** the owner reversed the last point the same day — "Te teksty
+wiadomości wysyłanych do kupującego zróbmy jednak konfigurowalne." The collection now keeps its own
+invitation per page language (`BuyerInvitationTemplate`, edited in Settings → Buyer messages), with
+the placeholders `{link}`, `{expires}` and `{buyer}`; a language with no text of its own reads the
+built-in one, which stays the default (`buyer-invitation-rules.ts`). Only the words change: the form
+is still filled, never sent, and only on the collector's click.
+
 - The compose page is phpBB's (`/<lang>/forums/ucp.php?i=pm&mode=compose`), with Colnect's `ask`
   parameter: base64 of `{"to_uid","mode":"trans","trans"}`. Opened with it, Colnect writes the
   recipient (`address_list[u][<uid>]`), the subject (`Transaction <code>`) and a first line ending in

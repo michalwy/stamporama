@@ -1571,6 +1571,7 @@ export function SaleDetailPanel({
           pendingCount={pendingSetCount}
           colnectMessage={sale.colnectMessage}
           buyerName={sale.buyerName}
+          invitationTemplates={sale.buyerInvitationTemplates}
           onClose={() => {
             if (!isPending) {
               setDialog({ kind: "none" });

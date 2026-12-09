@@ -27,7 +27,8 @@ import {
 } from "@/app/c/[collectionSlug]/auctions/auction-format";
 import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-visits";
 import { languageLabel, normalizeLanguage } from "@/lib/languages";
-import { hasSaleShareLabels, SALE_SHARE_LANGUAGES, saleShareInvitation } from "@/lib/sale-share-labels";
+import { hasSaleShareLabels, SALE_SHARE_LANGUAGES } from "@/lib/sale-share-labels";
+import { renderBuyerInvitation, type BuyerInvitationTemplates } from "@/lib/buyer-invitation-rules";
 import { defaultSaleShareExpiry } from "@/lib/sale-share-rules";
 import type { ColnectMessageTarget } from "@/lib/colnect-buyer-message-rules";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
@@ -60,7 +61,8 @@ import { BuyerMessageHandoffNode, useAssistantBuyerMessage } from "./write-buyer
 //
 // **Write on Colnect** (#2919) sits beside *Copy* on a Colnect sale: the Assistant opens Colnect's own
 // private-message form to the buyer about this transaction and writes the invitation into it, in the
-// language chosen here, built in (the owner, 2026-12-09). It fills and stops; the collector presses
+// language chosen here — the collection's own text for that language from Settings → Buyer messages,
+// else the built-in one (the owner, 2026-12-09, #2926). It fills and stops; the collector presses
 // Colnect's *Submit*. Only here, not on the sale page (the owner, 2026-12-09).
 
 const INPUT_STYLE: React.CSSProperties = {
@@ -237,6 +239,7 @@ export function SaleShareDialog({
   pendingCount,
   colnectMessage = null,
   buyerName = null,
+  invitationTemplates = {},
   onClose,
   onChanged,
 }: {
@@ -244,8 +247,11 @@ export function SaleShareDialog({
   saleId: string;
   /** Where *Write on Colnect* goes (#2919), or null on a sale it is not offered for. */
   colnectMessage?: ColnectMessageTarget | null;
-  /** The buyer's name, for the sentences the Assistant reports. */
+  /** The buyer's name, for the sentences the Assistant reports and the invitation's `{buyer}`. */
   buyerName?: string | null;
+  /** The collection's own invitation texts by language (#2926); a language not here reads the
+   *  built-in one. */
+  invitationTemplates?: BuyerInvitationTemplates;
   /** The link this sale already has, or null. */
   share: SaleShareState | null;
   /** What the language selector opens on for a new link (#2759): the buyer contact's language, else
@@ -264,6 +270,9 @@ export function SaleShareDialog({
   // The URL of a link minted in this session. Kept apart from the one read off the sale only so the
   // address is on screen the instant it is minted, ahead of the refetch behind the dialog.
   const [minted, setMinted] = useState<string | null>(null);
+  // The expiry a link minted in this session was given, for the invitation's `{expires}` ahead of the
+  // refetch, as `minted` is for its address.
+  const [mintedExpiry, setMintedExpiry] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -311,6 +320,7 @@ export function SaleShareDialog({
         const result = await createSaleShareLinkAction(saleId, expiresAt, language);
         if (result.status === "success") {
           setMinted(`${window.location.origin}/s/${result.token}`);
+          setMintedExpiry(expiresAt || null);
           setConfirmRegenerate(false);
           setCopied(false);
           onChanged();
@@ -332,6 +342,7 @@ export function SaleShareDialog({
   const link = minted ?? (share?.address.readable ? `${origin}/s/${share.address.token}` : null);
   const unreadable = !link && share && !share.address.readable ? share.address.reason : null;
 
+  const savedExpiry = minted ? mintedExpiry : (share?.expiresAt ?? null);
   const writing = buyerMessage.handoff?.state === "running";
   const writeHint = assistantHint({ blockerCount: 0, present: assistantPresent, busy: false, act: "write to the buyer" });
 
@@ -342,7 +353,14 @@ export function SaleShareDialog({
       collectionId,
       orderUrl: colnectMessage.orderUrl,
       composeUrl: colnectMessage.composeUrl,
-      body: saleShareInvitation(language, link),
+      // The expiry the link has as saved — not one typed into *Expires* and not saved yet, which the
+      // buyer's page would not show.
+      body: renderBuyerInvitation(invitationTemplates, {
+        language,
+        link,
+        expiresAt: savedExpiry ? new Date(savedExpiry) : null,
+        buyerName,
+      }),
       label: buyerName ? `the buyer ${buyerName}` : "the buyer",
     });
   }
@@ -434,7 +452,7 @@ export function SaleShareDialog({
                       <Tooltip
                         content={
                           writeHint ??
-                          "Open a Colnect message to the buyer about this transaction, with the link and a short invitation in the language chosen below. Nothing is sent: you read it there and press Colnect's Submit."
+                          "Open a Colnect message to the buyer about this transaction, with the link and the invitation for the language chosen below — yours from Settings → Buyer messages, else the built-in one. Nothing is sent: you read it there and press Colnect's Submit."
                         }
                       >
                         <button

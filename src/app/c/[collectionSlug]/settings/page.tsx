@@ -23,6 +23,7 @@ import { getColnectListMappings } from "@/lib/colnect-list-sync";
 import { getAllegroConnectionStatus } from "@/lib/allegro-connection";
 import { getMailSettings } from "@/lib/mail/messages";
 import { getAuctionReminderSettings } from "@/lib/auction-reminder";
+import { readBuyerInvitationTemplates } from "@/lib/buyer-invitation-templates";
 import { getValuationMethodRoles } from "@/lib/valuation-methods";
 import { listAllegroListingProfiles } from "@/lib/allegro-listing-profile";
 import { listAllegroLearnedCategories } from "@/lib/allegro-category";
@@ -125,6 +126,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
     mailSettings,
     auctionReminder,
     valuationMethodRoles,
+    buyerInvitationTemplates,
   ] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
     getCatalogSettingsTree(session.user.id, collection.id),
@@ -167,6 +169,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
     getMailSettings(session.user.id, collection.id),
     getAuctionReminderSettings(session.user.id, collection.id),
     getValuationMethodRoles(session.user.id, collection.id),
+    readBuyerInvitationTemplates(session.user.id, collection.id),
   ]);
 
   return (
@@ -242,6 +245,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
           mcpUrl={baseUrl ? mcpResourceUrl(baseUrl) : null}
           mailSettings={mailSettings}
           auctionReminder={auctionReminder}
+          buyerInvitationTemplates={buyerInvitationTemplates}
           duplicateCatalogMode={collection.duplicateCatalogMode === "block" ? "block" : "warn"}
           valuationMethod={
             isValuationMethod(collection.valuationMethod)

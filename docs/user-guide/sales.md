@@ -767,6 +767,17 @@ the sale's transaction link; the buyer's Colnect user number, read when the tran
 lets the Assistant go straight to the form, and without it the Assistant goes through the transaction
 page's own *send a message* link.
 
+**The invitation's wording is yours to change**, per language, in **Settings → Buyer messages**. Each
+language of the copy-choice page has its own field; one left empty uses the built-in text, which the
+field shows greyed, and **Use the built-in text** brings a language back to it. A text is saved when
+you leave its field. Three placeholders are filled in when the message is written: `{link}` — the
+page's address; `{expires}` — when the link expires, written in the buyer's language (as the page's
+own countdown writes it, in your time zone), empty for a link without an expiry; and `{buyer}` — the
+buyer's name, empty when the sale has no buyer contact. Anything else in braces stays as you typed it,
+and the field warns about it. The message uses the expiry the link has **as saved** — an expiry typed
+into the dialog and not saved yet is not in it. A language the page has no words in uses your English
+text, or the built-in English one.
+
 Each unit is headed by what the buyer bought. The **main catalogue number** (your area's leading
 catalogue, the one that names the copy in the app) comes first, larger and highlighted, with the
 catalogue and the number as two separate parts of one chip (`Fi` | `PL-ON GG 23`). The stamp's

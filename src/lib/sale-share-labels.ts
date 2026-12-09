@@ -110,10 +110,12 @@ export interface SaleShareLabels {
   /** The language switcher's label. */
   language: string;
   /**
-   * The private message that invites the buyer to this page (#2919), written into Colnect's own
-   * message form by *Write on Colnect* in *Ask the buyer* for the collector to read and send. Plain
-   * text with `{link}` where the page's address goes; built in, never the collector's own words (the
-   * owner, 2026-12-09), and impersonal like the page (#2766).
+   * The built-in private message that invites the buyer to this page (#2919), written into Colnect's
+   * own message form by *Write on Colnect* in *Ask the buyer* for the collector to read and send.
+   * Plain text with `{link}` where the page's address goes, impersonal like the page (#2766). The
+   * collector's own text for a language, set in Settings → Buyer messages, replaces it (the owner,
+   * 2026-12-09, #2926); this is what a language with none reads. Rendered by
+   * `buyer-invitation-rules.ts`.
    */
   invitationMessage: string;
 }
@@ -670,10 +672,4 @@ export function saleShareLanguageName(code: string): string {
 /** `{n}` filled in. */
 export function fillCount(template: string, n: number): string {
   return template.replace("{n}", String(n));
-}
-
-/** The private message inviting the buyer to the page (#2919), in `language` (English where the page
- *  has no words in it), with the page's address in place of `{link}`. */
-export function saleShareInvitation(language: string | null | undefined, link: string): string {
-  return saleShareLabels(language).invitationMessage.replace("{link}", link);
 }
