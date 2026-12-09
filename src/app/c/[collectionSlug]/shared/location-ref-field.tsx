@@ -123,7 +123,7 @@ export function LocationRefField({
   /** A stockbook's numbering (#2928): the wording speaks of strips, and a ref that does not fit the
    *  scheme is warned about — never refused, the ref being free text. */
   const scheme = usage.data?.scheme ?? null;
-  const misfit = scheme && locationId ? stockbookRefProblem(trimmed, scheme, scheme.name) : null;
+  const misfit = scheme && locationId ? stockbookRefProblem(trimmed, scheme, scheme.name ?? "this stockbook") : null;
 
   return (
     <div>

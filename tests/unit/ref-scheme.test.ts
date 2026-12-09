@@ -52,6 +52,16 @@ describe("parseStockbookRef / formatStockbookRef", () => {
     assert.equal(parseStockbookRef("K1-0-5", "K1"), null);
   });
 
+  it("reads and writes bare PAGE-STRIP with no prefix (#2940)", () => {
+    assert.equal(formatStockbookRef("", { page: 3, strip: 8 }), "3-8");
+    assert.equal(formatStockbookRef("  ", { page: 3, strip: 8 }), "3-8");
+    assert.deepEqual(parseStockbookRef(" 03 - 8 ", ""), { page: 3, strip: 8 });
+    assert.equal(parseStockbookRef("K1-3-8", ""), null);
+    assert.equal(parseStockbookRef("A147", ""), null);
+    assert.equal(parseStockbookRef("3", ""), null);
+    assert.equal(parseStockbookRef("0-8", ""), null);
+  });
+
   it("allows a prefix with a dash and digits of its own", () => {
     assert.deepEqual(parseStockbookRef("K-1-3-5", "K-1"), { page: 3, strip: 5 });
   });
@@ -149,6 +159,13 @@ describe("currentStockbookRef", () => {
 });
 
 describe("stockbookRefProblem", () => {
+  it("names the bare shape when the stockbook has no prefix (#2940)", () => {
+    const bare: StockbookRefScheme = { prefix: "", stripsPerPage: 8, cardCount: 16 };
+    assert.equal(stockbookRefProblem("4-8", bare, "this stockbook"), null);
+    assert.match(stockbookRefProblem("A147", bare, "this stockbook") ?? "", /read as page-strip/);
+    assert.deepEqual(freeStockbookRefs(bare, ["1-1"], 2), ["1-2", "1-3"]);
+  });
+
   it("accepts a strip of the scheme, and a blank ref", () => {
     assert.equal(stockbookRefProblem("K1-4-8", K1, "Klaser, 16 kart"), null);
     assert.equal(stockbookRefProblem("  ", K1, "Klaser, 16 kart"), null);
@@ -176,9 +193,10 @@ describe("refSchemeShapeProblem / refPrefixProblem", () => {
     assert.ok(refSchemeShapeProblem({ stripsPerPage: 8, cardCount: 0 }));
   });
 
-  it("wants a prefix", () => {
+  it("takes a prefix or none (#2940), but not an over-long one", () => {
     assert.equal(refPrefixProblem("K1"), null);
-    assert.ok(refPrefixProblem("  "));
+    assert.equal(refPrefixProblem("  "), null);
+    assert.ok(refPrefixProblem("K".repeat(21)));
   });
 });
 

@@ -16,7 +16,12 @@ import {
   type LocationRefSchemeInfo,
   type LocationRefUsage,
 } from "./location-ref";
-import { currentStockbookRef, firstFreeStockbookRef, refPrefixProblem } from "./ref-scheme";
+import {
+  currentStockbookRef,
+  firstFreeStockbookRef,
+  refPrefixProblem,
+  refSchemeShapeProblem,
+} from "./ref-scheme";
 
 // The shape of a location's ref usage is declared beside the ordering and the counter that build
 // it (`location-ref.ts`), because the two dialogs that read it are client code and this module is
@@ -62,8 +67,11 @@ export interface LocationData {
   assignable: boolean;
   /** The stockbook scheme its refs are numbered by (#2928), or null for the running counter. */
   refSchemeId: string | null;
-  /** The prefix its stockbook refs carry (`K1` in `K1-3-5`), set together with the scheme. */
+  /** The prefix its stockbook refs carry (`K1` in `K1-3-5`); optional (#2940). */
   refPrefix: string | null;
+  /** Its own stockbook numbers (#2940), set instead of a scheme; null otherwise. */
+  refStripsPerPage: number | null;
+  refCardCount: number | null;
   /** Copies directly assigned to this location (not counting descendants). */
   itemCount: number;
   childCount: number;
@@ -86,6 +94,8 @@ export async function getLocations(
       assignable: true,
       refSchemeId: true,
       refPrefix: true,
+      refStripsPerPage: true,
+      refCardCount: true,
       _count: { select: { items: true, children: true } },
     },
   });
@@ -99,6 +109,8 @@ export async function getLocations(
     assignable: l.assignable,
     refSchemeId: l.refSchemeId,
     refPrefix: l.refPrefix,
+    refStripsPerPage: l.refStripsPerPage,
+    refCardCount: l.refCardCount,
     itemCount: l._count.items,
     childCount: l._count.children,
   }));
@@ -126,6 +138,8 @@ export async function getLocationRefUsage(
     select: {
       collectionId: true,
       refPrefix: true,
+      refStripsPerPage: true,
+      refCardCount: true,
       refScheme: { select: { name: true, stripsPerPage: true, cardCount: true } },
     },
   });
@@ -182,19 +196,32 @@ export async function getLocationRefUsage(
  * in another shape. */
 const RECENT_FILINGS_READ = 20;
 
-/** A location's stockbook numbering, or null for the running counter (#2928). A scheme with no
- * prefix cannot count — the save refuses that pair — so it reads as the counter rather than failing. */
+/** A location's stockbook numbering, or null for the running counter (#2928): a saved scheme, or
+ * the location's own numbers (#2940). The prefix may be empty (#2940). */
 export function locationRefSchemeInfo(location: {
   refPrefix: string | null;
+  refStripsPerPage?: number | null;
+  refCardCount?: number | null;
   refScheme: { name: string; stripsPerPage: number; cardCount: number | null } | null;
 }): LocationRefSchemeInfo | null {
-  if (!location.refScheme || !location.refPrefix?.trim()) return null;
-  return {
-    name: location.refScheme.name,
-    prefix: location.refPrefix.trim(),
-    stripsPerPage: location.refScheme.stripsPerPage,
-    cardCount: location.refScheme.cardCount,
-  };
+  const prefix = location.refPrefix?.trim() ?? "";
+  if (location.refScheme) {
+    return {
+      name: location.refScheme.name,
+      prefix,
+      stripsPerPage: location.refScheme.stripsPerPage,
+      cardCount: location.refScheme.cardCount,
+    };
+  }
+  if (location.refStripsPerPage != null) {
+    return {
+      name: null,
+      prefix,
+      stripsPerPage: location.refStripsPerPage,
+      cardCount: location.refCardCount ?? null,
+    };
+  }
+  return null;
 }
 
 /**
@@ -263,27 +290,39 @@ async function rethrowCodeClash(
   throw err;
 }
 
-/** A location's stockbook numbering as a form or a tool states it (#2928). */
-export interface LocationRefNumberingInput {
-  refSchemeId: string;
-  refPrefix: string;
-}
+/** A location's stockbook numbering as a form or a tool states it: a saved scheme (#2928), or the
+ * location's own numbers (#2940). The prefix may be blank. */
+export type LocationRefNumberingInput = { refPrefix: string } & (
+  | { refSchemeId: string }
+  | { stripsPerPage: number; cardCount: number | null }
+);
 
-/** The two columns a numbering choice writes: both set for a stockbook scheme of this collection with
- * a usable prefix, both null for the running counter. */
+/** The columns a numbering choice writes: a scheme of this collection, or own numbers, each with its
+ * optional prefix (blank is stored as null); all null for the running counter. */
 async function resolveRefNumbering(
   collectionId: string,
   input: LocationRefNumberingInput | null
-): Promise<{ refSchemeId: string | null; refPrefix: string | null }> {
-  if (!input) return { refSchemeId: null, refPrefix: null };
-  const scheme = await prisma.refScheme.findUnique({
-    where: { id: input.refSchemeId },
-    select: { collectionId: true },
-  });
-  if (!scheme || scheme.collectionId !== collectionId) throw new Error("Ref scheme not found.");
-  const problem = refPrefixProblem(input.refPrefix);
-  if (problem) throw new Error(problem);
-  return { refSchemeId: input.refSchemeId, refPrefix: input.refPrefix.trim() };
+): Promise<{
+  refSchemeId: string | null;
+  refPrefix: string | null;
+  refStripsPerPage: number | null;
+  refCardCount: number | null;
+}> {
+  if (!input) return { refSchemeId: null, refPrefix: null, refStripsPerPage: null, refCardCount: null };
+  const prefixProblem = refPrefixProblem(input.refPrefix);
+  if (prefixProblem) throw new Error(prefixProblem);
+  const refPrefix = input.refPrefix.trim() || null;
+  if ("refSchemeId" in input) {
+    const scheme = await prisma.refScheme.findUnique({
+      where: { id: input.refSchemeId },
+      select: { collectionId: true },
+    });
+    if (!scheme || scheme.collectionId !== collectionId) throw new Error("Ref scheme not found.");
+    return { refSchemeId: input.refSchemeId, refPrefix, refStripsPerPage: null, refCardCount: null };
+  }
+  const shapeProblem = refSchemeShapeProblem(input);
+  if (shapeProblem) throw new Error(shapeProblem);
+  return { refSchemeId: null, refPrefix, refStripsPerPage: input.stripsPerPage, refCardCount: input.cardCount };
 }
 
 export async function createLocation(

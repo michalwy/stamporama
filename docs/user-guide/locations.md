@@ -80,10 +80,17 @@ refs read *prefix-page-strip*: `K1-3-5` is strip 5 on page 3 of the stockbook wi
 is one side of a card, so a card holds pages 1 and 2, the next card pages 3 and 4, and so on.
 
 1. Describe the stockbook once, in [Settings → Ref numbering](collections.md#ref-numbering): how many
-   strips a page has and, optionally, how many cards the stockbook has.
-2. In the location's **Edit** dialog, under **Ref numbering**, pick the scheme and set the location's
-   **Prefix**. The prefix is proposed from the location's code and kept as you save it — it is printed
-   on the cards, so moving or recoding the location later does not change it.
+   strips a page has and, optionally, how many cards the stockbook has. (**Manage schemes** in the
+   location's dialog takes you there.)
+2. In the location's **Edit** dialog, under **Ref numbering**, pick the scheme. Its strips per page and
+   cards show beside it, greyed out — they are changed in Settings, for every location using it.
+3. Optionally set the location's **Prefix**. It is proposed from the location's code and kept as you
+   save it — it is printed on the cards, so moving or recoding the location later does not change it.
+   Leave it empty and the refs are just page and strip: `3-8`.
+
+**A one-off stockbook needs no scheme**: pick **Stockbook — own numbers** instead and type its
+**Strips per page** and, optionally, **Cards** right in the location's dialog. They belong to that
+location only.
 
 The section appears only for a location that **can hold copies**. Switching a location's numbering
 — to a scheme, to another one, or back to **Counter** — rewrites nothing: refs already on copies stay

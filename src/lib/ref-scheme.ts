@@ -12,7 +12,7 @@
 //   strip of it, and is warned about rather than refused.
 
 /** What a location numbered by a stockbook scheme needs to count: its own prefix and the scheme's
- * shape. */
+ * shape. The prefix may be empty (#2940, the owner): the refs are then bare `PAGE-STRIP`. */
 export interface StockbookRefScheme {
   prefix: string;
   stripsPerPage: number;
@@ -51,13 +51,21 @@ export function stripCountOf(scheme: RefSchemeShape): number | null {
   return last == null ? null : last * scheme.stripsPerPage;
 }
 
-/** `K1-3-5`. The separator is fixed: one way of writing a strip is what lets a typed ref, a printed
- * card and the next suggestion be compared at all. */
+/** `K1-3-5`, or `3-5` with no prefix (#2940). The separator is fixed: one way of writing a strip is
+ * what lets a typed ref, a printed card and the next suggestion be compared at all. */
 export function formatStockbookRef(prefix: string, address: StripAddress): string {
-  return `${prefix.trim()}-${address.page}-${address.strip}`;
+  const p = prefix.trim();
+  return `${p ? `${p}-` : ""}${address.page}-${address.strip}`;
+}
+
+/** How a ref looks to the collector: `K1-page-strip`, or `page-strip` with no prefix. */
+export function stockbookRefShape(prefix: string): string {
+  const p = prefix.trim();
+  return `${p ? `${p}-` : ""}page-strip`;
 }
 
 const ADDRESS_PATTERN = /^\s*-\s*0*(\d{1,6})\s*-\s*0*(\d{1,6})\s*$/;
+const BARE_ADDRESS_PATTERN = /^\s*0*(\d{1,6})\s*-\s*0*(\d{1,6})\s*$/;
 
 /**
  * Read `ref` as a strip of the stockbook with `prefix`, or null when it is not one: another prefix,
@@ -68,9 +76,14 @@ const ADDRESS_PATTERN = /^\s*-\s*0*(\d{1,6})\s*-\s*0*(\d{1,6})\s*$/;
 export function parseStockbookRef(ref: string, prefix: string): StripAddress | null {
   const p = prefix.trim();
   const r = ref.trim();
-  if (!p || r.length <= p.length) return null;
-  if (r.slice(0, p.length).toLocaleLowerCase() !== p.toLocaleLowerCase()) return null;
-  const m = ADDRESS_PATTERN.exec(r.slice(p.length));
+  let m: RegExpExecArray | null;
+  if (!p) {
+    m = BARE_ADDRESS_PATTERN.exec(r);
+  } else {
+    if (r.length <= p.length) return null;
+    if (r.slice(0, p.length).toLocaleLowerCase() !== p.toLocaleLowerCase()) return null;
+    m = ADDRESS_PATTERN.exec(r.slice(p.length));
+  }
   if (!m) return null;
   const page = Number(m[1]);
   const strip = Number(m[2]);
@@ -98,7 +111,7 @@ export function stockbookRefProblem(
   if (!trimmed) return null;
   const a = parseStockbookRef(trimmed, scheme.prefix);
   if (!a) {
-    return `${trimmed} does not read as ${scheme.prefix.trim()}-page-strip, the numbering of ${schemeName}.`;
+    return `${trimmed} does not read as ${stockbookRefShape(scheme.prefix)}, the numbering of ${schemeName}.`;
   }
   if (a.strip > scheme.stripsPerPage) {
     return `${trimmed} does not fit ${schemeName}: a page has ${scheme.stripsPerPage} ${
@@ -242,11 +255,11 @@ export function refSchemeShapeProblem(shape: { stripsPerPage: number; cardCount:
   return null;
 }
 
-/** Why a location's prefix cannot be saved with a stockbook scheme, or null. Required, since a strip
- * address with no prefix cannot tell two stockbooks' cards apart. */
+/** Why a location's prefix cannot be saved with a stockbook scheme, or null. Optional (#2940, the
+ * owner): a collector with one stockbook needs nothing in front of `3-8`; telling two stockbooks'
+ * cards apart is then theirs to do. */
 export function refPrefixProblem(prefix: string): string | null {
   const p = prefix.trim();
-  if (!p) return "A stockbook needs a prefix, such as K1.";
   if (p.length > MAX_REF_PREFIX_LENGTH) return `A prefix is at most ${MAX_REF_PREFIX_LENGTH} characters.`;
   return null;
 }
@@ -259,3 +272,7 @@ export const MAX_REF_PREFIX_LENGTH = 20;
 export function suggestRefPrefix(code: string): string {
   return code.trim();
 }
+
+/** The Location dialog's *Ref numbering* value for the location's own stockbook numbers (#2940) —
+ * not a scheme id, which is a cuid and never this word. */
+export const OWN_REF_NUMBERS = "own";

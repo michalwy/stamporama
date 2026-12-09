@@ -193,8 +193,9 @@ export interface LocationRefUsage {
 
 /** A location's stockbook numbering as the ref field and the sheet read it (#2928). */
 export interface LocationRefSchemeInfo extends StockbookRefScheme {
-  /** The scheme's name, for the sentences that say a ref does not fit it. */
-  name: string;
+  /** The scheme's name, for the sentences that say a ref does not fit it; null for a location's own
+   *  numbers (#2940), which have no name. */
+  name: string | null;
 }
 
 /** How a ref field reads right now, given what the collector has typed and what the location holds. */
