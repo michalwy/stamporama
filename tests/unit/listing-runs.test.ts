@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   cancelQueuedListings,
   enqueueListingRuns,
+  gatherRemainingPages,
+  LISTING_PHOTO_LOOKAHEAD,
   listingQueueBusy,
   listingRunLabel,
   listingRunSummary,
@@ -70,18 +72,60 @@ describe("the listing queue (#2816)", () => {
 
 describe("the photos made ahead (#2832)", () => {
   const d = { offerId: "d", offerNo: 4 };
-  it("asks for the next two waiting offers while one is open, once each", () => {
+  it("asks for the next waiting offers up to the lookahead while one is open, once each", () => {
     let runs = enqueueListingRuns([], [a, b, c, d]);
-    assert.deepEqual(listingRunsToPrefetch(runs, new Set()), [], "nothing before the first form opens");
+    assert.deepEqual(listingRunsToPrefetch(runs, new Set(), 2), [], "nothing before the first form opens");
     runs = patchListingRun(runs, "a", { status: "running" });
-    assert.deepEqual(listingRunsToPrefetch(runs, new Set()), ["b", "c"]);
-    assert.deepEqual(listingRunsToPrefetch(runs, new Set(["b"])), ["c"]);
+    assert.deepEqual(listingRunsToPrefetch(runs, new Set(), 2), ["b", "c"]);
+    assert.deepEqual(listingRunsToPrefetch(runs, new Set(["b"]), 2), ["c"]);
     runs = patchListingRun(patchListingRun(runs, "a", { status: "done" }), "b", { status: "running" });
-    assert.deepEqual(listingRunsToPrefetch(runs, new Set(["b", "c"])), ["d"]);
+    assert.deepEqual(listingRunsToPrefetch(runs, new Set(["b", "c"]), 2), ["d"]);
+  });
+  it("runs five offers ahead by default (#2930, the owner on 2026-12-09)", () => {
+    assert.equal(LISTING_PHOTO_LOOKAHEAD, 5);
+    const more = ["e", "f", "g", "h"].map((offerId, i) => ({ offerId, offerNo: 5 + i }));
+    const runs = patchListingRun(enqueueListingRuns([], [a, b, c, d, ...more]), "a", { status: "running" });
+    assert.deepEqual(listingRunsToPrefetch(runs, new Set()), ["b", "c", "d", "e", "f"]);
   });
   it("asks for nothing once the waiting ones are cancelled", () => {
     let runs = patchListingRun(enqueueListingRuns([], [a, b, c]), "a", { status: "running" });
     runs = cancelQueuedListings(runs);
     assert.deepEqual(listingRunsToPrefetch(runs, new Set()), []);
+  });
+});
+
+describe("List all gathers the rest of the list outside the list's query (#2930)", () => {
+  const o = (id: string) => ({ id });
+  it("appends the pages after the cursor in order", async () => {
+    const pages: Record<string, { items: { id: string }[]; nextCursor: string | null }> = {
+      "2": { items: [o("c"), o("d")], nextCursor: "4" },
+      "4": { items: [o("e")], nextCursor: null },
+    };
+    const asked: string[] = [];
+    const all = await gatherRemainingPages([o("a"), o("b")], "2", async (cursor) => {
+      asked.push(cursor);
+      return pages[cursor];
+    });
+    assert.deepEqual(all.map((x) => x.id), ["a", "b", "c", "d", "e"]);
+    assert.deepEqual(asked, ["2", "4"]);
+  });
+  it("asks nothing when the list is all loaded", async () => {
+    const all = await gatherRemainingPages([o("a")], null, async () => assert.fail("no page to ask"));
+    assert.deepEqual(all.map((x) => x.id), ["a"]);
+  });
+  it("keeps an offer met twice once, where the pages shifted", async () => {
+    const all = await gatherRemainingPages([o("a"), o("b")], "2", async () => ({
+      items: [o("b"), o("c")],
+      nextCursor: null,
+    }));
+    assert.deepEqual(all.map((x) => x.id), ["a", "b", "c"]);
+  });
+  it("fails as a whole when a page fails", async () => {
+    await assert.rejects(
+      gatherRemainingPages([o("a")], "1", async () => {
+        throw new Error("down");
+      }),
+      /down/
+    );
   });
 });

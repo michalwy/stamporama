@@ -2414,12 +2414,13 @@ top of the window as you scroll. These actions act on the ticked offers in view:
   waiting for Save (it stays open on the platform), **Cancel queue** drops the offers not started yet,
   and a failure is written on its row while the queue carries on. Ticked offers that cannot be listed
   through the Assistant as they stand are left out, and a message says how many. While a form waits
-  for your Save, the listing photos of the next two offers are already being made, so the next form
+  for your Save, the listing photos of the next five offers are already being made, so the next form
   usually opens right after you save.
 - **⚡ List all on <platform> (N)**, on **Ready for listing** with nothing ticked, does the same for
   **every offer on the tab** that the filters (platform, group, area, year) match — not only the rows
-  loaded so far: the rest of the list is loaded first (the button says *Loading the list…*), then the
-  offers are listed one after another in the list's order, under the same rules.
+  loaded so far: the rest of the list is read first (the button says *Loading the list…*), then the
+  offers are listed one after another in the list's order, under the same rules. The rows on the screen
+  stay as you scrolled them, so the screen keeps up between forms as quickly as with ticked rows.
 - **↻ Regenerate photos**, **↓ ZIP** and, on Delcampe, **↓ Easy Uploader bundle** — see
   [Batch photo actions](#batch-photo-actions) and [Exporting a Delcampe batch](#exporting-a-delcampe-batch).
 - **Delete offers (N)**, last and in red, permanently removes the ticked offers and their sets after a
