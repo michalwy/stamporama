@@ -22,6 +22,9 @@ const FIELD: React.CSSProperties = {
   background: "var(--color-bg-elevated)",
 };
 
+/** How long a typed value waits for the next keystroke before the sheet re-renders with it. */
+const TYPING_DEBOUNCE_MS = 400;
+
 const LABEL: React.CSSProperties = {
   fontSize: "0.6875rem",
   fontWeight: 600,
@@ -44,6 +47,11 @@ const LABEL: React.CSSProperties = {
  * remembered in the browser and *carried into the URL*, never applied behind the sheet's back: the
  * page is a plain server render, and what it printed has to be readable off the address it printed
  * from.
+ *
+ * There is **no Update button** (#2941): a pick (location, print mode, card format) applies at once,
+ * and a typed value (start ref, card count, page range) applies once typing pauses for
+ * {@link TYPING_DEBOUNCE_MS} — or at once on Enter — so the preview follows the controls without
+ * reloading the sheet on every keystroke.
  */
 export function RefCardsControls({
   collectionSlug,
@@ -76,6 +84,14 @@ export function RefCardsControls({
   const [draftFromPage, setDraftFromPage] = useState(String(stockbook?.fromPage ?? 1));
   const [draftToPage, setDraftToPage] = useState(String(stockbook?.toPage ?? 1));
   const pagesMode = stockbook?.mode === "pages";
+
+  // A location change drops the start ref, and the server answers with that location's own next
+  // free ref — which the field then shows, so the collector sees where the strip starts.
+  const [shownLocationId, setShownLocationId] = useState(locationId);
+  if (shownLocationId !== locationId) {
+    setShownLocationId(locationId);
+    setDraftStart(start);
+  }
 
   function go(next: {
     locationId?: string;
@@ -122,6 +138,24 @@ export function RefCardsControls({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A typed value applies once typing pauses. Only a value that differs from what the sheet already
+  // shows navigates, and an empty or unreadable number waits for the collector to finish typing.
+  const fromPageProp = String(stockbook?.fromPage ?? 1);
+  const toPageProp = String(stockbook?.toPage ?? 1);
+  const typed = pagesMode
+    ? draftFromPage !== fromPageProp || draftToPage !== toPageProp
+    : draftStart.trim() !== start || draftCount !== String(count);
+  const typedValid = pagesMode
+    ? isWholeNumber(draftFromPage) && isWholeNumber(draftToPage)
+    : isWholeNumber(draftCount);
+  useEffect(() => {
+    if (!typed || !typedValid) return;
+    const timer = setTimeout(() => go({}), TYPING_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // `go` reads the drafts this effect is keyed on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftStart, draftCount, draftFromPage, draftToPage, typed, typedValid]);
+
   function chooseTemplate(id: string) {
     writeLast(LS_LAST_REF_CARD_TEMPLATE, collectionId, id);
     go({ templateId: id });
@@ -132,7 +166,8 @@ export function RefCardsControls({
       className="no-print"
       onSubmit={(e) => {
         e.preventDefault();
-        go({});
+        // Enter applies a typed value without waiting for the pause.
+        if (typedValid) go({});
       }}
       style={{ display: "flex", alignItems: "flex-end", gap: "0.75rem", flexWrap: "wrap" }}
     >
@@ -274,12 +309,9 @@ export function RefCardsControls({
         </span>
       )}
 
-      <button
-        type="submit"
-        style={{ ...FIELD, cursor: "pointer", fontWeight: 600, color: "var(--color-text-primary)" }}
-      >
-        Update
-      </button>
+      {/* Not a button anyone sees: a form with several typed fields submits on Enter only when it
+          has a submit button, and Enter is the way to apply a value without waiting. */}
+      <button type="submit" hidden aria-hidden tabIndex={-1} />
 
       {stockbook && (
         <p style={{ flexBasis: "100%", margin: 0, fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
@@ -290,4 +322,9 @@ export function RefCardsControls({
       )}
     </form>
   );
+}
+
+/** A whole number from 1 — what the count and page fields accept before the sheet re-renders. */
+function isWholeNumber(raw: string): boolean {
+  return /^\d+$/.test(raw.trim()) && parseInt(raw, 10) >= 1;
 }
