@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/collections";
 import { getLocations } from "@/lib/locations";
+import { getRefSchemes } from "@/lib/ref-schemes";
 import { LocationsPanel } from "./locations-panel";
 import { Screen } from "@/app/screen";
 
@@ -22,7 +23,10 @@ export default async function LocationsPage({ params }: LocationsPageProps) {
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const locations = await getLocations(session.user.id, collection.id);
+  const [locations, refSchemes] = await Promise.all([
+    getLocations(session.user.id, collection.id),
+    getRefSchemes(session.user.id, collection.id),
+  ]);
 
   return (
     <Screen>
@@ -53,6 +57,12 @@ export default async function LocationsPage({ params }: LocationsPageProps) {
         collectionId={collection.id}
         collectionSlug={collectionSlug}
         initialLocations={locations}
+        refSchemes={refSchemes.map(({ id, name, stripsPerPage, cardCount }) => ({
+          id,
+          name,
+          stripsPerPage,
+          cardCount,
+        }))}
       />
     </Screen>
   );

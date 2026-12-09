@@ -10,6 +10,8 @@ import {
   parseStockbookRef,
   refPrefixProblem,
   refSchemeShapeProblem,
+  refSchemeSummary,
+  skippedStrips,
   stockbookPageRefs,
   stockbookRefProblem,
   stripCountOf,
@@ -177,5 +179,18 @@ describe("refSchemeShapeProblem / refPrefixProblem", () => {
   it("wants a prefix", () => {
     assert.equal(refPrefixProblem("K1"), null);
     assert.ok(refPrefixProblem("  "));
+  });
+});
+
+describe("skippedStrips / refSchemeSummary", () => {
+  it("counts the strips in use a free run stepped over", () => {
+    const run = freeStockbookRefs(K1, ["K1-3-5", "K1-3-7", "K1-4-2"], 6, { page: 3, strip: 4 });
+    assert.equal(skippedStrips(K1, run), 3);
+    assert.equal(skippedStrips(K1, ["K1-1-1"]), 0);
+  });
+
+  it("says a scheme in one line", () => {
+    assert.equal(refSchemeSummary(K1), "8 strips per page · 16 cards");
+    assert.equal(refSchemeSummary({ stripsPerPage: 1, cardCount: null }), "1 strip per page · no card limit");
   });
 });

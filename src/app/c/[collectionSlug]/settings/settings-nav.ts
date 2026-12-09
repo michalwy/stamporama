@@ -55,6 +55,7 @@ export type SettingsEntryKey =
   | "hawid-stock"
   | "ornaments"
   | "refcards"
+  | "ref-numbering"
   | "collages"
   | "shipping"
   | "packing-supplies"
@@ -229,6 +230,12 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
     group: "collection",
     label: "Ref card templates",
     hint: "The sizes of the paper cards a box is filed onto.",
+  },
+  {
+    key: "ref-numbering",
+    group: "collection",
+    label: "Ref numbering",
+    hint: "How refs are numbered inside a stockbook: page and strip, picked by each location.",
   },
 
   {

@@ -40,7 +40,16 @@ describe("settings navigation (#1469)", () => {
       ],
       [
         "Collection",
-        ["Scanners", "Tags", "Album templates", "Hawid stock", "Corner ornaments", "Ref card templates"],
+        [
+          "Scanners",
+          "Tags",
+          "Album templates",
+          "Hawid stock",
+          "Corner ornaments",
+          "Ref card templates",
+          // How refs are numbered inside a stockbook, picked by each location (#2928).
+          "Ref numbering",
+        ],
       ],
       [
         "Selling",

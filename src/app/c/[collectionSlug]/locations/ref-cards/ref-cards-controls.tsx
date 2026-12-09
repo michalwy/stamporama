@@ -54,6 +54,7 @@ export function RefCardsControls({
   count,
   templates,
   templateId,
+  stockbook,
 }: {
   collectionSlug: string;
   collectionId: string;
@@ -64,17 +65,24 @@ export function RefCardsControls({
   templates: RefCardTemplateData[];
   /** What the sheet actually rendered with — the URL's template when it names one, else the first. */
   templateId: string;
+  /** Set when the location numbers by a stockbook scheme (#2928): the sheet then offers its two modes,
+   *  the next free strips (the default) and whole pages. Null for the running counter. */
+  stockbook: { name: string; mode: "free" | "pages"; fromPage: number; toPage: number } | null;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [draftStart, setDraftStart] = useState(start);
   const [draftCount, setDraftCount] = useState(String(count));
+  const [draftFromPage, setDraftFromPage] = useState(String(stockbook?.fromPage ?? 1));
+  const [draftToPage, setDraftToPage] = useState(String(stockbook?.toPage ?? 1));
+  const pagesMode = stockbook?.mode === "pages";
 
   function go(next: {
     locationId?: string;
     start?: string;
     count?: string;
     templateId?: string;
+    mode?: "free" | "pages";
   }) {
     const sp = new URLSearchParams();
     const loc = next.locationId ?? locationId;
@@ -84,6 +92,14 @@ export function RefCardsControls({
     sp.set("count", next.count ?? draftCount);
     const tpl = next.templateId ?? templateId;
     if (tpl) sp.set("templateId", tpl);
+    // A stockbook's page range rides along only in its *Pages* mode, and a location change drops the
+    // mode with the start ref: what fits one stockbook means nothing for the next.
+    const mode = next.mode ?? (next.locationId !== undefined ? "free" : stockbook?.mode);
+    if (mode === "pages") {
+      sp.set("mode", "pages");
+      sp.set("fromPage", draftFromPage);
+      sp.set("toPage", draftToPage);
+    }
     router.replace(`/c/${collectionSlug}/locations/ref-cards?${sp.toString()}`);
   }
 
@@ -145,27 +161,95 @@ export function RefCardsControls({
         </select>
       </label>
 
-      <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-        <span style={LABEL}>Start at</span>
-        <TextInput
-          value={draftStart}
-          onChange={(e) => setDraftStart(e.target.value)}
-          placeholder="A147"
-          style={{ ...FIELD, width: "7rem", fontVariantNumeric: "tabular-nums" }}
-        />
-      </label>
+      {/* A stockbook prints either its next free strips or whole pages (#2928). */}
+      {stockbook && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+          <span style={LABEL}>Print</span>
+          <div
+            role="group"
+            aria-label="What to print"
+            style={{
+              display: "inline-flex",
+              border: "1px solid var(--color-border-strong)",
+              borderRadius: "0.375rem",
+              overflow: "hidden",
+            }}
+          >
+            {(["free", "pages"] as const).map((m) => {
+              const on = (stockbook.mode === "pages") === (m === "pages");
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => go({ mode: m })}
+                  style={{
+                    padding: "0.3125rem 0.625rem",
+                    fontSize: "0.8125rem",
+                    border: "none",
+                    borderLeft: m === "pages" ? "1px solid var(--color-border-strong)" : "none",
+                    background: on ? "var(--color-action-primary)" : "var(--color-bg-elevated)",
+                    color: on ? "#fff" : "var(--color-text-primary)",
+                    fontWeight: on ? 600 : 400,
+                    cursor: "pointer",
+                  }}
+                >
+                  {m === "free" ? "Next free strips" : "Pages"}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-      <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-        <span style={LABEL}>Cards</span>
-        <input
-          type="number"
-          min={1}
-          max={MAX_REF_CARDS}
-          value={draftCount}
-          onChange={(e) => setDraftCount(e.target.value)}
-          style={{ ...FIELD, width: "5rem" }}
-        />
-      </label>
+      {pagesMode ? (
+        <>
+          <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+            <span style={LABEL}>From page</span>
+            <input
+              type="number"
+              min={1}
+              value={draftFromPage}
+              onChange={(e) => setDraftFromPage(e.target.value)}
+              style={{ ...FIELD, width: "5rem" }}
+            />
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+            <span style={LABEL}>To page</span>
+            <input
+              type="number"
+              min={1}
+              value={draftToPage}
+              onChange={(e) => setDraftToPage(e.target.value)}
+              style={{ ...FIELD, width: "5rem" }}
+            />
+          </label>
+        </>
+      ) : (
+        <>
+        <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+          <span style={LABEL}>Start at</span>
+          <TextInput
+            value={draftStart}
+            onChange={(e) => setDraftStart(e.target.value)}
+            placeholder="A147"
+            style={{ ...FIELD, width: "7rem", fontVariantNumeric: "tabular-nums" }}
+          />
+        </label>
+
+        <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+          <span style={LABEL}>Cards</span>
+          <input
+            type="number"
+            min={1}
+            max={MAX_REF_CARDS}
+            value={draftCount}
+            onChange={(e) => setDraftCount(e.target.value)}
+            style={{ ...FIELD, width: "5rem" }}
+          />
+        </label>
+        </>
+      )}
 
       {/* With no template in the collection the sheet prints its built-in card, so the picker has
           nothing to offer and says where formats come from instead. */}
@@ -196,6 +280,14 @@ export function RefCardsControls({
       >
         Update
       </button>
+
+      {stockbook && (
+        <p style={{ flexBasis: "100%", margin: 0, fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+          {pagesMode
+            ? `Every strip of the pages, in use or not — up to ${MAX_REF_CARDS} cards a sheet.`
+            : "Strips that already hold copies are skipped. Start at is the first free strip; type another to start later."}
+        </p>
+      )}
     </form>
   );
 }

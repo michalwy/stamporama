@@ -1698,6 +1698,28 @@ The difference worth knowing here: a collage template is **copied** onto an offe
 while a ref card template is read as the sheet prints and copied nowhere. Nothing about a printed
 sheet is recorded, so editing or deleting one of these changes only what you print next.
 
+## Ref numbering
+
+**Settings → Ref numbering** holds the **stockbook schemes** a location can number its refs by: refs
+of the form *prefix-page-strip*, such as `K1-3-5` for strip 5 of page 3. Describe each make of
+stockbook once — *Klaser, 16 kart* — and every stockbook of that make picks it. See
+[Stockbook refs](locations.md#stockbook-refs) for how a stockbook location uses one.
+
+A scheme has a **name**, the number of **strips per page** (one number for the whole stockbook) and,
+optionally, the number of **cards**. A card has two pages, so 16 cards are 32 pages; leave Cards empty
+for no limit. The editor says what the numbers add up to as you type them.
+
+The page lists your schemes on the left. Click one and the right side draws its first two pages and
+its last, with sample refs on the strips, and names the locations that use it with their prefixes.
+**Add scheme** starts a new one; each scheme's **⋮** has *Edit…* and *Delete*.
+
+A scheme is **used, not copied**: a location points at it, so editing one changes what every
+location using it suggests from then on. Refs already written on copies stay as they are. A scheme
+a location still uses cannot be deleted — the message names the locations to switch first.
+
+There is no scheme for the ordinary running counter (`A1`, `A2`, …): it has no settings, and every
+location without a scheme uses it.
+
 ## Hawid stock
 
 **Settings → Hawid stock** is the list of hawid strips you actually own: the **stamp

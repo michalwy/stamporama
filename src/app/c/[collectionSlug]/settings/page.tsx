@@ -33,6 +33,7 @@ import { ensureModulePlatforms, listPlatforms } from "@/lib/platforms";
 import { listFacebookGroups } from "@/lib/facebook-groups";
 import { getCollageTemplates } from "@/lib/collage-templates";
 import { getRefCardTemplates } from "@/lib/ref-card-templates";
+import { getRefSchemes } from "@/lib/ref-schemes";
 import { getCarriers } from "@/lib/carriers";
 import { listPackingSupplies } from "@/lib/packing-supplies";
 import { getHawidStrips } from "@/lib/hawid-stock";
@@ -102,6 +103,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
     tags,
     collageTemplates,
     refCardTemplates,
+    refSchemes,
     hawidStrips,
     albumTemplates,
     carriers,
@@ -144,6 +146,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
     getTags(session.user.id, collection.id),
     getCollageTemplates(session.user.id, collection.id),
     getRefCardTemplates(session.user.id, collection.id),
+    getRefSchemes(session.user.id, collection.id),
     getHawidStrips(session.user.id, collection.id),
     getAlbumTemplates(session.user.id, collection.id),
     getCarriers(session.user.id, collection.id),
@@ -222,6 +225,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
           initialTags={tags}
           initialCollageTemplates={collageTemplates}
           initialRefCardTemplates={refCardTemplates}
+          initialRefSchemes={refSchemes}
           initialHawidStrips={hawidStrips}
           initialAlbumTemplates={albumTemplates}
           initialCarriers={carriers}

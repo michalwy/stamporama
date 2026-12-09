@@ -33,6 +33,21 @@ import {
   normalizeLocationCode,
   suggestLocationCode,
 } from "@/lib/location-code";
+import {
+  formatStockbookRef,
+  lastPageOf,
+  refPrefixProblem,
+  refSchemeSummary,
+  suggestRefPrefix,
+  MAX_REF_PREFIX_LENGTH,
+  type RefSchemeShape,
+} from "@/lib/ref-scheme";
+
+/** A stockbook scheme a location can pick (#2928). */
+export interface RefSchemeOption extends RefSchemeShape {
+  id: string;
+  name: string;
+}
 
 // Persisted collapse state for the location management tree, consistent with the area
 // management tree (#237) and area filter tree (#81). Distinct key so it collapses independently.
@@ -42,6 +57,8 @@ interface LocationsPanelProps {
   collectionId: string;
   collectionSlug: string;
   initialLocations: LocationData[];
+  /** The collection's stockbook ref schemes (#2928), for the dialog's *Ref numbering*. */
+  refSchemes: RefSchemeOption[];
 }
 
 type DialogState =
@@ -102,8 +119,12 @@ interface LocationFormProps {
   defaultParentId?: string | null;
   defaultDescription?: string | null;
   defaultAssignable?: boolean;
+  defaultRefSchemeId?: string | null;
+  defaultRefPrefix?: string | null;
   locations: LocationData[];
   currentLocationId?: string;
+  refSchemes: RefSchemeOption[];
+  collectionSlug: string;
   isPending: boolean;
 }
 
@@ -113,10 +134,15 @@ function LocationForm({
   defaultParentId,
   defaultDescription,
   defaultAssignable = true,
+  defaultRefSchemeId,
+  defaultRefPrefix,
   locations,
   currentLocationId,
+  refSchemes,
+  collectionSlug,
   isPending,
 }: LocationFormProps) {
+  const [assignable, setAssignable] = useState(defaultAssignable);
   const excludedIds = useMemo(
     () =>
       currentLocationId
@@ -259,7 +285,8 @@ function LocationForm({
             type="checkbox"
             name="assignable"
             value="true"
-            defaultChecked={defaultAssignable}
+            checked={assignable}
+            onChange={(e) => setAssignable(e.target.checked)}
             disabled={isPending}
             style={{ marginTop: "0.2rem" }}
           />
@@ -278,7 +305,136 @@ function LocationForm({
           </span>
         </label>
       </div>
+
+      {/* How refs are numbered here (#2928). Only for storage that holds copies: a grouping location
+          has no refs. Left out of the form otherwise, so a save changes nothing about it. */}
+      {assignable && (
+        <RefNumberingSection
+          refSchemes={refSchemes}
+          defaultRefSchemeId={defaultRefSchemeId ?? null}
+          defaultRefPrefix={defaultRefPrefix ?? null}
+          suggestedPrefix={suggestRefPrefix(normalizedCode)}
+          collectionSlug={collectionSlug}
+          isPending={isPending}
+        />
+      )}
     </>
+  );
+}
+
+/**
+ * The *Ref numbering* section of the location dialog (#2928): the running counter, as every location
+ * had before, or one of the collection's stockbook schemes with this location's own prefix.
+ *
+ * The prefix is proposed from the location's code and follows it until the collector types one; once
+ * saved it is the location's own, because the cards it is printed on do not change when the tree is
+ * reorganised.
+ */
+function RefNumberingSection({
+  refSchemes,
+  defaultRefSchemeId,
+  defaultRefPrefix,
+  suggestedPrefix,
+  collectionSlug,
+  isPending,
+}: {
+  refSchemes: RefSchemeOption[];
+  defaultRefSchemeId: string | null;
+  defaultRefPrefix: string | null;
+  suggestedPrefix: string;
+  collectionSlug: string;
+  isPending: boolean;
+}) {
+  const [schemeId, setSchemeId] = useState(
+    defaultRefSchemeId && refSchemes.some((s) => s.id === defaultRefSchemeId) ? defaultRefSchemeId : ""
+  );
+  const [typedPrefix, setTypedPrefix] = useState<string | null>(defaultRefPrefix);
+  const scheme = refSchemes.find((s) => s.id === schemeId) ?? null;
+  const prefix = typedPrefix ?? suggestedPrefix;
+  const prefixError = scheme ? (refPrefixProblem(prefix) ?? undefined) : undefined;
+  const last = scheme ? lastPageOf(scheme) : null;
+  const sample = prefix.trim() || "K1";
+
+  return (
+    <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid var(--color-border)" }}>
+      <div
+        style={{
+          fontSize: "0.75rem",
+          fontWeight: 700,
+          textTransform: "uppercase",
+          letterSpacing: "0.04em",
+          color: "var(--color-text-secondary)",
+          marginBottom: "0.625rem",
+        }}
+      >
+        Ref numbering
+      </div>
+      <div style={{ display: "flex", gap: "0.75rem", alignItems: "flex-end" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <LabelWithError htmlFor="f-location-ref-scheme">Scheme</LabelWithError>
+          <select
+            id="f-location-ref-scheme"
+            name="refSchemeId"
+            value={schemeId}
+            onChange={(e) => setSchemeId(e.target.value)}
+            disabled={isPending}
+            style={INPUT_STYLE}
+          >
+            <option value="">Counter (A1, A2, …)</option>
+            {refSchemes.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} — {refSchemeSummary(s)}
+              </option>
+            ))}
+          </select>
+        </div>
+        {scheme && (
+          <div style={{ width: "9rem", flexShrink: 0 }}>
+            <LabelWithError htmlFor="f-location-ref-prefix" error={prefixError}>
+              Prefix
+            </LabelWithError>
+            <TextInput
+              id="f-location-ref-prefix"
+              name="refPrefix"
+              value={prefix}
+              onChange={(e) => setTypedPrefix(e.target.value)}
+              disabled={isPending}
+              maxLength={MAX_REF_PREFIX_LENGTH}
+              autoComplete="off"
+              style={{ ...INPUT_STYLE, fontSize: "0.875rem" }}
+            />
+          </div>
+        )}
+      </div>
+      <p style={{ margin: "0.375rem 0 0", fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
+        {scheme ? (
+          <>
+            Refs <strong>{formatStockbookRef(sample, { page: 1, strip: 1 })}</strong>
+            {last != null ? (
+              <>
+                {" "}to <strong>{formatStockbookRef(sample, { page: last, strip: scheme.stripsPerPage })}</strong>
+              </>
+            ) : (
+              <>, {formatStockbookRef(sample, { page: 1, strip: 2 })} and on</>
+            )}
+            . Refs already written here stay as they are.
+          </>
+        ) : refSchemes.length === 0 ? (
+          <>
+            Refs count on from the last one (A1, A2, …). Stockbook schemes are added in{" "}
+            <Link
+              href={`/c/${collectionSlug}/settings?tab=ref-numbering`}
+              style={{ color: "var(--color-accent)" }}
+            >
+              Settings → Ref numbering
+            </Link>
+            .
+          </>
+        ) : (
+          "Refs count on from the last one (A1, A2, …)."
+        )}
+      </p>
+    </div>
   );
 }
 
@@ -288,6 +444,7 @@ export function LocationsPanel({
   collectionId,
   collectionSlug,
   initialLocations,
+  refSchemes,
 }: LocationsPanelProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -541,6 +698,8 @@ export function LocationsPanel({
               <LocationForm
                 defaultParentId={dialog.defaultParentId}
                 locations={initialLocations}
+                refSchemes={refSchemes}
+                collectionSlug={collectionSlug}
                 isPending={isPending}
               />
             </DialogBody>
@@ -569,8 +728,12 @@ export function LocationsPanel({
                 defaultParentId={dialog.location.parentId}
                 defaultDescription={dialog.location.description}
                 defaultAssignable={dialog.location.assignable}
+                defaultRefSchemeId={dialog.location.refSchemeId}
+                defaultRefPrefix={dialog.location.refPrefix}
                 locations={initialLocations}
                 currentLocationId={dialog.location.id}
+                refSchemes={refSchemes}
+                collectionSlug={collectionSlug}
                 isPending={isPending}
               />
             </DialogBody>

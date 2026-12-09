@@ -3118,7 +3118,9 @@ current card.
 
 A location nothing has ever been ref'd in offers nothing and stays blank, which is the normal case
 for an album or stockbook: there the location *is* the address, and there is no **Next ref** to
-press.
+press. A stockbook numbered by page and strip is the exception: it opens on the
+strip you last filed into, and **Next ref** fills in the first free strip — see
+[Stockbook refs](locations.md#stockbook-refs).
 
 Under the box, a strip of three figures says what storing does to that card — *On A147 now 12 ·
 Adding 5 · After 17* — so you can fill a card up to what it takes without doing the sum yourself.

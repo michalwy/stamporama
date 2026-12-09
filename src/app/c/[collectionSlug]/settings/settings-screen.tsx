@@ -57,6 +57,7 @@ import { PlatformFiguresRow, PlatformSummary } from "./platform-figures-row";
 import { FacebookSettingsBody } from "./facebook-settings-page";
 import { CollageTemplatesPanel } from "./collage-templates-panel";
 import { RefCardTemplatesPanel } from "./ref-card-templates-panel";
+import { RefSchemesPanel } from "./ref-schemes-panel";
 import { CarriersPanel } from "./carriers-panel";
 import { PackingSuppliesPanel } from "./packing-supplies-panel";
 import { HawidStockPanel } from "./hawid-stock-panel";
@@ -89,6 +90,7 @@ import type { TagData } from "@/lib/tags";
 import { STAMP_ATTRIBUTE_KINDS, type StampAttributeKind } from "@/lib/stamp-attribute-kinds";
 import type { CollageTemplateData } from "@/lib/collage-templates";
 import type { RefCardTemplateData } from "@/lib/ref-card-templates";
+import type { RefSchemeData } from "@/lib/ref-schemes";
 import type { CarrierData } from "@/lib/carriers";
 import type { PackingSupplyData } from "@/lib/packing-supplies";
 import type { HawidStripData } from "@/lib/hawid-stock";
@@ -143,6 +145,7 @@ interface SettingsScreenProps {
   initialCollageTemplates: CollageTemplateData[];
   /** The collection's ref-card formats (#569) — what the blank ref-card sheet prints. */
   initialRefCardTemplates: RefCardTemplateData[];
+  initialRefSchemes: RefSchemeData[];
   /** The hawid strips the collection owns (#765) — what an album page's boxes are cut from. */
   initialHawidStrips: HawidStripData[];
   /** The collection's album templates (#766) — how a page looks, seeded onto an album rather than
@@ -781,6 +784,7 @@ function SettingsEntryBody({
   initialTags,
   initialCollageTemplates,
   initialRefCardTemplates,
+  initialRefSchemes,
   initialHawidStrips,
   initialAlbumTemplates,
   initialCarriers,
@@ -972,6 +976,8 @@ function SettingsEntryBody({
           initialTemplates={initialRefCardTemplates}
         />
       );
+    case "ref-numbering":
+      return <RefSchemesPanel collectionId={collectionId} initialSchemes={initialRefSchemes} />;
     case "collages":
       return (
         <CollageTemplatesPanel
