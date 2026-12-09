@@ -527,4 +527,34 @@ describe("choosing which set left on a sale line (#697)", () => {
       (e: unknown) => e instanceof SaleActionBlockedError && e.reason === "no-offer"
     );
   });
+
+  it("keeps every lot where it was when a set is chosen, confirmed or reset (#2924)", async () => {
+    const offers = [await quantityOffer(2), await quantityOffer(2), await quantityOffer(2)];
+    const saleId = await sale();
+    for (const o of offers) {
+      await addSaleLines(userId, saleId, [
+        {
+          offerId: o.offerId,
+          offerSetId: o.setIds[0],
+          price: "5.00",
+          itemIds: (await setItemIds(o.setIds[0])).map((r) => r.itemId),
+          setChoicePending: true,
+        },
+      ]);
+    }
+    const added = (
+      await prisma.saleLine.findMany({ where: { saleId }, orderBy: { id: "asc" }, select: { id: true } })
+    ).map((l) => l.id);
+    const order = async () => (await getSaleDetail(userId, saleId))!.lines.map((l) => l.id);
+    assert.deepEqual(await order(), added);
+
+    await swapSaleLineSet(userId, added[0], offers[0].setIds[1]);
+    assert.deepEqual(await order(), added, "choosing another set leaves the lot in place");
+    await swapSaleLineSet(userId, added[1], offers[1].setIds[0]);
+    assert.deepEqual(await order(), added, "confirming the set leaves the lot in place");
+    await swapSaleLineSet(userId, added[1], offers[1].setIds[1], { byBuyer: true });
+    assert.deepEqual(await order(), added, "the buyer's pick leaves the lot in place");
+    await resetSaleLineSetChoices(userId, [added[0]]);
+    assert.deepEqual(await order(), added, "resetting the choice leaves the lot in place");
+  });
 });

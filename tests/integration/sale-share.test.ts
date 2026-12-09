@@ -360,6 +360,23 @@ describe("the buyer's copy choice link (#699)", () => {
       const view = await readSaleShareView(a);
       assert.deepEqual(view?.lines, [], "a line the seller settled leaves the page");
     });
+
+    it("keeps the seller's order of the lots when the buyer picks one (#2924)", async () => {
+      const { saleId, lineId: first } = await saleWithPendingLine();
+      for (let i = 0; i < 2; i++) {
+        const { offerId, setIds } = await quantityOffer(2);
+        await addSaleLines(userId, saleId, [
+          { offerId, offerSetId: setIds[0], price: "4.25", itemIds: await setItemIds(setIds[0]), setChoicePending: true },
+        ]);
+      }
+      const { access: a } = await access(saleId);
+      const before = (await readSaleShareView(a))!.lines.map((l) => l.lineId);
+      assert.equal(before.length, 3);
+      assert.equal(before[0], first);
+      const [, setB] = (await readSaleShareView(a))!.lines[0].options.map((o) => o.offerSetId);
+      await swapSaleLineSet(userId, first, setB, { byBuyer: true });
+      assert.deepEqual((await readSaleShareView(a))!.lines.map((l) => l.lineId), before);
+    });
   });
 
   describe("the pick", () => {
