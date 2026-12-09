@@ -154,6 +154,7 @@ import { useInvalidatePurchases } from "../use-purchases-query";
 import { useAreaVendorMaps, type AreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
 import { StampFormDialog } from "@/app/c/[collectionSlug]/shared/stamp-form-dialog";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
+import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
 import { PinToSidebarButton } from "@/app/c/[collectionSlug]/shared/pin-to-sidebar-button";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { useOverflowing } from "@/app/c/[collectionSlug]/shared/use-overflowing";
@@ -4879,8 +4880,11 @@ function StoreCopiesDialog({
         <DialogBody>
           <p style={{ margin: "0 0 1rem", fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
             Puts {copies} away and marks {count === 1 ? "it" : "them"}{" "}
-            <strong>delivered</strong>. Copies already sorted, damaged, or not delivered keep
-            their delivery status — anything set below still applies to them.
+            <strong>delivered</strong>.{" "}
+            <InfoHint>
+              Copies already sorted, damaged or not delivered keep their delivery status. Location,
+              ref and disposition still apply to them.
+            </InfoHint>
           </p>
 
           <LabelWithError htmlFor="store-copies-location">Location</LabelWithError>
