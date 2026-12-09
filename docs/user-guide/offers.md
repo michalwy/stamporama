@@ -3278,10 +3278,14 @@ On the Offers list, filtered to **Needs action**, tick the offers and use the se
   N counts the ticked offers it can act on. It never deletes, and it never withdraws a listing that is
   up: one with nothing left on a platform without the Assistant has to come down there by hand.
 
-Both ask first. The confirmation names each offer and what it gets — for Fix everything with the plan
-on top (*3 closed on Colnect · 2 updated on Colnect · 4 sets removed from 2 offers · 1 withdrawn*) —
-and lists the ticked offers it **leaves alone**, each with the reason: nothing would be left to sell,
-a sale on Allegro not recorded yet, a listing to close or update by hand on its platform, and so on.
+Both ask first. The confirmation groups the offers by what they get — **Close on Colnect**, **Update
+on Colnect**, **Remove sets sold elsewhere**, **Withdraw** — each group with its count, one line per
+offer (its number and listing title, the catalogue number in bold; hover for the whole title). A
+group of more than 8 offers starts folded: click its header to see the list. The ⓘ beside the first
+line explains how the Assistant queue runs. When every offer gets the same action the button names
+it (*Close 50 on Colnect*). A last group lists the ticked offers it **leaves alone**, each with the
+reason: nothing would be left to sell, a sale on Allegro not recorded yet, a listing to close or
+update by hand on its platform, and so on.
 Those stay ticked and carry the reason on their row, so **Withdraw** and **Delete** still reach them.
 
 Removals and withdrawals happen at once. Closes and updates join the Assistant's queue and run one

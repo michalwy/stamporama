@@ -176,3 +176,29 @@ export function fixEverythingSummary(fixes: readonly PlannedFix<FixableOffer>[])
     ...(withdrawn.length > 0 ? [`${withdrawn.length} withdrawn`] : []),
   ].join(" · ");
 }
+
+// ── The confirmation's layout (#2946) ────────────────────────────────────────
+
+/** The order the confirmation lists its groups in: what goes through the Assistant first, then what
+ *  happens here. */
+export const FIX_ORDER: readonly OfferFix[] = ["close", "update", "remove", "withdraw"];
+
+/** The plan by action, in {@link FIX_ORDER}, empty groups left out. */
+export function groupFixes<O>(fixes: readonly PlannedFix<O>[]): { fix: OfferFix; offers: O[] }[] {
+  return FIX_ORDER.map((fix) => ({
+    fix,
+    offers: fixes.filter((f) => f.fix === fix).map((f) => f.offer),
+  })).filter((g) => g.offers.length > 0);
+}
+
+/** A group longer than this starts folded, so fifty closes read as one line (#2946). */
+export const FOLD_GROUP_OVER = 8;
+
+/** A listing title as one compact line: the part before the first " - " (the catalogue number, as
+ *  the generated titles start) set apart, the remaining " - " separators shown as " · ". A title
+ *  without one is all `rest`. */
+export function splitListingTitle(title: string): { lead: string | null; rest: string } {
+  const parts = title.split(" - ").map((p) => p.trim());
+  if (parts.length < 2 || parts[0] === "") return { lead: null, rest: title.trim() };
+  return { lead: parts[0], rest: parts.slice(1).filter((p) => p !== "").join(" · ") };
+}

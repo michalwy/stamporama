@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { offerAssistantFacts } from "../../src/lib/offer-assistant-runs";
 import {
   fixEverythingSummary,
+  groupFixes,
   planFixEverything,
   planSoldElsewhereRemoval,
+  splitListingTitle,
   type FixableOffer,
 } from "../../src/lib/offer-fix-everything";
 import type { OfferState } from "../../src/lib/offer-rules";
@@ -157,5 +159,33 @@ describe("planFixEverything (#2581)", () => {
     const queued = planFixEverything([close], { ...ctx, queued: new Set([close.id]) });
     assert.equal(queued.fixes.length, 0);
     assert.equal(queued.leftAlone[0].reason, "Already in the Assistant queue");
+  });
+});
+
+describe("the confirmation's layout (#2946)", () => {
+  it("groups the plan by action, Assistant first, empty groups left out", () => {
+    const groups = groupFixes([
+      { offer: "a", fix: "withdraw" },
+      { offer: "b", fix: "close" },
+      { offer: "c", fix: "remove" },
+      { offer: "d", fix: "close" },
+    ]);
+    assert.deepEqual(groups, [
+      { fix: "close", offers: ["b", "d"] },
+      { fix: "remove", offers: ["c"] },
+      { fix: "withdraw", offers: ["a"] },
+    ]);
+  });
+
+  it("sets the catalogue number apart from the rest of a listing title", () => {
+    assert.deepEqual(
+      splitListingTitle("Mi·DE-FRP 15 - Personalities and views from Rhineland-Palatinate (I) (1947) - MNH"),
+      { lead: "Mi·DE-FRP 15", rest: "Personalities and views from Rhineland-Palatinate (I) (1947) · MNH" }
+    );
+    assert.deepEqual(splitListingTitle("Polish folklore, 3 stamps"), {
+      lead: null,
+      rest: "Polish folklore, 3 stamps",
+    });
+    assert.deepEqual(splitListingTitle(" - Lot"), { lead: null, rest: "- Lot" });
   });
 });

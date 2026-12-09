@@ -1,64 +1,212 @@
 "use client";
 
+import { useState } from "react";
 import { DialogActions, DialogBody, DialogShell } from "@/app/dialog-shell";
+import { Icon, type IconName } from "@/app/icons";
 import type { OfferListItem } from "@/lib/offers";
 import {
-  fixEverythingSummary,
+  FOLD_GROUP_OVER,
+  groupFixes,
+  splitListingTitle,
   type LeftAlone,
   type OfferFix,
   type PlannedFix,
 } from "@/lib/offer-fix-everything";
-import { soldElsewhereRemovalLabel } from "@/lib/offer-needs-action-remedy";
 import { isLiveState } from "@/lib/offer-rules";
 import { formatEntityNo } from "@/lib/quick-jump";
+import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
+import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 
 /**
  * The confirmations behind the selection bar's *Remove sets sold elsewhere from N* and *Fix
  * everything (N)* (#2581): what each covered offer gets, and the ticked offers left alone with why.
+ * Laid out by action, one line per offer, long groups folded (#2946, from a mockup the owner approved
+ * on 2026-12-09): as one bullet per offer with its full title, fifty closes ran for several screens.
  */
 
-const TEXT: React.CSSProperties = {
-  margin: 0,
-  fontSize: "0.9375rem",
-  lineHeight: 1.6,
-  color: "var(--color-text-primary)",
-};
-const LIST: React.CSSProperties = {
-  margin: "0.5rem 0 0",
-  paddingLeft: "1.25rem",
-  fontSize: "0.875rem",
-  lineHeight: 1.6,
-};
-const HEADING: React.CSSProperties = {
-  margin: "1rem 0 0",
-  fontSize: "0.875rem",
-  fontWeight: 600,
+const INTRO: React.CSSProperties = {
+  margin: "0 0 0.875rem",
+  display: "flex",
+  alignItems: "center",
+  gap: "0.375rem",
+  fontSize: "0.8125rem",
+  lineHeight: 1.5,
   color: "var(--color-text-secondary)",
 };
-
-function offerName(o: OfferListItem): string {
-  return `${formatEntityNo(o.offerNo)} ${o.name ?? o.label}`;
-}
+const GROUP: React.CSSProperties = {
+  border: "1px solid var(--color-border)",
+  borderRadius: "0.5rem",
+  overflow: "hidden",
+  marginBottom: "0.625rem",
+};
+const GROUP_HEADER: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "0.5rem",
+  width: "100%",
+  padding: "0.5rem 0.75rem",
+  background: "var(--color-bg-subtle)",
+  border: "none",
+  color: "var(--color-text-primary)",
+  font: "inherit",
+  fontSize: "0.875rem",
+  fontWeight: 600,
+  textAlign: "left",
+};
+const ROW: React.CSSProperties = {
+  display: "flex",
+  alignItems: "baseline",
+  gap: "0.625rem",
+  padding: "0.25rem 0.75rem",
+  fontSize: "0.8125rem",
+  lineHeight: 1.5,
+  borderTop: "1px solid var(--color-border)",
+};
+const ROW_NO: React.CSSProperties = {
+  flex: "none",
+  minWidth: "2.75rem",
+  color: "var(--color-text-muted)",
+  fontVariantNumeric: "tabular-nums",
+};
+const ROW_TITLE: React.CSSProperties = {
+  flex: 1,
+  minWidth: 0,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  color: "var(--color-text-secondary)",
+};
+const ROW_TITLE_TEXT: React.CSSProperties = {
+  minWidth: 0,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+};
+const ROW_NOTE: React.CSSProperties = {
+  flex: "none",
+  maxWidth: "50%",
+  fontSize: "0.75rem",
+  color: "var(--color-text-muted)",
+  textAlign: "right",
+};
 
 function setsOf(o: OfferListItem): number {
   return o.soldElsewhere?.setIds.length ?? 0;
 }
 
-function LeftAloneList({ leftAlone }: { leftAlone: LeftAlone<OfferListItem>[] }) {
+function setsWord(n: number): string {
+  return n === 1 ? "1 set" : `${n} sets`;
+}
+
+/** "on Colnect" where every offer of a group is on one platform, otherwise "via the Assistant". */
+function where(offers: OfferListItem[]): string {
+  const names = [...new Set(offers.map((o) => o.platformName))];
+  return names.length === 1 ? `on ${names[0]}` : "via the Assistant";
+}
+
+const GROUP_LOOK: Record<OfferFix | "left", { icon: IconName; color: string }> = {
+  close: { icon: "close", color: "var(--color-error)" },
+  update: { icon: "refresh", color: "var(--color-accent)" },
+  remove: { icon: "remove", color: "var(--color-text-secondary)" },
+  withdraw: { icon: "withdraw", color: "var(--color-error)" },
+  left: { icon: "warning", color: "var(--color-warning)" },
+};
+
+function groupTitle(fix: OfferFix, offers: OfferListItem[]): { title: string; sub?: string } {
+  switch (fix) {
+    case "close":
+      return { title: `Close ${where(offers)}` };
+    case "update":
+      return { title: `Update ${where(offers)}` };
+    case "remove":
+      return {
+        title: "Remove sets sold elsewhere",
+        sub: setsWord(offers.reduce((n, o) => n + setsOf(o), 0)),
+      };
+    case "withdraw":
+      return { title: "Withdraw", sub: "never listed, nothing left" };
+  }
+}
+
+/** The short note a row carries beside its title, where the group's name does not say it all. */
+function rowNote(o: OfferListItem, fix: OfferFix): string | null {
+  switch (fix) {
+    case "update":
+      return setsOf(o) > 0 ? `−${setsWord(setsOf(o))} first` : null;
+    case "remove":
+      return isLiveState(o.state)
+        ? `−${setsWord(setsOf(o))} · update ${o.platformName} by hand`
+        : `−${setsWord(setsOf(o))}`;
+    default:
+      return null;
+  }
+}
+
+function OfferLine({ offer, note, warn }: { offer: OfferListItem; note: string | null; warn?: boolean }) {
+  const full = offer.name ?? offer.label;
+  const { lead, rest } = splitListingTitle(full);
+  return (
+    <div style={ROW}>
+      <span style={ROW_NO}>{formatEntityNo(offer.offerNo)}</span>
+      <Tooltip content={full} maxWidth="28rem" delay={300} style={ROW_TITLE}>
+        <span style={ROW_TITLE_TEXT}>
+          {lead && <strong style={{ color: "var(--color-text-primary)", fontWeight: 600 }}>{lead}</strong>}
+          {lead && rest ? " · " : ""}
+          {rest}
+        </span>
+      </Tooltip>
+      {note && <span style={{ ...ROW_NOTE, ...(warn ? { color: "var(--color-warning)" } : {}) }}>{note}</span>}
+    </div>
+  );
+}
+
+function Group({
+  look,
+  title,
+  sub,
+  count,
+  children,
+}: {
+  look: { icon: IconName; color: string };
+  title: string;
+  sub?: string;
+  count: number;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(count <= FOLD_GROUP_OVER);
+  return (
+    <div style={GROUP}>
+      <button
+        type="button"
+        style={{ ...GROUP_HEADER, cursor: "pointer" }}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span style={{ display: "inline-flex", color: "var(--color-text-muted)" }}>
+          <Icon name={open ? "collapse" : "expand"} size="xs" />
+        </span>
+        <Icon name={look.icon} size="sm" color={look.color} />
+        <span>{title}</span>
+        {sub && (
+          <span style={{ fontWeight: 400, fontSize: "0.75rem", color: "var(--color-text-muted)" }}>· {sub}</span>
+        )}
+        <span style={{ marginLeft: "auto", fontVariantNumeric: "tabular-nums", color: "var(--color-text-secondary)" }}>
+          {count}
+        </span>
+      </button>
+      {open && children}
+    </div>
+  );
+}
+
+function LeftAloneGroup({ leftAlone }: { leftAlone: LeftAlone<OfferListItem>[] }) {
   if (leftAlone.length === 0) return null;
   return (
-    <>
-      <p style={HEADING}>
-        Left alone and still ticked ({leftAlone.length})
-      </p>
-      <ul style={LIST}>
-        {leftAlone.map(({ offer, reason }) => (
-          <li key={offer.id}>
-            {offerName(offer)} — <span style={{ color: "var(--color-warning)" }}>{reason}</span>
-          </li>
-        ))}
-      </ul>
-    </>
+    <Group look={GROUP_LOOK.left} title="Left alone, still ticked" count={leftAlone.length}>
+      {leftAlone.map(({ offer, reason }) => (
+        <OfferLine key={offer.id} offer={offer} note={reason} warn />
+      ))}
+    </Group>
   );
 }
 
@@ -83,19 +231,21 @@ export function RemoveSoldElsewhereBulkDialog({
   return (
     <DialogShell title={`Remove sets sold elsewhere from ${n} ${n === 1 ? "offer" : "offers"}`} onClose={onClose}>
       <DialogBody>
-        <p style={TEXT}>
-          Only the sets whose copies sold through another offer come off; their copies stay in your
-          inventory. Sets sold through the offer itself and sets still for sale stay.
-          {live ? " A live listing is then out of date — update it on its platform." : ""}
+        <p style={INTRO}>
+          <span>Only sets sold through another offer come off; their copies stay in your inventory.</span>
+          <InfoHint>
+            Sets sold through the offer itself and sets still for sale stay.
+            {live ? " A live listing is then out of date — update it on its platform." : ""}
+          </InfoHint>
         </p>
-        <ul style={LIST}>
-          {run.map((o) => (
-            <li key={o.id}>
-              {offerName(o)} — loses {setsOf(o) === 1 ? "1 set" : `${setsOf(o)} sets`}
-            </li>
-          ))}
-        </ul>
-        <LeftAloneList leftAlone={leftAlone} />
+        {n > 0 && (
+          <Group look={GROUP_LOOK.remove} title="Remove sets sold elsewhere" sub={setsWord(sets)} count={n}>
+            {run.map((o) => (
+              <OfferLine key={o.id} offer={o} note={rowNote(o, "remove")} />
+            ))}
+          </Group>
+        )}
+        <LeftAloneGroup leftAlone={leftAlone} />
       </DialogBody>
       <DialogActions
         actionLabel={
@@ -113,21 +263,19 @@ export function RemoveSoldElsewhereBulkDialog({
   );
 }
 
-/** What one fix does, as the confirmation lists it beside the offer. */
-function fixLabel(o: OfferListItem, fix: OfferFix): string {
+/** The button: named after the one action when every fix is the same, *Fix N* for a mix. */
+function fixActionLabel(groups: { fix: OfferFix; offers: OfferListItem[] }[], n: number): string {
+  if (groups.length !== 1) return `Fix ${n}`;
+  const { fix, offers } = groups[0];
   switch (fix) {
     case "close":
-      return "Close via Assistant";
+      return `Close ${n} ${where(offers)}`;
     case "update":
-      return setsOf(o) > 0
-        ? `Update via Assistant, removing ${setsOf(o) === 1 ? "1 set" : `${setsOf(o)} sets`} sold elsewhere first`
-        : "Update via Assistant";
+      return `Update ${n} ${where(offers)}`;
     case "remove":
-      return isLiveState(o.state)
-        ? `${soldElsewhereRemovalLabel(setsOf(o))} — then update the listing on ${o.platformName} by hand`
-        : soldElsewhereRemovalLabel(setsOf(o));
+      return `Remove sets from ${n}`;
     case "withdraw":
-      return "Withdraw — never listed, nothing left to sell";
+      return `Withdraw ${n}`;
   }
 }
 
@@ -149,30 +297,42 @@ export function FixEverythingDialog({
   onConfirm: () => void;
 }) {
   const n = fixes.length;
+  const groups = groupFixes(fixes);
   const viaAssistant = fixes.some((f) => f.fix === "close" || f.fix === "update");
   const here = fixes.some((f) => f.fix === "remove" || f.fix === "withdraw");
   const destructive = fixes.some((f) => f.fix === "close" || f.fix === "withdraw");
+  const intro =
+    viaAssistant && here
+      ? "Removals and withdrawals happen at once; closes and updates run in the Assistant queue."
+      : viaAssistant
+        ? "Runs in the Assistant queue, one listing at a time."
+        : "Happens at once.";
   return (
     <DialogShell title={`Fix ${n} ${n === 1 ? "offer" : "offers"}`} onClose={onClose}>
       <DialogBody>
-        <p style={{ ...TEXT, fontWeight: 600 }}>{fixEverythingSummary(fixes)}</p>
-        <p style={{ ...TEXT, marginTop: "0.5rem", color: "var(--color-text-secondary)", fontSize: "0.875rem" }}>
-          {here ? "Removals and withdrawals happen at once; removed sets' copies stay in your inventory and withdrawn is final. " : ""}
-          {viaAssistant
-            ? `Closes and updates go through the Assistant queue, one listing at a time — each update waits for you to save its form on Colnect.${queueBusy ? " They join the end of the queue already running." : ""}`
-            : ""}
+        <p style={INTRO}>
+          <span>{intro}</span>
+          <InfoHint>
+            {here ? "Removed sets' copies stay in your inventory; withdrawn is final. " : ""}
+            {viaAssistant
+              ? `Closes and updates go through the Assistant queue, one listing at a time — each update waits for you to save its form on Colnect.${queueBusy ? " They join the end of the queue already running." : ""}`
+              : ""}
+          </InfoHint>
         </p>
-        <ul style={LIST}>
-          {fixes.map(({ offer, fix }) => (
-            <li key={offer.id}>
-              {offerName(offer)} — {fixLabel(offer, fix)}
-            </li>
-          ))}
-        </ul>
-        <LeftAloneList leftAlone={leftAlone} />
+        {groups.map(({ fix, offers }) => {
+          const { title, sub } = groupTitle(fix, offers);
+          return (
+            <Group key={fix} look={GROUP_LOOK[fix]} title={title} sub={sub} count={offers.length}>
+              {offers.map((o) => (
+                <OfferLine key={o.id} offer={o} note={rowNote(o, fix)} />
+              ))}
+            </Group>
+          );
+        })}
+        <LeftAloneGroup leftAlone={leftAlone} />
       </DialogBody>
       <DialogActions
-        actionLabel={isPending ? "Fixing…" : `Fix ${n}`}
+        actionLabel={isPending ? "Fixing…" : fixActionLabel(groups, n)}
         variant={destructive ? "destructive" : "primary"}
         disabled={isPending}
         error={error}
