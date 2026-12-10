@@ -3291,12 +3291,13 @@ On the Offers list, filtered to **Needs action**, tick the offers and use the se
 
 Both ask first. The confirmation groups the offers by what they get — **Close on Colnect**, **Update
 on Colnect**, **Remove sets sold elsewhere**, **Withdraw** — each group with its count, one line per
-offer (its number and listing title, the catalogue number in bold; hover for the whole title). A
-group of more than 8 offers starts folded: click its header to see the list. The ⓘ beside the first
-line explains how the Assistant queue runs. When every offer gets the same action the button names
-it (*Close 50 on Colnect*). A last group lists the ticked offers it **leaves alone**, each with the
-reason: nothing would be left to sell, a sale on Allegro not recorded yet, a listing to close or
-update by hand on its platform, and so on.
+offer (its number and full listing title, the catalogue number in bold; a long title wraps, and a
+short note such as *−2 sets first* sits under it). A group of more than 8 offers starts folded: click
+its header to see the list. The ⓘ beside the first line explains how the Assistant queue runs. When
+every offer gets the same action the button names it (*Close 50 on Colnect*). A last group lists the
+ticked offers it **leaves alone**, sorted by reason: each reason (nothing would be left to sell, a
+sale on Allegro not recorded yet, a listing to close or update by hand on its platform, and so on) is
+said once, with its count, and the offers it applies to follow.
 Those stay ticked and carry the reason on their row, so **Withdraw** and **Delete** still reach them.
 
 Removals and withdrawals happen at once. Closes and updates join the Assistant's queue and run one

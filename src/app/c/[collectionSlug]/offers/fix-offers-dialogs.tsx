@@ -7,6 +7,7 @@ import type { OfferListItem } from "@/lib/offers";
 import {
   FOLD_GROUP_OVER,
   groupFixes,
+  groupLeftAlone,
   splitListingTitle,
   type LeftAlone,
   type OfferFix,
@@ -15,14 +16,18 @@ import {
 import { isLiveState } from "@/lib/offer-rules";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
-import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 
 /**
  * The confirmations behind the selection bar's *Remove sets sold elsewhere from N* and *Fix
  * everything (N)* (#2581): what each covered offer gets, and the ticked offers left alone with why.
  * Laid out by action, one line per offer, long groups folded (#2946, from a mockup the owner approved
  * on 2026-12-09): as one bullet per offer with its full title, fifty closes ran for several screens.
+ * Titles wrap in full and a left-alone reason is said once over its offers (#2964, mockup approved
+ * 2026-12-10): cut titles and a three-line reason on every row left the lists unreadable.
  */
+
+/** Wide enough that most listing titles fit one line; a longer one wraps rather than being cut. */
+const DIALOG_WIDTH = "44rem";
 
 const INTRO: React.CSSProperties = {
   margin: "0 0 0.875rem",
@@ -71,23 +76,24 @@ const ROW_NO: React.CSSProperties = {
 const ROW_TITLE: React.CSSProperties = {
   flex: 1,
   minWidth: 0,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
+  overflowWrap: "anywhere",
   color: "var(--color-text-secondary)",
 };
-const ROW_TITLE_TEXT: React.CSSProperties = {
-  minWidth: 0,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-};
 const ROW_NOTE: React.CSSProperties = {
-  flex: "none",
-  maxWidth: "50%",
+  display: "block",
   fontSize: "0.75rem",
   color: "var(--color-text-muted)",
-  textAlign: "right",
+};
+const REASON: React.CSSProperties = {
+  display: "flex",
+  alignItems: "baseline",
+  gap: "0.5rem",
+  padding: "0.4375rem 0.75rem",
+  borderTop: "1px solid var(--color-border)",
+  background: "color-mix(in srgb, var(--color-warning) 7%, transparent)",
+  color: "var(--color-warning)",
+  fontSize: "0.8125rem",
+  lineHeight: 1.5,
 };
 
 function setsOf(o: OfferListItem): number {
@@ -142,20 +148,19 @@ function rowNote(o: OfferListItem, fix: OfferFix): string | null {
   }
 }
 
-function OfferLine({ offer, note, warn }: { offer: OfferListItem; note: string | null; warn?: boolean }) {
-  const full = offer.name ?? offer.label;
-  const { lead, rest } = splitListingTitle(full);
+function OfferLine({ offer, note }: { offer: OfferListItem; note: string | null }) {
+  const { lead, rest } = splitListingTitle(offer.name ?? offer.label);
   return (
     <div style={ROW}>
       <span style={ROW_NO}>{formatEntityNo(offer.offerNo)}</span>
-      <Tooltip content={full} maxWidth="28rem" delay={300} style={ROW_TITLE}>
-        <span style={ROW_TITLE_TEXT}>
-          {lead && <strong style={{ color: "var(--color-text-primary)", fontWeight: 600 }}>{lead}</strong>}
-          {lead && rest ? " · " : ""}
-          {rest}
-        </span>
-      </Tooltip>
-      {note && <span style={{ ...ROW_NOTE, ...(warn ? { color: "var(--color-warning)" } : {}) }}>{note}</span>}
+      <span style={ROW_TITLE}>
+        {lead && (
+          <strong style={{ color: "var(--color-text-primary)", fontWeight: 600, whiteSpace: "nowrap" }}>{lead}</strong>
+        )}
+        {lead && rest ? " · " : ""}
+        {rest}
+        {note && <span style={ROW_NOTE}>{note}</span>}
+      </span>
     </div>
   );
 }
@@ -203,8 +208,26 @@ function LeftAloneGroup({ leftAlone }: { leftAlone: LeftAlone<OfferListItem>[] }
   if (leftAlone.length === 0) return null;
   return (
     <Group look={GROUP_LOOK.left} title="Left alone, still ticked" count={leftAlone.length}>
-      {leftAlone.map(({ offer, reason }) => (
-        <OfferLine key={offer.id} offer={offer} note={reason} warn />
+      {groupLeftAlone(leftAlone).map(({ reason, offers }) => (
+        <div key={reason}>
+          <div style={REASON}>
+            <span>{reason}</span>
+            <span
+              style={{
+                marginLeft: "auto",
+                flex: "none",
+                fontSize: "0.75rem",
+                fontVariantNumeric: "tabular-nums",
+                color: "var(--color-text-muted)",
+              }}
+            >
+              {offers.length}
+            </span>
+          </div>
+          {offers.map((o) => (
+            <OfferLine key={o.id} offer={o} note={null} />
+          ))}
+        </div>
       ))}
     </Group>
   );
@@ -229,7 +252,11 @@ export function RemoveSoldElsewhereBulkDialog({
   const sets = run.reduce((sum, o) => sum + setsOf(o), 0);
   const live = run.some((o) => isLiveState(o.state));
   return (
-    <DialogShell title={`Remove sets sold elsewhere from ${n} ${n === 1 ? "offer" : "offers"}`} onClose={onClose}>
+    <DialogShell
+      title={`Remove sets sold elsewhere from ${n} ${n === 1 ? "offer" : "offers"}`}
+      maxWidth={DIALOG_WIDTH}
+      onClose={onClose}
+    >
       <DialogBody>
         <p style={INTRO}>
           <span>Only sets sold through another offer come off; their copies stay in your inventory.</span>
@@ -308,7 +335,7 @@ export function FixEverythingDialog({
         ? "Runs in the Assistant queue, one listing at a time."
         : "Happens at once.";
   return (
-    <DialogShell title={`Fix ${n} ${n === 1 ? "offer" : "offers"}`} onClose={onClose}>
+    <DialogShell title={`Fix ${n} ${n === 1 ? "offer" : "offers"}`} maxWidth={DIALOG_WIDTH} onClose={onClose}>
       <DialogBody>
         <p style={INTRO}>
           <span>{intro}</span>
