@@ -2624,9 +2624,23 @@ going into the collection in its place. The button then reads *Replaces #1234* �
 copy's picture, click it to choose another — and its **✕** clears the choice, leaving the dispositions
 as they are. Nothing else about identifying changes: the new copy is filed where you file it, and the
 old one stays where it lies until you settle the pair on Replacements. A copy already being replaced is
-shown but cannot be chosen. *Replaces* is offered when you identify **one tile as one stamp** — not
-for several tiles ticked as one stamp, a piece that is one of several possible variants, a piece
-carrying several stamps, or **Identify again**.
+shown but cannot be chosen. *Replaces* is offered when you identify tiles **as one stamp** — not
+for a piece that is one of several possible variants, a piece carrying several stamps, or **Identify
+again**.
+
+**Keeping or swapping one piece of several.** When you tick several tiles and identify them as one
+stamp, every piece takes the disposition on the form — but one of them is often the piece worth
+keeping. Under each piece's picture stand **In collection** and, when the stamp has a copy in your
+collection, the same **Replaces** button. **In collection** sends that piece alone into your
+collection; **Replaces** picks the held copy that piece takes the place of, and the piece goes into
+the collection with a replacement recorded, exactly as for one tile. Pieces with neither pressed
+follow the form. You can mark as many pieces as you like, but a held copy can be replaced by one
+piece only — a copy another piece already replaces shows *Chosen for #1 · tile 3* in the picker.
+The box at the top counts what will be created (*2 for sale, 1 into the collection, replacing
+#1234*), and a line under **Disposition** names each piece going its own way. In the comparison
+window, open one of the pieces on the left and the bottom of the window offers **#2 · tile 4
+replaces #1234** for the copy on the right. The held copy stays where it lies until you mark the pair
+**Done** on Replacements, which puts it on the sale card being packed and marks it for sale.
 
 **The want marker.** The same line carries the **crosshair chip** when the stamp is on your
 [want list](wants.md), ringed once the condition, certificate and format you have picked would

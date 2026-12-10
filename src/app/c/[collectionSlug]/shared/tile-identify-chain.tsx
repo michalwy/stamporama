@@ -57,6 +57,7 @@ import type { IdentifyHistoryAnswers } from "@/lib/tile-identify-history";
 import type { TileStampPick } from "./tile-identify-dialog";
 import type { IssueListItem } from "@/lib/issues";
 import { IssueRunDialog } from "./issue-run-dialog";
+import { parseTileOwnWays } from "@/lib/tile-own-way";
 
 /**
  * The chain a **scan tile** is identified through (#567): the stamp picker, then the condition step,
@@ -815,11 +816,12 @@ export function TileIdentifyChainDialogs({
           // (#1340) — on a correction too, which is the same dialog and the same moment.
           offerStampPhoto
           // *Replaces…* (#1937): the piece in hand taking a held copy's place, decided here where the
-          // held copies are compared. One tile as one stamp only — a copy is replaced by one copy, and
-          // a piece that is one of several variants is not yet a copy of any one of them. Not on a
-          // correction, which re-answers what a copy is rather than identifying one.
+          // held copies are compared. A loose stamp only — a piece that is one of several variants is
+          // not yet a copy of any one of them. Several tiles each get their own choice under their
+          // picture (#2969), since a copy is replaced by one copy. Not on a correction, which
+          // re-answers what a copy is rather than identifying one.
           offerReplaces={
-            !tileCorrection && tileIdentifyAs === "loose" && tileIntake.length === 1 && !candidates
+            !tileCorrection && tileIdentifyAs === "loose" && !candidates
           }
           // The tiles' marks (#1550) — given with the card in hand before identifying — seed the
           // condition and certificate, each labelled with where it came from. Not on a correction,
@@ -912,7 +914,12 @@ export function TileIdentifyChainDialogs({
                 // square is what says what it became.
                 else {
                   void onIdentified();
-                  if (fd.get("replacesItemId")) replacementsChanged();
+                  if (
+                    fd.get("replacesItemId") ||
+                    parseTileOwnWays(fd.get("tileOwnWays")).some((w) => w.replacesItemId)
+                  ) {
+                    replacementsChanged();
+                  }
                 }
                 return {
                   ...r,
