@@ -20,11 +20,15 @@ import {
   compareRightFigures,
   figureQuestion,
   findPricingNode,
+  insertPricingQuestion,
   movePricingRule,
   priceChangeProblem,
   priceLimitChoices,
+  pricingBranchSize,
+  QUESTION_BLOCKS,
   questionSubject,
   removePriceLimit,
+  removePricingBlock,
   removePricingQuestion,
   removePricingRule,
   replacePricingNode,
@@ -32,6 +36,7 @@ import {
   setPricingLeafType,
   setPricingPrice,
   setPricingQuestion,
+  swapPricingBranches,
   typedDecimal,
   uniqueStrategyName,
   withChangeParts,
@@ -392,6 +397,107 @@ describe("a price's change, as three controls", () => {
     assert.equal(typedDecimal(" 12 "), "12");
     assert.equal(typedDecimal("2.5"), "2.5");
     for (const text of ["", "0", "0.00", "1.", "1.234", "-1", "abc", "1 000"]) assert.equal(typedDecimal(text), null, text);
+  });
+});
+
+describe("the tree's own changes (#2954)", () => {
+  const isSet: PricingTest = { kind: "offer", is: "set" };
+
+  it("puts a question before the first block: a new first rule", () => {
+    const next = insertPricingQuestion(starter, "n1", isSet, counter("x"));
+    assert.deepEqual(ruleIds(next), ["x1", "n1", "n3", "n5"]);
+    const first = pricingRuleList(next)!.rules[0];
+    assert.deepEqual(first.all, [isSet]);
+    assert.deepEqual(first.then, { type: "price", id: "x2", price: { base: "estimated" } });
+    assert.ok(reads(next));
+    assert.equal(JSON.stringify(starter), frozen);
+  });
+
+  it("puts a question on a no arrow: a rule between two others", () => {
+    const next = insertPricingQuestion(starter, "n5", isSet, counter("x"));
+    assert.deepEqual(ruleIds(next), ["n1", "n3", "x1", "n5"]);
+  });
+
+  it("puts a question on the arrow to the otherwise block: a last rule", () => {
+    const next = insertPricingQuestion(starter, "n7", isSet, counter("x"));
+    assert.deepEqual(ruleIds(next), ["n1", "n3", "n5", "x1"]);
+    assert.equal(pricingRuleList(next)!.otherwise.id, "n7");
+  });
+
+  it("puts a question on a yes arrow: a question inside a question, which is no list any more", () => {
+    const next = insertPricingQuestion(starter, "n2", isSet, counter("x"));
+    assert.equal(pricingRuleList(next), null);
+    const first = findPricingNode(next, "n1");
+    assert.ok(first?.type === "if" && first.yes.type === "if");
+    // The offers it says yes to get a new price block; the rest go on to what the arrow led to.
+    assert.deepEqual(first.yes, {
+      type: "if",
+      id: "x1",
+      all: [isSet],
+      yes: { type: "price", id: "x2", price: { base: "estimated" } },
+      no: findPricingNode(starter, "n2"),
+    });
+    assert.equal(first.no, findPricingNode(starter, "n3"));
+    assert.ok(reads(next));
+  });
+
+  it("offers the four kinds of question as blocks, each one a question the parser reads", () => {
+    assert.deepEqual(
+      QUESTION_BLOCKS.map((block) => block.test.kind),
+      ["colnect", "compare", "known", "offer"]
+    );
+    for (const block of QUESTION_BLOCKS) assert.ok(reads(insertPricingQuestion(starter, "n2", block.test)), block.label);
+  });
+
+  it("puts no question on an arrow the strategy does not have, nor into a full strategy", () => {
+    assert.equal(insertPricingQuestion(starter, "nowhere", isSet), starter);
+    let full = blankPricingStrategy(counter("f"));
+    const newId = counter("q");
+    while (canAddPricingQuestionBlock(full)) full = insertPricingQuestion(full, full.root.id, isSet, newId);
+    assert.equal(insertPricingQuestion(full, full.root.id, isSet), full);
+    assert.ok(reads(full));
+  });
+
+  it("takes a question out, keeping what hung from one exit", () => {
+    // Keeping its no: the rule is gone, as in the list.
+    assert.deepEqual(removePricingBlock(starter, "n3", "no"), removePricingRule(starter, "n3"));
+    // Keeping its yes: its price stands where the question stood, and everything under its no goes.
+    const kept = removePricingBlock(starter, "n3", "yes");
+    assert.deepEqual(ruleIds(kept), ["n1"]);
+    assert.equal(pricingRuleList(kept)!.otherwise.id, "n4");
+    // The first block taken out leaves the strategy starting at the branch kept.
+    assert.equal(removePricingBlock(branched, "a", "yes").root, findPricingNode(branched, "b"));
+    assert.equal(removePricingBlock(branched, "a", "no").root, findPricingNode(branched, "e"));
+    assert.ok(reads(kept));
+    assert.equal(JSON.stringify(starter), frozen);
+  });
+
+  it("makes a branched strategy a list again once the inner question is taken out", () => {
+    assert.equal(pricingRuleList(branched), null);
+    const flat = removePricingBlock(branched, "b", "yes");
+    assert.deepEqual(ruleIds(flat), ["a"]);
+    assert.equal(pricingRuleList(flat)!.rules[0].then.id, "c");
+  });
+
+  it("takes no leaf out", () => {
+    assert.equal(removePricingBlock(starter, "n7", "yes"), starter);
+    assert.equal(removePricingBlock(starter, "nowhere", "no"), starter);
+  });
+
+  it("swaps a question's exits, leaving the question as it is", () => {
+    const swapped = swapPricingBranches(branched, "b");
+    const b = findPricingNode(swapped, "b");
+    assert.ok(b?.type === "if");
+    assert.deepEqual([b.yes.id, b.no.id], ["d", "c"]);
+    assert.deepEqual(b.all, [{ kind: "known", figure: "cost", known: true }]);
+    assert.deepEqual(swapPricingBranches(swapped, "b"), branched);
+    assert.equal(swapPricingBranches(branched, "e"), branched);
+  });
+
+  it("counts the blocks an exit holds", () => {
+    assert.equal(pricingBranchSize(findPricingNode(branched, "e")!), 1);
+    assert.equal(pricingBranchSize(findPricingNode(branched, "b")!), 3);
+    assert.equal(pricingBranchSize(starter.root), 7);
   });
 });
 

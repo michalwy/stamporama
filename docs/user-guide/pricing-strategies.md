@@ -9,8 +9,13 @@ rules, saved under a name, and tried on a real offer before it prices anything.
 the **Listing** screen: tick offers, press **Apply pricing**, look at what each one would get, and
 set the prices — see [Running a strategy on Listing](#running-a-strategy-on-listing).
 
-The screen has three parts: the collection's **strategies** on the left, the selected strategy's
-**rules** in the middle, and **Test on an offer** on the right.
+The screen has three parts: the collection's **strategies** on the left, the selected strategy in the
+middle, and **Test on an offer** on the right.
+
+The strategy in the middle has two views, switched beside its name: **Rules**, the list described
+first below, and **[Tree](#the-tree-view)**, the same strategy as blocks and arrows. They are two
+views of one strategy: a change made in one is there in the other. The view you used last is the one
+that opens next.
 
 ## Strategies
 
@@ -83,6 +88,52 @@ To price such offers anyway, say so with a rule of its own placed **above** the 
 figure — *Colnect market was not read yet → Estimated*, or *Estimated is missing → Leave the offer as
 it is*.
 
+## The Tree view
+
+**Tree** draws the strategy as blocks joined by arrows, starting from the tested offer at the top:
+
+- a blue **If** block asks a question. The offers it says **yes** to go on to the **right**, the
+  others go **down**;
+- a **Set price** block builds a price; a grey **No price** block leaves the offer as it is;
+- every price runs into the dashed block **Always last: never below the Minimum price**, and from
+  there to the **new price**.
+
+A rule list therefore reads as its questions in a column, top to bottom, with each one's price beside
+it — the same four questions, in the same order, as in **Rules**. **Blocks arrange themselves**: there
+is nothing to drag about and no layout to tidy.
+
+Changing the tree:
+
+- **+** on an arrow puts a block there. Press it and choose a question — *Colnect market is…*,
+  *Compare two figures*, *Figure is known*, *Offer is a set* — or drag one from the **Blocks** strip
+  above the tree onto a **+**. The offers the new question says yes to get a new price block (the
+  Estimated value, to change); the rest go on to where the arrow led. On the arrow from the offer that
+  is a new first rule; on a *no* arrow, a rule between two others.
+- **Click a block** to change it in the panel on the right, above the test: a question's parts and
+  **+ and**, or a price's figure, change and limits — the same controls as in **Rules**.
+- A block that ends a branch is switched between **Price** and **Leave the offer as it is** in that
+  panel, from the **+** on its arrow, or by dragging *Set price* / *Leave the offer as it is* onto it.
+- For a selected question: **Swap yes and no** exchanges what hangs from its two exits. **Delete
+  question** takes it out and keeps what follows on *no* or on *yes*, as you choose; what follows on
+  the other exit goes with it, and the menu says how many blocks that is.
+- For a selected block that ends a branch: **Ask a question first** puts a question on the arrow
+  into it.
+
+### Questions inside questions
+
+A **+** on a **yes** arrow puts a question *inside* another: *Colnect has no offers → and is the
+offer a set? → …*. That is something a rule list cannot say, so such a strategy is **edited in the
+Tree only**. **Rules** still shows it, read-only, as one line per outcome, with a link back to the
+tree. Take the inner question out and the strategy is a rule list again.
+
+### The tested offer in the tree
+
+The way the tested offer takes is lit: the questions it passed, the exit it took from each, and the
+block that decided, with the figure that block built. If the last block raised it to the Minimum, that
+block says *raised*, and the pill at the bottom shows the **new price**. For an offer the strategy
+skips, the block where it stopped says *cannot tell* (a question with no answer) or *cannot price*
+(a price that lacks its figure), and the reason is under the tree.
+
 ## Test on an offer
 
 The right-hand part runs the strategy **as it is in the editor now** — saved or not — on one offer,
@@ -151,7 +202,7 @@ offer ready or list it.
 
 ## Limits
 
-- A strategy holds at most 60 rules, a rule at most six questions, a price at most four limits on each
-  side.
+- A strategy holds at most 60 rules — 60 question blocks in the tree — a rule at most six questions,
+  a price at most four limits on each side.
 - A strategy saved by a newer version of the app than the one running may not be readable. It is
   listed with a warning and can only be deleted.

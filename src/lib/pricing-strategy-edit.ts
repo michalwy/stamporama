@@ -104,6 +104,64 @@ export function movePricingRule(doc: PricingStrategyDoc, from: number, to: numbe
   return pricingStrategyOfRules({ rules, otherwise: list.otherwise });
 }
 
+// ── The tree (#2954) ───────────────────────────────────────────────────────────────────────────────
+
+/** A question's two exits. */
+export type PricingBranch = "yes" | "no";
+
+/** The question blocks the Tree view's strip offers, each with the question it starts as — the four
+ *  kinds of question, so a block is picked by what it is about and refined once it stands. */
+export const QUESTION_BLOCKS: readonly { key: string; label: string; test: PricingTest }[] = [
+  { key: "colnect", label: "Colnect market is…", test: { kind: "colnect", is: "no-offers" } },
+  {
+    key: "compare",
+    label: "Compare two figures",
+    test: { kind: "compare", left: "colnectLowest", op: "above", right: { figure: "estimated" } },
+  },
+  { key: "known", label: "Figure is known", test: { kind: "known", figure: "estimated", known: true } },
+  { key: "offer", label: "Offer is a set", test: { kind: "offer", is: "set" } },
+];
+
+/**
+ * A question put on the arrow that leads into a block. The offers it says *yes* to get a new price
+ * block; the rest go on, by its *no*, to the block the arrow led into — so a question is a case
+ * carved out of what was there, wherever it is put: before the first block it is a new first rule, on
+ * a *no* arrow a rule between two others, on a *yes* arrow a question inside a question, which is
+ * what the rule list cannot say. Nothing changes for a strategy that is full.
+ */
+export function insertPricingQuestion(
+  doc: PricingStrategyDoc,
+  beforeId: string,
+  test: PricingTest,
+  newId: () => string = newPricingNodeId
+): PricingStrategyDoc {
+  if (!canAddPricingQuestionBlock(doc)) return doc;
+  return replacePricingNode(doc, beforeId, (node) => ({
+    type: "if",
+    id: newId(),
+    all: [test],
+    yes: newPriceLeaf(newId),
+    no: node,
+  }));
+}
+
+/** A question block taken out: what hung from the exit kept takes its place, and what hung from the
+ *  other goes with the question. A leaf is not taken out — every way through ends in one. */
+export function removePricingBlock(doc: PricingStrategyDoc, id: string, keep: PricingBranch): PricingStrategyDoc {
+  return replacePricingNode(doc, id, (node) => (node.type === "if" ? node[keep] : node));
+}
+
+/** A question's two exits swapped: what its *yes* led to now hangs from its *no*, and the other way
+ *  round. The question itself is not turned into its opposite. */
+export function swapPricingBranches(doc: PricingStrategyDoc, id: string): PricingStrategyDoc {
+  return replacePricingNode(doc, id, (node) => (node.type === "if" ? { ...node, yes: node.no, no: node.yes } : node));
+}
+
+/** How many blocks an exit holds — what taking the question out without that exit removes. */
+export function pricingBranchSize(node: PricingNode): number {
+  return node.type === "if" ? 1 + pricingBranchSize(node.yes) + pricingBranchSize(node.no) : 1;
+}
+
 // ── A block's questions ────────────────────────────────────────────────────────────────────────────
 
 function changeQuestions(
