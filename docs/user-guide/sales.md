@@ -146,6 +146,11 @@ for the set** in the sale's currency and press **Add**: the copies become **one 
 with that one price**, as an offer's set is sold at one price rather than stamp by stamp. The price
 starts empty and has to be typed — there is no offer to take an asking price from.
 
+The filter box finds what the **Copies** list finds for the same text and the same ticked
+catalogues: it searches your whole stock, so a copy entered long after the others is found as
+readily as an old one. The picker shows at most the first 1,000 copies at a time; when there are
+more, a line above the list says so — type a search or pick an area to narrow it.
+
 Each pick is a set of its own, so open **Add unlisted copies** again for the next one; a sale can hold any
 number of them beside sets from offers. On the **Sold units** list such a set reads *on no offer*
 beside its copy count, is named by its copies (or the name you gave it) rather than by an offer, and

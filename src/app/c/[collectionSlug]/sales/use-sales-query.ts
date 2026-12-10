@@ -14,6 +14,7 @@ import type { SaleRecordStatus } from "@/lib/sale-status";
 import type { SaleSearchField } from "@/lib/sale-search-fields";
 import { SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
 import { CATALOG_SCOPE_PARAM } from "@/lib/catalog-search-scope";
+import { appendCopyPickerSearchParams, type CopyPickerSearch } from "@/lib/copy-picker-search";
 import { writeFreeExtraFilterQuery, type FreeExtraFilters } from "@/lib/free-extra-filters";
 import {
   keepRowsAcrossTreeChange,
@@ -142,7 +143,14 @@ export function useSellableCopies(collectionId: string, platformId: string | und
   });
 }
 
-/** The copies in stock a set on no offer can be picked from (#2021), scoped by area on the server.
+/** What `useStockCopiesForSale` answers: the rows, and whether the server's bound cut some off (#2960). */
+export interface StockCopiesForSale {
+  items: ItemListItem[];
+  truncated: boolean;
+}
+
+/** The copies in stock a set on no offer can be picked from (#2021), scoped by area **and searched**
+ * on the server (#2960) — the search as the Copies list sends it, so the two find the same copies.
  * Under the `sales` key, so a sale that takes some of them refreshes the picker too. */
 export function useStockCopiesForSale(
   collectionId: string,
@@ -152,21 +160,25 @@ export function useStockCopiesForSale(
   /** Only the copies on no open offer (#2338). */
   notOnOpenOffer = false,
   /** The stamps' issue formats (#2440), narrowed on the server; empty is every one. */
-  issueFormatIds: readonly string[] = []
+  issueFormatIds: readonly string[] = [],
+  /** The search box, already debounced and parsed (`useCopyPickerSearch`); empty is every copy. */
+  search: CopyPickerSearch = {}
 ) {
   const key = (ids: string[] | null) =>
-    ["sales", collectionId, "stock-copies", notOnOpenOffer, issueFormatIds, ids ?? []] as const;
-  return useQuery<ItemListItem[]>({
+    ["sales", collectionId, "stock-copies", notOnOpenOffer, issueFormatIds, search, ids ?? []] as const;
+  return useQuery<StockCopiesForSale>({
     queryKey: key(areaIds),
-    ...keepRowsAcrossTreeChange<ItemListItem[]>(areaSelection, key(null)),
+    ...keepRowsAcrossTreeChange<StockCopiesForSale>(areaSelection, key(null)),
     queryFn: async () => {
       const params = new URLSearchParams();
       for (const id of areaIds ?? []) params.append("areaId", id);
       if (notOnOpenOffer) params.set("notOnOpenOffer", "true");
       appendIssueFormatParam(params, issueFormatIds);
+      appendCopyPickerSearchParams(params, search);
       const res = await fetch(`/api/collections/${collectionId}/sales/stock-copies?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to load copies");
-      return (await res.json()).items;
+      const body = await res.json();
+      return { items: body.items, truncated: body.truncated === true };
     },
   });
 }

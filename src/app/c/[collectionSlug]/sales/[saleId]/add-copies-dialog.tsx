@@ -12,15 +12,11 @@ import {
 import { yearSelects } from "@/lib/list-area-year-filter";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
-import { catalogMatchKey } from "@/lib/catalog-number";
-import { copyMatchesSearch } from "@/lib/copy-search";
 import { countHiddenTicks, hiddenTicksSuffix } from "@/lib/picker-hidden-ticks";
 import { ListFilterSidebar } from "@/app/c/[collectionSlug]/shared/list-filter-sidebar";
 import { useCollectionFilterStore } from "@/app/c/[collectionSlug]/shared/use-collection-filter-store";
-import {
-  CatalogScopeControl,
-  useCatalogNumberScope,
-} from "@/app/c/[collectionSlug]/shared/catalog-search-scope";
+import { CatalogScopeControl } from "@/app/c/[collectionSlug]/shared/catalog-search-scope";
+import { useCopyPickerSearch } from "@/app/c/[collectionSlug]/shared/use-copy-picker-search";
 import { usePersistedSearch } from "@/app/c/[collectionSlug]/shared/use-persisted-search";
 import { resolveAreaFilterIds } from "@/app/c/[collectionSlug]/shared/area-helpers";
 import { useSubtreeScope } from "@/app/c/[collectionSlug]/shared/subtree-scope";
@@ -44,7 +40,8 @@ import {
 // `InventoryItemRow` — because it is the same act: choosing pieces out of the collection. What is
 // offered is every copy **in stock**, whatever it is kept for: a stamp sold to someone who asked for
 // it was rarely marked for sale. The server decides what is in stock (`listStockCopiesForSale`) and
-// re-checks it on save. A copy that is also in an offer can be picked; that offer is then flagged as
+// re-checks it on save, and **searches** it (#2960) with the Copies list's own search: the stock is
+// read up to a bound, and a search run here over that read missed every copy past it. A copy that is also in an offer can be picked; that offer is then flagged as
 // for any copy sold elsewhere.
 //
 // The price starts empty and has to be typed: there is no offer to take an asking price from, and a
@@ -72,6 +69,15 @@ const HINT_STYLE: React.CSSProperties = {
   textAlign: "center",
   fontSize: "0.875rem",
   color: "var(--color-text-muted)",
+};
+
+const TRUNCATED_STYLE: React.CSSProperties = {
+  margin: 0,
+  padding: "0.5rem 1rem",
+  borderBottom: "1px solid var(--color-border)",
+  fontSize: "0.8125rem",
+  color: "var(--color-text-secondary)",
+  background: "var(--color-bg-subtle)",
 };
 
 const TOGGLE_STYLE: React.CSSProperties = {
@@ -120,8 +126,9 @@ export function AddCopiesDialog({
   );
 
   const [search, setSearch] = usePersistedSearch(`${collectionId}:sale-copies`);
-  // The catalogues a number is searched in (#2529) — the one choice every list and picker shares.
-  const { searched } = useCatalogNumberScope(search.trim());
+  // Asked on the server as the Copies list asks it (#2960) — the catalogues a number is searched in
+  // (#2529), the one choice every list and picker shares, included.
+  const serverSearch = useCopyPickerSearch(search);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [price, setPrice] = useState("");
 
@@ -134,13 +141,16 @@ export function AddCopiesDialog({
   const [notOnOpenOffer, setNotOnOpenOffer] = useNotOnOpenOffer(collectionId);
   // The stamps' issue format (#2440), the picker's own and not remembered; narrowed on the server.
   const [issueFormatIds, setIssueFormatIds] = useState<string[]>([]);
-  const { data: copies = [], isLoading } = useStockCopiesForSale(
+  const { data, isLoading } = useStockCopiesForSale(
     collectionId,
     areaIds,
     { areaId, includeSubAreas },
     notOnOpenOffer,
-    issueFormatIds
+    issueFormatIds,
+    serverSearch
   );
+  const copies = useMemo(() => data?.items ?? [], [data]);
+  const truncated = data?.truncated ?? false;
   const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
 
   const yearFacets = useMemo(() => {
@@ -151,23 +161,12 @@ export function AddCopiesDialog({
       .sort((a, b) => (a.year === null ? 1 : b.year === null ? -1 : a.year - b.year));
   }, [copies]);
 
-  const visibleCopies = useMemo(() => {
-    const raw = search.trim();
-    return copies.filter((c) => {
-      // One year, No year or a span of them (#2258), read as the rail and the routes read it.
-      if (!yearSelects(year, c.issuedYear)) return false;
-      // The one copy search a picker runs (#2136): `#123` is that copy alone, anything else its
-      // stamp, issue, location ref, catalogue number or — bare — its own number.
-      return copyMatchesSearch(c, raw, () => {
-        const vm = vendorMapFor(c.areaId, c.issueId);
-        // Only numbers in the catalogues the search reads (#2529).
-        return c.catalogNumbers.filter((cn) => searched(cn.catalogVendorId)).map((cn) => {
-          const v = vm.get(cn.catalogVendorId);
-          return catalogMatchKey(v?.vendorAbbreviation ?? "", v?.prefix, cn.number);
-        });
-      });
-    });
-  }, [copies, year, search, vendorMapFor, searched]);
+  // One year, No year or a span of them (#2258), read as the rail and the routes read it. The search
+  // is already applied: the server answered it (#2960).
+  const visibleCopies = useMemo(
+    () => copies.filter((c) => yearSelects(year, c.issuedYear)),
+    [copies, year]
+  );
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -262,12 +261,19 @@ export function AddCopiesDialog({
             />
           </div>
 
+          {/* The read is bounded (#2960): say so rather than look like the whole stock. */}
+          {!isLoading && truncated && (
+            <p style={TRUNCATED_STYLE} role="status">
+              Showing the first {copies.length.toLocaleString("en")} copies in stock. Search or pick an
+              area to find the rest.
+            </p>
+          )}
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
             {isLoading ? (
               <p style={HINT_STYLE}>Loading copies…</p>
             ) : visibleCopies.length === 0 ? (
               <p style={HINT_STYLE}>
-                {copies.length === 0 && issueFormatIds.length === 0
+                {copies.length === 0 && issueFormatIds.length === 0 && !serverSearch.search
                   ? notOnOpenOffer
                     ? "No copies in stock here on no open offer. Untick “Not on any open offer” to see the copies listed somewhere too."
                     : "No copies in stock here. A copy that is sold, gone, or not yet in hand is not offered."

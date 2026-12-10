@@ -60,7 +60,7 @@ describe("selling copies on no offer (#2021)", () => {
     });
 
   const stockIds = async () =>
-    new Set((await listStockCopiesForSale(userId, collectionId)).map((c) => c.id));
+    new Set((await listStockCopiesForSale(userId, collectionId)).items.map((c) => c.id));
 
   before(async () => {
     const ts = Date.now();
