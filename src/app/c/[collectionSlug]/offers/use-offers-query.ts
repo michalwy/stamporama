@@ -69,6 +69,7 @@ import {
 import { invalidateWithoutActionItems } from "../action-items-refresh";
 import type { OfferSearchField } from "@/lib/offer-search-fields";
 import { appendIssueFormatParam } from "@/lib/issue-format-filter";
+import { appendCopyPickerSearchParams, type CopyPickerSearch } from "@/lib/copy-picker-search";
 
 interface OffersPage {
   items: OfferListItem[];
@@ -695,8 +696,15 @@ export function useOfferCopies(collectionId: string, offerId: string, enabled: b
   });
 }
 
-/** Copies eligible to add to an offer's set (composition picker), area-scoped server-side. Year +
- * search are filtered client-side for instant facets (mirrors the Copies / lot pickers). */
+/** What `useComposableCopies` answers: the rows, and whether the server's bound cut some off (#2963). */
+export interface ComposableCopies {
+  items: ItemListItem[];
+  truncated: boolean;
+}
+
+/** Copies eligible to add to an offer's set (composition picker), area-scoped **and searched**
+ * server-side (#2963) — the search as the Copies list sends it, so the two find the same copies. Only
+ * the year is filtered client-side, for instant facets. */
 export function useComposableCopies(
   collectionId: string,
   /** Null for an offer not made yet (#2291): every copy that could be listed. */
@@ -711,12 +719,14 @@ export function useComposableCopies(
    *  `except`, not counting. */
   openOffer: { notOnOpenOffer: boolean; except?: OwnOffers } = { notOnOpenOffer: false },
   /** The stamps' issue formats (#2440), narrowed on the server; empty is every one. */
-  issueFormatIds: readonly string[] = []
+  issueFormatIds: readonly string[] = [],
+  /** The search box, already debounced and parsed (`useCopyPickerSearch`); empty is every copy. */
+  search: CopyPickerSearch = {}
 ) {
   const notOnOpenOffer = openOffer.notOnOpenOffer;
   const exceptProposal = (notOnOpenOffer && openOffer.except?.proposalId) || null;
   const exceptPost = (notOnOpenOffer && openOffer.except?.facebookPostId) || null;
-  return useQuery<ItemListItem[]>({
+  return useQuery<ComposableCopies>({
     queryKey: [
       "offers",
       collectionId,
@@ -727,9 +737,10 @@ export function useComposableCopies(
       exceptProposal,
       exceptPost,
       issueFormatIds,
+      search,
       areaIds,
     ] as const,
-    ...keepRowsAcrossTreeChange<ItemListItem[]>(areaSelection, [
+    ...keepRowsAcrossTreeChange<ComposableCopies>(areaSelection, [
       "offers",
       collectionId,
       "composable",
@@ -739,6 +750,7 @@ export function useComposableCopies(
       exceptProposal,
       exceptPost,
       issueFormatIds,
+      search,
     ]),
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -748,13 +760,15 @@ export function useComposableCopies(
       if (notOnOpenOffer) params.set("notOnOpenOffer", "true");
       if (exceptProposal) params.set("exceptProposal", exceptProposal);
       if (exceptPost) params.set("exceptPost", exceptPost);
+      appendCopyPickerSearchParams(params, search);
       const res = await fetch(
         offerId
           ? `/api/collections/${collectionId}/offers/${offerId}/composable-copies?${params.toString()}`
           : `/api/collections/${collectionId}/composable-copies?${params.toString()}`
       );
       if (!res.ok) throw new Error("Failed to load copies");
-      return (await res.json()).items;
+      const body = await res.json();
+      return { items: body.items, truncated: body.truncated === true };
     },
     enabled,
   });

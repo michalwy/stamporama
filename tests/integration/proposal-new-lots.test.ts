@@ -167,7 +167,7 @@ describe("a proposal's new lots (#2299)", () => {
     await offer(directId, onDirect);
 
     const listed = new Set(
-      (await listComposableCopies(userId, collectionId, { notOfferedPlatformId: directId })).map((item) => item.id)
+      (await listComposableCopies(userId, collectionId, { notOfferedPlatformId: directId })).items.map((item) => item.id)
     );
     assert.ok(listed.has(free));
     assert.ok(listed.has(onColnect), "a copy listed elsewhere can still be a lot");

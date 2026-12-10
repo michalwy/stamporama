@@ -12,15 +12,11 @@ import {
 import { yearSelects } from "@/lib/list-area-year-filter";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
-import { catalogMatchKey } from "@/lib/catalog-number";
-import { copyMatchesSearch } from "@/lib/copy-search";
 import { countHiddenTicks, hiddenTicksSuffix } from "@/lib/picker-hidden-ticks";
 import { ListFilterSidebar } from "@/app/c/[collectionSlug]/shared/list-filter-sidebar";
 import { useCollectionFilterStore } from "@/app/c/[collectionSlug]/shared/use-collection-filter-store";
-import {
-  CatalogScopeControl,
-  useCatalogNumberScope,
-} from "@/app/c/[collectionSlug]/shared/catalog-search-scope";
+import { CatalogScopeControl } from "@/app/c/[collectionSlug]/shared/catalog-search-scope";
+import { useCopyPickerSearch } from "@/app/c/[collectionSlug]/shared/use-copy-picker-search";
 import { usePersistedSearch } from "@/app/c/[collectionSlug]/shared/use-persisted-search";
 import { resolveAreaFilterIds } from "@/app/c/[collectionSlug]/shared/area-helpers";
 import { useSubtreeScope } from "@/app/c/[collectionSlug]/shared/subtree-scope";
@@ -52,7 +48,9 @@ import {
 //
 // What is **not** offerable never reaches the list at all — sold, disposed of, not yet in hand, or
 // already promised to a live trade. The server decides that (`listOfferableCopies`) and re-checks it
-// on save, because the list is a moment old by the time anything is ticked.
+// on save, because the list is a moment old by the time anything is ticked. It also **searches** the
+// pool (#2963) with the Copies list's own search: the pool is read up to a bound, and a search run
+// here over that read missed every copy past it.
 
 const SEARCH_STYLE: React.CSSProperties = {
   width: "100%",
@@ -70,6 +68,15 @@ const HINT_STYLE: React.CSSProperties = {
   textAlign: "center",
   fontSize: "0.875rem",
   color: "var(--color-text-muted)",
+};
+
+const TRUNCATED_STYLE: React.CSSProperties = {
+  margin: 0,
+  padding: "0.5rem 1rem",
+  borderBottom: "1px solid var(--color-border)",
+  fontSize: "0.8125rem",
+  color: "var(--color-text-secondary)",
+  background: "var(--color-bg-subtle)",
 };
 
 const TOGGLE_STYLE: React.CSSProperties = {
@@ -116,8 +123,9 @@ export function TradeCopyPickerDialog({
 
   const [forTradeOnly, setForTradeOnly] = useState(true);
   const [search, setSearch] = usePersistedSearch(`${collectionId}:trade-copies`);
-  // The catalogues a number is searched in (#2529) — the one choice every list and picker shares.
-  const { searched } = useCatalogNumberScope(search.trim());
+  // Asked on the server as the Copies list asks it (#2963) — the catalogues a number is searched in
+  // (#2529), the one choice every list and picker shares, included.
+  const serverSearch = useCopyPickerSearch(search);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | undefined>();
@@ -132,15 +140,18 @@ export function TradeCopyPickerDialog({
   const [notOnOpenOffer, setNotOnOpenOffer] = useNotOnOpenOffer(collectionId);
   // The stamps' issue format (#2440), the picker's own and not remembered; narrowed on the server.
   const [issueFormatIds, setIssueFormatIds] = useState<string[]>([]);
-  const { data: copies = [], isLoading } = useOfferableCopies(
+  const { data, isLoading } = useOfferableCopies(
     collectionId,
     tradeId,
     areaIds,
     { areaId, includeSubAreas },
     forTradeOnly,
     notOnOpenOffer,
-    issueFormatIds
+    issueFormatIds,
+    serverSearch
   );
+  const copies = useMemo(() => data?.items ?? [], [data]);
+  const truncated = data?.truncated ?? false;
   const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
 
   const yearFacets = useMemo(() => {
@@ -151,23 +162,12 @@ export function TradeCopyPickerDialog({
       .sort((a, b) => (a.year === null ? 1 : b.year === null ? -1 : a.year - b.year));
   }, [copies]);
 
-  const visibleCopies = useMemo(() => {
-    const raw = search.trim();
-    return copies.filter((c) => {
-      // One year, No year or a span of them (#2258), read as the rail and the routes read it.
-      if (!yearSelects(year, c.issuedYear)) return false;
-      // The one copy search a picker runs (#2136): `#123` is that copy alone, anything else its
-      // stamp, issue, location ref, catalogue number or — bare — its own number.
-      return copyMatchesSearch(c, raw, () => {
-        const vm = vendorMapFor(c.areaId, c.issueId);
-        // Only numbers in the catalogues the search reads (#2529).
-        return c.catalogNumbers.filter((cn) => searched(cn.catalogVendorId)).map((cn) => {
-          const v = vm.get(cn.catalogVendorId);
-          return catalogMatchKey(v?.vendorAbbreviation ?? "", v?.prefix, cn.number);
-        });
-      });
-    });
-  }, [copies, year, search, vendorMapFor, searched]);
+  // One year, No year or a span of them (#2258), read as the rail and the routes read it. The search
+  // is already applied: the server answered it (#2963).
+  const visibleCopies = useMemo(
+    () => copies.filter((c) => yearSelects(year, c.issuedYear)),
+    [copies, year]
+  );
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -194,8 +194,8 @@ export function TradeCopyPickerDialog({
   const selectedIds = useMemo(() => [...selected], [selected]);
 
   // A picker submits the whole selection and says how many rows its filters are hiding (#1046).
-  // Here that is four axes rather than three — the area rail, "Any held copy" and the for-trade
-  // list it opens on are all resolved server-side, the year facet and the search client-side — so
+  // Here that is four axes rather than three — the area rail, "Any held copy", the for-trade list it
+  // opens on and the search (#2963) are all resolved server-side, the year facet client-side — so
   // what is subtracted is the rows on screen rather than any one of them.
   const hiddenTicks = countHiddenTicks(selected, new Set(allVisibleIds));
   const hiddenNote = hiddenTicksSuffix(hiddenTicks);
@@ -302,12 +302,19 @@ export function TradeCopyPickerDialog({
             />
           </div>
 
+          {/* The read is bounded (#2963): say so rather than look like the whole pool. */}
+          {!isLoading && truncated && (
+            <p style={TRUNCATED_STYLE} role="status">
+              Showing the first {copies.length.toLocaleString("en")} copies. Search or pick an area to find
+              the rest.
+            </p>
+          )}
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
             {isLoading ? (
               <p style={HINT_STYLE}>Loading copies…</p>
             ) : visibleCopies.length === 0 ? (
               <p style={HINT_STYLE}>
-                {copies.length === 0 && issueFormatIds.length === 0
+                {copies.length === 0 && issueFormatIds.length === 0 && !serverSearch.search
                   ? notOnOpenOffer
                     ? "No copies here on no open offer. Untick “Not on any open offer” to see the copies listed somewhere too."
                     : forTradeOnly

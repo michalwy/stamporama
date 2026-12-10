@@ -1,11 +1,12 @@
 import { catalogKeyMatches } from "./catalog-number";
 import { parseItemNoOnlySearch, parseItemNoSearch } from "./item-number";
 
-// How a copy picker's search box decides that a copy matches (#2136) — the pickers that hold their
-// eligible copies on the client and filter them on every keystroke: **Attach existing copies…** on a
-// purchase lot, **Add set** on an offer, **Add copies** on a sale and on a trade. The Copies list
-// asks the same question on the server (`buildItemWhere`); this is that rule for a list in hand, so
-// `#123` means one copy in a picker exactly as it does on the list.
+// How a copy picker's search box decides that a copy matches (#2136) over a list in hand — today
+// **Attach existing copies…** on a purchase lot, which plans its whole candidate read on the server
+// (`attach-picker-plan.ts`, #2179). The Copies list asks the same question in SQL (`buildItemWhere`),
+// and so do the pickers that once filtered a bounded read in the browser — a sale's *Add copies*
+// (#2960), a trade's *Add copies* and an offer's *Add set* (#2963), see `copy-picker-search.ts`. This
+// is that rule for a list in hand, so `#123` means one copy in a picker exactly as it does on the list.
 //
 // Pure (no React / Prisma). The catalogue keys are the caller's, because building them needs the
 // area's vendor map, and they are asked for last so a match on the cheaper fields never builds them.

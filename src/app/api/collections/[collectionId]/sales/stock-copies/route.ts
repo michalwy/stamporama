@@ -3,8 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listStockCopiesForSale } from "@/lib/sales";
 import { ISSUE_FORMAT_FILTER_PARAM, parseIssueFormatIds } from "@/lib/issue-format-filter";
-import { readListSearchParams } from "@/lib/search-fields";
-import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-scope";
+import { readCopyPickerSearchParams } from "@/lib/copy-picker-search";
 
 // The copies in stock a set on no offer can be picked from (#2021) — in hand, unsold, not traded
 // away or disposed of. Scoped by area and **searched** here (#2960) with the Copies list's own search
@@ -28,10 +27,7 @@ export async function GET(
       notOnOpenOffer: sp.get("notOnOpenOffer") === "true",
       issueFormatIds: parseIssueFormatIds(sp.get(ISSUE_FORMAT_FILTER_PARAM)),
       // The text, unquoted, and whether it was typed in double quotes (#2545), as the Copies list reads it.
-      ...readListSearchParams(sp),
-      catalogVendorId: sp.get("catalogVendorId") || undefined,
-      catalogNumber: sp.get("catalogNumber") || undefined,
-      catalogScope: parseCatalogScope(sp.get(CATALOG_SCOPE_PARAM)),
+      ...readCopyPickerSearchParams(sp),
     });
     return NextResponse.json({ items, truncated });
   } catch {

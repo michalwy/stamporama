@@ -1,6 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { appendCopyPickerSearchParams, copyPickerSearch } from "../../src/lib/copy-picker-search";
+import {
+  appendCopyPickerSearchParams,
+  copyPickerSearch,
+  readCopyPickerSearchParams,
+} from "../../src/lib/copy-picker-search";
 
 // A copy picker's search box as the server is asked it (#2960) — built as the Copies list builds its own.
 
@@ -38,5 +42,32 @@ describe("copyPickerSearch (#2960)", () => {
     const params = new URLSearchParams();
     appendCopyPickerSearchParams(params, copyPickerSearch("Fi 1244", vendors, ["fi"]));
     assert.equal(params.toString(), "search=Fi+1244&catalogVendorId=fi&catalogNumber=1244&catalogScope=fi");
+  });
+});
+
+describe("readCopyPickerSearchParams (#2963)", () => {
+  it("reads back what a picker wrote, as the Copies list's route reads it", () => {
+    const params = new URLSearchParams();
+    appendCopyPickerSearchParams(params, copyPickerSearch("Fi 1244", vendors, ["fi"]));
+    assert.deepEqual(readCopyPickerSearchParams(params), {
+      search: "Fi 1244",
+      catalogVendorId: "fi",
+      catalogNumber: "1244",
+      catalogScope: ["fi"],
+    });
+  });
+
+  it("takes an exact search's quotes off and says it was exact", () => {
+    const params = new URLSearchParams();
+    appendCopyPickerSearchParams(params, copyPickerSearch('"1244"', vendors, undefined));
+    assert.deepEqual(readCopyPickerSearchParams(params), {
+      search: "1244",
+      searchExact: true,
+      catalogNumber: "1244",
+    });
+  });
+
+  it("is no search for an empty query string", () => {
+    assert.deepEqual(readCopyPickerSearchParams(new URLSearchParams()), {});
   });
 });

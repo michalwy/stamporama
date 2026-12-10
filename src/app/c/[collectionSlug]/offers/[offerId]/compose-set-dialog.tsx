@@ -12,16 +12,12 @@ import {
 import { yearSelects } from "@/lib/list-area-year-filter";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
-import { catalogMatchKey } from "@/lib/catalog-number";
-import { copyMatchesSearch } from "@/lib/copy-search";
 import { countHiddenTicks, hiddenTicksSuffix } from "@/lib/picker-hidden-ticks";
 import { ListFilterSidebar } from "@/app/c/[collectionSlug]/shared/list-filter-sidebar";
 import type { AnchorRect } from "@/app/anchored-placement";
 import { useCollectionFilterStore } from "@/app/c/[collectionSlug]/shared/use-collection-filter-store";
-import {
-  CatalogScopeControl,
-  useCatalogNumberScope,
-} from "@/app/c/[collectionSlug]/shared/catalog-search-scope";
+import { CatalogScopeControl } from "@/app/c/[collectionSlug]/shared/catalog-search-scope";
+import { useCopyPickerSearch } from "@/app/c/[collectionSlug]/shared/use-copy-picker-search";
 import { usePersistedSearch } from "@/app/c/[collectionSlug]/shared/use-persisted-search";
 import { resolveAreaFilterIds } from "@/app/c/[collectionSlug]/shared/area-helpers";
 import { useSubtreeScope } from "@/app/c/[collectionSlug]/shared/subtree-scope";
@@ -59,6 +55,15 @@ const SEARCH_STYLE: React.CSSProperties = {
   color: "var(--color-text-primary)",
   background: "var(--color-bg-elevated)",
   boxSizing: "border-box",
+};
+
+const TRUNCATED_STYLE: React.CSSProperties = {
+  margin: 0,
+  padding: "0.5rem 1rem",
+  borderBottom: "1px solid var(--color-border)",
+  fontSize: "0.8125rem",
+  color: "var(--color-text-secondary)",
+  background: "var(--color-bg-subtle)",
 };
 
 const HINT_STYLE: React.CSSProperties = {
@@ -139,8 +144,10 @@ export function ComposeSetDialog({
   );
 
   const [search, setSearch] = usePersistedSearch(`${collectionId}:offer-copies`);
-  // The catalogues a number is searched in (#2529) — the one choice every list and picker shares.
-  const { searched } = useCatalogNumberScope(search.trim());
+  // Asked on the server as the Copies list asks it (#2963) — the catalogues a number is searched in
+  // (#2529), the one choice every list and picker shares, included. The pool is read up to a bound,
+  // and a search run here over that read missed every copy past it.
+  const serverSearch = useCopyPickerSearch(search);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | undefined>();
@@ -154,7 +161,7 @@ export function ComposeSetDialog({
   const [notOnOpenOffer, setNotOnOpenOffer] = useNotOnOpenOffer(collectionId);
   // The stamps' issue format (#2440), the picker's own and not remembered; narrowed on the server.
   const [issueFormatIds, setIssueFormatIds] = useState<string[]>([]);
-  const { data: copies = [], isLoading } = useComposableCopies(
+  const { data, isLoading } = useComposableCopies(
     collectionId,
     offerId,
     areaIds,
@@ -162,8 +169,11 @@ export function ComposeSetDialog({
     true,
     newOffers ? platformId : null,
     { notOnOpenOffer, except: ownOffers },
-    issueFormatIds
+    issueFormatIds,
+    serverSearch
   );
+  const copies = useMemo(() => data?.items ?? [], [data]);
+  const truncated = data?.truncated ?? false;
   const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
 
   const yearFacets = useMemo(() => {
@@ -174,25 +184,28 @@ export function ComposeSetDialog({
       .sort((a, b) => (a.year === null ? 1 : b.year === null ? -1 : a.year - b.year));
   }, [copies]);
 
-  const visibleCopies = useMemo(() => {
-    const raw = search.trim();
-    return copies.filter((c) => {
-      // One year, No year or a span of them (#2258), read as the rail and the routes read it.
-      if (!yearSelects(year, c.issuedYear)) return false;
-      // The one copy search a picker runs (#2136): `#123` is that copy alone, anything else its
-      // stamp, issue, location ref, catalogue number or — bare — its own number.
-      return copyMatchesSearch(c, raw, () => {
-        const vm = vendorMapFor(c.areaId, c.issueId);
-        // Only numbers in the catalogues the search reads (#2529).
-        return c.catalogNumbers.filter((cn) => searched(cn.catalogVendorId)).map((cn) => {
-          const v = vm.get(cn.catalogVendorId);
-          return catalogMatchKey(v?.vendorAbbreviation ?? "", v?.prefix, cn.number);
-        });
-      });
+  // One year, No year or a span of them (#2258), read as the rail and the routes read it. The search
+  // is already applied: the server answered it (#2963).
+  const visibleCopies = useMemo(
+    () => copies.filter((c) => yearSelects(year, c.issuedYear)),
+    [copies, year]
+  );
+
+  // The rows of the ticked copies, kept as they were ticked (#2963): a tick outlives the search that
+  // showed it, and the server's next answer no longer carries its row — which *New lot…* and *New
+  // lots…* hand over whole (`onPick`).
+  const [pickedRows, setPickedRows] = useState<ReadonlyMap<string, ItemListItem>>(new Map());
+  function keepRows(rows: readonly ItemListItem[]) {
+    if (rows.length === 0) return;
+    setPickedRows((prev) => {
+      const next = new Map(prev);
+      for (const row of rows) next.set(row.id, row);
+      return next;
     });
-  }, [copies, year, search, vendorMapFor, searched]);
+  }
 
   function toggle(id: string) {
+    keepRows(copies.filter((c) => c.id === id));
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -204,6 +217,7 @@ export function ComposeSetDialog({
   const allVisibleIds = visibleCopies.map((c) => c.id);
   const allSelected = allVisibleIds.length > 0 && allVisibleIds.every((id) => selected.has(id));
   function toggleAll(on: boolean) {
+    if (on) keepRows(visibleCopies);
     setSelected((prev) => {
       const next = new Set(prev);
       for (const id of allVisibleIds) {
@@ -217,8 +231,8 @@ export function ComposeSetDialog({
   const selectedIds = useMemo(() => [...selected], [selected]);
 
   // A picker submits the whole selection and says how many rows its filters are hiding (#1046).
-  // The area rail is resolved server-side and the year facet and search client-side, so what is
-  // subtracted is the rows on screen rather than any one of the three.
+  // The area rail and the search (#2963) are resolved server-side and the year facet client-side, so
+  // what is subtracted is the rows on screen rather than any one of the three.
   const hiddenTicks = countHiddenTicks(selected, new Set(allVisibleIds));
   const hiddenNote = hiddenTicksSuffix(hiddenTicks);
 
@@ -320,9 +334,11 @@ export function ComposeSetDialog({
     }
     setError(undefined);
     if (onPick || !offerId) {
-      const listed = new Set(copies.map((c) => c.id));
+      // The rows on screen, then those of ticks the filters now hide (#2963) and of twins swapped in.
+      const rows = new Map(copies.map((c) => [c.id, c]));
+      for (const [id, row] of [...pickedRows, ...twinRows]) if (!rows.has(id)) rows.set(id, row);
       onPick?.(
-        [...copies, ...[...twinRows.values()].filter((row) => !listed.has(row.id))].filter((c) => selected.has(c.id)),
+        [...rows.values()].filter((c) => selected.has(c.id)),
         multi ? perCopy : false
       );
       return;
@@ -388,12 +404,19 @@ export function ComposeSetDialog({
             />
           </div>
 
+          {/* The read is bounded (#2963): say so rather than look like the whole pool. */}
+          {!isLoading && truncated && (
+            <p style={TRUNCATED_STYLE} role="status">
+              Showing the first {copies.length.toLocaleString("en")} copies. Search or pick an area to find
+              the rest.
+            </p>
+          )}
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
             {isLoading ? (
               <p style={HINT_STYLE}>Loading copies…</p>
             ) : visibleCopies.length === 0 ? (
               <p style={HINT_STYLE}>
-                {copies.length === 0 && issueFormatIds.length === 0
+                {copies.length === 0 && issueFormatIds.length === 0 && !serverSearch.search
                   ? notOnOpenOffer
                     ? "No copies available on no open offer. Untick “Not on any open offer” to see the copies listed elsewhere too."
                     : newOffers

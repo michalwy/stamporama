@@ -1,6 +1,6 @@
 import { parseCatalogSearch } from "./catalog-number";
-import { CATALOG_SCOPE_PARAM } from "./catalog-search-scope";
-import { readQuotedSearch } from "./search-fields";
+import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "./catalog-search-scope";
+import { readListSearchParams, readQuotedSearch } from "./search-fields";
 
 // A copy picker's search box, asked on the **server** with the Copies list's own search (#2960).
 //
@@ -12,8 +12,37 @@ import { readQuotedSearch } from "./search-fields";
 // answer the same question for both.
 //
 // Pure (no React / Prisma): the hook that debounces the box lives beside the pickers
-// (`use-copy-picker-search.ts`); the routes read the parameters back with `readListSearchParams`,
-// `catalogVendorId`, `catalogNumber` and `parseCatalogScope`, as `items/item-filters.ts` does.
+// (`use-copy-picker-search.ts`); the routes read the parameters back with `readCopyPickerSearchParams`
+// — `readListSearchParams`, `catalogVendorId`, `catalogNumber` and `parseCatalogScope`, as
+// `items/item-filters.ts` does.
+//
+// Every picker that reads this way (#2960 a sale's *Add copies*, #2963 a trade's *Add copies* and an
+// offer's *Add set*) reads at most `COPY_PICKER_BOUND` matches and answers `truncated` when it cut some.
+
+/** How many copies a server-searched picker reads at most (#2960, #2963). */
+export const COPY_PICKER_BOUND = 1000;
+
+/** The search as a picker's route reads it back and hands it to `listItemsPaginated`: the text
+ *  (`searchExact` when typed in double quotes, #2545), a catalogue number parsed from a typed prefix,
+ *  and the catalogues a number is searched in (#2529). */
+export interface CopyPickerServerSearch {
+  search?: string;
+  searchExact?: true;
+  catalogVendorId?: string;
+  catalogNumber?: string;
+  catalogScope?: string[];
+}
+
+/** Read a picker's search off its query string, as the Copies list's route reads its own. */
+export function readCopyPickerSearchParams(sp: URLSearchParams): CopyPickerServerSearch {
+  const scope = parseCatalogScope(sp.get(CATALOG_SCOPE_PARAM));
+  return {
+    ...readListSearchParams(sp),
+    ...(sp.get("catalogVendorId") ? { catalogVendorId: sp.get("catalogVendorId")! } : {}),
+    ...(sp.get("catalogNumber") ? { catalogNumber: sp.get("catalogNumber")! } : {}),
+    ...(scope ? { catalogScope: scope } : {}),
+  };
+}
 
 /** The search a picker sends; every field absent is no search. */
 export interface CopyPickerSearch {

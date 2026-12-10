@@ -19,6 +19,7 @@ import type { TradeBalanceRead } from "@/lib/trade-valuation";
 import type { TradeLineFilters, TradeLinePage } from "@/lib/trade-lines";
 import type { TradeGroupLevel } from "@/lib/trade-grouping";
 import type { TradeSide } from "@/lib/trade-rules";
+import { appendCopyPickerSearchParams, type CopyPickerSearch } from "@/lib/copy-picker-search";
 
 // The trade screen's reads (#637). Everything lives under the `trades` key, so the one invalidation
 // the list panel already exposes refreshes this screen too — a status changed from the row menu and
@@ -80,9 +81,10 @@ export const tradeDetailKeys = {
     areaIds: string[] | null,
     forTrade: boolean,
     notOnOpenOffer = false,
-    issueFormatIds: readonly string[] = []
+    issueFormatIds: readonly string[] = [],
+    search: CopyPickerSearch = {}
   ) =>
-    ["trades", collectionId, "offerable", tradeId, areaIds, forTrade, notOnOpenOffer, issueFormatIds] as const,
+    ["trades", collectionId, "offerable", tradeId, search, areaIds, forTrade, notOnOpenOffer, issueFormatIds] as const,
   candidates: (collectionId: string, tradeId: string, lineId: string) =>
     ["trades", collectionId, "candidates", tradeId, lineId] as const,
   balance: (collectionId: string, tradeId: string) =>
@@ -155,13 +157,20 @@ export function useTradeLines(collectionId: string, tradeId: string, query: Trad
   });
 }
 
+/** What `useOfferableCopies` answers: the rows, and whether the server's bound cut some off (#2963). */
+export interface OfferableCopies {
+  items: ItemListItem[];
+  truncated: boolean;
+}
+
 /**
- * The copies the give side could still promise, area-scoped on the server.
+ * The copies the give side could still promise, area-scoped **and searched** on the server (#2963) —
+ * the search as the Copies list sends it, so the two find the same copies. The read is bounded, and a
+ * search run in the browser over it never reached a copy past the bound.
  *
- * Year and text are filtered client-side for instant facets, exactly as the offer composition and
- * lot pickers do — and `forTrade` is a *parameter* rather than a client-side toggle because it
- * changes which rows the server sends: a collection with thousands of copies would otherwise ship
- * all of them to filter three away.
+ * Only the year is filtered client-side, for instant facets — and `forTrade` is a *parameter* rather
+ * than a client-side toggle because it changes which rows the server sends: a collection with
+ * thousands of copies would otherwise ship all of them to filter three away.
  */
 export function useOfferableCopies(
   collectionId: string,
@@ -173,13 +182,23 @@ export function useOfferableCopies(
   /** Only the copies on no open offer (#2338). */
   notOnOpenOffer = false,
   /** The stamps' issue formats (#2440), narrowed on the server; empty is every one. */
-  issueFormatIds: readonly string[] = []
+  issueFormatIds: readonly string[] = [],
+  /** The search box, already debounced and parsed (`useCopyPickerSearch`); empty is every copy. */
+  search: CopyPickerSearch = {}
 ) {
-  return useQuery<ItemListItem[]>({
-    queryKey: tradeDetailKeys.offerable(collectionId, tradeId, areaIds, forTradeOnly, notOnOpenOffer, issueFormatIds),
-    ...keepRowsAcrossTreeChange<ItemListItem[]>(
+  return useQuery<OfferableCopies>({
+    queryKey: tradeDetailKeys.offerable(
+      collectionId,
+      tradeId,
+      areaIds,
+      forTradeOnly,
+      notOnOpenOffer,
+      issueFormatIds,
+      search
+    ),
+    ...keepRowsAcrossTreeChange<OfferableCopies>(
       areaSelection,
-      tradeDetailKeys.offerable(collectionId, tradeId, null, forTradeOnly, notOnOpenOffer, issueFormatIds)
+      tradeDetailKeys.offerable(collectionId, tradeId, null, forTradeOnly, notOnOpenOffer, issueFormatIds, search)
     ),
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -187,11 +206,13 @@ export function useOfferableCopies(
       if (!forTradeOnly) params.set("forTrade", "false");
       if (notOnOpenOffer) params.set("notOnOpenOffer", "true");
       appendIssueFormatParam(params, issueFormatIds);
+      appendCopyPickerSearchParams(params, search);
       const res = await fetch(
         `/api/collections/${collectionId}/trades/${tradeId}/offerable-copies?${params.toString()}`
       );
       if (!res.ok) throw new Error("Failed to load copies");
-      return (await res.json()).items;
+      const body = await res.json();
+      return { items: body.items, truncated: body.truncated === true };
     },
   });
 }
