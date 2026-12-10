@@ -2559,7 +2559,9 @@ actually is, resolve it:
    says so — add one with **Edit** first if you need to see it.
 2. Pick the specific variant from the list — only the variants of that copy's own stamp
    are offered, so you can only refine to a *more specific* variant, never re-point the
-   copy to an unrelated stamp.
+   copy to an unrelated stamp. A line above the list says what the copy is filed as now. Each
+   row leads with the variant's number in the area's main catalogue, then its name; the numbers
+   in the other catalogues follow on a small **Also** line, and nested variants are indented.
 
    To lay the copy against the reference photos of its stamp and of the variants and forgeries
    under it, use **Compare with references…** above the list — it opens on the variant you have
@@ -2578,8 +2580,9 @@ catalogue numbers in different issues cannot be read on a cover, so it is *Mi 85
 the copy to the base stamp would throw away what you know, and picking one would claim what you do
 not. Record the possibilities instead:
 
-1. Next to the stamp in **Add copy**, **Edit copy**, **Identify variant** or the stamp picker when
-   identifying card scans, choose **Several possible variants…**.
+1. Next to the stamp in **Add copy**, **Edit copy** or the stamp picker when identifying card
+   scans, choose **Several possible variants…** — in **Identify variant** it is the box under the
+   list, **Can't tell? Mark several as possible…**.
 2. The usual stamp browser opens and stays open. Press every stamp the piece could be — from one
    issue or several. Each press adds the stamp to the list beside the tree, and pressing it again
    takes it off.

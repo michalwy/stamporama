@@ -12,10 +12,12 @@ import {
 } from "@/app/dialog-shell";
 import type { ItemListItem } from "@/lib/items";
 import { buildTree, type TreeNode } from "@/app/tree-picker-utils";
-import { stampNodeLabel } from "./stamp-select";
 import { useIssueMembers, useItemVariantHistory } from "./use-inventory-query";
 import { VariantHistoryList } from "./variant-history-list";
-import { SelectableStampTree } from "./selectable-stamp-tree";
+import { VariantPickList, splitCatalogNumbers, type VariantPickItem } from "./variant-pick-list";
+import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
+import { CatalogNumberChip } from "@/app/c/[collectionSlug]/shared/catalog-number-chip";
+import { STAMP_PRIMARY_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
 import { PhotoStrip } from "./photo-thumb";
 import { Icon } from "@/app/icons";
 import {
@@ -53,11 +55,7 @@ const SECTION_LABEL: React.CSSProperties = {
   marginBottom: "0.5rem",
 };
 
-interface VariantItem {
-  id: string;
-  parentId: string | null;
-  name: string;
-}
+type VariantItem = VariantPickItem & { parentId: string | null };
 
 export interface IdentifyVariantDialogProps {
   collectionId: string;
@@ -113,7 +111,9 @@ export function IdentifyVariantDialog({
     const items: VariantItem[] = members.map((m) => ({
       id: m.stampId,
       parentId: m.parentId,
-      name: stampNodeLabel(m),
+      name: m.name ?? "",
+      subtypeName: m.subtype && !m.subtype.isDefault ? m.subtype.name : null,
+      catalogNumbers: m.catalogNumbers,
     }));
     const tree = buildTree(items);
     const base = findNode(tree, item.stampId);
@@ -121,6 +121,12 @@ export function IdentifyVariantDialog({
   }, [members, item.stampId]);
 
   const hasVariants = descendantTree.length > 0;
+
+  // Catalogue numbers drawn with their prefixes, the main catalogue's first (#2973).
+  const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
+  const vendorMap = vendorMapFor(item.areaId, item.issueId);
+  const primaryVendorId = item.areaId ? (primaryVendorByArea.get(item.areaId) ?? null) : null;
+  const filedAs = splitCatalogNumbers(item.catalogNumbers, primaryVendorId).main;
 
   // An umbrella that can also be the main type (#2873) offers that as an answer too: the copy stays
   // filed where it is and stops being an unknown variant. Read fresh, as the copy row carries no flag.
@@ -256,30 +262,32 @@ export function IdentifyVariantDialog({
                   </p>
                 ) : (
                   <>
-                    {mainTypeOffered && (
-                      <label
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "0.5rem",
-                          fontSize: "0.875rem",
-                          marginBottom: "0.5rem",
-                        }}
-                      >
-                        <input
-                          type="radio"
-                          name="mainType"
-                          checked={selectedId === item.stampId}
-                          onChange={() => setSelectedId(item.stampId)}
-                          disabled={isPending}
+                    {/* What the variants are variants of (#2973). */}
+                    <p style={{ display: "flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap", fontSize: "0.8125rem", color: "var(--color-text-muted)", margin: "0 0 0.5rem" }}>
+                      Now filed as
+                      {filedAs && (
+                        <CatalogNumberChip
+                          number={filedAs.number}
+                          vendor={vendorMap.get(filedAs.catalogVendorId)}
+                          style={STAMP_PRIMARY_CHIP}
                         />
-                        The main type itself
-                      </label>
-                    )}
-                    <SelectableStampTree
+                      )}
+                      <span style={{ color: "var(--color-text-secondary)", fontWeight: 600 }}>
+                        {item.unknownVariant ? "· variant not known" : item.stampName ? `· ${item.stampName}` : ""}
+                      </span>
+                    </p>
+                    <VariantPickList
                       nodes={descendantTree}
+                      mainType={
+                        mainTypeOffered
+                          ? { id: item.stampId, name: item.stampName ?? "", subtypeName: null, catalogNumbers: item.catalogNumbers }
+                          : null
+                      }
                       selectedId={selectedId}
                       onSelect={setSelectedId}
+                      disabled={isPending}
+                      vendorMap={vendorMap}
+                      primaryVendorId={primaryVendorId}
                     />
                   </>
                 )}
@@ -289,16 +297,29 @@ export function IdentifyVariantDialog({
                   type="button"
                   onClick={() => setPickingSet(true)}
                   disabled={isPending}
-                  style={{ ...LINK_BUTTON, marginTop: "0.5rem" }}
+                  style={SEVERAL_BOX}
                 >
-                  {hasCandidates ? "Narrow the possible variants…" : "Several possible variants…"}
+                  <span aria-hidden style={{ color: "var(--color-action-primary)", fontWeight: 700 }}>⋯</span>
+                  <span>
+                    <span style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, color: "var(--color-action-primary)" }}>
+                      {hasCandidates ? "Narrow the possible variants…" : "Can't tell? Mark several as possible…"}
+                    </span>
+                    <span style={{ display: "block", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+                      {hasCandidates
+                        ? "Take off the ones it cannot be, to settle later."
+                        : "Keeps the copy as one of a few variants, to settle later."}
+                    </span>
+                  </span>
                 </button>
               </div>
               )}
 
               {/* Optional reason */}
               <div style={{ marginBottom: "1.25rem" }}>
-                <LabelWithError htmlFor="identify-note">Reason (optional)</LabelWithError>
+                <LabelWithError htmlFor="identify-note">
+                  Reason{" "}
+                  <span style={{ fontSize: "0.75rem", fontWeight: 400, color: "var(--color-text-muted)" }}>optional</span>
+                </LabelWithError>
                 <TextArea
                   id="identify-note"
                   name="variantChangeNote"
@@ -355,6 +376,22 @@ export function IdentifyVariantDialog({
     </>
   );
 }
+
+/** *Several possible variants…* as a dashed box under the list (#2973), so it reads as the third
+ *  answer — "none of these for sure" — rather than a stray link. */
+const SEVERAL_BOX: React.CSSProperties = {
+  display: "flex",
+  alignItems: "flex-start",
+  gap: "0.625rem",
+  width: "100%",
+  marginTop: "0.5rem",
+  padding: "0.5rem 0.75rem",
+  textAlign: "left",
+  background: "none",
+  border: "1px dashed var(--color-border-strong)",
+  borderRadius: "0.5rem",
+  cursor: "pointer",
+};
 
 const LINK_BUTTON: React.CSSProperties = {
   background: "none",
