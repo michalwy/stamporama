@@ -9,23 +9,33 @@ import { baseBtn } from "@/app/button-style";
 import { formControl } from "@/app/control-style";
 import { useToast } from "@/app/toast-provider";
 import { RowActionsMenu } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
+import { Segmented } from "@/app/c/[collectionSlug]/shared/segmented";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
+import { usePersistedCollectionValue } from "@/app/c/[collectionSlug]/shared/use-persisted-collection-value";
 import { inAppLeave } from "@/lib/in-app-leave";
 import type { PricingStrategyData } from "@/lib/pricing-strategies";
 import { blankPricingStrategy, starterPricingStrategy, type PricingStrategyDoc } from "@/lib/pricing-strategy";
-import { samePricingStrategy, uniqueStrategyName } from "@/lib/pricing-strategy-edit";
+import { findPricingNode, samePricingStrategy, uniqueStrategyName } from "@/lib/pricing-strategy-edit";
 import { pricingRuleList } from "@/lib/pricing-strategy-list";
 import { pricingTrace } from "@/lib/pricing-strategy-trace";
+import { formatEntityNo } from "@/lib/quick-jump";
+import { PricingBlockInspector } from "./pricing-block-inspector";
 import { PricingOutcomeLines } from "./pricing-outcome-lines";
 import { PricingRulesLegend, PricingRulesView } from "./pricing-rules-view";
 import { CAP, PANE } from "./pricing-styles";
 import { PricingTestPane } from "./pricing-test-pane";
+import { PricingTreeView } from "./pricing-tree-view";
 import { pricingStrategyKeys, usePricingStrategies, usePricingTest } from "./use-pricing-strategies";
 
 // The Pricing strategies screen (#2952; ADR-0085): the collection's saved strategies on the left, the
-// selected one's rules in the middle, and on the right the same strategy tried on an offer. Nothing
-// is saved until *Save*: the rules in the middle are a draft, and the test runs on the draft.
+// selected one in the middle, and on the right the same strategy tried on an offer. Nothing is saved
+// until *Save*: what is in the middle is a draft, and the test runs on the draft.
+//
+// The middle has two views of the one draft (#2954): **Rules**, the ordered list, and **Tree**, the
+// same strategy as blocks and arrows — the only one in which a question can hang from another's
+// *yes*. Both edit the same document through `pricing-strategy-edit.ts`, so there is nothing to keep
+// in step between them.
 
 /** The address parameter that names the selected strategy, so a reload keeps it. */
 const STRATEGY_PARAM = "strategy";
@@ -35,6 +45,14 @@ const NAME_LENGTH = 80;
 
 /** What the draft stands for when it is a strategy that was never saved. */
 const NEW = "new";
+
+/** The two views of a strategy. */
+type View = "rules" | "tree";
+
+const VIEWS: { value: View; label: string }[] = [
+  { value: "rules", label: "Rules" },
+  { value: "tree", label: "Tree" },
+];
 
 /** The names a new strategy starts under. */
 const BLANK_NAME = "New strategy";
@@ -92,6 +110,11 @@ export function PricingStrategiesPanel({ collectionId }: { collectionId: string 
   const [asking, setAsking] = useState<Asking>({ kind: "none" });
   const [error, setError] = useState<string>();
   const [isPending, startTransition] = useTransition();
+  // The view last used is the one opened next: a collector who builds in the tree stays in it.
+  const [storedView, rememberView] = usePersistedCollectionValue("pricing-strategy-view", collectionId);
+  const view: View = storedView === "tree" ? "tree" : "rules";
+  /** The block the Tree view's side panel shows. An id no block of the draft has shows nothing. */
+  const [selectedBlock, setSelectedBlock] = useState<string | null>(null);
 
   const strategies = useMemo(() => strategiesQuery.data ?? [], [strategiesQuery.data]);
   const names = strategies.map((s) => s.name);
@@ -110,6 +133,7 @@ export function PricingStrategiesPanel({ collectionId }: { collectionId: string 
     isNew || (editing !== null && saved !== null && (editing.name !== saved.name || !samePricingStrategy(editing.doc, saved.doc)));
 
   const list = useMemo(() => (doc ? pricingRuleList(doc) : null), [doc]);
+  const inspected = view === "tree" && doc && selectedBlock && findPricingNode(doc, selectedBlock) ? selectedBlock : null;
   const trace = useMemo(() => (doc ? pricingTrace(doc, test.facts) : null), [doc, test.facts]);
 
   // Leaving with a change not saved asks first. Closing or reloading the window gets the browser's
@@ -397,6 +421,7 @@ export function PricingStrategiesPanel({ collectionId }: { collectionId: string 
                   <Icon name="primary" size="xs" /> Default
                 </span>
               )}
+              {doc !== null && <Segmented inline value={view} onChange={rememberView} options={VIEWS} />}
               <span style={{ flex: "1 1 0" }} />
               {dirty && (
                 <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)", whiteSpace: "nowrap" }}>
@@ -469,15 +494,26 @@ export function PricingStrategiesPanel({ collectionId }: { collectionId: string 
             ) : (
               <>
                 <p style={{ ...NOTICE, margin: "0.75rem 0", fontSize: "0.8125rem" }}>
-                  Rules are tried from the top. The first one that matches sets the price.
+                  {view === "tree"
+                    ? "A question’s yes leads to the right, its no leads down. Every price ends in the last block."
+                    : "Rules are tried from the top. The first one that matches sets the price."}
                 </p>
-                {list ? (
+                {view === "tree" ? (
+                  <PricingTreeView
+                    doc={doc}
+                    trace={trace}
+                    startLabel={test.offer ? `Offer ${formatEntityNo(test.offer.offerNo)}` : "A made-up offer"}
+                    selectedId={inspected}
+                    onSelect={setSelectedBlock}
+                    onChange={(edit) => change({ doc: edit })}
+                  />
+                ) : list ? (
                   <>
                     <PricingRulesView doc={doc} list={list} trace={trace} onChange={(edit) => change({ doc: edit })} />
                     <PricingRulesLegend />
                   </>
                 ) : (
-                  <PricingOutcomeLines doc={doc} trace={trace} />
+                  <PricingOutcomeLines doc={doc} trace={trace} onOpenTree={() => rememberView("tree")} />
                 )}
               </>
             )}
@@ -495,6 +531,22 @@ export function PricingStrategiesPanel({ collectionId }: { collectionId: string 
             overflowY: "auto",
           }}
         >
+          {doc !== null && inspected && (
+            <div
+              style={{
+                marginBottom: "1rem",
+                paddingBottom: "1rem",
+                borderBottom: "1px solid var(--color-border)",
+              }}
+            >
+              <PricingBlockInspector
+                doc={doc}
+                blockId={inspected}
+                onChange={(edit) => change({ doc: edit })}
+                onSelect={setSelectedBlock}
+              />
+            </div>
+          )}
           <PricingTestPane test={test} trace={trace} />
         </div>
       )}

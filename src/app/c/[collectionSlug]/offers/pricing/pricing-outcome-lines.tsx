@@ -7,9 +7,18 @@ import type { PricingTrace } from "@/lib/pricing-strategy-trace";
 
 // A strategy that is not a rule list (#2952; ADR-0085): one of its questions leads to another
 // question, which a list of *if … → price* lines cannot say. It is read here instead, one line per
-// way through it, and the live test still marks the line that decides.
+// way through it, and the live test still marks the line that decides. It is edited in the Tree view
+// (#2954), which this points to.
 
-export function PricingOutcomeLines({ doc, trace }: { doc: PricingStrategyDoc; trace: PricingTrace | null }) {
+export function PricingOutcomeLines({
+  doc,
+  trace,
+  onOpenTree,
+}: {
+  doc: PricingStrategyDoc;
+  trace: PricingTrace | null;
+  onOpenTree: () => void;
+}) {
   const lines = pricingOutcomeLines(doc);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -25,7 +34,23 @@ export function PricingOutcomeLines({ doc, trace }: { doc: PricingStrategyDoc; t
         }}
       >
         This strategy branches: one of its questions leads to another question, so it is not a rule list. It reads
-        here as one line per outcome and cannot be edited as rules.
+        here as one line per outcome.{" "}
+        <button
+          type="button"
+          onClick={onOpenTree}
+          style={{
+            padding: 0,
+            border: "none",
+            background: "none",
+            color: "inherit",
+            fontSize: "inherit",
+            fontWeight: 600,
+            textDecoration: "underline",
+            cursor: "pointer",
+          }}
+        >
+          Edit it in the Tree view
+        </button>
       </p>
       {lines.map((line, index) => {
         const decides = trace !== null && trace.result.kind !== "skip" && trace.decidedBy === line.leaf.id;

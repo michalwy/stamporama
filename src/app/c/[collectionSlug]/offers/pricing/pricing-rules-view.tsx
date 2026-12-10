@@ -148,7 +148,9 @@ function RuleBody({ asks, does }: { asks: ReactNode; does: ReactNode }) {
   );
 }
 
-function RuleQuestions({ rule, onChange }: { rule: PricingRule; onChange: Change }) {
+/** A question block's questions, each a line of dropdowns, joined by *and* — a rule's in this list,
+ *  and the selected block's in the Tree view's side panel (#2954). */
+export function RuleQuestions({ rule, onChange }: { rule: Pick<PricingRule, "id" | "all">; onChange: Change }) {
   const full = rule.all.length >= PRICING_LIMITS.testsPerQuestion;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
@@ -178,7 +180,8 @@ function RuleQuestions({ rule, onChange }: { rule: PricingRule; onChange: Change
   );
 }
 
-function LeafEditor({ leaf, onChange }: { leaf: PricingLeafNode; onChange: Change }) {
+/** What a way through the strategy ends in — a price or *leave the offer as it is* — as its controls. */
+export function LeafEditor({ leaf, onChange }: { leaf: PricingLeafNode; onChange: Change }) {
   return (
     <PricingLeafEditor
       leaf={leaf}
