@@ -41,6 +41,40 @@ const ROW_STYLE: React.CSSProperties = {
   color: "var(--color-text-primary)",
 };
 
+/** The numbered heading of each of the dialog's two steps (#2965): the price, then the sale. */
+const STEP_STYLE: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "0.5rem",
+  margin: "0 0 0.625rem",
+  fontSize: "0.75rem",
+  fontWeight: 700,
+  color: MUTED,
+  textTransform: "uppercase",
+  letterSpacing: "0.05em",
+};
+
+const STEP_NUMBER_STYLE: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "1.25rem",
+  height: "1.25rem",
+  borderRadius: "50%",
+  background: "var(--color-accent-soft)",
+  color: "var(--color-accent)",
+  fontSize: "0.75rem",
+};
+
+function StepHeading({ n, children }: { n: number; children: React.ReactNode }) {
+  return (
+    <div style={STEP_STYLE}>
+      <span style={STEP_NUMBER_STYLE}>{n}</span>
+      {children}
+    </div>
+  );
+}
+
 const PRICE_STYLE: React.CSSProperties = {
   width: "7rem",
   padding: "0.5rem 0.625rem",
@@ -182,7 +216,7 @@ export function SellCopiesDialog({
             if (!failed) return;
             // The sale exists even though the copies were refused in the meantime — the dialog has
             // no form left that could fix it, so say so with a link to the sale, where they can be
-            // added again from *Add copies*.
+            // added again from *Add unlisted copies*.
             toast({
               message: `The sale was started, but the copies could not be added: ${failed}`,
               tone: "error",
@@ -198,24 +232,21 @@ export function SellCopiesDialog({
   }
 
   return createPortal(
-    <DialogShell title="Sell copies" onClose={onClose} minHeight="18rem" maxWidth="34rem">
+    <DialogShell
+      title={count === 1 ? "Sell this copy" : `Sell ${count} copies`}
+      onClose={onClose}
+      minHeight="18rem"
+      maxWidth="34rem"
+    >
       <DialogBody>
-        <p style={{ margin: "0 0 1rem", fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
-          Record <strong>{count === 1 ? "this copy" : `these ${count} copies`}</strong> as sold — one set
-          with one price, added to an open sale or a new one. No offer is made for them.
+        <p style={{ margin: "0 0 1.125rem", fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
+          {count === 1 ? "A copy" : "Copies"} sold without an offer become <strong>one set at one price</strong>{" "}
+          on a sale.
         </p>
 
-        <label
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "0.5rem",
-            margin: "0 0 1rem",
-            fontSize: "0.875rem",
-            color: "var(--color-text-secondary)",
-          }}
-        >
-          Price for the set
+        {/* Two numbered steps (#2965): the price first, then the sale it goes to. */}
+        <StepHeading n={1}>Price for the set</StepHeading>
+        <label style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
           <NumericInput
             kind="amount"
             autoFocus
@@ -233,9 +264,17 @@ export function SellCopiesDialog({
             style={PRICE_STYLE}
             aria-label="Price for the set"
           />
-          <span style={{ fontSize: "0.8125rem", color: MUTED }}>in the sale&apos;s currency</span>
+          <span style={{ fontSize: "0.8125rem", color: MUTED }}>in the currency of the sale you pick below</span>
         </label>
 
+        <div style={{ borderTop: "1px solid var(--color-border)", margin: "1.125rem 0" }} />
+
+        <StepHeading n={2}>
+          Add to which sale?
+          {!priced && (
+            <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>· Type a price first</span>
+          )}
+        </StepHeading>
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           {loadingSales ? (
             <p style={{ fontSize: "0.8125rem", color: MUTED, margin: 0 }}>Loading sales…</p>
@@ -258,22 +297,26 @@ export function SellCopiesDialog({
                   }}
                 >
                   <span style={{ minWidth: 0 }}>
-                    {s.buyerName ?? "Unknown buyer"}
-                    {s.externalRef ? ` · ${s.externalRef}` : ""}
+                    <span style={{ fontWeight: 600 }}>{s.buyerName ?? "Unknown buyer"}</span>
+                    {s.externalRef && <span style={{ color: MUTED }}> · {s.externalRef}</span>}
                     <span style={{ display: "block", fontSize: "0.75rem", color: MUTED }}>
-                      {s.platformName} · {s.currency}
+                      {s.platformName} · {s.currency} · {new Date(s.soldAt).toLocaleDateString()}
                     </span>
                   </span>
-                  <span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <span style={{ display: "flex", alignItems: "center", gap: "0.625rem", flexShrink: 0 }}>
                     {isLast && (
                       <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--color-accent)" }}>
                         Last used
                       </span>
                     )}
-                    <span style={{ fontSize: "0.75rem", color: MUTED, fontVariantNumeric: "tabular-nums" }}>
-                      {new Date(s.soldAt).toLocaleDateString()}
-                    </span>
                     <span style={saleStatusChipStyle(status.token)}>{status.label}</span>
+                    {/* What pressing the row adds, in that sale's currency (#2965). */}
+                    {priced && (
+                      <span style={{ fontSize: "0.8125rem", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                        {price.trim()} {s.currency}
+                      </span>
+                    )}
+                    <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--color-accent)" }}>Add →</span>
                   </span>
                 </button>
               );
@@ -300,14 +343,17 @@ export function SellCopiesDialog({
           }}
           style={{
             ...ROW_STYLE,
-            marginTop: "0.75rem",
+            marginTop: "0.5rem",
             justifyContent: "center",
             fontWeight: 600,
             color: "var(--color-accent)",
+            // Dashed, so it does not read as one more sale (#2965).
+            border: "1px dashed var(--color-border-strong)",
+            background: "transparent",
             opacity: isPending || !priced ? 0.6 : 1,
           }}
         >
-          <Icon name="add" size="sm" /> Create new sale
+          <Icon name="add" size="sm" /> New sale for {count === 1 ? "this copy" : "these copies"}
         </button>
       </DialogBody>
       <DialogFooter error={error}>
