@@ -156,8 +156,8 @@ import { TextInput } from "./text-input";
  * the axes (`scaleForTurn`), since its marks are placed in the turned frame.
  * Nothing a measurement produces is stored anywhere.
  *
- * The **tooth count is read off the edge** when a perforation drag is released (#614,
- * `scan-perf-count.ts`), into a field that stays hand-editable and says when the figure is one this
+ * The **tooth count is read off the edge** as a perforation run is dragged and again when it is
+ * released (#614, #2975, `scan-perf-count.ts`), into a field that stays hand-editable and says when the figure is one this
  * app put there. See {@link TileZoomView}'s `teethSource` for why filling it is safe where
  * inferring the *scale* would not be.
  *
@@ -893,6 +893,26 @@ interface FoundHoles {
   at: ScanPoint[];
 }
 
+/** A point placed against one line, moved to the same place against another: the same fraction
+ * along it and the same distance to its side, scaled with it. */
+function carryAlong(
+  p: ScanPoint,
+  from: { a: ScanPoint; b: ScanPoint },
+  to: { a: ScanPoint; b: ScanPoint }
+): ScanPoint {
+  const fx = from.b.x - from.a.x;
+  const fy = from.b.y - from.a.y;
+  const len2 = fx * fx + fy * fy;
+  if (!(len2 > 0)) return p;
+  const rx = p.x - from.a.x;
+  const ry = p.y - from.a.y;
+  const along = (rx * fx + ry * fy) / len2;
+  const side = (fx * ry - fy * rx) / len2;
+  const tx = to.b.x - to.a.x;
+  const ty = to.b.y - to.a.y;
+  return { x: to.a.x + tx * along - ty * side, y: to.a.y + ty * along + tx * side };
+}
+
 function samePoint(p: ScanPoint, q: ScanPoint): boolean {
   return Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6;
 }
@@ -912,9 +932,11 @@ function perforationHolesFor(
   if (teeth === null || source === "counting") return null;
   if (!(Math.hypot(marks.b.x - marks.a.x, marks.b.y - marks.a.y) > 0)) return null;
   if (source === "counted") {
-    return found && found.teeth === teeth && samePoint(found.a, marks.a) && samePoint(found.b, marks.b)
-      ? { at: found.at, counted: true }
-      : null;
+    if (!found || found.teeth !== teeth) return null;
+    if (samePoint(found.a, marks.a) && samePoint(found.b, marks.b)) return { at: found.at, counted: true };
+    // Found for a line the pointer has since moved (#2975): carried onto the current line, each hole
+    // keeping its place along the run and its distance off it, until the count for this line lands.
+    return { at: found.at.map((p) => carryAlong(p, found, marks)), counted: true };
   }
   if (teeth + 1 > MAX_PERFORATION_HOLES) return null;
   const at = Array.from({ length: teeth + 1 }, (_, j) => ({
@@ -1450,6 +1472,9 @@ export function TileZoomView({
     }
   }, [photosAt, photoId]);
 
+  /** The newest count started — see {@link countTeeth}. */
+  const countSeq = useRef(0);
+
   /**
    * Count the teeth between two marks off the picture itself (#614), and fill the field.
    *
@@ -1467,12 +1492,20 @@ export function TileZoomView({
    */
   const countTeeth = useCallback(
     async (m: { a: ScanPoint; b: ScanPoint }) => {
+      // Counts run while the line is still moving (#2975), so an answer can come back for a line the
+      // pointer has already left. Only the newest count may write: everything after the one `await`
+      // below is synchronous, so a single check after it is enough.
+      const seq = ++countSeq.current;
       if (pictureWidth <= 0) {
         setTeethSource("no-picture");
         return;
       }
-      setTeethSource("counting");
+      // *Counting…* only while the picture is being fetched — the one wait a collector can notice.
+      // Once it is decoded a count is a few milliseconds, and saying so on every pointer move would
+      // blink the note, and hide the rings, as the line is dragged.
+      if (bitmapRef.current?.photoId !== photoId) setTeethSource("counting");
       const picture = await loadPixels();
+      if (seq !== countSeq.current) return;
       if (!picture || !picture.width) {
         setTeethSource("no-picture");
         return;
@@ -1553,8 +1586,14 @@ export function TileZoomView({
       setTeethText(String(found.teeth));
       setTeethSource("counted");
     },
-    [scale, loadPixels, pictureWidth]
+    [scale, loadPixels, pictureWidth, photoId]
   );
+
+  const countTeethRef = useRef(countTeeth);
+  useEffect(() => {
+    countTeethRef.current = countTeeth;
+  }, [countTeeth]);
+
 
   // ── Reading a watermark (#625) ──────────────────────────────────────────────────────────────
 
@@ -1621,6 +1660,39 @@ export function TileZoomView({
    * and wants the mark the drag actually finished on, not the one the last render happened to
    * have. */
   const markedRef = useRef<{ a: ScanPoint; b: ScanPoint } | null>(null);
+
+  /**
+   * Counting **while the run is dragged** (#2975, the owner, 2026-12-10), so the count, the gauge
+   * and the rings on the holes move with the line instead of appearing only on release.
+   *
+   * One count at a time, the newest line waiting behind it and every older one dropped, with a
+   * short pause between: the pointer moves far faster than anything is worth recounting, and a
+   * queue of every position would make the figure trail the hand. The count on release still runs
+   * and has the last word.
+   */
+  const liveCount = useRef<{ running: boolean; next: { a: ScanPoint; b: ScanPoint } | null }>({
+    running: false,
+    next: null,
+  });
+  const countWhileDragging = useCallback((line: { a: ScanPoint; b: ScanPoint }) => {
+    const queue = liveCount.current;
+    if (queue.running) {
+      queue.next = line;
+      return;
+    }
+    const run = (current: { a: ScanPoint; b: ScanPoint }) => {
+      queue.running = true;
+      void countTeethRef.current(current).finally(() => {
+        window.setTimeout(() => {
+          const next = queue.next;
+          queue.next = null;
+          if (next && marking.current) run(next);
+          else queue.running = false;
+        }, LIVE_COUNT_GAP_MS);
+      });
+    };
+    run(line);
+  }, []);
   /** Whether the plain drag is the hand. It is, unless a measuring tool is down and space is not
    * held — the cut editor's rule, for the same reason: panning has to keep working in every mode,
    * because the thing being marked is usually not the thing currently on screen. */
@@ -1672,6 +1744,7 @@ export function TileZoomView({
         setMarks((m) => (m ? { a: m.a, b: at } : m));
         const started = markedRef.current;
         if (started) markedRef.current = { a: started.a, b: at };
+        if (started && tool === "perforation") countWhileDragging({ a: started.a, b: at });
       }
       return;
     }
@@ -1694,11 +1767,13 @@ export function TileZoomView({
       e.type === "pointerup" &&
       pressed !== null &&
       Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < CLICK_SLOP;
-    // The count runs when the line is finished, not while it is being dragged: reading the pixels
-    // on every pointer move would recount a run the collector is still stretching, and the number
-    // under their hand would flicker through every count on the way to the one they meant.
+    // The count also runs as the line is dragged (#2975); this one, on the finished line, has the
+    // last word — any count still running for an earlier position is dropped (`countSeq`).
     const line = markedRef.current;
-    if (wasMarking && tool === "perforation" && line) void countTeeth(line);
+    if (wasMarking && tool === "perforation" && line) {
+      liveCount.current.next = null;
+      void countTeeth(line);
+    }
     // A ring, a line or a ruler mark is finished when the drag is, and joins the ones already
     // drawn; the marks clear so the next drag starts a new one rather than stretching this. A ruler
     // mark takes the scale on the bar with it — the one it was drawn at.
@@ -2728,6 +2803,10 @@ function dragMark(
   if (tool === "size") return { kind: "box", a, b, label: "", style };
   return holes ? { kind: "distance", a, b, label: "", style, holes } : { kind: "distance", a, b, label: "", style };
 }
+
+/** The pause between counts while a perforation run is dragged (#2975) — enough to leave the pointer
+ * smooth, short enough that the figure keeps up with the hand. */
+const LIVE_COUNT_GAP_MS = 60;
 
 /** How far the pointer may travel between down and up, in screen pixels, for the press to be a click
  * — which selects a mark (#1342) — rather than a drag. */

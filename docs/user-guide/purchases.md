@@ -1418,8 +1418,9 @@ the nearest catalogue step (11¼, 11½, 11¾…) and the measurement it came fro
 catalogue prints and what you will compare against; the raw figure is what tells you whether the
 piece sits comfortably on that step or awkwardly between two, which is usually the interesting case.
 
-**The teeth between your marks are counted for you.** When you let go of the drag, Stamporama reads
-the edge you marked and fills the count, and the field goes blue with a small **counted** tag beside
+**The teeth between your marks are counted for you.** As you drag, and once more when you let go,
+Stamporama reads the edge you marked and fills the count — so the count, the gauge and the rings
+on the holes (below) move with the line while you place it — and the field goes blue with a small **counted** tag beside
 it. It is a reading, not a fact: **look at it against the picture**, and if it is wrong just type
 over it — the tag disappears and your number is used.
 
@@ -1439,7 +1440,8 @@ the holes, evenly between the marks — a wrong number shows as rings drifting o
 the middle. Zoomed far out, the numbers drop away first and then the rings, before they crowd into
 a band. A **Snapshot** keeps the rings and numbers along with the line and its reading.
 
-Redrawing the line counts again, so a run that read badly is re-read by dragging it once more.
+Redrawing the line counts again, so a run that read badly is re-read by dragging it once more. The
+count you see after letting go is the one for the line where you let go.
 
 While a tool is down, **drag places the marks** and holding <kbd>space</kbd> — or the middle mouse
 button — moves the picture instead. The reading appears **at the end of the line as you drag**, so a
