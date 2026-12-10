@@ -1,0 +1,183 @@
+// The *Apply pricing* preview (#2953; ADR-0085): what a strategy would do to each of the ticked
+// offers, worked out before anything is written. Pure — the Listing dialog draws these rows, and the
+// prices on them are the ones the write is then held to (`applyPricingStrategy`'s `expected`), so
+// what was shown is what is set or nothing is.
+
+import {
+  evaluatePricingStrategy,
+  describePricingSkip,
+  PRICING_FIGURE_LABEL,
+  skipNeedsColnectRead,
+  type PricingFacts,
+  type PricingStrategyDoc,
+} from "./pricing-strategy";
+import { pricingDecision, type PricingDecision } from "./pricing-strategy-trace";
+
+/** An offer asked to be priced: what names it on the preview even when it can no longer be read. */
+export interface PreviewOffer {
+  offerId: string;
+  offerNo: number;
+  title: string;
+}
+
+/** What the preview knows of an offer that could be read — `OfferPricingFacts`, as much as is used. */
+export interface PreviewFacts {
+  currency: string;
+  auction: boolean;
+  facts: PricingFacts;
+  colnectCoverage: { priced: number; of: number } | null;
+}
+
+/**
+ * What the strategy does with one offer:
+ *
+ * - `new` — it has no price and gets one;
+ * - `change` — its price becomes another;
+ * - `same` — the strategy gives the price it already has;
+ * - `kept` — a rule says to leave the offer as it is;
+ * - `priced` — it has a price and only offers without one were asked for;
+ * - `skip` — the strategy cannot price it, or it is not being prepared any more.
+ */
+export type PricingPreviewStatus = "new" | "change" | "same" | "kept" | "priced" | "skip";
+
+/** A remark on a row's price: the figure was `raised` to the minimum — the row's price is not what
+ *  its rule built — or its Colnect figure stands for only `part` of a set's stamps. */
+export interface PricingPreviewNote {
+  kind: "raised" | "part";
+  text: string;
+}
+
+export interface PricingPreviewRow extends PreviewOffer {
+  status: PricingPreviewStatus;
+  /** Null for an offer that could not be read. */
+  currency: string | null;
+  auction: boolean;
+  /** The price it has now, null without one. */
+  current: string | null;
+  /** The price the strategy gives — for `new`, `change` and `same`. */
+  price: string | null;
+  /** How far the price moves, signed: `+0.10`, `−0.05`. Only for `change`. */
+  diff: string | null;
+  /** Which rule decided; null where none did. */
+  decision: PricingDecision | null;
+  /** What is worth knowing about a price. */
+  notes: PricingPreviewNote[];
+  /** Why nothing is set — for `kept`, `priced` and `skip`. */
+  reason: string | null;
+  /** A skip that reading Colnect's market could lift. */
+  needsColnectRead: boolean;
+}
+
+function cents(amount: string): number {
+  return Math.round(Number(amount) * 100);
+}
+
+function signed(diffCents: number): string {
+  return `${diffCents > 0 ? "+" : "−"}${(Math.abs(diffCents) / 100).toFixed(2)}`;
+}
+
+/**
+ * One row per offer asked for, in the order asked. `facts` holds the offers that could be read; one
+ * that is missing from it left the Listing screen meanwhile and is said to be skipped.
+ */
+export function pricingPreviewRows(
+  doc: PricingStrategyDoc,
+  offers: readonly PreviewOffer[],
+  facts: ReadonlyMap<string, PreviewFacts>,
+  options: { onlyUnpriced: boolean }
+): PricingPreviewRow[] {
+  return offers.map((offer): PricingPreviewRow => {
+    const read = facts.get(offer.offerId);
+    const blank = {
+      ...offer,
+      currency: read?.currency ?? null,
+      auction: read?.auction ?? false,
+      current: read?.facts.figures.current ?? null,
+      price: null,
+      diff: null,
+      decision: null,
+      notes: [],
+      needsColnectRead: false,
+    };
+    if (!read) return { ...blank, status: "skip", reason: "Not being prepared any more" };
+    const current = read.facts.figures.current;
+    if (options.onlyUnpriced && current !== null) {
+      return { ...blank, status: "priced", reason: `Already has ${read.auction ? "a starting price" : "a price"}` };
+    }
+    const outcome = evaluatePricingStrategy(doc, read.facts);
+    if (outcome.kind === "skip") {
+      return {
+        ...blank,
+        status: "skip",
+        reason: describePricingSkip(outcome.reason),
+        needsColnectRead: skipNeedsColnectRead(outcome.reason),
+      };
+    }
+    const decision = pricingDecision(doc, outcome);
+    if (outcome.kind === "keep") {
+      return { ...blank, status: "kept", decision, reason: "Left as it is" };
+    }
+    const notes: PricingPreviewNote[] = [];
+    if (outcome.raised) notes.push({ kind: "raised", text: `${outcome.computed} raised to ${PRICING_FIGURE_LABEL.minimum}` });
+    const coverage = read.colnectCoverage;
+    if (read.facts.colnect === "some-stamps" && coverage) {
+      notes.push({ kind: "part", text: `Colnect: ${coverage.priced} of ${coverage.of} stamps` });
+    }
+    const diffCents = current === null ? null : cents(outcome.price) - cents(current);
+    return {
+      ...blank,
+      status: diffCents === null ? "new" : diffCents === 0 ? "same" : "change",
+      price: outcome.price,
+      diff: diffCents === null || diffCents === 0 ? null : signed(diffCents),
+      decision,
+      notes,
+      reason: null,
+    };
+  });
+}
+
+/** The preview's filter: everything, what a price is written for, what stays, what could not be priced. */
+export type PricingPreviewFilter = "all" | "change" | "same" | "skip";
+
+export const PRICING_PREVIEW_FILTERS: readonly PricingPreviewFilter[] = ["all", "change", "same", "skip"];
+
+export const PRICING_PREVIEW_FILTER_LABEL: Record<PricingPreviewFilter, string> = {
+  all: "All",
+  change: "Will change",
+  same: "No change",
+  skip: "Skipped",
+};
+
+/** Which of the three groups a row belongs to. */
+export function pricingPreviewGroup(row: PricingPreviewRow): Exclude<PricingPreviewFilter, "all"> {
+  if (row.status === "new" || row.status === "change") return "change";
+  return row.status === "skip" ? "skip" : "same";
+}
+
+export function pricingPreviewCounts(rows: readonly PricingPreviewRow[]): Record<PricingPreviewFilter, number> {
+  const counts = { all: rows.length, change: 0, same: 0, skip: 0 };
+  for (const row of rows) counts[pricingPreviewGroup(row)] += 1;
+  return counts;
+}
+
+export function filterPricingPreview(rows: readonly PricingPreviewRow[], filter: PricingPreviewFilter): PricingPreviewRow[] {
+  return filter === "all" ? [...rows] : rows.filter((row) => pricingPreviewGroup(row) === filter);
+}
+
+/** What *Set N prices* writes: the rows whose price changes and that were left ticked, each with the
+ *  price it was shown — the write refuses an offer the strategy now prices differently. */
+export function pricingPreviewRequests(
+  rows: readonly PricingPreviewRow[],
+  unticked: ReadonlySet<string>
+): { offerId: string; expected: string }[] {
+  return rows.flatMap((row) =>
+    pricingPreviewGroup(row) === "change" && row.price !== null && !unticked.has(row.offerId)
+      ? [{ offerId: row.offerId, expected: row.price }]
+      : []
+  );
+}
+
+/** The skipped offers a Colnect market read could unblock — what the dialog offers to read. */
+export function pricingPreviewNeedingColnect(rows: readonly PricingPreviewRow[]): string[] {
+  return rows.filter((row) => row.status === "skip" && row.needsColnectRead).map((row) => row.offerId);
+}

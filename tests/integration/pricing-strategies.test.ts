@@ -19,6 +19,7 @@ import {
   updatePricingStrategy,
 } from "../../src/lib/pricing-strategies";
 import { blankPricingStrategy, starterPricingStrategy, type PricingStrategyDoc } from "../../src/lib/pricing-strategy";
+import { pricingPreviewNeedingColnect, pricingPreviewRequests, pricingPreviewRows } from "../../src/lib/pricing-preview";
 
 // Pricing strategies (#2951) against a real database: a collection's named strategies with one
 // default among them, and a saved strategy pricing Listing offers from the figures their rows hold —
@@ -479,6 +480,56 @@ describe("pricing strategies (#2951)", () => {
       const shown = await applyPricingStrategy(userId, collectionId, strategyId, [{ offerId, expected: estimated }]);
       assert.deepEqual(shown.succeeded, [offerId]);
       assert.equal((await stored(offerId)).price, estimated);
+    });
+
+    it("sets exactly what the Listing preview showed, for the rows left ticked (#2953)", async () => {
+      const undercut = await offer([first]);
+      const dearer = await offer([second], { price: "9.99" });
+      const auction = await offer([first], { auction: true });
+      const unticked = await offer([first]);
+      const unread = await offer([first]);
+      const estimated = await estimatedOf(undercut);
+      const below = money(cents(estimated) - 100);
+      await recordColnectMarketRead(userId, undercut, read({ "101": [listing(below)] }));
+      await recordColnectMarketRead(userId, dearer, read({ "102": [] }));
+      await recordColnectMarketRead(userId, auction, read({ "101": [] }));
+      await recordColnectMarketRead(userId, unticked, read({ "101": [] }));
+
+      // The preview, as the dialog works it out: the server's facts, the browser's evaluator.
+      const asked = [undercut, dearer, auction, unticked, unread];
+      const facts = await readOfferPricingFacts(userId, collectionId, asked);
+      const doc = (await listPricingStrategies(userId, collectionId)).find((s) => s.id === strategyId)!.doc!;
+      const rows = pricingPreviewRows(
+        doc,
+        facts.map((f) => ({ offerId: f.offerId, offerNo: f.offerNo, title: f.title })),
+        new Map(facts.map((f) => [f.offerId, f])),
+        { onlyUnpriced: false }
+      );
+      assert.deepEqual(
+        rows.map((r) => [r.status, r.current, r.price]),
+        [
+          ["new", null, money(cents(below) - 1)],
+          ["change", "9.99", await estimatedOf(dearer)],
+          ["new", null, estimated],
+          ["new", null, estimated],
+          ["skip", null, null],
+        ]
+      );
+      assert.deepEqual(pricingPreviewNeedingColnect(rows), [unread]);
+
+      const requests = pricingPreviewRequests(rows, new Set([unticked]));
+      assert.deepEqual(
+        requests.map((r) => r.offerId),
+        [undercut, dearer, auction]
+      );
+      const result = await applyPricingStrategy(userId, collectionId, strategyId, requests);
+      assert.deepEqual([result.succeeded, result.skipped], [[undercut, dearer, auction], []]);
+      assert.equal((await stored(undercut)).price, requests[0].expected);
+      assert.equal((await stored(dearer)).price, requests[1].expected);
+      assert.deepEqual(await stored(auction), { price: "0.00", startingPrice: requests[2].expected });
+      // Left out of the write: the unticked row, and the one the strategy could not price.
+      assert.equal((await stored(unticked)).price, "0.00");
+      assert.equal((await stored(unread)).price, "0.00");
     });
 
     it("prices a Ready offer, and leaves alone one that is no longer being prepared", async () => {
