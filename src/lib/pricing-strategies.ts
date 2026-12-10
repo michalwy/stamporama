@@ -1,0 +1,327 @@
+import "server-only";
+import { Prisma } from "@/generated/prisma/client";
+import { prisma } from "./db";
+import { patchOffer, PREPARE_LIST_STATES, readPrepareOffers, type PrepareOffer } from "./offers";
+import { isAuctionListing } from "./offer-rules";
+import { pricingFactsOf, type ColnectPricingFacts } from "./pricing-facts";
+import {
+  describePricingSkip,
+  evaluatePricingStrategy,
+  parsePricingStrategy,
+  skipNeedsColnectRead,
+  type PricingFacts,
+  type PricingStrategyDoc,
+} from "./pricing-strategy";
+
+// Pricing strategies (#2950, #2951; ADR-0085) — the database half. What a strategy is and how it
+// prices is `pricing-strategy.ts`, what it prices *from* is `pricing-facts.ts`; this module keeps the
+// collection's named strategies and is the only writer of a price a strategy gave.
+//
+// **Above `offers.ts`**: it reads Listing rows through `readPrepareOffers` and writes through
+// `patchOffer`, exactly as a typed price does. `offers.ts` imports nothing from here.
+//
+// **Nothing here reads Colnect or sends anything to it.** A strategy prices from the Colnect read an
+// offer already holds (#2454, #2808); taking one stays the collector's click on the Listing screen.
+
+async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
+  const col = await prisma.collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
+  if (!col || col.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
+}
+
+/** The strategy's collection, when the caller owns it. */
+async function ownedStrategy(ownerId: string, strategyId: string) {
+  const strategy = await prisma.pricingStrategy.findUnique({
+    where: { id: strategyId },
+    select: { id: true, collectionId: true, isDefault: true, collection: { select: { ownerId: true } } },
+  });
+  if (!strategy || strategy.collection.ownerId !== ownerId) {
+    throw new Error("Pricing strategy not found or access denied.");
+  }
+  return strategy;
+}
+
+/** Raised on `@@unique([collectionId, name])`: a strategy is picked by its name. */
+export class PricingStrategyNameTakenError extends Error {
+  constructor(name: string) {
+    super(`A pricing strategy called "${name}" already exists.`);
+    this.name = "PricingStrategyNameTakenError";
+  }
+}
+
+/** Raised for a name or a document that cannot be saved; the message is for the collector. */
+export class PricingStrategyInvalidError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PricingStrategyInvalidError";
+  }
+}
+
+const MAX_NAME_LENGTH = 80;
+
+export interface PricingStrategyInput {
+  name: string;
+  /** The document as the editor holds it; checked again here, whoever sent it. */
+  doc: unknown;
+}
+
+export interface PricingStrategyData {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  /** Null for a row this build cannot read — listed, so it can be renamed or deleted, never run. */
+  doc: PricingStrategyDoc | null;
+  updatedAt: string;
+}
+
+function check(input: PricingStrategyInput): { name: string; doc: PricingStrategyDoc } {
+  const name = input.name.trim();
+  if (!name) throw new PricingStrategyInvalidError("A strategy needs a name.");
+  if (name.length > MAX_NAME_LENGTH) {
+    throw new PricingStrategyInvalidError(`A strategy's name is at most ${MAX_NAME_LENGTH} characters.`);
+  }
+  const parsed = parsePricingStrategy(input.doc);
+  if (!parsed.ok) throw new PricingStrategyInvalidError(parsed.error);
+  return { name, doc: parsed.doc };
+}
+
+function rethrowNameClash(err: unknown, name: string): never {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    throw new PricingStrategyNameTakenError(name);
+  }
+  throw err;
+}
+
+/** The document as a `Json` column's value: `parsePricingStrategy` built it from plain values only. */
+function asJson(doc: PricingStrategyDoc): Prisma.InputJsonValue {
+  return doc as unknown as Prisma.InputJsonValue;
+}
+
+/** The collection's strategies, the default first and the rest by name. */
+export async function listPricingStrategies(ownerId: string, collectionId: string): Promise<PricingStrategyData[]> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const rows = await prisma.pricingStrategy.findMany({
+    where: { collectionId },
+    orderBy: [{ isDefault: "desc" }, { name: "asc" }],
+    select: { id: true, name: true, isDefault: true, definition: true, updatedAt: true },
+  });
+  return rows.map((row) => {
+    const parsed = parsePricingStrategy(row.definition);
+    return {
+      id: row.id,
+      name: row.name,
+      isDefault: row.isDefault,
+      doc: parsed.ok ? parsed.doc : null,
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  });
+}
+
+/** Saves a new strategy and returns its id. The collection's first strategy becomes its default, so
+ *  *Apply pricing* has one to run without a visit to the settings. */
+export async function createPricingStrategy(
+  ownerId: string,
+  collectionId: string,
+  input: PricingStrategyInput
+): Promise<string> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const clean = check(input);
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const hasDefault = await tx.pricingStrategy.count({ where: { collectionId, isDefault: true } });
+      const created = await tx.pricingStrategy.create({
+        data: { collectionId, name: clean.name, definition: asJson(clean.doc), isDefault: hasDefault === 0 },
+        select: { id: true },
+      });
+      return created.id;
+    });
+  } catch (err) {
+    rethrowNameClash(err, clean.name);
+  }
+}
+
+/** Renames a strategy and replaces its document, as a whole. */
+export async function updatePricingStrategy(
+  ownerId: string,
+  strategyId: string,
+  input: PricingStrategyInput
+): Promise<void> {
+  await ownedStrategy(ownerId, strategyId);
+  const clean = check(input);
+  try {
+    await prisma.pricingStrategy.update({
+      where: { id: strategyId },
+      data: { name: clean.name, definition: asJson(clean.doc) },
+    });
+  } catch (err) {
+    rethrowNameClash(err, clean.name);
+  }
+}
+
+/** Makes this the strategy *Apply pricing* runs on a plain click; the previous default stops being it. */
+export async function setDefaultPricingStrategy(ownerId: string, strategyId: string): Promise<void> {
+  const strategy = await ownedStrategy(ownerId, strategyId);
+  await prisma.$transaction([
+    prisma.pricingStrategy.updateMany({
+      where: { collectionId: strategy.collectionId, isDefault: true, id: { not: strategyId } },
+      data: { isDefault: false },
+    }),
+    prisma.pricingStrategy.update({ where: { id: strategyId }, data: { isDefault: true } }),
+  ]);
+}
+
+/** Deletes a strategy. No offer points at one — a price it gave is the offer's own from then on — so
+ *  nothing else changes; when it was the default, the first of the rest by name takes its place. */
+export async function deletePricingStrategy(ownerId: string, strategyId: string): Promise<void> {
+  const strategy = await ownedStrategy(ownerId, strategyId);
+  await prisma.$transaction(async (tx) => {
+    await tx.pricingStrategy.delete({ where: { id: strategyId } });
+    if (!strategy.isDefault) return;
+    const next = await tx.pricingStrategy.findFirst({
+      where: { collectionId: strategy.collectionId },
+      orderBy: { name: "asc" },
+      select: { id: true },
+    });
+    if (next) await tx.pricingStrategy.update({ where: { id: next.id }, data: { isDefault: true } });
+  });
+}
+
+// ── What a strategy prices from ────────────────────────────────────────────────────────────────────
+
+/** One offer as a strategy sees it — what the preview and the editor's live test are drawn from. */
+export interface OfferPricingFacts {
+  offerId: string;
+  offerNo: number;
+  /** The listing title, or the label derived from the offer's stamps. */
+  title: string;
+  currency: string;
+  auction: boolean;
+  facts: PricingFacts;
+  /** How many of the offer's stamps its Colnect figures stand for; null before a clear read. */
+  colnectCoverage: ColnectPricingFacts["coverage"];
+  /** When the Colnect market was last read, null before the first read or off Colnect. */
+  colnectReadAt: string | null;
+}
+
+function factsOfRow(offer: PrepareOffer): OfferPricingFacts {
+  const { colnectCoverage, ...facts } = pricingFactsOf(offer);
+  return {
+    offerId: offer.id,
+    offerNo: offer.offerNo,
+    title: offer.name ?? offer.label,
+    currency: offer.currency,
+    auction: isAuctionListing(offer.listingType),
+    facts,
+    colnectCoverage,
+    colnectReadAt: offer.colnectMarket?.readAt ? new Date(offer.colnectMarket.readAt).toISOString() : null,
+  };
+}
+
+/**
+ * The pricing facts of the given offers, in the order asked — computed now from the same read a
+ * Listing row is drawn from. Only offers still being prepared or Ready answer: those are the ones a
+ * strategy may price.
+ */
+export async function readOfferPricingFacts(
+  ownerId: string,
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<OfferPricingFacts[]> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const offers = await readPrepareOffers(ownerId, collectionId, offerIds, PREPARE_LIST_STATES);
+  return offers.map(factsOfRow);
+}
+
+// ── Writing the prices ─────────────────────────────────────────────────────────────────────────────
+
+/** One offer to price. `expected` is the price the collector saw in the preview: where the strategy
+ *  now gives another one — a market read or a catalogue value changed meanwhile — the offer is
+ *  reported and left alone, so nothing is written that was not shown. */
+export interface PricingRequest {
+  offerId: string;
+  expected?: string;
+}
+
+export interface PricingRunResult {
+  /** Offers given a new price. */
+  succeeded: string[];
+  /** Offers whose price already is what the strategy gives. */
+  unchanged: string[];
+  /** Of {@link succeeded} and {@link unchanged}, those whose figure was raised to the minimum. */
+  raised: string[];
+  skipped: { offerId: string; message: string; needsColnectRead: boolean }[];
+}
+
+/**
+ * Prices the given offers by a saved strategy: each one is read again and evaluated **now**, on the
+ * server, and the price written through {@link patchOffer} — the asking price of a quick buy, the
+ * starting price of an auction (#449) — never under the platform's minimum, the evaluator's own last
+ * step. Offers that already have a price are re-priced too, unless `onlyUnpriced` (the owner,
+ * 2026-12-10).
+ *
+ * Refusals are collected per offer (#323), never thrown for the batch: an offer the strategy cannot
+ * price says why, one it leaves alone says so, and one no longer being prepared is named.
+ */
+export async function applyPricingStrategy(
+  ownerId: string,
+  collectionId: string,
+  strategyId: string,
+  requests: readonly PricingRequest[],
+  options: { onlyUnpriced?: boolean } = {}
+): Promise<PricingRunResult> {
+  const strategy = await ownedStrategy(ownerId, strategyId);
+  if (strategy.collectionId !== collectionId) throw new Error("Pricing strategy not found or access denied.");
+  const row = await prisma.pricingStrategy.findUniqueOrThrow({ where: { id: strategyId }, select: { definition: true } });
+  const parsed = parsePricingStrategy(row.definition);
+  if (!parsed.ok) throw new PricingStrategyInvalidError(parsed.error);
+
+  const offers = await readPrepareOffers(
+    ownerId,
+    collectionId,
+    requests.map((r) => r.offerId),
+    PREPARE_LIST_STATES
+  );
+  const found = new Map(offers.map((o) => [o.id, o]));
+  const result: PricingRunResult = { succeeded: [], unchanged: [], raised: [], skipped: [] };
+  const skip = (offerId: string, message: string, needsColnectRead = false) =>
+    result.skipped.push({ offerId, message, needsColnectRead });
+
+  for (const request of requests) {
+    const offer = found.get(request.offerId);
+    if (!offer) {
+      skip(request.offerId, "Not being prepared any more.");
+      continue;
+    }
+    const { facts } = factsOfRow(offer);
+    const auction = isAuctionListing(offer.listingType);
+    if (options.onlyUnpriced && facts.figures.current !== null) {
+      skip(offer.id, `Already has ${auction ? "a starting price" : "a price"}.`);
+      continue;
+    }
+    const outcome = evaluatePricingStrategy(parsed.doc, facts);
+    if (outcome.kind === "skip") {
+      skip(offer.id, `${describePricingSkip(outcome.reason)}.`, skipNeedsColnectRead(outcome.reason));
+      continue;
+    }
+    if (outcome.kind === "keep") {
+      skip(offer.id, "The strategy leaves this offer as it is.");
+      continue;
+    }
+    if (request.expected !== undefined && Number(request.expected).toFixed(2) !== outcome.price) {
+      skip(offer.id, `Its figures changed since the preview — the strategy now gives ${outcome.price}.`);
+      continue;
+    }
+    if (facts.figures.current === outcome.price) {
+      result.unchanged.push(offer.id);
+      if (outcome.raised) result.raised.push(offer.id);
+      continue;
+    }
+    try {
+      await patchOffer(ownerId, offer.id, auction ? { startingPrice: outcome.price } : { price: outcome.price });
+      result.succeeded.push(offer.id);
+      if (outcome.raised) result.raised.push(offer.id);
+    } catch (e) {
+      skip(offer.id, e instanceof Error ? e.message : "Failed to set the price.");
+    }
+  }
+  return result;
+}
