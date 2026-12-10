@@ -1,0 +1,411 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  blankPricingStrategy,
+  parsePricingStrategy,
+  PRICING_LIMITS,
+  starterPricingStrategy,
+  type PriceRecipe,
+  type PricingStrategyDoc,
+  type PricingTest,
+} from "../../src/lib/pricing-strategy";
+import { pricingRuleList } from "../../src/lib/pricing-strategy-list";
+import {
+  addPriceLimit,
+  addPricingQuestion,
+  addPricingRule,
+  canAddPricingQuestionBlock,
+  changeOfParts,
+  changeParts,
+  compareRightFigures,
+  figureQuestion,
+  findPricingNode,
+  movePricingRule,
+  priceChangeProblem,
+  priceLimitChoices,
+  questionSubject,
+  removePriceLimit,
+  removePricingQuestion,
+  removePricingRule,
+  replacePricingNode,
+  samePricingStrategy,
+  setPricingLeafType,
+  setPricingPrice,
+  setPricingQuestion,
+  typedDecimal,
+  uniqueStrategyName,
+  withChangeParts,
+  withFigureQuestion,
+  withPriceBase,
+  withPriceChange,
+  withQuestionSubject,
+} from "../../src/lib/pricing-strategy-edit";
+
+// The editor's changes (#2952): each one a pure change of the strategy's document. Every result must
+// still be a strategy the parser reads — the editor saves what these return.
+
+function counter(prefix = "n"): () => string {
+  let n = 0;
+  return () => `${prefix}${++n}`;
+}
+
+// n1 *no offers?* → n2; n3 *lowest above Estimated?* → n4; n5 *some stamps only?* → n6; otherwise n7.
+const starter = starterPricingStrategy(counter());
+const frozen = JSON.stringify(starter);
+
+const ruleIds = (doc: PricingStrategyDoc) => pricingRuleList(doc)!.rules.map((rule) => rule.id);
+const reads = (doc: PricingStrategyDoc) => parsePricingStrategy(JSON.parse(JSON.stringify(doc))).ok;
+
+/** Sets on a *yes* branch: not a list. */
+const branched: PricingStrategyDoc = {
+  v: 1,
+  root: {
+    type: "if",
+    id: "a",
+    all: [{ kind: "offer", is: "set" }],
+    yes: {
+      type: "if",
+      id: "b",
+      all: [{ kind: "known", figure: "cost", known: true }],
+      yes: { type: "price", id: "c", price: { base: "cost" } },
+      no: { type: "keep", id: "d" },
+    },
+    no: { type: "price", id: "e", price: { base: "estimated" } },
+  },
+};
+
+describe("blocks", () => {
+  it("finds a block by its id, wherever it hangs", () => {
+    assert.equal(findPricingNode(starter, "n7")?.type, "price");
+    assert.equal(findPricingNode(branched, "d")?.type, "keep");
+    assert.equal(findPricingNode(starter, "nowhere"), null);
+  });
+
+  it("replaces one block and copies the way down to it, leaving the document given untouched", () => {
+    const next = replacePricingNode(branched, "d", () => ({ type: "price", id: "d", price: { base: "catalogue" } }));
+    assert.deepEqual(findPricingNode(next, "d"), { type: "price", id: "d", price: { base: "catalogue" } });
+    assert.equal(findPricingNode(branched, "d")?.type, "keep");
+    // The branch that was not on the way is the very same object.
+    assert.equal(next.root.type === "if" && next.root.no, branched.root.type === "if" && branched.root.no);
+    assert.equal(reads(next), true);
+  });
+
+  it("gives back the document itself when nothing was replaced", () => {
+    assert.equal(replacePricingNode(starter, "nowhere", (node) => node), starter);
+    assert.equal(replacePricingNode(starter, "n2", (node) => node), starter);
+  });
+});
+
+describe("the rule list", () => {
+  it("adds a rule at the end, just above otherwise", () => {
+    const next = addPricingRule(starter, counter("x"));
+    assert.deepEqual(ruleIds(next), ["n1", "n3", "n5", "x1"]);
+    const list = pricingRuleList(next)!;
+    assert.deepEqual(list.rules[3], {
+      id: "x1",
+      all: [{ kind: "colnect", is: "no-offers" }],
+      then: { type: "price", id: "x2", price: { base: "estimated" } },
+    });
+    assert.equal(list.otherwise.id, "n7");
+    assert.equal(reads(next), true);
+    assert.equal(JSON.stringify(starter), frozen);
+  });
+
+  it("builds the owner's flow from a blank strategy", () => {
+    let doc = blankPricingStrategy(counter("b"));
+    const newId = counter("r");
+    for (let i = 0; i < 3; i++) doc = addPricingRule(doc, newId);
+    const [first, second, third] = pricingRuleList(doc)!.rules;
+    doc = setPricingQuestion(doc, second.id, 0, withQuestionSubject(second.all[0], "colnectLowest"));
+    doc = setPricingQuestion(doc, third.id, 0, { kind: "colnect", is: "some-stamps" });
+    const otherwise = pricingRuleList(doc)!.otherwise;
+    doc = setPricingPrice(doc, otherwise.id, (price) =>
+      withPriceChange(withPriceBase(price, "colnectLowest"), { kind: "minus-amount", value: "0.01" })
+    );
+    // The same four rules as the template, whatever the ids.
+    const shape = (d: PricingStrategyDoc) => {
+      const list = pricingRuleList(d)!;
+      return [...list.rules.map((r) => [r.all, r.then.type === "price" && r.then.price]), list.otherwise.type === "price" && list.otherwise.price];
+    };
+    assert.deepEqual(shape(doc), shape(starter));
+    assert.equal(first.all.length, 1);
+    assert.equal(reads(doc), true);
+  });
+
+  it("removes a rule: what it decided falls to the rules below", () => {
+    const next = removePricingRule(starter, "n3");
+    assert.deepEqual(ruleIds(next), ["n1", "n5"]);
+    assert.equal(findPricingNode(next, "n4"), null);
+    assert.equal(pricingRuleList(next)!.otherwise.id, "n7");
+    assert.equal(reads(next), true);
+    // The last rule gone leaves the otherwise alone.
+    let doc = next;
+    for (const id of ["n1", "n5"]) doc = removePricingRule(doc, id);
+    assert.deepEqual(doc.root, findPricingNode(starter, "n7"));
+  });
+
+  it("moves a rule to another place in the order", () => {
+    assert.deepEqual(ruleIds(movePricingRule(starter, 0, 2)), ["n3", "n5", "n1"]);
+    assert.deepEqual(ruleIds(movePricingRule(starter, 2, 0)), ["n5", "n1", "n3"]);
+    assert.deepEqual(ruleIds(movePricingRule(starter, 1, 2)), ["n1", "n5", "n3"]);
+    assert.equal(pricingRuleList(movePricingRule(starter, 0, 2))!.otherwise.id, "n7");
+    assert.equal(reads(movePricingRule(starter, 0, 2)), true);
+  });
+
+  it("changes nothing on a move that is none, or out of the list", () => {
+    assert.equal(movePricingRule(starter, 1, 1), starter);
+    assert.equal(movePricingRule(starter, 0, 3), starter);
+    assert.equal(movePricingRule(starter, -1, 0), starter);
+  });
+
+  it("changes nothing on a strategy that is not a list, or for a rule it does not hold", () => {
+    assert.equal(addPricingRule(branched), branched);
+    assert.equal(removePricingRule(branched, "b"), branched);
+    assert.equal(movePricingRule(branched, 0, 1), branched);
+    assert.equal(removePricingRule(starter, "n2"), starter);
+    assert.equal(removePricingRule(starter, "nowhere"), starter);
+  });
+
+  it("stops adding rules at the limit a strategy may hold", () => {
+    let doc = blankPricingStrategy(counter("b"));
+    const newId = counter("r");
+    for (let i = 0; i < PRICING_LIMITS.questions + 5; i++) doc = addPricingRule(doc, newId);
+    assert.equal(pricingRuleList(doc)!.rules.length, PRICING_LIMITS.questions);
+    assert.equal(canAddPricingQuestionBlock(doc), false);
+    assert.equal(reads(doc), true);
+  });
+});
+
+describe("a block's questions", () => {
+  it("adds a question, joined by and, up to the limit", () => {
+    let doc = addPricingQuestion(starter, "n1");
+    assert.deepEqual(pricingRuleList(doc)!.rules[0].all, [
+      { kind: "colnect", is: "no-offers" },
+      { kind: "colnect", is: "no-offers" },
+    ]);
+    for (let i = 0; i < 10; i++) doc = addPricingQuestion(doc, "n1");
+    assert.equal(pricingRuleList(doc)!.rules[0].all.length, PRICING_LIMITS.testsPerQuestion);
+    assert.equal(reads(doc), true);
+  });
+
+  it("changes one question and leaves the others", () => {
+    const two = addPricingQuestion(starter, "n3");
+    const next = setPricingQuestion(two, "n3", 1, { kind: "offer", is: "single" });
+    assert.deepEqual(pricingRuleList(next)!.rules[1].all, [
+      { kind: "compare", left: "colnectLowest", op: "above", right: { figure: "estimated" } },
+      { kind: "offer", is: "single" },
+    ]);
+    assert.equal(setPricingQuestion(two, "n3", 5, { kind: "offer", is: "single" }), two);
+  });
+
+  it("removes a question, but never a block's last one", () => {
+    const two = setPricingQuestion(addPricingQuestion(starter, "n1"), "n1", 1, { kind: "offer", is: "set" });
+    const next = removePricingQuestion(two, "n1", 0);
+    assert.deepEqual(pricingRuleList(next)!.rules[0].all, [{ kind: "offer", is: "set" }]);
+    assert.equal(removePricingQuestion(next, "n1", 0), next);
+    assert.equal(removePricingQuestion(two, "n1", 7), two);
+  });
+
+  it("asks nothing of a leaf", () => {
+    assert.equal(addPricingQuestion(starter, "n2"), starter);
+    assert.equal(setPricingQuestion(starter, "n2", 0, { kind: "offer", is: "set" }), starter);
+  });
+});
+
+describe("what a question is about", () => {
+  const above: PricingTest = { kind: "compare", left: "colnectLowest", op: "above", right: { figure: "estimated" } };
+
+  it("names a question's subject and, for a figure, what is asked of it", () => {
+    assert.equal(questionSubject({ kind: "colnect", is: "not-read" }), "colnect");
+    assert.equal(questionSubject({ kind: "offer", is: "set" }), "offer");
+    assert.equal(questionSubject(above), "colnectLowest");
+    assert.equal(questionSubject({ kind: "known", figure: "cost", known: true }), "cost");
+    assert.equal(figureQuestion(above), "above");
+    assert.equal(figureQuestion({ kind: "known", figure: "cost", known: false }), "missing");
+    assert.equal(figureQuestion({ kind: "offer", is: "set" }), null);
+  });
+
+  it("starts a new subject at its first question", () => {
+    assert.deepEqual(withQuestionSubject(above, "colnect"), { kind: "colnect", is: "no-offers" });
+    assert.deepEqual(withQuestionSubject(above, "offer"), { kind: "offer", is: "set" });
+    assert.deepEqual(withQuestionSubject({ kind: "offer", is: "priced" }, "cost"), {
+      kind: "compare",
+      left: "cost",
+      op: "above",
+      right: { figure: "estimated" },
+    });
+    // The estimate is compared with Colnect's lowest, not with itself.
+    assert.deepEqual(withQuestionSubject({ kind: "colnect", is: "no-offers" }, "estimated"), {
+      kind: "compare",
+      left: "estimated",
+      op: "above",
+      right: { figure: "colnectLowest" },
+    });
+  });
+
+  it("carries a figure's question over to another figure", () => {
+    assert.deepEqual(withQuestionSubject(above, "market"), { ...above, left: "market" });
+    assert.deepEqual(withQuestionSubject({ kind: "known", figure: "cost", known: false }, "market"), {
+      kind: "known",
+      figure: "market",
+      known: false,
+    });
+    const typed: PricingTest = { kind: "compare", left: "cost", op: "below", right: { amount: "1.00" } };
+    assert.deepEqual(withQuestionSubject(typed, "estimated"), { ...typed, left: "estimated" });
+    // The right side moves off a figure that became the left.
+    assert.deepEqual(withQuestionSubject(above, "estimated"), {
+      kind: "compare",
+      left: "estimated",
+      op: "above",
+      right: { figure: "colnectLowest" },
+    });
+    assert.equal(withQuestionSubject(above, "colnectLowest"), above);
+  });
+
+  it("switches between comparing a figure and asking whether it is there", () => {
+    assert.deepEqual(withFigureQuestion(above, "at-most"), { ...above, op: "at-most" });
+    assert.deepEqual(withFigureQuestion(above, "missing"), { kind: "known", figure: "colnectLowest", known: false });
+    assert.deepEqual(withFigureQuestion({ kind: "known", figure: "cost", known: true }, "below"), {
+      kind: "compare",
+      left: "cost",
+      op: "below",
+      right: { figure: "estimated" },
+    });
+    assert.deepEqual(withFigureQuestion({ kind: "known", figure: "cost", known: true }, "missing"), {
+      kind: "known",
+      figure: "cost",
+      known: false,
+    });
+    const offer: PricingTest = { kind: "offer", is: "set" };
+    assert.equal(withFigureQuestion(offer, "above"), offer);
+  });
+
+  it("offers every figure but the left one on a comparison's right side", () => {
+    const figures = compareRightFigures("estimated");
+    assert.equal(figures.includes("estimated"), false);
+    assert.equal(figures.length, 7);
+  });
+});
+
+describe("what a leaf does", () => {
+  it("turns a price block into leave-the-offer and back, its id kept", () => {
+    const kept = setPricingLeafType(starter, "n7", "keep");
+    assert.deepEqual(findPricingNode(kept, "n7"), { type: "keep", id: "n7" });
+    assert.equal(reads(kept), true);
+    const priced = setPricingLeafType(kept, "n7", "price");
+    assert.deepEqual(findPricingNode(priced, "n7"), { type: "price", id: "n7", price: { base: "estimated" } });
+    assert.equal(setPricingLeafType(starter, "n7", "price"), starter);
+    assert.equal(setPricingLeafType(starter, "n1", "keep"), starter);
+  });
+
+  it("changes a price block's price, and nothing of another kind of block", () => {
+    const next = setPricingPrice(starter, "n2", (price) => withPriceBase(price, "cost"));
+    assert.deepEqual(findPricingNode(next, "n2"), { type: "price", id: "n2", price: { base: "cost" } });
+    assert.equal(setPricingPrice(starter, "n1", (price) => withPriceBase(price, "cost")), starter);
+  });
+
+  const price: PriceRecipe = {
+    base: "colnectLowest",
+    change: { kind: "minus-percent", value: "5" },
+    notAbove: ["estimated", "market"],
+    notBelow: ["cost"],
+  };
+
+  it("starts a price from another figure, dropping a limit that named it", () => {
+    assert.deepEqual(withPriceBase(price, "market"), { ...price, base: "market", notAbove: ["estimated"] });
+    assert.deepEqual(withPriceBase(price, "cost"), {
+      base: "cost",
+      change: price.change,
+      notAbove: ["estimated", "market"],
+    });
+  });
+
+  it("sets a price's change and takes it off", () => {
+    assert.deepEqual(withPriceChange({ base: "estimated" }, { kind: "plus-amount", value: "0.10" }), {
+      base: "estimated",
+      change: { kind: "plus-amount", value: "0.10" },
+    });
+    assert.deepEqual(withPriceChange(price, null), { base: "colnectLowest", notAbove: price.notAbove, notBelow: price.notBelow });
+  });
+
+  it("adds and removes a limit, never the price's own figure, never one twice", () => {
+    assert.deepEqual(addPriceLimit({ base: "estimated" }, "notBelow", "cost"), { base: "estimated", notBelow: ["cost"] });
+    assert.deepEqual(addPriceLimit(price, "notBelow", "minimum").notBelow, ["cost", "minimum"]);
+    assert.equal(addPriceLimit(price, "notBelow", "cost"), price);
+    assert.equal(addPriceLimit(price, "notAbove", "colnectLowest"), price);
+    assert.deepEqual(removePriceLimit(price, "notAbove", "market").notAbove, ["estimated"]);
+    assert.equal("notBelow" in removePriceLimit(price, "notBelow", "cost"), false);
+  });
+
+  it("offers for a limit the figures it may still name, and none once the side is full", () => {
+    assert.deepEqual(priceLimitChoices(price, "notAbove"), ["minimum", "catalogue", "colnectMedian", "cost", "current"]);
+    let full: PriceRecipe = { base: "estimated" };
+    for (const figure of ["cost", "market", "catalogue", "current", "minimum"] as const) {
+      full = addPriceLimit(full, "notAbove", figure);
+    }
+    assert.equal(full.notAbove?.length, PRICING_LIMITS.limitsPerPrice);
+    assert.deepEqual(priceLimitChoices(full, "notAbove"), []);
+    assert.equal(reads({ v: 1, root: { type: "price", id: "p", price: full } }), true);
+  });
+});
+
+describe("a price's change, as three controls", () => {
+  it("reads a change as a direction and a unit, and builds it back", () => {
+    for (const kind of ["minus-amount", "plus-amount", "minus-percent", "plus-percent", "percent-of"] as const) {
+      const parts = changeParts({ kind, value: "5" });
+      assert.deepEqual(changeOfParts(parts.direction, parts.unit, "5"), { kind, value: "5" });
+    }
+    assert.deepEqual(changeParts({ kind: "percent-of", value: "30" }), { direction: "times", unit: "percent" });
+    // A share is always a percentage, whatever the unit switch says.
+    assert.deepEqual(changeOfParts("times", "amount", "30"), { kind: "percent-of", value: "30" });
+  });
+
+  it("keeps the value across a switch where the new kind allows it, and resets it where not", () => {
+    assert.deepEqual(withChangeParts({ kind: "minus-amount", value: "0.50" }, "plus", "amount"), {
+      kind: "plus-amount",
+      value: "0.50",
+    });
+    assert.deepEqual(withChangeParts({ kind: "minus-amount", value: "0.50" }, "minus", "percent"), {
+      kind: "minus-percent",
+      value: "0.50",
+    });
+    // A cut of 150 is an amount, never a percentage.
+    assert.deepEqual(withChangeParts({ kind: "minus-amount", value: "150" }, "minus", "percent"), {
+      kind: "minus-percent",
+      value: "5",
+    });
+    assert.deepEqual(withChangeParts({ kind: "plus-amount", value: "5000" }, "times", "amount"), {
+      kind: "percent-of",
+      value: "5",
+    });
+  });
+
+  it("says why a change cannot be kept, as the parser would", () => {
+    assert.equal(priceChangeProblem({ kind: "minus-amount", value: "0.01" }), null);
+    assert.equal(priceChangeProblem({ kind: "minus-percent", value: "100" }), "A price cannot be cut by 100% or more.");
+    assert.ok(priceChangeProblem({ kind: "minus-amount", value: "0" }));
+    assert.ok(priceChangeProblem({ kind: "plus-percent", value: "1001" }));
+  });
+
+  it("reads what was typed into an amount field, a comma as a point", () => {
+    assert.equal(typedDecimal("0,05"), "0.05");
+    assert.equal(typedDecimal(" 12 "), "12");
+    assert.equal(typedDecimal("2.5"), "2.5");
+    for (const text of ["", "0", "0.00", "1.", "1.234", "-1", "abc", "1 000"]) assert.equal(typedDecimal(text), null, text);
+  });
+});
+
+describe("names", () => {
+  it("finds a name no strategy has yet", () => {
+    assert.equal(uniqueStrategyName("New strategy", []), "New strategy");
+    assert.equal(uniqueStrategyName("New strategy", ["new strategy "]), "New strategy 2");
+    assert.equal(uniqueStrategyName("New strategy", ["New strategy", "New strategy 2", "Other"]), "New strategy 3");
+  });
+
+  it("compares two strategies block for block", () => {
+    assert.equal(samePricingStrategy(starter, JSON.parse(frozen)), true);
+    assert.equal(samePricingStrategy(starter, removePricingRule(starter, "n1")), false);
+    assert.equal(samePricingStrategy(null, null), true);
+    assert.equal(samePricingStrategy(starter, null), false);
+  });
+});

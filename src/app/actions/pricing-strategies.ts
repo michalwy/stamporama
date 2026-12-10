@@ -8,7 +8,9 @@ import {
   applyPricingStrategy,
   createPricingStrategy,
   deletePricingStrategy,
+  findOfferPricingFacts,
   listPricingStrategies,
+  listTestOfferPricingFacts,
   PricingStrategyInvalidError,
   PricingStrategyNameTakenError,
   readOfferPricingFacts,
@@ -103,6 +105,21 @@ export async function readOfferPricingFactsAction(
 ): Promise<OfferPricingFacts[]> {
   const session = await getSession();
   return readOfferPricingFacts(session.user.id, collectionId, offerIds);
+}
+
+/** The offers the editor's *Test on an offer* lists to choose from (#2952). */
+export async function listTestOfferPricingFactsAction(collectionId: string): Promise<OfferPricingFacts[]> {
+  const session = await getSession();
+  return listTestOfferPricingFacts(session.user.id, collectionId);
+}
+
+/** The offer of that number for the live test, or null when no such offer is being prepared. */
+export async function findOfferPricingFactsAction(
+  collectionId: string,
+  offerNo: number
+): Promise<OfferPricingFacts | null> {
+  const session = await getSession();
+  return findOfferPricingFacts(session.user.id, collectionId, offerNo);
 }
 
 /** *Apply pricing*: the given offers priced by a saved strategy, each evaluated on the server now. A

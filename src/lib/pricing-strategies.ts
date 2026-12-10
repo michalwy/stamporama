@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
-import { patchOffer, PREPARE_LIST_STATES, readPrepareOffers, type PrepareOffer } from "./offers";
+import { listPreparingOffers, patchOffer, PREPARE_LIST_STATES, readPrepareOffers, type PrepareOffer } from "./offers";
 import { isAuctionListing } from "./offer-rules";
 import { pricingFactsOf, type ColnectPricingFacts } from "./pricing-facts";
 import {
@@ -68,7 +68,7 @@ export interface PricingStrategyData {
   id: string;
   name: string;
   isDefault: boolean;
-  /** Null for a row this build cannot read — listed, so it can be renamed or deleted, never run. */
+  /** Null for a row this build cannot read — listed, so it can be deleted, never edited or run. */
   doc: PricingStrategyDoc | null;
   updatedAt: string;
 }
@@ -229,6 +229,41 @@ export async function readOfferPricingFacts(
   await assertCollectionOwner(ownerId, collectionId);
   const offers = await readPrepareOffers(ownerId, collectionId, offerIds, PREPARE_LIST_STATES);
   return offers.map(factsOfRow);
+}
+
+/** How many offers the editor's *Test on an offer* lists to choose from. */
+const TEST_OFFERS = 25;
+
+/**
+ * The offers the editor's live test offers (#2952): the first of the Listing screen's own order,
+ * Preparing and Ready, as a strategy sees them. A handful is enough — the test is for trying a
+ * strategy on a real case, and any other offer is reached by its number
+ * ({@link findOfferPricingFacts}).
+ */
+export async function listTestOfferPricingFacts(ownerId: string, collectionId: string): Promise<OfferPricingFacts[]> {
+  const page = await listPreparingOffers(ownerId, collectionId, {
+    states: [...PREPARE_LIST_STATES],
+    pageSize: TEST_OFFERS,
+  });
+  return page.items.map(factsOfRow);
+}
+
+/** The offer of that number as a strategy sees it, or null when the collection has no such offer
+ *  being prepared or Ready. */
+export async function findOfferPricingFacts(
+  ownerId: string,
+  collectionId: string,
+  offerNo: number
+): Promise<OfferPricingFacts | null> {
+  await assertCollectionOwner(ownerId, collectionId);
+  if (!Number.isInteger(offerNo) || offerNo < 1) return null;
+  const offer = await prisma.offer.findFirst({
+    where: { collectionId, offerNo, state: { in: [...PREPARE_LIST_STATES] } },
+    select: { id: true },
+  });
+  if (!offer) return null;
+  const [row] = await readPrepareOffers(ownerId, collectionId, [offer.id], PREPARE_LIST_STATES);
+  return row ? factsOfRow(row) : null;
 }
 
 // ── Writing the prices ─────────────────────────────────────────────────────────────────────────────
