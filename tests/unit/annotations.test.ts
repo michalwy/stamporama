@@ -433,3 +433,66 @@ describe("marks history (#1300)", () => {
     assert.equal(annotationAt([{ ...line, style: { ...D, thickness: 5 } }], { x: 150, y: 107 }, 1), 0);
   });
 });
+
+describe("perforation holes on a run (#2971)", () => {
+  const run = (holes: { at: { x: number; y: number }[]; counted: boolean }) => ({
+    kind: "distance" as const,
+    a: { x: 0, y: 50 },
+    b: { x: 300, y: 50 },
+    label: "",
+    style: D,
+    holes,
+  });
+  const along = (n: number, spacing: number) =>
+    Array.from({ length: n }, (_, i) => ({ x: i * spacing, y: 50 }));
+
+  it("rings every counted hole and numbers the teeth between them", () => {
+    const primitives = markPrimitives(run({ at: along(11, 30), counted: true }), PLACE_ON_SCREEN);
+    const rings = primitives.filter((p) => p.type === "circle" && p.r > 6);
+    // A halo and a stroke per hole, solid.
+    assert.equal(rings.length, 22);
+    assert.ok(rings.every((p) => p.type === "circle" && !p.dash));
+    const numbers = primitives.filter((p) => p.type === "text").map((p) => (p.type === "text" ? p.text : ""));
+    assert.deepEqual(numbers, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    // Set below a level run, away from the reading plate above its far end.
+    assert.ok(primitives.every((p) => p.type !== "text" || p.y > 50));
+  });
+
+  it("dashes the rings of a typed count and numbers nothing", () => {
+    const primitives = markPrimitives(run({ at: along(11, 30), counted: false }), PLACE_ON_SCREEN);
+    const rings = primitives.filter((p) => p.type === "circle" && p.r > 6);
+    assert.equal(rings.length, 22);
+    assert.ok(rings.every((p) => p.type === "circle" && p.dash));
+    assert.equal(primitives.filter((p) => p.type === "text").length, 0);
+  });
+
+  it("drops the numbers, then the rings, as the holes crowd together on screen", () => {
+    const tight = markPrimitives(run({ at: along(11, 12), counted: true }), PLACE_ON_SCREEN);
+    assert.equal(tight.filter((p) => p.type === "text").length, 0);
+    assert.ok(tight.some((p) => p.type === "circle" && p.r < 6 && p.r >= 3));
+    const crowded = markPrimitives(run({ at: along(11, 4), counted: true }), PLACE_ON_SCREEN);
+    // Only the run's own two end rings are left.
+    assert.equal(crowded.filter((p) => p.type === "circle").length, 4);
+  });
+
+  it("carries the holes through a snapshot request and burns the dashes in", () => {
+    const holes = { at: along(11, 10), counted: false };
+    const parsed = parseSnapshotRequest({ ...VALID, marks: [{ ...VALID.marks[1], holes }] });
+    assert.ok(parsed);
+    assert.deepEqual(parsed.marks[0], { ...VALID.marks[1], label: "4.23 mm at 1200 dpi", holes });
+    const svg = snapshotOverlaySvg(parsed.marks, parsed.region, { width: 400, height: 200 }, 4);
+    assert.match(svg, /stroke-dasharray=/);
+  });
+
+  it("refuses holes it cannot read, rather than drawing half of them", () => {
+    const bad = [
+      { at: along(11, 10) },
+      { at: [{ x: 1, y: 1 }], counted: true },
+      { at: [{ x: 1, y: 1 }, { x: "2", y: 1 }], counted: true },
+      { at: along(401, 1), counted: true },
+    ];
+    for (const holes of bad) {
+      assert.equal(parseSnapshotRequest({ ...VALID, marks: [{ ...VALID.marks[1], holes }] }), null);
+    }
+  });
+});

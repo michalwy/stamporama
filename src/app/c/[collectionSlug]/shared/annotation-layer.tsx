@@ -57,7 +57,17 @@ function PrimitiveShape({ p }: { p: Primitive }) {
         <rect x={p.x} y={p.y} width={p.w} height={p.h} fill="none" stroke={p.stroke} strokeWidth={p.width} />
       );
     case "circle":
-      return <circle cx={p.cx} cy={p.cy} r={p.r} fill="none" stroke={p.stroke} strokeWidth={p.width} />;
+      return (
+        <circle
+          cx={p.cx}
+          cy={p.cy}
+          r={p.r}
+          fill="none"
+          stroke={p.stroke}
+          strokeWidth={p.width}
+          strokeDasharray={p.dash ? `${p.dash[0]} ${p.dash[1]}` : undefined}
+        />
+      );
     case "plate":
       return <rect x={p.x} y={p.y} width={p.w} height={p.h} rx={p.r} fill={p.fill} />;
     case "text": {

@@ -73,6 +73,14 @@ export const MIN_COUNTABLE_TEETH = 4;
  * recover a slightly misplaced line, not to search for the edge. */
 const OFFSETS = [-8, -6, -4, -2, 0, 2, 4, 6, 8];
 
+/** The perpendicular offsets {@link locateHoles} reads, in pixels: finer and a little wider than the
+ * count's, because here the row's *centre* is wanted and a centre is only found by seeing both sides
+ * of it. Within the 16 px strip the viewer cuts round the marks. */
+const LOCATE_OFFSETS = Array.from({ length: 25 }, (_, i) => i - 12);
+
+/** How strong an offset's bin has to be, against the strongest, to count as on the row of holes. */
+const LOCATE_ROW_SHARE = 0.5;
+
 /**
  * How strong the winning bin has to be against the profile's own RMS, and how far it has to stand
  * out from the field of candidates. Both thresholds, because a profile with no period at all still
@@ -309,4 +317,95 @@ export function countTeethBetweenMarks(args: {
     }
   }
   return best;
+}
+
+/**
+ * Where the holes lie along a run whose tooth count is known (#2971) — so the viewer can draw a ring
+ * on each and a collector can *see* what a count was read from.
+ *
+ * **No second detector.** The count is the winning DFT bin of the profile along the marks; the same
+ * bin's **phase** says where in the window each period starts, and so where every hole sits. The
+ * perpendicular offset whose bin is strongest is the one the holes are on, which is what lets a ring
+ * land on a hole even when the line runs a few pixels off the row — the line itself is still never
+ * moved, for the reason {@link countTeethBetweenMarks} gives.
+ *
+ * **Which extreme is a hole** is taken from the marks: the collector is asked to drag from the first
+ * hole's centre to the last one's, so whichever extreme the fitted wave has at the marks is the hole.
+ * That keeps it right for dark holes on a black backing and light ones on a white lid alike, without
+ * guessing at what the paper looks like. A run marked tooth to tooth gets its rings on the teeth —
+ * on what was marked, which is the honest answer.
+ *
+ * Returns the hole centres in the buffer's own pixels, first mark to last, or null when the run is
+ * degenerate or the count cannot be laid on it.
+ */
+export function locateHoles(args: {
+  image: Pixels;
+  a: PixelPoint;
+  b: PixelPoint;
+  teeth: number;
+}): PixelPoint[] | null {
+  const { image, a, b, teeth } = args;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthPx = Math.hypot(dx, dy);
+  if (!(lengthPx > 0) || !Number.isInteger(teeth) || teeth < 1) return null;
+
+  const samples = Math.max(MIN_SAMPLES, Math.min(MAX_SAMPLES, Math.round(lengthPx)));
+  if (samples / teeth < MIN_SAMPLES_PER_PERIOD) return null;
+
+  // One bin per perpendicular offset, phase measured against the line's own parameter t ∈ [0, 1] —
+  // the profile's samples sit at t = i / (samples − 1), so `teeth` cycles across the run are exactly
+  // `teeth` cycles in t.
+  const bins = LOCATE_OFFSETS.map((offset) => {
+    const profile = sampleProfile(image, a, b, samples, offset);
+    let mean = 0;
+    for (const v of profile) mean += v;
+    mean /= samples;
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < samples; i++) {
+      const angle = (2 * Math.PI * teeth * i) / (samples - 1);
+      re += (profile[i] - mean) * Math.cos(angle);
+      im += (profile[i] - mean) * Math.sin(angle);
+    }
+    return { offset, re, im, amplitude: Math.hypot(re, im) };
+  });
+  const strongest = Math.max(...bins.map((bin) => bin.amplitude));
+  if (!(strongest > 1e-9)) return null;
+
+  // The row of holes is where the bin is strong, and it is strong **symmetrically** about the row's
+  // centre — but not peaked at it: a slice a little off centre, where a hole is about half a period
+  // wide, carries the fundamental best. So the row is the strength-weighted centre of the offsets
+  // that carry it, not the single strongest one; and the phase is the same weighted sum, which reads
+  // the period off the whole row rather than off one slice of it.
+  let weight = 0;
+  let centre = 0;
+  let re = 0;
+  let im = 0;
+  for (const bin of bins) {
+    if (bin.amplitude < strongest * LOCATE_ROW_SHARE) continue;
+    const w = bin.amplitude;
+    weight += w;
+    centre += bin.offset * w;
+    re += bin.re;
+    im += bin.im;
+  }
+  const best = { offset: centre / weight, phase: Math.atan2(im, re) };
+
+  // The fitted wave is A·cos(2π·teeth·t − φ): its maxima sit at t = (φ / 2π + j) / teeth. At the
+  // marks (t = 0 and t = 1, the same point of the cycle) it reads cos φ — bright there means the
+  // holes are the maxima, dark means they are the minima, half a period along.
+  const holesBright = Math.cos(best.phase) >= 0;
+  const start = best.phase / (2 * Math.PI) + (holesBright ? 0 : 0.5);
+  // Every hole within half a period of the run, so a mark a little short of a hole still gets its ring.
+  const half = 0.5 / teeth;
+  const nx = -dy / lengthPx;
+  const ny = dx / lengthPx;
+  const holes: PixelPoint[] = [];
+  for (let j = Math.floor(-start) - 1; j <= Math.ceil(teeth - start) + 1; j++) {
+    const t = (start + j) / teeth;
+    if (t < -half || t >= 1 + half) continue;
+    holes.push({ x: a.x + dx * t + nx * best.offset, y: a.y + dy * t + ny * best.offset });
+  }
+  return holes.length >= 2 ? holes : null;
 }

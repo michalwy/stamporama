@@ -5,6 +5,7 @@ import {
   candidateToothCounts,
   countTeethBetweenMarks,
   countTeethInProfile,
+  locateHoles,
   sampleProfile,
   type Pixels,
 } from "../../src/lib/scan-perf-count";
@@ -213,5 +214,59 @@ describe("countTeethInProfile", () => {
 
   it("returns null for a flat profile rather than dividing by its own silence", () => {
     assert.equal(countTeethInProfile(new Array(600).fill(128), null).ok, false);
+  });
+});
+
+describe("locateHoles", () => {
+  /** The true hole centres of {@link perforatedEdge}, which pitches them from its margin. */
+  function trueHoles(teeth: number, pitch: number, margin = 20, cy = 20) {
+    return Array.from({ length: teeth + 1 }, (_, h) => ({ x: margin + h * pitch, y: cy }));
+  }
+
+  function assertNear(found: { x: number; y: number }[] | null, expected: { x: number; y: number }[], tolerance: number) {
+    assert.ok(found, "expected holes");
+    assert.equal(found.length, expected.length);
+    found.forEach((p, i) => {
+      const off = Math.hypot(p.x - expected[i].x, p.y - expected[i].y);
+      assert.ok(off <= tolerance, `hole ${i} is ${off.toFixed(2)} px from its centre`);
+    });
+  }
+
+  it("puts a hole on every hole of a clean edge, first mark to last", () => {
+    for (const teeth of [6, 12, 17]) {
+      const { image, a, b } = perforatedEdge({ teeth, pitch: 26 });
+      assertNear(locateHoles({ image, a, b, teeth }), trueHoles(teeth, 26), 1);
+    }
+  });
+
+  it("finds light holes on a dark backing as well as dark ones on paper", () => {
+    const { image, a, b } = perforatedEdge({ teeth: 12, pitch: 26, invert: true });
+    assertNear(locateHoles({ image, a, b, teeth: 12 }), trueHoles(12, 26), 1);
+  });
+
+  it("lands on the holes when the line runs a few pixels off their row", () => {
+    const { image, a, b } = perforatedEdge({ teeth: 12, pitch: 26 });
+    const found = locateHoles({ image, a: { x: a.x, y: a.y - 5 }, b: { x: b.x, y: b.y - 5 }, teeth: 12 });
+    assertNear(found, trueHoles(12, 26), 1.5);
+  });
+
+  it("follows the holes, not the marks, when both marks sit a little along from them", () => {
+    // The whole run slid 5 px along the row: the phase puts the rings back on the holes, so a run
+    // marked off the hole centres shows as rings beside the marks rather than under them.
+    const { image, a, b } = perforatedEdge({ teeth: 12, pitch: 26 });
+    const found = locateHoles({ image, a: { x: a.x + 5, y: a.y }, b: { x: b.x + 5, y: b.y }, teeth: 12 });
+    assertNear(found, trueHoles(12, 26), 1);
+  });
+
+  it("reads through scanner noise", () => {
+    const { image, a, b } = perforatedEdge({ teeth: 12, pitch: 26, noise: 28 });
+    assertNear(locateHoles({ image, a, b, teeth: 12 }), trueHoles(12, 26), 1.5);
+  });
+
+  it("refuses a degenerate run or a count the run cannot carry", () => {
+    const { image, a } = perforatedEdge({ teeth: 12, pitch: 26 });
+    assert.equal(locateHoles({ image, a, b: a, teeth: 12 }), null);
+    assert.equal(locateHoles({ image, a, b: { x: a.x + 100, y: a.y }, teeth: 0 }), null);
+    assert.equal(locateHoles({ image, a, b: { x: a.x + 100, y: a.y }, teeth: 500 }), null);
   });
 });

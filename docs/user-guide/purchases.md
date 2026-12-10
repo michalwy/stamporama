@@ -1429,6 +1429,16 @@ here* (the marks are not on an edge, or it is too ragged to read), or *couldn&ap
 picture* (the image could not be fetched). In every one of those the number is yours to type, which is
 how it worked before it could count at all.
 
+**You can see what it counted.** Once the count is in, a **solid ring sits on every hole** it found
+along the run and the **teeth between them are numbered** 1, 2, 3… beside the line, so checking the
+figure is a glance at the picture rather than counting teeth yourself. The rings follow the holes,
+not your marks: if the line runs a little off the row, or a mark sits beside a hole rather than on
+it, the rings still land on the holes and the gap shows you where to drag again. When you **type**
+the count instead (or it could not be counted), **dashed rings** show where your number would put
+the holes, evenly between the marks — a wrong number shows as rings drifting off the holes towards
+the middle. Zoomed far out, the numbers drop away first and then the rings, before they crowd into
+a band. A **Snapshot** keeps the rings and numbers along with the line and its reading.
+
 Redrawing the line counts again, so a run that read badly is re-read by dragging it once more.
 
 While a tool is down, **drag places the marks** and holding <kbd>space</kbd> — or the middle mouse

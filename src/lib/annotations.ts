@@ -74,7 +74,32 @@ export type DragAnnotationKind = "ellipse" | "line" | "rulerMark";
  */
 export type SnapshotMark =
   | Annotation
-  | { kind: "distance" | "box"; a: ScanPoint; b: ScanPoint; label: string; style: AnnotationStyle };
+  | {
+      kind: "distance" | "box";
+      a: ScanPoint;
+      b: ScanPoint;
+      label: string;
+      style: AnnotationStyle;
+      /** On a perforation run only (#2971): the holes its tooth count puts along it. */
+      holes?: PerforationHoles;
+    };
+
+/**
+ * The holes a perforation run's tooth count puts along it (#2971), drawn as a ring on each so a
+ * collector can see what the count was read from — on screen and in a snapshot alike.
+ *
+ * - **counted**: the holes the count found on the picture (`scan-perf-count.ts`' `locateHoles`) —
+ *   solid rings, and the teeth between them numbered.
+ * - not counted: a count typed by hand, laid evenly between the marks — dashed rings, which drift
+ *   off the holes when the count is wrong.
+ */
+export interface PerforationHoles {
+  at: ScanPoint[];
+  counted: boolean;
+}
+
+/** Most holes a run carries in a snapshot request — a sheet's whole edge at the finest gauge. */
+export const MAX_PERFORATION_HOLES = 400;
 
 // ── Style (#1300) ────────────────────────────────────────────────────────────────────────────────
 
@@ -351,7 +376,16 @@ export type Primitive =
   | { type: "line"; x1: number; y1: number; x2: number; y2: number; stroke: string; width: number }
   | { type: "ellipse"; cx: number; cy: number; rx: number; ry: number; stroke: string; width: number }
   | { type: "rect"; x: number; y: number; w: number; h: number; stroke: string; width: number }
-  | { type: "circle"; cx: number; cy: number; r: number; stroke: string; width: number }
+  | {
+      type: "circle";
+      cx: number;
+      cy: number;
+      r: number;
+      stroke: string;
+      width: number;
+      /** Dash and gap lengths, for a dashed ring (#2971); solid when absent. */
+      dash?: [number, number];
+    }
   | {
       type: "text";
       x: number;
@@ -551,11 +585,79 @@ export function markPrimitives(mark: SnapshotMark, place: MarkPlacement): Primit
     );
   }
 
+  // The holes go over the line and under the reading plate: the plate is the one thing on a
+  // measurement that must never be covered.
+  const holes = mark.kind === "distance" && mark.holes ? holePrimitives(mark.holes, a, b, at, s) : [];
+
   return [
     ...shapes.map((shape) => ({ ...shape, stroke: halo, width: haloWidth }) as Primitive),
     ...shapes.map((shape) => ({ ...shape, stroke: colour, width }) as Primitive),
+    ...holes,
     ...type,
   ];
+}
+
+/** The ring colour for holes a count found, and for holes a typed count implies (#2971). Fixed, like
+ * the reading plate's: they are the viewer's statement, not a mark drawn in a picked style, and they
+ * must read over paper and ink alike. */
+const HOLE_COUNTED = "#2dd4bf";
+const HOLE_TYPED = "#fbbf24";
+const HOLE_HALO = "rgba(0,0,0,0.65)";
+/** Below this many screen pixels between holes the rings would merge into a band — none are drawn. */
+const MIN_HOLE_SPACING = 6;
+/** Below this many screen pixels between holes the tooth numbers would collide — they drop out. */
+const MIN_NUMBER_SPACING = 22;
+
+/**
+ * A perforation run's holes as primitives (#2971): a ring on each — solid where the count found
+ * them, dashed where a typed count puts them — and, for a counted run, the teeth numbered 1…N on
+ * dark plates beside the line, on the side away from the reading plate (downwards, or to the left of
+ * an upright run).
+ */
+function holePrimitives(
+  holes: PerforationHoles,
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  at: (p: ScanPoint) => { x: number; y: number },
+  s: number
+): Primitive[] {
+  const points = holes.at.map(at);
+  if (points.length < 2) return [];
+  const spacing = Math.hypot(points[points.length - 1].x - points[0].x, points[points.length - 1].y - points[0].y) /
+    (points.length - 1);
+  if (!(spacing / s >= MIN_HOLE_SPACING)) return [];
+
+  const colour = holes.counted ? HOLE_COUNTED : HOLE_TYPED;
+  const r = Math.max(3 * s, spacing * 0.22);
+  const width = 2 * s;
+  const dash: [number, number] | undefined = holes.counted ? undefined : [5 * s, 4 * s];
+  const out: Primitive[] = [
+    ...points.map((p) => ({ type: "circle", cx: p.x, cy: p.y, r, stroke: HOLE_HALO, width: width + 2 * s, dash }) as Primitive),
+    ...points.map((p) => ({ type: "circle", cx: p.x, cy: p.y, r, stroke: colour, width, dash }) as Primitive),
+  ];
+
+  if (!holes.counted || spacing / s < MIN_NUMBER_SPACING) return out;
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (!(len > 0)) return out;
+  // Downwards, or to the left of an upright run — away from the reading plate set above the far end.
+  let n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
+  if (n.y < -1e-9 || (Math.abs(n.y) <= 1e-9 && n.x > 0)) n = { x: -n.x, y: -n.y };
+  const size = 11 * s;
+  const padX = 4 * s;
+  const padY = 1.5 * s;
+  const h = size * 1.2 + padY * 2;
+  const clear = r + 3 * s + h / 2;
+  for (let i = 0; i < points.length - 1; i++) {
+    const label = String(i + 1);
+    const w = label.length * size * TEXT_WIDTH_EM + padX * 2;
+    const cx = (points[i].x + points[i + 1].x) / 2 + n.x * clear;
+    const cy = (points[i].y + points[i + 1].y) / 2 + n.y * clear;
+    out.push(
+      { type: "plate", x: cx - w / 2, y: cy - h / 2, w, h, r: 3 * s, fill: "rgba(17,17,17,0.8)" },
+      textPrimitive(label, cx, cy - h / 2 + padY + size * 0.95, size, "#ffffff", null, "middle", 700)
+    );
+  }
+  return out;
 }
 
 function textPrimitive(
@@ -682,9 +784,28 @@ function parseMark(raw: unknown): SnapshotMark | null {
     if (typeof raw.label !== "string") return null;
     const label = raw.label.trim();
     if (!label || label.length > MAX_SNAPSHOT_LABEL) return null;
+    if (raw.kind === "distance" && raw.holes != null) {
+      const holes = parseHoles(raw.holes);
+      if (!holes) return null;
+      return { kind: "distance", a, b, label, style, holes };
+    }
     return { kind: raw.kind, a, b, label, style };
   }
   return null;
+}
+
+/** A perforation run's holes off the wire (#2971): a bounded list of points and whether they were
+ * counted. Anything else refuses the whole request, as every other malformed mark does. */
+function parseHoles(raw: unknown): PerforationHoles | null {
+  if (!isRecord(raw) || typeof raw.counted !== "boolean" || !Array.isArray(raw.at)) return null;
+  if (raw.at.length < 2 || raw.at.length > MAX_PERFORATION_HOLES) return null;
+  const at: ScanPoint[] = [];
+  for (const point of raw.at) {
+    const parsed = parsePoint(point);
+    if (!parsed) return null;
+    at.push(parsed);
+  }
+  return { at, counted: raw.counted };
 }
 
 function parsePoint(raw: unknown): ScanPoint | null {
@@ -760,7 +881,7 @@ function primitiveSvg(p: Primitive): string {
     case "rect":
       return `<rect x="${round(p.x)}" y="${round(p.y)}" width="${round(p.w)}" height="${round(p.h)}" fill="none" stroke="${p.stroke}" stroke-width="${round(p.width)}"/>`;
     case "circle":
-      return `<circle cx="${round(p.cx)}" cy="${round(p.cy)}" r="${round(p.r)}" fill="none" stroke="${p.stroke}" stroke-width="${round(p.width)}"/>`;
+      return `<circle cx="${round(p.cx)}" cy="${round(p.cy)}" r="${round(p.r)}" fill="none" stroke="${p.stroke}" stroke-width="${round(p.width)}"${p.dash ? ` stroke-dasharray="${round(p.dash[0])} ${round(p.dash[1])}"` : ""}/>`;
     case "plate":
       return `<rect x="${round(p.x)}" y="${round(p.y)}" width="${round(p.w)}" height="${round(p.h)}" rx="${round(p.r)}" fill="${p.fill}"/>`;
     case "text": {
