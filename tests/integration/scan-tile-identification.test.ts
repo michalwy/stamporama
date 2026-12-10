@@ -1999,4 +1999,109 @@ describe("identifying scan tiles into copies (#567)", () => {
       "a row replacing nothing records nothing"
     );
   });
+
+  // ── A piece going its own way in a multi-tile pass (#2969) ───────────────────────────────────
+
+  /** The dispositions a created copy carries. */
+  async function dispositionOf(itemId: string) {
+    return prisma.item.findUniqueOrThrow({
+      where: { id: itemId },
+      select: { inCollection: true, forSale: true, forTrade: true },
+    });
+  }
+
+  it("keeps one piece of a pass for the collection, and the rest take the form's dispositions (#2969)", async () => {
+    const { tileIds } = await orderWithTiles();
+    const stamp = (await prisma.stamp.create({ data: { collectionId, name: "Kept piece" } })).id;
+    const outcomes = await identifyTilesAsNewCopies(userId, tileIds, {
+      stampId: stamp,
+      conditionId,
+      forSale: true,
+      ownWays: [{ tileId: tileIds[1], replacesItemId: null }],
+    });
+    assert.deepEqual(await dispositionOf(outcomes[0].itemId), {
+      inCollection: false,
+      forSale: true,
+      forTrade: false,
+    });
+    assert.deepEqual(await dispositionOf(outcomes[1].itemId), {
+      inCollection: true,
+      forSale: false,
+      forTrade: false,
+    });
+    // Created one by one now, still numbered in the order the tiles were handed in.
+    assert.equal(outcomes[1].itemNo, outcomes[0].itemNo + 1);
+    for (const [i, tileId] of tileIds.entries()) {
+      const tile = await prisma.scanTile.findUniqueOrThrow({ where: { id: tileId } });
+      assert.equal(tile.itemId, outcomes[i].itemId);
+    }
+    assert.equal(
+      await prisma.itemReplacement.count({
+        where: { newItemId: { in: outcomes.map((o) => o.itemId) } },
+      }),
+      0,
+      "keeping a piece replaces nothing"
+    );
+  });
+
+  it("lets one piece of a pass replace a held copy, recorded as a pair (#2969)", async () => {
+    const { tileIds } = await orderWithTiles();
+    const stamp = (await prisma.stamp.create({ data: { collectionId, name: "Swapped piece" } })).id;
+    const old = await heldCopy(stamp);
+    const outcomes = await identifyTilesAsNewCopies(userId, tileIds, {
+      stampId: stamp,
+      conditionId,
+      forSale: true,
+      forTrade: true,
+      ownWays: [{ tileId: tileIds[0], replacesItemId: old }],
+    });
+    assert.deepEqual(await openPairsReplacing(old), [{ newItemId: outcomes[0].itemId, oldItemId: old }]);
+    assert.deepEqual(await dispositionOf(outcomes[0].itemId), {
+      inCollection: true,
+      forSale: false,
+      forTrade: false,
+    });
+    assert.deepEqual(await dispositionOf(outcomes[1].itemId), {
+      inCollection: false,
+      forSale: true,
+      forTrade: true,
+    });
+    // The held copy is untouched until the pair is done on Replacements.
+    assert.deepEqual(await dispositionOf(old), { inCollection: true, forSale: false, forTrade: false });
+  });
+
+  it("refuses two pieces replacing one copy, or a choice for a tile not in the pass, before anything exists (#2969)", async () => {
+    const { tileIds } = await orderWithTiles();
+    const { tileIds: otherTiles } = await orderWithTiles();
+    const stamp = (await prisma.stamp.create({ data: { collectionId, name: "Twice swapped" } })).id;
+    const old = await heldCopy(stamp);
+    const copiesBefore = await prisma.item.count({ where: { collectionId } });
+
+    await assert.rejects(
+      () =>
+        identifyTilesAsNewCopies(userId, tileIds, {
+          stampId: stamp,
+          conditionId,
+          ownWays: [
+            { tileId: tileIds[0], replacesItemId: old },
+            { tileId: tileIds[1], replacesItemId: old },
+          ],
+        }),
+      (e: unknown) => e instanceof ScanValidationError && /Two tiles cannot both replace/.test(e.message)
+    );
+    await assert.rejects(
+      () =>
+        identifyTilesAsNewCopies(userId, tileIds, {
+          stampId: stamp,
+          conditionId,
+          ownWays: [{ tileId: otherTiles[0], replacesItemId: null }],
+        }),
+      (e: unknown) => e instanceof ScanValidationError && /not being identified/.test(e.message)
+    );
+    assert.equal(await prisma.item.count({ where: { collectionId } }), copiesBefore);
+    for (const tileId of tileIds) {
+      const tile = await prisma.scanTile.findUniqueOrThrow({ where: { id: tileId } });
+      assert.equal(tile.state, "unidentified");
+    }
+  });
 });

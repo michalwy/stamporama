@@ -90,6 +90,7 @@ export function ReplacesButton({
   onChange,
   disabled,
   tabIndex,
+  takenBy,
 }: {
   collectionId: string;
   stampId: string;
@@ -100,10 +101,16 @@ export function ReplacesButton({
   disabled?: boolean;
   /** -1 on a run row, where nothing sits in Tab between two catalogue values (#1223). */
   tabIndex?: number;
+  /** The copies another piece of the same pass already replaces (#2969), by the piece's name — shown
+   * but not choosable, since a copy is replaced by one copy. */
+  takenBy?: ReadonlyMap<string, string>;
 }) {
   const { data } = useReplaceableCopies(collectionId, stampId, excludeItemId);
   const [picking, setPicking] = useState(false);
-  const copies = data ?? [];
+  const copies = (data ?? []).map((c) => {
+    const other = c.id !== value ? takenBy?.get(c.id) : undefined;
+    return other && c.unavailable == null ? { ...c, unavailable: `Chosen for ${other}` } : c;
+  });
   if (copies.length === 0) return null;
   const chosen = copies.find((c) => c.id === value && c.unavailable == null) ?? null;
 

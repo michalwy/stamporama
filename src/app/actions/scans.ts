@@ -33,6 +33,7 @@ import {
   type SheetKind,
 } from "@/lib/scan-sheets";
 import { parseTileOwnAnswers, type MarkPatch } from "@/lib/tile-marks";
+import { parseTileOwnWays } from "@/lib/tile-own-way";
 import { faultEntriesFrom, parseFaultEntries } from "@/lib/fault-entry";
 import { parseValueModifierInput } from "@/lib/value-modifier";
 import { parseTagEntries, tagEntriesFrom } from "@/lib/tag-entry";
@@ -419,6 +420,8 @@ export async function identifyTilesAction(
       valueModifier: modifier.value,
       // The copy held that the new one replaces (#1937) — a replacement pair, recorded with it.
       replacesItemId: str("replacesItemId"),
+      // The pieces going their own way (#2969): *In collection* alone, replacing a held copy or not.
+      ownWays: parseTileOwnWays(formData.get("tileOwnWays")),
     });
     return { status: "success", outcomes: copies };
   } catch (e) {

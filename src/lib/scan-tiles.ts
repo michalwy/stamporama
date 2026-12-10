@@ -29,6 +29,7 @@ import { giveNewCopiesFaults } from "./faults";
 import type { TagEntry } from "./tag-entry";
 import { giveNewCopiesTags } from "./tags";
 import { assertReplaceableCopies, recordReplacements, ReplacementError } from "./replacements";
+import { OWN_WAY_DISPOSITION, ownWaysConflict, type TileOwnWay } from "./tile-own-way";
 import {
   resolveRunCopyDetails,
   type IssueRunIdentification,
@@ -200,6 +201,13 @@ export interface TileIdentification {
    * pass over several tiles has no single answer. Absent is no pair.
    */
   replacesItemId?: string | null;
+  /**
+   * The pieces of a multi-tile pass that **go their own way** (#2969): each one's copy takes *In
+   * collection* alone rather than the step's dispositions, and replaces the held copy named, if any —
+   * a pair per tile, the way the checklist run records them. Every other tile takes the step's
+   * answer. Absent is none.
+   */
+  ownWays?: readonly TileOwnWay[];
 }
 
 export async function identifyTileAsNewCopy(
@@ -270,12 +278,23 @@ export async function identifyTilesAsNewCopies(
   const target = { lotId: await resolveTileLot(tiles[0].purchaseId, input.lotId) };
   const own = await tileOwnAnswers(tiles, input.tileAnswers ?? []);
   // The copy it replaces (#1937), refused here or recorded at the end — never a copy without its pair.
-  if (input.replacesItemId) {
-    if (tiles.length !== 1) {
-      throw new ScanValidationError("A copy replaces one copy: identify the tile on its own.");
-    }
-    await assertReplaceable(tiles[0].collectionId, [input.replacesItemId]);
+  if (input.replacesItemId && tiles.length !== 1) {
+    throw new ScanValidationError("A copy replaces one copy: identify the tile on its own.");
   }
+  // The pieces going their own way (#2969), each named once and each replacing a different held
+  // copy — refused before the first copy exists, like every other answer of the pass.
+  const ownWays = input.ownWays ?? [];
+  const waysConflict = ownWaysConflict(
+    tiles.map((t) => t.id),
+    ownWays
+  );
+  if (waysConflict) throw new ScanValidationError(waysConflict);
+  const wayByTile = new Map(ownWays.map((w) => [w.tileId, w]));
+  const replaced = [
+    ...(input.replacesItemId ? [input.replacesItemId] : []),
+    ...ownWays.flatMap((w) => (w.replacesItemId ? [w.replacesItemId] : [])),
+  ];
+  if (replaced.length > 0) await assertReplaceable(tiles[0].collectionId, replaced);
 
   const shared = {
     stampId: input.stampId,
@@ -290,18 +309,19 @@ export async function identifyTilesAsNewCopies(
     stamps: input.stamps,
   };
   // One `intakeStamps` for the whole pass while every tile takes the same answer — which keeps the
-  // internal numbers one consecutive range. Tiles keeping their own marks (#1550) are created one
-  // copy each instead, still in the order the tiles were handed in — the order they were ticked
-  // (#2526) — so the numbers still run the way the collector chose.
-  const copies: ArrivingCopy[] =
-    own.size === 0
-      ? await intakeStamps(ownerId, target, { ...shared, copies: tiles.length })
-      : [];
-  if (own.size > 0) {
+  // internal numbers one consecutive range. Tiles keeping their own marks (#1550) or going their own
+  // way (#2969) are created one copy each instead, still in the order the tiles were handed in — the
+  // order they were ticked (#2526) — so the numbers still run the way the collector chose.
+  const oneAnswer = own.size === 0 && wayByTile.size === 0;
+  const copies: ArrivingCopy[] = oneAnswer
+    ? await intakeStamps(ownerId, target, { ...shared, copies: tiles.length })
+    : [];
+  if (!oneAnswer) {
     for (const tile of tiles) {
       const answer = own.get(tile.id);
       const [copy] = await intakeStamps(ownerId, target, {
         ...shared,
+        ...(wayByTile.has(tile.id) ? OWN_WAY_DISPOSITION : {}),
         conditionId: answer?.conditionId ?? shared.conditionId,
         // Null is the tile's own *no certificate* (#2159), never a gap for the shared one to fill.
         certificateStatusId:
@@ -366,11 +386,16 @@ export async function identifyTilesAsNewCopies(
   // The collector's own answer (#1340), once every copy exists: the chosen tile's front — the same
   // row, now on its copy — becomes the stamp's picture.
   if (stampPhotoFrom) await giveStampTilePhoto(ownerId, stampPhotoFrom);
-  if (input.replacesItemId) {
-    await recordReplacements(tiles[0].collectionId, [
-      { newItemId: copies[0].itemId, oldItemId: input.replacesItemId },
-    ]);
-  }
+  const pairs = [
+    ...(input.replacesItemId
+      ? [{ newItemId: copies[0].itemId, oldItemId: input.replacesItemId }]
+      : []),
+    ...tiles.flatMap((tile, i) => {
+      const oldItemId = wayByTile.get(tile.id)?.replacesItemId;
+      return oldItemId ? [{ newItemId: copies[i].itemId, oldItemId }] : [];
+    }),
+  ];
+  if (pairs.length > 0) await recordReplacements(tiles[0].collectionId, pairs);
   return copies;
 }
 
