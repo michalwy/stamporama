@@ -140,7 +140,7 @@ describe("not on any open offer (#2338)", () => {
   });
 
   it("narrows the sale's stock picker", async () => {
-    const items = await listStockCopiesForSale(userId, collectionId, { notOnOpenOffer: true });
+    const { items } = await listStockCopiesForSale(userId, collectionId, { notOnOpenOffer: true });
     const ids = items.map((i) => i.id);
     assert.ok(ids.includes(free));
     assert.ok(!ids.includes(preparing) && !ids.includes(active) && !ids.includes(own));

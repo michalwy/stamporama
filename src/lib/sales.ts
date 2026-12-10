@@ -1674,30 +1674,58 @@ export interface SaleCopySetDraft {
   price: string;
 }
 
+/** How many copies the *Add copies* picker reads at most (#2960) — the trade picker's bound. */
+export const STOCK_COPIES_FOR_SALE_BOUND = 1000;
+
+/** The picker's search (#2960), read by the route as the Copies list's route reads its own: the
+ *  text (`searchExact` when typed in double quotes), a catalogue number parsed from a typed prefix,
+ *  and the catalogues a number is searched in (#2529). */
+export interface StockCopySearch {
+  search?: string;
+  searchExact?: true;
+  catalogVendorId?: string;
+  catalogNumber?: string;
+  catalogScope?: string[];
+}
+
 /**
  * The copies a set on no offer can be picked from (#2021): every copy in stock, optionally under some
- * areas, enriched as the Copies list draws them. Unpaginated up to the trade picker's bound, as that
- * picker is (`listOfferableCopies`): the dialog scopes by area here and filters the rest client-side,
- * so its year facets and its rows cannot disagree.
+ * areas, enriched as the Copies list draws them, up to {@link STOCK_COPIES_FOR_SALE_BOUND}.
+ *
+ * **The search is asked here, not in the browser** (#2960). The dialog used to read the whole stock
+ * and filter it on the client, and a collection with more stock than the bound only ever searched its
+ * oldest copies — `1244` found the Fi 1244 entered early and missed the tête-bêche entered later,
+ * which the Copies list found. Narrowing through `buildItemWhere`'s own search makes the dialog find
+ * what the Copies list finds, and the bound then cuts the matches rather than the stock. `truncated`
+ * says when it still cut something, so the dialog can say so instead of looking complete.
  */
 export async function listStockCopiesForSale(
   ownerId: string,
   collectionId: string,
   /** `notOnOpenOffer`: only the copies on no open offer, on any platform (#2338). `issueFormatIds`:
    *  the stamps' issue formats (#2440), narrowed here like the area; empty is every one. */
-  filters: { areaIds?: string[] | null; notOnOpenOffer?: boolean; issueFormatIds?: string[] } = {}
-): Promise<ItemListItem[]> {
+  filters: {
+    areaIds?: string[] | null;
+    notOnOpenOffer?: boolean;
+    issueFormatIds?: string[];
+  } & StockCopySearch = {}
+): Promise<{ items: ItemListItem[]; truncated: boolean }> {
   await assertCollectionOwner(ownerId, collectionId);
-  const { items } = await listItemsPaginated(ownerId, collectionId, {
+  const { items, nextCursor } = await listItemsPaginated(ownerId, collectionId, {
     areaIds: filters.areaIds ?? undefined,
     issueFormatIds: filters.issueFormatIds,
     notOnOpenOffer: filters.notOnOpenOffer || undefined,
+    search: filters.search,
+    searchExact: filters.searchExact,
+    catalogVendorId: filters.catalogVendorId,
+    catalogNumber: filters.catalogNumber,
+    catalogScope: filters.catalogScope,
     deliveryStates: [...IN_HAND_DELIVERY_STATES],
     excludeGone: true,
     sortDir: "asc",
-    pageSize: 1000,
+    pageSize: STOCK_COPIES_FOR_SALE_BOUND,
   });
-  return items;
+  return { items, truncated: nextCursor !== null };
 }
 
 /**
