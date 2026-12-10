@@ -2365,6 +2365,10 @@ is worked out when you leave the field.
 Click any figure in the table — the estimate, the catalogue value, the minimum — to use it as the
 price, exactly as on the offer's own screen.
 
+The way you decide a price — *no offers on Colnect: the estimate; otherwise a cent under the lowest* —
+can be written down as a [pricing strategy](pricing-strategies.md) and tried on any of these offers,
+under **Offers → Pricing strategies**.
+
 ### Colnect market prices
 
 An offer on Colnect shows a **Colnect** column in its prices for what Colnect's market asks. Nothing is read until

@@ -9,7 +9,9 @@ import {
   applyPricingStrategy,
   createPricingStrategy,
   deletePricingStrategy,
+  findOfferPricingFacts,
   listPricingStrategies,
+  listTestOfferPricingFacts,
   PricingStrategyInvalidError,
   PricingStrategyNameTakenError,
   readOfferPricingFacts,
@@ -337,6 +339,42 @@ describe("pricing strategies (#2951)", () => {
         rows.map((r) => r.offerId),
         [ready]
       );
+    });
+  });
+
+  describe("the offers the editor tests a strategy on (#2952)", () => {
+    it("lists the first offers of the Listing screen as a strategy sees them", async () => {
+      const mine = await offer([first], { price: "3.00" });
+      const live = await offer([second], { price: "3.00", state: "active" });
+      const rows = await listTestOfferPricingFacts(userId, collectionId);
+      assert.ok(rows.length > 0 && rows.length <= 25, `${rows.length} offers listed`);
+      const ids = rows.map((r) => r.offerId);
+      assert.ok(!ids.includes(live), "an offer already live is not one a strategy may price");
+      const states = await prisma.offer.findMany({ where: { id: { in: ids } }, select: { state: true, collectionId: true } });
+      assert.ok(states.every((o) => o.collectionId === collectionId && (o.state === "preparing" || o.state === "ready")));
+      // Each is the very row the preview reads for that offer.
+      assert.deepEqual(rows, await readOfferPricingFacts(userId, collectionId, ids));
+      await assert.rejects(listTestOfferPricingFacts(strangerId, collectionId));
+      await prisma.offer.deleteMany({ where: { id: { in: [mine, live] } } });
+    });
+
+    it("finds an offer by its number while it is being prepared or Ready, and no other", async () => {
+      const mine = await offer([first], { price: "3.00" });
+      const live = await offer([second], { price: "3.00", state: "active" });
+      const numbers = await prisma.offer.findMany({ where: { id: { in: [mine, live] } }, select: { id: true, offerNo: true } });
+      const noOf = (id: string) => numbers.find((o) => o.id === id)!.offerNo;
+
+      const found = await findOfferPricingFacts(userId, collectionId, noOf(mine));
+      assert.deepEqual(found, (await readOfferPricingFacts(userId, collectionId, [mine]))[0]);
+      assert.equal(found?.offerNo, noOf(mine));
+
+      assert.equal(await findOfferPricingFacts(userId, collectionId, noOf(live)), null);
+      assert.equal(await findOfferPricingFacts(userId, collectionId, 999_999), null);
+      for (const notANumber of [0, -1, 1.5, Number.NaN]) {
+        assert.equal(await findOfferPricingFacts(userId, collectionId, notANumber), null);
+      }
+      await assert.rejects(findOfferPricingFacts(strangerId, collectionId, noOf(mine)));
+      await prisma.offer.deleteMany({ where: { id: { in: [mine, live] } } });
     });
   });
 

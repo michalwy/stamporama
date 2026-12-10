@@ -67,6 +67,8 @@ describe("the nav table (#2504)", () => {
       NAV_SCREENS.filter((s) => isNavScreenActive(`${base}${path}`, base, s)).map((s) => s.label);
     assert.deepEqual(at("/offers/abc"), ["Offers"]);
     assert.deepEqual(at("/offers/listing"), ["Listing"]);
+    // A branch of Offers that became an entry of its own lights that entry, not the list's (#2952).
+    assert.deepEqual(at("/offers/pricing"), ["Pricing strategies"]);
     assert.deepEqual(at("/auctions"), ["Lots"]);
     assert.deepEqual(at("/auctions/sales/x"), ["Sales"]);
     assert.deepEqual(at(""), ["Overview"]);

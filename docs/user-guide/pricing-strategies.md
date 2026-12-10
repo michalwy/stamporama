@@ -1,0 +1,110 @@
+# Pricing strategies
+
+Pricing a few hundred offers by hand is the same handful of decisions over and over: *no offers on
+Colnect — use the estimate; the lowest one is above the estimate — use the estimate; otherwise go a
+cent under the lowest*. A **pricing strategy** is that way of deciding, written down once as a list of
+rules, saved under a name, and tried on a real offer before it prices anything.
+
+**Selling → Offers → Pricing strategies** is where strategies are built. This page covers building
+and testing them. Running a strategy over the offers ticked on the Listing screen is a later step and
+is not in the app yet.
+
+The screen has three parts: the collection's **strategies** on the left, the selected strategy's
+**rules** in the middle, and **Test on an offer** on the right.
+
+## Strategies
+
+A strategy belongs to the **collection**, not to one platform, and is kept on the server.
+
+- **New strategy** starts one, either **blank** — a single line that prices every offer at its
+  Estimated value — or **from the template “Undercut Colnect's lowest”**, which is the flow above as
+  four rules. A new strategy is not saved until you press **Save**; until then its row says *not
+  saved*.
+- One strategy is the **default**, marked with a star. The first strategy you save becomes the
+  default. **⋮ → Make default** hands the star to another one.
+- **⋮ → Duplicate** makes a copy to change; **⋮ → Delete…** removes a strategy. Deleting one changes
+  no price it has already set. If the default is deleted, another strategy becomes the default.
+- The name is edited in the field above the rules. Two strategies of a collection cannot share a name.
+
+Nothing is saved while you edit: the rules in the middle are a draft. **Save** keeps it, **Discard**
+puts back what was saved. While a draft has changes, anything that would take it away asks first:
+choosing another strategy, starting a new one, following a link to another screen, closing or
+reloading the window. The browser's **Back** button and *Jump to…* are the exceptions — save before
+using them.
+
+## Rules
+
+A strategy is read from the top:
+
+- Each rule is **If** *questions* **→** *what to do*. The **first rule whose questions are all
+  answered yes decides**; the rules under it are not looked at.
+- The last line, **Otherwise**, is what happens when no rule matched.
+- **Always last** is locked: a price is **never below the platform's Minimum price** — a lower result
+  is raised to it. It cannot be removed or moved.
+
+**+ Add rule** adds a rule just above *Otherwise*. Drag a rule by its grip to change the order, or use
+**⋮ → Move up / Move down**; **⋮ → Delete rule** removes it. The order matters: put the narrower case
+first.
+
+### What a rule can ask
+
+The first dropdown says what the question is about, the next what is asked of it:
+
+- **Colnect market** — *has no offers*, *has offers for some stamps only*, *has offers for every
+  stamp*, *was not read yet*, *is not linked*.
+- **A figure** — Minimum, Catalogue, Estimated, Market, Colnect lowest, Colnect median, Cost, Current
+  price — compared with another figure or with an amount you type (*is above*, *is below*, *is at
+  least*, *is at most*), or asked on its own: *is known*, *is missing*.
+- **The offer** — *is a set*, *is a single stamp*, *already has a price*, *has no price yet*.
+
+**+ and** adds another question to the same rule; the rule matches only when every one of them is
+answered yes. A rule takes up to six questions.
+
+*Colnect lowest* and *Colnect median* are the figures the Listing row shows. Your own Colnect offers
+are never counted in them, and for a set they are the stamps' figures added up.
+
+### What a rule does
+
+- **Price** builds a price from **one figure**, optionally **changed** — minus or plus an amount,
+  minus or plus a percentage, or times a percentage — and optionally kept **not above** or **not
+  below** other figures. *Colnect lowest − 0.01* undercuts by a cent; *Colnect lowest − 1%* by a
+  hundredth of the price, and by at least a cent. *Catalogue × 30%* is a share of the catalogue value.
+- **Leave the offer as it is** sets no price: an offer the rule matches keeps the price it has, or
+  stays without one.
+
+### When a question cannot be answered
+
+A rule never guesses. If a question needs something that is not known — the Colnect market was never
+read, a stamp is not linked, the offer has no Estimated value — the strategy **stops at that rule and
+skips the offer**, saying why. The same goes for a price built from a figure the offer lacks. It does not fall through to the next rule, because the next rule might
+then price the offer on the wrong grounds: an unread market is not the same as *no offers*.
+
+To price such offers anyway, say so with a rule of its own placed **above** the one that needs the
+figure — *Colnect market was not read yet → Estimated*, or *Estimated is missing → Leave the offer as
+it is*.
+
+## Test on an offer
+
+The right-hand part runs the strategy **as it is in the editor now** — saved or not — on one offer,
+and re-runs it on every change you make.
+
+- The dropdown holds the first offers of the Listing screen. **Another offer, by number** brings in
+  any other offer that is still being prepared or Ready. **A made-up offer** starts from nothing.
+- Under it are the offer's figures, its Colnect market and whether it is a set. **Type over any of
+  them to try “what if”** — a lower Colnect price, no offers at all, a missing estimate. *The offer has
+  …* beside a figure shows what the offer really holds. **Back to the offer's own figures** undoes
+  the lot. Nothing typed here changes the offer.
+- **How the price is reached** lists every question the offer passed, with its answer and the figures
+  compared, then how the price was built and what the Minimum did to it, and ends with the **new
+  price**, *The offer is left as it is*, or *The offer is skipped* with the reason.
+
+The rule that decided is highlighted in the list, with the price it gives. A rule marked *cannot tell*
+is the one whose question stopped the strategy for this offer; *cannot price* marks a rule that matched
+but whose price needs a figure the offer does not have.
+
+## Limits
+
+- A strategy holds at most 60 rules, a rule at most six questions, a price at most four limits on each
+  side.
+- A strategy saved by a newer version of the app than the one running may not be readable. It is
+  listed with a warning and can only be deleted.

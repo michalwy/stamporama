@@ -131,6 +131,7 @@ export const NAV_SECTIONS: Record<SectionKey, NavNode[]> = {
           "/offers/series-from-singles",
           "/offers/prepare",
           "/offers/listing",
+          "/offers/pricing",
           "/offers/allegro",
           "/offers/delcampe",
           "/offers/posts",
@@ -147,6 +148,10 @@ export const NAV_SECTIONS: Record<SectionKey, NavNode[]> = {
         // Ready ones, priced, readied and listed on one screen — Prepare and Bulk Listing until they
         // were merged. `/offers/prepare` redirects here.
         { path: "/offers/listing", label: "Listing" },
+        // Where the rules Listing prices by are built (#2952): set up now and then and run from
+        // Listing, so right under it rather than in Settings — it is opened while pricing, to see
+        // why an offer got the price it did.
+        { path: "/offers/pricing", label: "Pricing strategies" },
         // Offers prepared for one contact each (#2287): composed and priced like any offer, for one
         // buyer rather than a platform, so under Offers after the batch screens.
         { path: "/offers/proposals", label: "Proposals" },
