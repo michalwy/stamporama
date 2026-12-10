@@ -1,0 +1,203 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { starterPricingStrategy, type PricingFacts, type PricingStrategyDoc } from "../../src/lib/pricing-strategy";
+import {
+  filterPricingPreview,
+  pricingPreviewCounts,
+  pricingPreviewGroup,
+  pricingPreviewNeedingColnect,
+  pricingPreviewRequests,
+  pricingPreviewRows,
+  type PreviewFacts,
+  type PreviewOffer,
+} from "../../src/lib/pricing-preview";
+
+// The *Apply pricing* preview (#2953): what a strategy would do to each ticked offer.
+
+let n = 0;
+const ids = () => `n${++n}`;
+const starter = (): PricingStrategyDoc => {
+  n = 0;
+  return starterPricingStrategy(ids);
+};
+
+const figures = (over: Partial<PricingFacts["figures"]> = {}): PricingFacts["figures"] => ({
+  minimum: "0.05",
+  catalogue: "1.30",
+  estimated: "0.80",
+  market: null,
+  colnectLowest: "0.54",
+  colnectMedian: "0.59",
+  cost: "0.10",
+  current: null,
+  ...over,
+});
+
+const read = (over: Partial<PricingFacts["figures"]> = {}, more: Partial<PreviewFacts> & { colnect?: PricingFacts["colnect"] } = {}): PreviewFacts => {
+  const { colnect, ...rest } = more;
+  return {
+    currency: "EUR",
+    auction: false,
+    facts: { figures: figures(over), colnect: colnect ?? "every-stamp", isSet: false },
+    colnectCoverage: { priced: 1, of: 1 },
+    ...rest,
+  };
+};
+
+const offer = (no: number): PreviewOffer => ({ offerId: `o${no}`, offerNo: no, title: `Offer ${no}` });
+
+/** One offer of every kind the preview tells apart, in the order asked. */
+function sample() {
+  const offers = [1, 2, 3, 4, 5, 6, 7, 8].map(offer);
+  const facts = new Map<string, PreviewFacts>([
+    // No price yet: lowest − 0.01.
+    ["o1", read()],
+    // Has another price: it changes, downwards.
+    ["o2", read({ current: "0.60" })],
+    // Already what the strategy gives.
+    ["o3", read({ current: "0.53" })],
+    // The lowest is above the estimate: the estimate, upwards from what it has.
+    ["o4", read({ colnectLowest: "0.90", colnectMedian: "1.00", current: "0.70" })],
+    // The market was never read.
+    ["o5", read({ colnectLowest: null, colnectMedian: null }, { colnect: "not-read", colnectCoverage: null })],
+    // Offers for some of a set's stamps: the estimate, with a note.
+    ["o6", read({}, { colnect: "some-stamps", colnectCoverage: { priced: 2, of: 3 } })],
+    // A figure under the minimum is raised to it.
+    ["o7", read({ colnectLowest: "0.04", colnectMedian: "0.04" })],
+    // o8 is not being prepared any more: nothing was read for it.
+  ]);
+  return { offers, facts };
+}
+
+describe("pricingPreviewRows", () => {
+  it("says for each offer, in the order asked, what the strategy does with it", () => {
+    const { offers, facts } = sample();
+    const rows = pricingPreviewRows(starter(), offers, facts, { onlyUnpriced: false });
+    assert.deepEqual(
+      rows.map((r) => [r.offerNo, r.status, r.current, r.price, r.diff]),
+      [
+        [1, "new", null, "0.53", null],
+        [2, "change", "0.60", "0.53", "−0.07"],
+        [3, "same", "0.53", "0.53", null],
+        [4, "change", "0.70", "0.80", "+0.10"],
+        [5, "skip", null, null, null],
+        [6, "new", null, "0.80", null],
+        [7, "new", null, "0.05", null],
+        [8, "skip", null, null, null],
+      ]
+    );
+  });
+
+  it("names the rule that decided, by its number in the list", () => {
+    const { offers, facts } = sample();
+    const rows = pricingPreviewRows(starter(), offers, facts, { onlyUnpriced: false });
+    assert.deepEqual(rows[0].decision, { number: 4, text: "Otherwise → Colnect lowest − 0.01" });
+    assert.deepEqual(rows[3].decision, { number: 2, text: "Colnect lowest is above Estimated → Estimated" });
+    assert.deepEqual(rows[5].decision, { number: 3, text: "Colnect has offers for some stamps only → Estimated" });
+    assert.equal(rows[4].decision, null);
+  });
+
+  it("notes a figure raised to the minimum and a Colnect figure for part of a set", () => {
+    const { offers, facts } = sample();
+    const rows = pricingPreviewRows(starter(), offers, facts, { onlyUnpriced: false });
+    assert.deepEqual(rows[6].notes, [{ kind: "raised", text: "0.03 raised to Minimum" }]);
+    assert.deepEqual(rows[5].notes, [{ kind: "part", text: "Colnect: 2 of 3 stamps" }]);
+    assert.deepEqual(rows[0].notes, []);
+  });
+
+  it("says why an offer is skipped, and whether reading Colnect could lift it", () => {
+    const { offers, facts } = sample();
+    const rows = pricingPreviewRows(starter(), offers, facts, { onlyUnpriced: false });
+    assert.deepEqual([rows[4].reason, rows[4].needsColnectRead], ["Colnect market not read yet", true]);
+    assert.deepEqual([rows[7].reason, rows[7].needsColnectRead], ["Not being prepared any more", false]);
+    // An offer that could not be read has no currency to show its figures in.
+    assert.deepEqual([rows[7].currency, rows[0].currency], [null, "EUR"]);
+    assert.deepEqual(pricingPreviewNeedingColnect(rows), ["o5"]);
+  });
+
+  it("leaves the offers that have a price alone when only those without one are asked for", () => {
+    const { offers, facts } = sample();
+    facts.set("o9", read({ current: "2.00" }, { auction: true }));
+    const rows = pricingPreviewRows(starter(), [...offers, offer(9)], facts, { onlyUnpriced: true });
+    assert.deepEqual(
+      rows.map((r) => r.status),
+      ["new", "priced", "priced", "priced", "skip", "new", "new", "skip", "priced"]
+    );
+    assert.deepEqual([rows[1].reason, rows[1].price, rows[1].decision], ["Already has a price", null, null]);
+    assert.equal(rows[8].reason, "Already has a starting price");
+  });
+
+  it("says so when a rule leaves the offer as it is", () => {
+    const doc: PricingStrategyDoc = {
+      v: 1,
+      root: {
+        type: "if",
+        id: "a",
+        all: [{ kind: "offer", is: "priced" }],
+        yes: { type: "keep", id: "b" },
+        no: { type: "price", id: "c", price: { base: "estimated" } },
+      },
+    };
+    const facts = new Map([
+      ["o1", read({ current: "3.00" })],
+      ["o2", read()],
+    ]);
+    const rows = pricingPreviewRows(doc, [offer(1), offer(2)], facts, { onlyUnpriced: false });
+    assert.deepEqual(
+      rows.map((r) => [r.status, r.price, r.reason]),
+      [
+        ["kept", null, "Left as it is"],
+        ["new", "0.80", null],
+      ]
+    );
+    assert.deepEqual(rows[0].decision, { number: 1, text: "The offer already has a price → Leave the offer as it is" });
+  });
+});
+
+describe("the preview's groups", () => {
+  it("counts what changes, what stays and what was skipped", () => {
+    const { offers, facts } = sample();
+    const rows = pricingPreviewRows(starter(), offers, facts, { onlyUnpriced: false });
+    assert.deepEqual(pricingPreviewCounts(rows), { all: 8, change: 5, same: 1, skip: 2 });
+    assert.deepEqual(
+      filterPricingPreview(rows, "change").map((r) => r.offerNo),
+      [1, 2, 4, 6, 7]
+    );
+    assert.deepEqual(
+      filterPricingPreview(rows, "skip").map((r) => r.offerNo),
+      [5, 8]
+    );
+    assert.equal(filterPricingPreview(rows, "all").length, 8);
+  });
+
+  it("files an offer left alone, by a rule or by the switch, under no change", () => {
+    const { offers, facts } = sample();
+    const rows = pricingPreviewRows(starter(), offers, facts, { onlyUnpriced: true });
+    assert.deepEqual(pricingPreviewCounts(rows), { all: 8, change: 3, same: 3, skip: 2 });
+    assert.equal(pricingPreviewGroup(rows[1]), "same");
+  });
+});
+
+describe("pricingPreviewRequests", () => {
+  it("asks for the prices that change, each as it was shown", () => {
+    const { offers, facts } = sample();
+    const rows = pricingPreviewRows(starter(), offers, facts, { onlyUnpriced: false });
+    assert.deepEqual(pricingPreviewRequests(rows, new Set()), [
+      { offerId: "o1", expected: "0.53" },
+      { offerId: "o2", expected: "0.53" },
+      { offerId: "o4", expected: "0.80" },
+      { offerId: "o6", expected: "0.80" },
+      { offerId: "o7", expected: "0.05" },
+    ]);
+  });
+
+  it("leaves out a row that was unticked, and never asks for one that does not change", () => {
+    const { offers, facts } = sample();
+    const rows = pricingPreviewRows(starter(), offers, facts, { onlyUnpriced: false });
+    // o3 does not change and o5 is skipped: unticking them, or not, asks for neither.
+    assert.deepEqual(
+      pricingPreviewRequests(rows, new Set(["o2", "o6", "o3"])).map((r) => r.offerId),
+      ["o1", "o4", "o7"]
+    );
+  });
+});

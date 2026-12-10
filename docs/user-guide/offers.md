@@ -2366,8 +2366,8 @@ Click any figure in the table — the estimate, the catalogue value, the minimum
 price, exactly as on the offer's own screen.
 
 The way you decide a price — *no offers on Colnect: the estimate; otherwise a cent under the lowest* —
-can be written down as a [pricing strategy](pricing-strategies.md) and tried on any of these offers,
-under **Offers → Pricing strategies**.
+can be written down once as a [pricing strategy](pricing-strategies.md), under **Offers → Pricing
+strategies**, and run on the ticked offers with **Apply pricing** (below).
 
 ### Colnect market prices
 
@@ -2395,6 +2395,13 @@ priced, so price them first.
 Tick offers, or tick the box above the list to select every row loaded so far. That bar stays at the
 top of the window as you scroll. These actions act on the ticked offers in view:
 
+- **Apply pricing** runs a saved [pricing strategy](pricing-strategies.md#running-a-strategy-on-listing)
+  — your own rules — on the ticked offers. The half before it names the strategy (the default one
+  until you pick another from its menu). The button opens a **preview** first: every ticked offer with
+  the price it has, the price it would get and the rule that decided, and the offers the strategy
+  cannot price with the reason. Nothing is set until you press **Set N prices** there. It re-prices
+  offers that already have a price too, unless you tick **Only offers without a price**. With no
+  strategy saved yet, a link to the **Pricing strategies** screen stands in its place.
 - **Use estimated price** gives every ticked offer that has **no price yet** its estimated value. Offers
   that already have a price keep it, so you only need to type the exceptions. The count on the button
   says how many it will price.

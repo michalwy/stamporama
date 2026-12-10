@@ -5,9 +5,9 @@ Colnect — use the estimate; the lowest one is above the estimate — use the e
 cent under the lowest*. A **pricing strategy** is that way of deciding, written down once as a list of
 rules, saved under a name, and tried on a real offer before it prices anything.
 
-**Selling → Offers → Pricing strategies** is where strategies are built. This page covers building
-and testing them. Running a strategy over the offers ticked on the Listing screen is a later step and
-is not in the app yet.
+**Selling → Offers → Pricing strategies** is where strategies are built and tested. They are run on
+the **Listing** screen: tick offers, press **Apply pricing**, look at what each one would get, and
+set the prices — see [Running a strategy on Listing](#running-a-strategy-on-listing).
 
 The screen has three parts: the collection's **strategies** on the left, the selected strategy's
 **rules** in the middle, and **Test on an offer** on the right.
@@ -101,6 +101,53 @@ and re-runs it on every change you make.
 The rule that decided is highlighted in the list, with the price it gives. A rule marked *cannot tell*
 is the one whose question stopped the strategy for this offer; *cannot price* marks a rule that matched
 but whose price needs a figure the offer does not have.
+
+## Running a strategy on Listing
+
+On **Selling → Offers → Listing**, tick the offers to price. The selection bar starts with one control
+in two halves:
+
+- the left half names the **strategy** that will run — the default one, with its star, until you pick
+  another from its menu. The pick lasts while the screen is open; to change which strategy comes
+  first every time, make it the default. **Edit strategies…** in the menu goes to the editor.
+- **Apply pricing (N)** opens the **preview** for the N ticked offers in view. Nothing is set yet.
+
+With no strategy saved yet, the bar shows a link to the **Pricing strategies** screen instead.
+
+### The preview
+
+One line per ticked offer:
+
+- **Now** — the price the offer has; **New** — the price the strategy gives; **Change** — how far it
+  moves (*new* for an offer that had no price).
+- **Decided by** — the rule that set it, with its number in the rule list.
+- **Note** — *raised to Minimum* when the rule's figure was under the platform's minimum price and
+  was raised to it; *Colnect: 2 of 3 stamps* when a set's Colnect figure stands for only some of its
+  stamps.
+
+The filter above the list narrows it: **Will change**, **No change** (the strategy gives the price the
+offer already has, or a rule leaves it as it is) and **Skipped** (the strategy cannot price the offer —
+the line says why: the Colnect market was never read, a stamp is not linked, there is no estimate).
+A skipped offer is never priced by guessing.
+
+- **Untick** a line to leave that offer out. The box above the list ticks or unticks them all.
+- Choose **another strategy** at the top to see what that one would do instead.
+- **Only offers without a price** leaves every offer that already has a price alone. Without it, a
+  strategy re-prices offers that have a price too.
+- **Check Colnect market (N) and try again** appears when offers were skipped because their Colnect
+  market was never read: it reads those offers, one after another through the
+  [Assistant](assistant.md#reading-the-colnect-market) exactly as the Listing screen's own **Check
+  Colnect market** does, and the preview is worked out again when the reads are done. This is the only
+  thing here that reads Colnect, and only when you press it.
+
+**Set N prices** writes the prices of the ticked lines — as the asking price of a fixed-price offer,
+the starting price of an auction. Each offer is checked again as it is written: if its figures changed
+since the preview and the strategy would now give another price, that offer is **not** changed, the
+window stays open and the line says what the price would now be. So a price is set as it was shown, or
+not at all.
+
+Only prices in the app change. Nothing is sent to Colnect, and applying a strategy does not mark an
+offer ready or list it.
 
 ## Limits
 

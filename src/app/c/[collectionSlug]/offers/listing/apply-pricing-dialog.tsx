@@ -1,0 +1,587 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { DIALOG_FOOTER_ACTIONS, DIALOG_FOOTER_LEADING } from "@/app/dialog-footer-style";
+import {
+  DialogBody,
+  DialogFooter,
+  DialogPrimaryButton,
+  DialogSecondaryButton,
+  DialogShell,
+} from "@/app/dialog-shell";
+import { Icon } from "@/app/icons";
+import { useToast } from "@/app/toast-provider";
+import { FILTER_CONTROL_STYLE } from "@/app/c/[collectionSlug]/shared/filter-chip";
+import { DIRECTION_COLOR } from "@/app/c/[collectionSlug]/shared/figure-direction-color";
+import { Segmented } from "@/app/c/[collectionSlug]/shared/segmented";
+import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
+import type { MarketReadStatus } from "@/lib/colnect-market-queue";
+import type { PrepareOffer } from "@/lib/offers";
+import { formatEntityNo } from "@/lib/quick-jump";
+import {
+  filterPricingPreview,
+  PRICING_PREVIEW_FILTERS,
+  PRICING_PREVIEW_FILTER_LABEL,
+  pricingPreviewCounts,
+  pricingPreviewGroup,
+  pricingPreviewNeedingColnect,
+  pricingPreviewRequests,
+  pricingPreviewRows,
+  type PricingPreviewFilter,
+  type PricingPreviewRow,
+} from "@/lib/pricing-preview";
+import type { OfferPricingFacts, PricingStrategyData } from "@/lib/pricing-strategies";
+
+// *Apply pricing* (#2953; ADR-0085): what a saved strategy would do to each ticked offer, shown
+// before anything is written — the price it has, the price it gets, the rule that decided — and then
+// written, exactly as shown, for the rows left ticked. The preview is worked out here by the same
+// pure evaluator the server runs; the write evaluates again on the server and refuses an offer whose
+// price would no longer be the one shown.
+//
+// Only prices in the app change. Nothing is sent to Colnect, and Colnect is read only when the
+// collector presses the button that reads it.
+
+/** How many offers one read of the figures covers: a Listing page's worth, since each costs what a
+ *  Listing row costs. */
+const FACTS_CHUNK = 25;
+
+/** How many offers one write prices — the bulk pricing buttons' own figure (#2826), so the button's
+ *  count moves every second or two. */
+const WRITE_CHUNK = 5;
+
+const previewKey = (collectionId: string) => ["pricing-preview", collectionId] as const;
+
+function chunksOf<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+  return chunks;
+}
+
+/** Every chunk's read as one answer. Outside the component, so its identity is stable and the
+ *  combined result is rebuilt only when a chunk's own result changes. */
+function combineFacts(results: UseQueryResult<OfferPricingFacts[]>[]) {
+  return {
+    facts: new Map(results.flatMap((r) => r.data ?? []).map((f) => [f.offerId, f] as const)),
+    loaded: results.filter((r) => r.data !== undefined).length,
+    failed: results.some((r) => r.isError),
+    fetching: results.some((r) => r.isFetching),
+  };
+}
+
+/** What the collection's Colnect market reads offer the dialog — the Listing screen's own queue. */
+export interface PreviewMarketReads {
+  read: (offers: readonly PrepareOffer[]) => void;
+  status: (offerId: string) => MarketReadStatus;
+  pending: number;
+  progress: { done: number; total: number };
+}
+
+const COLUMNS = "1.75rem minmax(14rem, 2.2fr) 5.75rem 5.75rem 4.5rem minmax(13rem, 2fr) minmax(10rem, 1.4fr)";
+
+/** A line of the list — the column heads' and an offer's alike. */
+const ROW: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: COLUMNS,
+  gap: "0.75rem",
+  alignItems: "center",
+  padding: "0.4375rem 0.5rem",
+  borderBottom: "1px solid var(--color-border)",
+  fontSize: "0.8125rem",
+};
+
+/** Pinned to the top of the dialog's scrolling body, over its padding, so no row shows above it. */
+const STICKY_HEAD: React.CSSProperties = {
+  position: "sticky",
+  top: 0,
+  zIndex: 1,
+  margin: "-1.5rem -1.5rem 0",
+  padding: "1.5rem 1.5rem 0",
+  background: "var(--color-bg-elevated)",
+};
+
+const STRATEGY_LABEL: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.5rem",
+  fontSize: "0.8125rem",
+  color: "var(--color-text-secondary)",
+};
+
+const RETRY_LINK: React.CSSProperties = {
+  background: "none",
+  border: "none",
+  padding: 0,
+  color: "var(--color-accent)",
+  cursor: "pointer",
+  fontSize: "inherit",
+  textDecoration: "underline",
+};
+
+const HEAD_CELL: React.CSSProperties = {
+  fontSize: "0.6875rem",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  color: "var(--color-text-muted)",
+};
+
+const NUMBER_CELL: React.CSSProperties = {
+  textAlign: "right",
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+};
+
+const MUTED: React.CSSProperties = { color: "var(--color-text-muted)" };
+
+const CURRENCY: React.CSSProperties = { ...MUTED, fontSize: "0.6875rem", fontWeight: 400 };
+
+/** The number of the rule that decided, as the editor's rule list numbers it. */
+const RULE_NUMBER: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "1.25rem",
+  height: "1.25rem",
+  marginRight: "0.375rem",
+  borderRadius: "999px",
+  background: "var(--color-bg-muted)",
+  color: "var(--color-text-secondary)",
+  fontSize: "0.6875rem",
+  fontWeight: 700,
+};
+
+const NOTE_CELL: React.CSSProperties = {
+  minWidth: 0,
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "0.25rem 0.375rem",
+  alignItems: "center",
+};
+
+const NOTE_CHIP: React.CSSProperties = {
+  display: "inline-block",
+  padding: "0.0625rem 0.5rem",
+  borderRadius: "999px",
+  border: "1px solid var(--color-warning-border)",
+  background: "var(--color-warning-soft)",
+  color: "var(--color-warning)",
+  fontSize: "0.75rem",
+  fontWeight: 500,
+};
+
+export function ApplyPricingDialog({
+  collectionId,
+  offers,
+  strategies,
+  initialStrategyId,
+  marketReads,
+  assistantPresent,
+  onApplied,
+  onClose,
+}: {
+  collectionId: string;
+  /** The ticked offers in view, as the Listing rows now read — the set is fixed when the dialog opens. */
+  offers: readonly PrepareOffer[];
+  /** The collection's strategies that can be run. */
+  strategies: readonly PricingStrategyData[];
+  initialStrategyId: string;
+  marketReads: PreviewMarketReads;
+  /** Whether the Assistant is there to read Colnect's market with. */
+  assistantPresent: boolean;
+  /** Prices were written: the Listing rows are read again. */
+  onApplied: () => void;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  // The offers asked for are those ticked when the dialog opened; a tick changed behind it, or a row
+  // that left the list, does not change what is being previewed.
+  const [asked] = useState(() => offers.map((o) => ({ offerId: o.id, offerNo: o.offerNo, title: o.name ?? o.label })));
+  const [strategyId, setStrategyId] = useState(initialStrategyId);
+  const [filter, setFilter] = useState<PricingPreviewFilter>("all");
+  const [onlyUnpriced, setOnlyUnpriced] = useState(false);
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(() => new Set());
+  const [writing, setWriting] = useState<{ done: number; total: number } | null>(null);
+  /** What the last write refused, against its offer — kept on the row until the next write. */
+  const [refusals, setRefusals] = useState<ReadonlyMap<string, string>>(() => new Map());
+
+  const strategy = strategies.find((s) => s.id === strategyId) ?? strategies[0] ?? null;
+  const doc = strategy?.doc ?? null;
+
+  const chunks = useMemo(() => chunksOf(asked.map((o) => o.offerId), FACTS_CHUNK), [asked]);
+  const { facts, loaded, failed, fetching } = useQueries({
+    queries: chunks.map((chunk) => ({
+      queryKey: [...previewKey(collectionId), chunk],
+      queryFn: async (): Promise<OfferPricingFacts[]> => {
+        const { readOfferPricingFactsAction } = await import("@/app/actions/pricing-strategies");
+        return readOfferPricingFactsAction(collectionId, chunk);
+      },
+      // Read afresh on every opening and never kept: the figures are the offers' own, and a price
+      // typed on a row in between must not be previewed from an old read.
+      staleTime: 0,
+      gcTime: 0,
+    })),
+    combine: combineFacts,
+  });
+  const ready = loaded === chunks.length;
+
+  /** Read again the chunks that hold any of these offers. */
+  const reread = useCallback(
+    (offerIds: readonly string[]) => {
+      const wanted = new Set(offerIds);
+      return queryClient.invalidateQueries({
+        queryKey: previewKey(collectionId),
+        predicate: (query) => {
+          const chunk = query.queryKey[2];
+          return Array.isArray(chunk) && chunk.some((id) => wanted.has(id));
+        },
+      });
+    },
+    [queryClient, collectionId]
+  );
+
+  const rows = useMemo(
+    () => (doc && ready ? pricingPreviewRows(doc, asked, facts, { onlyUnpriced }) : []),
+    [doc, ready, asked, facts, onlyUnpriced]
+  );
+  const counts = pricingPreviewCounts(rows);
+  const shown = filterPricingPreview(rows, filter);
+  const requests = pricingPreviewRequests(rows, unticked);
+  const changing = rows.filter((row) => pricingPreviewGroup(row) === "change");
+  const allTicked = changing.length > 0 && changing.every((row) => !unticked.has(row.offerId));
+
+  /* ── Colnect market reads, asked for from here ─────────────────────────────────────────────── */
+  const byId = new Map(offers.map((o) => [o.id, o]));
+  const readable = pricingPreviewNeedingColnect(rows)
+    .map((id) => byId.get(id))
+    .filter((o): o is PrepareOffer => o !== undefined && (o.colnectMarket?.targets.length ?? 0) > 0);
+  // When the screen's market reads run dry — those asked for here, or a run started on the bar that
+  // was still going when the dialog opened — the offers' figures are read again and the preview
+  // follows: the ones asked for here, or all of them.
+  const reading = useRef<string[] | null>(null);
+  const marketPending = marketReads.pending;
+  const wasReading = useRef(false);
+  useEffect(() => {
+    if (marketPending > 0) {
+      wasReading.current = true;
+      return;
+    }
+    if (!wasReading.current) return;
+    wasReading.current = false;
+    const ids = reading.current ?? asked.map((o) => o.offerId);
+    reading.current = null;
+    void reread(ids);
+  }, [marketPending, reread, asked]);
+
+  function checkMarket() {
+    if (!assistantPresent || readable.length === 0 || marketPending > 0) return;
+    reading.current = readable.map((o) => o.id);
+    marketReads.read(readable);
+  }
+
+  /* ── The write ─────────────────────────────────────────────────────────────────────────────── */
+  function apply() {
+    if (!strategy || requests.length === 0 || writing) return;
+    const batch = requests;
+    setWriting({ done: 0, total: batch.length });
+    setRefusals(new Map());
+    void (async () => {
+      const { applyPricingStrategyAction } = await import("@/app/actions/pricing-strategies");
+      let priced = 0;
+      let raised = 0;
+      const refused = new Map<string, string>();
+      for (let i = 0; i < batch.length; i += WRITE_CHUNK) {
+        const chunk = batch.slice(i, i + WRITE_CHUNK);
+        try {
+          const result = await applyPricingStrategyAction(collectionId, strategy.id, chunk, { onlyUnpriced });
+          priced += result.succeeded.length;
+          raised += result.raised.length;
+          for (const skipped of result.skipped) refused.set(skipped.offerId, skipped.message);
+        } catch {
+          for (const request of chunk) refused.set(request.offerId, "Failed to set the price. Please try again.");
+        }
+        setWriting({ done: Math.min(i + chunk.length, batch.length), total: batch.length });
+      }
+      onApplied();
+      toast({
+        message: [
+          priced > 0 ? `${priced} offer${priced === 1 ? "" : "s"} priced by “${strategy.name}”` : "No offer was priced",
+          ...(raised > 0 ? [`${raised} raised to the platform's minimum price`] : []),
+          ...(refused.size > 0 ? [`${refused.size} not set — see the list`] : []),
+        ].join(" · "),
+        tone: priced === 0 && refused.size > 0 ? "error" : "success",
+      });
+      if (refused.size === 0) {
+        onClose();
+        return;
+      }
+      // Something was refused: the dialog stays, the figures are read again, and each refusal is
+      // said against its row.
+      setRefusals(refused);
+      setFilter("all");
+      await reread(batch.map((r) => r.offerId));
+      setWriting(null);
+    })();
+  }
+
+  const busy = writing !== null;
+  /** Closing waits for a write to end: the prices being set are then said, not lost sight of. */
+  const close = () => {
+    if (!busy) onClose();
+  };
+
+  return (
+    <DialogShell
+      title="Apply pricing"
+      onClose={close}
+      maxWidth="78rem"
+      height="min(92vh, 48rem)"
+      dismissable={!busy}
+    >
+      <DialogBody>
+        {/* The strategy, the filter and the column heads stay put while the offers scroll under them. */}
+        <div style={STICKY_HEAD}>
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.75rem 1rem" }}>
+            <label style={STRATEGY_LABEL}>
+              Strategy
+              <select
+                value={strategy?.id ?? ""}
+                disabled={busy}
+                onChange={(e) => {
+                  setStrategyId(e.currentTarget.value);
+                  setRefusals(new Map());
+                }}
+                style={{ ...FILTER_CONTROL_STYLE, fontWeight: 600 }}
+              >
+                {strategies.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.isDefault ? `★ ${s.name}` : s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {ready && (
+              <Segmented
+                inline
+                value={filter}
+                onChange={setFilter}
+                options={PRICING_PREVIEW_FILTERS.map((f) => ({
+                  value: f,
+                  label: `${PRICING_PREVIEW_FILTER_LABEL[f]} ${counts[f]}`,
+                }))}
+              />
+            )}
+            <span style={{ flex: "1 1 0" }} />
+            <span style={{ fontSize: "0.8125rem", ...MUTED }}>
+              {ready && fetching ? "Reading the figures again… " : ""}
+              Prices change in the app only. Nothing is sent to Colnect.
+            </span>
+          </div>
+          {ready && !failed && (
+            <div style={{ ...ROW, padding: "0.375rem 0.5rem", marginTop: "0.875rem", borderBottomColor: "var(--color-border-strong)" }}>
+              <span>
+                <input
+                  type="checkbox"
+                  aria-label="Tick every offer whose price changes"
+                  checked={allTicked}
+                  disabled={changing.length === 0 || busy}
+                  ref={(el) => {
+                    if (el) el.indeterminate = !allTicked && changing.some((row) => !unticked.has(row.offerId));
+                  }}
+                  onChange={() => setUnticked(allTicked ? new Set(changing.map((row) => row.offerId)) : new Set())}
+                />
+              </span>
+              <span style={HEAD_CELL}>Offer</span>
+              <span style={{ ...HEAD_CELL, textAlign: "right" }}>Now</span>
+              <span style={{ ...HEAD_CELL, textAlign: "right" }}>New</span>
+              <span style={{ ...HEAD_CELL, textAlign: "right" }}>Change</span>
+              <span style={HEAD_CELL}>Decided by</span>
+              <span style={HEAD_CELL}>Note</span>
+            </div>
+          )}
+        </div>
+
+        {failed ? (
+          <p role="alert" style={{ margin: "0.875rem 0 0", fontSize: "0.875rem", color: "var(--color-error)" }}>
+            The offers’ figures could not be read.{" "}
+            <button
+              type="button"
+              onClick={() => void queryClient.invalidateQueries({ queryKey: previewKey(collectionId) })}
+              style={RETRY_LINK}
+            >
+              Try again
+            </button>
+          </p>
+        ) : !ready ? (
+          <p style={{ margin: "0.875rem 0 0", fontSize: "0.875rem", ...MUTED }}>
+            Reading the figures of {asked.length} offer{asked.length === 1 ? "" : "s"}…
+            {chunks.length > 1 ? ` ${Math.min(loaded * FACTS_CHUNK, asked.length)} of ${asked.length}` : ""}
+          </p>
+        ) : (
+          <div style={{ fontSize: "0.8125rem" }}>
+            {shown.length === 0 && <p style={{ margin: "0.875rem 0.5rem", ...MUTED }}>No offer here.</p>}
+            {shown.map((row) => (
+              <PreviewRow
+                key={row.offerId}
+                row={row}
+                ticked={!unticked.has(row.offerId)}
+                refusal={refusals.get(row.offerId) ?? failedRead(marketReads.status(row.offerId))}
+                disabled={busy}
+                onToggle={() =>
+                  setUnticked((current) => {
+                    const next = new Set(current);
+                    if (next.has(row.offerId)) next.delete(row.offerId);
+                    else next.add(row.offerId);
+                    return next;
+                  })
+                }
+              />
+            ))}
+          </div>
+        )}
+      </DialogBody>
+      <DialogFooter>
+        <label
+          style={{
+            ...DIALOG_FOOTER_LEADING,
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            fontSize: "0.8125rem",
+            color: "var(--color-text-secondary)",
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={onlyUnpriced}
+            disabled={busy}
+            onChange={(e) => setOnlyUnpriced(e.currentTarget.checked)}
+          />
+          Only offers without a price
+        </label>
+        <div style={DIALOG_FOOTER_ACTIONS}>
+          {(readable.length > 0 || marketPending > 0) && (
+            <Tooltip
+              content={
+                assistantPresent
+                  ? "Read Colnect's market for the offers skipped because it was never read, one after another in your own Colnect session, a few seconds apart. The preview is then worked out again."
+                  : "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
+              }
+            >
+              <DialogSecondaryButton onClick={checkMarket} disabled={busy || marketPending > 0 || !assistantPresent}>
+                <Icon name="assistant" size="sm" />{" "}
+                {marketPending > 0
+                  ? `Reading Colnect market ${marketReads.progress.done}/${marketReads.progress.total}…`
+                  : `Check Colnect market (${readable.length}) and try again`}
+              </DialogSecondaryButton>
+            </Tooltip>
+          )}
+          <DialogSecondaryButton onClick={close} disabled={busy}>
+            {refusals.size > 0 ? "Close" : "Cancel"}
+          </DialogSecondaryButton>
+          <DialogPrimaryButton type="button" onClick={apply} disabled={busy || !ready || requests.length === 0}>
+            {writing
+              ? `Setting ${writing.done}/${writing.total}…`
+              : `Set ${requests.length} price${requests.length === 1 ? "" : "s"}`}
+          </DialogPrimaryButton>
+        </div>
+      </DialogFooter>
+    </DialogShell>
+  );
+}
+
+/** A Colnect market read that failed, said against its row. */
+function failedRead(status: MarketReadStatus): string | null {
+  return status.kind === "failed" ? status.message : null;
+}
+
+function PreviewRow({
+  row,
+  ticked,
+  refusal,
+  disabled,
+  onToggle,
+}: {
+  row: PricingPreviewRow;
+  ticked: boolean;
+  refusal: string | null;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  const group = pricingPreviewGroup(row);
+  const dim = group !== "change" || !ticked;
+  const currency = row.currency ? <span style={CURRENCY}> {row.currency}</span> : null;
+  return (
+    <div style={{ ...ROW, color: dim ? "var(--color-text-secondary)" : "var(--color-text-primary)" }}>
+      <span>
+        {group === "change" && (
+          <input
+            type="checkbox"
+            aria-label={`Set the price of offer ${formatEntityNo(row.offerNo)}`}
+            checked={ticked}
+            disabled={disabled}
+            onChange={onToggle}
+          />
+        )}
+      </span>
+      <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span style={{ ...MUTED, fontVariantNumeric: "tabular-nums" }}>{formatEntityNo(row.offerNo)}</span>{" "}
+        <span style={{ fontWeight: group === "change" ? 600 : 400 }}>{row.title}</span>
+      </span>
+      <span style={NUMBER_CELL}>
+        {row.current !== null ? (
+          <>
+            {row.current}
+            {currency}
+          </>
+        ) : (
+          <span style={MUTED}>—</span>
+        )}
+      </span>
+      <span style={{ ...NUMBER_CELL, fontWeight: 700 }}>
+        {row.price !== null ? (
+          <>
+            {row.price}
+            {currency}
+          </>
+        ) : (
+          <span style={{ ...MUTED, fontWeight: 400 }}>—</span>
+        )}
+      </span>
+      <span style={NUMBER_CELL}>
+        {row.status === "new" && <span style={MUTED}>new</span>}
+        {row.status === "change" && row.diff && (
+          <span style={{ color: DIRECTION_COLOR[row.diff.startsWith("+") ? "gain" : "loss"], fontWeight: 600 }}>
+            {row.diff}
+          </span>
+        )}
+        {(row.status === "same" || row.status === "kept" || row.status === "priced") && (
+          <span style={MUTED}>no change</span>
+        )}
+      </span>
+      <span style={{ minWidth: 0 }}>
+        {row.status === "skip" ? (
+          <span style={{ color: "var(--color-warning)", fontWeight: 600 }}>Skipped</span>
+        ) : row.decision ? (
+          <>
+            {row.decision.number !== null && <span style={RULE_NUMBER}>{row.decision.number}</span>}
+            {row.decision.text}
+          </>
+        ) : (
+          <span style={MUTED}>—</span>
+        )}
+      </span>
+      <span style={NOTE_CELL}>
+        {refusal && <span style={{ color: "var(--color-error)", fontWeight: 500 }}>{refusal}</span>}
+        {row.status === "skip" && row.reason && <span style={NOTE_CHIP}>{row.reason}</span>}
+        {(row.status === "kept" || row.status === "priced") && row.reason && <span style={MUTED}>{row.reason}</span>}
+        {row.notes.map((note) => (
+          <span key={note.kind} style={note.kind === "raised" ? NOTE_CHIP : MUTED}>
+            {note.text}
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+}

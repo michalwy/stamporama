@@ -48,6 +48,8 @@ import {
 import { AssistantOutcome, ListViaAssistantButton } from "../assistant-listing";
 import { ActivateOfferDialog, type PublishTarget } from "../activate-offer-dialog";
 import { ListingKitWindow } from "./listing-kit-window";
+import { ApplyPricingDialog } from "./apply-pricing-dialog";
+import { usePricingStrategies } from "../pricing/use-pricing-strategies";
 import { useListingQueue } from "./use-listing-queue";
 import { useLinkAllWalk } from "./use-link-all-walk";
 import { AuctionLotCatalogValuesDialog } from "@/app/c/[collectionSlug]/auctions/auction-lot-catalog-values-dialog";
@@ -348,6 +350,31 @@ export function ListingPanel({
   function readMarkets() {
     marketReads.read(marketReadable);
   }
+
+  /* ── Pricing strategies (#2953) ──────────────────────────────────────────────────────────────── */
+  const { data: savedStrategies } = usePricingStrategies(collectionId);
+  /** The strategies that can be run: one this build cannot read is listed in the editor only. */
+  const strategies = useMemo(() => (savedStrategies ?? []).filter((s) => s.doc !== null), [savedStrategies]);
+  // The strategy *Apply pricing* runs: the collection's default until another is picked here, and
+  // that pick lasts as long as the screen is open — the default is what is meant to last.
+  const [pickedStrategyId, setPickedStrategyId] = useState<string | null>(null);
+  const strategy =
+    strategies.find((s) => s.id === pickedStrategyId) ?? strategies.find((s) => s.isDefault) ?? strategies[0] ?? null;
+  /** *Apply pricing* is showing its preview. */
+  const [applyingPricing, setApplyingPricing] = useState(false);
+  const pricingScreen = `/c/${collectionSlug}/offers/pricing`;
+  const strategyChoices: RowAction[] = [
+    ...strategies.map(
+      (s): RowAction => ({
+        key: s.id,
+        label: s.name,
+        icon: s.isDefault ? "primary" : "prices",
+        hint: s.isDefault ? "The default" : undefined,
+        onSelect: () => setPickedStrategyId(s.id),
+      })
+    ),
+    { key: "edit", label: "Edit strategies…", icon: "edit", href: pricingScreen, separatorBefore: true },
+  ];
 
   /** The bar's *Mark ready* is running (#2826) — its button says so rather than sitting still. */
   const [markingReady, setMarkingReady] = useState(false);
@@ -985,6 +1012,45 @@ export function ListingPanel({
                     </Tooltip>
                     {selectedInView.length > 0 && (
                       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginLeft: "auto" }}>
+                        {strategy ? (
+                          // One control in two halves (#2953): which strategy, and run it.
+                          <span style={{ display: "inline-flex" }}>
+                            <RowActionsMenu
+                              ariaLabel="Choose the pricing strategy"
+                              actions={strategyChoices}
+                              trigger={{
+                                icon: strategy.isDefault ? "primary" : "prices",
+                                label: strategy.name,
+                                style: { ...BULK_BTN, borderRadius: "0.375rem 0 0 0.375rem" },
+                                hint: "The pricing strategy Apply pricing runs. Strategies are built on the Pricing strategies screen.",
+                              }}
+                            />
+                            <Tooltip content="See what the strategy would do with each ticked offer — the price it has, the price it gets and the rule that decides — before any price is set. Only prices in the app change; nothing is sent to Colnect.">
+                              <button
+                                type="button"
+                                onClick={() => setApplyingPricing(true)}
+                                disabled={isPending || pricing !== null}
+                                style={{
+                                  ...BULK_BTN,
+                                  marginLeft: "-1px",
+                                  borderRadius: "0 0.375rem 0.375rem 0",
+                                  border: "1px solid var(--color-action-primary)",
+                                  background: "var(--color-action-primary)",
+                                  color: "#fff",
+                                  ...(isPending || pricing !== null ? { cursor: "default", opacity: 0.6 } : {}),
+                                }}
+                              >
+                                Apply pricing ({selectedInView.length})
+                              </button>
+                            </Tooltip>
+                          </span>
+                        ) : savedStrategies ? (
+                          <Tooltip content="Build your own price rules once and run them here on the ticked offers. There is no pricing strategy to run yet.">
+                            <Link href={pricingScreen} style={LINK_BTN}>
+                              Pricing strategies…
+                            </Link>
+                          </Tooltip>
+                        ) : null}
                         <Tooltip
                           content={
                             estimable.length > 0
@@ -1482,6 +1548,18 @@ export function ListingPanel({
           vendorMapFor={vendorMapFor}
           onClose={() => setFillFor(null)}
           onSaved={() => void invalidateAll(collectionId)}
+        />
+      )}
+      {applyingPricing && strategy && (
+        <ApplyPricingDialog
+          collectionId={collectionId}
+          offers={selectedInView}
+          strategies={strategies}
+          initialStrategyId={strategy.id}
+          marketReads={marketReads}
+          assistantPresent={!!assistantPresent}
+          onApplied={() => void invalidateAll(collectionId)}
+          onClose={() => setApplyingPricing(false)}
         />
       )}
       {confirmDelete && (
