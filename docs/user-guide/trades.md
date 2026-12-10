@@ -169,6 +169,11 @@ that is where you file what you are willing to part with; tick **Any held copy**
 everything you hold, for the piece a partner asks for by name. **Not on any open offer** narrows it
 to the copies listed nowhere, so nothing you give has an offer to close.
 
+The filter box finds what the **Copies** list finds for the same text and the same ticked
+catalogues: it searches the whole pool the picker offers, so a copy entered long after the others is
+found as readily as an old one. The picker shows at most the first 1,000 copies at a time; when there
+are more, a line above the list says so — type a search or pick an area to narrow it.
+
 **Your ticks survive the search, the area tree, the year facets and the Any held copy switch** —
 gather copies from several searches and add them in one go. When some of what you have ticked is
 off screen the button says so: **Add 7 copies (3 hidden by these filters)**. With everything on

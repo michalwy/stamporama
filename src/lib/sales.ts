@@ -1,4 +1,5 @@
 import "server-only";
+import { COPY_PICKER_BOUND, type CopyPickerServerSearch } from "./copy-picker-search";
 import { colnectMessageTarget, type ColnectMessageTarget } from "./colnect-buyer-message-rules";
 import type { BuyerInvitationTemplates } from "./buyer-invitation-rules";
 import { buyerMaterialLanguage } from "./languages";
@@ -1674,19 +1675,12 @@ export interface SaleCopySetDraft {
   price: string;
 }
 
-/** How many copies the *Add copies* picker reads at most (#2960) — the trade picker's bound. */
-export const STOCK_COPIES_FOR_SALE_BOUND = 1000;
+/** How many copies the *Add copies* picker reads at most (#2960) — every server-searched picker's bound. */
+export const STOCK_COPIES_FOR_SALE_BOUND = COPY_PICKER_BOUND;
 
-/** The picker's search (#2960), read by the route as the Copies list's route reads its own: the
- *  text (`searchExact` when typed in double quotes), a catalogue number parsed from a typed prefix,
- *  and the catalogues a number is searched in (#2529). */
-export interface StockCopySearch {
-  search?: string;
-  searchExact?: true;
-  catalogVendorId?: string;
-  catalogNumber?: string;
-  catalogScope?: string[];
-}
+/** The picker's search (#2960), read by the route as the Copies list's route reads its own
+ *  (`readCopyPickerSearchParams`). */
+export type StockCopySearch = CopyPickerServerSearch;
 
 /**
  * The copies a set on no offer can be picked from (#2021): every copy in stock, optionally under some

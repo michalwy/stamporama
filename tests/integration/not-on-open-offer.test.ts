@@ -120,9 +120,9 @@ describe("not on any open offer (#2338)", () => {
   });
 
   it("narrows the offer picker, the offer itself not counting", async () => {
-    const all = await listComposableCopies(userId, collectionId, { offerId: preparingOffer });
+    const { items: all } = await listComposableCopies(userId, collectionId, { offerId: preparingOffer });
     assert.ok(all.some((i) => i.id === active), "off, every eligible copy");
-    const narrowed = await listComposableCopies(userId, collectionId, {
+    const { items: narrowed } = await listComposableCopies(userId, collectionId, {
       offerId: preparingOffer,
       notOnOpenOffer: true,
     });
@@ -130,7 +130,7 @@ describe("not on any open offer (#2338)", () => {
   });
 
   it("narrows the new-lots picker, the proposal's own lots not counting", async () => {
-    const narrowed = await listComposableCopies(userId, collectionId, {
+    const { items: narrowed } = await listComposableCopies(userId, collectionId, {
       notOnOpenOffer: true,
       ownOffers: { proposalId },
     });

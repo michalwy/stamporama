@@ -594,13 +594,13 @@ describe("trade lines — composing both sides (#637)", () => {
   });
 
   it("opens on the for-trade copies and widens to everything held", async () => {
-    const marked = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: true });
+    const { items: marked } = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: true });
     assert.deepEqual(
       marked.map((i) => i.id),
       [markedItemId]
     );
     // The disposition is a default, not a rule: a partner asks by name for things never marked.
-    const all = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
+    const { items: all } = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
     assert.equal(all.length, 2);
     assert.ok(all.some((i) => i.id === f.itemId));
   });
@@ -616,7 +616,7 @@ describe("trade lines — composing both sides (#637)", () => {
     // The page carries the copies enriched, so the screen draws them as copy rows.
     assert.ok(page.items.every((i) => i.side === "give" && !!i.copy.itemNo));
 
-    assert.deepEqual(await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false }), []);
+    assert.deepEqual((await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false })).items, []);
   });
 
   it("treats a copy already on this trade as a no-op, not a refusal", async () => {
@@ -645,7 +645,7 @@ describe("trade lines — composing both sides (#637)", () => {
       deliveryState: "in_transit",
     });
     // Not offered in the first place…
-    const offerable = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
+    const { items: offerable } = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
     assert.ok(!offerable.some((i) => i.id === inTransit.id));
     // …and refused by name if one is submitted anyway.
     const result = await addTradeGiveLines(f.userId, sectionId, [inTransit.id]);
@@ -848,7 +848,7 @@ describe("trade lines — composing both sides (#637)", () => {
     assert.equal((await give()).total, 1);
     assert.ok(await prisma.item.findUnique({ where: { id: itemId } }));
     // Released, so it is offerable again: a give line is a promise, never a claim.
-    const offerable = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
+    const { items: offerable } = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
     assert.ok(offerable.some((i) => i.id === itemId));
   });
 
@@ -1265,7 +1265,7 @@ describe("realisation — verdicts, the closing gate and release (#642)", () => 
     // `@@unique([tradeId, itemId])` says a copy is on a trade once. Offering it back here would be
     // offering a tick that could not do anything.
     await setTradeStatus(f.userId, tradeId, "shared");
-    const offerable = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
+    const { items: offerable } = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
     assert.equal(offerable.some((copy) => copy.id === giveItemId), false);
     // Re-adding stays the no-op it has always been rather than a constraint violation.
     const again = await addTradeGiveLines(f.userId, sectionId, [giveItemId]);

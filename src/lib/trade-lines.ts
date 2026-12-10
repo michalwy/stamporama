@@ -1,5 +1,6 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
+import { COPY_PICKER_BOUND, type CopyPickerServerSearch } from "./copy-picker-search";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
@@ -760,12 +761,13 @@ const LIVE_TRADE_STATUSES: readonly TradeStatus[] = ["preparing", "shared", "agr
  *  line is `pending` by construction, so this narrows nothing on a trade being negotiated. */
 const COMMITTING_LINE = { fulfillment: { in: [...COMMITTING_FULFILLMENTS] } };
 
-export interface OfferableCopyFilters {
+/** `search` and the rest of `CopyPickerServerSearch`: the picker's box, asked as the Copies list asks
+ *  it (#2963). */
+export interface OfferableCopyFilters extends CopyPickerServerSearch {
   /** The selected area and its descendants, already resolved by the caller — the picker's sidebar. */
   areaIds?: string[] | null;
   /** The stamps' issue formats (#2440); empty is every one. */
   issueFormatIds?: string[];
-  search?: string;
   year?: number | "none";
   /** A span of years, both ends included (#2258) — either end may be open. */
   yearFrom?: number;
@@ -800,21 +802,28 @@ export interface OfferableCopyFilters {
  *  - **Not in hand.** `IN_HAND_DELIVERY_STATES` — delivered or waiting to be sorted — because what
  *    is being asked is "can this go in the envelope", and a copy still in the post cannot.
  *
- * Unpaginated, mirroring the offer composition picker: the dialog scopes by area and year on the
- * server and filters the rest client-side, so the facets and the rows never disagree.
+ * Unpaginated up to `COPY_PICKER_BOUND`: the dialog scopes by area and **searches** here (#2963) with
+ * the Copies list's own search, and keeps only the year client-side, so the facets and the rows never
+ * disagree. It used to search its read in the browser, and a pool larger than the bound was only ever
+ * searched over its oldest copies — as a sale's *Add copies* was (#2960). `truncated` says when the
+ * bound still cut something.
  */
 export async function listOfferableCopies(
   ownerId: string,
   tradeId: string,
   filters: OfferableCopyFilters = {}
-): Promise<ItemListItem[]> {
+): Promise<{ items: ItemListItem[]; truncated: boolean }> {
   const { collectionId } = await assertTradeOwner(ownerId, tradeId);
   const committed = await committedItemIds(collectionId, tradeId);
 
-  const { items } = await listItemsPaginated(ownerId, collectionId, {
+  const { items, nextCursor } = await listItemsPaginated(ownerId, collectionId, {
     areaIds: filters.areaIds ?? undefined,
     issueFormatIds: filters.issueFormatIds,
     search: filters.search,
+    searchExact: filters.searchExact,
+    catalogVendorId: filters.catalogVendorId,
+    catalogNumber: filters.catalogNumber,
+    catalogScope: filters.catalogScope,
     year: filters.year,
     yearFrom: filters.yearFrom,
     yearTo: filters.yearTo,
@@ -824,9 +833,9 @@ export async function listOfferableCopies(
     excludeGone: true,
     excludeIds: committed,
     sortDir: "asc",
-    pageSize: 1000,
+    pageSize: COPY_PICKER_BOUND,
   });
-  return items;
+  return { items, truncated: nextCursor !== null };
 }
 
 /**

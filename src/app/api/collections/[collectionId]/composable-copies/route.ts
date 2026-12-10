@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listComposableCopies } from "@/lib/offers";
-import { readSearchParam } from "@/lib/text-input";
+import { readCopyPickerSearchParams } from "@/lib/copy-picker-search";
 import { ISSUE_FORMAT_FILTER_PARAM, parseIssueFormatIds } from "@/lib/issue-format-filter";
 
 // Copies eligible to go into an offer not made yet (#2291) — a post's *New lot…* picks them before the
@@ -18,13 +18,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const { collectionId } = await params;
   const sp = request.nextUrl.searchParams;
-  const search = readSearchParam(sp);
   const areaIds = sp.getAll("areaId");
   const notOfferedPlatformId = sp.get("notOfferedOn") || undefined;
 
   try {
-    const items = await listComposableCopies(session.user.id, collectionId, {
-      search,
+    const { items, truncated } = await listComposableCopies(session.user.id, collectionId, {
+      // Searched here as the Copies list searches (#2963), so the bound cuts the matches, not the pool.
+      ...readCopyPickerSearchParams(sp),
       notOfferedPlatformId,
       notOnOpenOffer: sp.get("notOnOpenOffer") === "true",
       ownOffers: {
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       areaIds: areaIds.length > 0 ? areaIds : undefined,
       issueFormatIds: parseIssueFormatIds(sp.get(ISSUE_FORMAT_FILTER_PARAM)),
     });
-    return NextResponse.json({ items });
+    return NextResponse.json({ items, truncated });
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

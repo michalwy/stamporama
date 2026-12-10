@@ -1,4 +1,5 @@
 import "server-only";
+import { COPY_PICKER_BOUND, type CopyPickerServerSearch } from "./copy-picker-search";
 import { readYearSelection } from "./list-area-year-filter";
 import { atLeastMinimum } from "./price-floor";
 import { listingYearFacets, type ListingYearFacet } from "./listing-year-facets";
@@ -6906,7 +6907,10 @@ export async function listOfferCopies(ownerId: string, offerId: string): Promise
 }
 
 /** Copies eligible to add to an offer set (composition picker): *For sale*, delivered, not sold,
- * and not already in a set of this offer. */
+ * and not already in a set of this offer — up to `COPY_PICKER_BOUND`, **searched here** (#2963) with
+ * the Copies list's own search. The picker used to search its read in the browser, and a pool larger
+ * than the bound was only ever searched over its oldest copies, as a sale's *Add copies* was (#2960).
+ * `truncated` says when the bound still cut something. */
 export async function listComposableCopies(
   ownerId: string,
   collectionId: string,
@@ -6921,11 +6925,10 @@ export async function listComposableCopies(
     areaIds?: string[];
     /** The stamps' issue formats (#2440); empty is every one. */
     issueFormatIds?: string[];
-    search?: string;
     year?: number | "none";
-  } = {}
-): Promise<ItemListItem[]> {
-  const { items } = await listItemsPaginated(ownerId, collectionId, {
+  } & CopyPickerServerSearch = {}
+): Promise<{ items: ItemListItem[]; truncated: boolean }> {
+  const { items, nextCursor } = await listItemsPaginated(ownerId, collectionId, {
     forSale: true,
     deliveryStates: ["delivered"],
     excludeGone: true,
@@ -6940,11 +6943,15 @@ export async function listComposableCopies(
     areaIds: opts.areaIds,
     issueFormatIds: opts.issueFormatIds,
     search: opts.search,
+    searchExact: opts.searchExact,
+    catalogVendorId: opts.catalogVendorId,
+    catalogNumber: opts.catalogNumber,
+    catalogScope: opts.catalogScope,
     year: opts.year,
     sortDir: "asc",
-    pageSize: 1000,
+    pageSize: COPY_PICKER_BOUND,
   });
-  return items;
+  return { items, truncated: nextCursor !== null };
 }
 
 export interface ComposeTargetSet {

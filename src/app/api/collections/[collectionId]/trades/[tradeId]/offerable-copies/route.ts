@@ -4,11 +4,11 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { readYearFilter } from "@/lib/list-area-year-filter";
 import { listOfferableCopies } from "@/lib/trade-lines";
-import { readSearchParam } from "@/lib/text-input";
+import { readCopyPickerSearchParams } from "@/lib/copy-picker-search";
 
 /** The copies this trade could still promise (#637) — in hand, unsold, not already committed to a
- * live trade. Unpaginated, mirroring the offer composition picker: the dialog scopes by area and
- * year here and filters the rest client-side, so its facets and its rows cannot disagree.
+ * live trade. Scoped by area and **searched** here (#2963) with the Copies list's own search
+ * parameters, so the bound cuts the matches rather than the pool; the year is the picker's own.
  *
  * `forTrade` defaults to **on**: the disposition is where a collector files what they are willing
  * to part with, and it is the right list to open on — but the picker can turn it off, because a
@@ -27,16 +27,17 @@ export async function GET(
   const areaIds = sp.getAll("areaId");
 
   try {
-    const items = await listOfferableCopies(session.user.id, tradeId, {
+    const { items, truncated } = await listOfferableCopies(session.user.id, tradeId, {
       areaIds: areaIds.length > 0 ? areaIds : null,
-      search: readSearchParam(sp),
+      // The text, unquoted, and whether it was typed in double quotes (#2545), as the Copies list reads it.
+      ...readCopyPickerSearchParams(sp),
       // One year, No year, or a span of them (#2258) — the one parser every list route reads it with.
       ...readYearFilter(sp.get("year")),
       forTradeOnly: sp.get("forTrade") !== "false",
       notOnOpenOffer: sp.get("notOnOpenOffer") === "true",
       issueFormatIds: parseIssueFormatIds(sp.get(ISSUE_FORMAT_FILTER_PARAM)),
     });
-    return NextResponse.json({ items });
+    return NextResponse.json({ items, truncated });
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

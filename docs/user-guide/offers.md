@@ -163,7 +163,11 @@ the same way when any of them is.
    ticked on screen it stays a plain **Add as 7 sets**. Tick **Not on any open offer** beside the
    filter box to see only the copies on no other open offer on any platform (this offer does not
    count) — the ones that never have to be closed somewhere else when they sell. It is remembered,
-   and shared by every copy picker. When you pick more than one copy you choose how they go in:
+   and shared by every copy picker. The filter box finds what the **Copies** list finds for the
+   same text and the same ticked catalogues, over every copy the picker offers; the picker shows at
+   most the first 1,000 copies at a time, and when there are more a line above the list says so —
+   type a search or pick an area to narrow it. When you pick more than one copy you choose how they
+   go in:
    - **Each copy as its own set** — a quantity of interchangeable singles, and
    - **One set holding all of them** — a series sold together.
 3. Repeat **Add set** to build up a quantity, or to add different sets to the same listing.
