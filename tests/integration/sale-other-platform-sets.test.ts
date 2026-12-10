@@ -22,14 +22,14 @@ import {
 import { getActionItems } from "../../src/lib/action-items";
 import { getDirectPlatform } from "../../src/lib/proposals";
 
-// Add sold sets takes sets from offers on any platform (#2343): a buyer on one platform takes a piece
+// Add sold offers takes sets from offers on any platform (#2343): a buyer on one platform takes a piece
 // listed on another, through its offer. The offer is handled as when it sells on its own platform; a
 // single-set offer sold out this way is flagged *to close* on its own platform until the collector
 // says the listing is closed. Each case makes copies and offers of its own, so the cases never meet.
 
 const ts = Date.now();
 
-describe("Add sold sets from offers on other platforms (#2343)", () => {
+describe("Add sold offers from offers on other platforms (#2343)", () => {
   let userId: string;
   let collectionId: string;
   let areaId: string;

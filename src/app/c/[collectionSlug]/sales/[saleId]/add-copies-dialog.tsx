@@ -200,7 +200,7 @@ export function AddCopiesDialog({
 
   return createPortal(
     <DialogShell
-      title="Sell copies on no offer"
+      title="Add unlisted copies"
       onClose={onClose}
       maxWidth="min(96vw, 100rem)"
       height={PICKER_DIALOG_HEIGHT}

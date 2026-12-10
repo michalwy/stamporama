@@ -72,7 +72,7 @@ the field shows is what is saved. An empty field stays empty.
 
 ### Step 2 — add the sold sets
 
-On the detail screen, **Add sold sets** opens a browse-and-pick dialog listing every
+On the detail screen, **Add sold offers** opens a browse-and-pick dialog listing every
 [set](offers.md) still sellable, grouped by offer. Each offer is listed by
 its **title** — the one you typed, or the one the app generated — with the label derived from its
 sets underneath, so you recognise a listing either by what you called it or by what is in it. An
@@ -136,7 +136,7 @@ simply typed in the sale's currency.
 ### Selling copies that are on no offer
 
 Not every stamp that leaves was listed first — one sold to someone who asked for it, at a fair, to a
-friend. **Add copies**, beside **Add sold units**, sells such copies without making an offer for
+friend. **Add unlisted copies**, beside **Add sold offers**, sells such copies without making an offer for
 them. It opens a picker of every copy **in stock** — in hand, not sold, not traded away, not
 disposed of — whatever it is kept for, with the area tree and year facets on the left and a filter
 box over the list (stamp, issue, catalog number or location ref) — and **Not on any open offer**
@@ -146,7 +146,7 @@ for the set** in the sale's currency and press **Add**: the copies become **one 
 with that one price**, as an offer's set is sold at one price rather than stamp by stamp. The price
 starts empty and has to be typed — there is no offer to take an asking price from.
 
-Each pick is a set of its own, so open **Add copies** again for the next one; a sale can hold any
+Each pick is a set of its own, so open **Add unlisted copies** again for the next one; a sale can hold any
 number of them beside sets from offers. On the **Sold units** list such a set reads *on no offer*
 beside its copy count, is named by its copies (or the name you gave it) rather than by an offer, and
 its price can be edited in place like any other.
@@ -162,7 +162,7 @@ without an offer](inventory.md#selling-copies-without-an-offer).
 ### Free extras
 
 A few stamps often go into the parcel for nothing, on top of what the buyer bought. **Add free
-extras**, beside **Add copies**, proposes which copies to give away:
+extras**, beside **Add unlisted copies**, proposes which copies to give away:
 
 1. Type **Copies** — how many at most — and/or a **Budget**: an amount in the sale's currency, or,
    with **% of order** chosen, a percentage of the **order** (the sale's sold sets, without shipping
@@ -1424,7 +1424,7 @@ in quotes is plain text.
 
 While *Catalogue number* is ticked, a second control after it picks **which catalogues** a number
 is searched in — one choice for the whole collection, shared by every list and picker
-([Which catalogues a number is searched in](collections.md#which-catalogues-a-number-is-searched-in)). **Add a line** and **Add copies** read
+([Which catalogues a number is searched in](collections.md#which-catalogues-a-number-is-searched-in)). **Add a line** and **Add unlisted copies** read
 it too.
 
 ## Related

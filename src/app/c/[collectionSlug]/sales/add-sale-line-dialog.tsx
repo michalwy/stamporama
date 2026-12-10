@@ -465,7 +465,7 @@ export function AddSaleLineDialog({
 
   return createPortal(
     <DialogShell
-      title="Add sold sets"
+      title="Add sold offers"
       onClose={onClose}
       maxWidth="min(94vw, 78rem)"
       height={PICKER_DIALOG_HEIGHT}
@@ -637,7 +637,7 @@ export function AddSaleLineDialog({
             ? "Adding…"
             : pickedList.length > 0
               ? `Add ${pickedList.length} set${pickedList.length === 1 ? "" : "s"}${hiddenNote}`
-              : "Add sold sets"}
+              : "Add sold offers"}
         </DialogPrimaryButton>
       </DialogFooter>
     </DialogShell>,

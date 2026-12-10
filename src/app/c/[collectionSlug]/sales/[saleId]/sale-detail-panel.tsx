@@ -1114,8 +1114,23 @@ export function SaleDetailPanel({
           )}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          {/* The three ways in, in the order a collector reaches for them (#2959): sets from offers that
+              sold, copies sold without an offer, then what goes into the parcel for free. */}
+          <Tooltip content="Sets from your offers that this buyer bought — the price starts from the offer's">
+            <button
+              type="button"
+              onClick={() => {
+                setError(undefined);
+                setDialog({ kind: "addLines" });
+              }}
+              disabled={isPending}
+              style={PRIMARY_BTN}
+            >
+              Add sold offers
+            </button>
+          </Tooltip>
           {/* Copies that were never listed (#2021): one set with its own price, no offer made. */}
-          <Tooltip content="Sell copies that are on no offer — picked from stock, they become one set on this sale with the price you type">
+          <Tooltip content="Copies sold without an offer — at a fair, to a friend, from a message — picked from stock as one set at the price you type">
             <button
               type="button"
               onClick={() => {
@@ -1125,11 +1140,11 @@ export function SaleDetailPanel({
               disabled={isPending}
               style={SECONDARY_BTN}
             >
-              Add copies
+              Add unlisted copies
             </button>
           </Tooltip>
           {/* Copies given away on top of the order (#2408), proposed cheapest first. */}
-          <Tooltip content="Put copies into the parcel for free — the sale proposes the cheapest within a count and a budget">
+          <Tooltip content="Stamps put into the parcel for nothing, on top of the order — the cheapest are proposed within a count and a budget">
             <button
               type="button"
               onClick={() => {
@@ -1142,17 +1157,6 @@ export function SaleDetailPanel({
               Add free extras
             </button>
           </Tooltip>
-          <button
-            type="button"
-            onClick={() => {
-              setError(undefined);
-              setDialog({ kind: "addLines" });
-            }}
-            disabled={isPending}
-            style={PRIMARY_BTN}
-          >
-            Add sold units
-          </button>
         </div>
       </div>
 

@@ -3313,7 +3313,7 @@ from what has sold, so it clears the moment the offer no longer holds a sold cop
 #### Sold through a sale on another platform
 
 An offer can also sell into a sale on **another** platform — a Facebook buyer taking a stamp you
-listed on Colnect, added from the sale's **Add sold sets** (see
+listed on Colnect, added from the sale's **Add sold offers** (see
 [Sales](sales.md#step-2--add-the-sold-sets)). It becomes **Sold** as above, but its listing is still
 up on its own platform, where nothing ended it. So the offer is flagged **Close on Colnect** — on its
 row, on its screen, under **Needs action** and in the bell. End the listing on that platform, then
@@ -3884,7 +3884,7 @@ Ticking nothing is not a sale: a buyer who takes nothing has declined, so use **
 
 The proposal's screen then links to its sale (*sold in sale #12 on Facebook*), and the sale's screen
 says *from proposal #4*. A proposal's lots can join a sale on another platform — and so can any offer:
-**Add sold sets** on a sale's screen lists sets from offers on every platform (see
+**Add sold offers** on a sale's screen lists sets from offers on every platform (see
 [Sales](sales.md#step-2--add-the-sold-sets)).
 
 Your assistant can put a proposal together, price it, convert it and delete it for you through the

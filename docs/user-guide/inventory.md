@@ -2120,7 +2120,7 @@ that sale at the top, marked **Last used**, while it is still open: type the pri
 
 A ticked copy that is also in an offer can be sold this way; that offer is then flagged **Needs
 action**, as when a copy sells under another listing. Removing the set from the sale puts its copies
-back in stock. The same can be done from the sale's own screen with **Add copies** — see [selling
+back in stock. The same can be done from the sale's own screen with **Add unlisted copies** — see [selling
 copies that are on no offer](sales.md#selling-copies-that-are-on-no-offer).
 
 ## A collage of copies for a buyer

@@ -111,7 +111,7 @@ export function useSellableOffers(
 }
 
 /** What a sale on `salePlatformId` can take (#2343): sellable offers on every platform, those on
- * another platform left out while in active bidding there. For *Add sold sets*. */
+ * another platform left out while in active bidding there. For *Add sold offers*. */
 export function useSaleSellableOffers(collectionId: string, salePlatformId: string) {
   return useQuery<SellableOffer[]>({
     queryKey: ["sales", collectionId, "sellable-offers", "for-sale", salePlatformId] as const,

@@ -78,7 +78,7 @@ second listing is still up, and a marketplace taking an order for it is the doub
 warning about.
 
 **Sold — listing still up** — red. An offer that sold here through a sale on **another** platform —
-a Colnect listing a Facebook buyer took, added from the sale's **Add sold sets** — whose listing is
+a Colnect listing a Facebook buyer took, added from the sale's **Add sold offers** — whose listing is
 still up on its own platform, where nothing ended it. A buyer there can still take what has gone, so
 it is red. The row says which platform to close it on and ages from when it sold; oldest first. It
 leaves only when you end the listing there and press **Listing closed** on the offer's screen
