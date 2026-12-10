@@ -36,7 +36,9 @@ import {
   type AnnotationKind,
   type AnnotationStyle,
   type MarksHistory,
+  type PerforationHoles,
   type SnapshotMark,
+  MAX_PERFORATION_HOLES,
 } from "@/lib/annotations";
 import type { Box } from "@/lib/scan-boxes";
 import { AnnotationShapes } from "./annotation-layer";
@@ -73,7 +75,7 @@ import {
   type StampSize,
 } from "@/lib/stamp-size";
 import { usePublishSizeProposal } from "./measured-size";
-import { countTeethBetweenMarks, type Pixels } from "@/lib/scan-perf-count";
+import { countTeethBetweenMarks, locateHoles, type Pixels } from "@/lib/scan-perf-count";
 import {
   DEFAULT_WATERMARK_CHANNEL,
   DEFAULT_WATERMARK_STRENGTH,
@@ -874,7 +876,52 @@ export interface ViewerState {
   dpiText: string;
   teethText: string;
   teethSource: TeethSource;
+  /** The holes the last count found (#2971), with the run and count they belong to. */
+  holes?: FoundHoles | null;
   watermark: { on: boolean; channel: WatermarkChannel; strength: number };
+}
+
+/**
+ * The holes a count found along a run (#2971), in scan pixels, kept with the run and the count they
+ * were read for — so they are drawn only while that run and that count are the ones on screen, and a
+ * count that lands after the line has moved on draws nothing.
+ */
+interface FoundHoles {
+  a: ScanPoint;
+  b: ScanPoint;
+  teeth: number;
+  at: ScanPoint[];
+}
+
+function samePoint(p: ScanPoint, q: ScanPoint): boolean {
+  return Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6;
+}
+
+/**
+ * The holes a perforation run shows (#2971): where the count found them while the field holds that
+ * count, or — for a count typed by hand, or one the picture could not give — that count laid evenly
+ * between the marks, so a wrong figure shows as rings drifting off the holes. None while a count is
+ * running or the field holds no count.
+ */
+function perforationHolesFor(
+  marks: { a: ScanPoint; b: ScanPoint },
+  teeth: number | null,
+  source: TeethSource,
+  found: FoundHoles | null
+): PerforationHoles | null {
+  if (teeth === null || source === "counting") return null;
+  if (!(Math.hypot(marks.b.x - marks.a.x, marks.b.y - marks.a.y) > 0)) return null;
+  if (source === "counted") {
+    return found && found.teeth === teeth && samePoint(found.a, marks.a) && samePoint(found.b, marks.b)
+      ? { at: found.at, counted: true }
+      : null;
+  }
+  if (teeth + 1 > MAX_PERFORATION_HOLES) return null;
+  const at = Array.from({ length: teeth + 1 }, (_, j) => ({
+    x: marks.a.x + ((marks.b.x - marks.a.x) * j) / teeth,
+    y: marks.a.y + ((marks.b.y - marks.a.y) * j) / teeth,
+  }));
+  return { at, counted: false };
 }
 
 export function TileZoomView({
@@ -1262,6 +1309,7 @@ export function TileZoomView({
   const [teethText, setTeethText] = useState(carried?.teethText ?? "10");
   const [teethSource, setTeethSource] = useState<TeethSource>(carried?.teethSource ?? "typed");
   const teeth = parseToothCount(teethText);
+  const [foundHoles, setFoundHoles] = useState<FoundHoles | null>(carried?.holes ?? null);
 
   /** Space is the hand tool while a measuring tool is down, exactly as in the cut editor — one
    * habit across both scan surfaces rather than two. */
@@ -1356,8 +1404,9 @@ export function TileZoomView({
    * *absolute* and do not, which is why the length keeps coming from the marks in scan pixels
    * against the stated resolution (#598) and never from here. Two numbers, two sources, on purpose.
    *
-   * Nothing is drawn from this and the marks are never moved: a count that nudged the line would
-   * also move the length it is dividing, which is the one thing the collector placed by hand.
+   * The marks are never moved: a count that nudged the line would also move the length it is
+   * dividing, which is the one thing the collector placed by hand. What *is* drawn from it is where
+   * the holes lie (#2971, `locateHoles`) — rings beside the line, which leave it where it was put.
    */
   /** The decoded picture the count reads, kept per photo so pressing **Count** again — or measuring
    * a second run on the same side — does not fetch and decode it a second time. */
@@ -1483,6 +1532,24 @@ export function TileZoomView({
         setTeethSource(found.reason);
         return;
       }
+      // The holes the count was read from, back in scan pixels — the strip's origin added back and
+      // the photo's scale divided out, the inverse of the mapping above.
+      const holes = locateHoles({
+        image: pixels,
+        a: { x: a.x - x0, y: a.y - y0 },
+        b: { x: b.x - x0, y: b.y - y0 },
+        teeth: found.teeth,
+      });
+      setFoundHoles(
+        holes && holes.length <= MAX_PERFORATION_HOLES
+          ? {
+              a: m.a,
+              b: m.b,
+              teeth: found.teeth,
+              at: holes.map((p) => ({ x: (p.x + x0) / ratio, y: (p.y + y0) / ratio })),
+            }
+          : null
+      );
       setTeethText(String(found.teeth));
       setTeethSource("counted");
     },
@@ -1747,6 +1814,7 @@ export function TileZoomView({
     dpiText,
     teethText,
     teethSource: teethSource === "counting" ? "typed" : teethSource,
+    holes: foundHoles,
     watermark: { on: chosenWatermark, channel: watermarkChannel, strength: watermarkStrength },
   });
 
@@ -1788,6 +1856,7 @@ export function TileZoomView({
     setDpiText(state.dpiText);
     setTeethText(state.teethText);
     setTeethSource(state.teethSource);
+    setFoundHoles(state.holes ?? null);
     setChosenWatermark(state.watermark.on);
     setWatermarkChannel(state.watermark.channel);
     setWatermarkStrength(state.watermark.strength);
@@ -1800,6 +1869,10 @@ export function TileZoomView({
   if (!current) return null;
 
   const atActualSize = ready && Math.abs(view.scale - 1) < 1e-6;
+
+  /** The holes the perforation run shows (#2971) — on screen, and in a snapshot taken of it. */
+  const perforationHoles =
+    tool === "perforation" && marks ? perforationHolesFor(marks, teeth, teethSource, foundHoles) : null;
 
   /** Keep what is on screen (#674). The measurement standing on the bar goes in with the marks, as
    * the figure the bar shows — scale and all — so a snapshot of a gauge is never a line with a bare
@@ -1817,6 +1890,8 @@ export function TileZoomView({
         label: reading.text,
         // Drawn as it stands on screen: in the settings of the moment, like the next mark.
         style: annotationStyle,
+        // The holes go in with the run (#2971): what is on screen is what is kept.
+        ...(perforationHoles ? { holes: perforationHoles } : {}),
       });
     }
     setSnapshot({ region, marks: kept, viewScale: view.scale });
@@ -2148,7 +2223,10 @@ export function TileZoomView({
                 scale={view.scale}
               />
               {measuring && marks && tool !== "text" && (
-                <AnnotationShapes marks={[dragMark(tool, marks, scale, annotationStyle)]} scale={view.scale} />
+                <AnnotationShapes
+                  marks={[dragMark(tool, marks, scale, annotationStyle, perforationHoles)]}
+                  scale={view.scale}
+                />
               )}
               {/* The selected mark (#1342), outlined on screen only — a snapshot never shows it. */}
               {selectedMark && <SelectionOutline box={annotationBounds(selectedMark, view.scale)} scale={view.scale} />}
@@ -2637,7 +2715,8 @@ function dragMark(
   tool: MeasureTool,
   marks: { a: ScanPoint; b: ScanPoint },
   scale: MeasureScale | null,
-  style: AnnotationStyle
+  style: AnnotationStyle,
+  holes: PerforationHoles | null = null
 ): SnapshotMark {
   const { a, b } = marks;
   if (tool === "ellipse" || tool === "line") return { kind: tool, a, b, style };
@@ -2647,7 +2726,7 @@ function dragMark(
       : { kind: "rulerMark", a, b, scale: { x: scale.x, y: scale.y }, style };
   }
   if (tool === "size") return { kind: "box", a, b, label: "", style };
-  return { kind: "distance", a, b, label: "", style };
+  return holes ? { kind: "distance", a, b, label: "", style, holes } : { kind: "distance", a, b, label: "", style };
 }
 
 /** How far the pointer may travel between down and up, in screen pixels, for the press to be a click
