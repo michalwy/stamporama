@@ -1,0 +1,758 @@
+// Pricing strategies (#2950, #2951; ADR-0085) — the pure half: what a strategy is, whether a
+// document is one, and how it turns an offer's figures into a price. No Prisma, so `test:unit`
+// holds it, and the editor runs the very same evaluation in the browser as the server does when it
+// writes.
+//
+// A strategy is **one decision tree**, kept as a versioned JSON document. An inner node asks one or
+// more questions joined by *and* and has a *yes* and a *no* branch; a leaf sets the price or leaves
+// the offer as it is. The ordered rule list the collector mostly works in is a *view* of such a tree
+// (`pricing-strategy-list.ts`), not a second model — the owner's decision of 2026-12-10.
+//
+// Three rules run through the module:
+//
+// - **The last step is not in the document.** Whatever a strategy says, its result is raised to the
+//   platform's minimum price by {@link evaluatePricingStrategy} itself, so a strategy without that
+//   step cannot be written (the owner: in no case does a price go below the minimum).
+// - **What cannot be told skips the offer.** A question about a Colnect market that was not read, or
+//   a comparison with a figure the offer lacks, has no answer — and an offer is then left unpriced
+//   with the reason, never priced down the wrong branch. An unread market is never *no offers*. A
+//   strategy that wants to decide such a case asks about it directly (*was not read yet*, *is not
+//   linked*, *a figure is missing*), and those questions always have an answer.
+// - **Money is counted in cents.** Every figure is a two-decimal string in the offer's currency, as
+//   the price strip holds them; nothing here goes through a float sum.
+
+import { atLeastMinimum } from "./price-floor";
+
+// ── The figures ────────────────────────────────────────────────────────────────────────────────────
+
+/** The figures a strategy can read — the ones a Listing row's price strip shows. */
+export const PRICING_FIGURES = [
+  "minimum",
+  "catalogue",
+  "estimated",
+  "market",
+  "colnectLowest",
+  "colnectMedian",
+  "cost",
+  "current",
+] as const;
+
+export type PricingFigure = (typeof PRICING_FIGURES)[number];
+
+export const PRICING_FIGURE_LABEL: Record<PricingFigure, string> = {
+  minimum: "Minimum",
+  catalogue: "Catalogue",
+  estimated: "Estimated",
+  market: "Market",
+  colnectLowest: "Colnect lowest",
+  colnectMedian: "Colnect median",
+  cost: "Cost",
+  current: "Current price",
+};
+
+/**
+ * What is known of an offer's Colnect market, for pricing.
+ *
+ * The last three are *knowledge*: the market was read for every stamp of the offer, in the offer's
+ * condition. The others say why nothing can be said — and a question about offers then has no answer.
+ *
+ * - `not-colnect` — the offer is on another platform; it has no Colnect market.
+ * - `not-linked` — a stamp of the offer has no Colnect link.
+ * - `variant-unknown` — which variant a stamp lists under is not known yet (#617, #2905).
+ * - `not-read` — never read, or the last read does not hold every stamp.
+ * - `unclear` — a stamp's condition maps to no Colnect grade, or to several.
+ */
+export type ColnectPricingState =
+  | "not-colnect"
+  | "not-linked"
+  | "variant-unknown"
+  | "not-read"
+  | "unclear"
+  | "no-offers"
+  | "some-stamps"
+  | "every-stamp";
+
+/** The states in which nothing can be said of the offers on Colnect. */
+export type ColnectGapState = Exclude<ColnectPricingState, "no-offers" | "some-stamps" | "every-stamp">;
+
+const COLNECT_KNOWLEDGE: readonly ColnectPricingState[] = ["no-offers", "some-stamps", "every-stamp"];
+
+function isColnectGap(state: ColnectPricingState): state is ColnectGapState {
+  return !COLNECT_KNOWLEDGE.includes(state);
+}
+
+/** What a strategy is evaluated on: one offer, as its Listing row shows it. */
+export interface PricingFacts {
+  /** Two-decimal strings in the offer's currency; null for a figure the offer does not have. The two
+   *  Colnect figures are set only while {@link colnect} is `some-stamps` or `every-stamp`. */
+  figures: Record<PricingFigure, string | null>;
+  colnect: ColnectPricingState;
+  /** The offer holds more than one stamp. */
+  isSet: boolean;
+}
+
+// ── The document ───────────────────────────────────────────────────────────────────────────────────
+
+/** What a question can ask of the Colnect market. */
+export const COLNECT_QUESTIONS = ["no-offers", "some-stamps", "every-stamp", "not-read", "not-linked"] as const;
+export type ColnectQuestion = (typeof COLNECT_QUESTIONS)[number];
+
+export const COMPARE_OPS = ["above", "below", "at-least", "at-most"] as const;
+export type CompareOp = (typeof COMPARE_OPS)[number];
+
+export const OFFER_QUESTIONS = ["set", "single", "priced", "unpriced"] as const;
+export type OfferQuestion = (typeof OFFER_QUESTIONS)[number];
+
+/** The right side of a comparison: another figure, or an amount typed into the rule. */
+export type CompareOperand = { figure: PricingFigure } | { amount: string };
+
+/** One question of a rule. */
+export type PricingTest =
+  | { kind: "colnect"; is: ColnectQuestion }
+  | { kind: "compare"; left: PricingFigure; op: CompareOp; right: CompareOperand }
+  | { kind: "known"; figure: PricingFigure; known: boolean }
+  | { kind: "offer"; is: OfferQuestion };
+
+export const PRICE_CHANGES = ["minus-amount", "plus-amount", "minus-percent", "plus-percent", "percent-of"] as const;
+export type PriceChangeKind = (typeof PRICE_CHANGES)[number];
+
+/** How a price's figure is changed. `value` is an amount in the offer's currency for the two
+ *  `-amount` kinds and a percentage for the rest, as a decimal string of at most two places. */
+export interface PriceChange {
+  kind: PriceChangeKind;
+  value: string;
+}
+
+/** How a leaf builds a price: one figure, optionally changed, optionally kept within others. */
+export interface PriceRecipe {
+  base: PricingFigure;
+  change?: PriceChange;
+  /** The price is lowered to the lowest of these where it is above it. */
+  notAbove?: PricingFigure[];
+  /** Then raised to the highest of these where it is below it. */
+  notBelow?: PricingFigure[];
+}
+
+export interface PricingIfNode {
+  type: "if";
+  id: string;
+  /** Joined by *and*: the node says *yes* only when every question does. */
+  all: PricingTest[];
+  yes: PricingNode;
+  no: PricingNode;
+}
+
+export interface PricingPriceNode {
+  type: "price";
+  id: string;
+  price: PriceRecipe;
+}
+
+/** Leave the offer as it is — a branch the collector prices by hand. */
+export interface PricingKeepNode {
+  type: "keep";
+  id: string;
+}
+
+export type PricingLeafNode = PricingPriceNode | PricingKeepNode;
+export type PricingNode = PricingIfNode | PricingLeafNode;
+
+export interface PricingStrategyDoc {
+  v: 1;
+  root: PricingNode;
+}
+
+/** Bounds on a document: generous for a hand-built strategy, small enough that one sent by a client
+ *  cannot be made expensive to walk. */
+export const PRICING_LIMITS = {
+  questions: 60,
+  testsPerQuestion: 6,
+  limitsPerPrice: 4,
+} as const;
+
+// ── Is it a strategy? ──────────────────────────────────────────────────────────────────────────────
+
+const ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+const AMOUNT_PATTERN = /^\d{1,7}(\.\d{1,2})?$/;
+
+function isFigure(value: unknown): value is PricingFigure {
+  return typeof value === "string" && (PRICING_FIGURES as readonly string[]).includes(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasOnly(record: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(record).every((k) => keys.includes(k));
+}
+
+/** A typed amount or percentage: digits with at most two decimals, above zero. */
+function isPositiveDecimal(value: unknown): value is string {
+  return typeof value === "string" && AMOUNT_PATTERN.test(value) && Number(value) > 0;
+}
+
+function parseTest(raw: unknown): PricingTest | string {
+  if (!isRecord(raw)) return "A question is not an object.";
+  switch (raw.kind) {
+    case "colnect":
+      if (!hasOnly(raw, ["kind", "is"]) || !(COLNECT_QUESTIONS as readonly unknown[]).includes(raw.is)) {
+        return "A Colnect question asks something unknown.";
+      }
+      return { kind: "colnect", is: raw.is as ColnectQuestion };
+    case "compare": {
+      if (!hasOnly(raw, ["kind", "left", "op", "right"]) || !isFigure(raw.left)) {
+        return "A comparison names an unknown figure.";
+      }
+      if (!(COMPARE_OPS as readonly unknown[]).includes(raw.op)) return "A comparison has an unknown operator.";
+      const right = raw.right;
+      if (!isRecord(right)) return "A comparison has nothing on its right side.";
+      if (hasOnly(right, ["figure"]) && isFigure(right.figure)) {
+        return { kind: "compare", left: raw.left, op: raw.op as CompareOp, right: { figure: right.figure } };
+      }
+      if (hasOnly(right, ["amount"]) && isPositiveDecimal(right.amount)) {
+        return { kind: "compare", left: raw.left, op: raw.op as CompareOp, right: { amount: right.amount } };
+      }
+      return "A comparison's right side is neither a figure nor an amount.";
+    }
+    case "known":
+      if (!hasOnly(raw, ["kind", "figure", "known"]) || !isFigure(raw.figure) || typeof raw.known !== "boolean") {
+        return "A question about a figure being known is malformed.";
+      }
+      return { kind: "known", figure: raw.figure, known: raw.known };
+    case "offer":
+      if (!hasOnly(raw, ["kind", "is"]) || !(OFFER_QUESTIONS as readonly unknown[]).includes(raw.is)) {
+        return "A question about the offer asks something unknown.";
+      }
+      return { kind: "offer", is: raw.is as OfferQuestion };
+    default:
+      return "A question is of an unknown kind.";
+  }
+}
+
+function parseChange(raw: unknown): PriceChange | string {
+  if (!isRecord(raw) || !hasOnly(raw, ["kind", "value"])) return "A price change is malformed.";
+  if (!(PRICE_CHANGES as readonly unknown[]).includes(raw.kind)) return "A price change is of an unknown kind.";
+  if (!isPositiveDecimal(raw.value)) return "A price change needs an amount above zero, with at most two decimals.";
+  const kind = raw.kind as PriceChangeKind;
+  if (kind === "minus-percent" && Number(raw.value) >= 100) return "A price cannot be cut by 100% or more.";
+  if (kind !== "minus-amount" && kind !== "plus-amount" && Number(raw.value) > 1000) {
+    return "A percentage cannot be above 1000.";
+  }
+  return { kind, value: raw.value };
+}
+
+function parseLimits(raw: unknown, what: string): PricingFigure[] | string | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.length > PRICING_LIMITS.limitsPerPrice || !raw.every(isFigure)) {
+    return `A price's "${what}" figures are malformed.`;
+  }
+  if (new Set(raw).size !== raw.length) return `A price names a "${what}" figure twice.`;
+  return raw.length > 0 ? [...raw] : undefined;
+}
+
+function parseRecipe(raw: unknown): PriceRecipe | string {
+  if (!isRecord(raw) || !hasOnly(raw, ["base", "change", "notAbove", "notBelow"])) return "A price is malformed.";
+  if (!isFigure(raw.base)) return "A price starts from an unknown figure.";
+  const recipe: PriceRecipe = { base: raw.base };
+  if (raw.change !== undefined) {
+    const change = parseChange(raw.change);
+    if (typeof change === "string") return change;
+    recipe.change = change;
+  }
+  const notAbove = parseLimits(raw.notAbove, "not above");
+  if (typeof notAbove === "string") return notAbove;
+  if (notAbove) recipe.notAbove = notAbove;
+  const notBelow = parseLimits(raw.notBelow, "not below");
+  if (typeof notBelow === "string") return notBelow;
+  if (notBelow) recipe.notBelow = notBelow;
+  return recipe;
+}
+
+/**
+ * The document, or why it is not one. All-or-nothing: a strategy with one unreadable node is not
+ * trimmed to the readable rest, because a strategy quietly missing a branch prices offers by a rule
+ * nobody wrote. An unknown version is refused the same way — a future shape is one to open with the
+ * build that wrote it, not to misread.
+ *
+ * What comes back is a fresh object holding only what the shape names, so nothing a client sent
+ * rides along into storage.
+ */
+export function parsePricingStrategy(raw: unknown): { ok: true; doc: PricingStrategyDoc } | { ok: false; error: string } {
+  if (!isRecord(raw) || raw.v !== 1 || !hasOnly(raw, ["v", "root"])) {
+    return { ok: false, error: "This is not a pricing strategy this version can read." };
+  }
+  const ids = new Set<string>();
+  let questions = 0;
+  // Iterative, so a document built to be deep cannot overflow the stack before the count refuses it.
+  const fail = (error: string) => ({ ok: false as const, error });
+  interface Slot {
+    raw: unknown;
+    put: (node: PricingNode) => void;
+  }
+  let root: PricingNode | null = null;
+  const pending: Slot[] = [{ raw: raw.root, put: (node) => (root = node) }];
+  while (pending.length > 0) {
+    const slot = pending.pop()!;
+    const node = slot.raw;
+    if (!isRecord(node)) return fail("A block is not an object.");
+    if (typeof node.id !== "string" || !ID_PATTERN.test(node.id)) return fail("A block has no usable id.");
+    if (ids.has(node.id)) return fail("Two blocks share an id.");
+    ids.add(node.id);
+    if (node.type === "keep") {
+      if (!hasOnly(node, ["type", "id"])) return fail("A block is malformed.");
+      slot.put({ type: "keep", id: node.id });
+    } else if (node.type === "price") {
+      if (!hasOnly(node, ["type", "id", "price"])) return fail("A block is malformed.");
+      const price = parseRecipe(node.price);
+      if (typeof price === "string") return fail(price);
+      slot.put({ type: "price", id: node.id, price });
+    } else if (node.type === "if") {
+      if (!hasOnly(node, ["type", "id", "all", "yes", "no"])) return fail("A block is malformed.");
+      questions += 1;
+      if (questions > PRICING_LIMITS.questions) {
+        return fail(`A strategy holds at most ${PRICING_LIMITS.questions} questions.`);
+      }
+      if (!Array.isArray(node.all) || node.all.length === 0 || node.all.length > PRICING_LIMITS.testsPerQuestion) {
+        return fail(`A rule asks between one and ${PRICING_LIMITS.testsPerQuestion} questions.`);
+      }
+      const all: PricingTest[] = [];
+      for (const rawTest of node.all) {
+        const test = parseTest(rawTest);
+        if (typeof test === "string") return fail(test);
+        all.push(test);
+      }
+      // The branches are filled in as they are read; the casts stand for "not read yet".
+      const parsed: PricingIfNode = {
+        type: "if",
+        id: node.id,
+        all,
+        yes: null as unknown as PricingNode,
+        no: null as unknown as PricingNode,
+      };
+      slot.put(parsed);
+      pending.push({ raw: node.yes, put: (n) => (parsed.yes = n) }, { raw: node.no, put: (n) => (parsed.no = n) });
+    } else {
+      return fail("A block is of an unknown kind.");
+    }
+  }
+  return { ok: true, doc: { v: 1, root: root! } };
+}
+
+/** Every node of a strategy, the root first, a question before its branches (*yes* before *no*). */
+export function pricingNodes(doc: PricingStrategyDoc): PricingNode[] {
+  const out: PricingNode[] = [];
+  const pending: PricingNode[] = [doc.root];
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    out.push(node);
+    if (node.type === "if") pending.push(node.no, node.yes);
+  }
+  return out;
+}
+
+// ── Running it ─────────────────────────────────────────────────────────────────────────────────────
+
+export type PricingAnswer = "yes" | "no" | "unknown";
+
+/** Why an offer could not be priced. */
+export type PricingSkipReason =
+  /** The Colnect market cannot be asked about. */
+  | { code: "colnect"; state: ColnectGapState }
+  /** The offer lacks a figure the strategy reached for. */
+  | { code: "no-figure"; figure: PricingFigure; colnect: ColnectPricingState }
+  /** The figure a price starts from is zero — a cost of nothing, say — and zero is no price. */
+  | { code: "zero"; figure: PricingFigure };
+
+/** One question's answer, with the figures it compared where it compared any. */
+export interface PricingTestResult {
+  answer: PricingAnswer;
+  /** `0.54 vs 0.80` on a comparison that had both sides. */
+  detail: string | null;
+  /** Set on `unknown`: what was missing. */
+  reason: PricingSkipReason | null;
+}
+
+/** One question block on the way. */
+export interface PricingPathStep {
+  nodeId: string;
+  answer: PricingAnswer;
+  tests: PricingTestResult[];
+}
+
+/** How a price was reached, in order. Every `value` is the price after that step. */
+export type PriceStep =
+  | { kind: "base"; figure: PricingFigure; value: string }
+  | { kind: "change"; change: PriceChange; value: string }
+  | { kind: "not-above"; figure: PricingFigure; value: string }
+  | { kind: "not-below"; figure: PricingFigure; value: string };
+
+export type PricingOutcome =
+  | {
+      kind: "price";
+      /** What the offer is to be priced at: {@link computed}, raised to the minimum where it is under it. */
+      price: string;
+      /** What the strategy's own rules gave, before the minimum. */
+      computed: string;
+      /** The minimum replaced the computed figure. */
+      raised: boolean;
+      leafId: string;
+      path: PricingPathStep[];
+      steps: PriceStep[];
+    }
+  | { kind: "keep"; leafId: string; path: PricingPathStep[] }
+  | { kind: "skip"; nodeId: string; reason: PricingSkipReason; path: PricingPathStep[] };
+
+/** Integer cents of a two-decimal string. */
+function cents(amount: string): number {
+  return Math.round(Number(amount) * 100 + 1e-9);
+}
+
+function fromCents(c: number): string {
+  return (c / 100).toFixed(2);
+}
+
+/** A percentage of at most two decimals as hundredths of a percent. */
+function basisPoints(percent: string): number {
+  return Math.round(Number(percent) * 100 + 1e-9);
+}
+
+/** `share` of `amountCents`, to the cent, half up. */
+function shareOf(amountCents: number, percent: string): number {
+  return Math.floor((amountCents * basisPoints(percent) + 5000) / 10000);
+}
+
+function missing(figure: PricingFigure, facts: PricingFacts): PricingSkipReason {
+  // A Colnect figure is missing *because* of the market's state, and that is the reason worth
+  // giving: "the market was not read" says what to do, "no Colnect lowest" does not.
+  if ((figure === "colnectLowest" || figure === "colnectMedian") && isColnectGap(facts.colnect)) {
+    return { code: "colnect", state: facts.colnect };
+  }
+  return { code: "no-figure", figure, colnect: facts.colnect };
+}
+
+function answer(value: boolean): PricingTestResult {
+  return { answer: value ? "yes" : "no", detail: null, reason: null };
+}
+
+function runTest(test: PricingTest, facts: PricingFacts): PricingTestResult {
+  switch (test.kind) {
+    case "colnect": {
+      // Asking about the gap itself always has an answer.
+      if (test.is === "not-read" || test.is === "not-linked") return answer(facts.colnect === test.is);
+      if (isColnectGap(facts.colnect)) {
+        return { answer: "unknown", detail: null, reason: { code: "colnect", state: facts.colnect } };
+      }
+      return answer(facts.colnect === test.is);
+    }
+    case "known":
+      return answer((facts.figures[test.figure] !== null) === test.known);
+    case "offer":
+      if (test.is === "set" || test.is === "single") return answer(facts.isSet === (test.is === "set"));
+      return answer((facts.figures.current !== null) === (test.is === "priced"));
+    case "compare": {
+      const left = facts.figures[test.left];
+      if (left === null) return { answer: "unknown", detail: null, reason: missing(test.left, facts) };
+      let right: string;
+      if ("figure" in test.right) {
+        const value = facts.figures[test.right.figure];
+        if (value === null) return { answer: "unknown", detail: null, reason: missing(test.right.figure, facts) };
+        right = value;
+      } else {
+        right = fromCents(cents(test.right.amount));
+      }
+      const a = cents(left);
+      const b = cents(right);
+      const holds = test.op === "above" ? a > b : test.op === "below" ? a < b : test.op === "at-least" ? a >= b : a <= b;
+      return { answer: holds ? "yes" : "no", detail: `${fromCents(a)} vs ${fromCents(b)}`, reason: null };
+    }
+  }
+}
+
+/** Several questions joined by *and*: one *no* settles it whatever the others cannot tell; without
+ *  one, a question that cannot tell leaves the whole block unable to. */
+function runQuestions(tests: readonly PricingTest[], facts: PricingFacts): { answer: PricingAnswer; tests: PricingTestResult[] } {
+  const results = tests.map((test) => runTest(test, facts));
+  const overall: PricingAnswer = results.some((r) => r.answer === "no")
+    ? "no"
+    : results.some((r) => r.answer === "unknown")
+      ? "unknown"
+      : "yes";
+  return { answer: overall, tests: results };
+}
+
+/** The smallest cut or rise a percentage makes: a cent, so `− 1%` of a cheap stamp still undercuts. */
+const SMALLEST_STEP_CENTS = 1;
+
+function runRecipe(
+  recipe: PriceRecipe,
+  facts: PricingFacts
+): { ok: true; computed: string; steps: PriceStep[] } | { ok: false; reason: PricingSkipReason } {
+  const base = facts.figures[recipe.base];
+  if (base === null) return { ok: false, reason: missing(recipe.base, facts) };
+  let value = cents(base);
+  // Copies that cost nothing are a known cost (#1843), but pricing at it would be setting no price.
+  if (value <= 0) return { ok: false, reason: { code: "zero", figure: recipe.base } };
+  const steps: PriceStep[] = [{ kind: "base", figure: recipe.base, value: fromCents(value) }];
+  if (recipe.change) {
+    const { kind, value: by } = recipe.change;
+    if (kind === "minus-amount") value -= cents(by);
+    else if (kind === "plus-amount") value += cents(by);
+    else if (kind === "minus-percent") value -= Math.max(SMALLEST_STEP_CENTS, shareOf(value, by));
+    else if (kind === "plus-percent") value += Math.max(SMALLEST_STEP_CENTS, shareOf(value, by));
+    else value = shareOf(value, by);
+    // Never below a cent: an offer cannot be listed for nothing (`priceUnder`'s rule, #2454).
+    value = Math.max(1, value);
+    steps.push({ kind: "change", change: recipe.change, value: fromCents(value) });
+  }
+  for (const figure of recipe.notAbove ?? []) {
+    const limit = facts.figures[figure];
+    // A limit the offer does not have is a rule that cannot be kept, so the offer is not priced.
+    if (limit === null) return { ok: false, reason: missing(figure, facts) };
+    if (value > cents(limit)) {
+      value = Math.max(1, cents(limit));
+      steps.push({ kind: "not-above", figure, value: fromCents(value) });
+    }
+  }
+  for (const figure of recipe.notBelow ?? []) {
+    const limit = facts.figures[figure];
+    if (limit === null) return { ok: false, reason: missing(figure, facts) };
+    if (value < cents(limit)) {
+      value = cents(limit);
+      steps.push({ kind: "not-below", figure, value: fromCents(value) });
+    }
+  }
+  return { ok: true, computed: fromCents(value), steps };
+}
+
+/**
+ * What a strategy says of one offer: a price with the way to it, *leave it*, or a skip with the
+ * reason. The price is already raised to the minimum — the one step no strategy can leave out.
+ */
+export function evaluatePricingStrategy(doc: PricingStrategyDoc, facts: PricingFacts): PricingOutcome {
+  const path: PricingPathStep[] = [];
+  let node = doc.root;
+  while (node.type === "if") {
+    const asked = runQuestions(node.all, facts);
+    path.push({ nodeId: node.id, answer: asked.answer, tests: asked.tests });
+    if (asked.answer === "unknown") {
+      const reason = asked.tests.find((t) => t.answer === "unknown")!.reason!;
+      return { kind: "skip", nodeId: node.id, reason, path };
+    }
+    node = asked.answer === "yes" ? node.yes : node.no;
+  }
+  if (node.type === "keep") return { kind: "keep", leafId: node.id, path };
+  const built = runRecipe(node.price, facts);
+  if (!built.ok) return { kind: "skip", nodeId: node.id, reason: built.reason, path };
+  const floored = atLeastMinimum(built.computed, facts.figures.minimum);
+  return {
+    kind: "price",
+    price: floored.price,
+    computed: built.computed,
+    raised: floored.raised,
+    leafId: node.id,
+    path,
+    steps: built.steps,
+  };
+}
+
+// ── Saying it ──────────────────────────────────────────────────────────────────────────────────────
+
+/** A Colnect question as the editor's dropdown names it, after *Colnect market*. */
+export const COLNECT_QUESTION_LABEL: Record<ColnectQuestion, string> = {
+  "no-offers": "has no offers",
+  "some-stamps": "has offers for some stamps only",
+  "every-stamp": "has offers for every stamp",
+  "not-read": "was not read yet",
+  "not-linked": "is not linked",
+};
+
+const COLNECT_SENTENCE: Record<ColnectQuestion, [yes: string, no: string]> = {
+  "no-offers": ["Colnect has no offers", "Colnect has offers"],
+  "some-stamps": ["Colnect has offers for some stamps only", "Colnect does not have offers for some stamps only"],
+  "every-stamp": ["Colnect has offers for every stamp", "Colnect does not have offers for every stamp"],
+  "not-read": ["The Colnect market was not read yet", "The Colnect market was read"],
+  "not-linked": ["A stamp is not linked to Colnect", "Every stamp is linked to Colnect"],
+};
+
+export const COMPARE_OP_LABEL: Record<CompareOp, string> = {
+  above: "is above",
+  below: "is below",
+  "at-least": "is at least",
+  "at-most": "is at most",
+};
+
+/** The opposite of each comparison, in words — `not above` is `at most`. */
+const COMPARE_OP_OPPOSITE: Record<CompareOp, CompareOp> = {
+  above: "at-most",
+  below: "at-least",
+  "at-least": "below",
+  "at-most": "above",
+};
+
+export const OFFER_QUESTION_LABEL: Record<OfferQuestion, string> = {
+  set: "is a set",
+  single: "is a single stamp",
+  priced: "already has a price",
+  unpriced: "has no price yet",
+};
+
+const OFFER_QUESTION_OPPOSITE: Record<OfferQuestion, OfferQuestion> = {
+  set: "single",
+  single: "set",
+  priced: "unpriced",
+  unpriced: "priced",
+};
+
+function operandText(operand: CompareOperand): string {
+  return "figure" in operand ? PRICING_FIGURE_LABEL[operand.figure] : fromCents(cents(operand.amount));
+}
+
+/** A question as a sentence — or, `negated`, the sentence for its *no* branch. */
+export function describePricingTest(test: PricingTest, negated = false): string {
+  switch (test.kind) {
+    case "colnect":
+      return COLNECT_SENTENCE[test.is][negated ? 1 : 0];
+    case "compare": {
+      const op = negated ? COMPARE_OP_OPPOSITE[test.op] : test.op;
+      return `${PRICING_FIGURE_LABEL[test.left]} ${COMPARE_OP_LABEL[op]} ${operandText(test.right)}`;
+    }
+    case "known":
+      return `${PRICING_FIGURE_LABEL[test.figure]} is ${test.known !== negated ? "known" : "missing"}`;
+    case "offer":
+      return `The offer ${OFFER_QUESTION_LABEL[negated ? OFFER_QUESTION_OPPOSITE[test.is] : test.is]}`;
+  }
+}
+
+/** A block's questions as one sentence, joined by *and*. Negated, it is *not all of them*, which only
+ *  a single question has a plain sentence for. */
+export function describePricingQuestions(tests: readonly PricingTest[], negated = false): string {
+  if (!negated) return tests.map((t) => describePricingTest(t)).join(" and ");
+  if (tests.length === 1) return describePricingTest(tests[0], true);
+  return `not (${tests.map((t) => describePricingTest(t)).join(" and ")})`;
+}
+
+/** A percentage without trailing zeros: `5`, `2.5`. */
+function percentText(value: string): string {
+  return String(Number(value));
+}
+
+export function describePriceChange(change: PriceChange): string {
+  switch (change.kind) {
+    case "minus-amount":
+      return `− ${fromCents(cents(change.value))}`;
+    case "plus-amount":
+      return `+ ${fromCents(cents(change.value))}`;
+    case "minus-percent":
+      return `− ${percentText(change.value)}%`;
+    case "plus-percent":
+      return `+ ${percentText(change.value)}%`;
+    case "percent-of":
+      return `× ${percentText(change.value)}%`;
+  }
+}
+
+/** A price as one line: `Colnect lowest − 5%, not above Estimated`. */
+export function describePriceRecipe(recipe: PriceRecipe): string {
+  const parts = [PRICING_FIGURE_LABEL[recipe.base] + (recipe.change ? ` ${describePriceChange(recipe.change)}` : "")];
+  if (recipe.notAbove?.length) parts.push(`not above ${recipe.notAbove.map((f) => PRICING_FIGURE_LABEL[f]).join(" or ")}`);
+  if (recipe.notBelow?.length) parts.push(`not below ${recipe.notBelow.map((f) => PRICING_FIGURE_LABEL[f]).join(" or ")}`);
+  return parts.join(", ");
+}
+
+/** What a leaf does, as one line. */
+export function describePricingLeaf(leaf: PricingLeafNode): string {
+  return leaf.type === "keep" ? "Leave the offer as it is" : describePriceRecipe(leaf.price);
+}
+
+/** How a price was reached: `Colnect lowest 0.45 − 5% = 0.43, not above Estimated 0.40`. */
+export function describePriceSteps(steps: readonly PriceStep[]): string {
+  return steps
+    .map((step) => {
+      switch (step.kind) {
+        case "base":
+          return `${PRICING_FIGURE_LABEL[step.figure]} ${step.value}`;
+        case "change":
+          return ` ${describePriceChange(step.change)} = ${step.value}`;
+        case "not-above":
+          return `, not above ${PRICING_FIGURE_LABEL[step.figure]} ${step.value}`;
+        case "not-below":
+          return `, not below ${PRICING_FIGURE_LABEL[step.figure]} ${step.value}`;
+      }
+    })
+    .join("");
+}
+
+const COLNECT_SKIP_TEXT: Record<ColnectGapState, string> = {
+  "not-colnect": "Not an offer on Colnect, so there is no Colnect market to price from",
+  "not-linked": "A stamp is not linked to Colnect",
+  "variant-unknown": "Which variant it lists under is not known yet, so there is no Colnect market to read",
+  "not-read": "Colnect market not read yet",
+  unclear: "Its condition does not map to one Colnect grade, so the Colnect market cannot be told",
+};
+
+/** Why an offer was skipped, as the preview and the live test say it. */
+export function describePricingSkip(reason: PricingSkipReason): string {
+  if (reason.code === "colnect") return COLNECT_SKIP_TEXT[reason.state];
+  if (reason.code === "zero") return `${PRICING_FIGURE_LABEL[reason.figure]} is zero, which is no price`;
+  if ((reason.figure === "colnectLowest" || reason.figure === "colnectMedian") && reason.colnect === "no-offers") {
+    return `Colnect has no offers, so there is no ${PRICING_FIGURE_LABEL[reason.figure]}`;
+  }
+  if (reason.figure === "estimated") return "No Estimated value";
+  if (reason.figure === "minimum") return "The platform has no Minimum price";
+  if (reason.figure === "current") return "No price yet";
+  return `No ${PRICING_FIGURE_LABEL[reason.figure]} figure`;
+}
+
+/** Whether reading Colnect's market could unblock a skipped offer — what the preview offers to do. */
+export function skipNeedsColnectRead(reason: PricingSkipReason): boolean {
+  return reason.code === "colnect" && reason.state === "not-read";
+}
+
+// ── A place to start ───────────────────────────────────────────────────────────────────────────────
+
+/** A short id for a new block. Unique within a document is all it has to be. */
+export function newPricingNodeId(): string {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+}
+
+/**
+ * The starter template, *Undercut Colnect's lowest*: no offers on Colnect → the Estimated value; the
+ * lowest above the estimate → the estimate; offers for only some of the stamps → the estimate;
+ * otherwise the lowest, less a cent. A template the collector edits, never behaviour of the app
+ * (the owner, 2026-12-10).
+ */
+export function starterPricingStrategy(newId: () => string = newPricingNodeId): PricingStrategyDoc {
+  const estimated = (): PricingPriceNode => ({ type: "price", id: newId(), price: { base: "estimated" } });
+  return {
+    v: 1,
+    root: {
+      type: "if",
+      id: newId(),
+      all: [{ kind: "colnect", is: "no-offers" }],
+      yes: estimated(),
+      no: {
+        type: "if",
+        id: newId(),
+        all: [{ kind: "compare", left: "colnectLowest", op: "above", right: { figure: "estimated" } }],
+        yes: estimated(),
+        no: {
+          type: "if",
+          id: newId(),
+          all: [{ kind: "colnect", is: "some-stamps" }],
+          yes: estimated(),
+          no: {
+            type: "price",
+            id: newId(),
+            price: { base: "colnectLowest", change: { kind: "minus-amount", value: "0.01" } },
+          },
+        },
+      },
+    },
+  };
+}
+
+/** A blank strategy: one price block, the Estimated value — the smallest thing that prices an offer. */
+export function blankPricingStrategy(newId: () => string = newPricingNodeId): PricingStrategyDoc {
+  return { v: 1, root: { type: "price", id: newId(), price: { base: "estimated" } } };
+}

@@ -205,6 +205,7 @@ model Collection {
   tags            Tag[]
   faults          Fault[]
   listPresets     ListPreset[]
+  pricingStrategies PricingStrategy[]
   sidebarPins     SidebarPin[]
   albumTemplates  AlbumTemplate[]
   albumOrnaments  AlbumOrnament[]
@@ -8829,6 +8830,29 @@ model ListPreset {
 
   @@unique([collectionId, list, name])
   @@map("list_preset")
+}
+
+// A pricing strategy (#2950, #2951; ADR-0085): a decision procedure the collector builds and saves
+// under a name, which turns an offer's figures into a price — run for the ticked Listing rows after
+// a preview. `definition` is the strategy's document (`pricing-strategy.ts`, a versioned decision
+// tree), written only after `parsePricingStrategy` accepted it and read back through it, so a row
+// this build cannot read is shown as unreadable rather than half-applied. The step every strategy
+// ends with — never below the platform's minimum price — is the evaluator's and is not stored.
+// Per collection, not per platform (the owner, 2026-12-10). At most one is the default: the one
+// *Apply pricing* runs on a plain click; the domain layer moves the flag in one transaction.
+model PricingStrategy {
+  id           String   @id @default(cuid())
+  collectionId String
+  name         String
+  definition   Json
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, name])
+  @@map("pricing_strategy")
 }
 
 // An entry the collector pinned to the top of the sidebar (#2504): a screen of the sidebar's own, or

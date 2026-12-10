@@ -145,9 +145,13 @@ describe("the schema this rule was reasoned about", () => {
     // stored preferences, which must come back exactly as captured — a search phrase included — and
     // its keys (`params`, `stored`, `local`) are no operator's; `refs` maps view parameters to record
     // kinds and `labels` `kind:id` to the record's name, which the database had already trimmed.
+    // `definition`: a pricing strategy's decision tree (#2951). `parsePricingStrategy` rebuilds it
+    // from closed vocabularies, ids and figures before it is kept, so it holds no typed prose — the
+    // strategy's name is its own column — and its keys (`v`, `root`) are no operator's.
     assert.deepEqual(found, [
       "allegroCategoryParameters",
       "colnectMarketRead",
+      "definition",
       "drawing",
       "drawing",
       "facebookPostSnapshot",
