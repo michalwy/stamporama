@@ -202,3 +202,15 @@ export function splitListingTitle(title: string): { lead: string | null; rest: s
   if (parts.length < 2 || parts[0] === "") return { lead: null, rest: title.trim() };
   return { lead: parts[0], rest: parts.slice(1).filter((p) => p !== "").join(" · ") };
 }
+
+/** The offers left alone, by reason, in the order each reason first appears (#2964): the
+ *  confirmation says a reason once with its offers under it, rather than on every row. */
+export function groupLeftAlone<O>(leftAlone: readonly LeftAlone<O>[]): { reason: string; offers: O[] }[] {
+  const byReason = new Map<string, O[]>();
+  for (const { offer, reason } of leftAlone) {
+    const offers = byReason.get(reason);
+    if (offers) offers.push(offer);
+    else byReason.set(reason, [offer]);
+  }
+  return [...byReason].map(([reason, offers]) => ({ reason, offers }));
+}

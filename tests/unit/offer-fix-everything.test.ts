@@ -4,6 +4,7 @@ import { offerAssistantFacts } from "../../src/lib/offer-assistant-runs";
 import {
   fixEverythingSummary,
   groupFixes,
+  groupLeftAlone,
   planFixEverything,
   planSoldElsewhereRemoval,
   splitListingTitle,
@@ -187,5 +188,22 @@ describe("the confirmation's layout (#2946)", () => {
       rest: "Polish folklore, 3 stamps",
     });
     assert.deepEqual(splitListingTitle(" - Lot"), { lead: null, rest: "- Lot" });
+  });
+});
+
+describe("left-alone offers by reason (#2964)", () => {
+  it("says each reason once, its offers under it, in first-seen order", () => {
+    assert.deepEqual(
+      groupLeftAlone([
+        { offer: "a", reason: "Nothing left to sell" },
+        { offer: "b", reason: "Already in the Assistant queue" },
+        { offer: "c", reason: "Nothing left to sell" },
+      ]),
+      [
+        { reason: "Nothing left to sell", offers: ["a", "c"] },
+        { reason: "Already in the Assistant queue", offers: ["b"] },
+      ]
+    );
+    assert.deepEqual(groupLeftAlone([]), []);
   });
 });
