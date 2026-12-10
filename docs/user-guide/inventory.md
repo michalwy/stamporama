@@ -2105,10 +2105,12 @@ sold at a fair or to a friend. Tick them and choose **Sell…** in the selection
 in view that are **in stock** — in hand, not sold, not traded away, not disposed of — whatever they
 are kept for; when only some are, the button says how many, *Sell 3…*.
 
-The dialog asks for the **price for the set** first: the copies become **one set on the sale with
-that one price**, and no offer is made for them. Then pick one of the **open sales** — ordered, paid
-or packed, newest first, each with its buyer, platform and currency, the price being in that sale's
-currency — or **Create new sale**, whose platform decides the currency as usual. Sales already sent
+The dialog, **Sell 3 copies**, has two numbered steps. **1 Price for the set**: the copies become
+**one set on the sale with that one price**, and no offer is made for them. **2 Add to which sale?**:
+pick one of the **open sales** — ordered, paid or packed, newest first, each with its buyer,
+platform, currency and date, its status, the amount it will add in that sale's currency and
+**Add →** — or the dashed **New sale for these copies** under them, whose platform decides the
+currency as usual. Until a price is typed, step 2 says *Type a price first*. Sales already sent
 are not offered. On the sale the set reads *on no offer* on the **Sold units** list.
 
 **The list stays where it is.** Its search, filters, sort and place are kept; the sold copies leave
