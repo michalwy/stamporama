@@ -88,7 +88,7 @@ export interface SellOfferFlowDialogProps {
  * own detail screen (#390) — without going through the offer's compose screen. Picks a destination — an existing sale already on this
  * offer's platform (in the same currency), or a brand-new one — then adds the offer's still-
  * sellable sets to it at their asking price. Reuses {@link SaleFormDialog} for the new-sale header
- * and `addSaleLinesAction` for the line-add, same as the detail screen's "Add sold sets" flow
+ * and `addSaleLinesAction` for the line-add, same as the detail screen's "Add sold offers" flow
  * (ADR-0013), just pre-scoped to one offer instead of a platform-wide picker.
  *
  * A Facebook offer is sold here too, auctions and quick buys alike (#1777): the new sale's buyer is
