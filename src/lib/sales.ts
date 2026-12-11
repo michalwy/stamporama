@@ -2931,8 +2931,34 @@ export interface SaleListItem {
   apiReview: SaleApiReviewMark | null;
   /** The collector's note (#2379), or null — the row's note icon, its text the icon's hint. */
   note: string | null;
+  /** The parcel's tracking number (#491), or null — the row's tracking chip (#3001). */
+  trackingCode: string | null;
+  /** The carrier in force's name, or null — named in the tracking chip's hint. */
+  carrierName: string | null;
+  /** The tracking link (#491), off the same carrier in force the sale's own screen reads
+   *  ({@link parcelInForce}), or null when there is no number or no tracking address. */
+  trackingUrl: string | null;
   createdAt: Date;
 }
+
+/** A carrier service as the sale's detail reads what its parcel is sent as (#1923). */
+const SENT_AS_SERVICE_SELECT = {
+  id: true,
+  name: true,
+  carrier: { select: { id: true, name: true, trackingUrlTemplate: true } },
+} as const;
+
+/** What {@link parcelInForce} reads off a sale. */
+const PARCEL_IN_FORCE_SELECT = {
+  // The sale's own carrier, and the carrier of the service it is sent as for the fallback default
+  // (#491, #1909, #1923). Only the *link* is derived from either — it is a way of looking the
+  // parcel up, not a fact the sale freezes, so a carrier that moves its tracking site is corrected
+  // once and every sale it carried follows.
+  carrier: { select: { id: true, name: true, trackingUrlTemplate: true } },
+  sentAsServiceId: true,
+  sentAs: { select: SENT_AS_SERVICE_SELECT },
+  shippingOption: { select: { serviceId: true, service: { select: SENT_AS_SERVICE_SELECT } } },
+} as const;
 
 const SALE_LIST_SELECT = {
   id: true,
@@ -2965,6 +2991,8 @@ const SALE_LIST_SELECT = {
   supplyLines: SALE_SUPPLY_COST_SELECT,
   cancelReason: true,
   cancelledLines: { select: { price: true } },
+  trackingCode: true,
+  ...PARCEL_IN_FORCE_SELECT,
 } as const;
 
 function num(v: Prisma.Decimal | null): number {
@@ -3205,7 +3233,20 @@ function toCancelledSaleListItem(
     netProceeds: "0.00",
     apiReview: readSaleApiReviewMark(row),
     note: row.note,
+    ...saleListTracking(row),
     createdAt: row.createdAt,
+  };
+}
+
+/** The list row's parcel fields (#3001): the number, and the link the sale's own screen draws. */
+function saleListTracking(
+  row: { trackingCode: string | null } & Parameters<typeof parcelInForce>[0]
+): Pick<SaleListItem, "trackingCode" | "carrierName" | "trackingUrl"> {
+  const { carrier } = parcelInForce(row);
+  return {
+    trackingCode: row.trackingCode,
+    carrierName: carrier?.name ?? null,
+    trackingUrl: buildTrackingUrl(carrier?.trackingUrlTemplate, row.trackingCode),
   };
 }
 
@@ -3239,7 +3280,8 @@ function toSaleListItem(
     supplyLines: SaleSupplyCostRow[];
     cancelReason: string | null;
     cancelledLines: { price: Prisma.Decimal }[];
-  },
+    trackingCode: string | null;
+  } & Parameters<typeof parcelInForce>[0],
   baseCurrency: string
 ): SaleListItem {
   if (isSaleCancelled(row.status)) return toCancelledSaleListItem(row, baseCurrency);
@@ -3270,6 +3312,7 @@ function toSaleListItem(
     netProceeds: netBase.toFixed(2),
     apiReview: readSaleApiReviewMark(row),
     note: row.note,
+    ...saleListTracking(row),
     createdAt: row.createdAt,
   };
 }
@@ -3779,25 +3822,6 @@ export interface SaleCancelledLineData {
   /** What the cancel did to its offer: `active`, `withdrawn`, or null where it did nothing to one. */
   offerOutcome: string | null;
 }
-
-/** A carrier service as the sale's detail reads what its parcel is sent as (#1923). */
-const SENT_AS_SERVICE_SELECT = {
-  id: true,
-  name: true,
-  carrier: { select: { id: true, name: true, trackingUrlTemplate: true } },
-} as const;
-
-/** What {@link parcelInForce} reads off a sale. */
-const PARCEL_IN_FORCE_SELECT = {
-  // The sale's own carrier, and the carrier of the service it is sent as for the fallback default
-  // (#491, #1909, #1923). Only the *link* is derived from either — it is a way of looking the
-  // parcel up, not a fact the sale freezes, so a carrier that moves its tracking site is corrected
-  // once and every sale it carried follows.
-  carrier: { select: { id: true, name: true, trackingUrlTemplate: true } },
-  sentAsServiceId: true,
-  sentAs: { select: SENT_AS_SERVICE_SELECT },
-  shippingOption: { select: { serviceId: true, service: { select: SENT_AS_SERVICE_SELECT } } },
-} as const;
 
 interface ServiceInForce {
   id: string;
