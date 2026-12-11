@@ -349,6 +349,46 @@ export async function getRunChecklist(
   };
 }
 
+/**
+ * A run of **one stamp** (#3008), read the way a checklist's run is: several tiles identified as the
+ * same stamp go through the run's form, so each copy can have its own details. The stamp is the whole
+ * sequence and the issues it is on are the ones its tree is read from. Null for a stamp that is not
+ * this collection's.
+ */
+export async function getOneStampRun(
+  ownerId: string,
+  collectionId: string,
+  stampId: string
+): Promise<RunChecklist | null> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const stamp = await prisma.stamp.findFirst({
+    where: { id: stampId, collectionId },
+    select: { id: true, name: true },
+  });
+  if (!stamp) return null;
+  const memberships = await prisma.issueMember.findMany({
+    where: { stampId, issue: { collectionId } },
+    select: {
+      issue: { select: { id: true, name: true, year: true, collectionAreaId: true, issueNo: true } },
+    },
+  });
+  const issues = memberships
+    .map((m) => m.issue)
+    .sort(
+      (a, b) =>
+        (a.year ?? Number.MAX_SAFE_INTEGER) - (b.year ?? Number.MAX_SAFE_INTEGER) ||
+        a.issueNo - b.issueNo
+    );
+  return {
+    id: "",
+    name: stamp.name ?? "",
+    kind: "standard",
+    issueId: issues[0]?.id ?? null,
+    stampIds: [stamp.id],
+    issues: issues.map(({ id, name, year, collectionAreaId }) => ({ id, name, year, collectionAreaId })),
+  };
+}
+
 /** A checklist that spans issues, as a picker offers it on the rows of the issues it covers. */
 export interface SpanningChecklistSummary {
   id: string;

@@ -545,24 +545,42 @@ export async function identifyTilesAsChecklistStamps(
     }
   }
 
-  // A tile may take any stamp of the checklist, or be corrected to any other stamp of the issues it
-  // covers (#1225) — never one from outside them, which is what a stale or forged list would be. The
-  // covered issues are `getRunChecklist`'s, the very read the dialog offered its choices from.
-  const checklist = await getRunChecklist(ownerId, collectionId, input.checklistId);
-  if (!checklist) throw new ScanValidationError("That checklist is not in this collection.");
-  const stampIds = [...new Set(input.tiles.map((t) => t.stampId as string))];
-  const allowed = new Set(checklist.stampIds);
-  for (const m of await prisma.issueMember.findMany({
-    where: { issueId: { in: checklist.issues.map((i) => i.id) }, stampId: { in: stampIds } },
-    select: { stampId: true },
-  })) {
-    allowed.add(m.stampId);
-  }
-  for (const [i, t] of input.tiles.entries()) {
-    if (!allowed.has(t.stampId as string)) {
-      throw new ScanValidationError(
-        `${tileName(i)}'s stamp is not on this checklist or any of its issues.`
-      );
+  if (input.checklistId === null) {
+    // A run of one stamp (#3008): several tiles as the same stamp, each copy with its own details.
+    // Every tile is that stamp, and the stamp is this collection's — nothing else is offered.
+    const stampId = input.stampId;
+    if (!stampId) throw new ScanValidationError("Pick the stamp the tiles are.");
+    const stamp = await prisma.stamp.findFirst({
+      where: { id: stampId, collectionId },
+      select: { id: true },
+    });
+    if (!stamp) throw new ScanValidationError("That stamp is not in this collection.");
+    for (const [i, t] of input.tiles.entries()) {
+      if (t.stampId !== stampId) {
+        throw new ScanValidationError(`${tileName(i)} is not the stamp the tiles are identified as.`);
+      }
+    }
+  } else {
+    // A tile may take any stamp of the checklist, or be corrected to any other stamp of the issues
+    // it covers (#1225) — never one from outside them, which is what a stale or forged list would
+    // be. The covered issues are `getRunChecklist`'s, the very read the dialog offered its choices
+    // from.
+    const checklist = await getRunChecklist(ownerId, collectionId, input.checklistId);
+    if (!checklist) throw new ScanValidationError("That checklist is not in this collection.");
+    const stampIds = [...new Set(input.tiles.map((t) => t.stampId as string))];
+    const allowed = new Set(checklist.stampIds);
+    for (const m of await prisma.issueMember.findMany({
+      where: { issueId: { in: checklist.issues.map((i) => i.id) }, stampId: { in: stampIds } },
+      select: { stampId: true },
+    })) {
+      allowed.add(m.stampId);
+    }
+    for (const [i, t] of input.tiles.entries()) {
+      if (!allowed.has(t.stampId as string)) {
+        throw new ScanValidationError(
+          `${tileName(i)}'s stamp is not on this checklist or any of its issues.`
+        );
+      }
     }
   }
 

@@ -188,11 +188,18 @@ export interface IssueRunDialogProps {
   conditions: StampConditionData[];
   certificateStatuses: CertificateStatusData[];
   locations: LocationData[];
-  /** The checklist the run takes its stamps from (#1225). */
-  checklistId: string;
+  /** The checklist the run takes its stamps from (#1225) — null for a run of one stamp. */
+  checklistId: string | null;
   /** The issue row the checklist was picked from — where a stamp added during the run goes, when the
-   * checklist is that issue's own. */
-  issue: IssueListItem;
+   * checklist is that issue's own. Null for a run of one stamp. */
+  issue: IssueListItem | null;
+  /**
+   * **One stamp** for every tile (#3008): several tiles identified as the same stamp, through this
+   * form so each copy can have its own details — condition, certificate, format, faults, tags, lot,
+   * location, disposition and *Replaces…*. No checklist, no stamp list to correct a tile to, no
+   * *Assign in turn*: every tile is this stamp, and one that is not is taken out of the run.
+   */
+  oneStampId?: string | null;
   /** The run, in the order the tiles were ticked. */
   pieces: IdentifiedPiece[];
   /** The lot question (#586), or absent where there is none — a card that belongs to no order. */
@@ -277,6 +284,7 @@ export function IssueRunDialog({
   locations,
   checklistId,
   issue,
+  oneStampId = null,
   pieces,
   lotChoice,
   isPending,
@@ -286,13 +294,17 @@ export function IssueRunDialog({
   onSubmit,
 }: IssueRunDialogProps) {
   const maps = useAreaVendorMaps(areas, collectionId);
-  /** The checklist as the run reads it: its stamps in its own order, and the issues it covers. */
+  /** The checklist as the run reads it: its stamps in its own order, and the issues it covers — or,
+   * for a run of one stamp (#3008), that stamp and the issues it is on, read the same way. */
   const runChecklist = useQuery({
-    queryKey: ["checklists", collectionId, "run", checklistId] as const,
+    queryKey: oneStampId
+      ? (["checklists", collectionId, "oneStampRun", oneStampId] as const)
+      : (["checklists", collectionId, "run", checklistId] as const),
     queryFn: async () => {
-      const { getRunChecklistAction } =
+      const { getRunChecklistAction, getOneStampRunAction } =
         await import("@/app/actions/checklists");
-      return getRunChecklistAction(collectionId, checklistId);
+      if (oneStampId) return getOneStampRunAction(collectionId, oneStampId);
+      return checklistId ? getRunChecklistAction(collectionId, checklistId) : null;
     },
   });
   const checklist = runChecklist.data ?? null;
@@ -326,14 +338,17 @@ export function IssueRunDialog({
   const vendorsOf = (stampId: string | null) => {
     const owner =
       (stampId ? issueOfStamp.get(stampId) : undefined) ?? coveredIssues[0];
-    const areaId = owner?.collectionAreaId ?? issue.collectionAreaId;
+    const areaId = owner?.collectionAreaId ?? issue?.collectionAreaId ?? "";
     return {
-      vendorMap: maps.vendorMapFor(areaId, owner?.id ?? issue.id),
+      vendorMap: maps.vendorMapFor(areaId, owner?.id ?? issue?.id ?? ""),
       primaryVendorId: maps.primaryVendorByArea.get(areaId) ?? null,
     };
   };
-  /** The stamps tiles take in turn — the checklist's own, in its own order, variants included. */
-  const sequence = checklist?.stampIds ?? [];
+  /** The stamps tiles take in turn — the checklist's own, in its own order, variants included; for a
+   * run of one stamp (#3008), that stamp for every tile. */
+  const sequence = oneStampId
+    ? pieces.map(() => oneStampId)
+    : (checklist?.stampIds ?? []);
   /** Every stamp a tile can be corrected to: the checklist's first, then the rest of its issues'. */
   const choices = runChoices(sequence, membersByIssue);
   /** A stamp's numbers as the chips the stamp rows draw (#1525) — the main catalogue's first and
@@ -364,12 +379,16 @@ export function IssueRunDialog({
   // says what it is built on.
   const runTitle = !checklist
     ? "a checklist"
-    : checklist.issueId
+    : checklist.issueId && ownIssue
       ? `“${markedChecklistName(checklist)}” — ${issueLabel(ownIssue.name, ownIssue.year)}`
       : `“${markedChecklistName(checklist)}” — spanning ${coveredIssues.length} ${coveredIssues.length === 1 ? "issue" : "issues"}`;
-  /** A stamp added during the run joins the checklist, which only the checklist's own issue can do. */
+  /** A stamp added during the run joins the checklist, which only the checklist's own issue can do —
+   * and a run of one stamp has no checklist to add to. */
   const canAddStamp =
-    checklist?.issueId != null && checklist.issueId === issue.id;
+    !oneStampId &&
+    issue !== null &&
+    checklist?.issueId != null &&
+    checklist.issueId === issue.id;
 
   // ── The run ──────────────────────────────────────────────────────────────────────────────────
   /** Tiles taken out of the run — kept in hand so one can be put back. */
@@ -482,7 +501,9 @@ export function IssueRunDialog({
     sequence,
     corrections,
   );
-  const repeated = repeatedStamps(assignments);
+  // Every tile of a run of one stamp is that stamp (#3008): the same stamp twice is the point there,
+  // not a slip to flag.
+  const repeated = oneStampId ? new Set<string>() : repeatedStamps(assignments);
   /** Tiles on a stamp with variants of its own rather than a final variant (#1247) — flagged, never
    * refused: a copy of an umbrella is a legitimate unknown-variant copy. */
   const onUmbrella = tilesOnUmbrella(
@@ -525,7 +546,10 @@ export function IssueRunDialog({
   const [unassignedStart, setUnassignedStart] = useState<number | null>(null);
   if (!startDecided && checklist) {
     setStartDecided(true);
-    if (runStart(pieces.length, checklist.stampIds.length) === "unassigned") {
+    if (
+      !oneStampId &&
+      runStart(pieces.length, checklist.stampIds.length) === "unassigned"
+    ) {
       setUnassignedStart(checklist.stampIds.length);
       setCorrections(clearedAssignments(pieces.map((p) => p.tileId)));
       setActiveId(pieces[0]?.tileId ?? "");
@@ -1069,7 +1093,8 @@ export function IssueRunDialog({
       );
     }
     onSubmit({
-      checklistId,
+      checklistId: oneStampId ? null : checklistId,
+      stampId: oneStampId,
       shared,
       tiles: assignments.map((a, i) => ({
         tileId: a.tileId,
@@ -1117,7 +1142,9 @@ export function IssueRunDialog({
     return `#${turnOf.get(tileId) ?? "?"} (tile ${(piece?.position ?? 0) + 1})`;
   };
   const summary = checklistGone
-    ? "That checklist no longer exists. Go back and pick another."
+    ? oneStampId
+      ? "That stamp no longer exists. Go back and pick another."
+      : "That checklist no longer exists. Go back and pick another."
     : inRun.length === 0
       ? "Every tile has been taken out of the run."
       : membersLoading
@@ -1126,7 +1153,9 @@ export function IssueRunDialog({
           ? `${blockers.map(tileName).join(", ")} ${blockers.length === 1 ? "has" : "have"} no stamp — give ${blockers.length === 1 ? "it one" : "each one"}, or take ${blockers.length === 1 ? "it" : "them"} out of the run.`
           : withoutCondition.length > 0
             ? "Choose a condition — for all tiles, or on each tile still without one."
-            : `${inRun.length} ${inRun.length === 1 ? "copy" : "copies"} will be created — one per tile, each of its own stamp and keeping its own pictures.`;
+            : oneStampId
+              ? `${inRun.length} ${inRun.length === 1 ? "copy" : "copies"} of ${labelOf(oneStampId) ?? "the stamp"} will be created — one per tile, each keeping its own pictures.`
+              : `${inRun.length} ${inRun.length === 1 ? "copy" : "copies"} will be created — one per tile, each of its own stamp and keeping its own pictures.`;
 
   const activeOwn = active ? (overrides.get(active.tileId) ?? {}) : {};
   /** One of the active tile's own-details fields: its own value, or the shared one it follows. */
@@ -1291,7 +1320,11 @@ export function IssueRunDialog({
   return (
     <>
       <DialogShell
-        title={`Identify as the stamps of ${runTitle}`}
+        title={
+          oneStampId
+            ? `Identify ${inRun.length} ${inRun.length === 1 ? "tile" : "tiles"} as ${labelOf(oneStampId) ?? "one stamp"}`
+            : `Identify as the stamps of ${runTitle}`
+        }
         onClose={onClose}
         // Wider since #1229, so a run row holds its value field on the same line as the rest, and
         // again since #1583, so its held line and disposition chips fit on the line below it, and
@@ -1384,7 +1417,14 @@ export function IssueRunDialog({
             }}
           >
             <p style={{ ...MUTED, fontSize: "0.8125rem" }}>
-              {unassignedStart === null ? (
+              {oneStampId ? (
+                <>
+                  Every tile is {labelOf(oneStampId) ?? "this stamp"}. Give a
+                  tile its own details on the right where it differs; a tile
+                  that is another stamp is taken out of the run (×) and
+                  identified on its own.
+                </>
+              ) : unassignedStart === null ? (
                 <>
                   The tiles take this checklist&rsquo;s stamps in its own order,
                   in the order you ticked them. Correct a tile that skips a
@@ -1555,7 +1595,7 @@ export function IssueRunDialog({
                     </DialogSecondaryButton>
                   </Tooltip>
                 )}
-                {anyAssigned && (
+                {anyAssigned && !oneStampId && (
                   <Tooltip content="Leave every tile without a stamp and assign each by hand: picking a stamp moves to the next tile without one">
                     <DialogSecondaryButton
                       onClick={clearAll}
@@ -1617,7 +1657,7 @@ export function IssueRunDialog({
               {!valuesNoteShown && runCounts && (
                 <p style={MUTED}>{runCounts}</p>
               )}
-              {!membersLoading && checklist && sequence.length === 0 && (
+              {!membersLoading && !oneStampId && checklist && sequence.length === 0 && (
                 <p style={{ ...MUTED, color: "var(--color-warning)" }}>
                   This checklist has no stamps yet. Add them, and the tiles take
                   them in turn.
@@ -1625,7 +1665,9 @@ export function IssueRunDialog({
               )}
               {checklistGone && (
                 <p style={{ ...MUTED, color: "var(--color-error)" }}>
-                  This checklist no longer exists.
+                  {oneStampId
+                    ? "This stamp no longer exists."
+                    : "This checklist no longer exists."}
                 </p>
               )}
               {assignments.map((a, i) => {
@@ -2150,6 +2192,17 @@ export function IssueRunDialog({
           >
             {active && activeAssignment ? (
               <>
+                {oneStampId ? (
+                  // A run of one stamp (#3008): no list to correct a tile to — every tile is this stamp.
+                  <OneStampSection
+                    named={chipsOf(oneStampId)}
+                    photoUrl={(() => {
+                      const photo = stampPhotoOf(oneStampId);
+                      return photo ? photoThumbUrl(collectionId, photo.id) : null;
+                    })()}
+                    loading={membersLoading}
+                  />
+                ) : (
                 <section
                   style={{
                     display: "flex",
@@ -2297,6 +2350,7 @@ export function IssueRunDialog({
                     );
                   })()}
                 </section>
+                )}
 
                 <section
                   style={{
@@ -2540,7 +2594,7 @@ export function IssueRunDialog({
         />
       )}
 
-      {addingStamp && (
+      {addingStamp && issue && checklistId && (
         <StampFormDialog
           mode="add"
           collectionId={collectionId}
@@ -2622,6 +2676,62 @@ const RUN_PICTURE = "4rem";
 /** One of a run row's two pictures — the tile, or the stamp it is linked to (#1920). Hovering enlarges
  * it as any thumbnail does; a press opens both enlarged together. With nothing to show it is an empty
  * frame that says so, never another picture standing in. */
+/**
+ * *The stamp* (#3008) — the right column's head in a run of one stamp, where a checklist's run has
+ * the tile in hand's stamp list: every tile is this stamp, so it is named once, with its picture.
+ */
+function OneStampSection({
+  named,
+  photoUrl,
+  loading,
+}: {
+  named: {
+    stampId: string;
+    chips: React.ComponentProps<typeof CatalogNumberChips>["chips"];
+    name: string | null;
+  } | null;
+  photoUrl: string | null;
+  loading: boolean;
+}) {
+  return (
+    <section style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+      <h3 style={SECTION_HEADING}>The stamp</h3>
+      {loading && !named ? (
+        <p style={MUTED}>Loading the stamp…</p>
+      ) : (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.625rem",
+            padding: "0.5rem",
+            border: "1px solid var(--color-border)",
+            borderRadius: "0.375rem",
+          }}
+        >
+          {photoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={photoUrl}
+              alt=""
+              style={{ width: "3.5rem", height: "3.5rem", objectFit: "contain", flexShrink: 0 }}
+            />
+          ) : null}
+          <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+            {named && <CatalogNumberChips chips={named.chips} />}
+            {named?.name && (
+              <span style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
+                {named.name}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+      <p style={MUTED}>Every tile of the run is this stamp.</p>
+    </section>
+  );
+}
+
 function RunPicture({
   src,
   thumbSrc,

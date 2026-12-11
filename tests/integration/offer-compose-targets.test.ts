@@ -264,7 +264,7 @@ describe("Add-to-offer picker targets (#867)", () => {
   // What the *same copy, twice on one platform* warning calls the offer it names (#167/#1024).
   //
   // It is the sharper half of the defect #1024 was filed about: this warning and the selection
-  // bar's **Add to #NNNN instead** are two sentences about the same listing, and until #1024 one
+  // bar's **Add to #3008 instead** are two sentences about the same listing, and until #1024 one
   // made the `name ?? derived` fallback and the other named the offer by its contents alone. The
   // check runs both directions, because a fallback verified only where it falls back is half a
   // check — and it uses its own offer rather than the shared fixture, which is `preparing` and

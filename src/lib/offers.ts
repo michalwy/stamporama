@@ -2280,7 +2280,7 @@ export interface OfferCollision {
    * from its sets (`offerDisplayLabel`). One string, because the warning is a sentence naming the
    * listings inline rather than a row with two lines to give them — so it makes the fallback rather
    * than handing both fields over. It read the derived label alone until #1024, which is how the
-   * selection bar's *Add to #NNNN instead* could name a listing by its title while this warning
+   * selection bar's *Add to #3008 instead* could name a listing by its title while this warning
    * named the same listing by its contents. */
   offerLabel: string;
   platformName: string;
@@ -7078,7 +7078,7 @@ const COMPOSE_TARGET_SELECT = {
  * considered against the same measurement and both rejected, so that neither is proposed again as
  * an easy saving:
  *
- * - *Skip the picker on the known-destination path* — the selection bar's **Add to #NNNN instead**
+ * - *Skip the picker on the known-destination path* — the selection bar's **Add to #3008 instead**
  *   (#513) arrives with the offer already chosen, so the list could be skipped or resolved to that
  *   one offer. But **the picker opening is the confirmation**: the shortcut exists to let the
  *   collector look at the listing that already holds these stamps before adding to it, and a path

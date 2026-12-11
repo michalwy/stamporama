@@ -565,8 +565,14 @@ export function hasOwnTags(
 }
 
 export interface IssueRunIdentification {
-  /** The checklist the run is built on (#1225). */
-  checklistId: string;
+  /** The checklist the run is built on (#1225) — null for a run of **one stamp** (#3008). */
+  checklistId: string | null;
+  /**
+   * The one stamp every tile is (#3008): several tiles identified as the same stamp, through the
+   * run's own form so each copy can have its own details. Every tile's `stampId` must be it. Absent
+   * on a run built on a checklist.
+   */
+  stampId?: string | null;
   /** The answers given once for every tile. */
   shared: RunCopyDetails;
   /** The run, in the order the tiles were ticked — the order the copies are created and numbered in. */

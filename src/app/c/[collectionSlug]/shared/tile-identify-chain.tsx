@@ -173,8 +173,15 @@ export type TileStep = "none" | "picker" | "piece-picker" | "condition" | "issue
 
 /** The checklist a run is built on (#1225), and the issue row it was picked from. */
 export interface TileRunChecklist {
-  checklistId: string;
-  issue: IssueListItem;
+  /** Null for a run of one stamp. */
+  checklistId: string | null;
+  issue: IssueListItem | null;
+  /**
+   * Several tiles identified as **one stamp** (#3008) go through the run's form rather than the
+   * condition step's single answer, so each copy can have its own details — the series view, every
+   * tile on this stamp.
+   */
+  oneStampId?: string;
 }
 
 /** Where the chain is and what it is carrying. Held by {@link useTileIdentifyChain} and handed
@@ -374,6 +381,12 @@ export function useTileIdentifyChain(input: {
           chips: pick.chips,
           name: pick.name,
         });
+        // Several tiles as one stamp (#3008): the run's form, every tile on this stamp.
+        if (pieces.length > 1) {
+          setTileRunChecklist({ checklistId: null, issue: null, oneStampId: pick.stampId });
+          setTileStep("issue-run");
+          return;
+        }
         setTileStep("condition");
         return;
       }
@@ -682,6 +695,14 @@ export function TileIdentifyChainDialogs({
               ]);
             }
             setError(undefined);
+            // Several tiles as one stamp (#3008) go through the series view — its form, every tile
+            // on the stamp picked — so each copy can have its own condition and the rest. One tile,
+            // a correction and a piece carrying several stamps keep the condition step.
+            if (tileIntake.length > 1 && !tileCorrection && !(tileStamps && tileStamps.length > 0)) {
+              setTileRunChecklist({ checklistId: null, issue: null, oneStampId: picked.stampId });
+              setTileStep("issue-run");
+              return;
+            }
             setTileStep("condition");
           }}
           // A tile is one piece — one region of one card — so a whole-checklist expansion has
@@ -987,6 +1008,7 @@ export function TileIdentifyChainDialogs({
           locations={locations}
           checklistId={tileRunChecklist.checklistId}
           issue={tileRunChecklist.issue}
+          oneStampId={tileRunChecklist.oneStampId ?? null}
           pieces={tileIntake}
           lotChoice={lotChoice}
           isPending={isPending}
@@ -994,8 +1016,10 @@ export function TileIdentifyChainDialogs({
           onBack={() => {
             if (!isPending) {
               setError(undefined);
+              // A run of one stamp goes back to the stamp picker it came from (#3008).
+              const fromPicker = tileRunChecklist.oneStampId !== undefined;
               setTileRunChecklist(null);
-              setTileStep("issue-picker");
+              setTileStep(fromPicker ? "picker" : "issue-picker");
             }
           }}
           onClose={resetTileIntake}

@@ -14,6 +14,7 @@ import {
   setChecklistStamps,
   getChecklistsForIssue,
   getRunChecklist,
+  getOneStampRun,
   listSpanningChecklists,
   addStampsToSpanningChecklist,
   getChecklistUsage,
@@ -103,6 +104,15 @@ export async function getRunChecklistAction(
 ): Promise<RunChecklist | null> {
   const session = await getSession();
   return getRunChecklist(session.user.id, collectionId, checklistId);
+}
+
+/** A run of one stamp (#3008) — several tiles identified as the same stamp, each copy its own. */
+export async function getOneStampRunAction(
+  collectionId: string,
+  stampId: string
+): Promise<RunChecklist | null> {
+  const session = await getSession();
+  return getOneStampRun(session.user.id, collectionId, stampId);
 }
 
 /** A run's catalogue values, its umbrellas' trees with them, in one read (#2260). */
