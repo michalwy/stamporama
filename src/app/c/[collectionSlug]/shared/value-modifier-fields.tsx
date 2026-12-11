@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { LabelWithError } from "@/app/dialog-shell";
-import { Icon } from "@/app/icons";
+import { FoldLine } from "./fold-line";
 import type { ValueModifier } from "@/lib/valuation";
 import {
   parseValueModifierInput,
@@ -49,57 +48,31 @@ export function ValueModifierDisclosure({
   error?: string;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const shown = open || Boolean(error);
-  const parsed = parseValueModifierInput(draft.percent, draft.amount, draft.note);
-  const summary = !parsed.ok
-    ? "not a valid modifier"
-    : parsed.value
-      ? valueModifierSummary(parsed.value, currency)
-      : null;
+  const { text, invalid } = valueModifierDraftSummary(draft, currency);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
-      <button
-        type="button"
-        aria-expanded={shown}
-        onClick={() => setOpen(!shown)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.375rem",
-          width: "fit-content",
-          padding: 0,
-          border: "none",
-          background: "none",
-          font: "inherit",
-          fontSize: "0.875rem",
-          fontWeight: 500,
-          textAlign: "left",
-          color: "var(--color-text-secondary)",
-          cursor: "pointer",
-        }}
-      >
-        <span style={{ display: "inline-flex", color: "var(--color-text-muted)" }}>
-          <Icon name={shown ? "collapse" : "expand"} size="sm" />
-        </span>
-        <span>Value modifier</span>
-        {summary && (
-          <span
-            style={{
-              fontWeight: 400,
-              color: parsed.ok ? "var(--color-text-primary)" : "var(--color-error)",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {summary}
-          </span>
-        )}
-      </button>
-      <div style={shown ? { display: "flex", flexDirection: "column", gap: "0.375rem" } : { display: "none" }}>
-        {children}
-      </div>
-    </div>
+    <FoldLine
+      title="Value modifier"
+      summary={text}
+      summaryInvalid={invalid}
+      defaultOpen={defaultOpen}
+      forceOpen={Boolean(error)}
+    >
+      {children}
+    </FoldLine>
   );
+}
+
+/** What a typed modifier reads as on a folded line: its summary, a refusal, or nothing. */
+export function valueModifierDraftSummary(
+  draft: ValueModifierDraft,
+  currency: string | null,
+): { text: string | null; invalid: boolean } {
+  const parsed = parseValueModifierInput(draft.percent, draft.amount, draft.note);
+  if (!parsed.ok) return { text: "not a valid modifier", invalid: true };
+  return {
+    text: parsed.value ? valueModifierSummary(parsed.value, currency) : null,
+    invalid: false,
+  };
 }
 
 /** The three fields, named as the copy form names them so a surrounding form submits them. */
