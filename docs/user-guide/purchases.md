@@ -1744,11 +1744,21 @@ they lie on the card — so a ticked run can be identified together, **set aside
 one thing it cannot do is *assign to a copy on this order*: a copy has one front and one back, so
 assigning is about one piece and stays on the single tile's dialog.
 
-**Identify N tiles as one stamp** takes you through the same two steps as one tile — pick the stamp,
-then answer the condition step once — and creates **one copy per tile**. Everything the step asks
-applies to all of them: one stamp, one condition, one certificate, one format, one lot, one location,
-one disposition. The count is stated before anything is created: on the bar, in the summary box at
-the top of the condition step, and on the confirm button.
+**Identify N tiles as one stamp** starts like one tile — pick the stamp — and then opens the **same
+window as identifying tiles as the stamps of a set** (below), with **every tile already on the stamp
+you picked**: the piece in the large viewer on the left, *For all N tiles* and the run in the middle,
+and *The stamp* with the tile's **own details** on the right. It creates **one copy per tile**, all of
+that stamp. Answer once under *For all N tiles* — condition, certificate, format, lot, location,
+disposition, tags — and give a tile **its own** condition, certificate, format, faults, tags, lot,
+location or disposition (with **Replaces…**) where it differs: two used and one mint in one pass.
+Each row takes its catalog value, shared by the rows in the same condition. A tile that turns out to
+be another stamp is taken out of the run with its **×** and identified on its own. The window has no
+stamp list, no *Assign in turn* and no *New stamp on this checklist* — there is no checklist, only
+the one stamp. The count is stated before anything is created: on the bar, under the run, and on the
+confirm button.
+
+Two routes still answer the **condition step** once for every tile, as before: a run identified as
+*one of several possible variants*, and **Just identified** pressed with several tiles ticked.
 
 **Each copy keeps its own picture.** These are fifteen photographs of fifteen pieces of paper, not
 fifteen copies of one image — each tile's own crops go onto its own copy, exactly as they do when you
@@ -2658,9 +2668,10 @@ shown but cannot be chosen. *Replaces* is offered when you identify tiles **as o
 for a piece that is one of several possible variants, a piece carrying several stamps, or **Identify
 again**.
 
-**Keeping or swapping one piece of several.** When you tick several tiles and identify them as one
-stamp, every piece takes the disposition on the form — but one of them is often the piece worth
-keeping. Under each piece's picture stand **In collection** and, when the stamp has a copy in your
+**Keeping or swapping one piece of several.** Identifying several tiles as one stamp from the browse
+popup does this through each tile's own **Disposition** and **Replaces…** in the series window. On the
+condition step — the two routes above that still answer it once for every tile — every piece takes
+the disposition on the form, but one of them is often the piece worth keeping. Under each piece's picture stand **In collection** and, when the stamp has a copy in your
 collection, the same **Replaces** button. **In collection** sends that piece alone into your
 collection; **Replaces** picks the held copy that piece takes the place of, and the piece goes into
 the collection with a replacement recorded, exactly as for one tile. Pieces with neither pressed

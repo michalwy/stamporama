@@ -73,7 +73,7 @@ export function checkSetNonEmpty(copyCount: number): string | null {
 //
 // An offer has two names: the stored listing title (#209, `Offer.name`) and the label derived from
 // its sets (#379, `deriveOfferLabel` above). A surface that prints **one** string for an offer has
-// to choose between them, and until #1024 each one chose for itself — the *Add to #NNNN instead*
+// to choose between them, and until #1024 each one chose for itself — the *Add to #3008 instead*
 // suggestion could name a listing by its title while the picker it opened named the same listing by
 // its contents, one click apart, with nothing looking wrong at either end.
 //

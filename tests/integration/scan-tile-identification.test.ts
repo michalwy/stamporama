@@ -45,6 +45,7 @@ import type { Box } from "../../src/lib/scan-boxes";
 import { assignInTurn, type RunCopyDetails } from "../../src/lib/issue-run";
 import {
   getChecklistsForIssue,
+  getOneStampRun,
   getRunChecklist,
   listSpanningChecklists,
   setChecklistStamps,
@@ -1654,6 +1655,117 @@ describe("identifying scan tiles into copies (#567)", () => {
     assert.deepEqual(await tagNamesOf(outcomes[0].itemId), [shared.name, typed].sort());
     assert.deepEqual(await tagNamesOf(outcomes[1].itemId), [typed], "the tile dropped the run's tag");
     assert.equal(await prisma.tag.count({ where: { collectionId, name: typed } }), 1);
+  });
+
+  it("identifies several tiles as one stamp through the run, each copy with its own details (#3008)", async () => {
+    const { tileIds } = await orderWithTiles();
+    const { issueId, stampIds } = await issueWithStamps(["One A", "One B"]);
+    const [stamp] = stampIds;
+
+    // The run's read for one stamp: that stamp is the sequence, its issue is where it is read from.
+    const run = await getOneStampRun(userId, collectionId, stamp);
+    assert.ok(run);
+    assert.deepEqual(run.stampIds, [stamp]);
+    assert.deepEqual(
+      run.issues.map((i) => i.id),
+      [issueId]
+    );
+    assert.equal(await getOneStampRun(userId, collectionId, "no-such-stamp"), null);
+
+    const crease = await prisma.fault.create({
+      data: { collectionId, name: `Crease ${Math.random()}`, sortOrder: 51 },
+    });
+    const outcomes = await identifyTilesAsChecklistStamps(userId, {
+      checklistId: null,
+      stampId: stamp,
+      shared: runShared({ disposition: { inCollection: false, forSale: true, forTrade: false } }),
+      tiles: [
+        { tileId: tileIds[0], stampId: stamp },
+        {
+          tileId: tileIds[1],
+          stampId: stamp,
+          overrides: {
+            conditionId: mintConditionId,
+            certificateStatusId: "",
+            disposition: { inCollection: true, forSale: false, forTrade: false },
+          },
+          faults: [{ id: crease.id, name: crease.name }],
+        },
+      ],
+    });
+    assert.equal(outcomes.length, 2);
+    const copies = await prisma.item.findMany({
+      where: { id: { in: outcomes.map((o) => o.itemId) } },
+      select: {
+        id: true,
+        stampId: true,
+        conditionId: true,
+        certificateStatusId: true,
+        inCollection: true,
+        forSale: true,
+      },
+    });
+    const faultIdsOf = async (itemId: string) =>
+      (await prisma.itemFault.findMany({ where: { itemId }, select: { faultId: true } })).map(
+        (f) => f.faultId
+      );
+    const byId = new Map(copies.map((c) => [c.id, c]));
+    const first = byId.get(outcomes[0].itemId)!;
+    const second = byId.get(outcomes[1].itemId)!;
+    // Both copies are the one stamp…
+    assert.equal(first.stampId, stamp);
+    assert.equal(second.stampId, stamp);
+    // …the first with the run's answers, the second with its own.
+    assert.equal(first.conditionId, conditionId);
+    assert.equal(first.certificateStatusId, certificateStatusId);
+    assert.equal(first.forSale, true);
+    assert.deepEqual(await faultIdsOf(first.id), []);
+    assert.equal(second.conditionId, mintConditionId);
+    assert.equal(second.certificateStatusId, null);
+    assert.equal(second.inCollection, true);
+    assert.equal(second.forSale, false);
+    assert.deepEqual(await faultIdsOf(second.id), [crease.id]);
+  });
+
+  it("refuses a run of one stamp with a tile on another stamp, or a stamp from elsewhere (#3008)", async () => {
+    const { tileIds } = await orderWithTiles();
+    const { stampIds } = await issueWithStamps(["Other A", "Other B"]);
+    const copiesBefore = await prisma.item.count({ where: { collectionId } });
+    const refused = (pattern: RegExp) => (e: unknown) =>
+      e instanceof ScanValidationError && pattern.test(e.message);
+    await assert.rejects(
+      () =>
+        identifyTilesAsChecklistStamps(userId, {
+          checklistId: null,
+          stampId: stampIds[0],
+          shared: runShared(),
+          tiles: [
+            { tileId: tileIds[0], stampId: stampIds[0] },
+            { tileId: tileIds[1], stampId: stampIds[1] },
+          ],
+        }),
+      refused(/Tile 2 is not the stamp the tiles are identified as/)
+    );
+    await assert.rejects(
+      () =>
+        identifyTilesAsChecklistStamps(userId, {
+          checklistId: null,
+          stampId: "no-such-stamp",
+          shared: runShared(),
+          tiles: [{ tileId: tileIds[0], stampId: "no-such-stamp" }],
+        }),
+      refused(/stamp is not in this collection/)
+    );
+    await assert.rejects(
+      () =>
+        identifyTilesAsChecklistStamps(userId, {
+          checklistId: null,
+          shared: runShared(),
+          tiles: [{ tileId: tileIds[0], stampId: stampIds[0] }],
+        }),
+      refused(/Pick the stamp the tiles are/)
+    );
+    assert.equal(await prisma.item.count({ where: { collectionId } }), copiesBefore);
   });
 
   it("refuses the whole run before creating anything when any tile cannot be worked (#1220)", async () => {
