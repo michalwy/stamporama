@@ -89,6 +89,7 @@ import {
   actualSizeViewport,
   fitViewport,
   panBy,
+  readoutPlacement,
   resizeViewport,
   toSheetPoint,
   zoomBy,
@@ -1815,6 +1816,18 @@ export function TileZoomView({
    * is a copy that can be stale — which for a number quoted as a measurement is not a bug worth
    * risking to save an arithmetic. */
   const reading = describeReading({ tool, marks, scale, teeth, words: w });
+
+  // The reading's own size (#2977), measured whenever it is shown or its figure changes so `readoutPlacement` can keep it
+  // inside the viewport; the figure's width changes as the line is dragged.
+  const readoutRef = useRef<HTMLSpanElement>(null);
+  const [readoutBox, setReadoutBox] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const el = readoutRef.current;
+    if (!el) return;
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    setReadoutBox((b) => (b.width === width && b.height === height ? b : { width, height }));
+  }, [reading.text, reading.muted, tool, marks, ready]);
   /** Whether this viewer's figures are the ones standing (#1442). While the large window is open over
    * the panel the window is the one measuring, and a second voice reporting the panel's older reading
    * beside it would be two figures for one piece; the window reports through the same channels, and
@@ -2347,39 +2360,52 @@ export function TileZoomView({
             />
           )}
 
+        </div>
           {/* The reading at the end of the line, where the hand already is — so a run is adjusted
               while watching the figure move rather than by dragging, glancing down at the bar, and
               dragging again. It stays after the drag for the same reason it appeared: the figure
               belongs to the line, and the bar keeps it too along with the scale and the fields. Only
               a real figure gets one; the prompts ("drag from the first hole…") are the bar's job and
-              would be a label following the pointer to say nothing. */}
-          {measuring && marks && ready && !reading.muted && tool !== "rulerMark" && (
-            <span
-              style={{
-                position: "absolute",
-                left: marks.b.x * view.scale,
-                top: marks.b.y * view.scale,
-                // Above the second mark and clear of the pointer, which is on the thing being
-                // aimed at — the one part of the picture a label must not cover.
-                transform: "translate(-50%, calc(-100% - 0.75rem))",
-                padding: "0.125rem 0.375rem",
-                borderRadius: "0.25rem",
-                // Its own colours rather than the surface tokens: this sits on a scan, which is
-                // white paper in some places and printed ink in others, and it has to be legible
-                // over both in either theme.
-                background: "rgba(17, 17, 17, 0.85)",
-                color: "#fff",
-                fontSize: "0.75rem",
-                fontWeight: 600,
-                fontVariantNumeric: "tabular-nums",
-                whiteSpace: "nowrap",
-                pointerEvents: "none",
-              }}
-            >
-              {reading.text}
-            </span>
-          )}
-        </div>
+              would be a label following the pointer to say nothing.
+
+              Drawn in the viewport rather than on the picture, and placed by `readoutPlacement`
+              (#2977): a line along a stamp's top edge left no room above its end, and the viewport
+              cut the figure in half. It flips below the end then, and is held inside sideways. */}
+          {measuring && marks && ready && !reading.muted && tool !== "rulerMark" && (() => {
+            const place = readoutPlacement(
+              { x: view.offsetX + marks.b.x * view.scale, y: view.offsetY + marks.b.y * view.scale },
+              readoutBox,
+              size,
+              READOUT_GAP,
+            );
+            return (
+              <span
+                ref={readoutRef}
+                style={{
+                  position: "absolute",
+                  // Above the second mark and clear of the pointer, which is on the thing being
+                  // aimed at — the one part of the picture a label must not cover; below it only
+                  // where above would leave the viewport.
+                  left: place.left,
+                  top: place.top,
+                  padding: "0.125rem 0.375rem",
+                  borderRadius: "0.25rem",
+                  // Its own colours rather than the surface tokens: this sits on a scan, which is
+                  // white paper in some places and printed ink in others, and it has to be legible
+                  // over both in either theme.
+                  background: "rgba(17, 17, 17, 0.85)",
+                  color: "#fff",
+                  fontSize: "0.75rem",
+                  fontWeight: 600,
+                  fontVariantNumeric: "tabular-nums",
+                  whiteSpace: "nowrap",
+                  pointerEvents: "none",
+                }}
+              >
+                {reading.text}
+              </span>
+            );
+          })()}
       </div>
 
       {/* The measuring bar (#598) — the reading, and beside it the scale it was taken at.
@@ -2807,6 +2833,10 @@ function dragMark(
 /** The pause between counts while a perforation run is dragged (#2975) — enough to leave the pointer
  * smooth, short enough that the figure keeps up with the hand. */
 const LIVE_COUNT_GAP_MS = 60;
+
+/** The space between the measuring line's end and its reading, in screen pixels (0.75rem) —
+ * enough to keep the pointer, and the hole under it, uncovered (#2977). */
+const READOUT_GAP = 12;
 
 /** How far the pointer may travel between down and up, in screen pixels, for the press to be a click
  * — which selects a mark (#1342) — rather than a drag. */
