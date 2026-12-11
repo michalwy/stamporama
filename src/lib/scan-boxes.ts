@@ -115,6 +115,15 @@ export function boxContains(outer: Box, inner: Box): boolean {
  * off each box along with it.
  */
 export function readingOrder(boxes: readonly Box[]): number[] {
+  return readingRows(boxes).flat();
+}
+
+/**
+ * The same reading as {@link readingOrder}, kept as its **rows**: the strips of the card top to
+ * bottom, each a list of indices of `boxes` left to right. What Sort mode (#3024) names a tile's place
+ * by — *row 4, 1st from the left* — so the row it says is the band the numbering itself used.
+ */
+export function readingRows(boxes: readonly Box[]): number[][] {
   if (boxes.length === 0) return [];
 
   // Every tie resolves by position, then by index: two boxes alike in everything that is compared
@@ -151,7 +160,7 @@ export function readingOrder(boxes: readonly Box[]): number[] {
         p.founder.y + p.founder.h - (q.founder.y + q.founder.h) ||
         p.founder.x - q.founder.x
     )
-    .flatMap((band) =>
+    .map((band) =>
       band.members.sort((p, q) => p.b.x - q.b.x || p.b.y - q.b.y || p.i - q.i).map((e) => e.i)
     );
 }

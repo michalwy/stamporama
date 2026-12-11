@@ -8,6 +8,7 @@ import {
   normalizeBox,
   pairByPosition,
   readingOrder,
+  readingRows,
   splitBox,
   type Box,
 } from "../../src/lib/scan-boxes";
@@ -47,6 +48,23 @@ describe("normalizeBox", () => {
       normalizeBox({ x: 10.4, y: 20.6, w: 30.4, h: 40.2 }, sheet(1000, 1000)),
       box(10, 21, 31, 40)
     );
+  });
+});
+
+describe("readingRows (#3024)", () => {
+  it("keeps the reading order's bands as rows", () => {
+    const boxes = [
+      box(400, 10, 90, 120), // r0c2
+      box(10, 10, 90, 120), // r0c0
+      box(10, 200, 90, 120), // r1c0
+      box(200, 10, 90, 120), // r0c1
+      box(200, 200, 90, 120), // r1c1
+    ];
+    assert.deepEqual(readingRows(boxes), [
+      [1, 3, 0],
+      [2, 4],
+    ]);
+    assert.deepEqual(readingRows([]), []);
   });
 });
 
