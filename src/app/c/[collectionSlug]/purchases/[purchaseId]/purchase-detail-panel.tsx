@@ -138,6 +138,7 @@ import { useToast } from "@/app/toast-provider";
 import { AttachCopiesDialog } from "./attach-copies-dialog";
 import { MoveToLotDialog, type MoveLotOption, type MoveLotRefusal } from "./move-to-lot-dialog";
 import { RemoveFromLotDialog } from "./remove-from-lot-dialog";
+import { SortModeDialog } from "./sort-mode-dialog";
 import { MoveCopiesToDocumentDialog } from "./move-copies-to-document-dialog";
 import { PurchaseExpensesCard } from "./purchase-expenses-card";
 import { PurchaseNoteCard } from "./purchase-note-card";
@@ -419,6 +420,9 @@ export function PurchaseDetailPanel({
   const { invalidateList: invalidateInventory } = useInvalidateInventory();
   const [isPending, startTransition] = useTransition();
   const [addingLot, setAddingLot] = useState(false);
+  /** Sort mode (#3024): the to-sort copies, put away one at a time. */
+  const [sortMode, setSortMode] = useState(false);
+  const [sortModeError, setSortModeError] = useState<string | undefined>();
   // The order header's own edit (#752) — supplier, platform, date, currency, status and shipping,
   // through the Purchases list's own dialog. Everything below the header has its own controls.
   const [editingHeader, setEditingHeader] = useState(false);
@@ -1756,6 +1760,44 @@ export function PurchaseDetailPanel({
         {/* The two ways to make a lot, kept at the right edge: they act on the list below rather
             than on how it is drawn, which is what every other control on this row does. */}
         <div style={{ display: "flex", gap: "0.5rem", marginLeft: "auto" }}>
+          {/* Sort mode (#3024): the filing pass one copy at a time, over what the filters show —
+              always *to sort*, under the *Kept for* and *Lot state* chips. Counted only when the
+              list itself is narrowed to *to sort*, the one case the summary already counts exactly. */}
+          {purchase.lots.length > 0 && (
+            <Tooltip
+              content={
+                (orderSummary?.toSortCount ?? 0) === 0
+                  ? "Nothing on this order is still to sort"
+                  : "Put the copies still to sort away one at a time: find each on its card, place it, store the pile"
+              }
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setSortModeError(undefined);
+                  setSortMode(true);
+                }}
+                disabled={isPending || (orderSummary?.toSortCount ?? 0) === 0}
+                style={{
+                  ...INPUT_STYLE,
+                  width: "auto",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.375rem",
+                  cursor: (orderSummary?.toSortCount ?? 0) === 0 ? "not-allowed" : "pointer",
+                  opacity: (orderSummary?.toSortCount ?? 0) === 0 ? 0.6 : 1,
+                  fontWeight: 600,
+                  color: "var(--color-text-primary)",
+                  background: "var(--color-bg-elevated)",
+                  border: "1px solid var(--color-border-strong)",
+                  padding: "0.375rem 0.875rem",
+                }}
+              >
+                <Icon name="scan" size="sm" /> Sort mode
+                {filterMode === "to-sort" && orderSummary ? ` · ${orderSummary.filteredCount}` : ""}
+              </button>
+            </Tooltip>
+          )}
           <Tooltip content="Create an empty priced lot, then identify copies into it">
             <button
               type="button"
@@ -2079,6 +2121,47 @@ export function PurchaseDetailPanel({
             }
           }}
           onConfirm={markCompleted}
+        />
+      )}
+
+      {sortMode && (
+        <SortModeDialog
+          collectionId={collectionId}
+          purchaseId={purchase.id}
+          disposition={dispositionFilter}
+          lotState={lotState}
+          areas={areas}
+          locations={locations}
+          baseCurrency={purchase.baseCurrency}
+          isPending={isPending}
+          error={sortModeError}
+          onClose={() => setSortMode(false)}
+          onStore={(itemIds, { locationId, locationRef }, onStored) => {
+            setSortModeError(undefined);
+            run(
+              async () => {
+                const fd = new FormData();
+                fd.set("itemIds", itemIds.join(","));
+                fd.set("purchaseId", purchase.id);
+                // The Store dialog's own write (#565/#571): storing is sorting, so the copies are
+                // marked delivered with their address; the disposition is left as it is (the owner,
+                // 2026-12-11, #3024).
+                appendBulkChanges(fd, {
+                  markSorted: true,
+                  keepDisposition: true,
+                  locationId,
+                  locationRef,
+                });
+                const { bulkUpdateLotItemsAction } = await import("@/app/actions/purchases");
+                const r = await bulkUpdateLotItemsAction(fd);
+                if (r.status === "error") setSortModeError(r.message);
+                return withTouchedLots(r);
+              },
+              (result) => {
+                if (result.status === "success") onStored();
+              }
+            );
+          }}
         />
       )}
 

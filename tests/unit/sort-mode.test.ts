@@ -1,0 +1,202 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  EMPTY_SORT_SESSION,
+  afterSortStore,
+  currentSortId,
+  describeTilePlace,
+  orderSortQueue,
+  parseStoredSortMode,
+  pendingSortIds,
+  placeCurrent,
+  reconcileSortSession,
+  revisitSkipped,
+  skipCurrent,
+  stepBack,
+  takeSortId,
+  tilePlace,
+  unpileSortId,
+  type SortCard,
+  type SortQueueEntry,
+} from "../../src/lib/sort-mode";
+
+const P = "purchase-1";
+
+function entry(id: string, batchNo?: number, tilePosition?: number, purchaseId = P): SortQueueEntry {
+  return {
+    id,
+    scan:
+      batchNo === undefined
+        ? null
+        : { tilePurchaseId: purchaseId, batchNo, tilePosition: tilePosition ?? 0, tileId: `t-${id}` },
+  };
+}
+
+describe("orderSortQueue (#3024)", () => {
+  // Identification order: the order the copies arrive in (the sort screen's *Order added*).
+  const queue = [
+    entry("a", 2, 3),
+    entry("b", 1, 5),
+    entry("loose"),
+    entry("c", 2, 0),
+    entry("other", 1, 0, "purchase-0"),
+    entry("d", 1, 1),
+  ];
+
+  it("keeps the identification order as it came", () => {
+    assert.deepEqual(
+      orderSortQueue(queue, "identification", P).map((e) => e.id),
+      ["a", "b", "loose", "c", "other", "d"]
+    );
+  });
+
+  it("orders by card, then tile; this order's cards first, copies with no tile last", () => {
+    assert.deepEqual(
+      orderSortQueue(queue, "card", P).map((e) => e.id),
+      ["d", "b", "c", "a", "other", "loose"]
+    );
+  });
+});
+
+function box(x: number, y: number, w = 100, h = 80) {
+  return { x, y, w, h };
+}
+
+const card: SortCard = {
+  key: `${P}:1`,
+  purchaseId: P,
+  batchNo: 1,
+  label: "Card 1",
+  width: 400,
+  height: 300,
+  tiles: [
+    { id: "t0", position: 0, box: box(0, 0), itemId: null, status: "stored" },
+    { id: "t1", position: 1, box: box(120, 5), itemId: null, status: "other" },
+    { id: "t2", position: 2, box: box(240, 0), itemId: null, status: "other" },
+    { id: "t3", position: 3, box: box(0, 120), itemId: null, status: "other" },
+    { id: "t4", position: 4, box: box(120, 118), itemId: null, status: "other" },
+    { id: "t5", position: 5, box: null, itemId: null, status: "other" },
+  ],
+};
+
+describe("tilePlace / describeTilePlace (#3024)", () => {
+  it("names the strip and the place in it, as the numbering reads them", () => {
+    assert.deepEqual(tilePlace(card, "t1"), { row: 1, rows: 2, column: 2, columns: 3 });
+    assert.deepEqual(tilePlace(card, "t3"), { row: 2, rows: 2, column: 1, columns: 2 });
+    assert.equal(describeTilePlace(tilePlace(card, "t0")!), "row 1, 1st from the left");
+    assert.equal(describeTilePlace(tilePlace(card, "t4")!), "row 2, 2nd from the left");
+  });
+
+  it("reads the last of a longer row from the right", () => {
+    assert.equal(describeTilePlace(tilePlace(card, "t2")!), "row 1, last on the right");
+  });
+
+  it("has no place for a tile without a box, or one not on the card", () => {
+    assert.equal(tilePlace(card, "t5"), null);
+    assert.equal(tilePlace(card, "nope"), null);
+  });
+
+  it("counts 11th to 13th as th", () => {
+    assert.equal(describeTilePlace({ row: 1, rows: 1, column: 12, columns: 20 }), "row 1, 12th from the left");
+    assert.equal(describeTilePlace({ row: 1, rows: 1, column: 22, columns: 30 }), "row 1, 22nd from the left");
+  });
+});
+
+describe("the sort session (#3024)", () => {
+  const q = ["a", "b", "c", "d"];
+
+  it("places the copy on screen onto the pile and moves on", () => {
+    let s = placeCurrent(q, EMPTY_SORT_SESSION);
+    s = placeCurrent(q, s);
+    assert.deepEqual(s.pile, ["a", "b"]);
+    assert.equal(currentSortId(q, s), "c");
+    assert.deepEqual(pendingSortIds(q, s), ["c", "d"]);
+  });
+
+  it("brings skipped copies back only at the end of the round", () => {
+    let s = skipCurrent(q, EMPTY_SORT_SESSION); // a
+    s = placeCurrent(q, s); // b
+    s = placeCurrent(q, s); // c
+    s = placeCurrent(q, s); // d
+    assert.equal(currentSortId(q, s), null);
+    assert.deepEqual(s.skipped, ["a"]);
+    s = revisitSkipped(s);
+    assert.equal(currentSortId(q, s), "a");
+    assert.deepEqual(s.skipped, []);
+  });
+
+  it("goes back one step at a time, undoing a place or a skip", () => {
+    let s = placeCurrent(q, EMPTY_SORT_SESSION); // a
+    s = skipCurrent(q, s); // b
+    s = stepBack(s);
+    assert.equal(currentSortId(q, s), "b");
+    assert.deepEqual(s.skipped, []);
+    s = stepBack(s);
+    assert.equal(currentSortId(q, s), "a");
+    assert.deepEqual(s.pile, []);
+    assert.equal(stepBack(s), s);
+  });
+
+  it("takes a copy out of turn, then carries on in turn", () => {
+    let s = takeSortId(q, EMPTY_SORT_SESSION, "c");
+    assert.equal(currentSortId(q, s), "c");
+    s = placeCurrent(q, s);
+    assert.deepEqual(s.pile, ["c"]);
+    assert.equal(currentSortId(q, s), "a");
+  });
+
+  it("takes a copy back off the pile onto the screen, or back to its turn", () => {
+    let s = placeCurrent(q, placeCurrent(q, EMPTY_SORT_SESSION)); // a, b
+    const taken = takeSortId(q, s, "a");
+    assert.deepEqual(taken.pile, ["b"]);
+    assert.equal(currentSortId(q, taken), "a");
+    s = unpileSortId(s, "a");
+    assert.deepEqual(s.pile, ["b"]);
+    assert.equal(currentSortId(q, s), "a");
+    assert.deepEqual(s.history, [{ kind: "place", id: "b" }]);
+  });
+
+  it("ignores a take of a copy the queue does not hold", () => {
+    assert.equal(takeSortId(q, EMPTY_SORT_SESSION, "zz"), EMPTY_SORT_SESSION);
+  });
+
+  it("empties the pile of what was stored and keeps the skipped", () => {
+    let s = skipCurrent(q, EMPTY_SORT_SESSION); // a
+    s = placeCurrent(q, s); // b
+    s = placeCurrent(q, s); // c
+    s = afterSortStore(s, ["b", "c"]);
+    assert.deepEqual(s.pile, []);
+    assert.deepEqual(s.skipped, ["a"]);
+    assert.deepEqual(s.history, [{ kind: "skip", id: "a" }]);
+  });
+
+  it("drops ids the queue no longer holds, and is a no-op when nothing changed", () => {
+    const s = placeCurrent(q, skipCurrent(q, EMPTY_SORT_SESSION)); // skip a, place b
+    assert.equal(reconcileSortSession(q, s), s);
+    const r = reconcileSortSession(["a", "c", "d"], s);
+    assert.deepEqual(r.pile, []);
+    assert.deepEqual(r.skipped, ["a"]);
+    assert.deepEqual(r.history, [{ kind: "skip", id: "a" }]);
+  });
+});
+
+describe("parseStoredSortMode (#3024)", () => {
+  it("reads back what was written", () => {
+    const s = placeCurrent(["a", "b"], EMPTY_SORT_SESSION);
+    const parsed = parseStoredSortMode(JSON.stringify({ order: "identification", session: s }));
+    assert.equal(parsed.order, "identification");
+    assert.deepEqual(parsed.session, s);
+  });
+
+  it("reads nothing, junk or a stray shape as a fresh round in card order", () => {
+    assert.deepEqual(parseStoredSortMode(null), { order: "card", session: EMPTY_SORT_SESSION });
+    assert.deepEqual(parseStoredSortMode("{nope"), { order: "card", session: EMPTY_SORT_SESSION });
+    const odd = parseStoredSortMode(
+      JSON.stringify({ order: "x", session: { pile: ["a", 3], history: [{ kind: "jump", id: "a" }] } })
+    );
+    assert.deepEqual(odd, {
+      order: "card",
+      session: { pile: ["a"], skipped: [], history: [], current: null },
+    });
+  });
+});

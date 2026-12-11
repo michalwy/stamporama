@@ -3237,6 +3237,51 @@ in use it turns into a warning, which is what catches the typo.
 Blank cards are printed **before** you pack — see
 [Printing blank ref cards](locations.md#printing-blank-ref-cards).
 
+### Sort mode: one copy at a time
+
+**Sort mode** is the filing pass with the hunting taken out. Instead of going down the list, finding
+each row's stamp on the cards and ticking exactly the copies that went onto the strip, you see **one
+copy at a time**, large, with the card it lies on and where on that card — and the copies you put
+onto the strip gather in a **pile** that you store in one go.
+
+Press **Sort mode** on the Lots toolbar. It walks the copies of this order that are **still to sort**,
+across every lot, under the filters you have on: narrow with **Kept for** first (*In collection*,
+then *For sale*), and with **Lot state** if you like. When *Still needs: to sort* is on, the button
+says how many copies the round holds.
+
+The window has three columns:
+
+- **The copy** — its front photo as large as the window allows, with **Back** when it has one.
+  **Zoom** (or a click on the picture) magnifies it, following the pointer, for the stamps you can
+  only tell apart up close. Under it, the copy's own row: catalogue numbers, issue, condition.
+- **Find it on** — the card scan's name and the tile's number (*2026-11-19-0011 · tile 13*), the row
+  and the place in it (*row 4, 1st from the left*), and a **map of the card**: this copy, the copies
+  in your pile, those still to sort, those already stored, and the tiles this round does not walk,
+  each drawn differently. The map is drawn from where the tiles were cut, so it works even after
+  the card scan itself has been deleted. **Click a tile** that is still to sort to take that copy
+  next.
+- **Putting on** — the **Location** and **Ref** you are filling, exactly as in Store (the card the
+  location is up to, **Next ref**, *On S2-8-5 now 0 · Adding 4 · After 4*), the **pile**, and
+  **Store N as REF**.
+
+Find the stamp, put it onto the strip, and press **Placed — next** (or **Enter**): it joins the pile
+and the next copy comes up. **Skip** (**S**) leaves a copy for later — it stays to sort and comes back
+at the end of the round, when *Go through the skipped* takes you through them. **Back** (**⌫**)
+undoes the last *Placed* or *Skip* and shows that copy again. In the pile, the **×** takes a copy off
+it (it comes up again in its turn), and clicking a copy brings it back on screen.
+
+When the strip is full, press **Store**. It writes the location, the ref and **delivered** to exactly
+the copies in the pile, and leaves what they are kept for alone — the filter already chose that.
+The ref then moves on to the **next ref**, a new strip, which you can still change.
+
+**Order** switches between **Card scans** — card by card, each in its tiles' numbering, which is the
+order the stamps lie in on your desk — and **Identification**, the order you identified them in.
+Copies that came from no card come last either way. The choice is remembered for the order.
+
+Nothing is written until you press Store. The pile, what you skipped and the order are kept **in this
+browser** for the order, so closing the window or reloading the page loses nothing; a copy stored or
+changed elsewhere in the meantime simply drops out of the round.
+
 ### Closing a lot
 
 When a lot is fully sorted, **Close lot** runs the cost allocation: the lot's pool is
