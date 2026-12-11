@@ -355,6 +355,9 @@ export interface WantListFilters {
   year?: string;
   /** One stamp's wants — what the stamp detail screen's card reads (#518). */
   stampId?: string;
+  /** Exactly these wants — what the agent API reads back after writing them (#2981), so an answer
+   *  carries the same tallies and catalogue range as `list_wants`. */
+  wantIds?: string[];
   /** One issue's wants — what an expanded issue group reads its members with. `NO_ISSUE` is the
    *  wants whose stamp belongs to no issue, which an *absent* filter cannot ask for: absent means
    *  "any issue", the opposite question. Matches **any** membership, while a group is *counted* on
@@ -400,6 +403,7 @@ function buildWantListWhere(
   const where: Prisma.WantWhereInput = { collectionId };
 
   if (filters.stampId) where.stampId = filters.stampId;
+  if (filters.wantIds) where.id = { in: filters.wantIds };
 
   if (filters.status === "open") where.closedAt = null;
   else if (filters.status === "closed") where.closedAt = { not: null };

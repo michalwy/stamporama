@@ -453,3 +453,11 @@ stamps** over the same set leaves a want on the stamp beside the wants on its va
 **Close** a want you have satisfied — it keeps the record that you were looking for it, and
 you can reopen it if the copy turns out to be wrong. **Delete** is for a want you should
 never have added; it cannot be undone.
+
+## With an AI assistant
+
+An assistant connected with a read-and-write token can keep this list for you: add wants on the
+terms you give it, narrow or widen one, close and reopen one, and want everything a series — or a
+whole area over some years — is still missing. Everything it writes is an ordinary want on this
+screen, and you change or close it here. It never deletes a want. See
+[Connecting an AI assistant](agent-api.md#what-it-can-do-and-what-it-will-not).

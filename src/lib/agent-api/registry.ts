@@ -39,7 +39,9 @@
 // buyer (#2149): what is already in the log, a conversation recorded, a correction, a move, a
 // deletion, and an entry's files attached and removed (#2150) — then the exchange workflow in
 // **its** order, which is the one #712's *Done when* describes: what am I looking for, what does
-// this counterparty have that answers it, what is this set still missing, then the trade itself,
+// this counterparty have that answers it, what is this set still missing — and, since #2981, the
+// want list kept: a want made, changed, closed or reopened, and an issue's missing stamps wanted,
+// previewed first — then the trade itself,
 // built one side at a time and read back as a verdict — then the auctions already followed (#1036),
 // in the order a morning's mail is read against them: what is open, what it can cost, and whether a
 // listing in the mail is one of them — then the register kept of them (#1627), in the order a lot
@@ -155,6 +157,12 @@ import {
   listWantsOperation,
   matchWantsOperation,
 } from "./operations/wants";
+import {
+  addMissingWantsOperation,
+  createWantOperation,
+  previewMissingWantsOperation,
+  updateWantOperation,
+} from "./operations/want-writes";
 import { recommendBidOperation } from "./operations/bids";
 import {
   findTrackedAuctionLotsOperation,
@@ -362,6 +370,10 @@ export const OPERATIONS: readonly Operation[] = [
   listWantsOperation,
   matchWantsOperation,
   findChecklistGapsOperation,
+  createWantOperation,
+  updateWantOperation,
+  previewMissingWantsOperation,
+  addMissingWantsOperation,
   listTradesOperation,
   createTradeOperation,
   getTradeOperation,
