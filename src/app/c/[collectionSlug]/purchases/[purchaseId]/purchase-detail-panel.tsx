@@ -137,6 +137,7 @@ import {
 import { useToast } from "@/app/toast-provider";
 import { AttachCopiesDialog } from "./attach-copies-dialog";
 import { MoveToLotDialog, type MoveLotOption, type MoveLotRefusal } from "./move-to-lot-dialog";
+import { RemoveFromLotDialog } from "./remove-from-lot-dialog";
 import { MoveCopiesToDocumentDialog } from "./move-copies-to-document-dialog";
 import { PurchaseExpensesCard } from "./purchase-expenses-card";
 import { PurchaseNoteCard } from "./purchase-note-card";
@@ -1850,6 +1851,7 @@ export function PurchaseDetailPanel({
                 : null
             }
             moveToLotBlocked={selectionReachesClosedLot}
+            onRemove={() => selectionEditing.setRemoveTarget(selectionTarget)}
           />
         )}
       </div>
@@ -2346,6 +2348,9 @@ function useCopyEditing(ctx: {
   } | null>(null);
   /** What a move that landed did not take — the dialog stays open to name them. */
   const [moveRefusals, setMoveRefusals] = useState<MoveLotRefusal[] | null>(null);
+  /** *Remove from lot…* on the ticked copies (#3010), and what a removal that landed did not take. */
+  const [removeTarget, setRemoveTarget] = useState<BulkTarget | null>(null);
+  const [removeRefusals, setRemoveRefusals] = useState<MoveLotRefusal[] | null>(null);
   /** Whether *Move to lot…* has anywhere to go: a second lot on the purchase. */
   const canMoveToLot = moveLots.length > 1;
   const { toast } = useToast();
@@ -2471,6 +2476,45 @@ function useCopyEditing(ctx: {
     if (isPending) return;
     setMoveToLot(null);
     setMoveRefusals(null);
+    setCopyError(undefined);
+  }
+
+  /** Delete the ticked copies (#3010) — *Remove from lot*, for many. The lots they left are re-read,
+   *  and so is the order's own render, whose lot lines carry their copy counts; the card-scan strip
+   *  too, since its tiles name the copies they became. */
+  function runRemove(target: BulkTarget) {
+    setCopyError(undefined);
+    let refused: MoveLotRefusal[] = [];
+    run(
+      async () => {
+        const fd = new FormData();
+        if (target.kind === "ids") fd.set("itemIds", target.ids.join(","));
+        else {
+          fd.set("scoped", "true");
+          for (const [name, value] of bulkScopeFields(target.scope)) fd.set(name, value);
+        }
+        const { removeLotItemsAction } = await import("@/app/actions/purchases");
+        const r = await removeLotItemsAction(purchaseId, fd);
+        if (r.status === "error") {
+          setCopyError(r.message);
+          return r;
+        }
+        refused = r.refusals;
+        void invalidateScans(collectionId);
+        return { status: "success", refresh: { lotIds: r.lotIds, orderChanged: true } };
+      },
+      () => {
+        onBulkDone?.();
+        if (refused.length > 0) setRemoveRefusals(refused);
+        else setRemoveTarget(null);
+      }
+    );
+  }
+
+  function closeRemove() {
+    if (isPending) return;
+    setRemoveTarget(null);
+    setRemoveRefusals(null);
     setCopyError(undefined);
   }
 
@@ -2701,6 +2745,17 @@ function useCopyEditing(ctx: {
         />
       )}
 
+      {removeTarget && (
+        <RemoveFromLotDialog
+          count={bulkTargetCount(removeTarget)}
+          isPending={isPending}
+          error={copyError}
+          refusals={removeRefusals}
+          onClose={closeRemove}
+          onConfirm={() => runRemove(removeTarget)}
+        />
+      )}
+
       {bulkStore && (
         <StoreCopiesDialog
           count={bulkTargetCount(bulkStore)}
@@ -2745,6 +2800,7 @@ function useCopyEditing(ctx: {
     setBulkStore,
     canMoveToLot,
     setMoveToLot,
+    setRemoveTarget,
     setEditCopyItem,
     setEditStampItem,
     setIdentifyItem,
@@ -3002,6 +3058,7 @@ function CopySelectionBar({
   onMove,
   onMoveToLot,
   moveToLotBlocked,
+  onRemove,
 }: {
   /** Undefined while the server is still counting a scope — the bar keeps its shape and says so
    *  rather than flashing a wrong number. */
@@ -3022,6 +3079,8 @@ function CopySelectionBar({
   /** The selection can reach a closed lot's copy (#2936), whose cost is already split — so the
    *  button stays, disabled, and says why rather than offering a move that refuses those copies. */
   moveToLotBlocked: boolean;
+  /** *Remove from lot…* (#3010): deletes the ticked copies, after one confirmation. */
+  onRemove: () => void;
 }) {
   return (
     <div
@@ -3056,6 +3115,24 @@ function CopySelectionBar({
         Clear
       </button>
       <span style={{ flex: 1 }} />
+      <Tooltip content="Take these copies off their lots. A copy on a purchase exists only to fill its lot, so this deletes them.">
+        <button
+          type="button"
+          disabled={isPending || !count}
+          onClick={onRemove}
+          style={{
+            ...INPUT_STYLE,
+            width: "auto",
+            cursor: isPending ? "not-allowed" : "pointer",
+            fontWeight: 600,
+            color: "var(--color-error)",
+            padding: "0.3125rem 0.75rem",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <Icon name="remove" size="sm" /> Remove from lot…
+        </button>
+      </Tooltip>
       {onMoveToLot && (
         <Tooltip
           content={

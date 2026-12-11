@@ -718,6 +718,80 @@ export async function removeLotItem(ownerId: string, itemId: string): Promise<vo
   await prisma.item.delete({ where: { id: itemId } });
 }
 
+/**
+ * Remove several copies from their lots at once (#3010) — the selection bar's *Remove from lot…*,
+ * {@link removeLotItem} for many: each copy is **deleted**, for the same reason.
+ *
+ * Bounded to one purchase: a scope is resolved with the purchase's own id, never the client's, and
+ * an id the client names that is not on this purchase is refused. A copy a sale or a trade line
+ * still holds cannot be deleted (the database restricts it), so it is refused and named rather than
+ * failing the whole removal; the rest go. Returns how many were removed, the refusals, and the lots
+ * the removed copies left, for the screen to re-read (#1409).
+ */
+export async function removeLotItems(
+  ownerId: string,
+  purchaseId: string,
+  copies: { itemIds: string[] } | { scope: LotBulkScope }
+): Promise<{ removed: number; refused: MoveRefusal[]; lotIds: string[] }> {
+  const { collectionId } = await assertPurchaseOwner(ownerId, purchaseId);
+
+  let ids: string[];
+  if ("itemIds" in copies) {
+    ids = [...new Set(copies.itemIds.filter(Boolean))];
+  } else {
+    const where = await resolveLotBulkScope(collectionId, { ...copies.scope, purchaseId });
+    ids = (await prisma.item.findMany({ where, select: { id: true } })).map((i) => i.id);
+  }
+  if (ids.length === 0) throw new Error("Nothing selected to remove.");
+
+  return prisma.$transaction(async (tx) => {
+    const items = await tx.item.findMany({
+      where: { id: { in: ids }, collectionId },
+      select: {
+        id: true,
+        itemNo: true,
+        lotId: true,
+        stamp: { select: { name: true } },
+        lot: { select: { purchaseId: true } },
+        _count: { select: { saleLineItems: true, tradeLines: true } },
+      },
+    });
+    const found = new Set(items.map((i) => i.id));
+    const refused: MoveRefusal[] = ids
+      .filter((id) => !found.has(id))
+      .map((id) => ({ itemId: id, copy: "A copy", reason: "Copy not found in this collection." }));
+
+    const toRemove: string[] = [];
+    const lots = new Set<string>();
+    for (const item of items) {
+      const copy = `${item.stamp.name || "(unnamed stamp)"} (${formatItemNo(item.itemNo)})`;
+      if (!item.lot || item.lot.purchaseId !== purchaseId) {
+        refused.push({ itemId: item.id, copy, reason: "It is not on this purchase." });
+      } else if (item._count.saleLineItems > 0) {
+        refused.push({
+          itemId: item.id,
+          copy,
+          reason: "It is on a sale. Take it off the sale before removing it.",
+        });
+      } else if (item._count.tradeLines > 0) {
+        refused.push({
+          itemId: item.id,
+          copy,
+          reason: "It is on a trade. Take it off the trade before removing it.",
+        });
+      } else {
+        toRemove.push(item.id);
+        if (item.lotId) lots.add(item.lotId);
+      }
+    }
+
+    if (toRemove.length > 0) {
+      await tx.item.deleteMany({ where: { id: { in: toRemove }, collectionId } });
+    }
+    return { removed: toRemove.length, refused, lotIds: [...lots] };
+  });
+}
+
 /** The sale a copy went out on (#2120), named the way the sale's own screen is: its number. */
 export interface AttachableSoldOn {
   saleId: string;

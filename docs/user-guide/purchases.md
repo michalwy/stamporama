@@ -2738,7 +2738,10 @@ disposition) and **Edit stamp** (the underlying stamp, including its catalog pri
 lot.
 
 To remove a stamp from a lot, use its **⋮** menu → **Remove from lot**. Because these copies
-exist only to populate the lot, removing one **deletes** it.
+exist only to populate the lot, removing one **deletes** it. To remove several at once, tick them and press
+**Remove from lot…** in the bar at the top of the order: it asks once, saying how many copies will
+be deleted. A copy that is on a sale or a trade is not removed; the dialog names it and why, and
+the rest are deleted.
 
 ### Grouping, filtering and sorting the copies
 
