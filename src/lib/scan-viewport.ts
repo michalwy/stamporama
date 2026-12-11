@@ -333,3 +333,25 @@ function centerOf(size: ViewportSize): { x: number; y: number } {
 function clamp(n: number, lo: number, hi: number): number {
   return n < lo ? lo : n > hi ? hi : n;
 }
+
+/** Where the measuring line's reading sits (#2977): its top-left corner in viewport pixels.
+ *
+ * It prefers the spot it has always had — centred above the line's end, `gap` clear of it, so the
+ * pointer and the hole it aims at stay uncovered. A line drawn along the top edge of a stamp leaves
+ * no room there, and the viewport clips what does not fit (the reading came out cut in half, a
+ * figure the collector cannot read), so it then flips below the end instead. Sideways it is held
+ * inside the viewport, `margin` from each side; a viewport too small for it keeps its left edge in. */
+export function readoutPlacement(
+  anchor: { x: number; y: number },
+  label: { width: number; height: number },
+  size: ViewportSize,
+  gap: number,
+  margin = 4,
+): { left: number; top: number; below: boolean } {
+  const above = anchor.y - gap - label.height;
+  const below = above < margin;
+  const top = below ? anchor.y + gap : above;
+  const maxLeft = size.width - margin - label.width;
+  const left = Math.max(margin, Math.min(anchor.x - label.width / 2, maxLeft));
+  return { left, top, below };
+}

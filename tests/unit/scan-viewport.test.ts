@@ -12,6 +12,7 @@ import {
   panBy,
   regionKey,
   regionOnSheet,
+  readoutPlacement,
   regionRequest,
   resizeViewport,
   toSheetPoint,
@@ -288,5 +289,35 @@ describe("zoom cannot perturb what is stored", () => {
       }
       assert.ok(box.x + box.w <= CARD.width && box.y + box.h <= CARD.height);
     }
+  });
+});
+
+describe("readoutPlacement (#2977)", () => {
+  const size = { width: 800, height: 600 };
+  const label = { width: 200, height: 20 };
+
+  it("sits centred above the line's end where there is room", () => {
+    assert.deepEqual(readoutPlacement({ x: 400, y: 300 }, label, size, 12), {
+      left: 300,
+      top: 268,
+      below: false,
+    });
+  });
+
+  it("flips below the end when a line along the top edge leaves no room above", () => {
+    assert.deepEqual(readoutPlacement({ x: 400, y: 20 }, label, size, 12), {
+      left: 300,
+      top: 32,
+      below: true,
+    });
+  });
+
+  it("is held inside the viewport at the left and right edges", () => {
+    assert.equal(readoutPlacement({ x: 10, y: 300 }, label, size, 12).left, 4);
+    assert.equal(readoutPlacement({ x: 790, y: 300 }, label, size, 12).left, 596);
+  });
+
+  it("keeps its left edge in when the viewport is narrower than the label", () => {
+    assert.equal(readoutPlacement({ x: 50, y: 300 }, label, { width: 100, height: 600 }, 12).left, 4);
   });
 });
