@@ -62,6 +62,9 @@ export const SPARE_FILTERS = [
   { key: "missingCatalogValue", label: "Missing catalog value", group: "Show only" },
   // The copies whose variant is still to settle (#1651): an umbrella copy, or one of several stamps.
   { key: "variantToSettle", label: "Variant to settle", group: "Show only" },
+  // The copies the agent API wrote on and the collector has not confirmed (#2985) — where they are
+  // found to be checked and confirmed from the selection.
+  { key: "toReview", label: "To review · API", group: "Show only" },
   // The copies on no open offer on any platform (#2338) — the ones to prefer for a new offer.
   { key: "notOnOpenOffer", label: "Not on any open offer", group: "Show only" },
   { key: "includeGone", label: "Include sold & traded", group: "Also include" },

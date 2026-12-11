@@ -1060,6 +1060,18 @@ To edit the **stamp** a copy points to — its name, catalog numbers, or catalog
 and Issues lists), so you can fix stamp-level details without navigating away from Inventory. Edits
 here apply to the stamp itself, so every copy of it reflects the change.
 
+### Copies an assistant changed
+
+An assistant connected through the [agent API](agent-api.md#what-it-can-do-and-what-it-will-not) can change a
+copy's condition, notes, its *in collection / for sale / for trade* markers and its tags, and file it
+into a location and ref. Every copy it changes shows **To review · API** — on its row here, on the
+copy's own page, and on its purchase's screen — and the chip's hint says what it changed and when.
+Changing the copy yourself does not take the chip off; reviewing is a step of its own.
+
+To find them, tick **To review · API** under **More filters → Show only**. When you have checked
+them, select them and press **Confirm reviewed** on the selection bar, or press **Confirm review**
+at the top of a copy's own page. Only the ticked copies that carry the chip are confirmed.
+
 ## Pairs, blocks and other multiples
 
 A copy has a **Format** alongside its condition and certificate: a horizontal pair, a block of

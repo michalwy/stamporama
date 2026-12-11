@@ -25,7 +25,13 @@ describe("a copy's to-review marker (#2551)", () => {
     const corrected = nextApiReview(added, { kind: "changed", fields: ["condition", "format"] }, at);
     assert.equal(
       describeCopyApiReview(readCopyApiReview(corrected)!, iso),
-      "Added through the agent API, then changed: condition, format — last on 2026-11-16. Confirm it on its purchase's screen."
+      "Added through the agent API, then changed: condition, format — last on 2026-11-16. Confirm it on the copy's page or from the Copies list."
+    );
+    // A copy edited or filed anywhere in the collection (#2985) names its fields in words.
+    const filed = nextApiReview(CONFIRMED_API_REVIEW, { kind: "changed", fields: ["location", "ref", "forSale", "tags"] }, at);
+    assert.match(
+      describeCopyApiReview(readCopyApiReview(filed)!, iso),
+      /^Changed through the agent API: location, ref, for sale, tags — last on 2026-11-16\./
     );
     const onlyChanged = nextApiReview(CONFIRMED_API_REVIEW, { kind: "changed", fields: ["stamp"] }, at);
     assert.match(describeCopyApiReview(readCopyApiReview(onlyChanged)!, iso), /^Changed through the agent API: stamp/);

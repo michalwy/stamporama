@@ -66,6 +66,7 @@ import type { CopyValuation } from "@/lib/valuation";
 import { Icon } from "@/app/icons";
 import { candidateSetLabel } from "@/lib/candidate-set-rules";
 import { catalogLabel, type AreaVendorMaps } from "@/lib/area-vendor";
+import { useToast } from "@/app/toast-provider";
 
 // The copy detail screen (#517). Read-only by design: every field here is edited through the copy
 // form dialog the list already opens, and a second editing surface for one record is two places to
@@ -177,11 +178,26 @@ export function CopyDetailPanel({
   // **Back to copies** is the way out, so a row still reading the way it read before the edit is the
   // one thing this page must not leave behind.
   const { invalidateList: invalidateInventory } = useInvalidateInventory();
+  const { toast } = useToast();
   const onSaved = () => {
     setDialog("none");
     setActionError(undefined);
     router.refresh();
     void invalidateInventory(collectionId);
+  };
+  // The collector's *Confirm* on what the agent API wrote on this copy (#2985) — the only door that
+  // takes the marker off, the same one the purchase screen's row and the Copies list use.
+  const confirmReview = () => {
+    startTransition(async () => {
+      const { confirmCopyApiReviewsAction } = await import("@/app/actions/purchases");
+      const result = await confirmCopyApiReviewsAction({ itemIds: [item.id] });
+      if (result.status === "error") {
+        toast({ message: result.message, tone: "error" });
+        return;
+      }
+      toast({ message: `Copy ${formatItemNo(item.itemNo)} confirmed` });
+      onSaved();
+    });
   };
 
   // The stamps this piece carries (#746). Read here rather than on the server beside the copy for
@@ -240,6 +256,13 @@ export function CopyDetailPanel({
           {/* What this screen can start (#673), at the end of the line that says which copy it is
               about. Both open the Copies list's own dialogs. */}
           <span style={{ marginLeft: "auto", display: "inline-flex", gap: "0.375rem" }}>
+            {item.apiReview && (
+              <Tooltip content="Confirm what the agent API wrote on this copy, once you have checked it. The To review chip goes.">
+                <button type="button" style={DETAIL_BUTTON} disabled={isPending} onClick={confirmReview}>
+                  <Icon name="check" size="sm" /> Confirm review
+                </button>
+              </Tooltip>
+            )}
             {item.variantToSettle && (
               <Tooltip content="Say which variant this copy is — from the variants under its current stamp, or from the stamps it might be.">
                 <button type="button" style={DETAIL_BUTTON} onClick={() => setDialog("identify")}>
@@ -267,8 +290,9 @@ export function CopyDetailPanel({
               </span>
             </Tooltip>
           )}
-          {/* Added to a purchase lot or corrected there through the agent API, not yet confirmed
-              (#2551) — the purchase screen's row chip, from the same columns. */}
+          {/* Added to a purchase lot or corrected there (#2551), or edited or filed (#2985), through the
+              agent API and not yet confirmed — the purchase screen's and the Copies list's row chip,
+              from the same columns. */}
           <CopyApiReviewChip mark={item.apiReview} chipStyle={STATE_CHIP_BASE} />
           {item.inCollection && <StateChip label="In collection" token="disposition-collection" />}
           {item.forSale && <StateChip label="For sale" token="disposition-sale" />}

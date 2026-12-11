@@ -13,6 +13,7 @@ function input(overrides: Partial<SelectionActionInput> = {}): SelectionActionIn
     inView: 5,
     listable: 5,
     sellable: 5,
+    toReview: 0,
     collision: null,
     exclusion: null,
     quickOffer: null,
@@ -26,6 +27,7 @@ function input(overrides: Partial<SelectionActionInput> = {}): SelectionActionIn
       sell: noop,
       collage: noop,
       photoScale: noop,
+      confirmReview: noop,
     },
     ...overrides,
   };
@@ -178,6 +180,7 @@ describe("selection actions", () => {
       input({
         collision: { offerRef: "#12", offerLabel: "Poland 1950", platformName: "Colnect" },
         exclusion: { platformName: "Colnect", excluded: true },
+        toReview: 2,
         on: {
           bulkEdit: () => calls.push("bulkEdit"),
           setExclusion: (excluded) => calls.push(`setExclusion:${excluded}`),
@@ -187,6 +190,7 @@ describe("selection actions", () => {
           sell: () => calls.push("sell"),
           collage: () => calls.push("collage"),
           photoScale: () => calls.push("photoScale"),
+          confirmReview: () => calls.push("confirmReview"),
         },
       })
     );
@@ -194,6 +198,7 @@ describe("selection actions", () => {
     assert.deepEqual(calls, [
       "addToCollisionOffer",
       "bulkEdit",
+      "confirmReview",
       "setExclusion:false",
       "collage",
       "photoScale",
@@ -202,6 +207,18 @@ describe("selection actions", () => {
       "newOffer:per-copy",
       "addToOffer",
     ]);
+  });
+
+  it("offers Confirm review only over ticked copies waiting for review, naming how many (#2985)", () => {
+    assert.equal(buildSelectionActions(input()).find((a) => a.key === "confirm-review"), undefined);
+    const some = buildSelectionActions(input({ inView: 5, toReview: 2 })).find((a) => a.key === "confirm-review");
+    assert.equal(some?.barLabel, "Confirm 2 reviewed");
+    assert.equal(some?.menuLabel, "Confirm review of 2 copies");
+    const all = buildSelectionActions(input({ inView: 3, toReview: 3, isPending: true })).find(
+      (a) => a.key === "confirm-review"
+    );
+    assert.equal(all?.barLabel, "Confirm reviewed");
+    assert.equal(all?.disabled, true);
   });
 
   it("disables the exclusion entry while a write is under way", () => {

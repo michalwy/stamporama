@@ -152,7 +152,7 @@ async function lotCopyCount(lotId: string): Promise<number> {
 // ── Naming what a copy is ────────────────────────────────────────────────────
 
 /** A condition from the vocabulary that a copy can take — not a price column only (#2374). */
-async function resolveCopyCondition(context: OperationContext, value: string): Promise<string> {
+export async function resolveCopyCondition(context: OperationContext, value: string): Promise<string> {
   const vocabulary = await readCollectionVocabulary(context);
   const id = resolveVocabularyValue(value, vocabulary.conditions, { vocabulary: "condition", parameter: "condition" });
   const entry = vocabulary.conditions.find((condition) => condition.id === id);

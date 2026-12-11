@@ -4121,3 +4121,45 @@ dialogs' *Parent is also the main type* box: it sets the base stamp's option in 
 refused up front when neither the base stamp nor the run makes it an umbrella (a non-variant
 `subtype`), and with true `ownPricesKept` is null — the kept prices are the main type's, nothing to
 ask the collector. Covered by `tests/integration/parent-main-type-on-add.test.ts`.
+
+### Editing and filing copies (#2985)
+
+**Two writes and a read, settled with the collector on 2026-12-11** (*yes, it may*, answering whether
+the assistant may change a copy's condition, notes, flags, tags and location with ref; quoted in
+#2985): an assistant tidies copies in bulk and files a run of them into a stockbook. It lifts the
+*no copies* of #1390 for those fields and for nothing else — no copy is created, deleted, written off,
+restored, sold or moved between documents, and its delivery state, format, certificate and photos stay
+the collector's.
+
+**Why a door rather than `updateItem` itself.** The copy form's write takes the whole copy — stamp,
+stamps, candidates, exclusions, value modifiers — and its callers are trusted to send only what the
+form shows. `copy-edits-api.ts` reads the copy, compares each sent field with what it holds, refuses
+what is not the assistant's, and only then calls `updateItem` with the marker's next columns, so the
+change is never visible unmarked; the tags go first, in their own transaction with the marker, for the
+same reason. A field sent as it already stands is not named, so a second identical call writes
+nothing and leaves the marker as it was — an assistant re-filing a page it already filed does not
+make the collector review it twice.
+
+**The refusals, and the readings behind them** (each recorded under *Decisions taken without the
+owner* in the pull request): a copy that has **left** is a record of what was; a copy **not in hand**
+cannot be on a shelf, and filing does not mark it delivered (the purchase screen's *Store copies* does,
+and that stays the collector's act); a **piece** has no condition (#2383); a copy in a **live
+listing** went up stating its condition, and changing it is the collector's with the listing in front
+of them — the agent never publishes (#711); an unknown **tag** is refused rather than created, because
+the dictionary is the collector's as every vocabulary is (#708). **A location changed with no ref
+clears the ref**: `updateItem` keeps a ref the caller did not mention, which would leave a stockbook
+strip of one book on a copy filed in another. **A ref outside a stockbook's numbering is written with
+a warning**, because the app's own field warns and writes (#2928) and a stockbook with a tenth strip
+on a page is the collector's to know.
+
+**Why *Other change* in the location history.** The history's sources are `ItemLocationMoveSource`,
+a database enum; a source of its own for the API would be a migration for a label the marker already
+carries.
+
+**Where the collector confirms.** Until #2985 a copy's marker was confirmed on its purchase's screen
+alone, which a copy filed from a drawer has none of. The chip moved into the shared copy row, so the
+Copies list draws it (and the purchase screen's rows, which are the same component, stopped adding it
+in `trailingChips`); the list's *To review · API* filter finds the copies and the selection's
+*Confirm reviewed* takes the marker off the ticked ones that carry it; the copy page's *Confirm review*
+does one. All three are `confirmCopyApiReviews`, still on `REVIEW_CLEARERS`.
+

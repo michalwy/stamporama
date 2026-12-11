@@ -54,6 +54,7 @@ import {
 } from "@/app/c/[collectionSlug]/shared/colnect-chip";
 import { SubtypeChip } from "@/app/c/[collectionSlug]/shared/subtype-chip";
 import { TagChips } from "@/app/c/[collectionSlug]/shared/tag-chip";
+import { CopyApiReviewChip } from "@/app/c/[collectionSlug]/shared/copy-api-review-chip";
 import { FaultChips } from "@/app/c/[collectionSlug]/shared/fault-chip";
 import {
   CertificateStatusChip,
@@ -1249,6 +1250,10 @@ export function InventoryItemRow({
               </span>
             </Tooltip>
           )}
+          {/* Written through the agent API and not yet confirmed (#2551, #2985) — the copy page's and
+              the purchase screen's chip, from the same columns, so a flag on the list is on the
+              copy's own screen too. Confirmed from the selection or on the copy's page. */}
+          <CopyApiReviewChip mark={item.apiReview} chipStyle={CHIP} />
           {/* Promised in an agreed trade (#639). Chipped whenever it applies, for the disposal
               chip's reason: a copy already committed to a partner is not a copy to list, and that
               changes how *For sale* two chips to the left should be read. Accent rather than muted,
