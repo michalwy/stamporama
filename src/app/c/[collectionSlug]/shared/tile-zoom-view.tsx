@@ -1384,22 +1384,13 @@ export function TileZoomView({
     };
   }, [enlarged, measuring]);
 
-  // Escape clears the line, and then puts the tool down — before it reaches the dialog. The layer
-  // is pushed when the tool comes out, which is after the dialog registered its own, so this is the
-  // topmost layer exactly while there is something here to dismiss (`escape-stack.ts`). A collector
-  // three marks into a perforation run who presses Escape means "not like that", not "close
-  // everything", which is the same judgement #597 made for the note.
-  useEscapeLayer(() => {
-    if (marks) {
-      setMarks(null);
-      return;
-    }
-    setChosenTool("off");
-  }, measuring);
-  // A note being typed is the topmost thing of all: Escape drops the edit, and the tool stays down.
+  // **One Escape closes the viewer's window** (#2993, the owner, 2026-12-11). The line, the tool, a
+  // selected mark and the watermark view hold no Escape layer: taking them back one press at a time
+  // meant three presses to close a window with a measurement on it, so the key goes straight to the
+  // surface the viewer is in, and what was on the picture goes with it. Only what is half done
+  // keeps the key — a note being typed (Escape drops the edit, #597) and a drag still under the
+  // button (Escape abandons that line or mark, and nothing else).
   useEscapeLayer(() => finishNote(false), editing !== null);
-  // A selected mark is let go of first, before the line or the tool (#1342).
-  useEscapeLayer(() => setSelected(null), selected !== null);
 
   /** A viewport point as a mark, clamped to the picture: a drag that leaves the tile would
    * otherwise measure to a point of card that is not on it. */
@@ -1624,11 +1615,6 @@ export function TileZoomView({
   );
   const watermarkOn = canMeasure && chosenWatermark;
 
-  // Escape puts the filter away, and it is the topmost layer while it is down — so the order over a
-  // marked-up tile is: the watermark, then the marks, then the tool. Each press undoes one thing,
-  // which is the rule the measuring tools already follow (`escape-stack.ts`).
-  useEscapeLayer(() => setChosenWatermark(false), watermarkOn);
-
   const {
     render: watermarkCrop,
     status: watermarkStatus,
@@ -1654,6 +1640,9 @@ export function TileZoomView({
 
   const pan = useRef<{ x: number; y: number } | null>(null);
   const marking = useRef(false);
+  /** A line or mark is being drawn — the button is down on it. State beside `marking`, because it
+   * decides whether the drag holds an Escape layer (#2993). */
+  const [drawing, setDrawing] = useState(false);
   /** Where the primary button went down, to tell a click — which selects a mark (#1342) — from a drag,
    * which draws one or moves the picture. */
   const pressedAt = useRef<{ x: number; y: number } | null>(null);
@@ -1728,6 +1717,7 @@ export function TileZoomView({
       setMarks({ a: at, b: at });
       markedRef.current = { a: at, b: at };
       marking.current = true;
+      setDrawing(true);
       (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
       return;
     }
@@ -1761,6 +1751,7 @@ export function TileZoomView({
     setPanning(false);
     const wasMarking = marking.current;
     marking.current = false;
+    setDrawing(false);
     const pressed = pressedAt.current;
     pressedAt.current = null;
     // A press that let go where it went down is a click, not a drag.
@@ -1798,6 +1789,35 @@ export function TileZoomView({
     }
   };
 
+  // Escape while the button is still down on a line or mark abandons that drag and nothing else
+  // (#2993): the line goes, the press is forgotten so letting go selects nothing, and a live count
+  // still queued for it is dropped.
+  useEscapeLayer(() => {
+    marking.current = false;
+    markedRef.current = null;
+    pressedAt.current = null;
+    liveCount.current.next = null;
+    setMarks(null);
+    setDrawing(false);
+  }, drawing);
+
+  // The tool slot's height, kept at the tallest it has been (#2994) — see where it is drawn.
+  const toolSlotRef = useRef<HTMLDivElement>(null);
+  const [toolSlotHeight, setToolSlotHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = toolSlotRef.current;
+    if (!el) return;
+    const grow = () => {
+      const h = el.offsetHeight;
+      setToolSlotHeight((was) => (h > was ? h : was));
+    };
+    grow();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(grow);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   const detail = useSheetRegion({
     collectionId,
     sheetId: current?.sheetId ?? null,
@@ -1816,6 +1836,14 @@ export function TileZoomView({
    * is a copy that can be stale — which for a number quoted as a measurement is not a bug worth
    * risking to save an arithmetic. */
   const reading = describeReading({ tool, marks, scale, teeth, words: w });
+  /** Whether any of the bars under the picture is up — the marks bar, the measuring bar or the
+   * watermark bar; the conditions they are drawn on. */
+  const anyToolBar =
+    annotating ||
+    annotations.length > 0 ||
+    editing !== null ||
+    (measuring && (!annotating || tool === "rulerMark")) ||
+    watermarkOn;
 
   // The reading's own size (#2977), measured whenever it is shown or its figure changes so `readoutPlacement` can keep it
   // inside the viewport; the figure's width changes as the line is dragged.
@@ -2408,281 +2436,300 @@ export function TileZoomView({
           })()}
       </div>
 
-      {/* The measuring bar (#598) — the reading, and beside it the scale it was taken at.
-          Deliberately together and deliberately here rather than at upload: a value set weeks
-          earlier is inherited by someone who cannot see it, while one beside the result is on view
-          exactly when it acts (#573). */}
-      {/* The marks bar (#674) — how many are drawn and the way to take them back, while a marking
-          tool is down or anything is drawn. Said on the bar because a mark is not saved anywhere
-          until a snapshot is, and a collector who closes the viewer should not expect it back. */}
-      {(annotating || annotations.length > 0 || editing) && (
-        <div style={TOOL_BAR}>
-          <span style={{ color: "var(--color-text-muted)" }}>
-            {editing
-              ? "Type the note — Enter keeps it, Esc drops the change"
-              : selectedMark
-                ? `${MARK_NOUN[selectedMark.kind]} selected — the settings change it only · Esc lets go`
-              : annotations.length > 0
-                ? `${annotations.length} ${annotations.length === 1 ? "mark" : "marks"} — kept only in a snapshot`
-                : tool === "rulerMark"
-                  ? "Ruler marks stay on the picture — kept only in a snapshot"
-                  : reading.text}
-          </span>
-          {/* The settings for the next mark, or for the one selected (#1342) — a mark keeps the style it
-              was drawn in until it is selected and changed. */}
-          <AnnotationStyleControls
-            style={target?.style ?? annotationStyle}
-            onChange={target ? restyleTarget : setAnnotationStyle}
-            target={target ? "selected" : "next"}
-            fields={target ? styleFieldsOf(target.kind) : undefined}
-          />
-          <span style={{ flex: 1 }} />
-          {editing?.index != null && (
-            <ScanToolButton
-              label="Remove note"
-              hint="Take this note off the picture"
-              keepFocus
-              onClick={() => {
-                const held = editingRef.current;
-                if (!held) return;
-                editingRef.current = { ...held, text: "" };
-                finishNote(true);
-              }}
-            />
-          )}
-          {history.past.length > 0 && (
-            <ScanToolButton
-              label="Undo"
-              hint="Take back the last change — a mark drawn, a note typed, changed or removed, or Clear"
-              onClick={() => {
-                editNote(null);
-                setSelected(null);
-                setHistory(undoMarks);
-              }}
-            />
-          )}
-          {annotations.length > 0 && (
-            <ScanToolButton
-              label="Clear marks"
-              hint="Take every mark off — Undo brings them back"
-              onClick={() => {
-                editNote(null);
-                setSelected(null);
-                setHistory((h) => changeMarks(h, []));
-              }}
-            />
-          )}
-        </div>
-      )}
-
-      {measuring && (!annotating || tool === "rulerMark") && (
-        <div style={TOOL_BAR}>
-          <span
-            style={{
-              color: reading.muted ? "var(--color-text-muted)" : "var(--color-text-primary)",
-              fontWeight: reading.muted ? 400 : 600,
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {reading.text}
-          </span>
-          {reading.detail && (
-            <span style={{ color: "var(--color-text-muted)", fontVariantNumeric: "tabular-nums" }}>
-              {reading.detail}
-            </span>
-          )}
-
-          <span style={{ flex: 1 }} />
-
-          {tool === "perforation" && (
-            <label style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-              <TextInput
-                value={teethText}
-                onChange={(e) => {
-                  setTeethText(e.target.value);
-                  // Typing takes the count back, and the *counted* mark with it. The field is the
-                  // authority; #614 only fills it (see {@link TeethSource}).
-                  setTeethSource("typed");
-                }}
-                inputMode="numeric"
-                aria-label={w.teethAria}
-                style={{
-                  ...MEASURE_FIELD,
-                  width: "3rem",
-                  // Lit while the figure is one this app put there, so a wrong count reads as
-                  // something to check rather than as something the collector typed and forgot.
-                  borderColor:
-                    teethSource === "counted"
-                      ? "var(--color-action-primary)"
-                      : "var(--color-border-strong)",
-                }}
-              />
-              <span style={{ color: "var(--color-text-muted)" }}>{w.teethBetween}</span>
-              {teethSource === "counted" && (
-                <Tooltip content={w.countedHint}>
-                  <span
-                    style={{
-                      padding: "0.0625rem 0.3125rem",
-                      borderRadius: "0.25rem",
-                      border: "1px solid var(--color-action-primary)",
-                      color: "var(--color-action-primary)",
-                      fontSize: "0.6875rem",
-                    }}
-                  >
-                    {w.counted}
-                  </span>
-                </Tooltip>
-              )}
-              {/* Said, rather than filled with a guess: a run too short or too ragged to carry a
-                  period is exactly the case a plausible number would be worst in — and which of
-                  those it was is a different instruction, so it is a different sentence. */}
-              {teethSourceNote(teethSource, w) && (
-                <span style={{ color: "var(--color-text-muted)", fontSize: "0.75rem" }}>
-                  {teethSourceNote(teethSource, w)}
-                </span>
-              )}
-            </label>
-          )}
-
-          {/* The scale (#598, #1443): a scanning profile, opened on what the card was scanned with,
-              or a resolution typed for the sitting when no profile fits. Switching holds for this
-              sitting only — the scan keeps its profile and the collection its default. */}
-          <Tooltip content={w.scaleHint}>
-            <select
-              value={typing ? TYPED_SCALE : scaleChoice}
-              onChange={(e) => setChosenScale(e.target.value)}
-              aria-label={w.scaleAria}
-              style={{ ...MEASURE_FIELD, textAlign: "left", maxWidth: "20rem" }}
-            >
-              {scanning.profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {scaleName(p, w)}
-                </option>
-              ))}
-              <option value={TYPED_SCALE}>{w.anotherResolution}</option>
-            </select>
-          </Tooltip>
-          {typing && (
-            <label style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-              <TextInput
-                value={dpiText}
-                onChange={(e) => setDpiText(e.target.value)}
-                inputMode="numeric"
-                aria-label={w.dpiAria}
-                style={{
-                  ...MEASURE_FIELD,
-                  width: "4rem",
-                  borderColor:
-                    typedDpi === null ? "var(--color-error-border)" : "var(--color-border-strong)",
-                }}
-              />
-              <span style={{ color: "var(--color-text-muted)" }}>dpi</span>
-            </label>
-          )}
-
-          {marks && (
-            <ScanToolButton label={w.clear} hint={w.clearHint} onClick={() => setMarks(null)} />
-          )}
-        </div>
-      )}
-
-      {/* The watermark bar (#625) — its own bar rather than a third row of the measuring one,
-          because the two tools answer different questions and can be down together. What it says
-          about itself is as much the point as what it does: the chain lifts show-through from the
-          front along with the watermark, and a picture presented without that caveat is one a
-          collector could read a variant off. */}
-      {watermarkOn && (
-        <div style={TOOL_BAR}>
-          {/* Four chips rather than a dropdown, and the reason is the work: which channel carries a
-              watermark is not known in advance, so the control is *cycled through* — a dropdown
-              makes that two clicks per try and hides the alternatives between them. Lit-is-current
-              is also the vocabulary this dialog already speaks, Front/Back and Fit being the same
-              control: one of N, and the one you are on is the lit one. */}
-          <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-            <span style={{ color: "var(--color-text-muted)", marginRight: "0.125rem" }}>
-              {w.channel}
-            </span>
-            {WATERMARK_CHANNELS.map((c) => (
-              <ScanToolButton
-                key={c.value}
-                label={w[c.value]}
-                hint={w[`${c.value}Hint`]}
-                active={watermarkChannel === c.value}
-                tint={WATERMARK_CHANNEL_TINT[c.value]}
-                onClick={() => setWatermarkChannel(c.value)}
-              />
-            ))}
-          </div>
-
-          <Tooltip content={w.strengthHint}>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-              <span style={{ color: "var(--color-text-muted)" }}>{w.strength}</span>
-              <input
-                type="range"
-                min={MIN_WATERMARK_STRENGTH}
-                max={MAX_WATERMARK_STRENGTH}
-                step={0.05}
-                value={watermarkStrength}
-                onChange={(e) => setWatermarkStrength(Number(e.target.value))}
-                aria-label={w.strengthAria}
-                style={{ width: "8rem" }}
-              />
-            </label>
-          </Tooltip>
-
-          {/* Said rather than left to guess, for the reason every note in this dialog is: a filter
-              that has done nothing looks exactly like one that is not wired up. */}
-          {watermarkStatusNote(watermarkStatus, w) && (
-            <span style={{ color: "var(--color-text-muted)", fontSize: "0.75rem" }}>
-              {watermarkStatusNote(watermarkStatus, w)}
-            </span>
-          )}
-
-          <span style={{ flex: 1 }} />
-
-          <span style={{ color: "var(--color-text-muted)", fontSize: "0.75rem" }}>
-            {w.wmCaveat}
-          </span>
-        </div>
-      )}
-
-      <p
-        style={{
-          margin: "0.5rem 0 0",
-          fontSize: "0.75rem",
-          color: "var(--color-text-muted)",
-        }}
+      {/* The tool slot (#2994): the bars below and the help line, in a box that never gives back
+          height it once took. The viewport above is `flex: 1`, so each bar that appeared used to
+          take its height from the picture, which re-fitted — the picture jumped as a tool came out.
+          While the picture can be measured the slot holds at least one bar's room (a hidden
+          stand-in while no bar is up), and it keeps the tallest it has been, so putting a tool away
+          does not make it jump back either. */}
+      <div
+        ref={toolSlotRef}
+        style={{ display: "flex", flexDirection: "column", minHeight: toolSlotHeight || undefined }}
       >
-        {measuring ? (
-          <>
-            {tool === "text" ? (
-              <>
-                Click to place a note, or on a note to change it · hold <kbd>space</kbd> or the middle button to move · <kbd>Esc</kbd> clears
-              </>
-            ) : (
-              <WithKeys text={w.helpMeasure} />
-            )}
-            {/* Said only when it is true, and it is the accuracy warning rather than a tip: the
-                reading is taken on the scan's own pixels either way, but below 1:1 a mark is placed
-                to within more than one of them, and a gauge separates 11½ from 12 by under 4%. */}
-            {ready && view.scale < 1 && (
-              <WithKeys text={w.helpMeasureZoom} />
-            )}
-          </>
-        ) : (
-          <>
-            <WithKeys text={w.helpLook} />
-            {annotations.length > 0 ? " · click a mark to select it" : ""}
-            {sides.length > 1 ? w.helpSides : ""}
-            {/* Said for a photo, where the tools' absence has a reason worth knowing (#1290): a
-                tile without a box is rare and explained on the purchase screen, while an old photo
-                whose original size was never recorded looks like any other. */}
-            {subject === "photo" && !canMeasure
-              ? w.helpNoSize
-              : ""}
-          </>
+        {canMeasure && !anyToolBar && (
+          <div aria-hidden style={{ ...TOOL_BAR, visibility: "hidden" }}>
+            <select tabIndex={-1} style={MEASURE_FIELD} defaultValue="">
+              <option value="">—</option>
+            </select>
+          </div>
         )}
-      </p>
+
+        {/* The measuring bar (#598) — the reading, and beside it the scale it was taken at.
+            Deliberately together and deliberately here rather than at upload: a value set weeks
+            earlier is inherited by someone who cannot see it, while one beside the result is on view
+            exactly when it acts (#573). */}
+        {/* The marks bar (#674) — how many are drawn and the way to take them back, while a marking
+            tool is down or anything is drawn. Said on the bar because a mark is not saved anywhere
+            until a snapshot is, and a collector who closes the viewer should not expect it back. */}
+        {(annotating || annotations.length > 0 || editing) && (
+          <div style={TOOL_BAR}>
+            <span style={{ color: "var(--color-text-muted)" }}>
+              {editing
+                ? "Type the note — Enter keeps it, Esc drops the change"
+                : selectedMark
+                  ? `${MARK_NOUN[selectedMark.kind]} selected — the settings change it only`
+                : annotations.length > 0
+                  ? `${annotations.length} ${annotations.length === 1 ? "mark" : "marks"} — kept only in a snapshot`
+                  : tool === "rulerMark"
+                    ? "Ruler marks stay on the picture — kept only in a snapshot"
+                    : reading.text}
+            </span>
+            {/* The settings for the next mark, or for the one selected (#1342) — a mark keeps the style it
+                was drawn in until it is selected and changed. */}
+            <AnnotationStyleControls
+              style={target?.style ?? annotationStyle}
+              onChange={target ? restyleTarget : setAnnotationStyle}
+              target={target ? "selected" : "next"}
+              fields={target ? styleFieldsOf(target.kind) : undefined}
+            />
+            <span style={{ flex: 1 }} />
+            {editing?.index != null && (
+              <ScanToolButton
+                label="Remove note"
+                hint="Take this note off the picture"
+                keepFocus
+                onClick={() => {
+                  const held = editingRef.current;
+                  if (!held) return;
+                  editingRef.current = { ...held, text: "" };
+                  finishNote(true);
+                }}
+              />
+            )}
+            {history.past.length > 0 && (
+              <ScanToolButton
+                label="Undo"
+                hint="Take back the last change — a mark drawn, a note typed, changed or removed, or Clear"
+                onClick={() => {
+                  editNote(null);
+                  setSelected(null);
+                  setHistory(undoMarks);
+                }}
+              />
+            )}
+            {annotations.length > 0 && (
+              <ScanToolButton
+                label="Clear marks"
+                hint="Take every mark off — Undo brings them back"
+                onClick={() => {
+                  editNote(null);
+                  setSelected(null);
+                  setHistory((h) => changeMarks(h, []));
+                }}
+              />
+            )}
+          </div>
+        )}
+
+        {measuring && (!annotating || tool === "rulerMark") && (
+          <div style={TOOL_BAR}>
+            <span
+              style={{
+                color: reading.muted ? "var(--color-text-muted)" : "var(--color-text-primary)",
+                fontWeight: reading.muted ? 400 : 600,
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {reading.text}
+            </span>
+            {reading.detail && (
+              <span style={{ color: "var(--color-text-muted)", fontVariantNumeric: "tabular-nums" }}>
+                {reading.detail}
+              </span>
+            )}
+
+            <span style={{ flex: 1 }} />
+
+            {tool === "perforation" && (
+              <label style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+                <TextInput
+                  value={teethText}
+                  onChange={(e) => {
+                    setTeethText(e.target.value);
+                    // Typing takes the count back, and the *counted* mark with it. The field is the
+                    // authority; #614 only fills it (see {@link TeethSource}).
+                    setTeethSource("typed");
+                  }}
+                  inputMode="numeric"
+                  aria-label={w.teethAria}
+                  style={{
+                    ...MEASURE_FIELD,
+                    width: "3rem",
+                    // Lit while the figure is one this app put there, so a wrong count reads as
+                    // something to check rather than as something the collector typed and forgot.
+                    borderColor:
+                      teethSource === "counted"
+                        ? "var(--color-action-primary)"
+                        : "var(--color-border-strong)",
+                  }}
+                />
+                <span style={{ color: "var(--color-text-muted)" }}>{w.teethBetween}</span>
+                {teethSource === "counted" && (
+                  <Tooltip content={w.countedHint}>
+                    <span
+                      style={{
+                        padding: "0.0625rem 0.3125rem",
+                        borderRadius: "0.25rem",
+                        border: "1px solid var(--color-action-primary)",
+                        color: "var(--color-action-primary)",
+                        fontSize: "0.6875rem",
+                      }}
+                    >
+                      {w.counted}
+                    </span>
+                  </Tooltip>
+                )}
+                {/* Said, rather than filled with a guess: a run too short or too ragged to carry a
+                    period is exactly the case a plausible number would be worst in — and which of
+                    those it was is a different instruction, so it is a different sentence. */}
+                {teethSourceNote(teethSource, w) && (
+                  <span style={{ color: "var(--color-text-muted)", fontSize: "0.75rem" }}>
+                    {teethSourceNote(teethSource, w)}
+                  </span>
+                )}
+              </label>
+            )}
+
+            {/* The scale (#598, #1443): a scanning profile, opened on what the card was scanned with,
+                or a resolution typed for the sitting when no profile fits. Switching holds for this
+                sitting only — the scan keeps its profile and the collection its default. */}
+            <Tooltip content={w.scaleHint}>
+              <select
+                value={typing ? TYPED_SCALE : scaleChoice}
+                onChange={(e) => setChosenScale(e.target.value)}
+                aria-label={w.scaleAria}
+                style={{ ...MEASURE_FIELD, textAlign: "left", maxWidth: "20rem" }}
+              >
+                {scanning.profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {scaleName(p, w)}
+                  </option>
+                ))}
+                <option value={TYPED_SCALE}>{w.anotherResolution}</option>
+              </select>
+            </Tooltip>
+            {typing && (
+              <label style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+                <TextInput
+                  value={dpiText}
+                  onChange={(e) => setDpiText(e.target.value)}
+                  inputMode="numeric"
+                  aria-label={w.dpiAria}
+                  style={{
+                    ...MEASURE_FIELD,
+                    width: "4rem",
+                    borderColor:
+                      typedDpi === null ? "var(--color-error-border)" : "var(--color-border-strong)",
+                  }}
+                />
+                <span style={{ color: "var(--color-text-muted)" }}>dpi</span>
+              </label>
+            )}
+
+            {marks && (
+              <ScanToolButton label={w.clear} hint={w.clearHint} onClick={() => setMarks(null)} />
+            )}
+          </div>
+        )}
+
+        {/* The watermark bar (#625) — its own bar rather than a third row of the measuring one,
+            because the two tools answer different questions and can be down together. What it says
+            about itself is as much the point as what it does: the chain lifts show-through from the
+            front along with the watermark, and a picture presented without that caveat is one a
+            collector could read a variant off. */}
+        {watermarkOn && (
+          <div style={TOOL_BAR}>
+            {/* Four chips rather than a dropdown, and the reason is the work: which channel carries a
+                watermark is not known in advance, so the control is *cycled through* — a dropdown
+                makes that two clicks per try and hides the alternatives between them. Lit-is-current
+                is also the vocabulary this dialog already speaks, Front/Back and Fit being the same
+                control: one of N, and the one you are on is the lit one. */}
+            <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+              <span style={{ color: "var(--color-text-muted)", marginRight: "0.125rem" }}>
+                {w.channel}
+              </span>
+              {WATERMARK_CHANNELS.map((c) => (
+                <ScanToolButton
+                  key={c.value}
+                  label={w[c.value]}
+                  hint={w[`${c.value}Hint`]}
+                  active={watermarkChannel === c.value}
+                  tint={WATERMARK_CHANNEL_TINT[c.value]}
+                  onClick={() => setWatermarkChannel(c.value)}
+                />
+              ))}
+            </div>
+
+            <Tooltip content={w.strengthHint}>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+                <span style={{ color: "var(--color-text-muted)" }}>{w.strength}</span>
+                <input
+                  type="range"
+                  min={MIN_WATERMARK_STRENGTH}
+                  max={MAX_WATERMARK_STRENGTH}
+                  step={0.05}
+                  value={watermarkStrength}
+                  onChange={(e) => setWatermarkStrength(Number(e.target.value))}
+                  aria-label={w.strengthAria}
+                  style={{ width: "8rem" }}
+                />
+              </label>
+            </Tooltip>
+
+            {/* Said rather than left to guess, for the reason every note in this dialog is: a filter
+                that has done nothing looks exactly like one that is not wired up. */}
+            {watermarkStatusNote(watermarkStatus, w) && (
+              <span style={{ color: "var(--color-text-muted)", fontSize: "0.75rem" }}>
+                {watermarkStatusNote(watermarkStatus, w)}
+              </span>
+            )}
+
+            <span style={{ flex: 1 }} />
+
+            <span style={{ color: "var(--color-text-muted)", fontSize: "0.75rem" }}>
+              {w.wmCaveat}
+            </span>
+          </div>
+        )}
+
+        <p
+          style={{
+            margin: "0.5rem 0 0",
+            fontSize: "0.75rem",
+            color: "var(--color-text-muted)",
+          }}
+        >
+          {measuring ? (
+            <>
+              {tool === "text" ? (
+                <>
+                  Click to place a note, or on a note to change it · hold <kbd>space</kbd> or the middle button to move
+                </>
+              ) : (
+                <WithKeys text={w.helpMeasure} />
+              )}
+              {/* Said only when it is true, and it is the accuracy warning rather than a tip: the
+                  reading is taken on the scan's own pixels either way, but below 1:1 a mark is placed
+                  to within more than one of them, and a gauge separates 11½ from 12 by under 4%. */}
+              {ready && view.scale < 1 && (
+                <WithKeys text={w.helpMeasureZoom} />
+              )}
+            </>
+          ) : (
+            <>
+              <WithKeys text={w.helpLook} />
+              {annotations.length > 0 ? " · click a mark to select it" : ""}
+              {sides.length > 1 ? w.helpSides : ""}
+              {/* Said for a photo, where the tools' absence has a reason worth knowing (#1290): a
+                  tile without a box is rare and explained on the purchase screen, while an old photo
+                  whose original size was never recorded looks like any other. */}
+              {subject === "photo" && !canMeasure
+                ? w.helpNoSize
+                : ""}
+            </>
+          )}
+        </p>
+      </div>
 
       {snapshot && (
         <SnapshotDialog
@@ -2731,15 +2778,12 @@ export function TileZoomView({
  * otherwise lay it out inside that dialog (the snapshot dialog's reason), and it paints above the
  * identification chain's dialogs and below the snapshot dialog it can itself open.
  *
- * **Escape closes the window last — after what is inside it.** A layer is pushed when it mounts,
- * and effects run child first, so the shell's own layer would land *above* a tool carried in with
- * the viewer, and the first Escape would close the window rather than put down the line the
- * collector was placing. So the shell takes no layer of its own and the window's is pushed by
- * {@link WindowEscape}, a sibling mounted **before** the shell — siblings' effects run in order, so
- * it is under everything the viewer registers. Each Escape then takes back one thing — the
- * watermark, the marks, the tool, and then the window — exactly as in the panel. The price is the
- * backdrop: a shell without a layer does not close on a click beside it either, which on a surface
- * drawn on to its edges is no loss.
+ * **One Escape closes the window** (#2993) — with the line, the tool and the marks on it, which
+ * come back to the panel as anything else does. Only a note being typed or a drag under the button
+ * takes the key first. The window's layer is pushed by {@link WindowEscape}, a sibling mounted
+ * **before** the shell — siblings' effects run in order, and effects run child first — so it is
+ * under anything the viewer registers. The price is the backdrop: a shell without a layer does not
+ * close on a click beside it either, which on a surface drawn on to its edges is no loss.
  *
  * Whatever the viewer holds when the window closes goes back to the panel, however it is closed.
  * The readings go through the same channels the panel uses, so a size taken here is offered to the

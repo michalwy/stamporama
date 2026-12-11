@@ -1379,8 +1379,8 @@ tile goes with it — the side, the tool, the ruler or gauge line, your marks (a
 resolution and tooth count on the measuring bar, the watermark view — and it opens at the same zoom,
 on the same part of the stamp. Close it (the × or **Esc**) and all of that comes back to the panel,
 including anything you measured or drew in the window. The dialog underneath stays exactly where it
-was. **Esc** in the window first takes back what is in it — the watermark view, the line, the tool —
-and closes the window last; it never closes the dialog underneath. A size taken with **Size** in the
+was. One **Esc** closes the window, with the line, the tool and the marks going back to the panel;
+it never closes the dialog underneath. A size taken with **Size** in the
 window is offered to the stamp's size in the form beside the panel straight away.
 
 **Switching front to back keeps the zoom and the position.** Telling a variant apart is a
@@ -1447,7 +1447,9 @@ While a tool is down, **drag places the marks** and holding <kbd>space</kbd> —
 button — moves the picture instead. The reading appears **at the end of the line as you drag**, so a
 run is adjusted while watching the figure rather than by dragging, looking down at the bar and
 dragging again; it stays there when you let go, and the bar underneath keeps it too, along with the
-resolution and the tooth count. <kbd>Esc</kbd> takes the marks off, and again puts the tool away.
+resolution and the tooth count. **Clear** takes the marks off, and the tool's button puts it away.
+<kbd>Esc</kbd> closes the viewer in one press, whatever is on the picture; pressed while you are
+still dragging a line, it drops only that line.
 Marks belong to the side they were placed on, so flipping front to back clears them; the zoom is
 kept as always.
 
