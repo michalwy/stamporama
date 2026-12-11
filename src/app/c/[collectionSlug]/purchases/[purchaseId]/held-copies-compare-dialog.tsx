@@ -230,6 +230,11 @@ export function HeldCopiesCompareDialog({
   }, [copies, scanning, shownPieces]);
 
   const [linked, setLinked] = useState(false);
+  // Only the lines that differ until asked for all (#3014) — and every line while there is no other
+  // side to differ from.
+  const [allDetails, setAllDetails] = useState(false);
+  const bothDetails = pieceDetails !== null && chosenDetails !== null;
+  const onlyDiffering = bothDetails && !allDetails;
   const pair = useViewerPair(dpiByPhoto, linked);
 
   const choose = (id: string) => {
@@ -287,6 +292,7 @@ export function HeldCopiesCompareDialog({
                 conditions={conditions}
                 certificateStatuses={certificateStatuses}
                 differing={differing}
+                onlyDiffering={onlyDiffering}
                 label="This piece's details"
               />
             </div>
@@ -363,6 +369,7 @@ export function HeldCopiesCompareDialog({
                     conditions={conditions}
                     certificateStatuses={certificateStatuses}
                     differing={differing}
+                    onlyDiffering={onlyDiffering}
                     label={`Copy ${formatItemNo(chosen.itemNo)}'s details`}
                   />
                 </div>
@@ -408,6 +415,25 @@ export function HeldCopiesCompareDialog({
               onChange={(e) => setLinked(e.target.checked)}
             />
             Link zoom and pan
+          </label>
+        )}
+        {bothDetails && (
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.375rem",
+              fontSize: "0.8125rem",
+              color: "var(--color-text-primary)",
+              cursor: "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={allDetails}
+              onChange={(e) => setAllDetails(e.target.checked)}
+            />
+            Show all details
           </label>
         )}
         <span style={{ flex: 1 }} />
