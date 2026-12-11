@@ -18,7 +18,7 @@ own, so a security fix may still open outside the window; that is Renovate's def
 
 **The project conversation starts one "dependency review" thread every Monday after the Renovate
 window** (after 06:00 Europe/Warsaw), without asking the owner, when any Renovate pull request is
-open and not automerged. It counts toward the three-thread limit. The thread's brief is this file
+open and not automerged. The thread's brief is this file
 plus the list of open Renovate pull requests ([`backlog-review.md`](backlog-review.md) § *Sweep the
 Renovate pull requests*).
 

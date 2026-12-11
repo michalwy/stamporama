@@ -56,8 +56,9 @@ not restate that reasoning here; add it to the topic file instead.
   project conversation instead. After the merge it reads `main`'s run and closes the issue.
   → [`merge-checklist.md`](docs/agents/merge-checklist.md)
 - **A thread's final reply to the project conversation is at most 5 lines** — the result, the link,
-  a question if there is one; details go in the pull request. **At most 3 threads run at once**, and
-  small related issues from one area share a thread (the owner, 2026-11-22, #2700).
+  a question if there is one; details go in the pull request. **There is no cap on parallel
+  threads** (the owner, 2026-12-11), and small related issues from one area share a thread (the owner,
+  2026-11-22, #2700).
 - **A release is a deploy**, so it is cut **only on the owner's explicit word** in the project
   conversation. **No thread ever deploys.** → [`release-versioning.md`](docs/agents/release-versioning.md)
 - **GraphQL is blocked in a cloud thread**: `gh issue`, `gh pr`, `gh run`, `gh release` and

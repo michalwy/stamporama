@@ -53,9 +53,8 @@ such issue has a thread or an open pull request.
 
 ## Starting threads
 
-**At most 3 threads at once** (the owner, 2026-11-22, #2700). Count the threads still working in the
-Project's own list before starting another; when three are running, the next ready issue waits for
-one to finish.
+There is **no cap on parallel threads**; start as many as are ready (the owner, 2026-12-11; it
+replaced the 3-thread limit of 2026-11-22, #2700).
 
 Highest priority first (`priority:high`, then `medium`, then `low`, then unlabelled); **product
 first** — process and documentation work fills a gap, it is never what the queue is made of.
@@ -162,6 +161,6 @@ none has in a fortnight.
 review** thread for the Renovate pull requests still open (the owner, 2026-11-23, #2706): it reads
 the changelogs, merges what is neither major nor risky, and reports the majors and risky ones (auth,
 marketplaces, cloud storage) for you to take to the owner →
-[`dependency-review.md`](dependency-review.md). It counts toward the three-thread limit. Do not
+[`dependency-review.md`](dependency-review.md). Do not
 merge, close or rebase a Renovate pull request yourself, and do not edit `renovate.json` as part of
 a review.

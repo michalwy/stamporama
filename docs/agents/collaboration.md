@@ -12,7 +12,7 @@ talks to one **project conversation**, the **single router**, which holds two ro
 - **Backlog manager** — turns the owner's ideas into issues; product and domain decisions are made
   with the owner there, before an issue is written. → [`backlog-manager.md`](backlog-manager.md)
 - **Backlog review** — starts one cloud thread per *ready* issue (no open *Depends on*), highest
-  priority first, **without asking the owner**, **at most 3 threads at once**, small related issues
+  priority first, **without asking the owner**, **no cap on parallel threads** (the owner, 2026-12-11), small related issues
   from the same area bundled into one thread; after every merge or closed issue it starts what
   became ready. → [`backlog-review.md`](backlog-review.md)
 
