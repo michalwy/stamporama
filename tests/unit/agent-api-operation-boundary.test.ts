@@ -596,6 +596,63 @@ describe("the agent API's operation modules (#2612)", () => {
 });
 
 /**
+ * **A copy is edited through one door** (#2985). The collector lifted #1390's *no copies* for a copy's
+ * condition, notes, flags, tags and filing on 2026-12-11, and for nothing else; the writes go through
+ * `editCopyByApi` (`copy-edits-api.ts`), which refuses a copy that has left, filing one not in hand, a
+ * condition on a piece or on a live listing, and sets the *to review* marker in the same transaction.
+ *
+ * So the copy form's own writers — and what creates, deletes, writes off or restores a copy — are
+ * forbidden to every operation module, and the door is held to `operations/copy-edits.ts`. The bulk
+ * editor's `bulkUpdateLotItems` is already on the purchase map above.
+ */
+const COPY_WRITERS = new Map<string, { module: string; why: string }>([
+  ["updateItem", { module: "items", why: "is the copy form's whole write, with no review marker of its own" }],
+  ["createItem", { module: "items", why: "creates a copy" }],
+  ["deleteItem", { module: "items", why: "deletes a copy" }],
+  ["disposeItem", { module: "items", why: "writes a copy off" }],
+  ["restoreItem", { module: "items", why: "restores a written-off copy" }],
+  ["setItemTagEntries", { module: "tags", why: "replaces a copy's tags, and creates tags from names" }],
+  ["setItemTags", { module: "tags", why: "replaces a copy's tags" }],
+  ["applyItemTagChanges", { module: "tags", why: "changes copies' tags with no review marker" }],
+  ["giveNewCopiesTags", { module: "tags", why: "tags new copies, creating tags from names" }],
+]);
+
+describe("the agent API's operation modules (#2985)", () => {
+  const copyEditsModule = path.join(AGENT_API, "operations/copy-edits.ts");
+
+  it("reach no copy writer but the door, and the door only from the copy edits", () => {
+    const breaches: string[] = [];
+    for (const file of operationModules()) {
+      for (const { name, from } of importedBindings(file)) {
+        const rule = COPY_WRITERS.get(name);
+        if (rule) breaches.push(`${path.relative(ROOT, file)} imports \`${name}\` from "${from}" — it ${rule.why}`);
+        if (name === "editCopyByApi" && file !== copyEditsModule) {
+          breaches.push(`${path.relative(ROOT, file)} imports \`editCopyByApi\` from "${from}" — a copy is edited by update_copy and update_copies alone`);
+        }
+      }
+    }
+    assert.deepEqual(
+      breaches,
+      [],
+      `The agent edits a copy's condition, notes, flags, tags and filing through copy-edits-api.ts alone (#2985).\n  ${breaches.join("\n  ")}`
+    );
+  });
+
+  it("would notice one, because the walk sees the door in the copy edits", () => {
+    const names = importedBindings(copyEditsModule).map((binding) => binding.name);
+    assert.ok(names.includes("editCopyByApi"), "the walk did not see `editCopyByApi` in operations/copy-edits.ts");
+    for (const [name, { module }] of COPY_WRITERS) {
+      const domain = readFileSync(path.join(ROOT, `src/lib/${module}.ts`), "utf8");
+      assert.match(
+        domain,
+        new RegExp(`export async function ${name}\\(`),
+        `\`${name}\` is not an export of src/lib/${module}.ts any more`
+      );
+    }
+  });
+});
+
+/**
  * The size-preset writes the size operations must never reach (#1415).
  *
  * **A fifth map, for a fifth reason**: the collector asked for presets to be read, created and

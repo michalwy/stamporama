@@ -55,6 +55,8 @@ export interface SelectionActionInput {
   /** Of those, the ones that can be sold straight onto a sale, on no offer (#2021) — in stock,
    *  whatever they are kept for (`isInStockForSale`). */
   sellable: number;
+  /** Of those, the ones carrying the *To review · API* marker (#2985) — what *Confirm review* reaches. */
+  toReview: number;
   /** The live offer this selection already duplicates on the platform in scope (#513, #732). */
   collision: { offerRef: string; offerLabel: string; platformName: string } | null;
   /** The platform the list is working through (#506), with whether the whole selection is already
@@ -73,6 +75,7 @@ export interface SelectionActionInput {
     sell: () => void;
     collage: () => void;
     photoScale: () => void;
+    confirmReview: () => void;
   };
 }
 
@@ -120,7 +123,7 @@ function newOfferShortcuts(
  * the collector cannot see (#1021), so neither surface offers anything.
  */
 export function buildSelectionActions(input: SelectionActionInput): SelectionAction[] {
-  const { inView, listable, sellable, collision, exclusion, quickOffer, isPending, on } = input;
+  const { inView, listable, sellable, toReview, collision, exclusion, quickOffer, isPending, on } = input;
   if (inView === 0) return [];
 
   const actions: SelectionAction[] = [];
@@ -153,6 +156,23 @@ export function buildSelectionActions(input: SelectionActionInput): SelectionAct
     tone: "neutral",
     onSelect: on.bulkEdit,
   });
+
+  // The collector's review of what the agent API wrote (#2985): the marker comes off the ticked copies
+  // that carry it. Absent when none in view does; it fires outright, so it waits for a write.
+  if (toReview > 0) {
+    actions.push({
+      key: "confirm-review",
+      barLabel: toReview < inView ? `Confirm ${toReview} reviewed` : "Confirm reviewed",
+      menuLabel: `Confirm review of ${copies(toReview)}`,
+      icon: "check",
+      description:
+        "Confirm what the agent API wrote on these copies, once you have checked it — the To review chip goes." +
+        (toReview < inView ? ` Applies to the ${toReview} of the ${inView} copies in view that wait for review.` : ""),
+      tone: "neutral",
+      disabled: isPending,
+      onSelect: on.confirmReview,
+    });
+  }
 
   // Clearing the worklist in one go (#506). Only while a platform is in scope: the decision names one.
   if (exclusion) {

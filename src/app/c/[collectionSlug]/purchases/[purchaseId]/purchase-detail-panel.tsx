@@ -235,7 +235,6 @@ import {
   type PendingSelection,
 } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
-import { CopyApiReviewChip } from "@/app/c/[collectionSlug]/shared/copy-api-review-chip";
 import { describeLotCopiesToReview } from "@/lib/copy-review";
 import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collectionSlug]/shared/umbrella-prices-question";
 import { CaretCell, CheckCell } from "@/app/c/[collectionSlug]/shared/cell-target";
@@ -5065,8 +5064,8 @@ function LotCopyChips({
 
   return (
     <>
-      {/* Added or corrected through the agent API and not yet confirmed (#2551). */}
-      <CopyApiReviewChip mark={item.apiReview} chipStyle={CHIP} />
+      {/* Added or corrected through the agent API and not yet confirmed (#2551): drawn by the
+          shared copy row itself since #2985, so it is not repeated here. */}
       {onSetDeliveryState ? (
         <Tooltip content="Set this copy's delivery status">
           <select

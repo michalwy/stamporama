@@ -1437,6 +1437,9 @@ export interface ItemListFiltersPaginated extends Omit<ItemListFilters, "conditi
   /** The copies whose **variant is to settle** (#1651): `true` those with a candidate set or on an
    *  unknown-variant umbrella, `false` the rest. Absent is both. See `candidate-set-predicates.ts`. */
   variantToSettle?: boolean;
+  /** The copies the agent API wrote on and the collector has not confirmed (#2551, #2985): the
+   *  *To review · API* chip. Absent is every copy. */
+  toReview?: boolean;
   /** Leave out every copy with a candidate set (#1651) — for the reads that match a copy to a stamp
    *  someone asked for, which such a copy satisfies only if every candidate would, and so never. */
   excludeCandidateSets?: boolean;
@@ -1699,6 +1702,8 @@ function buildItemWhere(
     and.push(filters.variantToSettle ? VARIANT_TO_SETTLE : VARIANT_SETTLED);
   }
   if (filters.excludeCandidateSets) and.push(NO_CANDIDATES);
+  // Waiting for the collector's review of what the agent API wrote (#2985).
+  if (filters.toReview) and.push({ apiReviewAt: { not: null } });
   // **A copy whose candidates span variant trees is certainly none of them** (#1651, ADR-0065 §8),
   // so the filters naming a stamp, an issue or a checklist leave it out — its pointer is merely the
   // first candidate — and the `possible…` filters find it instead, as *possibly* this one.

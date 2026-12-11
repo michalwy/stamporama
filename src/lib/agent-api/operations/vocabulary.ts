@@ -116,6 +116,7 @@ export async function readCollectionVocabulary(
     papers,
     printings,
     issueFormats,
+    tags,
   ] = await Promise.all([
       prisma.stampCondition.findMany({
         where: { collectionId },
@@ -250,6 +251,13 @@ export async function readCollectionVocabulary(
           translations: { where: { language }, select: { name: true } },
         },
       }),
+      // The collector's tags (#152, #1181), for `update_copy` and `update_copies` (#2985), in the
+      // dictionary's own alphabetical order.
+      prisma.tag.findMany({
+        where: { collectionId },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true },
+      }),
     ]);
   const attribute = (row: { id: string; name: string; translations: { name: string | null }[] }) =>
     entry(row.id, row.name, null, labelFor(row.name, row.translations[0]?.name));
@@ -321,6 +329,7 @@ export async function readCollectionVocabulary(
       ...(isTagColor(row.color) ? { color: row.color } : {}),
       countsTowardsSeries: row.countsTowardsSeries,
     })),
+    tags: tags.map((row) => entry(row.id, row.name, null, undefined)),
   };
 }
 
@@ -344,13 +353,13 @@ export const getCollectionVocabularyOperation: Operation = {
   method: "GET",
   path: "/vocabulary",
   description:
-    "Fetch every configurable vocabulary in this collection — conditions, formats, certificate statuses, subtypes, areas, locations, catalog vendors, catalogs, marketplaces, exchange partners, the stamp attributes (colours, watermarks, papers, printings) and the issue formats — with the id and the collection's own name for each. Call this once at the start of a session and keep the result: every other operation that takes a condition, an area, a location and so on accepts either the id or the name from here.",
+    "Fetch every configurable vocabulary in this collection — conditions, formats, certificate statuses, subtypes, areas, locations, catalog vendors, catalogs, marketplaces, exchange partners, the stamp attributes (colours, watermarks, papers, printings), the issue formats and the tags — with the id and the collection's own name for each. Call this once at the start of a session and keep the result: every other operation that takes a condition, an area, a location and so on accepts either the id or the name from here.",
   writes: false,
   parameters: [],
   result: {
     kind: "object",
     description:
-      "The collection's vocabularies, each as a flat array of `{id, name}` with `abbreviation` and `label` where the collection has them; a condition also carries its catalogue `symbol` (`**`, `*`) where the collector set one, and `priceOnly: true` where it is a price column only — a cover's FP, FW, FM — which the catalogue price tools accept and nothing describing a copy, a want or a line does. `areas` and `locations` are trees, flattened, each row carrying `parentId` and `assignable`. `catalogs` carry `vendorId`, which joins to `catalogVendors`. `platforms` carry the `currency` an offer routed there is locked to, and `enabled: false` where the collector has switched one off — still named by what was recorded on it, no longer offered for anything new. `exchangePartners` are the people this collection trades with, by name and id only — `get_contact` reads a contact in full. `colors`, `watermarks`, `papers` and `printings` are the names `update_stamp` accepts for a stamp's attributes, and any of them may be empty. `issueFormats` are the forms a stamp is issued in — a souvenir sheet, a booklet pane — each with its `abbreviation`, its chip `color` where it has one, and `countsTowardsSeries`, whether its stamps count towards the series — false for a piece a catalogue prices as a whole, such as an FDC, which is never part of a completeness figure, a set price, a complete set or a whole-set want; a stamp with none is an ordinary stamp, which has no row and which a filter names `none`. An issue format is the stamp's, and differs from a copy's `format` (a single, a pair, a block), which is how the collector's piece was cut or kept. `baseCurrency` is the currency every collection-level figure is stated in.",
+      "The collection's vocabularies, each as a flat array of `{id, name}` with `abbreviation` and `label` where the collection has them; a condition also carries its catalogue `symbol` (`**`, `*`) where the collector set one, and `priceOnly: true` where it is a price column only — a cover's FP, FW, FM — which the catalogue price tools accept and nothing describing a copy, a want or a line does. `areas` and `locations` are trees, flattened, each row carrying `parentId` and `assignable`. `catalogs` carry `vendorId`, which joins to `catalogVendors`. `platforms` carry the `currency` an offer routed there is locked to, and `enabled: false` where the collector has switched one off — still named by what was recorded on it, no longer offered for anything new. `exchangePartners` are the people this collection trades with, by name and id only — `get_contact` reads a contact in full. `colors`, `watermarks`, `papers` and `printings` are the names `update_stamp` accepts for a stamp's attributes, and any of them may be empty. `issueFormats` are the forms a stamp is issued in — a souvenir sheet, a booklet pane — each with its `abbreviation`, its chip `color` where it has one, and `countsTowardsSeries`, whether its stamps count towards the series — false for a piece a catalogue prices as a whole, such as an FDC, which is never part of a completeness figure, a set price, a complete set or a whole-set want; a stamp with none is an ordinary stamp, which has no row and which a filter names `none`. An issue format is the stamp's, and differs from a copy's `format` (a single, a pair, a block), which is how the collector's piece was cut or kept. `tags` are the collector's own labels, the names `update_copy` and `update_copies` put on a copy and take off; the list may be empty. `baseCurrency` is the currency every collection-level figure is stated in.",
   },
   handler: async (context) => readCollectionVocabulary(context),
 };

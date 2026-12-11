@@ -236,7 +236,7 @@ export const getCopyOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "One copy. A copy with no `certificate` carries none and one with no `format` is a single — neither is a value this collection configures, which is why they are absent rather than named. `inCollection`, `forSale` and `forTrade` are three independent markers and overlap: a duplicate kept until it sells is both. An absent `costBasis` means the figure is still pending — the copy sits in a purchase lot whose pool has not been split — or was never recorded, not that nothing was paid. `deliveryState` says whether it is in hand (`delivered`, `to_sort`) or still on its way (`ordered`, `in_transit`).",
+      "One copy. A copy with no `certificate` carries none and one with no `format` is a single — neither is a value this collection configures, which is why they are absent rather than named. `inCollection`, `forSale` and `forTrade` are three independent markers and overlap: a duplicate kept until it sells is both. An absent `costBasis` means the figure is still pending — the copy sits in a purchase lot whose pool has not been split — or was never recorded, not that nothing was paid. `deliveryState` says whether it is in hand (`delivered`, `to_sort`) or still on its way (`ordered`, `in_transit`). `location` is the full filing path and `locationRef` the place inside it — a stockbook strip such as `K3-12-4`. `tags` are the collector's labels on the copy. `toReview` is present while something the agent API wrote on the copy waits for the collector's confirmation: when it last wrote and what it changed.",
   },
   handler: async (context, params) => readCopy(context, params),
 };

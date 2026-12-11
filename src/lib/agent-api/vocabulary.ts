@@ -240,6 +240,12 @@ export interface CollectionVocabulary {
    * was cut or kept, and a copy reads its stamp's issue format beside it.
    */
   readonly issueFormats: readonly IssueFormatVocabularyEntry[];
+  /**
+   * **The collector's tags (#152, #1181), added by #2985 on the same licence**, alphabetical as the
+   * dictionary lists them. `update_copy` and `update_copies` put them on a copy and take them off by
+   * name, and the agent never creates one: the dictionary is the collector's.
+   */
+  readonly tags: readonly VocabularyEntry[];
 }
 
 /** How a vocabulary is named in an error sentence — the agent reads these, so they are English. */
@@ -262,7 +268,8 @@ export type VocabularyName =
   | "watermark"
   | "paper"
   | "printing"
-  | "issue format";
+  | "issue format"
+  | "tag";
 
 /** Trim and case-fold, so that `"mnh"`, `" MNH "` and `"MNH"` are one value. */
 function fold(value: string): string {

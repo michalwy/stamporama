@@ -124,6 +124,8 @@ export interface InventoryItemFilters extends TagFilterOpts, FaultFilterOpts {
   missingCatalogValue?: boolean;
   /** Restrict to copies whose variant is still to settle (#1651). */
   variantToSettle?: boolean;
+  /** Restrict to copies the agent API wrote on and the collector has not confirmed (#2985). */
+  toReview?: boolean;
   /** Restrict to copies on no open offer, on any platform (#2338). */
   notOnOpenOffer?: boolean;
   /** Restrict to for-sale copies not yet offered on this platform (#259) — no non-terminal offer
@@ -194,6 +196,8 @@ export interface InventoryYearFacetFilters extends TagFilterOpts, FaultFilterOpt
   missingCatalogValue?: boolean;
   /** Restrict to copies whose variant is still to settle (#1651). */
   variantToSettle?: boolean;
+  /** Restrict to copies the agent API wrote on and the collector has not confirmed (#2985). */
+  toReview?: boolean;
   /** Restrict to copies on no open offer, on any platform (#2338). */
   notOnOpenOffer?: boolean;
   /** Restrict to for-sale copies not yet offered on this platform (#259). */
@@ -293,6 +297,7 @@ export function itemFilterParams(filters: InventoryItemFilters): URLSearchParams
   if (filters.withPhotos) params.set("withPhotos", "true");
   if (filters.missingCatalogValue) params.set("missingCatalogValue", "true");
   if (filters.variantToSettle) params.set("variantToSettle", "true");
+  if (filters.toReview) params.set("toReview", "true");
   if (filters.notOnOpenOffer) params.set("notOnOpenOffer", "true");
   if (filters.notOfferedPlatformId)
     params.set("notOfferedPlatformId", filters.notOfferedPlatformId);
@@ -595,6 +600,7 @@ export function useHoldingsValuation(
       withPhotos: filters.withPhotos,
       missingCatalogValue: filters.missingCatalogValue,
       variantToSettle: filters.variantToSettle,
+      toReview: filters.toReview,
       notOnOpenOffer: filters.notOnOpenOffer,
       notOfferedPlatformId: filters.notOfferedPlatformId,
       excludedPlatformId: filters.excludedPlatformId,
@@ -638,6 +644,7 @@ export function useHoldingsValuation(
       if (filters.withPhotos) params.set("withPhotos", "true");
       if (filters.missingCatalogValue) params.set("missingCatalogValue", "true");
   if (filters.variantToSettle) params.set("variantToSettle", "true");
+  if (filters.toReview) params.set("toReview", "true");
   if (filters.notOnOpenOffer) params.set("notOnOpenOffer", "true");
       if (filters.notOfferedPlatformId)
         params.set("notOfferedPlatformId", filters.notOfferedPlatformId);
@@ -699,6 +706,7 @@ export function useItemYears(
       if (filters.withPhotos) params.set("withPhotos", "true");
       if (filters.missingCatalogValue) params.set("missingCatalogValue", "true");
   if (filters.variantToSettle) params.set("variantToSettle", "true");
+  if (filters.toReview) params.set("toReview", "true");
   if (filters.notOnOpenOffer) params.set("notOnOpenOffer", "true");
       if (filters.notOfferedPlatformId)
         params.set("notOfferedPlatformId", filters.notOfferedPlatformId);

@@ -263,6 +263,7 @@ import {
   updateAreaOperation,
 } from "./operations/areas";
 import { setCopyStampOperation, setCopyValuationOperation } from "./operations/copies";
+import { getLocationRefsOperation, updateCopiesOperation, updateCopyOperation } from "./operations/copy-edits";
 import {
   getValuationMethodsOperation,
   setValuationMethodRoleOperation,
@@ -296,6 +297,10 @@ export const OPERATIONS: readonly Operation[] = [
   getCopyOperation,
   setCopyStampOperation,
   setCopyValuationOperation,
+  // A copy's condition, notes, flags, tags and filing (#2985).
+  updateCopyOperation,
+  updateCopiesOperation,
+  getLocationRefsOperation,
   getValuationMethodsOperation,
   setValuationMethodRoleOperation,
   listHoldingsOperation,
