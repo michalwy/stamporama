@@ -111,6 +111,7 @@ describe("parsePurchaseUiState", () => {
         batches: { "3": false },
         side: "back",
         cardSides: { "2": "front" },
+        marks: "unmarked",
       },
     };
     assert.deepEqual(parsePurchaseUiState(JSON.stringify(written)), written);
@@ -179,6 +180,12 @@ describe("isEmptyPurchaseUiState", () => {
     );
     assert.equal(
       isEmptyPurchaseUiState(state({ scans: { ...EMPTY_PURCHASE_UI_STATE.scans, side: "back" } })),
+      false
+    );
+    assert.equal(
+      isEmptyPurchaseUiState(
+        state({ scans: { ...EMPTY_PURCHASE_UI_STATE.scans, marks: "unmarked" } })
+      ),
       false
     );
     assert.equal(

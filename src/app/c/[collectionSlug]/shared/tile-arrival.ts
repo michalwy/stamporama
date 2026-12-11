@@ -1,7 +1,9 @@
 import {
+  matchesMarksFilter,
   matchesTileFilter,
   reachesFinishedBatches,
   type FilterableTile,
+  type MarksFilter,
   type TileFilter,
 } from "@/lib/scan-tile-filter";
 
@@ -37,6 +39,8 @@ export interface ArrivalBatch<T extends FilterableTile & { id: string }> {
 export interface TileArrivalView<B> {
   /** The narrowing in force — the effective one, after a chip has retired. */
   filter: TileFilter;
+  /** The Marks narrowing in force (#3004), effective too. Absent reads as `all`. */
+  marks?: MarksFilter;
   /** Whether the worked-through batches are showing. */
   showDone: boolean;
   isExpanded: (batch: B) => boolean;
@@ -48,6 +52,8 @@ export interface TileArrival {
   batchNo: number;
   /** The chip in force hides this tile, so the strip goes back to showing everything. */
   clearFilter: boolean;
+  /** The Marks filter hides this tile (#3004), so it goes back to All. */
+  clearMarks: boolean;
   /** The batch is set aside as worked through, so the set-aside batches come out. */
   showDone: boolean;
   /** The batch is folded shut, so it opens. */
@@ -70,6 +76,7 @@ export function tileArrival<T extends FilterableTile & { id: string }, B extends
     const tile = batch.tiles.find((t) => t.id === tileId);
     if (!tile) continue;
     const clearFilter = !matchesTileFilter(tile, view.filter);
+    const clearMarks = !matchesMarksFilter(tile, view.marks ?? "all");
     const filter: TileFilter = clearFilter ? "all" : view.filter;
     // Under a chip that reaches finished batches the set-aside pile is out and every batch it
     // shows is drawn open (#853), so neither choice needs making there.
@@ -78,6 +85,7 @@ export function tileArrival<T extends FilterableTile & { id: string }, B extends
       tileId,
       batchNo: batch.batchNo,
       clearFilter,
+      clearMarks,
       showDone: batch.doneAt != null && !view.showDone && !reaches,
       expand: !reaches && !view.isExpanded(batch),
     };

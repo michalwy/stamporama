@@ -37,14 +37,14 @@ describe("tileArrival (#1924)", () => {
   it("lifts nothing when the tile is already on screen", () => {
     assert.deepEqual(
       tileArrival("a", batches, { filter: "all", showDone: false, isExpanded: byDefault }),
-      { tileId: "a", batchNo: 1, clearFilter: false, showDone: false, expand: false }
+      { tileId: "a", batchNo: 1, clearFilter: false, clearMarks: false, showDone: false, expand: false }
     );
   });
 
   it("brings a worked-through batch out and opens it", () => {
     assert.deepEqual(
       tileArrival("c", batches, { filter: "all", showDone: false, isExpanded: byDefault }),
-      { tileId: "c", batchNo: 2, clearFilter: false, showDone: true, expand: true }
+      { tileId: "c", batchNo: 2, clearFilter: false, clearMarks: false, showDone: true, expand: true }
     );
   });
 
@@ -87,6 +87,7 @@ describe("tileArrival (#1924)", () => {
       tileId: "d",
       batchNo: 2,
       clearFilter: false,
+      clearMarks: false,
       showDone: false,
       expand: false,
     });
@@ -97,7 +98,7 @@ describe("tileArrival (#1924)", () => {
     // chip goes — and with it the exception, so the batch has to be brought out by choice.
     assert.deepEqual(
       tileArrival("c", batches, { filter: "discarded", showDone: false, isExpanded: byDefault }),
-      { tileId: "c", batchNo: 2, clearFilter: true, showDone: true, expand: true }
+      { tileId: "c", batchNo: 2, clearFilter: true, clearMarks: false, showDone: true, expand: true }
     );
   });
 

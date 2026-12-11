@@ -708,6 +708,20 @@ it is on a list row.
 at once, and each card has the same switch on its own line for its tiles only (see *Looking at the
 backs* under *Backs* below).
 
+**Marks · All · Unmarked · Marked**, beside it, narrows every card to the tiles **still to be marked**
+or to the ones **already marked** — handy while you mark the exceptions on a card before **Mark all
+unmarked…**. A tile counts as marked when it has a **condition**; a certificate, a fault or a tag alone
+does not. Only tiles still to be identified (waiting or parked) show under either side — copies and
+discarded tiles cannot be marked any more. Each side says how many tiles it would show, it works
+together with the chips (*3 cuts not reviewed* and **Unmarked**, say), and it is remembered with the
+rest of the section. When the last unmarked tile gets its mark, the strip goes back to **All** by
+itself.
+
+**A card's own line** keeps what you use on every card — **Show**, **Mark all unmarked…** and, before
+the card is cut or has its back, the next step (**Review the front cut**, **Add back scan**). The rest
+is in two menus: **Back scan ▾** (how the backs were scanned, **Replace back scan…**, **Remove back
+scan**) once there is a back, and **⋮** (**Re-cut…**, **Delete batch**).
+
 #### Two kinds of card
 
 A scan is one of two things, and the app finds the stamps a different way on each:
@@ -891,16 +905,17 @@ in the cut editor is one more press per card, front and back. Tick **Commit dete
   turning the switch off does not change scans already on their way.
 
 A card cut this way is marked **Cut not reviewed** on its batch line, and the **N cuts not reviewed**
-chip on the section's header shows only those cards. On each of them:
+chip on the section's header shows only those cards. The two answers sit inside the mark itself, as an
+eye and a tick (their names are in the tooltip). On each of these cards:
 
-- **Review the cut** opens the cut editor on the boxes that were committed. Nothing changes until
+- **Review the cut** (the eye) opens the cut editor on the boxes that were committed. Nothing changes until
   you commit: **Cancel** leaves the card as it was. Committing re-cuts the card with the usual
   rules — the tiles that became copies stay as they are, and the editor then opens on the back with
   the boxes it had. If the card holds parked or discarded tiles, you are asked first, as **Re-cut**
   asks.
-- **The cut is fine**, on the batch line or in the editor, takes the mark off and keeps the tiles
+- **The cut is fine** (the tick), on the batch line or in the editor, takes the mark off and keeps the tiles
   exactly as they are.
-- **Re-cut** takes the mark off too: the card is then cut by hand.
+- **Re-cut**, in the card's **⋮** menu, takes the mark off too: the card is then cut by hand.
 
 Marking, identifying and everything after cutting work on these tiles as on any others.
 
@@ -1058,7 +1073,8 @@ moved a little between the two scans, still pairs. Backs from a card turned **to
 turned a half-turn so they stand the right way up beside their fronts; the scan itself is left as it
 is.
 
-The choice stays on the batch once the back is added. **Changing it pairs the backs again** under the
+The choice stays on the batch once the back is added, under the card's **Back scan ▾** menu, where
+the current answer is ticked. **Changing it pairs the backs again** under the
 new answer — a back you put on a tile **by hand** is kept where you put it, and so is any back on a
 tile already identified or discarded. A copy made from the card that has no back picture yet takes
 its back the way it would have at the cut (see *Adding the back after identifying* below). A message
@@ -1133,7 +1149,7 @@ dialog.
 #### Replacing or removing the back scan
 
 Uploaded the wrong file as the back? A batch with a back scan has **Replace back scan…** and
-**Remove back scan** beside **Re-cut**. Neither touches the front scan, its cut or its tiles.
+**Remove back scan** in its **Back scan ▾** menu. Neither touches the front scan, its cut or its tiles.
 
 - **Remove back scan** takes the back off every tile it is on. Each tile keeps its front, whatever has
   been decided about it — identified, parked or discarded — and its marks. Backs that were on no tile
@@ -1151,11 +1167,11 @@ The removed scan is **deleted permanently**, once you confirm.
 #### Re-cutting
 
 The scan itself is **kept**. If the cut was wrong — and a stockbook that has been broken up cannot
-be scanned again — press **Re-cut**: the batch's tiles are thrown away and the editor reopens over
+be scanned again — choose **Re-cut…** in the card's **⋮** menu: the batch's tiles are thrown away and the editor reopens over
 the same card, **with the previous boxes still on it**, so a bad cut is a box moved rather than a
 card redrawn.
 
-**Delete batch** removes the tiles *and* the scans. Re-cut is almost always what you want instead.
+**Delete batch**, at the bottom of the same menu, removes the tiles *and* the scans. Re-cut is almost always what you want instead.
 On a card nothing has become a copy from yet — the wrong file, a cut not worth correcting — it works
 at any point. Once copies have been made from the card, it waits until the card is finished: see
 [Deleting the scan of a finished card](#deleting-the-scan-of-a-finished-card).
@@ -1180,8 +1196,8 @@ is** — its images, its number, its copy — and cuts the rest of the card agai
   and the card offers **Review the back cut** again, with the copies' back boxes locked. The new back
   boxes pair with the new tiles by the usual rules.
 - Until both sides are cut again the card counts as unfinished, so its scan is not deleted under you.
-- A card on which **every** tile has become a copy has nothing left to re-cut, and **Re-cut** is not
-  offered on it.
+- A card on which **every** tile has become a copy has nothing left to re-cut, and **Re-cut…** is
+  greyed out on it, saying so.
 
 Discarded and parked tiles have no such protection — the card is being drawn again, discards
 included — so the confirmation tells you how many discards and notes are about to go with them, and
