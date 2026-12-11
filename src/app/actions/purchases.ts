@@ -32,6 +32,7 @@ import {
   updateLot,
   deleteLot,
   removeLotItem,
+  removeLotItems,
   attachItemsToLot,
   moveItemsToLot,
   moveCopiesToDocument,
@@ -426,6 +427,43 @@ export async function removeLotItemAction(itemId: string): Promise<PurchaseActio
     return {
       status: "error",
       message: e instanceof Error ? e.message : "Failed to remove copy. Please try again.",
+    };
+  }
+}
+
+/** Outcome of *Remove from lot…* on the selection bar (#3010): how many copies were deleted, the
+ *  ones refused with the reason, and the lots they left. */
+export type RemoveCopiesActionState =
+  | { status: "success"; removed: number; refusals: { copy: string; reason: string }[]; lotIds: string[] }
+  | { status: "error"; message: string };
+
+/** Delete the ticked copies of a purchase (#3010) — an id list in `itemIds`, or the selection bar's
+ *  scope (`scoped=true`) in the fields `readLotBulkScope` reads. */
+export async function removeLotItemsAction(
+  purchaseId: string,
+  formData: FormData
+): Promise<RemoveCopiesActionState> {
+  const session = await getSession();
+  const itemIds = str(formData, "itemIds")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const copies =
+    formData.get("scoped") === "true"
+      ? { scope: readLotBulkScope((name) => formData.get(name)?.toString() ?? null) }
+      : { itemIds };
+  try {
+    const result = await removeLotItems(session.user.id, purchaseId, copies);
+    return {
+      status: "success",
+      removed: result.removed,
+      refusals: result.refused.map(({ copy, reason }) => ({ copy, reason })),
+      lotIds: result.lotIds,
+    };
+  } catch (e) {
+    return {
+      status: "error",
+      message: e instanceof Error ? e.message : "Failed to remove copies. Please try again.",
     };
   }
 }
