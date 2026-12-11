@@ -618,6 +618,11 @@ shown, just as plain text; hover it and the chip says which of the two is missin
 is built when the sale is read rather than stored on it, a carrier that moves its tracking site is
 corrected in one place and every sale it ever carried follows.
 
+The same link is on the **Sales** list too: a row whose parcel has one shows a **📦 Tracking** chip
+beside **Transaction**, which opens the carrier's tracking page in a new tab without opening the
+sale; hover it for the carrier and the number. A sale with no tracking number, or whose carrier has
+no tracking address, shows no chip.
+
 ## Packing view
 
 The detail screen doubles as a **packing list**. Each sold set is a collapsible card whose header

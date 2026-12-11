@@ -208,6 +208,24 @@ export function SaleRow({ sale, collectionSlug, isLast, onDelete, onConfirmRevie
               </a>
             </Tooltip>
           )}
+          {/* Tracking link (#3001) — the parcel's tracking page, off the same carrier in force and
+              link the sale's own screen draws (#491). Only when a link can be built: a bare number
+              is something to read on the sale's screen, not a control on the list. */}
+          {sale.trackingUrl && (
+            <Tooltip
+              content={`Track this parcel${sale.carrierName ? ` with ${sale.carrierName}` : ""} — ${sale.trackingCode}`}
+            >
+              <a
+                href={sale.trackingUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                style={{ ...CHIP, color: "var(--color-accent)", textDecoration: "none" }}
+              >
+                <Icon name="parcel" size="sm" /> Tracking
+              </a>
+            </Tooltip>
+          )}
           {/* The collector's note (#2379): an icon whose hint is the note itself, line breaks kept. */}
           {sale.note && (
             <Tooltip
