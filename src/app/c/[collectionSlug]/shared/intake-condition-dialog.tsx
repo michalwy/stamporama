@@ -89,6 +89,7 @@ import {
   ValueModifierDisclosure,
   ValueModifierFields,
   ValueModifierResult,
+  valueModifierDraftSummary,
 } from "./value-modifier-fields";
 import {
   PieceMissingNote,
@@ -151,8 +152,10 @@ import {
 import type { FaultEntry } from "@/lib/fault-entry";
 import { compareLocation, entriesAsSummaries } from "@/lib/held-copies";
 import { buildLocationPath } from "@/lib/location-path";
+import { moreDetailsSummary } from "@/lib/more-details";
 import { tagEntryKey, type TagEntry } from "@/lib/tag-entry";
 import { FaultEntryField } from "./fault-entry-field";
+import { FoldLine } from "./fold-line";
 import { InfoHint } from "./info-hint";
 import { TagEntryField } from "./tag-entry-field";
 import { useCollectionFaults } from "./use-faults";
@@ -193,6 +196,14 @@ export const CHIP: React.CSSProperties = {
 const PIECE_PRICE_ROW: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
+  gap: "0.75rem",
+};
+
+/** The condition row and the fields under *More details* (#3017): three equal columns, whatever
+ *  they hold, so a short field — a lot, a condition — is one column wide and never the whole row. */
+export const THREE_COLUMNS: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
   gap: "0.75rem",
 };
 
@@ -1386,16 +1397,10 @@ function IntakeConditionDialog({
   })();
   // The value modifier (#2398): a catalogue exception read off the piece in hand — a cancellation, a
   // rare usage — with what it comes to under it. Empty as the step opens; every copy made takes it.
-  // Under the prices it adjusts, folded to one line (#2404) since most copies never take one; a new
-  // copy has none, so it always opens folded.
-  const modifierSection = askFaults ? (
-    <ValueModifierDisclosure
-      draft={modifierDraft}
-      currency={
-        pieceStamps ? (piecePreview?.currency ?? null) : catalogFigure.currency
-      }
-      error={modifierError}
-    >
+  // A loose stamp's sits under *More details* (#3017) with the other fields most copies never take;
+  // a piece's stays folded to its own line (#2404) under the piece's price panel.
+  const modifierFields = askFaults ? (
+    <>
       <ValueModifierFields
         idPrefix="intake-value-modifier"
         value={modifierDraft}
@@ -1408,8 +1413,255 @@ function IntakeConditionDialog({
         error={modifierError}
       />
       {modifierResult && <ValueModifierResult {...modifierResult} />}
+    </>
+  ) : null;
+  const modifierSection = modifierFields ? (
+    <ValueModifierDisclosure
+      draft={modifierDraft}
+      currency={
+        pieceStamps ? (piecePreview?.currency ?? null) : catalogFigure.currency
+      }
+      error={modifierError}
+    >
+      {modifierFields}
     </ValueModifierDisclosure>
   ) : null;
+  // Format (#573): the piece in the tweezers is a pair or a block as often as it is a single, and
+  // this is the moment that is known — afterwards it is one copy edit per piece, from memory, after
+  // the sorting pass. Single-stamp intake only, the rule photos follow and for a stronger reason: a
+  // whole-checklist intake fans out across many stamps and "block of four" could not be true of all
+  // of them. Absent entirely until the collection defines formats, as the inventory list's own format
+  // controls are — most collections never define any. A piece always asks it (#2401): its format of
+  // a kind is what makes it one, so it stays in the condition row; a loose stamp's is behind *More
+  // details* (#3017), since most pieces are singles.
+  const formatField =
+    singleStamp && (offeredFormats.length > 0 || pieceMode) ? (
+      <div style={{ minWidth: 0 }}>
+        <LabelWithError htmlFor="intake-format">
+          Format
+          <SeedOriginNote origin={formatOrigin} />
+        </LabelWithError>
+        <select
+          id="intake-format"
+          name="formatId"
+          value={formatId}
+          onChange={(e) => {
+            setFormatId(e.target.value);
+            setFormatOrigin(null);
+          }}
+          disabled={isPending}
+          style={INPUT_STYLE}
+        >
+          {/* No "single" row exists in the dictionary — a copy with no format *is* the
+              single, exactly as no certificate means none. A piece has no single: its
+              format is chosen. */}
+          <option value="">
+            {pieceMode ? "— Choose —" : "— Single —"}
+          </option>
+          {offeredFormats.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name} ({f.abbreviation})
+            </option>
+          ))}
+        </select>
+        {pieceMode &&
+          formatsLoaded &&
+          offeredFormats.length === 0 && (
+            <p
+              style={{
+                margin: "0.25rem 0 0",
+                fontSize: "0.75rem",
+                color: "var(--color-text-muted)",
+              }}
+            >
+              No format has the kind <em>On cover</em> or{" "}
+              <em>On piece</em> — give one a kind under Settings →
+              Formats.
+            </p>
+          )}
+      </div>
+    ) : null;
+  // What *More details* holds (#3017), named on its line, and whether it opens by itself: anything
+  // set as the step opens — a certificate or faults marked on the tiles, a repeated format or tags —
+  // is shown rather than folded away.
+  const formatFolded = formatField !== null && !pieceMode;
+  const faultCount = askFaults
+    ? (faultsNow?.length ?? seeds.faults.faultIds.length)
+    : 0;
+  const tagCount = askTags ? (tagsNow?.length ?? seeds.tags.tagIds.length) : 0;
+  const modifierLine =
+    askFaults && !pieceStamps
+      ? valueModifierDraftSummary(modifierDraft, catalogFigure.currency).text
+      : null;
+  const moreDetailsSet =
+    Boolean(certId) ||
+    (formatFolded && Boolean(formatId)) ||
+    faultCount > 0 ||
+    tagCount > 0 ||
+    modifierLine !== null;
+  const moreDetailsSummaryText = moreDetailsSummary({
+    certificate: subjectCertificate?.abbreviation,
+    format: formatFolded
+      ? offeredFormats.find((f) => f.id === formatId)?.name
+      : null,
+    faultCount,
+    tags: askTags ? (tagsNow ?? seededTags).map((e) => e.name) : [],
+    modifier: modifierLine,
+  });
+  const moreDetailsFields = [
+    "certificate",
+    ...(formatFolded ? ["format"] : []),
+    ...(askFaults ? ["faults"] : []),
+    ...(askTags ? ["tags"] : []),
+    ...(askFaults && !pieceStamps ? ["value modifier"] : []),
+  ].join(", ");
+  const moreDetails = (
+    <div style={{ marginTop: "0.75rem" }}>
+      <FoldLine
+        title="More details"
+        summary={
+          moreDetailsSummaryText ?? (
+            <span style={{ color: "var(--color-text-muted)" }}>
+              {moreDetailsFields}
+            </span>
+          )
+        }
+        defaultOpen={moreDetailsSet}
+        forceOpen={Boolean(modifierError)}
+        gap="0.75rem"
+      >
+        <div style={THREE_COLUMNS}>
+          <div style={{ minWidth: 0 }}>
+            <LabelWithError htmlFor="intake-cert">
+              Certificate
+              <SeedOriginNote origin={certOrigin} />
+            </LabelWithError>
+            <select
+              id="intake-cert"
+              name="certificateStatusId"
+              value={certId}
+              onChange={(e) => {
+                setCertId(e.target.value);
+                setCertOrigin(null);
+              }}
+              disabled={isPending}
+              style={INPUT_STYLE}
+            >
+              <option value="">— None —</option>
+              {certificateStatuses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.abbreviation})
+                </option>
+              ))}
+            </select>
+          </div>
+          {!pieceMode && formatField}
+        </div>
+        {/* The copy's faults (#1558) and tags (#1599), with the piece in hand: with the certificate
+            and format, because they describe the piece and are worked out with it. Side by side,
+            each half the row (#1640): both are short lists of chips, and one above the other ran
+            the step long enough to scroll for *Location* and the buttons. Each grows downwards as
+            chips are added, its hint under it. Faults open on the faults marked on the tiles, or
+            empty — never the last tile's, since a fault belongs to one piece; tags on the tags
+            marked on the tiles, or empty — never the last used. *To check*, *for expertising* are
+            often known while identifying, and a new name becomes a tag when the step is saved, as
+            on a copy. */}
+        {(askFaults || askTags) && (
+          <div
+            style={{
+              display: "flex",
+              gap: "0.75rem",
+              alignItems: "flex-start",
+            }}
+          >
+            {askFaults && (
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <LabelWithError htmlFor="intake-faults">
+                  Faults
+                  <OptionalNote />
+                  <SeedOriginNote origin={faultsOrigin} />{" "}
+                  <InfoHint>
+                    Pick from your faults, or type a new one and press
+                    Enter.
+                  </InfoHint>
+                </LabelWithError>
+                {faultDictionary ? (
+                  <FaultEntryField
+                    collectionId={collectionId}
+                    inputId="intake-faults"
+                    initialFaults={seededFaults}
+                    hint={null}
+                    disabled={isPending}
+                    onChange={(entries) => {
+                      setFaultsNow(entries);
+                      const ids = entries.map(
+                        (e) => e.id ?? `new:${e.name}`,
+                      );
+                      if (!sameFaults(ids, seeds.faults.faultIds))
+                        setFaultsOrigin(null);
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      ...INPUT_STYLE,
+                      color: "var(--color-text-muted)",
+                    }}
+                  >
+                    Loading…
+                  </div>
+                )}
+              </div>
+            )}
+            {askTags && (
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <LabelWithError htmlFor="intake-tags">
+                  Tags
+                  <OptionalNote />
+                  <SeedOriginNote origin={tagsOrigin} />{" "}
+                  <InfoHint>
+                    Separate tags with a space. A new name becomes a tag
+                    when you save.
+                  </InfoHint>
+                </LabelWithError>
+                {tagDictionary ? (
+                  <TagEntryField
+                    collectionId={collectionId}
+                    name="copyTags"
+                    inputId="intake-tags"
+                    initialTags={seededTags}
+                    hint={null}
+                    disabled={isPending}
+                    onChange={(entries) => {
+                      setTagsNow(entries);
+                      if (
+                        !sameFaults(
+                          entries.map(tagEntryKey),
+                          seeds.tags.tagIds,
+                        )
+                      )
+                        setTagsOrigin(null);
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      ...INPUT_STYLE,
+                      color: "var(--color-text-muted)",
+                    }}
+                  >
+                    Loading…
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {/* A loose stamp's modifier (#2404); a piece's is under its price panel, above. */}
+        {!pieceStamps && modifierFields}
+      </FoldLine>
+    </div>
+  );
   const count = selection.kind === "checklist" ? selection.requiredCount : 1;
   const summary =
     selection.kind === "checklist" ? (
@@ -1850,40 +2102,10 @@ function IntakeConditionDialog({
                     )}
                 </div>
 
-                {/* Which lot the copy belongs to (#586) — drawn only when the order has more than one
-                    open, and **above** the condition because it is the question about *this* order that
-                    the rest of the form is answered under. It is not a `name`d field: the submit writes
-                    it explicitly alongside remembering it, so the two cannot fall out of step. */}
-                {asksForLot && (
-                  <div style={{ marginBottom: "0.75rem" }}>
-                    <LabelWithError htmlFor="intake-lot">
-                      Lot{" "}
-                      <InfoHint>
-                        One card can hold pieces from several lots, so this is
-                        asked per copy — and the last answer leads, since a card
-                        is usually worked through before the next is started.
-                      </InfoHint>
-                    </LabelWithError>
-                    <select
-                      id="intake-lot"
-                      value={lotId}
-                      onChange={(e) => setLotId(e.target.value)}
-                      disabled={isPending}
-                      style={INPUT_STYLE}
-                    >
-                      {lotOptions.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <div style={{ display: "flex", gap: "0.75rem" }}>
+                <div style={THREE_COLUMNS}>
                   {/* A piece has no condition (#2383): its state is its franking and its faults. */}
                   {!coverPiece && (
-                    <div style={{ flex: 1 }}>
+                    <div style={{ minWidth: 0 }}>
                       <LabelWithError htmlFor="intake-condition">
                         Condition
                         <SeedOriginNote origin={conditionOrigin} />
@@ -1908,195 +2130,43 @@ function IntakeConditionDialog({
                       </select>
                     </div>
                   )}
-                  <div style={{ flex: 1 }}>
-                    <LabelWithError htmlFor="intake-cert">
-                      Certificate
-                      <SeedOriginNote origin={certOrigin} />
-                    </LabelWithError>
-                    <select
-                      id="intake-cert"
-                      name="certificateStatusId"
-                      value={certId}
-                      onChange={(e) => {
-                        setCertId(e.target.value);
-                        setCertOrigin(null);
-                      }}
-                      disabled={isPending}
-                      style={INPUT_STYLE}
-                    >
-                      <option value="">— None —</option>
-                      {certificateStatuses.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} ({c.abbreviation})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {/* Format (#573): the piece in the tweezers is a pair or a block as often as it is a
-                      single, and this is the moment that is known — afterwards it is one copy edit per
-                      piece, from memory, after the sorting pass. Single-stamp intake only, the rule
-                      photos follow and for a stronger reason: a whole-checklist intake fans out across
-                      many stamps and "block of four" could not be true of all of them. Absent entirely
-                      until the collection defines formats, as the inventory list's own format controls
-                      are — most collections never define any. */}
-                  {/* A piece always asks it (#2401): its format of a kind is what makes it one. */}
-                  {singleStamp && (offeredFormats.length > 0 || pieceMode) && (
-                    <div style={{ flex: 1 }}>
-                      <LabelWithError htmlFor="intake-format">
-                        Format
-                        <SeedOriginNote origin={formatOrigin} />
+                  {pieceMode && formatField}
+                  {/* Which lot the copy belongs to (#586) — drawn only when the order has more than one
+                      open, beside the condition and one column wide (#3017): a lot's name is short. It is
+                      not a `name`d field: the submit writes it explicitly alongside remembering it, so the
+                      two cannot fall out of step. */}
+                  {asksForLot && (
+                    <div style={{ minWidth: 0 }}>
+                      <LabelWithError htmlFor="intake-lot">
+                        Lot{" "}
+                        <InfoHint>
+                          One card can hold pieces from several lots, so this is
+                          asked per copy — and the last answer leads, since a card
+                          is usually worked through before the next is started.
+                        </InfoHint>
                       </LabelWithError>
                       <select
-                        id="intake-format"
-                        name="formatId"
-                        value={formatId}
-                        onChange={(e) => {
-                          setFormatId(e.target.value);
-                          setFormatOrigin(null);
-                        }}
+                        id="intake-lot"
+                        value={lotId}
+                        onChange={(e) => setLotId(e.target.value)}
                         disabled={isPending}
                         style={INPUT_STYLE}
                       >
-                        {/* No "single" row exists in the dictionary — a copy with no format *is* the
-                            single, exactly as no certificate means none. A piece has no single: its
-                            format is chosen. */}
-                        <option value="">
-                          {pieceMode ? "— Choose —" : "— Single —"}
-                        </option>
-                        {offeredFormats.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.name} ({f.abbreviation})
+                        {lotOptions.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.label}
                           </option>
                         ))}
                       </select>
-                      {pieceMode &&
-                        formatsLoaded &&
-                        offeredFormats.length === 0 && (
-                          <p
-                            style={{
-                              margin: "0.25rem 0 0",
-                              fontSize: "0.75rem",
-                              color: "var(--color-text-muted)",
-                            }}
-                          >
-                            No format has the kind <em>On cover</em> or{" "}
-                            <em>On piece</em> — give one a kind under Settings →
-                            Formats.
-                          </p>
-                        )}
                     </div>
                   )}
                 </div>
 
-                {/* The copy's faults (#1558) and tags (#1599), with the piece in hand: straight after
-                    condition, certificate and format, because they describe the piece and are worked out
-                    with it, while the catalogue value below is looked up afterwards (#1593). Side by side,
-                    each half the row (#1640): both are short lists of chips, and one above the other ran
-                    the step long enough to scroll for *Location* and the buttons. Each grows downwards as
-                    chips are added, its hint under it. Faults open on the faults marked on the tiles, or
-                    empty — never the last tile's, since a fault belongs to one piece; tags on the tags
-                    marked on the tiles, or empty — never the last used. *To check*, *for expertising* are
-                    often known while identifying, and a new name becomes a tag when the step is saved, as
-                    on a copy. */}
-                {(askFaults || askTags) && (
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: "0.75rem",
-                      alignItems: "flex-start",
-                      marginTop: "0.75rem",
-                    }}
-                  >
-                    {askFaults && (
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <LabelWithError htmlFor="intake-faults">
-                          Faults
-                          <OptionalNote />
-                          <SeedOriginNote origin={faultsOrigin} />{" "}
-                          <InfoHint>
-                            Pick from your faults, or type a new one and press
-                            Enter.
-                          </InfoHint>
-                        </LabelWithError>
-                        {faultDictionary ? (
-                          <FaultEntryField
-                            collectionId={collectionId}
-                            inputId="intake-faults"
-                            initialFaults={seededFaults}
-                            hint={null}
-                            disabled={isPending}
-                            onChange={(entries) => {
-                              setFaultsNow(entries);
-                              const ids = entries.map(
-                                (e) => e.id ?? `new:${e.name}`,
-                              );
-                              if (!sameFaults(ids, seeds.faults.faultIds))
-                                setFaultsOrigin(null);
-                            }}
-                          />
-                        ) : (
-                          <div
-                            style={{
-                              ...INPUT_STYLE,
-                              color: "var(--color-text-muted)",
-                            }}
-                          >
-                            Loading…
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {askTags && (
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <LabelWithError htmlFor="intake-tags">
-                          Tags
-                          <OptionalNote />
-                          <SeedOriginNote origin={tagsOrigin} />{" "}
-                          <InfoHint>
-                            Separate tags with a space. A new name becomes a tag
-                            when you save.
-                          </InfoHint>
-                        </LabelWithError>
-                        {tagDictionary ? (
-                          <TagEntryField
-                            collectionId={collectionId}
-                            name="copyTags"
-                            inputId="intake-tags"
-                            initialTags={seededTags}
-                            hint={null}
-                            disabled={isPending}
-                            onChange={(entries) => {
-                              setTagsNow(entries);
-                              if (
-                                !sameFaults(
-                                  entries.map(tagEntryKey),
-                                  seeds.tags.tagIds,
-                                )
-                              )
-                                setTagsOrigin(null);
-                            }}
-                          />
-                        ) : (
-                          <div
-                            style={{
-                              ...INPUT_STYLE,
-                              color: "var(--color-text-muted)",
-                            }}
-                          >
-                            Loading…
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
                 {/* The catalogue value, while the paper catalogue is still open at this stamp (#593).
-                    Under the row it is keyed on, with only the faults and tags between (#1593, #1640) — a
-                    catalogue price belongs to a condition × certificate, and its input keeps that row's
-                    columns so it still lines up under the Condition control it follows. The format picked
-                    beside it is *not* one of those answers: the figure always lands on the single, with a
-                    multiple's value derived from it.
+                    Straight under the condition it is keyed on (#3017) — a catalogue price belongs to a
+                    condition × certificate, and its input keeps that row's columns so it lines up under
+                    the Condition control. The format is *not* one of those answers: the figure always
+                    lands on the single, with a multiple's value derived from it.
                     One field, the primary catalogue only: the full quick-price dialog stays for the
                     multi-vendor case, and a row of vendor inputs here would bury the step. Single-stamp
                     intake only, the rule photos and the format field follow — one figure cannot be the
@@ -2108,9 +2178,8 @@ function IntakeConditionDialog({
                     conditionId={conditionId}
                     certificateStatusId={certId}
                     subject={subjectChips}
-                    // The condition row above is two controls, or three once the collection defines
-                    // formats — the same count the row itself is built from, so the two cannot drift.
-                    columns={singleStamp && formats.length > 0 ? 3 : 2}
+                    // The condition row above is drawn in three columns, whatever it holds (#3017).
+                    columns={3}
                     disabled={isPending || savingPrice}
                     onChange={handleCatalogValueChange}
                     variantGrid={
@@ -2125,11 +2194,10 @@ function IntakeConditionDialog({
                     }
                   />
                 )}
-                {/* A loose stamp's modifier, under the prices it adjusts (#2404); a piece's is under its
-                    price panel, above. */}
-                {modifierSection && !pieceStamps && (
-                  <div style={{ marginTop: "0.75rem" }}>{modifierSection}</div>
-                )}
+                {/* What most copies never take (#3017) — certificate, format, faults, tags and the value
+                    modifier — behind one line that names what they hold, opened by itself when any of
+                    them holds something as the step opens. */}
+                {moreDetails}
               </>
             }
             right={

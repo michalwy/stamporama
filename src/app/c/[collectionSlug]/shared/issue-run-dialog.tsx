@@ -117,9 +117,11 @@ import {
   sameFaults,
 } from "@/lib/tile-marks";
 import type { FaultEntry } from "@/lib/fault-entry";
+import { moreDetailsSummary } from "@/lib/more-details";
 import { tagEntryKey, type TagEntry } from "@/lib/tag-entry";
 import { FaultEntryField } from "./fault-entry-field";
 import { TagEntryField } from "./tag-entry-field";
+import { FoldLine } from "./fold-line";
 import { useCollectionFaults } from "./use-faults";
 import { useCollectionTags } from "./use-tags";
 import { CatalogNumberChips } from "./catalog-number-chips";
@@ -133,6 +135,7 @@ import { useInvalidateStampsAndIssues } from "./use-invalidate-stamps-and-issues
 import {
   DispositionChips,
   INPUT_STYLE,
+  THREE_COLUMNS,
   type IntakeConditionDialogProps,
   SeedOriginNote,
 } from "./intake-condition-dialog";
@@ -626,6 +629,13 @@ export function IssueRunDialog({
     return lotOptions.some((l) => l.id === last) ? last : lotOptions[0].id;
   });
   const asksForLot = lotChoice != null && lotOptions.length > 1;
+  // What the run's *More details* holds (#3017), named on its folded line.
+  const runMoreDetails = moreDetailsSummary({
+    certificate: certificateStatuses.find((c) => c.id === certificateStatusId)
+      ?.abbreviation,
+    format: formats.find((f) => f.id === formatId)?.name,
+    tags: sharedTags.map((e) => e.name),
+  });
   const shared: RunCopyDetails = {
     conditionId,
     certificateStatusId,
@@ -1448,26 +1458,9 @@ export function IssueRunDialog({
               }}
             >
               <h3 style={SECTION_HEADING}>For all {inRun.length} tiles</h3>
-              {asksForLot && (
-                <div>
-                  <LabelWithError htmlFor="run-lot">Lot</LabelWithError>
-                  <select
-                    id="run-lot"
-                    value={lotId}
-                    onChange={(e) => setLotId(e.target.value)}
-                    disabled={isPending}
-                    style={INPUT_STYLE}
-                  >
-                    {lotOptions.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <div style={{ display: "flex", gap: "0.625rem" }}>
-                <div style={{ flex: 1 }}>
+              {/* Condition and lot side by side, a column each (#3017), as in the condition step. */}
+              <div style={THREE_COLUMNS}>
+                <div style={{ minWidth: 0 }}>
                   <LabelWithError htmlFor="run-condition">
                     Condition
                     <SeedOriginNote
@@ -1482,31 +1475,22 @@ export function IssueRunDialog({
                     disabled={isPending}
                   />
                 </div>
-                <div style={{ flex: 1 }}>
-                  <LabelWithError htmlFor="run-cert">
-                    Certificate
-                    <SeedOriginNote
-                      origin={sharedFromLast.certificate ? "last-used" : null}
-                    />
-                  </LabelWithError>
-                  <CertificateSelect
-                    id="run-cert"
-                    certificateStatuses={certificateStatuses}
-                    value={certificateStatusId}
-                    onChange={setCertificateStatusId}
-                    disabled={isPending}
-                  />
-                </div>
-                {formats.length > 0 && (
-                  <div style={{ flex: 1 }}>
-                    <LabelWithError htmlFor="run-format">Format</LabelWithError>
-                    <FormatSelect
-                      id="run-format"
-                      formats={formats}
-                      value={formatId}
-                      onChange={setFormatId}
+                {asksForLot && (
+                  <div style={{ minWidth: 0 }}>
+                    <LabelWithError htmlFor="run-lot">Lot</LabelWithError>
+                    <select
+                      id="run-lot"
+                      value={lotId}
+                      onChange={(e) => setLotId(e.target.value)}
                       disabled={isPending}
-                    />
+                      style={INPUT_STYLE}
+                    >
+                      {lotOptions.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
               </div>
@@ -1539,21 +1523,68 @@ export function IssueRunDialog({
                   />
                 </div>
               </div>
-              {/* The run's tags (#1599): every tile takes them, and a tile can add its own or drop
-                  one of these under its own details. Empty to start — never the last run's. */}
-              <div>
-                <LabelWithError htmlFor="run-tags">
-                  Tags (optional)
-                </LabelWithError>
-                <TagEntryField
-                  collectionId={collectionId}
-                  name={null}
-                  inputId="run-tags"
-                  initialTags={[]}
-                  disabled={isPending}
-                  onChange={setSharedTags}
-                />
-              </div>
+              {/* What most runs never take (#3017) — certificate, format and tags — behind one line
+                  that names what they hold, as in the condition step; open on arriving when the
+                  certificate carried over from the last run is one. */}
+              <FoldLine
+                title="More details"
+                summary={
+                  runMoreDetails ?? (
+                    <span style={{ color: "var(--color-text-muted)" }}>
+                      {formats.length > 0
+                        ? "certificate, format, tags"
+                        : "certificate, tags"}
+                    </span>
+                  )
+                }
+                defaultOpen={runMoreDetails !== null}
+                gap="0.625rem"
+              >
+                <div style={THREE_COLUMNS}>
+                  <div style={{ minWidth: 0 }}>
+                    <LabelWithError htmlFor="run-cert">
+                      Certificate
+                      <SeedOriginNote
+                        origin={sharedFromLast.certificate ? "last-used" : null}
+                      />
+                    </LabelWithError>
+                    <CertificateSelect
+                      id="run-cert"
+                      certificateStatuses={certificateStatuses}
+                      value={certificateStatusId}
+                      onChange={setCertificateStatusId}
+                      disabled={isPending}
+                    />
+                  </div>
+                  {formats.length > 0 && (
+                    <div style={{ minWidth: 0 }}>
+                      <LabelWithError htmlFor="run-format">Format</LabelWithError>
+                      <FormatSelect
+                        id="run-format"
+                        formats={formats}
+                        value={formatId}
+                        onChange={setFormatId}
+                        disabled={isPending}
+                      />
+                    </div>
+                  )}
+                </div>
+                {/* The run's tags (#1599): every tile takes them, and a tile can add its own or drop
+                    one of these under its own details. Empty to start — never the last run's. */}
+                <div>
+                  <LabelWithError htmlFor="run-tags">
+                    Tags (optional)
+                  </LabelWithError>
+                  <TagEntryField
+                    collectionId={collectionId}
+                    name={null}
+                    inputId="run-tags"
+                    initialTags={[]}
+                    disabled={isPending}
+                    onChange={setSharedTags}
+                  />
+                </div>
+              </FoldLine>
             </section>
 
             <section

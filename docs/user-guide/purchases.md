@@ -1318,10 +1318,9 @@ Change a field and its label goes, since the value is then your own answer.
 same field the copy's own dialog has: pick from your list, or type a new name and press Enter (it is
 added to your list when the copy is created). The field opens with the faults **from tile**,
 labelled so, and an unmarked tile opens with **no faults** — never with the last tile's, since a fault
-belongs to one piece. The field sits straight after condition, certificate and format, with the rest of
-what describes the piece, and before the catalogue value, which is looked up afterwards. **Tags** sit
-beside it on the same row, each taking half, and each grows downwards as you add more; Tab goes from
-*Faults* to *Tags*, then to *Catalog value* and the value modifier under it.
+belongs to one piece. The field sits under **More details**, after the certificate and format, with
+the rest of what describes the piece. **Tags** sit beside it on the same row, each taking half, and
+each grows downwards as you add more; Tab goes from *Faults* to *Tags*, then to the value modifier.
 
 - **Several tiles identified as one stamp**: when they are all marked with the same faults, the field
   opens on them and they go on every copy. Otherwise it opens empty, the tiles marked with faults
@@ -1333,14 +1332,14 @@ beside it on the same row, each taking half, and each grows downwards as you add
 - **Identify again** does not ask: it corrects what the copy is, and the copy's faults are changed in
   its own dialog.
 
-**Value modifier in identification.** Under the prices it adjusts — a loose stamp's **Catalog value**
-(or its **Variant prices**), a piece's price panel and **Computed value** — the step offers the copy's
+**Value modifier in identification.** Under **More details** on a loose stamp, and under a piece's
+price panel and **Computed value**, the step offers the copy's
 [value modifier](inventory.md#adjusting-a-copys-catalog-value) — **Value modifier** (a percentage),
 **Amount** and **Modifier note**, the copy dialog's own fields and rules — for a cancellation or usage
-the catalog prices apart, read off the piece in hand. Most copies never take one, so it is **folded to
-one line**, **▸ Value modifier**, until you click it; once a modifier is typed the line names it
-(*Value modifier +200 % · Stempel Danzig*) even folded. It opens **empty** and folded, never with the
-last tile's, since a modifier belongs to one piece. Once something is typed, a line under the fields says what it
+the catalog prices apart, read off the piece in hand. Most copies never take one, so it is folded:
+on a loose stamp with the rest of **More details**, on a piece to its own line, **▸ Value modifier**,
+until you click it; once a modifier is typed the line names it (*+200 % · Stempel Danzig*) even
+folded. It opens **empty**, never with the last tile's, since a modifier belongs to one piece. Once something is typed, a line under the fields says what it
 comes to — *Catalog value 10.00 EUR · +200 % (Stempel Danzig) → 30.00 EUR* — before any reduction for
 faults: on a loose stamp from the figure in **Catalog value** (for a single; a multiple's value is that
 figure times its format's factor, so no line is shown), on a piece from its **Computed value**, which
@@ -1615,10 +1614,20 @@ document. Assigning is done by picking a copy from the list itself. There are th
   the main catalogue's highlighted and first, the others after it, as on the Issues screen — so the
   number you check the piece against is the one that stands out.
 
-  If the order has more than one open lot, that step also asks **which lot** the copy belongs to —
-  the question a card cannot answer, because one card routinely holds pieces from several. Your last
-  answer leads, since a card, or a run of them, is usually worked through before you start the next.
-  With a single lot nothing is asked at all.
+  If the order has more than one open lot, that step also asks **which lot** the copy belongs to, in
+  a field beside the condition — the question a card cannot answer, because one card routinely holds
+  pieces from several. Your last answer leads, since a card, or a run of them, is usually worked
+  through before you start the next. With a single lot nothing is asked at all.
+
+  **What most copies never take is folded under one line, ▸ More details**: the certificate, the
+  format, faults, tags and, on a loose stamp, the value modifier. Folded, the line lists those fields;
+  once any of them holds something it names it instead — *More details Cert. PZPF · Block of 4 ·
+  1 fault · to check* — so nothing set is ever hidden. It **opens by itself** when the step opens
+  with any of them already set (a certificate or faults marked on the tile, a repeated
+  identification's format), and a value modifier that is not a number holds it open. Folded fields
+  are still saved. A piece on cover or on piece keeps its **Format** beside the condition, since it
+  must be chosen. The fold is not remembered: the next tile starts folded again unless something is
+  set.
 
   This is the identification of a **loose stamp**: its **Format** offers singles, pairs, blocks and
   the like, but not the formats of kind *On cover* or *On piece*, and it has no way to add a second
@@ -1857,8 +1866,9 @@ does, and so does **+ New stamp** under it (a new issue's numbers start its chec
 
 The next step has three columns. On the left is the tile in hand, in the usual viewer with every tool
 a single tile has — zoom, front and back, the ruler, the perforation gauge and the watermark view —
-and *Previous* / *Next* to step along the run. In the middle is **For all N tiles** (condition,
-certificate, format, lot, location with its ref, disposition) and **the run**: every tile in turn with
+and *Previous* / *Next* to step along the run. In the middle is **For all N tiles** (condition and
+lot side by side, location with its ref, disposition, and certificate, format and tags under the same
+**▸ More details** line as the condition step) and **the run**: every tile in turn with
 the stamp it has taken, named by its catalogue-number chips with the main catalogue's highlighted. On the right is the tile in hand again: **its stamp** — the checklist's
 stamps first, then the other stamps of its issue — and **its own details**.
 
@@ -2466,7 +2476,7 @@ never chose is much harder to spot than a missing one, which at least reads as *
 
 #### The catalogue value, while the catalogue is still open
 
-Underneath the condition row, after the faults and tags, there is one optional **Catalog value**
+Straight under the condition row there is one optional **Catalog value**
 field. Identifying a stamp is the one moment you already have the paper catalogue open at that very stamp, so entering the figure
 costs you a field; entering it a month later means finding the stamp again, on paper and in the app,
 from a list of hundreds. It is also what stops the `N unpriced` chip and the refusal to
