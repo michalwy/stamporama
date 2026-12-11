@@ -463,6 +463,8 @@ export function InventoryListPanel({
   const withPhotos = readFilterParam("withPhotos") === "true";
   const missingCatalogValue = readFilterParam("missingCatalogValue") === "true";
   const variantToSettle = readFilterParam("variantToSettle") === "true";
+  // Written through the agent API and not yet confirmed (#2985).
+  const toReview = readFilterParam("toReview") === "true";
   // On no open offer, on any platform (#2338) — the copies to prefer for a new offer or proposal.
   const notOnOpenOffer = readFilterParam("notOnOpenOffer") === "true";
   // "For sale, not yet offered on platform X" (#259), remembered per collection (#275): the URL
@@ -649,6 +651,7 @@ export function InventoryListPanel({
       withPhotos: withPhotos || undefined,
       missingCatalogValue: missingCatalogValue || undefined,
       variantToSettle: variantToSettle || undefined,
+      toReview: toReview || undefined,
       notOnOpenOffer: notOnOpenOffer || undefined,
       notOfferedPlatformId: notOfferedPlatformId || undefined,
       excludedPlatformId: excludedPlatformId || undefined,
@@ -662,7 +665,7 @@ export function InventoryListPanel({
       sortBy,
       sortDir,
     }),
-    [filterAreaIds, issueId, search, parsedCatalog, sentCatalogScope, narrowedSearchFields, conditionIds, certificateStatusIds, formatIds, subtypeIds, issueFormatIds, tagIds, tagMode, faultIds, locationId, includeSubLocations, year, activeDispositions, noPhotos, withPhotos, missingCatalogValue, variantToSettle, notOnOpenOffer, notOfferedPlatformId, excludedPlatformId, deliveryStates, includeGone, includeDisposed, multiStamp, complete, held, heldAxes, sortBy, sortDir]
+    [filterAreaIds, issueId, search, parsedCatalog, sentCatalogScope, narrowedSearchFields, conditionIds, certificateStatusIds, formatIds, subtypeIds, issueFormatIds, tagIds, tagMode, faultIds, locationId, includeSubLocations, year, activeDispositions, noPhotos, withPhotos, missingCatalogValue, variantToSettle, toReview, notOnOpenOffer, notOfferedPlatformId, excludedPlatformId, deliveryStates, includeGone, includeDisposed, multiStamp, complete, held, heldAxes, sortBy, sortDir]
   );
 
   const yearFacetFilters: InventoryYearFacetFilters = useMemo(
@@ -691,6 +694,7 @@ export function InventoryListPanel({
       withPhotos: withPhotos || undefined,
       missingCatalogValue: missingCatalogValue || undefined,
       variantToSettle: variantToSettle || undefined,
+      toReview: toReview || undefined,
       notOnOpenOffer: notOnOpenOffer || undefined,
       notOfferedPlatformId: notOfferedPlatformId || undefined,
       excludedPlatformId: excludedPlatformId || undefined,
@@ -702,7 +706,7 @@ export function InventoryListPanel({
       held,
       heldAxes,
     }),
-    [filterAreaIds, search, parsedCatalog, sentCatalogScope, narrowedSearchFields, conditionIds, certificateStatusIds, formatIds, subtypeIds, issueFormatIds, tagIds, tagMode, faultIds, locationId, includeSubLocations, activeDispositions, noPhotos, withPhotos, missingCatalogValue, variantToSettle, notOnOpenOffer, notOfferedPlatformId, excludedPlatformId, deliveryStates, includeGone, includeDisposed, multiStamp, complete, held, heldAxes]
+    [filterAreaIds, search, parsedCatalog, sentCatalogScope, narrowedSearchFields, conditionIds, certificateStatusIds, formatIds, subtypeIds, issueFormatIds, tagIds, tagMode, faultIds, locationId, includeSubLocations, activeDispositions, noPhotos, withPhotos, missingCatalogValue, variantToSettle, toReview, notOnOpenOffer, notOfferedPlatformId, excludedPlatformId, deliveryStates, includeGone, includeDisposed, multiStamp, complete, held, heldAxes]
   );
 
   const { data: yearFacets, isLoading: yearsLoading } = useItemYears(
@@ -1220,6 +1224,26 @@ export function InventoryListPanel({
   // somewhere the collector is not looking, and a disposed one leaves the view entirely.
   const { toast } = useToast();
 
+  // The collector's *Confirm* on what the agent API wrote (#2985) — the ticked copies in view that
+  // carry the marker, through the one door that takes it off.
+  const reviewCopies = useMemo(() => selectedInView.filter((c) => c.apiReview), [selectedInView]);
+  const confirmReviews = useCallback(
+    (items: ItemListItem[]) => {
+      startTransition(async () => {
+        const { confirmCopyApiReviewsAction } = await import("@/app/actions/purchases");
+        const result = await confirmCopyApiReviewsAction({ itemIds: items.map((i) => i.id) });
+        if (result.status === "error") {
+          toast({ message: result.message, tone: "error" });
+          return;
+        }
+        toast({ message: `${items.length === 1 ? "1 copy" : `${items.length} copies`} confirmed` });
+        invalidateList(collectionId);
+        clearSelection();
+      });
+    },
+    [collectionId, invalidateList, clearSelection, toast]
+  );
+
   const listLoading = groupDuplicates
     ? groupsQuery.isLoading
     : locationGroupBy
@@ -1264,6 +1288,7 @@ export function InventoryListPanel({
         inView: selectedInView.length,
         listable: listableCopies.length,
         sellable: sellableCopies.length,
+        toReview: reviewCopies.length,
         collision: collisionOffer
           ? {
               offerRef: formatEntityNo(collisionOffer.offerNo),
@@ -1294,6 +1319,7 @@ export function InventoryListPanel({
           collage: () => setDialog({ kind: "collage", itemIds: selectedInView.map((c) => c.id) }),
           photoScale: () =>
             setDialog({ kind: "photoScale", itemIds: selectedInView.map((c) => c.id) }),
+          confirmReview: () => confirmReviews(reviewCopies),
           addToCollisionOffer: () => {
             if (collisionOffer)
               setDialog({
@@ -1316,6 +1342,8 @@ export function InventoryListPanel({
       isPending,
       applyPlatformExclusion,
       createQuickOffer,
+      reviewCopies,
+      confirmReviews,
     ]
   );
   const selectionMenu = useMemo(
@@ -1419,6 +1447,7 @@ export function InventoryListPanel({
     withPhotos ||
     missingCatalogValue ||
     variantToSettle ||
+    toReview ||
     notOnOpenOffer ||
     !!notOfferedPlatformId ||
     !!excludedPlatformId ||

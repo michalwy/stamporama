@@ -272,9 +272,10 @@ auction invoice, a seller's email — so you do not retype it. It can:
 
 **What it cannot do on a purchase is touch a copy that has arrived, or anything you cannot take
 back.** It never changes or removes a copy once it has arrived, nor any copy of a closed lot, and it
-never moves copies between lots or purchases. It does not set a copy's location, photos, certificate
-or whether it is for your collection, for sale or for trade — those wait for you when the order
-arrives. It does not close or reopen a lot,
+never moves copies between lots or purchases. Through the purchase it does not set a copy's location,
+photos, certificate or whether it is for your collection, for sale or for trade — once the copies
+have arrived it can tidy and file them like any other copy (below), each change marked for your
+review. It does not close or reopen a lot,
 mark an order in transit or arrived, or delete a purchase, and it will not remove a lot that already
 holds copies or has closed. It does not touch the order a closed trade created beyond its note, nor an
 opening balance at all, and it never
@@ -475,6 +476,22 @@ variant still to settle; the assistant can list those copies for you, narrow one
 to the stamp it turned out to be. Whenever it tells you about such a copy it names it the way the app
 does — *123aI or 123bI* — and never as one of them. It only ever changes a copy you already have; it
 does not create one.
+
+On **your copies themselves**, it can **tidy them and file them away** — one at a time, or up to 50 in one go. It can change
+a copy's **condition**, replace or empty its **notes**, turn its **in collection**, **for sale** and
+**for trade** markers on or off, put your **tags** on it or take them off, and **file** it into a
+location and a ref. Before filing it can read how a location's refs are numbered — a stockbook by page
+and strip, `K3-12-4`, or a box by running card number, `A147` — which strip you are packing and which
+refs are free, refilling the gaps a sale left in a stockbook. A ref that does not fit the stockbook's
+numbering is still written, and the assistant is told so.
+
+Every copy it changes shows [**To review · API**](inventory.md#copies-an-assistant-changed) until you
+confirm it. It only uses the tags you already have and never makes a new one. It does not touch a copy
+you have sold, traded away or written off, does not file a copy that has not arrived yet, does not
+give a cover a condition, and does not change the condition of a copy in a live listing — that
+listing went up saying what the condition was. It never creates, deletes or writes off a copy, never
+changes its delivery state, format, certificate or photos, and filing a copy does not mark it
+delivered.
 
 On **a cover or a fragment**, it reads how the piece's value was computed — the valuation method and
 where it came from, the franking, any price that is missing with the condition it is read from, and

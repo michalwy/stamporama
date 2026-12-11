@@ -98,6 +98,8 @@ export function readItemFilters(sp: URLSearchParams): ItemListFiltersPaginated {
     missingCatalogValue: boolParam(sp.get("missingCatalogValue")),
     // An umbrella copy or one with a candidate set (#1651).
     variantToSettle: boolParam(sp.get("variantToSettle")),
+    // Written through the agent API and not yet confirmed by the collector (#2985).
+    toReview: boolParam(sp.get("toReview")),
     // The copies that might be this stamp, or have a candidate in this issue (#1651).
     possibleStampId: sp.get("possibleStampId") || undefined,
     possibleIssueId: sp.get("possibleIssueId") || undefined,

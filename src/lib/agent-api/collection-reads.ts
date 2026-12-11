@@ -918,6 +918,11 @@ export interface AgentCopyDetail {
    *  answer from *nothing was paid* and is why it is absent rather than zero. */
   readonly costBasis?: string;
   readonly notes?: string;
+  /** The collector's tags on this copy (#1181), by name, alphabetical; absent when it has none. */
+  readonly tags?: string[];
+  /** Written through the agent API and not yet confirmed by the collector (#2551, #2985): when it
+   *  last wrote, whether it created the copy, and the fields it changed. Absent when nothing waits. */
+  readonly toReview?: { readonly at: string; readonly created: boolean; readonly changed: readonly string[] };
   readonly photoUrls: string[];
   readonly path: string;
 }
@@ -953,6 +958,11 @@ export interface CopyRow extends CandidateSetRow {
   readonly disposalReason: string | null;
   readonly costBasis: string | null;
   readonly notes: string | null;
+  /** The copy's own tags, already in the dictionary's order (#1181). Optional: a fixture without it
+   *  states a copy with none. */
+  readonly tags?: readonly { readonly name: string }[];
+  /** The *to review* marker as the list row reads it (#2551). */
+  readonly apiReview?: { readonly at: string; readonly created: boolean; readonly fields: readonly string[] } | null;
   readonly photos: readonly { readonly id: string }[];
   readonly value: CopyValueRow;
 }
@@ -1009,6 +1019,10 @@ export function copyDetail(
     catalogValue: copyValue(row.value),
     costBasis: row.costBasis ?? undefined,
     notes: row.notes ?? undefined,
+    tags: row.tags && row.tags.length > 0 ? row.tags.map((tag) => tag.name) : undefined,
+    toReview: row.apiReview
+      ? { at: row.apiReview.at, created: row.apiReview.created, changed: [...row.apiReview.fields] }
+      : undefined,
     photoUrls: photoUrls(collectionId, row.photos),
     path: context.path,
   });

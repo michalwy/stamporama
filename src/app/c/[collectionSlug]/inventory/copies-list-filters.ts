@@ -38,6 +38,7 @@ export const REMEMBERED_FILTER_KEYS = [
   "withPhotos",
   "missingCatalogValue",
   "variantToSettle",
+  "toReview",
   "notOnOpenOffer",
   "includeGone",
   "includeDisposed",
