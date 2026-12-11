@@ -134,7 +134,7 @@ changed: read it only when changing one of them.
 | Purchases, intake, scan sheets, identification, measuring, sorting, storing, supplies, ROI | [`purchases-and-intake.md`](docs/agents/purchases-and-intake.md) · [history](docs/agents/purchases-and-intake-history.md) |
 | Trades: sections, lines, balancing, the lifecycle | [`trades.md`](docs/agents/trades.md) |
 | Stamps, issues, formats, subtypes, catalog numbers and prices, checklists, tags, wants | [`catalog-and-stamps.md`](docs/agents/catalog-and-stamps.md) · [history](docs/agents/catalog-and-stamps-history.md) |
-| Copies list, grouping, duplicates, counts, detail pages | [`inventory-lists.md`](docs/agents/inventory-lists.md) |
+| Copies list, grouping, duplicates, counts, selection, detail and contact pages | [`inventory-lists.md`](docs/agents/inventory-lists.md) · [history](docs/agents/inventory-lists-history.md) |
 | Albums, entries, page plans, hawid stock, templates | [`albums.md`](docs/agents/albums.md) |
 | The Overview screen: Value and Progress tiles | [`overview.md`](docs/agents/overview.md) |
 | The Dashboard: the operational screen of work waiting | [`dashboard.md`](docs/agents/dashboard.md) |
@@ -143,7 +143,7 @@ changed: read it only when changing one of them.
 | *Report a problem*: the dialog, `/api/feedback`, shared pages, the admin MCP tools | [`feedback.md`](docs/agents/feedback.md) |
 | Triaging feedback reports — the persona a triage thread takes | [`feedback-triage.md`](docs/agents/feedback-triage.md) |
 | Dialogs, escape handling, sidebar, settings, notifications | [`ui-shell.md`](docs/agents/ui-shell.md) |
-| Toolbars, filters, reordering, tooltips, icons, tokens, toast | [`ui-patterns.md`](docs/agents/ui-patterns.md) |
+| Toolbars, filters, selections, reordering, tooltips, icons, tokens, form fields, toast, printing | [`ui-patterns.md`](docs/agents/ui-patterns.md) · [history](docs/agents/ui-patterns-history.md) |
 | The Project model, cloud threads, branches, pull requests, verification | [`collaboration.md`](docs/agents/collaboration.md) |
 | Why those rules are as they are, and their history (read only when changing one) | [`collaboration-rationale.md`](docs/agents/collaboration-rationale.md) |
 | The cloud environment: setup script, versions, running the suites in a thread | [`cloud-environment.md`](docs/agents/cloud-environment.md) |
