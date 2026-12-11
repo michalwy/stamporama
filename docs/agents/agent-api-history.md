@@ -1758,6 +1758,35 @@ reaches their hands — *nothing closes automatically, because that would discar
 and an agent is not that moment. The gap generator is the same decision one level up: a button the
 collector presses on the completeness card, having looked at it.
 
+### Writing wants (#2981)
+
+**The owner lifted the absence above on 2026-12-11** — "let's do the coverage", approving the MCP
+coverage analysis's first batch, whose second item was wants writes. #712's reason was that closing
+and narrowing belong to the moment a copy reaches the collector's hands (ADR-0032 §7); that still
+holds of the intake review, and nothing the agent writes closes a want *on its own*. What changed is
+that the collector may now ask an assistant to keep the list, and each write is a screen's own act —
+the add form, the edit dialog, the row's close and reopen, *Add missing to want list* — through the
+function that screen calls, so no second rule about what a want accepts or what is missing exists.
+
+**A write takes the read's own tokens.** #712 told an agent to leave a parameter out to send a null
+member, which was enough while nothing wrote; a write has to be able to say *none, or PZF*, and
+leaving the parameter out cannot. Taking `(any)`, `(no certificate)` and `(single)` back as written
+lets an agent copy one want's terms to another without translating. `(any)` beside a value is
+refused rather than read either way, because *any, and MNH* took two decisions and only the caller
+knows which it meant.
+
+**Close and reopen became `update_want`'s `status`, not `set_want_status`.** The issue first named a
+tool of its own at `/wants/{id}/status`; #712's integration guard fails on any path containing
+`status`, `close`, `share` and the rest, because those are the shapes of moving a trade's lifecycle.
+Loosening that guard for wants would weaken the one check that catches a trade verb added by
+accident, so the tool folded into the edit instead — one fewer tool, and the guard unchanged.
+
+**The run takes issue ids, not the Issues list's query string.** The screen names its run by the
+very string its rows were read with (#2664), which an agent has no list to read from; `list_issues`
+already answers *which issues are in Poland 1950–55*, so the run takes what it returns, capped at its
+page of two hundred. An issue id that is not the collection's refuses the run instead of shortening
+it, because an issue silently left out reads as *nothing missing there*.
+
 ## Working on trades
 
 **Nine operations, answering the rest of the third workflow** (#712): *read an exchange, build both

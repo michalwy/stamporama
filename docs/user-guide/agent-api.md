@@ -171,7 +171,7 @@ gets the one figure on the series' row — every stamp on its checklists counted
 of them — with the `~` when a price in it is an estimate and a warning when it is summed from an
 older edition, and each checklist's own total beside it.
 
-**A read-and-write token can change things, and there are eleven places where that is now true.**
+**A read-and-write token can change things, and there are twelve places where that is now true.**
 
 On **listings**, it can start one around copies you are not offering yet, set what you are asking
 for it, and write or re-generate its title and description — all of it inside Stamporama, on a
@@ -193,6 +193,24 @@ order the app uses — one you have marked for trade first, then a plain single,
 picture — and it tells you plainly when you hold nothing that fits, which is the half you send back
 to your partner. It can also tell you which of somebody's stamps are on your want list, and what a
 series' checklists are still missing.
+
+On your **want list**, it can do what you do on the Wants screen:
+
+- **add a want** for a stamp — named by its catalogue number, its own number (`st 901`) or its id —
+  on the terms you give it: the grades, the certificates and the formats you would accept, how urgent
+  it is and a note. It can also want **every stamp of a checklist** on the same terms, as *whole set*
+  does in the add form, skipping the stamps already on your list;
+- **change a want**: narrow it (*mint never hinged only*), widen it back to anything, change its
+  urgency or its note — only what you ask for changes;
+- **close a want** when you found the stamp or gave up on it, and **reopen** one. A closed want stays
+  on your list as closed; the assistant cannot delete one;
+- **want everything you are missing** from one or more series — *everything from Poland 1950–55
+  in MNH* — as **Add missing to want list** does on the Issues list: on one set of terms, one urgency,
+  and main stamps or every variant. It can show you the count first, and a stamp already wanted on the
+  same terms is skipped, so asking twice adds nothing.
+
+Nothing it does to your wants reaches Colnect: your Colnect want list changes only when you run the
+Assistant extension's sync yourself.
 
 **What it cannot do on an exchange is anything your partner would see.** It does not share the
 list, make the link, agree the trade, answer what they wrote on it, or close it. A trade it builds

@@ -11,6 +11,9 @@ import {
 } from "../../wants";
 import { WANT_PRIORITIES, isWantPriority } from "../../want-rules";
 import type { WantPriority } from "../../want-rules";
+import type { WantListItem } from "../../wants";
+import type { CatalogLabelling } from "../../collection-search";
+import type { CollectionHeader } from "./reads-shared";
 import { invalidRequest, notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
 import { optionalInteger, optionalString, requiredString, stringList } from "../params";
@@ -61,12 +64,12 @@ import { includeSpecialisedParam, INCLUDE_SPECIALISED_PARAMETER } from "./checkl
 //
 // ## Nothing here writes
 //
-// All three declare `writes: false` and a `read` token reaches every one of them. **There is no
-// operation that creates, narrows or closes a want**, and that is absence rather than an oversight:
-// ADR-0032 §7 makes closing and narrowing the collector's decision at the moment a copy reaches
-// their hands — *nothing closes automatically, because that would discard a record of intent* — and
-// an agent is not that moment. The gap generator (`createWantsForIssue`) is the same decision one
-// level up: it is a dialog the collector confirms, having looked at the count.
+// All three declare `writes: false` and a `read` token reaches every one of them. *There is no
+// operation that creates, narrows or closes a want* stood here from #712 until #2981, which the owner
+// opened on 2026-12-11: the writes live beside these reads in `want-writes.ts`, and every one of
+// them is something the collector already does on the want list and undoes there. What #712 argued
+// still holds of the *intake review* — closing a want when a copy arrives stays the collector's
+// decision in that dialog — and nothing an agent writes closes a want on its own.
 //
 // ## And nothing here computes a figure or decides a rule
 //
@@ -80,7 +83,7 @@ import { includeSpecialisedParam, INCLUDE_SPECIALISED_PARAMETER } from "./checkl
 
 /** The dictionaries an acceptance set's ids are read back through — the very entries the agent was
  *  told to send, so a name it reads here is a name it can send anywhere else. */
-function acceptanceNamesOf(vocabulary: CollectionVocabulary): AcceptanceNames {
+export function acceptanceNamesOf(vocabulary: CollectionVocabulary): AcceptanceNames {
   const names = (entries: readonly { id: string; name: string }[]) =>
     new Map(entries.map((entry) => [entry.id, entry.name]));
   return {
@@ -216,20 +219,27 @@ export async function readWants(
     loadCatalogLabelling(context.collectionId),
   ]);
 
+  return listResponse(projectWants(page.items, vocabulary, header, labelling), total, window);
+}
+
+/** `list_wants`' rows, projected — shared with the want writes (#2981), which answer with the wants
+ *  they wrote in exactly this shape. */
+export function projectWants(
+  rows: readonly WantListItem[],
+  vocabulary: CollectionVocabulary,
+  header: CollectionHeader,
+  labelling: CatalogLabelling
+): AgentWant[] {
   const names = acceptanceNamesOf(vocabulary);
-  return listResponse(
-    page.items.map((row) =>
-      want(row, {
-        catalogNumbers: labelling.labelFor(row.areaId, row.issueId, row.catalogNumbers),
-        names,
-        // A want has no screen of its own; the stamp's does, and it carries the Wants card the
-        // collector acts on (#532). An address a person is about to follow points at the page that
-        // can do something.
-        path: collectionPath(header, `/stamps/${encodeURIComponent(row.stampId)}`),
-      })
-    ),
-    total,
-    window
+  return rows.map((row) =>
+    want(row, {
+      catalogNumbers: labelling.labelFor(row.areaId, row.issueId, row.catalogNumbers),
+      names,
+      // A want has no screen of its own; the stamp's does, and it carries the Wants card the
+      // collector acts on (#532). An address a person is about to follow points at the page that
+      // can do something.
+      path: collectionPath(header, `/stamps/${encodeURIComponent(row.stampId)}`),
+    })
   );
 }
 
