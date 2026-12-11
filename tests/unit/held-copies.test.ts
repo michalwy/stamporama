@@ -1,10 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  compareLocation,
+  differingCompareLines,
+  entriesAsSummaries,
   heldConditionsText,
+  heldCopyDetails,
   heldCopyPlace,
   orderHeldCopyPictures,
   summarizeHeldCopies,
+  type CompareCopyDetails,
   type HeldCopyPicture,
   type HeldCopyRow,
 } from "../../src/lib/held-copies";
@@ -306,6 +311,10 @@ function copy(
     inCollection: false,
     forSale: false,
     forTrade: false,
+    format: null,
+    faults: [],
+    tags: [],
+    location: null,
     photos: [],
     ...partial,
   };
@@ -434,5 +443,76 @@ describe("heldCopyPlace", () => {
     assert.deepEqual(sorted({ inCollection: true }), ["collection"]);
     assert.deepEqual(sorted({ forSale: true, forTrade: true }), ["sale", "trade"]);
     assert.deepEqual(sorted({}), ["not decided"]);
+  });
+});
+
+describe("the comparison's details, line by line (#3012)", () => {
+  const base: CompareCopyDetails = {
+    conditionId: "mh",
+    certificateStatusId: null,
+    format: null,
+    faults: [],
+    tags: [],
+    location: "Stockbook 1",
+  };
+
+  it("finds nothing differing between the same answers, whatever the location", () => {
+    assert.deepEqual(
+      [...differingCompareLines(base, { ...base, location: "Stockbook 3 · A-12-4" })],
+      []
+    );
+  });
+
+  it("names each line that differs", () => {
+    const other: CompareCopyDetails = {
+      ...base,
+      conditionId: "u",
+      certificateStatusId: "att",
+      format: "Pair",
+      faults: [{ id: "f1", name: "Thin" }],
+      tags: [{ id: "t1", name: "Good centring", color: null }],
+    };
+    assert.deepEqual(
+      [...differingCompareLines(base, other)].sort(),
+      ["certificate", "condition", "faults", "format", "tags"]
+    );
+  });
+
+  it("compares faults and tags by name, in any order and case — a typed one has no id yet", () => {
+    const a = { ...base, faults: [{ id: "f1", name: "Thin" }, { id: "f2", name: "Short perf" }] };
+    const b = { ...base, faults: [{ id: "new:short perf", name: "short perf" }, { id: "f1", name: "Thin" }] };
+    assert.equal(differingCompareLines(a, b).has("faults"), false);
+  });
+
+  it("says the location as path and ref, and nothing for a ref with no location", () => {
+    assert.equal(compareLocation("Box › Stockbook 3", " A-12-4 "), "Box › Stockbook 3 · A-12-4");
+    assert.equal(compareLocation("Box", ""), "Box");
+    assert.equal(compareLocation(null, "A1"), null);
+  });
+
+  it("keys an unsaved entry by its name", () => {
+    assert.deepEqual(entriesAsSummaries([{ id: null, name: "Crease" }, { id: "f1", name: "Thin" }]), [
+      { id: "new:Crease", name: "Crease" },
+      { id: "f1", name: "Thin" },
+    ]);
+  });
+
+  it("reads a held copy's lines off the copy", () => {
+    const held = copy({
+      id: "c",
+      itemNo: 1,
+      conditionId: "mh",
+      format: "Pair",
+      faults: [{ id: "f1", name: "Thin" }],
+      location: "Stockbook 1 · A-04-2",
+    });
+    assert.deepEqual(heldCopyDetails(held), {
+      conditionId: "mh",
+      certificateStatusId: null,
+      format: "Pair",
+      faults: [{ id: "f1", name: "Thin" }],
+      tags: [],
+      location: "Stockbook 1 · A-04-2",
+    });
   });
 });

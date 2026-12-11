@@ -23,7 +23,9 @@
  * lifted into `delivery-state.ts` rather than restated here.
  */
 
+import type { FaultSummary } from "./faults";
 import type { MeasureFrame } from "./photo-measure-frame";
+import type { TagSummary } from "./tags";
 import {
   copyDeliveryBucket,
   IN_FLIGHT_COPY_BUCKETS,
@@ -277,9 +279,77 @@ export interface HeldCopyPicture {
   inCollection: boolean;
   forSale: boolean;
   forTrade: boolean;
+  /** The format's name, null for a single (#3012). */
+  format: string | null;
+  /** Its faults and tags, in the dictionaries' own order (#3012). */
+  faults: FaultSummary[];
+  tags: TagSummary[];
+  /** Where it is filed: the location's path and its ref, or null (#3012, {@link compareLocation}). */
+  location: string | null;
   /** The copy's attached photos, front and back first. Empty for a copy with no picture — which is
    *  still listed, because leaving it out would read as *not held*. */
   photos: HeldCopyPhoto[];
+}
+
+/**
+ * What the comparison shows of either side, **line by line** (#3012): the piece as the
+ * identification has answered it so far, and the held copy in the viewer as it is filed. Both sides
+ * carry the same lines in the same order — a line with nothing on it says so rather than going — so
+ * the two read across. Nothing here ranks one against the other; which is better is the collector's
+ * call (#1207).
+ */
+export interface CompareCopyDetails {
+  conditionId: string | null;
+  certificateStatusId: string | null;
+  /** The format's name, null for a single. */
+  format: string | null;
+  faults: FaultSummary[];
+  tags: TagSummary[];
+  /** Where it is, or where the identification files it: {@link compareLocation}. */
+  location: string | null;
+}
+
+/** The lines of a held copy as the comparison reads them (#3012). */
+export function heldCopyDetails(copy: HeldCopyPicture): CompareCopyDetails {
+  return {
+    conditionId: copy.conditionId,
+    certificateStatusId: copy.certificateStatusId,
+    format: copy.format,
+    faults: copy.faults,
+    tags: copy.tags,
+    location: copy.location,
+  };
+}
+
+/** A location line (#3012): the path, then the ref after a dot — `Stockbook 3 · A-12-4` — or null
+ * when there is no location. A ref with no location is not a place, so it says nothing alone. */
+export function compareLocation(path: string | null, ref: string | null | undefined): string | null {
+  if (!path) return null;
+  const r = ref?.trim();
+  return r ? `${path} · ${r}` : path;
+}
+
+/** The comparison's lines that differ between the two sides (#3012) — tinted, never ranked. The
+ * location is left out: a held copy is always somewhere else than the piece, so it would always
+ * differ and the tint would say nothing. */
+export type CompareLine = "condition" | "certificate" | "format" | "faults" | "tags" | "location";
+
+export function differingCompareLines(
+  a: CompareCopyDetails,
+  b: CompareCopyDetails
+): Set<CompareLine> {
+  const names = (xs: { name: string }[]) =>
+    xs
+      .map((x) => x.name.toLocaleLowerCase())
+      .sort()
+      .join("\u0000");
+  const out = new Set<CompareLine>();
+  if ((a.conditionId ?? null) !== (b.conditionId ?? null)) out.add("condition");
+  if ((a.certificateStatusId ?? null) !== (b.certificateStatusId ?? null)) out.add("certificate");
+  if ((a.format ?? null) !== (b.format ?? null)) out.add("format");
+  if (names(a.faults) !== names(b.faults)) out.add("faults");
+  if (names(a.tags) !== names(b.tags)) out.add("tags");
+  return out;
 }
 
 /** One of a held copy's photos, with what the comparison (#1641) needs to draw it at a known scale. */
@@ -393,4 +463,12 @@ export function orderHeldCopyPictures<T extends HeldCopyPicture>(
         (conditionRank.get(b.conditionId) ?? Number.MAX_SAFE_INTEGER) ||
       a.itemNo - b.itemNo
   );
+}
+
+/** Fault or tag entries as a field holds them — a name typed and not saved yet has no id — keyed for
+ * the comparison's chips (#3012): the id, or the name a new one will be saved under. */
+export function entriesAsSummaries<T extends { id: string | null; name: string }>(
+  entries: readonly T[]
+): (Omit<T, "id"> & { id: string })[] {
+  return entries.map((e) => ({ ...e, id: e.id ?? `new:${e.name}` }));
 }

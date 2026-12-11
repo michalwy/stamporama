@@ -20,7 +20,10 @@ import type { CertificateStatusData } from "@/lib/certificate-statuses";
 import type { StampConditionData } from "@/lib/conditions";
 import { pictureDpi } from "@/lib/compare-scale";
 import {
+  differingCompareLines,
+  heldCopyDetails,
   heldCopyPlace,
+  type CompareCopyDetails,
   orderHeldCopyPictures,
   type HeldCopyPhoto,
   type HeldCopyPicture,
@@ -44,6 +47,7 @@ import {
   type ViewerPairing,
   type ZoomSide,
 } from "@/app/c/[collectionSlug]/shared/tile-zoom-view";
+import { CompareDetails } from "./compare-details";
 import { HeldCopyPageLink } from "./held-copy-page-link";
 import { useViewerPair } from "@/app/c/[collectionSlug]/shared/use-viewer-pair";
 
@@ -97,6 +101,12 @@ const STRIP_THUMB = "3rem";
  * The copy in the held viewer is named by its number above it, which opens its own page in a new tab
  * (#2072): where it is filed, its faults, its offers — what a picture does not say.
  *
+ * **The details of both, line by line** (#3012): above each viewer, the same lines in the same order —
+ * condition, certificate, format, faults, tags, location — for the piece as the identification has
+ * answered it so far (`pieceDetails`) and for the held copy in the viewer, with the lines that differ
+ * tinted. A picture does not say a certificate or a thin; the strip's chip said the copy's condition
+ * and nothing said the piece's.
+ *
  * Not the reference comparison (#1004/#1005), which aligns a stamp against a reference for
  * screening forgeries. This compares the collector's own copies, and measures nothing it writes.
  */
@@ -113,6 +123,7 @@ export function HeldCopiesCompareDialog({
   scanning,
   replaces,
   pieceReplaces,
+  pieceDetails = null,
   onClose,
 }: {
   collectionId: string;
@@ -145,6 +156,9 @@ export function HeldCopiesCompareDialog({
     takenBy: (tileId: string) => ReadonlyMap<string, string>;
     pieceName: (tileId: string) => string;
   };
+  /** The piece's answers in the identification as they stand (#3012), shown line by line beside the
+   * held copy's; null where the step has none to give. */
+  pieceDetails?: CompareCopyDetails | null;
   onClose: () => void;
 }) {
   const { data, isLoading, isError } = useHeldCopyPictures(
@@ -162,6 +176,13 @@ export function HeldCopiesCompareDialog({
   );
   const [chosenId, setChosenId] = useState<string | null>(focusItemId);
   const chosen = copies.find((c) => c.id === chosenId) ?? copies[0] ?? null;
+  const chosenDetails =
+    chosen && !isLoading && !isError ? heldCopyDetails(chosen) : null;
+  // Tinted only with both sides up: one side alone differs from nothing.
+  const differing =
+    pieceDetails && chosenDetails
+      ? differingCompareLines(pieceDetails, chosenDetails)
+      : NOTHING_DIFFERS;
   // The copies *Replaces…* offers (#2883) — the picker's own list, so a copy it would not take (not in
   // the collection, or already being replaced) is not offered here either.
   const { data: replaceable } = useReplaceableCopies(
@@ -235,7 +256,7 @@ export function HeldCopiesCompareDialog({
       height={DIALOG_MAX_HEIGHT}
     >
       {/* Two equal columns on one grid whose rows both share (#2883): the headings, the held
-          copies' strip, the viewers and the line under a viewer. The strip and that line take
+          copies' strip, each side's details (#3012), the viewers and the line under a viewer. The strip and that line take
           their height in both columns, so the two viewers always have the same size — and *Fit*
           opens two pictures of one stamp at the same scale rather than the held copy's smaller. */}
       <div
@@ -244,7 +265,7 @@ export function HeldCopiesCompareDialog({
           minHeight: 0,
           display: "grid",
           gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
-          gridTemplateRows: "auto auto minmax(0, 1fr) auto",
+          gridTemplateRows: "auto auto auto minmax(0, 1fr) auto",
           columnGap: "1.5rem",
           padding: "1.5rem",
         }}
@@ -258,6 +279,18 @@ export function HeldCopiesCompareDialog({
             pairing={pair.pairing.piece}
             onOpenChange={pieceReplaces ? setOpenPieceId : undefined}
           />
+          {pieceDetails && (
+            <div style={{ gridRow: DETAILS_ROW, minWidth: 0 }}>
+              <CompareDetails
+                collectionId={collectionId}
+                details={pieceDetails}
+                conditions={conditions}
+                certificateStatuses={certificateStatuses}
+                differing={differing}
+                label="This piece's details"
+              />
+            </div>
+          )}
         </div>
         <div onPointerEnter={() => pair.setKeys("held")} style={COLUMN}>
           <div
@@ -322,6 +355,18 @@ export function HeldCopiesCompareDialog({
                 certificateStatuses={certificateStatuses}
                 onChoose={choose}
               />
+              {chosenDetails && (
+                <div style={{ gridRow: DETAILS_ROW, minWidth: 0 }}>
+                  <CompareDetails
+                    collectionId={collectionId}
+                    details={chosenDetails}
+                    conditions={conditions}
+                    certificateStatuses={certificateStatuses}
+                    differing={differing}
+                    label={`Copy ${formatItemNo(chosen.itemNo)}'s details`}
+                  />
+                </div>
+              )}
               <HeldCopyViewer
                 // Remounted per copy, so the viewer opens fitted on the copy chosen rather than carrying
                 // the last one's zoom onto a different picture.
@@ -522,10 +567,10 @@ const MUTED: React.CSSProperties = {
   color: "var(--color-text-muted)",
 };
 
-/** One column of the dialog's grid: it spans the four rows and takes them as its own (`subgrid`),
+/** One column of the dialog's grid: it spans the five rows and takes them as its own (`subgrid`),
  * so what one column puts in a row sizes that row in the other too (#2883). */
 const COLUMN: React.CSSProperties = {
-  gridRow: "1 / span 4",
+  gridRow: "1 / span 5",
   display: "grid",
   gridTemplateRows: "subgrid",
   minWidth: 0,
@@ -537,8 +582,12 @@ const HEADING_ROW: React.CSSProperties = {
   marginBottom: "0.625rem",
 };
 const STRIP_ROW = 2;
-const VIEWER_ROW = 3;
-const UNDER_VIEWER_ROW = 4;
+/** Each side's details (#3012), in one row so the two panels start level. */
+const DETAILS_ROW = 3;
+const VIEWER_ROW = 4;
+const UNDER_VIEWER_ROW = 5;
+
+const NOTHING_DIFFERS: ReadonlySet<never> = new Set();
 
 /** A cell holding a viewer, which fills it. */
 const VIEWER_CELL: React.CSSProperties = {

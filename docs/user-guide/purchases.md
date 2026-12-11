@@ -2608,6 +2608,14 @@ large as your browser window, split into two equal halves:
   the same scale. **Copy 0012**, above the viewer on the right, opens the
   copy shown there on its own page **in a new tab** — where it is filed, its faults, its offers, its
   history — so this window and the step under it stay exactly as they are.
+- **The details of both, line by line.** Above each viewer a small panel lists **Condition**,
+  **Certificate**, **Format**, **Faults**, **Tags** and **Location** — on the left as you have
+  answered them in the step so far (or on that row of a series), on the right for the copy shown.
+  Both panels have the same lines in the same order, and a line with nothing on it says *None*
+  rather than disappearing, so you can read the two across. A line that **differs** between the two
+  is tinted and marked with a dot; Location is never tinted, since a copy you hold is always filed
+  somewhere else. A long list of faults or tags ends in **+N**, with the full list on hover. The
+  panels only show: change the piece's answers in the step, and the copy's on its own page.
 - **Both are drawn at the same scale when both scan resolutions are known**, so a stamp that looks
   larger on screen is larger on paper, and **Fit** fits the larger of the two. The piece's resolution
   is its scan's; a copy's is known while its picture is still the crop of the scan it was identified
