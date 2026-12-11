@@ -7,9 +7,11 @@ This project is intentionally vibe-coded. Preserve product intent and avoid inve
 issue. If you are a thread, the issue you were given is your whole brief, and **you ask the owner
 nothing**. → [`collaboration.md`](docs/agents/collaboration.md) § *One router*
 
-**This file is the always-loaded core: rules, invariants, and a map.** The reasoning behind each area
-lives in `docs/agents/*.md` — read the file for the area you are touching before you change it. Do
-not restate that reasoning here; add it to the topic file instead.
+**This file is the always-loaded core: rules, invariants, and a map.** Each area's rules live in
+`docs/agents/*.md` — read the file, or its `##` section, for the area you are touching before you
+change it. **A large area keeps its history apart** in `<topic>-history.md`: the reasoning and how
+each rule got here. Read that only when you are about to change one of the area's rules or one looks
+wrong, and search it for the issue number the rule names (#2979). Do not restate any of it here.
 
 ## Product Context
 
@@ -33,8 +35,11 @@ not restate that reasoning here; add it to the topic file instead.
   behavior, data model, setup flow or architecture assumptions, update every affected document
   (`README.md`, `docs/product/brief.md`, `docs/architecture/overview.md`, the relevant ADRs).
 - A framework, library or major pattern needs an ADR in `docs/decisions/`.
-- New project knowledge goes in the matching `docs/agents/` topic file. Update this file only for a
-  rule that applies to *every* task, or to add a topic to the map.
+- New project knowledge goes in the matching `docs/agents/` topic file: **the rule as it now stands,
+  in a line or two naming its issue**, under the sub-area's `##` heading — and where the topic has a
+  `-history.md`, the reasoning goes there, never into the rules file. A changed rule is rewritten in
+  place, not appended to; keep a topic file to about 40 KB (#2979). Update this file only for a rule
+  that applies to *every* task, or to add a topic to the map.
 - **A fact this repository can carry goes in this repository, never only in a session's memory**, and
   **if the tree contradicts a memory you were given, say so in your report**.
   → [`collaboration.md`](docs/agents/collaboration.md)
@@ -101,8 +106,9 @@ here. Never put secrets in the issue.
 
 ## Topic Map
 
-Read the file for the area you are touching. Each carries the decisions and the reasoning, with issue
-and ADR references.
+Read the file — or the `##` section — for the area you are touching. Each carries the rules as they
+stand, with issue and ADR references. A *history* beside a file holds the reasoning and how its rules
+changed: read it only when changing one of them.
 
 | Touching… | Read |
 | --- | --- |
@@ -121,7 +127,7 @@ and ADR references.
 | Allegro: API access, sync worklist, profiles, publishing | [`allegro.md`](docs/agents/allegro.md) |
 | Delcampe: platform marker, profiles, Easy Uploader | [`delcampe.md`](docs/agents/delcampe.md) |
 | Facebook: platform marker, groups, group auctions and quick buys | [`facebook.md`](docs/agents/facebook.md) |
-| Offers, listing texts, listing kit, offer pricing and screens | [`offers.md`](docs/agents/offers.md) |
+| Offers, listing texts, listing kit, offer pricing and screens; sales, proposals, lots | [`offers.md`](docs/agents/offers.md) · [history](docs/agents/offers-history.md) |
 | Auction sales and lots, bid anchors, bid recommendations | [`auctions.md`](docs/agents/auctions.md) |
 | Market value, catalogue value, the Valuation dialog | [`valuation.md`](docs/agents/valuation.md) |
 | Purchases, intake, scan sheets, sorting, storing, ROI | [`purchases-and-intake.md`](docs/agents/purchases-and-intake.md) |
