@@ -127,7 +127,7 @@ changed: read it only when changing one of them.
 | Colnect list sync: mappings, snapshots, the discrepancy report | [`colnect-list-sync.md`](docs/agents/colnect-list-sync.md) |
 | Allegro: API access, sync worklist, profiles, publishing | [`allegro.md`](docs/agents/allegro.md) |
 | Delcampe: platform marker, profiles, Easy Uploader | [`delcampe.md`](docs/agents/delcampe.md) |
-| Facebook: platform marker, groups, group auctions and quick buys | [`facebook.md`](docs/agents/facebook.md) |
+| Facebook: platform marker, groups, posts, group auctions and quick buys | [`facebook.md`](docs/agents/facebook.md) · [history](docs/agents/facebook-history.md) |
 | Offers, listing texts, listing kit, offer pricing and screens; sales, proposals, lots | [`offers.md`](docs/agents/offers.md) · [history](docs/agents/offers-history.md) |
 | Auction sales and lots, bid anchors, bid recommendations | [`auctions.md`](docs/agents/auctions.md) |
 | Market value, catalogue value, the Valuation dialog | [`valuation.md`](docs/agents/valuation.md) |
