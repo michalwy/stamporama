@@ -50,6 +50,7 @@ import {
   buyer as buyerProjection,
   parseCopyRefs,
   parseSalePrice,
+  saleFollowUp,
   saleRecord,
   saleRow,
 } from "../sale-reads";
@@ -315,11 +316,15 @@ export async function readSaleById(context: OperationContext, saleId: string): P
     where: { id: { in: offerIds } },
     select: { id: true, offerNo: true },
   });
-  return saleRecord(
-    detail,
-    new Map(offers.map((offer) => [offer.id, offer.offerNo])),
-    collectionPath(header, `/sales/${encodeURIComponent(saleId)}`)
-  );
+  return {
+    ...saleRecord(
+      detail,
+      new Map(offers.map((offer) => [offer.id, offer.offerNo])),
+      collectionPath(header, `/sales/${encodeURIComponent(saleId)}`)
+    ),
+    // What the sale waits on (#2982) — a read, and never the buyer link's address.
+    followUp: saleFollowUp(detail, new Date()),
+  };
 }
 
 export async function readSale(context: OperationContext, params: ParsedParams): Promise<AgentSale> {
@@ -339,7 +344,7 @@ export const getSaleOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "The sale. Each line is one sold set: `offerNo` is the offer it sold from — null, with `offerId` and `setId`, on a set of copies sold on no offer — `fromPlatform` the marketplace that offer is listed on where it is not the sale's own, `set` how the set reads, `price` what it sold for in the sale's `currency`, and `copies` the copies that left with it; `setChoicePending` says the line names one of the offer's interchangeable sets that nobody has chosen yet, and `freeExtra` marks the sale's free extras — copies given away at 0, all on one line. `gross` is the lines added up; `buyerHandling` and `commission` are in the sale's currency, `buyerPaidTotal` in `buyerPaidCurrency` — the sale's own unless the buyer paid in another, when `buyerHandling` is derived through the exchange rates and only approximate — `shippingCost` in `shippingCurrency`, and `net` in `baseCurrency`. `note` is the collector's own private remark, or null. `toReview` is present while what this API recorded waits for the collector's confirmation.",
+      "The sale. Each line is one sold set: `offerNo` is the offer it sold from — null, with `offerId` and `setId`, on a set of copies sold on no offer — `fromPlatform` the marketplace that offer is listed on where it is not the sale's own, `set` how the set reads, `price` what it sold for in the sale's `currency`, and `copies` the copies that left with it; `setChoicePending` says the line names one of the offer's interchangeable sets that nobody has chosen yet, and `freeExtra` marks the sale's free extras — copies given away at 0, all on one line. `gross` is the lines added up; `buyerHandling` and `commission` are in the sale's currency, `buyerPaidTotal` in `buyerPaidCurrency` — the sale's own unless the buyer paid in another, when `buyerHandling` is derived through the exchange rates and only approximate — `shippingCost` in `shippingCurrency`, and `net` in `baseCurrency`. `note` is the collector's own private remark, or null. `toReview` is present while what this API recorded waits for the collector's confirmation. Each line's `chosenByBuyerAt` says when the buyer picked that set through the copy-choice link. `followUp` is what the sale waits on: `buyerLink` — the buyer's copy-choice link, null when there is none, its `state` `open`, `locked` (by the collector), `confirmed` (the buyer marked the choice final) or `expired`, `choiceOpen` — whether the buyer can still pick, which a packed or sent sale also closes — with when it was made, expires and was last opened, and its language; the link itself is never given — `setChoicesPending`, `packing` (every copy ticked packed, and how many are not), `shipping` (the option the buyer chose, the service and carrier in force, the tracking number and its link) and `buyerRating`, the rating the collector gave the buyer on the marketplace. Nothing on this surface changes any of these.",
   },
   handler: async (context, params) => readSale(context, params),
 };
