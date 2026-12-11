@@ -46,7 +46,7 @@ says so in its reply. **Product first**: process work fills the gaps.
 - **It loads only `CLAUDE.md`, `.claude/CLAUDE.md` and `.claude/rules/`** — not `.claude/agents/`,
   commands, skills, hooks, `.claude/settings.json` or `.mcp.json`. What every thread must know is in
   `AGENTS.md` or reached from it.
-- **It cannot reach the Raspberry Pi or the production database.** A thread never deploys.
+- **It cannot reach the live instance or the production database.** A thread never deploys.
 - **It cannot show the owner a running stack.** A change a person looks at is checked by the owner
   later, locally or on the live instance after a release — the pull request says so.
 - **An idle thread is reclaimed**, so a thread never starts and then waits for another task.

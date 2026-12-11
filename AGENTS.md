@@ -65,7 +65,9 @@ wrong, and search it for the issue number the rule names (#2979). Do not restate
   threads** (the owner, 2026-12-11), and small related issues from one area share a thread (the owner,
   2026-11-22, #2700).
 - **A release is a deploy**, so it is cut **only on the owner's explicit word** in the project
-  conversation. **No thread ever deploys.** → [`release-versioning.md`](docs/agents/release-versioning.md)
+  conversation. **No thread ever deploys**: a release is finished when the tag's run is green and the
+  GitHub Release is published; deployment happens outside this repository (#3016).
+  → [`release-versioning.md`](docs/agents/release-versioning.md)
 - **GraphQL is blocked in a cloud thread**: `gh issue`, `gh pr`, `gh run`, `gh release` and
   GitHub's auto-merge all fail. Use `gh api` (REST) or the built-in GitHub tools.
   → [`collaboration.md`](docs/agents/collaboration.md) § *GitHub from a cloud thread*
@@ -120,7 +122,7 @@ changed: read it only when changing one of them.
 | Worktree slots and ports, `docker` on the PATH | [`platform-slots-and-docker.md`](docs/agents/platform-slots-and-docker.md) |
 | Connection pool, integration-suite isolation, suite timing, `Static checks` | [`platform-test-performance.md`](docs/agents/platform-test-performance.md) |
 | `MaxListenersExceededWarning` | [`platform-listeners.md`](docs/agents/platform-listeners.md) |
-| Release image, Pi deploy workflow and runner, `update.sh`, version label | [`platform-deployment.md`](docs/agents/platform-deployment.md) |
+| Release image, `update.sh`, version label | [`platform-deployment.md`](docs/agents/platform-deployment.md) |
 | Photos, binary assets, background jobs, retention | [`storage-and-jobs.md`](docs/agents/storage-and-jobs.md) |
 | The `extension/` package, Colnect matcher, marketplace marks | [`extension.md`](docs/agents/extension.md) · [history](docs/agents/extension-history.md) |
 | `/api/v1`, the operation registry, OpenAPI, the MCP wrapper | [`agent-api.md`](docs/agents/agent-api.md) · [history](docs/agents/agent-api-history.md) |

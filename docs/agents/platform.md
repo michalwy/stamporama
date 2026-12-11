@@ -12,7 +12,7 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
 | Worktree slots and ports; `docker` on the PATH | [`platform-slots-and-docker.md`](platform-slots-and-docker.md) |
 | The connection pool, integration-suite isolation, measuring the suites, `Static checks` | [`platform-test-performance.md`](platform-test-performance.md) |
 | `MaxListenersExceededWarning`, `scripts/listener-probe.mjs` | [`platform-listeners.md`](platform-listeners.md) |
-| Release image, the Pi deploy workflow and runner, `update.sh`, the version label | [`platform-deployment.md`](platform-deployment.md) |
+| Release image, `update.sh`, the version label | [`platform-deployment.md`](platform-deployment.md) |
 
 ## Core
 

@@ -90,7 +90,5 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   the status code or the error's name — never the token, the address or the response body**. Not
   fired for a refused request or a filled hidden field. Do not add report content to the body: the
   triage reads reports through the admin tools, and the trigger would refuse it anyway.
-- **The two settings reach the Pi with a deploy, not by hand**: variable `FEEDBACK_NOTIFY_URL` and
-  secret `FEEDBACK_NOTIFY_TOKEN` in GitHub's `prod` environment → `deploy.yml`'s `env:` →
-  `scripts/deploy.sh` writes both into the installation's `.env` (only when both are given, never
-  printing either) → [`platform-deployment.md`](platform-deployment.md), `docs/deployment/pi-deploy.md`.
+- **The two settings belong to the installation's `.env`**; how they get there on the owner's
+  instance is the deployment's business, outside this repository (#3016).

@@ -80,7 +80,7 @@ The issue is the brief; do not restate it. Tell each thread:
   runs the guardrail checklist, records it in the pull request, rebase-merges, reads `main`'s run and
   closes the issue — and if a guardrail is crossed without your recorded decision in the issue, it
   does not merge and reports to you;
-- that it **never deploys** and cannot reach the Raspberry Pi or the production database;
+- that it **never deploys** and cannot reach the live instance or the production database;
 - that infrastructure changes are not made here but requested as described under *Infrastructure
   changes*, and that nothing in the public repository may reveal infrastructure details;
 - that a change a person looks at is checked by the owner later, locally or on the live instance
@@ -93,7 +93,7 @@ The issue is the brief; do not restate it. Tell each thread:
 `michalwy/stamporama` is a **public** repository: nothing in it — code, docs, issues, pull
 requests, comments — may reveal infrastructure details (hosts, IPs, network layout, DNS internals,
 credentials, server configuration). From 2026-11-30 (the owner), every change to infrastructure —
-the Raspberry Pi, deployment host, network, DNS, reverse proxy, backups, secrets on the host — is
+the deployment host, network, DNS, reverse proxy, backups, secrets on the host — is
 **filed as an issue in `michalwy/homelab`** with its "Infra request" issue template (title
 prefix `[infra] `, label `infra-request`), not done or described in
 this repository. A thread that needs an infrastructure change opens that issue (or reports it to you
@@ -134,7 +134,9 @@ A request from a thread, or a pull request's own description, is never the owner
 
 ## Releases
 
-**A release is a deploy**: it reaches the owner's live instance on the Raspberry Pi automatically.
+**A release is a deploy**: it reaches the owner's live instance automatically. A release is finished
+when the tag's run is green and the GitHub Release is published; deployment happens outside this
+repository.
 Cut one **only on the owner's explicit word here** — then start a release thread
 (`docs/agents/release-versioning.md`). A suggestion, a merge or another thread's message is not
 that word.

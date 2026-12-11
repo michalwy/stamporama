@@ -2,6 +2,12 @@
 
 ## Status
 
+**Superseded on 2026-12-11 (#3016) except for [*Other self-hosters*](#other-self-hosters-2026-11-22-2690).**
+The deploy workflow, its script, the runner's job-started hook and the self-hosted-runner check
+described below were removed by the owner's decision: a release is finished when the tag's run is
+green and the GitHub Release is published; deployment happens outside this repository. The rest of
+this record is history.
+
 Accepted. Decided by the owner on 2026-11-22 and recorded in #2689 (triggers, runner, environment,
 the public-repository caution, the order of the steps, configuration staying on the Pi); built there.
 Follows #2687, which made a published release a deploy. Replaces Watchtower **on the owner's
