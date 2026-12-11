@@ -84,7 +84,7 @@ export function pricingPreviewRows(
   doc: PricingStrategyDoc,
   offers: readonly PreviewOffer[],
   facts: ReadonlyMap<string, PreviewFacts>,
-  options: { onlyUnpriced: boolean }
+  options: { onlyUnpriced: boolean; goneReason?: string }
 ): PricingPreviewRow[] {
   return offers.map((offer): PricingPreviewRow => {
     const read = facts.get(offer.offerId);
@@ -99,7 +99,7 @@ export function pricingPreviewRows(
       notes: [],
       needsColnectRead: false,
     };
-    if (!read) return { ...blank, status: "skip", reason: "Not being prepared any more" };
+    if (!read) return { ...blank, status: "skip", reason: options.goneReason ?? "Not being prepared any more" };
     const current = read.facts.figures.current;
     if (options.onlyUnpriced && current !== null) {
       return { ...blank, status: "priced", reason: `Already has ${read.auction ? "a starting price" : "a price"}` };

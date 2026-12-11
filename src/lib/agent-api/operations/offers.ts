@@ -16,6 +16,8 @@ import {
   regenerateOfferText,
 } from "../../offers";
 import { OFFER_STATES, isAuctionListing, normalizeListingType } from "../../offer-rules";
+import { readOfferColnectReads } from "../../pricing-strategies";
+import { agentColnectMarket, COLNECT_STATE_SENTENCE } from "../pricing-reads";
 import type { OfferListingType } from "../../offer-rules";
 import { invalidRequest, isApiError, notFound } from "../errors";
 import { checkBatchSize, countStatuses, refusalOf } from "../batch";
@@ -402,10 +404,19 @@ export async function readOffers(
     loadCollectionHeader(context),
   ]);
 
+  // The Colnect market of the page's open Colnect offers (#2984), read off their Listing rows in
+  // one batch — the figures a pricing strategy prices from.
+  const markets = await readOfferColnectReads(
+    context.ownerId,
+    context.collectionId,
+    page.items.map((row) => row.id)
+  );
   return listResponse(
-    page.items.map((row) =>
-      offerRow(row, collectionPath(header, `/offers/${encodeURIComponent(row.id)}`))
-    ),
+    page.items.map((row) => {
+      const market = markets.get(row.id);
+      const projected = offerRow(row, collectionPath(header, `/offers/${encodeURIComponent(row.id)}`));
+      return market ? { ...projected, colnect: agentColnectMarket(market.pricing) } : projected;
+    }),
     total,
     window
   );
@@ -422,7 +433,8 @@ export const listOffersOperation: Operation = {
   result: {
     kind: "list",
     description:
-      "The listings matching the filters. `name` is the title written on the listing and `label` is the one derived from the stamps it holds — they are two names for one thing, so print the title where there is one and the label otherwise. `price` is the live figure: what a quick buy asks, or what an auction has been bid up to; it is **absent** on a listing nobody has priced and on an auction nobody has bid on, where `startingPrice` is the figure the seller stated. Closed listings are absent unless `state` names one.",
+      "The listings matching the filters. `name` is the title written on the listing and `label` is the one derived from the stamps it holds — they are two names for one thing, so print the title where there is one and the label otherwise. `price` is the live figure: what a quick buy asks, or what an auction has been bid up to; it is **absent** on a listing nobody has priced and on an auction nobody has bid on, where `startingPrice` is the figure the seller stated. Closed listings are absent unless `state` names one. An open listing on Colnect carries `colnect`, its Colnect market as the Listing screen reads it — what `preview_offer_pricing` prices from. " +
+      COLNECT_STATE_SENTENCE,
   },
   handler: async (context, params) => readOffers(context, params),
 };
@@ -443,19 +455,24 @@ export async function readOffer(
 ): Promise<AgentOfferDetail> {
   const offerId = requiredString(params, "offerId");
   const { offerNo } = await assertOffer(context, offerId);
-  const [detail, header] = await Promise.all([
+  const [detail, header, markets] = await Promise.all([
     getOfferDetail(context.ownerId, offerId),
     loadCollectionHeader(context),
+    readOfferColnectReads(context.ownerId, context.collectionId, [offerId]),
   ]);
   if (!detail) {
     throw notFound(
       `No offer with id "${offerId}" is in this token's collection. Use \`list_offers\` to find the right id.`
     );
   }
-  return offerDetail(
+  const projected = offerDetail(
     { ...detail, offerNo },
     collectionPath(header, `/offers/${encodeURIComponent(offerId)}`)
   );
+  // The Colnect market as the Listing row reads it (#2984): the state and figures a pricing strategy
+  // sees, and the last read per Colnect item.
+  const market = markets.get(offerId);
+  return market ? { ...projected, colnect: agentColnectMarket(market.pricing, market.items) } : projected;
 }
 
 export const getOfferOperation: Operation = {
@@ -469,7 +486,8 @@ export const getOfferOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "The listing. `pricing.suggested` is the catalogue value averaged **per set**, in the listing's own currency, because a buyer takes one set — read it against `suggestedValuedSets` and `suggestedUnpricedSets`, which partition the listing: a suggestion resting on one set of nine is not a suggestion about the listing. `pricing.estimated` is the catalogue value corrected by the realisation ratio learned from recorded results — what the collector's own screen suggests a price from — per set and in the listing's currency, with `pricing.estimatedSource` naming where the ratio came from; it is an estimate, never evidence. `pricing.marketTotal` is evidence from auction results and `pricing.catalogueTotal` a book's opinion; neither is the other's substitute. `pricing.platformOpening` outranks both **on an auction**, a lot being opened below what the goods are worth on purpose, and `pricing.platformMinimum` is only what the marketplace costs to post on. `pricing.lastSale.platform` and `pricing.lastSale.anyPlatform` are what exactly these stamps in the same condition last sold for — on this marketplace and on any — per set and in the listing's currency, each with the listing it sold through and the day; absent where they never sold. `earlierOffers` lists every earlier listing of exactly these stamps, newest first, sold, withdrawn or still open, in any condition (`sameCondition` false for another): the price each was listed at, its outcome and, where it sold, what for — prices differ a lot between marketplaces, so read them by `platform`. `editedTexts` names the texts that were written by hand and have therefore stopped following the listing's composition. Nothing here says how the listing would be published, because nothing on this surface publishes.",
+      "The listing. `pricing.suggested` is the catalogue value averaged **per set**, in the listing's own currency, because a buyer takes one set — read it against `suggestedValuedSets` and `suggestedUnpricedSets`, which partition the listing: a suggestion resting on one set of nine is not a suggestion about the listing. `pricing.estimated` is the catalogue value corrected by the realisation ratio learned from recorded results — what the collector's own screen suggests a price from — per set and in the listing's currency, with `pricing.estimatedSource` naming where the ratio came from; it is an estimate, never evidence. `pricing.marketTotal` is evidence from auction results and `pricing.catalogueTotal` a book's opinion; neither is the other's substitute. `pricing.platformOpening` outranks both **on an auction**, a lot being opened below what the goods are worth on purpose, and `pricing.platformMinimum` is only what the marketplace costs to post on. `pricing.lastSale.platform` and `pricing.lastSale.anyPlatform` are what exactly these stamps in the same condition last sold for — on this marketplace and on any — per set and in the listing's currency, each with the listing it sold through and the day; absent where they never sold. `earlierOffers` lists every earlier listing of exactly these stamps, newest first, sold, withdrawn or still open, in any condition (`sameCondition` false for another): the price each was listed at, its outcome and, where it sold, what for — prices differ a lot between marketplaces, so read them by `platform`. `editedTexts` names the texts that were written by hand and have therefore stopped following the listing's composition. Nothing here says how the listing would be published, because nothing on this surface publishes. An open listing on Colnect carries `colnect`: its Colnect market as the Listing screen reads it — the figures a pricing strategy prices from — and, in `colnect.items`, the last read per Colnect item in the listing's condition, with how many other sellers offer it. " +
+      COLNECT_STATE_SENTENCE,
   },
   handler: async (context, params) => readOffer(context, params),
 };

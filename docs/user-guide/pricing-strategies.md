@@ -200,6 +200,14 @@ not at all.
 Only prices in the app change. Nothing is sent to Colnect, and applying a strategy does not mark an
 offer ready or list it.
 
+## With an AI assistant
+
+An [AI assistant connected to Stamporama](agent-api.md) can do the same with a read-and-write
+token: list your strategies, write a new one or change one, show what a strategy would set on the
+listings you name, and set those prices. It can price listings that are already up as well — each
+one whose price changes then shows under **Needs action** until you update it on the marketplace.
+It never reads Colnect: a listing whose market was not read is skipped and named.
+
 ## Limits
 
 - A strategy holds at most 60 rules — 60 question blocks in the tree — a rule at most six questions,

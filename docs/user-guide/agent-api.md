@@ -186,6 +186,16 @@ waiting lots with it, which it names. A withdrawn listing cannot be reopened and
 to list again. It changes Stamporama only: a listing still up on the marketplace is yours to take
 down there.
 
+It can **price listings with your [pricing strategies](pricing-strategies.md)**. It reads each
+listing's Colnect market the way a Listing row shows it — the lowest and median price other sellers
+ask in the listing's condition, how many of a set's stamps that covers, and when the market was last
+read — and it can read, write and change your strategies (deleting one stays yours), show what a
+strategy would set on chosen listings, and then set those prices. That reaches **live** listings
+too, not only drafts: a listing whose price it changes while it is up shows under **Needs action**
+until you update it on the marketplace, exactly as when you change the price yourself, and it tells
+you which ones those are. It never reads Colnect itself — a listing whose market was not read yet is
+left alone and named, and **Check Colnect market** on the Listing screen is still your click.
+
 On **exchanges**, it can start a trade with somebody you already have in Contacts, say what you
 would send and what you would like back, take a line off, and tell you whether the two sides
 balance. It works out which of your copies would answer *"the Kościuszko, mint"* using the same

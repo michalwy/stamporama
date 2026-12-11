@@ -1,0 +1,418 @@
+// What the pricing operations answer with, and how a strategy is read off the wire (#2984).
+//
+// **Pure, and structurally typed**, as every `*-reads.ts` beside it (`agent-api.md`, *The module
+// layout is the Prisma-free split*): the Listing row's pricing facts and a strategy's stored row are
+// named here by the fields read, never by importing the server module that builds them, so
+// `pnpm test:unit` holds every rule below.
+//
+// Three things are decided here rather than in the handlers:
+//
+// - **What an agent is told of an offer's Colnect market** — the state a strategy sees, the two
+//   figures where there are any, and how many of the offer's stamps they stand for. It is the
+//   Listing row's own reading (`pricing-facts.ts`), never a second one.
+// - **How a strategy travels.** The stored shape is a decision tree (`pricing-strategy.ts`); an agent
+//   may send that tree or the rule list the collector mostly works in (`pricing-strategy-list.ts`),
+//   and block ids it leaves out are filled in. Either way the result goes through
+//   `parsePricingStrategy`, the same check every save from the editor meets.
+// - **What a preview row says** — `pricingPreviewRows`' row, flattened, with a flag on a live
+//   listing: a price written there marks it *Needs action* (#542), which the owner asked for when he
+//   opened active offers to the Assistant (2026-12-11).
+
+import { compact } from "./collection-reads";
+import { invalidRequest } from "./errors";
+import {
+  COLNECT_QUESTIONS,
+  COMPARE_OPS,
+  describePricingLeaf,
+  describePricingQuestions,
+  OFFER_QUESTIONS,
+  parsePricingStrategy,
+  PRICE_CHANGES,
+  PRICING_FIGURES,
+  type ColnectPricingState,
+  type PricingFigure,
+  type PricingStrategyDoc,
+} from "../pricing-strategy";
+import { pricingOutcomeLines, pricingRuleList } from "../pricing-strategy-list";
+import type { PricingPreviewRow } from "../pricing-preview";
+
+// ── An offer's Colnect market ────────────────────────────────────────────────────────────────────
+
+/** The states an offer's Colnect market can be in, as `get_offer` and `list_offers` state it. */
+export const AGENT_COLNECT_STATES: readonly ColnectPricingState[] = [
+  "not-linked",
+  "variant-unknown",
+  "not-read",
+  "unclear",
+  "no-offers",
+  "some-stamps",
+  "every-stamp",
+];
+
+/** The pricing facts of one offer, as `pricing-strategies.ts` reads them off its Listing row. */
+export interface OfferPricingFactsRow {
+  readonly offerId: string;
+  readonly offerNo: number;
+  readonly state: string;
+  readonly title: string;
+  readonly currency: string;
+  readonly auction: boolean;
+  readonly facts: {
+    readonly figures: Readonly<Record<PricingFigure, string | null>>;
+    readonly colnect: ColnectPricingState;
+    readonly isSet: boolean;
+  };
+  readonly colnectCoverage: { readonly priced: number; readonly of: number } | null;
+  readonly colnectReadAt: string | null;
+}
+
+/** One Colnect item of an offer, as the last read holds it (`MarketHeadlineItem`). */
+export interface ColnectItemRow {
+  readonly colnectId: string;
+  readonly label: string;
+  readonly unread: boolean;
+  readonly rows: readonly {
+    readonly name: string;
+    readonly colnectGrade: string | null;
+    readonly lowest: string | null;
+    readonly median: string | null;
+    readonly count: number;
+    readonly ownCount: number;
+  }[];
+}
+
+export interface AgentColnectItem {
+  readonly colnectId: string;
+  readonly label: string;
+  /** The item is not in the last read. */
+  readonly unread?: true;
+  /** The offer's own condition of the item: what is asked for it on Colnect. */
+  readonly conditions?: {
+    readonly condition: string;
+    readonly colnectGrade?: string;
+    readonly lowest?: string;
+    readonly median?: string;
+    /** Other sellers' listings counted. */
+    readonly offers: number;
+    /** The collector's own listings, left out of `lowest` and `median`. */
+    readonly ownOffers?: number;
+  }[];
+}
+
+/** An offer's Colnect market, on an open offer on Colnect (#2984). */
+export interface AgentColnectMarket {
+  readonly state: ColnectPricingState;
+  /** Other sellers' lowest asking price in the offer's condition — for a set, the stamps' lowest
+   *  added up — in the offer's currency. Only in `some-stamps` and `every-stamp`. */
+  readonly lowest?: string;
+  readonly median?: string;
+  /** How many of the offer's stamps `lowest` and `median` stand for: `some-stamps` is a partial figure. */
+  readonly pricedStamps?: number;
+  readonly stamps?: number;
+  /** When the market was last read; absent before the first read. */
+  readonly readAt?: string;
+  /** Per Colnect item — `get_offer` only. */
+  readonly items?: AgentColnectItem[];
+}
+
+function colnectItem(item: ColnectItemRow): AgentColnectItem {
+  if (item.unread) return { colnectId: item.colnectId, label: item.label, unread: true };
+  return {
+    colnectId: item.colnectId,
+    label: item.label,
+    conditions: item.rows.map((row) =>
+      compact({
+        condition: row.name,
+        colnectGrade: row.colnectGrade ?? undefined,
+        lowest: row.lowest ?? undefined,
+        median: row.median ?? undefined,
+        offers: row.count,
+        ownOffers: row.ownCount > 0 ? row.ownCount : undefined,
+      })
+    ),
+  };
+}
+
+/** The `colnect` block of an offer; `items` is given on `get_offer` only. */
+export function agentColnectMarket(
+  row: OfferPricingFactsRow,
+  items?: readonly ColnectItemRow[]
+): AgentColnectMarket {
+  return compact({
+    state: row.facts.colnect,
+    lowest: row.facts.figures.colnectLowest ?? undefined,
+    median: row.facts.figures.colnectMedian ?? undefined,
+    pricedStamps: row.colnectCoverage?.priced,
+    stamps: row.colnectCoverage?.of,
+    readAt: row.colnectReadAt ?? undefined,
+    items: items && items.length > 0 ? items.map(colnectItem) : undefined,
+  });
+}
+
+/** What the states mean — said once, in the result descriptions of the two reads. */
+export const COLNECT_STATE_SENTENCE =
+  "`colnect.state` is what a pricing strategy sees: `not-linked` (a stamp has no Colnect item), `variant-unknown` (which variant a stamp lists under is not known), `not-read` (the market was never read, or the last read misses a stamp — the collector reads it from the Listing screen; nothing here reads Colnect), `unclear` (the offer's condition maps to no single Colnect grade), `no-offers` (read, and nobody else offers it), `some-stamps` (a partial figure: only `pricedStamps` of `stamps` have offers) and `every-stamp`. `lowest` and `median` leave the collector's own Colnect listings out.";
+
+// ── A strategy ───────────────────────────────────────────────────────────────────────────────────
+
+/** A stored strategy, as `listPricingStrategies` returns it. */
+export interface PricingStrategyRow {
+  readonly id: string;
+  readonly name: string;
+  readonly isDefault: boolean;
+  readonly doc: PricingStrategyDoc | null;
+  readonly updatedAt: string;
+}
+
+export interface AgentPricingStrategy {
+  readonly strategyId: string;
+  readonly name: string;
+  readonly isDefault?: true;
+  readonly updatedAt: string;
+  /** The strategy in words: a numbered rule list, or one line per way through a branched tree. */
+  readonly rules?: string[];
+  /** The stored decision tree as JSON — edit it and send it back to `update_pricing_strategy`. */
+  readonly definition?: string;
+  /** Stored by a newer version of the app: it can be neither read nor run here. */
+  readonly unreadable?: true;
+}
+
+/** The strategy in words, the way the editor's two views say it. */
+export function describeStrategy(doc: PricingStrategyDoc): string[] {
+  const list = pricingRuleList(doc);
+  if (list) {
+    const lines = list.rules.map(
+      (rule, i) => `${i + 1}. If ${describePricingQuestions(rule.all)} → ${describePricingLeaf(rule.then)}`
+    );
+    lines.push(
+      list.rules.length > 0
+        ? `${list.rules.length + 1}. Otherwise → ${describePricingLeaf(list.otherwise)}`
+        : describePricingLeaf(list.otherwise)
+    );
+    return lines;
+  }
+  return pricingOutcomeLines(doc).map((line) =>
+    line.conditions.length > 0 ? `When ${line.conditions.join(", ")} → ${line.result}` : line.result
+  );
+}
+
+export function agentPricingStrategy(row: PricingStrategyRow): AgentPricingStrategy {
+  return compact({
+    strategyId: row.id,
+    name: row.name,
+    isDefault: row.isDefault ? (true as const) : undefined,
+    updatedAt: row.updatedAt,
+    rules: row.doc ? describeStrategy(row.doc) : undefined,
+    definition: row.doc ? JSON.stringify(row.doc) : undefined,
+    unreadable: row.doc ? undefined : (true as const),
+  });
+}
+
+/** How a strategy is named in a call: its id or its name, the default when nothing is named. */
+export function pickStrategy<T extends { readonly id: string; readonly name: string; readonly isDefault: boolean }>(
+  strategies: readonly T[],
+  value: string | null
+): T {
+  const names = strategies.map((s) => s.name);
+  if (value === null) {
+    const fallback = strategies.find((s) => s.isDefault);
+    if (!fallback) {
+      throw invalidRequest(
+        "This collection has no pricing strategy yet. Create one with `create_pricing_strategy`, then name it here."
+      );
+    }
+    return fallback;
+  }
+  const byId = strategies.find((s) => s.id === value);
+  if (byId) return byId;
+  const wanted = value.trim().toLowerCase();
+  const byName = strategies.find((s) => s.name.toLowerCase() === wanted);
+  if (byName) return byName;
+  throw invalidRequest(`No pricing strategy is called "${value}". Name one of these, or its id.`, names);
+}
+
+// ── A strategy sent by an agent ──────────────────────────────────────────────────────────────────
+
+/** The definition grammar, said once — the parameter's description on both writes. */
+export const DEFINITION_SENTENCE = [
+  "The strategy as JSON text, in one of two shapes.",
+  'A **rule list** (first match wins): `{"rules":[{"when":[<question>…],"then":<leaf>}…],"otherwise":<leaf>}`.',
+  'Or the **decision tree** `list_pricing_strategies` returns: `{"v":1,"root":<node>}`, a node being `{"type":"if","all":[<question>…],"yes":<node>,"no":<node>}` or a leaf; block `id`s may be left out.',
+  'A leaf is `{"price":{"base":<figure>,"change":{"kind":<change>,"value":"0.01"},"notAbove":[<figure>…],"notBelow":[<figure>…]}}` (only `base` required; in the tree form `{"type":"price","price":{…}}`) or `{"keep":true}` (in the tree form `{"type":"keep"}`) to leave the offer as it is.',
+  `A question is \`{"kind":"colnect","is":${COLNECT_QUESTIONS.map((q) => `"${q}"`).join("|")}}\`, \`{"kind":"compare","left":<figure>,"op":${COMPARE_OPS.map((o) => `"${o}"`).join("|")},"right":{"figure":<figure>} or {"amount":"1.50"}}\`, \`{"kind":"known","figure":<figure>,"known":true|false}\` or \`{"kind":"offer","is":${OFFER_QUESTIONS.map((q) => `"${q}"`).join("|")}}\`.`,
+  `Figures: ${PRICING_FIGURES.join(", ")}. Changes: ${PRICE_CHANGES.join(", ")} (amounts in the offer's currency, percentages as numbers).`,
+  "Every price is then raised to the platform's minimum, whatever the strategy says; a question that cannot be answered (an unread market, a missing figure) skips the offer rather than guessing.",
+].join(" ");
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const NODE_TYPES = ["if", "price", "keep"];
+
+/** A rule list's leaf (`{"price":…}` / `{"keep":true}`) as a tree leaf; anything else is left for
+ *  the parser to refuse in its own words. */
+function leafOf(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  if (typeof raw.type === "string") return raw;
+  if (raw.keep === true && Object.keys(raw).every((k) => k === "keep" || k === "id")) {
+    return { type: "keep", ...(raw.id !== undefined ? { id: raw.id } : {}) };
+  }
+  if (raw.price !== undefined && Object.keys(raw).every((k) => k === "price" || k === "id")) {
+    return { type: "price", price: raw.price, ...(raw.id !== undefined ? { id: raw.id } : {}) };
+  }
+  return raw;
+}
+
+/** A tree whose blocks may lack an `id`, and whose leaves may be written the rule list's way: every
+ *  block given an id no other block holds. Iterative, as the parser is. */
+function withIds(root: unknown): unknown {
+  const taken = new Set<string>();
+  const scan: unknown[] = [root];
+  while (scan.length > 0) {
+    const node = scan.pop();
+    if (!isRecord(node)) continue;
+    if (typeof node.id === "string") taken.add(node.id);
+    scan.push(node.yes, node.no);
+  }
+  let next = 1;
+  const fresh = () => {
+    while (taken.has(`b${next}`)) next += 1;
+    taken.add(`b${next}`);
+    return `b${next}`;
+  };
+  const copy = (raw: unknown): unknown => {
+    const node = leafOf(raw);
+    if (!isRecord(node) || !NODE_TYPES.includes(node.type as string)) return node;
+    return { ...node, id: node.id ?? fresh() };
+  };
+  const out = copy(root);
+  const pending: unknown[] = [out];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!isRecord(node) || node.type !== "if") continue;
+    node.yes = copy(node.yes);
+    node.no = copy(node.no);
+    pending.push(node.yes, node.no);
+  }
+  return out;
+}
+
+/** A rule list as the tree it stands for: rule *n*'s *no* is rule *n+1*, the last one's *otherwise*. */
+function treeOfRules(raw: Record<string, unknown>): unknown {
+  if (!Array.isArray(raw.rules)) return raw;
+  let node: unknown = raw.otherwise;
+  for (let i = raw.rules.length - 1; i >= 0; i--) {
+    const rule = raw.rules[i];
+    if (!isRecord(rule) || !Object.keys(rule).every((k) => ["when", "then", "id"].includes(k))) {
+      throw invalidRequest(`Rule ${i + 1} is not \`{"when":[…],"then":…}\`.`);
+    }
+    node = { type: "if", ...(rule.id !== undefined ? { id: rule.id } : {}), all: rule.when, yes: rule.then, no: node };
+  }
+  return node;
+}
+
+/**
+ * A strategy sent as JSON text, as the stored document — or a refusal saying what is wrong with it,
+ * in the parser's own sentence.
+ */
+export function parseStrategyDefinition(text: string): PricingStrategyDoc {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw invalidRequest('"definition" is not JSON. Send the strategy as JSON text — see the parameter\'s description.');
+  }
+  if (!isRecord(raw)) throw invalidRequest('"definition" must be a JSON object.');
+  let root: unknown;
+  if ("rules" in raw || "otherwise" in raw) {
+    if (!Object.keys(raw).every((k) => k === "rules" || k === "otherwise")) {
+      throw invalidRequest('A rule list holds only "rules" and "otherwise".');
+    }
+    if (raw.otherwise === undefined) {
+      throw invalidRequest('A rule list needs an "otherwise" leaf: what to do when no rule matches.');
+    }
+    root = treeOfRules(raw);
+  } else {
+    if (raw.v !== 1 || !Object.keys(raw).every((k) => k === "v" || k === "root")) {
+      throw invalidRequest('"definition" is neither a rule list (`rules`, `otherwise`) nor a tree (`v`: 1, `root`).');
+    }
+    root = raw.root;
+  }
+  const parsed = parsePricingStrategy({ v: 1, root: withIds(root) });
+  if (!parsed.ok) throw invalidRequest(`The strategy cannot be saved: ${parsed.error}`);
+  return parsed.doc;
+}
+
+// ── Preview and apply ────────────────────────────────────────────────────────────────────────────
+
+/** The states in which a written price leaves a live listing out of date (#542). */
+const LIVE_STATES = ["pending", "active", "paused"];
+
+export interface AgentPricingPreviewRow {
+  readonly offerId: string;
+  readonly offerNo: number;
+  readonly title: string;
+  readonly state?: string;
+  /** `new` (gets its first price), `change`, `same`, `kept` (a rule leaves it), `priced` (has a price
+   *  and only unpriced offers were asked for) or `skip`. */
+  readonly status: string;
+  readonly currency?: string;
+  readonly current?: string;
+  readonly price?: string;
+  readonly diff?: string;
+  /** The rule that decided, in words. */
+  readonly rule?: string;
+  readonly notes?: string[];
+  readonly reason?: string;
+  /** Reading the offer's Colnect market (the collector's click on the Listing screen) could lift the skip. */
+  readonly needsColnectRead?: true;
+  /** A live listing: writing this price marks it *Needs action* until the collector updates it on the marketplace. */
+  readonly liveListing?: true;
+}
+
+export function agentPricingPreviewRow(row: PricingPreviewRow, state: string | null): AgentPricingPreviewRow {
+  const writes = row.status === "new" || row.status === "change";
+  return compact({
+    offerId: row.offerId,
+    offerNo: row.offerNo,
+    title: row.title,
+    state: state ?? undefined,
+    status: row.status,
+    currency: row.currency ?? undefined,
+    current: row.current ?? undefined,
+    price: row.price ?? undefined,
+    diff: row.diff?.replace("−", "-") ?? undefined,
+    rule: row.decision ? (row.decision.number !== null ? `${row.decision.number}. ${row.decision.text}` : row.decision.text) : undefined,
+    notes: row.notes.length > 0 ? row.notes.map((n) => n.text) : undefined,
+    reason: row.reason ?? undefined,
+    needsColnectRead: row.needsColnectRead ? (true as const) : undefined,
+    liveListing: writes && state !== null && LIVE_STATES.includes(state) ? (true as const) : undefined,
+  });
+}
+
+/** One offer to price: its id, optionally `=` the price the preview showed. */
+export interface PricingOfferEntry {
+  readonly offerId: string;
+  readonly expected?: string;
+}
+
+const PRICE_PATTERN = /^\d{1,7}(\.\d{1,2})?$/;
+
+export function parsePricingOfferEntries(entries: readonly string[]): PricingOfferEntry[] {
+  const seen = new Set<string>();
+  return entries.map((entry, i) => {
+    const at = entry.indexOf("=");
+    const offerId = (at < 0 ? entry : entry.slice(0, at)).trim();
+    const expected = at < 0 ? undefined : entry.slice(at + 1).trim();
+    if (!offerId) throw invalidRequest(`Entry ${i + 1} of "offers" names no offer.`);
+    if (expected !== undefined && !PRICE_PATTERN.test(expected)) {
+      throw invalidRequest(
+        `Entry ${i + 1} of "offers" ("${entry}") holds no price after "=": send \`<offerId>=<price>\` with the price \`preview_offer_pricing\` gave, or the offer id alone.`
+      );
+    }
+    if (seen.has(offerId)) throw invalidRequest(`Offer "${offerId}" is named twice in "offers".`);
+    seen.add(offerId);
+    return expected === undefined ? { offerId } : { offerId, expected };
+  });
+}

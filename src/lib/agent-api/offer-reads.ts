@@ -14,6 +14,7 @@
 import { candidateSet, compact, catalogLabels, copyValue } from "./collection-reads";
 import { describeEstimateSource, type EstimateSource } from "../offer-price-table";
 import { isoDay, type EarlierOfferRow, type EarlierOffers, type LastSale } from "../earlier-offers-rules";
+import type { AgentColnectMarket } from "./pricing-reads";
 import type {
   AgentCandidateSet,
   AgentCopyValue,
@@ -163,6 +164,8 @@ export interface AgentOfferRow {
   readonly setCount: number;
   readonly copyCount: number;
   readonly url?: string;
+  /** The offer's Colnect market as its Listing row reads it (#2984) — on an open offer on Colnect only. */
+  readonly colnect?: AgentColnectMarket;
   readonly path: string;
 }
 
@@ -362,6 +365,8 @@ export interface AgentOfferDetail {
   readonly sets: AgentOfferSet[];
   readonly copyCount: number;
   readonly url?: string;
+  /** The offer's Colnect market, per item too (#2984) — on an open offer on Colnect only. */
+  readonly colnect?: AgentColnectMarket;
   readonly path: string;
 }
 
