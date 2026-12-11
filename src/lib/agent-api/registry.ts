@@ -283,6 +283,13 @@ import {
   updateShippingOptionOperation,
   updateSupplyUseOperation,
 } from "./operations/shipping";
+import {
+  applyPricingStrategyOperation,
+  createPricingStrategyOperation,
+  listPricingStrategiesOperation,
+  previewOfferPricingOperation,
+  updatePricingStrategyOperation,
+} from "./operations/pricing";
 import { matchPathTemplate, parsePathTemplate, templateSpecificity } from "./path-template";
 import type { HttpMethod, Operation } from "./types";
 import type { PathTemplate } from "./path-template";
@@ -305,6 +312,11 @@ export const OPERATIONS: readonly Operation[] = [
   getOfferOperation,
   draftOfferOperation,
   setOfferPriceOperation,
+  listPricingStrategiesOperation,
+  createPricingStrategyOperation,
+  updatePricingStrategyOperation,
+  previewOfferPricingOperation,
+  applyPricingStrategyOperation,
   setOfferTextOperation,
   withdrawOfferOperation,
   listSalesOperation,

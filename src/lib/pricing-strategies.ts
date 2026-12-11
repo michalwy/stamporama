@@ -2,7 +2,9 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
 import { listPreparingOffers, patchOffer, PREPARE_LIST_STATES, readPrepareOffers, type PrepareOffer } from "./offers";
-import { isAuctionListing } from "./offer-rules";
+import { isAuctionListing, OPEN_OFFER_STATES, type OfferState } from "./offer-rules";
+import { colnectMarketHeadline, type MarketHeadlineItem } from "./colnect-market-rules";
+import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
 import { pricingFactsOf, type ColnectPricingFacts } from "./pricing-facts";
 import {
   describePricingSkip,
@@ -191,6 +193,8 @@ export async function deletePricingStrategy(ownerId: string, strategyId: string)
 export interface OfferPricingFacts {
   offerId: string;
   offerNo: number;
+  /** `preparing` or `ready` on the Listing screen; any open state for the agent API (#2984). */
+  state: OfferState;
   /** The listing title, or the label derived from the offer's stamps. */
   title: string;
   currency: string;
@@ -207,6 +211,7 @@ function factsOfRow(offer: PrepareOffer): OfferPricingFacts {
   return {
     offerId: offer.id,
     offerNo: offer.offerNo,
+    state: offer.state,
     title: offer.name ?? offer.label,
     currency: offer.currency,
     auction: isAuctionListing(offer.listingType),
@@ -224,11 +229,64 @@ function factsOfRow(offer: PrepareOffer): OfferPricingFacts {
 export async function readOfferPricingFacts(
   ownerId: string,
   collectionId: string,
-  offerIds: readonly string[]
+  offerIds: readonly string[],
+  options: { states?: readonly OfferState[] } = {}
 ): Promise<OfferPricingFacts[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const offers = await readPrepareOffers(ownerId, collectionId, offerIds, PREPARE_LIST_STATES);
+  const offers = await readPrepareOffers(ownerId, collectionId, offerIds, options.states ?? PREPARE_LIST_STATES);
   return offers.map(factsOfRow);
+}
+
+/**
+ * The states the agent API prices in (#2984): every **open** offer — the Listing screen's two, and
+ * the live listings too, which the owner opened to the Assistant on 2026-12-11. A price written on a
+ * live listing goes through {@link patchOffer}, which marks the listing out of date (#542), so the
+ * offer shows under *Needs action* until the collector brings the listing into step.
+ */
+export const AGENT_PRICING_STATES: readonly OfferState[] = OPEN_OFFER_STATES;
+
+/** One open offer on Colnect as the agent API states its market (#2984): the facts a strategy sees,
+ *  and the last read per Colnect item, in the offer's own condition. */
+export interface OfferColnectRead {
+  pricing: OfferPricingFacts;
+  items: MarketHeadlineItem[];
+}
+
+/**
+ * The Colnect market of the given offers, keyed by offer id — only the **open** offers **on
+ * Colnect** answer; the others are absent. Read off the Listing row (`readPrepareOffers`), the very
+ * source a strategy prices from, so what the agent is told is what *Apply pricing* would use.
+ * Nothing is read from Colnect.
+ */
+export async function readOfferColnectReads(
+  ownerId: string,
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<Map<string, OfferColnectRead>> {
+  if (offerIds.length === 0) return new Map();
+  await assertCollectionOwner(ownerId, collectionId);
+  const onColnect = await prisma.offer.findMany({
+    where: {
+      id: { in: [...offerIds] },
+      collectionId,
+      state: { in: [...AGENT_PRICING_STATES] },
+      platform: { platformModule: COLNECT_PLATFORM_MODULE },
+    },
+    select: { id: true },
+  });
+  if (onColnect.length === 0) return new Map();
+  const rows = await readPrepareOffers(
+    ownerId,
+    collectionId,
+    onColnect.map((o) => o.id),
+    AGENT_PRICING_STATES
+  );
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      { pricing: factsOfRow(row), items: row.colnectMarket ? colnectMarketHeadline(row.colnectMarket.view) : [] },
+    ])
+  );
 }
 
 /** How many offers the editor's *Test on an offer* lists to choose from. */
@@ -301,8 +359,9 @@ export async function applyPricingStrategy(
   collectionId: string,
   strategyId: string,
   requests: readonly PricingRequest[],
-  options: { onlyUnpriced?: boolean } = {}
+  options: { onlyUnpriced?: boolean; states?: readonly OfferState[] } = {}
 ): Promise<PricingRunResult> {
+  const states = options.states ?? PREPARE_LIST_STATES;
   const strategy = await ownedStrategy(ownerId, strategyId);
   if (strategy.collectionId !== collectionId) throw new Error("Pricing strategy not found or access denied.");
   const row = await prisma.pricingStrategy.findUniqueOrThrow({ where: { id: strategyId }, select: { definition: true } });
@@ -313,9 +372,13 @@ export async function applyPricingStrategy(
     ownerId,
     collectionId,
     requests.map((r) => r.offerId),
-    PREPARE_LIST_STATES
+    states
   );
   const found = new Map(offers.map((o) => [o.id, o]));
+  // The Listing screen's offers leave it by being posted; the agent's by being sold or withdrawn.
+  const gone = states.every((s) => (PREPARE_LIST_STATES as readonly OfferState[]).includes(s))
+    ? "Not being prepared any more."
+    : "Not open any more — it was sold or withdrawn.";
   const result: PricingRunResult = { succeeded: [], unchanged: [], raised: [], skipped: [] };
   const skip = (offerId: string, message: string, needsColnectRead = false) =>
     result.skipped.push({ offerId, message, needsColnectRead });
@@ -323,7 +386,7 @@ export async function applyPricingStrategy(
   for (const request of requests) {
     const offer = found.get(request.offerId);
     if (!offer) {
-      skip(request.offerId, "Not being prepared any more.");
+      skip(request.offerId, gone);
       continue;
     }
     const { facts } = factsOfRow(offer);

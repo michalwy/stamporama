@@ -1155,6 +1155,52 @@ exports by verb, so one added later has to be placed — and the share link's ar
 operation module. `tests/integration/agent-api-sales.test.ts` drives the scenario through the real
 route and checks that no operation named for a sale deletes or moves one.
 
+### Pricing strategies and the Colnect market read (#2984)
+
+**The collection's pricing strategies (#2950–#2954) and the Colnect market figure an offer is priced
+from, opened to the agent by the owner on 2026-12-11** — writing strategies and applying them to
+**live** listings included, a decision that crosses the marketplace guardrail and is recorded in
+#2984. Five operations in `operations/pricing.ts`, each the domain call the collector's own screens
+make, so nothing here decides a price:
+
+- `list_pricing_strategies` — the strategies, the default first, each said in words
+  (`describeStrategy`: the numbered rule list, or one line per way through a branched tree) and as
+  its stored tree in `definition`.
+- `create_pricing_strategy` / `update_pricing_strategy` — `createPricingStrategy`,
+  `updatePricingStrategy`, `setDefaultPricingStrategy`. **Deleting one is absent**: the owner opened
+  creating and changing.
+- `preview_offer_pricing` — `pricingPreviewRows`, the *Apply pricing* dialog's rows, over
+  `readOfferPricingFacts`. Writes nothing.
+- `apply_pricing_strategy` — `applyPricingStrategy`, *Apply pricing*'s own write, held to the
+  preview's prices where `offers` sends them as `<offerId>=<price>`.
+
+**A strategy travels as JSON text in a `string` parameter.** `ParameterType` has no object, and
+adding one is a change to every wrapper for one operation pair; JSON text is the boring answer. The
+agent may send the stored tree (`{"v":1,"root":…}`) or the rule list the collector mostly works in
+(`{"rules":[{"when":[…],"then":…}],"otherwise":…}`), with block ids left out — `parseStrategyDefinition`
+in `pricing-reads.ts` builds the tree and fills them in — and either way it meets
+`parsePricingStrategy`, the check every save from the editor meets, whose sentence is the refusal.
+
+**Preview and apply reach every open offer** (`AGENT_PRICING_STATES` = `OPEN_OFFER_STATES`), where
+the Listing screen reaches `preparing` and `ready` only. A price written on a pending, active or
+paused offer goes through `patchOffer`, which marks the listing out of date (`listingContentChangedAt`,
+#542): the offer is under *Needs action*, reason *listing changed*, until the collector updates the
+listing on its marketplace. That is the owner's condition of 2026-12-11, and it held before #2984
+rather than being added by it — `headerChangeIsDrift` counts a quick buy's price and an auction's
+starting price. A preview row on such an offer carries `liveListing`, and the apply's answer names
+those offers in `needsAction`. `tests/integration/agent-api-pricing.test.ts` holds both halves.
+
+**The Colnect market on `get_offer` and `list_offers`** is the `colnect` block of an open offer on
+Colnect, read by `readOfferColnectReads` off the offer's **Listing row** (`readPrepareOffers` →
+`pricingFactsOf`) — the very facts a strategy prices from, so what the agent is told is what
+*Apply pricing* would use, and one set of rules decides the Listing flags on both surfaces: *partial
+Colnect price* is `some-stamps` (#2885), *variant unknown* is `variant-unknown` (#2905), *no offers*
+is `no-offers` (#2903), and a stamp without a Colnect item is `not-linked`. `get_offer` adds the
+read per Colnect item, in the offer's condition, with the other sellers' count and the collector's own.
+`list_offers` reads the rows of its page in one batch, and only those on Colnect. **Nothing here
+reads Colnect**: a market read stays the collector's click on the Listing screen, and a skip it could
+lift says so (`needsColnectRead`).
+
 ### Copies sold on no offer (#2531)
 
 | operation | writes | what it is for |

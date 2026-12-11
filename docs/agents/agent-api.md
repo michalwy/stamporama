@@ -86,6 +86,14 @@ the same heading in the history.
 - **A literal path segment beats a parameter**: `matchPath` orders candidates by `templateSpecificity` (pure, `path-template.ts`), most specific first — `/copies/unlisted` before `/copies/{copyId}`.
 - **`withdraw_offer`** (#2511): the app's *Withdraw…*; each offer answered on its own in order (`withdrawn` with `offerNo`, `state`, the post's lots that went with it in `withdrawnWith`); cannot be undone here (withdrawn is terminal); the copies are free to list again; **nothing is marked for review**. The name guard dropped `withdraw` from its forbidden verbs.
 
+## Pricing strategies and the Colnect market read (#2984)
+
+- **Five operations over the collection's pricing strategies** (#2950–#2954), opened by the owner on 2026-12-11 — writing strategies and applying them to **live** listings included, a marketplace-guardrail decision recorded in #2984: `list_pricing_strategies`, `preview_offer_pricing` (read); `create_pricing_strategy`, `update_pricing_strategy`, `apply_pricing_strategy` (write), in `operations/pricing.ts` over the domain calls the Pricing strategies screen and *Apply pricing* make. **Deleting a strategy is absent.**
+- **A strategy travels as JSON text** in a `string` parameter (`ParameterType` has no object): the stored tree or a rule list (`{"rules":[{"when":…,"then":…}],"otherwise":…}`), block ids optional — `parseStrategyDefinition` (`pricing-reads.ts`, pure) builds the tree — and either way it meets `parsePricingStrategy`, the editor's own check, whose sentence is the refusal.
+- **Preview and apply reach every open offer** (`AGENT_PRICING_STATES` = `OPEN_OFFER_STATES`; the Listing screen keeps `PREPARE_LIST_STATES` through the same `states` option). A price on a pending, active or paused offer is `patchOffer`'s, which marks the listing out of date (#542, `headerChangeIsDrift`): **the offer is under *Needs action*** until the collector updates the listing — the owner's condition, true before #2984. A preview row says `liveListing`; the apply answer names those offers in `needsAction`. `apply_pricing_strategy` is held to the preview's prices (`<offerId>=<price>`).
+- **`get_offer` / `list_offers` carry `colnect`** on an open Colnect offer: the state a strategy sees (`some-stamps` = partial Colnect price #2885, `variant-unknown` #2905, `no-offers` #2903, `not-linked`, `not-read`, `unclear`, `every-stamp`), other sellers' `lowest` / `median`, coverage and `readAt`; `get_offer` adds the read per Colnect item. Read by `readOfferColnectReads` off the **Listing row** (`readPrepareOffers` → `pricingFactsOf`), so the agent is told what *Apply pricing* uses; `list_offers` reads its page's Colnect rows in one batch. **Nothing here reads Colnect** — a market read stays the collector's click (`needsColnectRead` marks a skip it would lift).
+- **Tests**: `tests/integration/agent-api-pricing.test.ts` (incl. the *Needs action* flag through the offers list's own filter), `tests/unit/agent-api-pricing-reads.test.ts`.
+
 ## Recording sales (#1949)
 
 - **Recording sales** (#1949): `list_sales`, `get_sale` (read); `find_or_create_buyer` (Facebook profile link, then name; `findOrCreateBuyer` in `facebook-sales.ts`, as *Sell* reaches it, #1777), `sell_offer` (every set left), `sell_offer_set` (one set) (write). Lines and the *to review* marker are written in one transaction (`recordSaleLinesThroughApi`), so an API sale is never unmarked (#1948).
@@ -291,6 +299,7 @@ the same heading in the history.
 
 - **Absence, not a flag**: these boundaries are enforced by there being no operation, and must stay that way.
   - **The agent never publishes to a marketplace** (#711) — it may draft, price, text and **withdraw** (#2511) an offer inside Stamporama; checked by two tests (*Working on offers*).
+    It may **re-price a live listing** by a pricing strategy (#2984, the owner, 2026-12-11), which publishes nothing: the offer goes under *Needs action* until the collector updates the listing (*Pricing strategies and the Colnect market read*).
   - **The agent never reaches a counterparty** (#712), checked by the same pair of tests.
   - **The agent never bids, and never reopens or settles a lot** (#1036, narrowed by #1627 and #1628).
   - **The agent never touches a copy through a purchase but an open lot's copies still ordered, never does anything to one that cannot be undone, and never deletes a contact** (#1390, narrowed by #2551 and #2611).
