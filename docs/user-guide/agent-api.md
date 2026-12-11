@@ -171,6 +171,16 @@ gets the one figure on the series' row — every stamp on its checklists counted
 of them — with the `~` when a price in it is an estimate and a warning when it is summed from an
 older edition, and each checklist's own total beside it.
 
+**It can tell you what needs your attention.** Asked *what is waiting on me today?*, it reads the same
+list as the bell at the top of the app — lots closing within a day, listings that could sell twice,
+sales to record, buyers who confirmed their choice and are ready to pack — with a link to the screen
+for each. It can also tell you how your sales went over any span of days, as **Profit and loss**
+shows it, by month or year and by marketplace, always saying how many copies a figure could count;
+and how complete a part of your collection is, as the **Completeness** screen shows it, with the sets
+closest to complete first. For one sale it can say where the follow-up stands: whether the buyer has
+opened the copy-choice link, picked and confirmed, whether everything is packed, and how the parcel
+goes. It never gives out the link itself, and a **read only** token is enough for all of this.
+
 **A read-and-write token can change things, and there are twelve places where that is now true.**
 
 On **listings**, it can start one around copies you are not offering yet, set what you are asking

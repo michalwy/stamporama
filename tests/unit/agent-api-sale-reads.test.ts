@@ -7,6 +7,8 @@ import {
   buyer,
   parseCopyRefs,
   parseSalePrice,
+  buyerLinkState,
+  saleFollowUp,
   saleRecord,
   saleRow,
 } from "../../src/lib/agent-api/sale-reads";
@@ -105,6 +107,7 @@ describe("the sale record (#1949)", () => {
         itemLabels: ["Mi 100", "Mi 101"],
         setChoicePending: false,
         freeExtra: false,
+        setChosenByBuyerAt: "2026-10-16T09:00:00.000Z",
         // What the screen's line carries and an agent is not told.
         netBase: "15.00",
       },
@@ -154,6 +157,7 @@ describe("the sale record (#1949)", () => {
         copies: ["Mi 100", "Mi 101"],
         setChoicePending: false,
         freeExtra: false,
+        chosenByBuyerAt: "2026-10-16T09:00:00.000Z",
       },
       {
         id: "l2",
@@ -166,6 +170,7 @@ describe("the sale record (#1949)", () => {
         copies: [],
         setChoicePending: true,
         freeExtra: true,
+        chosenByBuyerAt: null,
       },
     ]);
     assert.deepEqual(record.buyer, { id: "c1", name: "Jan Nowak" });
@@ -286,5 +291,132 @@ describe("the copies sell_copies names (#2531)", () => {
   it("refuses a blank entry and a # that is no number, rather than skipping them", () => {
     assert.match(refusal(() => parseCopyRefs(["#12", "  "], "copies")), /empty entry/);
     assert.match(refusal(() => parseCopyRefs(["#twelve"], "copies")), /is not a copy number/);
+  });
+});
+
+describe("a sale's follow-up state (#2982)", () => {
+  const NOW = new Date("2026-12-11T12:00:00.000Z");
+  const share = {
+    createdAt: "2026-12-10T08:00:00.000Z",
+    expiresAt: null as string | null,
+    lastUsedAt: "2026-12-10T19:30:00.000Z" as string | null,
+    language: "de" as string | null,
+    choiceLockedAt: null as string | null,
+    choiceConfirmedAt: null as string | null,
+    // What the screen's share state carries and an agent is never told.
+    address: "/s/secret-token",
+  };
+  const detail = {
+    status: "paid",
+    share,
+    lines: [
+      { setChoicePending: true },
+      { setChoicePending: false },
+      { setChoicePending: true },
+    ],
+    allItemsPacked: false,
+    unpackedItemCount: 3,
+    shippingOptionName: "Registered letter",
+    sentAs: {
+      serviceName: "Priority registered",
+      carrierName: "Poczta Polska",
+    },
+    carrierName: "Poczta Polska",
+    trackingCode: "RR123456789PL" as string | null,
+    trackingUrl: "https://example.test/track/RR123456789PL" as string | null,
+    buyerRating: "positive" as string | null,
+    buyerRatedAt: new Date("2026-12-11T10:00:00.000Z") as Date | null,
+  };
+
+  it("reads the link's state: confirmed over locked, either over expired, the moment of expiry counting as passed", () => {
+    assert.equal(buyerLinkState(share, NOW), "open");
+    assert.equal(
+      buyerLinkState({ ...share, expiresAt: "2026-12-11T13:00:00.000Z" }, NOW),
+      "open",
+    );
+    assert.equal(
+      buyerLinkState({ ...share, expiresAt: NOW.toISOString() }, NOW),
+      "expired",
+    );
+    const locked = {
+      ...share,
+      expiresAt: "2026-12-11T11:00:00.000Z",
+      choiceLockedAt: "2026-12-11T10:00:00.000Z",
+    };
+    assert.equal(buyerLinkState(locked, NOW), "locked");
+    assert.equal(
+      buyerLinkState(
+        { ...locked, choiceConfirmedAt: "2026-12-11T09:59:00.000Z" },
+        NOW,
+      ),
+      "confirmed",
+    );
+  });
+
+  it("states the link, packing, shipping and rating, and never the link's address", () => {
+    const followUp = saleFollowUp(detail, NOW);
+    assert.deepEqual(followUp, {
+      buyerLink: {
+        state: "open",
+        choiceOpen: true,
+        createdAt: "2026-12-10T08:00:00.000Z",
+        expiresAt: null,
+        lastOpenedAt: "2026-12-10T19:30:00.000Z",
+        language: "de",
+        lockedAt: null,
+        confirmedByBuyerAt: null,
+      },
+      setChoicesPending: 2,
+      packing: { allCopiesPacked: false, unpackedCopies: 3 },
+      shipping: {
+        option: "Registered letter",
+        service: "Priority registered",
+        carrier: "Poczta Polska",
+        trackingCode: "RR123456789PL",
+        trackingUrl: "https://example.test/track/RR123456789PL",
+      },
+      buyerRating: { rating: "positive", at: "2026-12-11T10:00:00.000Z" },
+    });
+    assert.ok(!JSON.stringify(followUp).includes("secret-token"));
+  });
+
+  it("says the choice is closed once the sale is packed or cancelled, whatever the link's own state", () => {
+    assert.equal(
+      saleFollowUp({ ...detail, status: "packed" }, NOW).buyerLink?.state,
+      "open",
+    );
+    assert.equal(
+      saleFollowUp({ ...detail, status: "packed" }, NOW).buyerLink?.choiceOpen,
+      false,
+    );
+    assert.equal(
+      saleFollowUp({ ...detail, status: "cancelled" }, NOW).buyerLink
+        ?.choiceOpen,
+      false,
+    );
+    const expired = { ...share, expiresAt: "2026-12-11T11:00:00.000Z" };
+    assert.equal(
+      saleFollowUp({ ...detail, share: expired }, NOW).buyerLink?.choiceOpen,
+      false,
+    );
+  });
+
+  it("states a sale with no link, no tracking and no rating as such", () => {
+    const followUp = saleFollowUp(
+      {
+        ...detail,
+        share: null,
+        sentAs: null,
+        trackingCode: null,
+        trackingUrl: null,
+        buyerRating: null,
+        buyerRatedAt: null,
+      },
+      NOW,
+    );
+    assert.equal(followUp.buyerLink, null);
+    assert.equal(followUp.shipping.service, null);
+    assert.equal(followUp.shipping.trackingCode, null);
+    assert.equal(followUp.buyerRating, null);
   });
 });

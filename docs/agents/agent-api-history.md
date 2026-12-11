@@ -752,6 +752,42 @@ knowing before something is "simplified" back:
   without reaching into `src/app`. It shortens the numeric end — `100–104` renders `100–04`, exactly
   as `1298–302` does on screen — which is the app's own rule and not a defect to correct.
 
+## What needs attention (#2982)
+
+**The owner approved the MCP coverage analysis's first batch on 2026-12-11** ("let's do the
+coverage"); its third item was the reads that answer *what needs me*: the notification bell, profit
+and loss, the Completeness screen, and where a sale's follow-up stands. They were the largest gap
+between what the collector looks at every morning and what an assistant could be asked.
+
+**Each is its screen's one function, projected — not a figure rebuilt.** `getActionItems` already
+decides what is waiting, how severe it is and where it is acted on; `getProfitAndLoss` already
+decides which copies a figure can count and why it leaves the others out; `getCompletenessReport`
+already counts through the variant tree. A second rule in an operation would be the defect the
+whole surface guards against (*Reading the collection*): the agent and the screen would disagree
+about the same morning. The projections name their fields so a field later added to a screen's
+payload — the panel's `collapsed`, a row's `key` — does not become contract by accident.
+
+**Profit and loss keeps its coverage on every figure.** A profit over half the copies read as the
+whole is the mistake `valuation.md` exists to prevent, so `copies`, `counted` and `leftOut` (by
+reason, zeros dropped to keep the answer readable) travel with every total, period and marketplace.
+The write-off stays its own figure and `result` is null only when nothing could be counted — the
+screen's rules, stated.
+
+**What the screen forgives, the agent is refused.** The area-and-year rail reads a year it cannot
+parse as *every year*, and the profit and loss screen drops a malformed end — right for an address
+someone edited by hand, wrong for an agent, whose typo would come back as a confident answer about
+the whole collection. So `year` must be a year, `none`, a decade or a span, and a day must be a
+calendar day, and `from` after `to` is refused rather than swapped.
+
+**The sale's follow-up is `get_sale`'s, not a fourth tool.** It is a fact about one sale, and
+`get_sale` is where an agent reads one; a separate tool would be a second place to keep in step.
+The copy-choice link is stated as a **state** — confirmed, then locked, then expired, else open,
+because confirming locks and either outranks a passed expiry — plus `choiceOpen`, the buyer page's
+own `isSaleChoiceOpen`, so a packed sale is never reported as still taking picks. **The address is
+never given**: it is the buyer's credential, and handing it to an agent would hand it the means to
+reach the buyer, which #712 keeps out of this surface. `SaleFollowUpInput` has no field for it, so
+it cannot be projected by mistake, and the integration test looks for the token in the raw answer.
+
 ## Resolving a number an agent was handed
 
 **One operation, and it is a step rather than a workflow** (#1037). `resolve_catalog_numbers` is

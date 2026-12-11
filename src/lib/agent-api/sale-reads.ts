@@ -19,7 +19,8 @@
 //    agent reading back what it recorded sees that it is still waiting for the collector.
 
 import { parseItemNoSearch } from "../item-number";
-import { SALE_RECORD_STATUSES } from "../sale-status";
+import { SALE_RECORD_STATUSES, isSaleStatus } from "../sale-status";
+import { isSaleChoiceOpen, isSaleShareExpired } from "../sale-share-rules";
 import { invalidRequest } from "./errors";
 
 /** The fulfilment statuses, in lifecycle order, then `cancelled` (#2500) — `list_sales`'s closed
@@ -91,6 +92,9 @@ export interface AgentSaleLine {
   readonly setChoicePending: boolean;
   /** The sale's free extras (#2408, #2532): copies given away at price 0, all on this one line. */
   readonly freeExtra: boolean;
+  /** When the **buyer** chose this set through the copy-choice link (#699), or null — a line the
+   *  seller settled, or one still pending (#2982). */
+  readonly chosenByBuyerAt: string | null;
 }
 
 /** One sale as `get_sale` states it. */
@@ -123,6 +127,123 @@ export interface AgentSale {
   readonly cancelled: AgentSaleCancellation | null;
   readonly toReview: AgentSaleReview | null;
   readonly path: string;
+  /** What the sale is waiting on (#2982): the buyer's copy-choice link, packing, shipping, rating.
+   *  Read only — nothing on this surface changes any of it. */
+  readonly followUp?: AgentSaleFollowUp;
+}
+
+/**
+ * The buyer's copy-choice link as the agent reads it (#2982) — **its state, never its address**. The
+ * address is the buyer's credential and handing it to an agent would be handing it the means to reach
+ * the buyer, which this surface never does (#1949, #2303).
+ */
+export interface AgentSaleBuyerLink {
+  /** `open` — the buyer can still choose; `locked` — the seller locked the choice (#2802);
+   *  `confirmed` — the buyer marked it final (#2910), which also locks it; `expired` — its time ran
+   *  out (#2886), which locks it too. */
+  readonly state: "open" | "locked" | "confirmed" | "expired";
+  /** Whether the buyer can still pick on it — the state, and the sale not yet packed or sent: the
+   *  buyer page's own rule (`isSaleChoiceOpen`). */
+  readonly choiceOpen: boolean;
+  readonly createdAt: string;
+  readonly expiresAt: string | null;
+  /** When the buyer last opened it — the only sign the question reached them — or null. */
+  readonly lastOpenedAt: string | null;
+  readonly language: string | null;
+  readonly lockedAt: string | null;
+  readonly confirmedByBuyerAt: string | null;
+}
+
+export interface AgentSaleFollowUp {
+  /** Null when the sale has no copy-choice link. */
+  readonly buyerLink: AgentSaleBuyerLink | null;
+  /** Lines naming one of an offer's interchangeable sets nobody has chosen yet (#697). */
+  readonly setChoicesPending: number;
+  /** `allCopiesPacked` is true when the sale has copies and every one is ticked packed (#192); the
+   *  status moving to `packed` is the collector's, and this never moves it. */
+  readonly packing: { readonly allCopiesPacked: boolean; readonly unpackedCopies: number };
+  readonly shipping: {
+    /** The shipping option the buyer chose, as it was called at sale time. */
+    readonly option: string | null;
+    /** The carrier service the parcel goes by — the sale's own, else the option's (#1923). */
+    readonly service: string | null;
+    readonly carrier: string | null;
+    readonly trackingCode: string | null;
+    readonly trackingUrl: string | null;
+  };
+  /** The rating the collector gave the buyer on the marketplace (#2788), or null. */
+  readonly buyerRating: { readonly rating: string; readonly at: string | null } | null;
+}
+
+/** What {@link saleFollowUp} reads off the sale's detail. The link's address is deliberately not in
+ *  this shape, so it cannot be projected by mistake. */
+export interface SaleFollowUpInput {
+  /** A sale status, or `cancelled` — which closes the choice like any status past it. */
+  status: string;
+  share: {
+    createdAt: string;
+    expiresAt: string | null;
+    lastUsedAt: string | null;
+    language: string | null;
+    choiceLockedAt: string | null;
+    choiceConfirmedAt: string | null;
+  } | null;
+  lines: readonly { setChoicePending: boolean }[];
+  allItemsPacked: boolean;
+  unpackedItemCount: number;
+  shippingOptionName: string | null;
+  sentAs: { serviceName: string; carrierName: string } | null;
+  carrierName: string | null;
+  trackingCode: string | null;
+  trackingUrl: string | null;
+  buyerRating: string | null;
+  buyerRatedAt: Date | null;
+}
+
+/** The link's state. Confirmed outranks locked (confirming locks), and either outranks expired. */
+export function buyerLinkState(
+  share: NonNullable<SaleFollowUpInput["share"]>,
+  now: Date
+): AgentSaleBuyerLink["state"] {
+  if (share.choiceConfirmedAt) return "confirmed";
+  if (share.choiceLockedAt) return "locked";
+  if (isSaleShareExpired(share.expiresAt ? new Date(share.expiresAt) : null, now)) return "expired";
+  return "open";
+}
+
+/** A sale's follow-up state (#2982). Fields named, so nothing else on the detail rides along. */
+export function saleFollowUp(detail: SaleFollowUpInput, now: Date): AgentSaleFollowUp {
+  const share = detail.share;
+  const state = share ? buyerLinkState(share, now) : null;
+  return {
+    buyerLink:
+      share && state
+        ? {
+            state,
+            choiceOpen:
+              isSaleStatus(detail.status) &&
+              isSaleChoiceOpen(detail.status, state === "locked" || state === "confirmed", state === "expired"),
+            createdAt: share.createdAt,
+            expiresAt: share.expiresAt,
+            lastOpenedAt: share.lastUsedAt,
+            language: share.language,
+            lockedAt: share.choiceLockedAt,
+            confirmedByBuyerAt: share.choiceConfirmedAt,
+          }
+        : null,
+    setChoicesPending: detail.lines.filter((line) => line.setChoicePending).length,
+    packing: { allCopiesPacked: detail.allItemsPacked, unpackedCopies: detail.unpackedItemCount },
+    shipping: {
+      option: detail.shippingOptionName,
+      service: detail.sentAs?.serviceName ?? null,
+      carrier: detail.carrierName,
+      trackingCode: detail.trackingCode,
+      trackingUrl: detail.trackingUrl,
+    },
+    buyerRating: detail.buyerRating
+      ? { rating: detail.buyerRating, at: detail.buyerRatedAt ? detail.buyerRatedAt.toISOString() : null }
+      : null,
+  };
 }
 
 /** A buyer as `find_or_create_buyer` answers. */
@@ -216,6 +337,7 @@ export function saleRecord(
       itemLabels: readonly string[];
       setChoicePending: boolean;
       freeExtra: boolean;
+      setChosenByBuyerAt?: string | null;
     }[];
     grossProceeds: string;
     buyerHandling: string | null;
@@ -266,6 +388,7 @@ export function saleRecord(
       copies: [...line.itemLabels],
       setChoicePending: line.setChoicePending,
       freeExtra: line.freeExtra,
+      chosenByBuyerAt: line.setChosenByBuyerAt ?? null,
     })),
     gross: detail.grossProceeds,
     buyerHandling: detail.buyerHandling,

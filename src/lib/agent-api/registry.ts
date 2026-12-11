@@ -25,21 +25,23 @@
 // generated from this array.
 //
 // **The order is the order an agent meets them in**, which is the only thing this array decides
-// beyond membership: the vocabulary first because a session starts by fetching it, then the two
+// beyond membership: the vocabulary first because a session starts by fetching it, then what is
+// waiting on the collector (#2982), the question a day starts with, then the two
 // operations that turn what an agent was handed into ids — the search over free text, and #1037's
 // catalog-number resolver beside it, which is the same step asked with a number instead of a
 // phrase and answered with a verdict instead of a result list — then the three records those ids
 // open, then the two reads over what is
 // held — then the offer workflow in the order it is walked, finding what is unlisted before
 // drafting a listing and drafting one before pricing and wording it, and recording it sold last
-// (#1949): the sales already recorded, the buyer, and the sale — then proposals (#2303), in the
+// (#1949): the sales already recorded, the buyer, and the sale, and how sales went (#2982) — then proposals (#2303), in the
 // order one is put together for a buyer who asked for more: the proposals kept, one read, a new one —
 // or one made from a Facebook post not yet up, the post read first (#2608) — its lots added or made, priced and taken out, and last what the buyer took — then the contact read in full
 // (#2610): found, then read with everything done with them — then the conversation with the
 // buyer (#2149): what is already in the log, a conversation recorded, a correction, a move, a
 // deletion, and an entry's files attached and removed (#2150) — then the exchange workflow in
 // **its** order, which is the one #712's *Done when* describes: what am I looking for, what does
-// this counterparty have that answers it, what is this set still missing — and, since #2981, the
+// this counterparty have that answers it, what is this set still missing, and how complete an area
+// is (#2982) — and, since #2981, the
 // want list kept: a want made, changed, closed or reopened, and an issue's missing stamps wanted,
 // previewed first — then the trade itself,
 // built one side at a time and read back as a verdict — then the auctions already followed (#1036),
@@ -163,6 +165,11 @@ import {
   previewMissingWantsOperation,
   updateWantOperation,
 } from "./operations/want-writes";
+import {
+  getActionItemsOperation,
+  getCompletenessReportOperation,
+  getProfitAndLossOperation,
+} from "./operations/attention";
 import { recommendBidOperation } from "./operations/bids";
 import {
   findTrackedAuctionLotsOperation,
@@ -304,6 +311,7 @@ import type { PathTemplate } from "./path-template";
 
 export const OPERATIONS: readonly Operation[] = [
   getCollectionVocabularyOperation,
+  getActionItemsOperation,
   searchCollectionOperation,
   resolveCatalogNumbersOperation,
   getStampOperation,
@@ -340,6 +348,7 @@ export const OPERATIONS: readonly Operation[] = [
   cancelSaleOperation,
   listSaleAttachmentsOperation,
   addSaleAttachmentsOperation,
+  getProfitAndLossOperation,
   listProposalsOperation,
   getProposalOperation,
   createProposalOperation,
@@ -370,6 +379,7 @@ export const OPERATIONS: readonly Operation[] = [
   listWantsOperation,
   matchWantsOperation,
   findChecklistGapsOperation,
+  getCompletenessReportOperation,
   createWantOperation,
   updateWantOperation,
   previewMissingWantsOperation,
