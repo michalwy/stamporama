@@ -133,7 +133,7 @@ changed: read it only when changing one of them.
 | Market value, catalogue value, the Valuation dialog | [`valuation.md`](docs/agents/valuation.md) |
 | Purchases, intake, scan sheets, identification, measuring, sorting, storing, supplies, ROI | [`purchases-and-intake.md`](docs/agents/purchases-and-intake.md) · [history](docs/agents/purchases-and-intake-history.md) |
 | Trades: sections, lines, balancing, the lifecycle | [`trades.md`](docs/agents/trades.md) |
-| Stamps, issues, formats, subtypes, catalog numbers, wants | [`catalog-and-stamps.md`](docs/agents/catalog-and-stamps.md) |
+| Stamps, issues, formats, subtypes, catalog numbers and prices, checklists, tags, wants | [`catalog-and-stamps.md`](docs/agents/catalog-and-stamps.md) · [history](docs/agents/catalog-and-stamps-history.md) |
 | Copies list, grouping, duplicates, counts, detail pages | [`inventory-lists.md`](docs/agents/inventory-lists.md) |
 | Albums, entries, page plans, hawid stock, templates | [`albums.md`](docs/agents/albums.md) |
 | The Overview screen: Value and Progress tiles | [`overview.md`](docs/agents/overview.md) |
