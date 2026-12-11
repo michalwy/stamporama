@@ -692,8 +692,8 @@ is the first moment you can.
 
 You can also give a card a **name** — see below.
 
-**How large the tiles are** is yours to choose: the **Tiles** switch on the section's header line —
-**Small · Medium · Large** — sets it for every card on the screen, and this browser remembers it for
+**How large the tiles are** is yours to choose: **Tile size** in the **View ▾** menu on the section's
+header line — **Small · Medium · Large** — sets it for every card on the screen, and this browser remembers it for
 every order after. **Medium** is the default and is large enough to read a face value and tell two
 close designs apart without hovering; **Small** shows a card of sixty pieces whole, and **Large** is
 for small print. At every size the tiles wrap across the window — nothing scrolls sideways — every
@@ -704,11 +704,11 @@ condition mark, the tile number, the tick under the picture and the tick box —
 so a larger tile never covers more of the stamp. Even at **Small** the condition mark is as large as
 it is on a list row.
 
-**Which side the tiles show** is the **Show** switch beside it — **Fronts · Backs** — for every card
-at once, and each card has the same switch on its own line for its tiles only (see *Looking at the
+**Which side the tiles show** is **Show** in the same **View ▾** menu — **Fronts · Backs** — for every
+card at once, and each card has the same switch on its own line for its tiles only (see *Looking at the
 backs* under *Backs* below).
 
-**Marks · All · Unmarked · Marked**, beside it, narrows every card to the tiles **still to be marked**
+**Marks · All · Unmarked · Marked**, on the header line, narrows every card to the tiles **still to be marked**
 or to the ones **already marked** — handy while you mark the exceptions on a card before **Mark all
 unmarked…**. A tile counts as marked when it has a **condition**; a certificate, a fault or a tag alone
 does not. Only tiles still to be identified (waiting or parked) show under either side — copies and
@@ -857,8 +857,8 @@ note.
 
 #### Fronts and backs together
 
-If you scan each card **front, back, front, back**, you can add the whole sitting in one go. Set the
-choice beside **Add card scans** to **Fronts and backs, alternating** (it stays that way until you set
+If you scan each card **front, back, front, back**, you can add the whole sitting in one go. Set **The
+files are**, under the **▾** beside **Add card scans**, to **Fronts and backs, alternating** (it stays that way until you set
 it back to **Fronts only**), then choose the files or drop them on the section.
 
 Before anything uploads, a list shows **the pairs**: the files **sorted by name**, the first a front,
@@ -890,8 +890,8 @@ Otherwise back scans are added one at a time, from the batch's own **Add back sc
 #### Committing detected cuts without the editor
 
 On a well-laid stockbook card the boxes the app finds are usually right, and confirming each one
-in the cut editor is one more press per card, front and back. Tick **Commit detected cuts** beside
-**Add card scans** to skip it:
+in the cut editor is one more press per card, front and back. Tick **Commit detected cuts**, under
+the **▾** beside **Add card scans**, to skip it:
 
 - **Every scan you add is cut from the boxes found on it** as soon as it is ready, with no editor —
   fronts and backs alike. The panel of scans being added says **Preparing the scan…** until the card
@@ -921,15 +921,15 @@ Marking, identifying and everything after cutting work on these tiles as on any 
 
 #### Naming a card
 
-Beside **Add card scans** there is an optional **name**: type one and it rides with the card you are
+Under the **▾** beside **Add card scans** there is an optional **Name of the next card**: type one and it rides with the card you are
 adding. Leave it blank and the card takes **the name of the file you upload**, without its extension
 — *Klaser Polska 1.jpg* becomes *Klaser Polska 1* — since that is usually the naming you already did
 at the scanner. (A file name too long to fit leaves the card unnamed rather than failing the upload.)
 Several files at once each take their own file's name the same way; a name you typed is **numbered**
 across them instead — *Klaser Polska 1*, *Klaser Polska 2*, … in the order you chose them.
 
-With more than one [scanning profile](collections.md#scanning-profiles), a choice of profile sits
-beside the name too, set to the collection's default: the scans you add — fronts and backs — are
+With more than one [scanning profile](collections.md#scanning-profiles), a choice of **Scanner**
+sits under it too, set to the collection's default: the scans you add — fronts and backs — are
 recorded as scanned with it, and the measuring tool opens on it for their pieces. It stays as you left
 it for the rest of your visit, since an evening's cards usually come off one scanner. With a single
 profile nothing is asked.
@@ -1098,8 +1098,8 @@ position lands in the same strip and is placed the same way.
 ##### Looking at the backs
 
 To check the backs — a watermark, a hinge, a thin spot, or that each back is on the right front —
-switch the tiles over rather than opening them one by one. The **Show** switch on the section's
-header line, **Fronts · Backs**, turns every tile on every card. Each card has the same switch on its
+switch the tiles over rather than opening them one by one. **Show** in the **View ▾** menu on the
+section's header line, **Fronts · Backs**, turns every tile on every card. Each card has the same switch on its
 own line, which turns only that card's tiles; it is greyed out on a card with no back scan.
 
 - **The section switch sets every card.** A card you switched on its own stays as you left it until

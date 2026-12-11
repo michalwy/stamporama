@@ -10,6 +10,12 @@ import { useScanPreviews, type ScanPreview } from "./use-scan-previews";
 import { scanPreviewTurn } from "@/lib/scan-preview";
 import { usePurchaseScansUi } from "./purchase-ui-state";
 import { Segmented } from "./segmented";
+import {
+  FILTER_MENU_Z_INDEX,
+  filterMenuStyle,
+  useFilterPopover,
+} from "./filter-popover";
+import { createPortal } from "react-dom";
 import { RowActionsMenu } from "./row-actions-menu";
 import { useScanTileSize } from "./use-scan-tile-size";
 import {
@@ -18,7 +24,6 @@ import {
   SCAN_TILE_SIZE_LABEL,
   SCAN_TILE_WIDTH_REM,
   type ScanTileChrome,
-  type ScanTileSize,
 } from "@/lib/scan-tile-size";
 import { CELL_GLYPH, CheckCell } from "./cell-target";
 import { ConfirmDialog, DialogActions, DialogBody, DialogShell } from "@/app/dialog-shell";
@@ -1385,37 +1390,10 @@ export function ScansCard({
             {unreviewedCutCount === 1 ? "cut" : "cuts"} not reviewed
           </FilterChip>
         )}
-        {/* **How large the tiles are** (#1922) — beside the chips that narrow them, on the one line
-            every card's strip hangs from, and only while there is a strip to see. One choice for
-            every card of the parcel and every order after it: it is about reading a face value off
-            the square, which does not change from card to card. */}
-        {open && scanSheetCount > 0 && (
-          <Segmented<ScanTileSize>
-            inline
-            label="Tiles"
-            value={tileSize}
-            onChange={setTileSize}
-            options={SCAN_TILE_SIZES.map((size) => ({ value: size, label: SCAN_TILE_SIZE_LABEL[size] }))}
-          />
-        )}
-        {/* **Fronts or backs** (#2350), for every card at once — to check the backs against their
-            fronts, a watermark or a thin spot without opening forty tiles. It sets every card, a
-            card's own switch included. Greyed out while no card has a back scan. */}
-        {open && scanSheetCount > 0 && (
-          <Tooltip content={anyBack ? null : "No card has a back scan yet"}>
-            <Segmented<TileSide>
-              inline
-              label="Show"
-              value={stripSides.side}
-              disabled={!anyBack}
-              onChange={(side) => patchScansUi(withSectionSide(side))}
-              options={TILE_SIDE_OPTIONS}
-            />
-          </Tooltip>
-        )}
+        <span style={{ flex: 1 }} />
         {/* **Marks** (#3004) — every card's strip narrowed to the tiles still to be marked, or to
-            the marked ones, while a card's condition is being marked. Beside *Show* because it is
-            the same kind of answer: how every card is looked at. Each side counts what it would
+            the marked ones, while a card's condition is being marked. On the line, beside *View*, because it is used
+            on every sitting. Each side counts what it would
             show, and a side that would show nothing retires to All by itself; the control is
             greyed out rather than hidden while no tile can be marked. Not over the pull list, whose
             tiles can no longer be marked. */}
@@ -1468,85 +1446,58 @@ export function ScansCard({
             <Icon name="mark" size="sm" /> Mark all unmarked…
           </TileMarkPicker>
         )}
-        <span style={{ flex: 1 }} />
-        {/* A name for the card being added (#587), optional and never in the way: leave it blank
-            and the flow is the single click it was. It sits beside the button rather than behind a
-            dialog because a step in front of *Add card scans* would make the frequent path pay for
-            the rare one — and because the name is almost always known at the scanner and almost
-            never worth a second screen. */}
-        <TextInput
-          value={newLabel}
-          onChange={(e) => setNewLabel(e.target.value)}
-          maxLength={MAX_BATCH_LABEL_LENGTH}
-          // The placeholder names the fallback rather than saying "optional": left blank the card
-          // is not nameless any more (#603), and a field whose blank state does something has to
-          // say what.
-          placeholder="Name this card (file name if blank)"
-          aria-label="Name for the card being added"
-          style={LABEL_INPUT_STYLE}
-        />
-        {scanning.profiles.length > 1 && (
-          <Tooltip content="What the scans you add are scanned with — the measuring tool opens on it. Profiles are set up in Settings → Scanners.">
-            <select
-              value={newProfileId ?? ""}
-              onChange={(e) => setNewProfileId(e.target.value || null)}
-              aria-label="Scanning profile for the scans being added"
-              style={{ ...LABEL_INPUT_STYLE, width: "auto", maxWidth: "16rem" }}
-            >
-              {scanning.profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}, {p.nominalDpi} dpi
-                </option>
-              ))}
-            </select>
-          </Tooltip>
-        )}
-        {/* What the files chosen are (#2163): fronts, or fronts and backs scanned alternately. */}
-        <Tooltip content="Fronts only: each file is a card. Fronts and backs, alternating: the files sorted by name are front, back, front, back — the pairs are shown to check before anything uploads.">
-          <select
-            value={addMode}
-            onChange={(e) => setAddMode(e.target.value)}
-            aria-label="What the card scans being added are"
-            style={{ ...LABEL_INPUT_STYLE, width: "auto" }}
-          >
-            {ADD_MODES.map((m) => (
-              <option key={m} value={m}>
-                {ADD_MODE_LABEL[m]}
-              </option>
-            ))}
-          </select>
-        </Tooltip>
-        {/* **Commit detected cuts** (#2164): the quick mode for a sitting of many cards. On, every
-            scan added is cut from its detected boxes as soon as it is ready, with no editor, and the
-            card is marked *Cut not reviewed* to be looked at later. The collection's, so the next
-            sitting starts the way this one ended. */}
-        <Tooltip content="Cut each scan from the boxes found on it as soon as it is ready, without the cut editor. The card is marked Cut not reviewed, to correct later. A scan with nothing found waits for its cut.">
-          <label
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "0.375rem",
-              fontSize: "0.8125rem",
-              color: "var(--color-text-secondary)",
-              whiteSpace: "nowrap",
+        {/* **View** (#3006): how large the tiles are (#1922) and which side they show (#2350), for
+            every card at once — settings picked now and then, not on every card, so they sit in one
+            labelled menu with the current answers ticked rather than as two switches on the line.
+            Only while there is a strip to see. *Backs* is greyed out while no card has a back scan. */}
+        {open && scanSheetCount > 0 && (
+          <RowActionsMenu
+            ariaLabel="How the tiles are shown"
+            trigger={{
+              icon: "visible",
+              label: "View",
+              style: smallButtonStyle({}),
+              hint: "Tile size, and whether every card shows its fronts or its backs",
             }}
-          >
-            <input
-              type="checkbox"
-              checked={quickCut}
-              disabled={pending}
-              onChange={(e) => changeQuickCut(e.target.checked)}
-            />
-            Commit detected cuts
-          </label>
-        </Tooltip>
-        {/* Several at once (#1568): each file a card of its own, in the order chosen. */}
-        <UploadButton
-          label="Add card scans"
+            actions={[
+              ...SCAN_TILE_SIZES.map((size, i) => ({
+                key: `size-${size}`,
+                label: SCAN_TILE_SIZE_LABEL[size],
+                heading: i === 0 ? "Tile size" : undefined,
+                checked: tileSize === size,
+                onSelect: () => setTileSize(size),
+              })),
+              ...TILE_SIDE_OPTIONS.map((o, i) => ({
+                key: `side-${o.value}`,
+                label: o.label,
+                heading: i === 0 ? "Show" : undefined,
+                separatorBefore: i === 0,
+                checked: stripSides.side === o.value,
+                disabled: o.value === "back" && !anyBack,
+                hint: o.value === "back" && !anyBack ? "No card has a back scan yet" : undefined,
+                onSelect: () => patchScansUi(withSectionSide(o.value)),
+              })),
+            ]}
+          />
+        )}
+        {/* **Add card scans**, with its settings behind the ▾ (#3006). The button is still one click
+            — a step in front of it would make the frequent path pay for the rare one (#587) — and
+            the settings it uploads with are kept as before: the name of the next card (#587), what
+            the files are (#2163), the scanner (only with more than one profile) and *Commit
+            detected cuts* (#2164). Its tooltip says what is set. */}
+        <AddCardScansButton
           busy={detecting}
-          busyLabel="Finding the stamps…"
-          multiple
           onFiles={addCardScans}
+          label={newLabel}
+          onLabel={setNewLabel}
+          profiles={scanning.profiles}
+          profileId={newProfileId}
+          onProfile={setNewProfileId}
+          addMode={addMode}
+          onAddMode={setAddMode}
+          quickCut={quickCut}
+          quickCutDisabled={pending}
+          onQuickCut={changeQuickCut}
         />
       </header>
 
@@ -3510,6 +3461,204 @@ const TILE_SIDE_OPTIONS: { value: TileSide; label: string }[] = [
   { value: "front", label: "Fronts" },
   { value: "back", label: "Backs" },
 ];
+
+/**
+ * *Add card scans* with its settings behind a ▾ (#3006) — a split button. The main part opens the
+ * file picker at once, with the settings as they stand, so adding cards stays the one click it was
+ * (#587); the ▾ opens a panel holding the name of the next card, what the files are (#2163), the
+ * scanner when there is more than one profile, and *Commit detected cuts* (#2164). A popover, not a
+ * layer (`useFilterPopover`): it owns its Escape and outside click, and a pick does not close it,
+ * since it holds four settings. The tooltip on the main part says what is set, so the settings are
+ * never out of sight for a collector about to upload.
+ */
+function AddCardScansButton({
+  busy,
+  onFiles,
+  label,
+  onLabel,
+  profiles,
+  profileId,
+  onProfile,
+  addMode,
+  onAddMode,
+  quickCut,
+  quickCutDisabled,
+  onQuickCut,
+}: {
+  busy: boolean;
+  onFiles: (files: File[]) => void;
+  label: string;
+  onLabel: (label: string) => void;
+  profiles: ScanningSetup["profiles"];
+  profileId: string | null;
+  onProfile: (id: string | null) => void;
+  addMode: AddMode;
+  onAddMode: (mode: string) => void;
+  quickCut: boolean;
+  quickCutDisabled: boolean;
+  onQuickCut: (on: boolean) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const { open, setOpen, pos, triggerRef, menuRef } = useFilterPopover<HTMLButtonElement>();
+  const profile = profiles.find((p) => p.id === profileId);
+  const summary = [
+    label.trim() ? `Named “${label.trim()}”` : "Named after the file",
+    ADD_MODE_LABEL[addMode],
+    profiles.length > 1 && profile ? `${profile.name}, ${profile.nominalDpi} dpi` : null,
+    quickCut ? "Commit detected cuts" : "Cut in the editor",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const base = smallButtonStyle({ disabled: busy, large: true });
+  const fieldLabel: React.CSSProperties = {
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.25rem",
+    fontSize: "0.75rem",
+    fontWeight: 500,
+    color: "var(--color-text-muted)",
+  };
+  return (
+    <span style={{ display: "inline-flex" }}>
+      <Tooltip content={`Choose the scans to add — ${summary}`}>
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={busy}
+          style={{ ...base, borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
+        >
+          <Icon name="scan" size="sm" /> {busy ? "Finding the stamps…" : "Add card scans"}
+        </button>
+      </Tooltip>
+      <Tooltip content="How the next scans are added">
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-label="How the next card scans are added"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          style={{
+            ...smallButtonStyle({ large: true }),
+            borderLeft: "none",
+            borderTopLeftRadius: 0,
+            borderBottomLeftRadius: 0,
+            padding: "0.375rem 0.4rem",
+          }}
+        >
+          <Icon name="caret" size="sm" />
+        </button>
+      </Tooltip>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          // Cleared so choosing the same file twice — after a cut was thrown away — still fires.
+          e.target.value = "";
+          if (files.length > 0) onFiles(files);
+        }}
+      />
+      {pos &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="dialog"
+            aria-label="How the next card scans are added"
+            style={{
+              ...filterMenuStyle(pos, FILTER_MENU_Z_INDEX),
+              width: "20rem",
+              padding: "0.75rem 0.875rem",
+              gap: "0.625rem",
+            }}
+          >
+            <label style={fieldLabel}>
+              Name of the next card
+              <TextInput
+                value={label}
+                onChange={(e) => onLabel(e.target.value)}
+                maxLength={MAX_BATCH_LABEL_LENGTH}
+                // The placeholder names the fallback rather than saying "optional": left blank the
+                // card is not nameless (#603), and a field whose blank state does something says what.
+                placeholder="File name if blank"
+                aria-label="Name for the card being added"
+                style={{ ...LABEL_INPUT_STYLE, width: "100%" }}
+              />
+            </label>
+            <label style={fieldLabel}>
+              The files are
+              <select
+                value={addMode}
+                onChange={(e) => onAddMode(e.target.value)}
+                aria-label="What the card scans being added are"
+                title="Fronts only: each file is a card. Fronts and backs, alternating: the files sorted by name are front, back, front, back — the pairs are shown to check before anything uploads."
+                style={{ ...LABEL_INPUT_STYLE, width: "100%" }}
+              >
+                {ADD_MODES.map((m) => (
+                  <option key={m} value={m}>
+                    {ADD_MODE_LABEL[m]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {profiles.length > 1 && (
+              <label style={fieldLabel}>
+                Scanner
+                <select
+                  value={profileId ?? ""}
+                  onChange={(e) => onProfile(e.target.value || null)}
+                  aria-label="Scanning profile for the scans being added"
+                  title="What the scans you add are scanned with — the measuring tool opens on it. Profiles are set up in Settings → Scanners."
+                  style={{ ...LABEL_INPUT_STYLE, width: "100%" }}
+                >
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}, {p.nominalDpi} dpi
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "0.45rem",
+                fontSize: "0.8125rem",
+                color: "var(--color-text-primary)",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={quickCut}
+                disabled={quickCutDisabled}
+                onChange={(e) => onQuickCut(e.target.checked)}
+                style={{ marginTop: "0.2rem" }}
+              />
+              <span>
+                Commit detected cuts
+                <span
+                  style={{
+                    display: "block",
+                    fontSize: "0.75rem",
+                    color: "var(--color-text-muted)",
+                  }}
+                >
+                  Cut each scan from the boxes found on it as soon as it is ready, without the cut
+                  editor. The card is marked Cut not reviewed, to correct later.
+                </span>
+              </span>
+            </label>
+          </div>,
+          document.body
+        )}
+    </span>
+  );
+}
 
 const ADD_MODE_KEY = "stamporama:scans:addMode";
 const ADD_MODES = ["fronts", "alternating"] as const;
