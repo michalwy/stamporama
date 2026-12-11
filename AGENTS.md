@@ -123,7 +123,7 @@ changed: read it only when changing one of them.
 | Release image, Pi deploy workflow and runner, `update.sh`, version label | [`platform-deployment.md`](docs/agents/platform-deployment.md) |
 | Photos, binary assets, background jobs, retention | [`storage-and-jobs.md`](docs/agents/storage-and-jobs.md) |
 | The `extension/` package, Colnect matcher, marketplace marks | [`extension.md`](docs/agents/extension.md) |
-| `/api/v1`, the operation registry, OpenAPI, the MCP wrapper | [`agent-api.md`](docs/agents/agent-api.md) |
+| `/api/v1`, the operation registry, OpenAPI, the MCP wrapper | [`agent-api.md`](docs/agents/agent-api.md) · [history](docs/agents/agent-api-history.md) |
 | Colnect list sync: mappings, snapshots, the discrepancy report | [`colnect-list-sync.md`](docs/agents/colnect-list-sync.md) |
 | Allegro: API access, sync worklist, profiles, publishing | [`allegro.md`](docs/agents/allegro.md) |
 | Delcampe: platform marker, profiles, Easy Uploader | [`delcampe.md`](docs/agents/delcampe.md) |
