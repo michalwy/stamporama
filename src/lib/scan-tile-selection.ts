@@ -44,7 +44,7 @@
  * selection, which is exactly what #853 was written to prevent.
  */
 
-import { tilesInView, type TileFilter } from "./scan-tile-filter";
+import { tilesInView, type MarksFilter, type TileFilter } from "./scan-tile-filter";
 
 /** A tile as the selection sees it: its id, and what state it is in. */
 export interface SelectableTile {
@@ -68,8 +68,12 @@ export function isSelectableTile(tile: SelectableTile): boolean {
  * state computed from parked tiles the *waiting* chip was hiding, and one press ticked them.
  * `all` makes it the whole batch again, so nothing is lost by there being no unfiltered spelling.
  */
-function boxTiles<T extends SelectableTile>(tiles: readonly T[], filter: TileFilter): T[] {
-  return tilesInView(tiles, filter).filter(isSelectableTile);
+function boxTiles<T extends SelectableTile>(
+  tiles: readonly T[],
+  filter: TileFilter,
+  marks: MarksFilter
+): T[] {
+  return tilesInView(tiles, filter, marks).filter(isSelectableTile);
 }
 
 export type TileBoxState = "on" | "off" | "partial";
@@ -89,9 +93,10 @@ export function toggleTile(selected: ReadonlySet<string>, tileId: string): Set<s
 export function batchBoxState(
   selected: ReadonlySet<string>,
   tiles: readonly SelectableTile[],
-  filter: TileFilter
+  filter: TileFilter,
+  marks: MarksFilter = "all"
 ): TileBoxState {
-  const waiting = boxTiles(tiles, filter);
+  const waiting = boxTiles(tiles, filter, marks);
   if (waiting.length === 0) return "off";
   const ticked = waiting.filter((t) => selected.has(t.id)).length;
   if (ticked === 0) return "off";
@@ -106,11 +111,12 @@ export function batchBoxState(
 export function toggleBatch(
   selected: ReadonlySet<string>,
   tiles: readonly SelectableTile[],
-  filter: TileFilter
+  filter: TileFilter,
+  marks: MarksFilter = "all"
 ): Set<string> {
-  const waiting = boxTiles(tiles, filter);
+  const waiting = boxTiles(tiles, filter, marks);
   const next = new Set(selected);
-  if (batchBoxState(selected, tiles, filter) === "on") {
+  if (batchBoxState(selected, tiles, filter, marks) === "on") {
     for (const t of waiting) next.delete(t.id);
   } else {
     for (const t of waiting) next.add(t.id);
@@ -170,9 +176,10 @@ export function selectedInOrder<T extends SelectableTile>(
 export function selectedInView<T extends SelectableTile>(
   selected: ReadonlySet<string>,
   tiles: readonly T[],
-  filter: TileFilter
+  filter: TileFilter,
+  marks: MarksFilter = "all"
 ): T[] {
-  return selectedInOrder(selected, tilesInView(tiles, filter));
+  return selectedInOrder(selected, tilesInView(tiles, filter, marks));
 }
 
 /**

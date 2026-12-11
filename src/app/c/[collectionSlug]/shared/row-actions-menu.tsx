@@ -41,6 +41,12 @@ export interface RowAction {
   hint?: string;
   /** Draw a divider line above this item (used to set destructive actions apart). */
   separatorBefore?: boolean;
+  /** A small muted caption above this item, naming the run of entries it starts (#3004: *How the
+   * backs were scanned* over the three answers). */
+  heading?: string;
+  /** One answer of a choice the menu holds (#3004): `true` draws a tick where the icon goes, `false`
+   * keeps the slot empty so the answers line up. Left out on an ordinary entry. */
+  checked?: boolean;
 }
 
 const triggerStyle: React.CSSProperties = {
@@ -298,10 +304,16 @@ export function RowActionsMenu({
               };
               const body = (
                 <>
-                  {a.icon != null && (
-                    <span style={iconStyle}>
-                      <Icon name={a.icon} size="sm" />
+                  {a.checked !== undefined ? (
+                    <span style={{ ...iconStyle, color: "var(--color-action-primary)" }}>
+                      {a.checked && <Icon name="check" size="sm" />}
                     </span>
+                  ) : (
+                    a.icon != null && (
+                      <span style={iconStyle}>
+                        <Icon name={a.icon} size="sm" />
+                      </span>
+                    )
                   )}
                   <span style={{ flex: 1 }}>
                     {a.label}
@@ -336,6 +348,21 @@ export function RowActionsMenu({
                       }}
                     />
                   )}
+                  {a.heading && (
+                    <div
+                      style={{
+                        padding: "0.35rem 0.55rem 0.15rem",
+                        fontSize: "0.6875rem",
+                        fontWeight: 600,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.04em",
+                        color: "var(--color-text-muted)",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {a.heading}
+                    </div>
+                  )}
                   {/* An entry that goes somewhere is a real link (#557), so the browser's own
                       new-tab affordances work on it. The click still closes the menu — a
                       cmd-click leaves the menu open over a page that did not move otherwise —
@@ -357,7 +384,8 @@ export function RowActionsMenu({
                   ) : (
                     <button
                       type="button"
-                      role="menuitem"
+                      role={a.checked !== undefined ? "menuitemradio" : "menuitem"}
+                      aria-checked={a.checked}
                       disabled={a.disabled}
                       onClick={(e) => {
                         e.stopPropagation();

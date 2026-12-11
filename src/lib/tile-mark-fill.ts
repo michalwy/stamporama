@@ -10,7 +10,12 @@
  * the server against the stored marks.
  */
 
-import { tilesInView, type FilterableTile, type TileFilter } from "./scan-tile-filter";
+import {
+  tilesInView,
+  type FilterableTile,
+  type MarksFilter,
+  type TileFilter,
+} from "./scan-tile-filter";
 import { isSelectableTile } from "./scan-tile-selection";
 import { unmarkedCounts, type TileMark } from "./tile-marks";
 
@@ -21,8 +26,12 @@ export interface FillableTile extends FilterableTile {
 }
 
 /** One card's tiles a fill reaches: the open fronts the chip is showing. */
-export function fillableTiles<T extends FillableTile>(tiles: readonly T[], filter: TileFilter): T[] {
-  return tilesInView(tiles, filter).filter((t) => t.frontBox != null && isSelectableTile(t));
+export function fillableTiles<T extends FillableTile>(
+  tiles: readonly T[],
+  filter: TileFilter,
+  marks: MarksFilter = "all"
+): T[] {
+  return tilesInView(tiles, filter, marks).filter((t) => t.frontBox != null && isSelectableTile(t));
 }
 
 /** How far one half of a fill reaches: so many tiles, on so many scans. */
@@ -46,14 +55,15 @@ export interface SectionFill {
  */
 export function sectionFill<T extends FillableTile>(
   batches: readonly { tiles: readonly T[] }[],
-  filter: TileFilter
+  filter: TileFilter,
+  marksFilter: MarksFilter = "all"
 ): SectionFill {
   const tileIds: string[] = [];
   const marks: (TileMark | null)[] = [];
   const condition: FillReach = { tiles: 0, scans: 0 };
   const certificate: FillReach = { tiles: 0, scans: 0 };
   for (const batch of batches) {
-    const tiles = fillableTiles(batch.tiles, filter);
+    const tiles = fillableTiles(batch.tiles, filter, marksFilter);
     if (tiles.length === 0) continue;
     const counts = unmarkedCounts(tiles.map((t) => t.mark));
     for (const t of tiles) {

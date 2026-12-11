@@ -10,6 +10,7 @@ import { useScanPreviews, type ScanPreview } from "./use-scan-previews";
 import { scanPreviewTurn } from "@/lib/scan-preview";
 import { usePurchaseScansUi } from "./purchase-ui-state";
 import { Segmented } from "./segmented";
+import { RowActionsMenu } from "./row-actions-menu";
 import { useScanTileSize } from "./use-scan-tile-size";
 import {
   SCAN_TILE_CHROME,
@@ -76,13 +77,17 @@ import { scrollIntoView } from "./motion";
 import { TILE_ARRIVAL_PARAM, tileArrival } from "./tile-arrival";
 import {
   TILE_FILTER_PARAM,
+  effectiveMarksFilter,
   effectiveTileFilter,
   isNarrowed,
+  marksFilterCounts,
   matchesTileFilter,
+  parseMarksFilter,
   parseTileFilter,
   reachesFinishedBatches,
   showsSetAsideBatches,
   tilesInView,
+  type MarksFilter,
   type TileFilter,
 } from "@/lib/scan-tile-filter";
 import { takesDraggedBack } from "@/lib/late-backs";
@@ -483,6 +488,15 @@ export function ScansCard({
   const [pairingFiles, setPairingFiles] = useState<File[] | null>(null);
 
   const batches = data?.batches ?? [];
+  /** The Marks filter (#3004): every card's strip narrowed to the tiles still to be marked, or to
+   * the marked ones, **together with** the chip in force. Remembered with the rest of the card's
+   * view, and retired — derived, not reset — when its choice would show nothing. */
+  const marksCounts = marksFilterCounts(
+    batches.flatMap((b) => b.tiles),
+    filter
+  );
+  const marks = effectiveMarksFilter(parseMarksFilter(scansUi.marks), marksCounts);
+  const marksNarrowed = marks !== "all";
   /** Scans that did not become cards (#1567, #1568): could not be prepared, or never sent because
    * the page sending them closed. A lasting state of the order, so drawn here — what is still on its
    * way is the panel's (#2099). */
@@ -519,7 +533,10 @@ export function ScansCard({
   const drawnBatches = batches
     // A batch with nothing matching the chip has nothing to show under it, and an empty
     // bordered box saying so would be the noise the chip was pressed to get away from.
-    .filter((b) => !filtered || b.tiles.some((t) => matchesTileFilter(t, filter)))
+    .filter(
+      (b) =>
+        (!filtered && !marksNarrowed) || b.tiles.some((t) => matchesTileFilter(t, filter, marks))
+    )
     // Worked-through batches are set aside until asked for — and come back **in place** when
     // they are, never gathered at the end: batch order is card order, and the pile on the desk
     // is in the same order.
@@ -531,7 +548,7 @@ export function ScansCard({
     .filter((b) => showDone || b.doneAt == null || showsSetAsideBatches(filter));
   /** *Mark all unmarked* over every card at once (#2456): each drawn card's open front tiles in
    * view, folded cards included — a fold is not a filter. */
-  const fillAll = sectionFill(drawnBatches, filter);
+  const fillAll = sectionFill(drawnBatches, filter, marks);
   const nothingUnmarkedAnywhere = fillAll.condition.tiles === 0 && fillAll.certificate.tiles === 0;
 
   /**
@@ -553,12 +570,14 @@ export function ScansCard({
   const answerArrival = () => {
     const found = tileArrival(requestedTileId, batches, {
       filter,
+      marks,
       showDone,
       isExpanded: expansion.isExpanded,
     });
     if (!found) return;
     const patch: Partial<typeof scansUi> = {};
     if (found.clearFilter) patch.filter = "all";
+    if (found.clearMarks) patch.marks = "all";
     if (found.showDone) patch.showDone = true;
     if (found.expand) patch.batches = { ...scansUi.batches, [String(found.batchNo)]: true };
     if (Object.keys(patch).length > 0) patchScansUi(patch);
@@ -615,7 +634,7 @@ export function ScansCard({
    * over `allTiles` because it answers a different question — *does this tile still exist*, not
    * *is it on screen*.
    */
-  const selectedTiles = selectedInView(live, allTiles, filter);
+  const selectedTiles = selectedInView(live, allTiles, filter, marks);
   /**
    * Each ticked tile's turn (#1220) — its place in the order it was ticked, among the ticked tiles in
    * view. Drawn in its tick box while ticking, because identifying a set as one issue's stamps hands
@@ -1394,6 +1413,34 @@ export function ScansCard({
             />
           </Tooltip>
         )}
+        {/* **Marks** (#3004) — every card's strip narrowed to the tiles still to be marked, or to
+            the marked ones, while a card's condition is being marked. Beside *Show* because it is
+            the same kind of answer: how every card is looked at. Each side counts what it would
+            show, and a side that would show nothing retires to All by itself; the control is
+            greyed out rather than hidden while no tile can be marked. Not over the pull list, whose
+            tiles can no longer be marked. */}
+        {open && scanSheetCount > 0 && !reachesFinishedBatches(filter) && (
+          <Tooltip content="Show only the tiles still to be identified that have no condition marked, or only those that have one. Copies and discarded tiles cannot be marked, so they hide under either.">
+            <Segmented<MarksFilter>
+              inline
+              label="Marks"
+              value={marks}
+              disabled={marksCounts.unmarked + marksCounts.marked === 0}
+              onChange={(next) => patchScansUi({ marks: next })}
+              options={[
+                { value: "all", label: "All" },
+                {
+                  value: "unmarked",
+                  label: <MarksOptionLabel text="Unmarked" count={marksCounts.unmarked} />,
+                },
+                {
+                  value: "marked",
+                  label: <MarksOptionLabel text="Marked" count={marksCounts.marked} />,
+                },
+              ]}
+            />
+          </Tooltip>
+        )}
         {/* **Mark all unmarked, on every scan** (#2456) — a stockbook of MNH is many cards of one
             condition, and the per-card pick repeated on each of them is the same answer given nine
             times. The per-card rule over every card drawn (`sectionFill`), greyed out rather than
@@ -1410,7 +1457,7 @@ export function ScansCard({
             disabled={pending || detecting || nothingUnmarkedAnywhere}
             ariaLabel="Mark all unmarked tiles on every scan"
             hint={sectionUnmarkedHint(fillAll, {
-              hiddenByChip: filtered,
+              hiddenByChip: filtered || marksNarrowed,
               preparing: preparingCount,
             })}
             triggerStyle={smallButtonStyle({
@@ -1655,6 +1702,7 @@ export function ScansCard({
           batch={batch}
           collectionId={collectionId}
           filter={filter}
+          marks={marks}
           // A batch is folded shut when it has no work left in it (`useBatchExpansion`), which is
           // true of nearly every batch the discards chip selects — so under it the batches it chose
           // are drawn open and lose their caret (#853). The rule is not overruled and nothing is
@@ -1673,7 +1721,9 @@ export function ScansCard({
           // The whole batch, and the chip that says how much of it is on screen (#863): a box
           // over "everything here" means everything the filter is showing, so a press under the
           // *waiting* chip cannot tick — or untick — the parked pieces it is hiding.
-          onToggleBatchSelection={() => setSelected((s) => toggleBatch(s, batch.tiles, filter))}
+          onToggleBatchSelection={() =>
+            setSelected((s) => toggleBatch(s, batch.tiles, filter, marks))
+          }
           busy={pending || detecting}
           detecting={detecting}
           onReview={(sheet, frontTileCount) => void openProposed(sheet, frontTileCount)}
@@ -2548,6 +2598,7 @@ function BatchSection({
   batch,
   collectionId,
   filter,
+  marks,
   pinnedOpen,
   expanded,
   onToggleExpanded,
@@ -2582,6 +2633,8 @@ function BatchSection({
   collectionId: string;
   /** What the whole card is narrowed to, applied to this batch's tiles. */
   filter: TileFilter;
+  /** The Marks filter (#3004), ANDed with `filter`. */
+  marks: MarksFilter;
   /** Held open regardless of `expanded`, with no caret (#853). The discards chip selects batches
    * that are almost all finished with, and a finished batch is folded shut — so a pull list that
    * honoured the fold would be a column of one-line headers with the tiles it was pressed for
@@ -2666,7 +2719,7 @@ function BatchSection({
    * that is called something. */
   const [naming, setNaming] = useState(false);
 
-  const shown = tilesInView(batch.tiles, filter);
+  const shown = tilesInView(batch.tiles, filter, marks);
   const frontTiles = shown.filter((t) => t.frontBox != null);
   const backOnly = shown.filter((t) => t.frontBox == null);
   // The pieces the **card** holds, whatever the chip is showing — which is a different question
@@ -2691,7 +2744,7 @@ function BatchSection({
   const selectableCount = shown.filter(isSelectableTile).length;
   // What *Mark all unmarked* reaches (#1556): the card's open front tiles **in view** — the rule
   // the section header's fill over every card reads too (#2456, `tile-mark-fill.ts`).
-  const fillable = fillableTiles(batch.tiles, filter);
+  const fillable = fillableTiles(batch.tiles, filter, marks);
   const unmarked = unmarkedCounts(fillable.map((t) => t.mark));
   const nothingUnmarked = unmarked.condition === 0 && unmarked.certificate === 0;
   // The retention sweep has taken this batch's scans (#578). The tiles are all still here — what is
@@ -2702,6 +2755,13 @@ function BatchSection({
   // Why this card cannot be deleted yet, or null (#1218) — the server's own sentence, from the
   // same rule, so the hint and a refusal can never disagree.
   const deletionRefusal = batchDeletionRefusal(batch.batchNo, batchDeletion(batch.tiles));
+  /** Whether a tile on the card is not a copy yet — a re-cut keeps the copies (#2055), so a card of
+   * nothing else has nothing left for it to cut. */
+  const hasOpenTile = batch.tiles.some((t) => !isLockedTile(t));
+  /** Whether the card can be cut again — by *Re-cut*, or by a commit in *Review the cut* (#2164). */
+  const canRecut = hasOpenTile && !scansPurged;
+  /** The file picker behind *Replace back scan…* in the Back scan menu (#1915, #3004). */
+  const replaceBackInput = useRef<HTMLInputElement>(null);
 
   const editorSheet = (sheet: ScanSheetData): ScanCutEditorSheet =>
     editorSheetOf(batch, sheet);
@@ -2748,7 +2808,7 @@ function BatchSection({
             drawn over the pull list (#853): none of the squares there has a box. */}
         {open && selectableCount > 0 && !reachesFinishedBatches(filter) && (
           <TickBox
-            state={batchBoxState(selected, batch.tiles, filter)}
+            state={batchBoxState(selected, batch.tiles, filter, marks)}
             label={`Select the ${selectableCount} tile${selectableCount === 1 ? "" : "s"} still to be identified in batch ${batch.batchNo}`}
             disabled={busy}
             onToggle={onToggleBatchSelection}
@@ -2780,7 +2840,52 @@ function BatchSection({
         <BatchKind kind={batch.kind} busy={busy} onSet={onSetKind} />
         {/* Cut from its detected boxes with no editor (#2164). On the batch line, which is the
             whole of a folded batch, so the mark is never behind a caret. */}
-        {batch.cutUnreviewed && <span style={WARNING_CHIP}>Cut not reviewed</span>}
+        {/* …with its two answers inside it (#3004), so the question and the way to settle it are one
+            thing: the eye opens the editor on the committed boxes (#2164) — only a commit there
+            re-cuts, so looking costs nothing — and the tick says the cut stands. The answers fold
+            away with the tiles; the eye is not offered where a re-cut cannot happen (a card of
+            nothing but copies, or a swept scan), where the tick alone is left. */}
+        {batch.cutUnreviewed && (
+          <CutReviewChip
+            busy={busy}
+            onReview={open && batch.front?.cut && canRecut ? () =>
+                onReviewCut({
+                  sheet: editorSheet(batch.front!),
+                  // The re-cut's own previous boxes, marks and all — see Re-cut below.
+                  initialBoxes: frontTilesHeld.flatMap((t) =>
+                    t.frontBox && !isLockedTile(t)
+                      ? [{ ...t.frontBox, mark: t.mark, markedAt: t.markedAt }]
+                      : []
+                  ),
+                  frontTileCount: null,
+                  review: {
+                    batchNo: batch.batchNo,
+                    back: batch.back?.cut
+                      ? {
+                          sheet: editorSheet(batch.back),
+                          // A paired tile's mark is the front box's, so only a back on no tile
+                          // carries its own back into the back's cut.
+                          initialBoxes: batch.tiles.flatMap((t) =>
+                            t.backBox && !isLockedTile(t)
+                              ? [
+                                  t.frontBox == null
+                                    ? { ...t.backBox, mark: t.mark, markedAt: t.markedAt }
+                                    : { ...t.backBox },
+                                ]
+                              : []
+                          ),
+                        }
+                      : null,
+                    copiesWithoutBack: batch.tiles.filter(
+                      (t) => isLockedTile(t) && t.frontBox != null && t.backBox == null
+                    ).length,
+                    asks: batch.tiles.some((t) => t.state === "parked" || t.state === "discarded"),
+                  },
+                })
+               : null}
+            onAccept={open ? onAcceptCut : null}
+          />
+        )}
         <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
           {held} {held === 1 ? "tile" : "tiles"}
           {backOnly.length > 0 && ` · ${backOnly.length} unpaired ${backOnly.length === 1 ? "back" : "backs"}`}
@@ -2894,65 +2999,88 @@ function BatchSection({
             {detecting ? "Finding the stamps…" : "Review the back cut"}
           </SmallButton>
         )}
-        {/* **Review the cut** (#2164) opens the editor on what detection committed, and only a
-            commit re-cuts — so looking costs nothing. Not where a re-cut cannot happen: a card of
-            nothing but copies, or a scan the sweep has taken; *The cut is fine* is left there. */}
-        {open &&
-          batch.cutUnreviewed &&
-          batch.front?.cut &&
-          batch.tiles.some((t) => !isLockedTile(t)) &&
-          !scansPurged && (
-            <SmallButton
-              onClick={() =>
-                onReviewCut({
-                  sheet: editorSheet(batch.front!),
-                  // The re-cut's own previous boxes, marks and all — see Re-cut below.
-                  initialBoxes: frontTilesHeld.flatMap((t) =>
-                    t.frontBox && !isLockedTile(t)
-                      ? [{ ...t.frontBox, mark: t.mark, markedAt: t.markedAt }]
-                      : []
-                  ),
-                  frontTileCount: null,
-                  review: {
-                    batchNo: batch.batchNo,
-                    back: batch.back?.cut
-                      ? {
-                          sheet: editorSheet(batch.back),
-                          // A paired tile's mark is the front box's, so only a back on no tile
-                          // carries its own back into the back's cut.
-                          initialBoxes: batch.tiles.flatMap((t) =>
-                            t.backBox && !isLockedTile(t)
-                              ? [
-                                  t.frontBox == null
-                                    ? { ...t.backBox, mark: t.mark, markedAt: t.markedAt }
-                                    : { ...t.backBox },
-                                ]
-                              : []
-                          ),
-                        }
-                      : null,
-                    copiesWithoutBack: batch.tiles.filter(
-                      (t) => isLockedTile(t) && t.frontBox != null && t.backBox == null
-                    ).length,
-                    asks: batch.tiles.some((t) => t.state === "parked" || t.state === "discarded"),
+        {/* **Back scan** (#3004): how the backs were scanned (#1555) — changing it pairs them again —
+            and the two corrections of a wrong back (#1915), in one labelled menu once a back is
+            here. Before that, the select and *Add back scan* above are the next step and stay on
+            the line. Replacing or removing is not offered while another back of this batch is on
+            its way, which would land on the batch the removal just emptied. */}
+        {open && batch.back && (
+          <>
+            <RowActionsMenu
+              ariaLabel={`Back scan of batch ${batch.batchNo}`}
+              trigger={{
+                icon: "scan",
+                label: "Back scan",
+                style: smallButtonStyle({}),
+                hint: "How the backs were scanned — changing it pairs the backs again; pairs made by hand are kept — and replacing or removing the back scan.",
+              }}
+              actions={[
+                ...BACK_TURNOVERS.map((t, i) => ({
+                  key: `turnover-${t}`,
+                  label: BACK_TURNOVER_LABEL[t],
+                  heading: i === 0 ? "How the backs were scanned" : undefined,
+                  checked: batch.back?.turnover === t,
+                  disabled: busy,
+                  onSelect: () => {
+                    if (t !== batch.back?.turnover) onSetTurnover(t);
                   },
-                })
-              }
-              disabled={busy}
-            >
-              <Icon name="visible" size="sm" /> Review the cut
-            </SmallButton>
-          )}
-        {open && batch.cutUnreviewed && (
-          <SmallButton onClick={onAcceptCut} disabled={busy}>
-            <Icon name="check" size="sm" /> The cut is fine
-          </SmallButton>
+                })),
+                {
+                  key: "replace-back",
+                  label: "Replace back scan…",
+                  icon: "scan" as const,
+                  separatorBefore: true,
+                  disabled: busy || backOnItsWay,
+                  hint: backOnItsWay ? "Another back scan of this card is on its way" : undefined,
+                  onSelect: () => replaceBackInput.current?.click(),
+                },
+                {
+                  key: "remove-back",
+                  label: "Remove back scan",
+                  icon: "delete" as const,
+                  danger: true,
+                  disabled: busy || backOnItsWay,
+                  hint: backOnItsWay ? "Another back scan of this card is on its way" : undefined,
+                  onSelect: onRemoveBack,
+                },
+              ]}
+            />
+            <input
+              ref={replaceBackInput}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                // Cleared so choosing the same file twice still fires.
+                e.target.value = "";
+                if (file) onReplaceBack(file);
+              }}
+            />
+          </>
         )}
-        {/* Not on a card where every tile is a copy (#2055): a re-cut keeps those, so there is
-            nothing left for it to cut. */}
-        {open && batch.tiles.some((t) => !isLockedTile(t)) && !scansPurged && (
-          <SmallButton
-            onClick={() =>
+        {/* **The card's own ⋮** (#3004): Re-cut, and Delete batch set apart below it. Both act on
+            the whole card and are reached for rarely, so they leave the line. An entry that cannot
+            act is greyed with the reason rather than hidden (#273): a card of nothing but copies
+            has nothing for a re-cut to cut (#2055), a swept scan cannot be cut again (#578), and a
+            card with copies made and a tile still open cannot be deleted yet (#1218). The menu
+            folds away with the tiles, as the buttons did: a destructive click over a card the
+            collector cannot see is what the fold prevents. */}
+        {open && (
+          <RowActionsMenu
+            ariaLabel={`More actions for batch ${batch.batchNo}`}
+            actions={[
+              {
+                key: "recut",
+                label: "Re-cut…",
+                icon: "refresh",
+                disabled: busy || !canRecut,
+                hint: scansPurged
+                  ? "The scan was deleted after the card was finished, so it cannot be cut again"
+                  : !hasOpenTile
+                    ? "Every tile on this card is a copy, so there is nothing left to cut"
+                    : undefined,
+                onSelect: () =>
               onRecut(
                 batch.front
                   ? {
@@ -2975,37 +3103,20 @@ function BatchSection({
                     }
                   : null
               )
-            }
-            disabled={busy}
-          >
-            <Icon name="refresh" size="sm" /> Re-cut
-          </SmallButton>
-        )}
-        {/* **A wrong back is not stuck** (#1915). Beside Re-cut, since both correct the cut rather
-            than the pieces; neither touches the front, its cut or its tiles. Not while another back
-            of this batch is on its way, which would land on the batch the removal just emptied. */}
-        {open && batch.back && !backOnItsWay && (
-          <>
-            <UploadButton
-              label="Replace back scan…"
-              small
-              busy={busy}
-              onFiles={([file]) => onReplaceBack(file)}
-            />
-            <SmallButton onClick={onRemoveBack} disabled={busy}>
-              <Icon name="delete" size="sm" /> Remove back scan
-            </SmallButton>
-          </>
-        )}
-        {/* Greyed out rather than hidden when copies have been made from the card and a tile on
-            it is still open (#1218), with the reason in the hint — a button that vanished would
-            leave the collector wondering how a card is ever deleted at all. */}
-        {open && (
-          <Tooltip content={deletionRefusal}>
-            <SmallButton onClick={onDelete} disabled={busy || deletionRefusal != null} danger>
-              <Icon name="delete" size="sm" /> Delete batch
-            </SmallButton>
-          </Tooltip>
+            ,
+              },
+              {
+                key: "delete",
+                label: "Delete batch",
+                icon: "delete",
+                danger: true,
+                separatorBefore: true,
+                disabled: busy || deletionRefusal != null,
+                hint: deletionRefusal ?? undefined,
+                onSelect: onDelete,
+              },
+            ]}
+          />
         )}
       </div>
 
@@ -3318,6 +3429,83 @@ const PRESSABLE_CHIP: React.CSSProperties = {
 };
 
 /** The fronts / backs switch (#2350), the same two answers for the section and for a card. */
+/**
+ * *Cut not reviewed* with its two answers inside it (#2164, #3004): an eye that opens the editor on
+ * the committed boxes, and a tick that says the cut stands. Icons with their names in the tooltip
+ * and the accessible name, so the pair costs the width of a chip and not of two sentences. Either
+ * answer is left out where it is not offered (`null`), and the chip alone stays — on a folded batch
+ * it is the whole of it.
+ */
+function CutReviewChip({
+  busy,
+  onReview,
+  onAccept,
+}: {
+  busy: boolean;
+  onReview: (() => void) | null;
+  onAccept: (() => void) | null;
+}) {
+  const answer = (label: string, icon: "visible" | "check", onClick: () => void) => (
+    <Tooltip content={label}>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={onClick}
+        disabled={busy}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          alignSelf: "stretch",
+          padding: "0 0.4rem",
+          border: "none",
+          borderLeft: "1px solid var(--color-warning-border, var(--color-border))",
+          background: "var(--color-bg-elevated)",
+          color: "var(--color-text-secondary)",
+          cursor: busy ? "not-allowed" : "pointer",
+          opacity: busy ? 0.5 : 1,
+        }}
+      >
+        <Icon name={icon} size="sm" />
+      </button>
+    </Tooltip>
+  );
+  return (
+    <span
+      style={{
+        ...WARNING_CHIP,
+        padding: 0,
+        overflow: "hidden",
+        alignItems: "stretch",
+      }}
+    >
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "0.25rem",
+          padding: "0.125rem 0.5rem",
+        }}
+      >
+        <Icon name="warning" size="sm" /> Cut not reviewed
+      </span>
+      {onReview && answer("Review the cut", "visible", onReview)}
+      {onAccept && answer("The cut is fine", "check", onAccept)}
+    </span>
+  );
+}
+
+/** One side of the Marks filter (#3004), with what it would show. */
+function MarksOptionLabel({ text, count }: { text: string; count: number }) {
+  return (
+    <>
+      {text}
+      <span style={{ marginLeft: "0.3rem", opacity: 0.7, fontVariantNumeric: "tabular-nums" }}>
+        {count}
+      </span>
+    </>
+  );
+}
+
 const TILE_SIDE_OPTIONS: { value: TileSide; label: string }[] = [
   { value: "front", label: "Fronts" },
   { value: "back", label: "Backs" },

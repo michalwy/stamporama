@@ -58,6 +58,8 @@ export interface PurchaseUiState {
     batches: Record<string, boolean>;
     side: TileSide;
     cardSides: Record<string, TileSide>;
+    /** The Marks filter (#3004): `all`, `unmarked` or `marked`. */
+    marks: string;
   };
 }
 
@@ -77,6 +79,7 @@ export const EMPTY_PURCHASE_UI_STATE: PurchaseUiState = Object.freeze({
     batches: {},
     side: "front",
     cardSides: {},
+    marks: "all",
   }),
 }) as PurchaseUiState;
 
@@ -192,6 +195,7 @@ export function parsePurchaseUiState(raw: string | null): PurchaseUiState {
       batches: scalarMap(scans.batches, isBoolean),
       side: isTileSide(scans.side) ? scans.side : "front",
       cardSides: scalarMap(scans.cardSides, isTileSide),
+      marks: typeof scans.marks === "string" ? scans.marks : "all",
     },
   };
 }
@@ -210,7 +214,8 @@ export function isEmptyPurchaseUiState(state: PurchaseUiState): boolean {
     state.scans.filter === "all" &&
     Object.keys(state.scans.batches).length === 0 &&
     state.scans.side === "front" &&
-    Object.keys(state.scans.cardSides).length === 0
+    Object.keys(state.scans.cardSides).length === 0 &&
+    state.scans.marks === "all"
   );
 }
 

@@ -32,6 +32,9 @@ export interface FilterableTile {
   state: string;
   /** Whether the card the tile is on carries *Cut not reviewed* (#2164). Absent reads as no. */
   cutUnreviewed?: boolean;
+  /** The tile's mark (#1550), read by the Marks filter (#3004) for its condition alone. Absent reads
+   * as unmarked. */
+  mark?: { conditionId?: string | null } | null;
 }
 
 export type TileFilter = "all" | "waiting" | "parked" | "discarded" | "unreviewed";
@@ -65,7 +68,15 @@ export function parseTileFilter(raw: string | null | undefined): TileFilter {
   return TILE_FILTERS.find((f) => f === raw) ?? "all";
 }
 
-export function matchesTileFilter(tile: FilterableTile, filter: TileFilter): boolean {
+export function matchesTileFilter(
+  tile: FilterableTile,
+  filter: TileFilter,
+  marks: MarksFilter = "all"
+): boolean {
+  return matchesMarksFilter(tile, marks) && matchesChip(tile, filter);
+}
+
+function matchesChip(tile: FilterableTile, filter: TileFilter): boolean {
   switch (filter) {
     case "all":
       return true;
@@ -100,9 +111,10 @@ export function matchesTileFilter(tile: FilterableTile, filter: TileFilter): boo
  */
 export function tilesInView<T extends FilterableTile>(
   tiles: readonly T[],
-  filter: TileFilter
+  filter: TileFilter,
+  marks: MarksFilter = "all"
 ): T[] {
-  return tiles.filter((t) => matchesTileFilter(t, filter));
+  return tiles.filter((t) => matchesTileFilter(t, filter, marks));
 }
 
 /**
@@ -152,4 +164,73 @@ export function reachesFinishedBatches(filter: TileFilter): boolean {
  */
 export function showsSetAsideBatches(filter: TileFilter): boolean {
   return reachesFinishedBatches(filter) || filter === "unreviewed";
+}
+
+// ── The Marks filter (#3004) ─────────────────────────────────────────────────────────────────────
+
+/**
+ * *Show only the tiles still to be marked, or only the marked ones* (#3004) — the section header's
+ * second narrowing, beside the chips and **ANDed** with them rather than one more chip: *3 cuts not
+ * reviewed* and *Unmarked* are two questions asked at once, which a single-valued chip cannot hold.
+ *
+ * **Marked means a condition is marked.** The condition is what a card is marked for and what
+ * *Mark all unmarked* fills first; a certificate, a fault or a tag alone does not make a tile
+ * marked. And only a tile a mark can still seed (#1550) — waiting or parked — is either: a copy or a
+ * discard hides under both, since neither can be marked any more and the filter is a worklist for
+ * marking.
+ */
+export type MarksFilter = "all" | "unmarked" | "marked";
+
+export const MARKS_FILTERS: readonly MarksFilter[] = ["all", "unmarked", "marked"];
+
+/** A stored choice read back; anything unrecognised is the unnarrowed strip. */
+export function parseMarksFilter(raw: unknown): MarksFilter {
+  return MARKS_FILTERS.find((f) => f === raw) ?? "all";
+}
+
+/** Whether a mark can still be given to this tile — the two outstanding states. */
+function markable(tile: FilterableTile): boolean {
+  return tile.state === "unidentified" || tile.state === "parked";
+}
+
+export function isMarkedTile(tile: FilterableTile): boolean {
+  return Boolean(tile.mark?.conditionId);
+}
+
+export function matchesMarksFilter(tile: FilterableTile, marks: MarksFilter): boolean {
+  switch (marks) {
+    case "all":
+      return true;
+    case "unmarked":
+      return markable(tile) && !isMarkedTile(tile);
+    case "marked":
+      return markable(tile) && isMarkedTile(tile);
+  }
+}
+
+/** How many tiles each side of the Marks filter would show, under the chip in force. */
+export function marksFilterCounts(
+  tiles: readonly FilterableTile[],
+  filter: TileFilter
+): { unmarked: number; marked: number } {
+  let unmarked = 0;
+  let marked = 0;
+  for (const t of tiles) {
+    if (!matchesTileFilter(t, filter)) continue;
+    if (matchesMarksFilter(t, "unmarked")) unmarked += 1;
+    else if (matchesMarksFilter(t, "marked")) marked += 1;
+  }
+  return { unmarked, marked };
+}
+
+/** The Marks narrowing in force: **it retires with what it counts**, as a chip does, so marking the
+ * last unmarked tile does not leave the strip narrowed to nothing. Derived, not reset, so the choice
+ * is still there when the count comes back. */
+export function effectiveMarksFilter(
+  choice: MarksFilter,
+  counts: { unmarked: number; marked: number }
+): MarksFilter {
+  if (choice === "unmarked" && counts.unmarked === 0) return "all";
+  if (choice === "marked" && counts.marked === 0) return "all";
+  return choice;
 }
