@@ -29,7 +29,8 @@ You are the **single router**. Threads never talk to each other; only you start 
   in so many words.
 - **Backlog review** (`docs/agents/backlog-review.md`). Start **one cloud thread per ready issue** —
   one with no open *Depends on* — highest priority first, product before process, **without asking
-  the owner**, and **never more than 3 threads at once**. Issues that share a file go to one thread,
+  the owner**. There is **no cap on parallel threads**; start as many as are ready (the owner,
+  2026-12-11). Issues that share a file go to one thread,
   and so do **small, related issues from the same area**. Never start two issues that each add a
   database migration at once. **After every merge or closed issue**, check what became ready and
   start it. Suggest a release when a batch is worth shipping; never cut one.

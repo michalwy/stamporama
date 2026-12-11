@@ -50,7 +50,7 @@ needed**, because threads act under the owner's GitHub account and GitHub refuse
 
 The same issue set the other usage rules: a thread waits for CI with one call
 (`scripts/ci/wait-for-checks.sh`) instead of a model turn per poll; a final reply is at most five
-lines; small related issues share a thread; at most three threads run at once.
+lines; small related issues share a thread; at most three threads ran at once (limit lifted by the owner, 2026-12-11).
 
 ## Cloud threads
 
