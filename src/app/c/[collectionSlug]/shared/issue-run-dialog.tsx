@@ -104,6 +104,8 @@ import {
 } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { catalogValueSubjectKey } from "@/lib/intake-catalog-value";
 import { HeldCopiesCompareDialog } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/held-copies-compare-dialog";
+import { compareLocation, entriesAsSummaries } from "@/lib/held-copies";
+import { buildLocationPath } from "@/lib/location-path";
 import { IntakeHoldingsLine } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-holdings-line";
 import { ReplacesButton } from "@/app/c/[collectionSlug]/inventory/replacements/replaces-field";
 import { REPLACING_DISPOSITION } from "@/lib/replacement-rules";
@@ -2645,6 +2647,30 @@ export function IssueRunDialog({
             // A run's tiles are not identified yet, so none has a copy of its own to leave out.
             excludeItemId={null}
             pieces={[inRun[comparingIndex]]}
+            // The row's answers as they stand, line by line beside the held copy's (#3012).
+            pieceDetails={(() => {
+              const d = resolved[comparingIndex];
+              return {
+                conditionId: d.conditionId || null,
+                certificateStatusId: d.certificateStatusId || null,
+                format: formats.find((f) => f.id === d.formatId)?.name ?? null,
+                // A marked fault arrives as its id alone: named from the dictionary.
+                faults: entriesAsSummaries(
+                  faultsOf(inRun[comparingIndex]).flatMap((f) => {
+                    if (f.id === null) return [f];
+                    const fault = faultDictionary?.find((x) => x.id === f.id);
+                    return fault ? [{ id: fault.id, name: fault.name }] : [];
+                  }),
+                ),
+                tags: entriesAsSummaries(
+                  namedTags(tagsOf(inRun[comparingIndex])),
+                ),
+                location: compareLocation(
+                  buildLocationPath(locations, d.location.locationId || null),
+                  d.location.locationRef,
+                ),
+              };
+            })()}
             previews={[]}
             scanning={scanning}
             // The row's own *Replaces…*, from the comparison where the choice is made (#2883).

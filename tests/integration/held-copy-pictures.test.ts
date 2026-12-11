@@ -160,6 +160,65 @@ describe("the held copies of a stamp, as pictures to compare (#1207)", () => {
     }
   });
 
+  it("carries each copy's details for the line-by-line comparison (#3012)", async () => {
+    const parent = await prisma.location.create({
+      data: { collectionId, name: "Cabinet", code: "C", assignable: false },
+    });
+    const book = await prisma.location.create({
+      data: {
+        collectionId,
+        name: "Stockbook 1",
+        code: "S1",
+        parentId: parent.id,
+        assignable: true,
+      },
+    });
+    const format = await prisma.stampFormat.create({
+      data: { collectionId, name: "Pair", abbreviation: "pr", sortOrder: 0 },
+    });
+    const thin = await prisma.fault.create({ data: { collectionId, name: "Thin", sortOrder: 1 } });
+    const crease = await prisma.fault.create({ data: { collectionId, name: "Crease", sortOrder: 0 } });
+    const tag = await prisma.tag.create({ data: { collectionId, name: "Centred", color: null } });
+    try {
+      await prisma.item.update({
+        where: { id: filedId },
+        data: {
+          formatId: format.id,
+          locationId: book.id,
+          locationRef: "A-04-2",
+          faults: { create: [{ faultId: thin.id }, { faultId: crease.id }] },
+          tags: { create: [{ tagId: tag.id }] },
+        },
+      });
+      const copies = await listHeldCopyPictures(userId, collectionId, stampId, null);
+      const filed = copies.find((c) => c.id === filedId)!;
+      assert.equal(filed.format, "Pair");
+      assert.deepEqual(filed.faults, [
+        { id: crease.id, name: "Crease" },
+        { id: thin.id, name: "Thin" },
+      ]);
+      assert.deepEqual(filed.tags, [{ id: tag.id, name: "Centred", color: null }]);
+      assert.equal(filed.location, "Cabinet › Stockbook 1 · A-04-2");
+      const bare = copies.find((c) => c.id === noPictureId)!;
+      assert.deepEqual(
+        [bare.format, bare.faults, bare.tags, bare.location],
+        [null, [], [], null]
+      );
+    } finally {
+      await prisma.itemFault.deleteMany({ where: { itemId: filedId } });
+      await prisma.itemTag.deleteMany({ where: { itemId: filedId } });
+      await prisma.item.update({
+        where: { id: filedId },
+        data: { formatId: null, locationId: null, locationRef: null },
+      });
+      await prisma.fault.deleteMany({ where: { collectionId } });
+      await prisma.tag.deleteMany({ where: { collectionId } });
+      await prisma.stampFormat.deleteMany({ where: { collectionId } });
+      await prisma.location.deleteMany({ where: { collectionId, parentId: { not: null } } });
+      await prisma.location.deleteMany({ where: { collectionId } });
+    }
+  });
+
   it("lists the same copies the holdings line counts", async () => {
     const copies = await listHeldCopyPictures(userId, collectionId, stampId, null);
     const rows = (await countHeldCopyRowsByStamp(collectionId, [stampId])).get(stampId) ?? [];

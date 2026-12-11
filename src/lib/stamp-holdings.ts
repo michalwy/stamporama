@@ -2,12 +2,16 @@ import "server-only";
 import { prisma } from "./db";
 import { countHeldCopyRowsByStamp, heldCopiesWhere } from "./copy-counts";
 import {
+  compareLocation,
   tracePhotoScan,
   type ConsumedTileSide,
   type HeldCopyPhoto,
   type HeldCopyPicture,
   type HeldCopyRow,
 } from "./held-copies";
+import { FAULT_SUMMARY_SELECT, orderFaultSummaries } from "./faults";
+import { buildLocationPath } from "./location-path";
+import { orderTagSummaries, TAG_SUMMARY_SELECT } from "./tags";
 import { measureFrameOf, PHOTO_FRAME_SELECT, sortPhotos } from "./photos";
 import { asQuarterTurn, turnedSize } from "./tile-turn";
 import { loadStampWantSummaries, type StampWantSummary } from "./wants";
@@ -92,6 +96,12 @@ export async function listHeldCopyPictures(
       inCollection: true,
       forSale: true,
       forTrade: true,
+      // What the comparison lists beside the picture, line by line with the piece (#3012).
+      format: { select: { name: true } },
+      faults: FAULT_SUMMARY_SELECT,
+      tags: TAG_SUMMARY_SELECT,
+      locationId: true,
+      locationRef: true,
       photos: {
         select: { id: true, role: true, title: true, sortOrder: true, ...PHOTO_FRAME_SELECT },
       },
@@ -113,6 +123,12 @@ export async function listHeldCopyPictures(
     },
     orderBy: { itemNo: "asc" },
   });
+  const locations = rows.some((r) => r.locationId)
+    ? await prisma.location.findMany({
+        where: { collectionId },
+        select: { id: true, name: true, parentId: true },
+      })
+    : [];
   return rows.flatMap((row) => {
     // A piece has no condition and is no copy of the stamp (#2383); `heldCopiesWhere` left it out.
     if (row.conditionId === null) return [];
@@ -126,6 +142,10 @@ export async function listHeldCopyPictures(
       inCollection: row.inCollection,
       forSale: row.forSale,
       forTrade: row.forTrade,
+      format: row.format?.name ?? null,
+      faults: orderFaultSummaries(row.faults),
+      tags: orderTagSummaries(row.tags),
+      location: compareLocation(buildLocationPath(locations, row.locationId), row.locationRef),
       // Narrowed as the copy list narrows them (`items.ts`): a copy's reserved slots are front and back.
       photos: row.photos
         .map((p): HeldCopyPhoto => {

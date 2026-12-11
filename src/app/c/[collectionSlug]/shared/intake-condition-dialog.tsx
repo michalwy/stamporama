@@ -149,6 +149,8 @@ import {
   type TagSeed,
 } from "@/lib/tile-marks";
 import type { FaultEntry } from "@/lib/fault-entry";
+import { compareLocation, entriesAsSummaries } from "@/lib/held-copies";
+import { buildLocationPath } from "@/lib/location-path";
 import { tagEntryKey, type TagEntry } from "@/lib/tag-entry";
 import { FaultEntryField } from "./fault-entry-field";
 import { InfoHint } from "./info-hint";
@@ -796,6 +798,14 @@ function IntakeConditionDialog({
     return fault ? [{ id: fault.id, name: fault.name }] : [];
   });
   const [tagsOrigin, setTagsOrigin] = useState(seeds.tags.origin);
+  // The faults, tags and ref as the fields hold them now — the fields are uncontrolled, so these are
+  // their echoes, read only by *Compare with the copies you hold* to show the piece's details beside
+  // the held copy's (#3012). Null until a field is changed: then it holds what it was seeded with.
+  const [faultsNow, setFaultsNow] = useState<FaultEntry[] | null>(null);
+  const [tagsNow, setTagsNow] = useState<TagEntry[] | null>(null);
+  const [locationRefNow, setLocationRefNow] = useState(
+    prefill?.locationRef ?? "",
+  );
   // The value modifier (#2398), asked where the faults are: empty as the step opens, never the last
   // tile's — a modifier belongs to one piece, as a fault does. What parses is valued as it is typed.
   const [modifierDraft, setModifierDraft] = useState<ValueModifierDraft>(
@@ -2016,6 +2026,7 @@ function IntakeConditionDialog({
                             hint={null}
                             disabled={isPending}
                             onChange={(entries) => {
+                              setFaultsNow(entries);
                               const ids = entries.map(
                                 (e) => e.id ?? `new:${e.name}`,
                               );
@@ -2055,6 +2066,7 @@ function IntakeConditionDialog({
                             hint={null}
                             disabled={isPending}
                             onChange={(entries) => {
+                              setTagsNow(entries);
                               if (
                                 !sameFaults(
                                   entries.map(tagEntryKey),
@@ -2171,6 +2183,7 @@ function IntakeConditionDialog({
                           // the same place in the same box, and the collector asked for the same again.
                           // Uncontrolled, so this is the value the field opens with and nothing more.
                           defaultValue={prefill?.locationRef}
+                          onChange={(e) => setLocationRefNow(e.target.value)}
                           disabled={isPending || !locationId}
                           {...NO_AUTOFILL}
                           style={INPUT_STYLE}
@@ -2347,6 +2360,18 @@ function IntakeConditionDialog({
             stampLabel={selection.label}
             conditions={conditions}
             certificateStatuses={certificateStatuses}
+            // The step's answers as they stand, line by line beside the held copy's (#3012).
+            pieceDetails={{
+              conditionId: conditionId || null,
+              certificateStatusId: certId || null,
+              format: formats.find((f) => f.id === formatId)?.name ?? null,
+              faults: entriesAsSummaries(faultsNow ?? seededFaults),
+              tags: entriesAsSummaries(tagsNow ?? seededTags),
+              location: compareLocation(
+                buildLocationPath(locations, locationId || null),
+                locationRefNow,
+              ),
+            }}
             excludeItemId={correctedCopyId ?? null}
             focusItemId={comparing}
             pieces={pieces}
