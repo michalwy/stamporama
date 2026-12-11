@@ -142,7 +142,7 @@ changed: read it only when changing one of them.
 | The administrator's panel: accounts, storage per collection, deleting a collection or an account, the registration switch | [`admin.md`](docs/agents/admin.md) |
 | *Report a problem*: the dialog, `/api/feedback`, shared pages, the admin MCP tools | [`feedback.md`](docs/agents/feedback.md) |
 | Triaging feedback reports — the persona a triage thread takes | [`feedback-triage.md`](docs/agents/feedback-triage.md) |
-| Dialogs, escape handling, sidebar, settings, notifications | [`ui-shell.md`](docs/agents/ui-shell.md) |
+| Dialogs, escape handling, sidebar, settings, notifications | [`ui-shell.md`](docs/agents/ui-shell.md) · [history](docs/agents/ui-shell-history.md) |
 | Toolbars, filters, selections, reordering, tooltips, icons, tokens, form fields, toast, printing | [`ui-patterns.md`](docs/agents/ui-patterns.md) · [history](docs/agents/ui-patterns-history.md) |
 | The Project model, cloud threads, branches, pull requests, verification | [`collaboration.md`](docs/agents/collaboration.md) |
 | Why those rules are as they are, and their history (read only when changing one) | [`collaboration-rationale.md`](docs/agents/collaboration-rationale.md) |
