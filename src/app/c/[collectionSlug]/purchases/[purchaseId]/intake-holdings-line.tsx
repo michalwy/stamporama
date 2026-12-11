@@ -180,7 +180,7 @@ export function IntakeHoldingsLine({
                   {bucket.dispositions.map((part, i) => (
                     <span key={part.key} style={{ display: "inline-flex", gap: "0.375rem" }}>
                       {i > 0 && <span style={{ color: "var(--color-text-muted)" }}>·</span>}
-                      <MarkerClause marker={part} nameFor={nameFor} />
+                      <MarkerClause marker={part} nameFor={nameFor} sorting />
                     </span>
                   ))}
                   {!heldOverlaps &&
@@ -246,27 +246,60 @@ export function IntakeHoldingsLine({
 }
 
 /** One disposition clause — *1 in collection (MNH)*, *7 to sale (1 MNG, 6 U)* — in its disposition's
- *  colour, muted for the copies that carry none. */
+ *  colour, muted for the copies that carry none.
+ *
+ *  **The collection stands out** (#3022): *in collection* is a pill with a check mark on the
+ *  collection's soft colour, and a copy being sorted *to collection* is the same pill outlined dashed
+ *  — the language of the held copies strip, whose in-collection thumbnail sits on a solid card and
+ *  whose copy going to the collection is framed dashed (#3020). The conditions stay outside it. */
 function MarkerClause({
   marker,
   nameFor,
+  sorting = false,
 }: {
   marker: HeldMarker;
   nameFor: (conditionId: string) => string;
+  /** A clause of the copies being sorted — *to collection* rather than *in collection*. */
+  sorting?: boolean;
 }) {
-  return (
-    <span
-      style={{
-        color: marker.token
-          ? `var(--color-disposition-${marker.token})`
-          : "var(--color-text-muted)",
-        fontWeight: 500,
-      }}
-    >
-      {marker.count} {marker.label}{" "}
-      <span style={{ color: "var(--color-text-secondary)", fontWeight: 400 }}>
-        ({heldConditionsText(marker, nameFor)})
+  const color = marker.token ? `var(--color-disposition-${marker.token})` : "var(--color-text-muted)";
+  const conditions = (
+    <span style={{ color: "var(--color-text-secondary)", fontWeight: 400 }}>
+      ({heldConditionsText(marker, nameFor)})
+    </span>
+  );
+  if (marker.key === "inCollection") {
+    return (
+      <span style={{ whiteSpace: "nowrap" }}>
+        <span
+          data-testid={sorting ? "holdings-to-collection" : "holdings-in-collection"}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.25rem",
+            padding: "0 0.4375rem",
+            borderRadius: "999px",
+            lineHeight: 1.5,
+            fontWeight: 600,
+            color,
+            ...(sorting
+              ? { border: `1px dashed ${color}` }
+              : {
+                  border: "1px solid var(--color-disposition-collection-border)",
+                  background: "var(--color-disposition-collection-soft)",
+                }),
+          }}
+        >
+          {!sorting && <span aria-hidden>✓</span>}
+          {marker.count} {marker.label}
+        </span>{" "}
+        {conditions}
       </span>
+    );
+  }
+  return (
+    <span style={{ color, fontWeight: 500 }}>
+      {marker.count} {marker.label} {conditions}
     </span>
   );
 }

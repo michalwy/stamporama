@@ -2590,6 +2590,11 @@ you gave two dispositions is counted under each. They still do not count towards
 going to the collection is not in it yet. Change a copy's disposition and the next piece or row
 reads the new one.
 
+**The collection stands out.** *In collection* is drawn as a green pill with a check mark, so it is
+the first thing you see on the line, and a copy being sorted *to collection* gets the same pill with
+a dashed outline — the same green card and dashed frame its thumbnail wears below the line. The
+other dispositions stay plain coloured text.
+
 Copies **in the post** or **on their way** carry no disposition, because a copy that has not arrived
 has not been decided on yet — a copy won at auction has none at all until you sort it. No clause
 says which order a copy belongs to — the useful fact is where it is. The line
