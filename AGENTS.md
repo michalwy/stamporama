@@ -135,7 +135,7 @@ changed: read it only when changing one of them.
 | Trades: sections, lines, balancing, the lifecycle | [`trades.md`](docs/agents/trades.md) |
 | Stamps, issues, formats, subtypes, catalog numbers and prices, checklists, tags, wants | [`catalog-and-stamps.md`](docs/agents/catalog-and-stamps.md) · [history](docs/agents/catalog-and-stamps-history.md) |
 | Copies list, grouping, duplicates, counts, selection, detail and contact pages | [`inventory-lists.md`](docs/agents/inventory-lists.md) · [history](docs/agents/inventory-lists-history.md) |
-| Albums, entries, page plans, hawid stock, templates | [`albums.md`](docs/agents/albums.md) |
+| Albums, entries, page plans, hawid stock, templates | [`albums.md`](docs/agents/albums.md) · [history](docs/agents/albums-history.md) |
 | The Overview screen: Value and Progress tiles | [`overview.md`](docs/agents/overview.md) |
 | The Dashboard: the operational screen of work waiting | [`dashboard.md`](docs/agents/dashboard.md) |
 | Phone screens: the `/phone` path, what the phone does and does not | [`phone.md`](docs/agents/phone.md) |
