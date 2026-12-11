@@ -132,7 +132,7 @@ changed: read it only when changing one of them.
 | Auction sales and lots, bid anchors, bid recommendations | [`auctions.md`](docs/agents/auctions.md) · [history](docs/agents/auctions-history.md) |
 | Market value, catalogue value, the Valuation dialog | [`valuation.md`](docs/agents/valuation.md) |
 | Purchases, intake, scan sheets, identification, measuring, sorting, storing, supplies, ROI | [`purchases-and-intake.md`](docs/agents/purchases-and-intake.md) · [history](docs/agents/purchases-and-intake-history.md) |
-| Trades: sections, lines, balancing, the lifecycle | [`trades.md`](docs/agents/trades.md) |
+| Trades: sections, lines, balancing, the lifecycle | [`trades.md`](docs/agents/trades.md) · [history](docs/agents/trades-history.md) |
 | Stamps, issues, formats, subtypes, catalog numbers and prices, checklists, tags, wants | [`catalog-and-stamps.md`](docs/agents/catalog-and-stamps.md) · [history](docs/agents/catalog-and-stamps-history.md) |
 | Copies list, grouping, duplicates, counts, selection, detail and contact pages | [`inventory-lists.md`](docs/agents/inventory-lists.md) · [history](docs/agents/inventory-lists-history.md) |
 | Albums, entries, page plans, hawid stock, templates | [`albums.md`](docs/agents/albums.md) · [history](docs/agents/albums-history.md) |
