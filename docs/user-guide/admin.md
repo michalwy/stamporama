@@ -18,9 +18,7 @@ even while registration is open. An administrator is therefore established in on
   account.
 - **On an instance that already has accounts**, the person signs up (or already has an account) with
   their address first, and whoever runs the instance then adds that address to `ADMIN_EMAILS` and
-  restarts the app. A changed list takes effect when the app is restarted; on
-the owner's Raspberry Pi it is set in GitHub and arrives with the next release
-([deployment runbook](../deployment/pi-deploy.md#administrators)).
+  restarts the app. A changed list takes effect when the app is restarted.
 
 An administrator sees an **Admin** link at the top of the *Your Collections* page. Nobody else can
 open `/admin` — for them the address does not exist.

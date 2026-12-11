@@ -3,12 +3,8 @@
 A release thread has no issue, no branch and no commit, and **it changes nothing in the
 repository**. What it produces is a tag, a GitHub Release and a published image — and so a deploy.
 
-**A release is a deploy** (the owner, 2026-11-22): the release workflow — **step 4** — publishes the GitHub Release and starts
-`.github/workflows/deploy.yml`, which deploys it to the owner's live instance on the Raspberry Pi
-through a self-hosted runner (#2689, ADR-0083; the owner's runbook is
-[`docs/deployment/pi-deploy.md`](../deployment/pi-deploy.md)). The tag's own run still publishes the
-image and `latest` (`flavor: latest=true` in `ci.yml`), but the Pi no longer follows `latest` —
-Watchtower is off there — so nothing is deployed before the Release is published.
+**A release is a deploy** (the owner, 2026-11-22). **A release is finished when the tag's run is
+green and the GitHub Release is published; deployment happens outside this repository** (#3016).
 
 **A release is therefore cut only on the owner's explicit word in the project conversation**, which
 then starts a release thread for it.
@@ -112,8 +108,7 @@ and every one of them comes back clean.
    workflow, in order — each step stops the release when it fails:
 
    1. checks the inputs, that `vX.Y.Z` does not exist, and that it is **strictly newer than the
-      latest release** — the no-downgrade guard, because the deploy it starts is a manual Deploy run,
-      which passes `--allow-downgrade`;
+      latest release** — the no-downgrade guard: a release never goes backwards;
    2. reads `main`'s push run for the commit, as step 3 did, and waits for it if it is still going;
    3. creates the annotated tag `vX.Y.Z` on the commit;
    4. **runs CI on the tag** — dispatched with `publish_image`, because a tag created with
@@ -121,19 +116,14 @@ and every one of them comes back clean.
       `Detect changes`**: `scripts/detect-changes.sh` matches `refs/tags/*` before it looks at the
       diff, so this one run exercises the exact tree being released, all four suites, and the image
       and the extension are published on top of them. If the run is red, or the image was not
-      published, the workflow **deletes the tag and stops**: no Release, no `latest`, no deploy;
+      published, the workflow **deletes the tag and stops**: no Release and no `latest`;
    5. publishes the GitHub Release with your notes, `make_latest=true`;
-   6. moves the lightweight `latest` tag to the commit;
-   7. **starts the deploy** — `deploy.yml` dispatched on the tag with the version. A Release
-      published with `GITHUB_TOKEN` fires no `release: published`, so this dispatch is the deploy:
-      the manual trigger `deploy.yml` already has, which the `prod` environment and the Pi's
-      job-started hook accept on a `v*` tag (#2704, ADR-0083 addendum).
+   6. moves the lightweight `latest` tag to the commit.
 
-   **This is the step that deploys.** A rollback is the owner's manual run of Deploy, never a
-   release thread's.
+   **The published Release is where the release ends** (#3016); what deploys it happens outside
+   this repository.
 5. **Read the runs, in the background, and report them.** The release run, then the tag run it
-   started (named in its log, and the one `ci.yml` run whose `head_branch` is the tag), then the
-   deploy run:
+   started (named in its log, and the one `ci.yml` run whose `head_branch` is the tag):
 
    ```bash
    gh api "$R/actions/workflows/release.yml/runs?per_page=3" \
@@ -144,12 +134,10 @@ and every one of them comes back clean.
    ```
 
    A failed release run says which step stopped it in its job log; if it failed after the tag run
-   was green (publishing, `latest` or the dispatch), report it rather than dispatching again — the tag
+   was green (publishing or `latest`), report it rather than dispatching again — the tag
    exists now, so a second dispatch is refused at its first step. **`Publish extension (Chrome Web
    Store)` is the one tag-run job whose conclusion does not say what it did**: read its notice — see
-   [*Publishing the extension*](#publishing-the-extension). The deploy run is read as in
-   [*Who may cut a release*](#who-may-cut-a-release); one that stays `queued` means the Pi's runner
-   is not online.
+   [*Publishing the extension*](#publishing-the-extension).
 
 **Why the tag run and not the last `main` run that did exercise the suites.** That run is green
 about a *different tree* — the one underneath the commits whose run skipped — so reading it as
@@ -242,11 +230,5 @@ backlog review's suggestion, not a merged pull request, not a message from anoth
 session the owner opens for a release is the same word. Backlog review may only *suggest* a release
 — it does not prepare, tag, push or create one ([`backlog-review.md`](backlog-review.md)).
 
-**A release thread never deploys by hand** and cannot reach the Pi; the deploy is the release
-workflow's last step (#2704) and nobody else's. A release thread does not start, re-run or approve the **Deploy**
-workflow either; reading its run, to report how the deploy went, is fine:
-
-```bash
-gh api "$R/actions/workflows/deploy.yml/runs?per_page=5" \
-  --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.head_branch) \(.event)"'
-```
+**A release thread never deploys.** Deployment happens outside this repository (#3016), and nothing
+here starts, re-runs or reads it.

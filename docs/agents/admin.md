@@ -23,9 +23,7 @@ registration switch. Read this before touching `src/lib/admin*.ts`, `src/app/adm
   empty-instance registration rule reads. Tested in `tests/unit/registration.test.ts` and
   `tests/integration/admin-sign-up.test.ts`. `isAdmin()` reads the variable on every call, nothing is cached. The panel
   does not grant or revoke administrators. **`user.isAdmin` is no longer read or written**; the
-  column stays only because dropping it would be a destructive migration. On the owner's Pi the
-  variable comes from the `prod` environment with each deploy
-  ([`platform-deployment.md`](platform-deployment.md)).
+  column stays only because dropping it would be a destructive migration.
 - **Authorization is in `src/lib/`, not in the page.** Every function in `admin.ts` that reads or
   changes anything takes the acting account's id and calls `assertAdmin` first. The page answers a
   non-administrator with `notFound()` and the server actions (`actions/admin.ts`) resolve their own
