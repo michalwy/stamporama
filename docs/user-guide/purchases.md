@@ -2643,11 +2643,14 @@ large as your browser window, split into two equal halves:
 
 **Your collection's copies, at a glance.** Under the line, the step also shows **thumbnails of the
 copies you hold in your collection**, followed by **the copies still being sorted** — often the other
-copy from the same stockbook, the one the piece in hand most needs comparing with. Those are marked
+copy from the same stockbook, the one the piece in hand most needs comparing with. A copy in your
+collection says **in collection** under its chips, in the collection's colour, on a soft green card
+with a green frame round its picture, and a thin divider separates your collection's copies from
+those being sorted. Those are marked
 *sorting* under their chips, in the line's colour for them, with the disposition each was given
 beside it — *sorting · collection*, *sorting · sale*, *sorting · not decided*. A copy being sorted
-that is going to your collection is **framed in the collection's colour**, so it stands out in the
-strip. Copies for sale, for trade, with no
+that is going to your collection is **framed in the collection's colour, dashed**, so it stands out
+in the strip without passing for one already in your collection. Copies for sale, for trade, with no
 disposition, in the post or on their way are left to the line and the comparison, and the piece you
 are identifying is never one of the thumbnails. Each carries its condition chip, and its
 certificate chip when it has one; hover one to enlarge it, click it to open the comparison above

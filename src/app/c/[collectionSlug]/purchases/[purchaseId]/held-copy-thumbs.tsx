@@ -1,11 +1,11 @@
 "use client";
 
+import { Fragment } from "react";
+
 import type { StampConditionData } from "@/lib/conditions";
 import { heldCopyPlace, orderHeldCopyPictures } from "@/lib/held-copies";
 import { formatItemNo } from "@/lib/item-number";
-import {
-  useHeldCopyPictures,
-} from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
+import { useHeldCopyPictures } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
 import {
   PhotoThumb,
   THUMB_OBJECT_FIT,
@@ -55,6 +55,13 @@ const THUMB_SIZE = "3.5rem";
  * copy's own page in a new tab (#2072) — the thumbnail stays the way into the comparison, the number
  * is the way out to the copy.
  *
+ * **An in-collection copy says so** (#3020): its own status line, *in collection*, in the collection's
+ * colour, on a soft collection-coloured card with a solid frame round the picture — before, it was
+ * the one thumbnail with no status line, so the strip did not say which copy was in the collection. A
+ * thin divider separates the in-collection copies from those being sorted, and a copy being sorted
+ * that is going to the collection keeps its collection-coloured frame but dashed, so it is not
+ * mistaken for one already filed.
+ *
  * Out of the Tab order, the numbers too: *Compare with it…* on the line above is the keyboard's way
  * into the same window — whose copy number is reachable by Tab — and six more stops between the pick
  * and the condition would be six more Tabs per piece.
@@ -82,9 +89,11 @@ export function HeldCopyThumbs({
   const copies = orderHeldCopyPictures(
     (data ?? []).filter((copy) => {
       const place = heldCopyPlace(copy);
-      return place.kind === "held" ? copy.inCollection : place.state === "to_sort";
+      return place.kind === "held"
+        ? copy.inCollection
+        : place.state === "to_sort";
     }),
-    conditions.map((c) => c.id)
+    conditions.map((c) => c.id),
   );
   if (copies.length === 0) return null;
 
@@ -101,7 +110,7 @@ export function HeldCopyThumbs({
         flexWrap: "wrap",
       }}
     >
-      {shown.map((copy) => {
+      {shown.map((copy, index) => {
         const condition = conditions.find((c) => c.id === copy.conditionId);
         const certificate = copy.certificateStatusId
           ? certificateStatuses.find((c) => c.id === copy.certificateStatusId)
@@ -112,123 +121,179 @@ export function HeldCopyThumbs({
         // A copy being sorted says the disposition it was given at identification (#2685) beside
         // *sorting* — *sorting · collection* — so the strip tells which of them is already going to
         // the collection without opening each.
-        const sorting = place.kind === "inFlight" ? (place.markers ?? []) : null;
-        const toCollection = sorting?.some((m) => m.key === "inCollection") ?? false;
+        const sorting =
+          place.kind === "inFlight" ? (place.markers ?? []) : null;
+        const toCollection =
+          sorting?.some((m) => m.key === "inCollection") ?? false;
+        // Ordered in-collection first (#1621), so the first copy being sorted after an in-collection
+        // one is where the divider goes (#3020).
+        const previous = index > 0 ? shown[index - 1] : null;
+        const divider =
+          !!sorting &&
+          !!previous &&
+          heldCopyPlace(previous).kind !== "inFlight";
         const label = `${itemNo} · ${condition?.name ?? "?"}${
-          sorting ? ` · ${["sorting", ...sorting.map((m) => m.short)].join(" · ")}` : ""
+          sorting
+            ? ` · ${["sorting", ...sorting.map((m) => m.short)].join(" · ")}`
+            : " · in collection"
         }`;
         return (
-          <div
-            key={copy.id}
-            style={{
-              width: THUMB_SIZE,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: "0.25rem",
-            }}
-          >
-            <ThumbPreview
-              src={photo ? photoFullUrl(collectionId, photo.id) : null}
-              thumbSrc={photo ? photoThumbUrl(collectionId, photo.id) : null}
-              label={label}
-            >
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => onOpen(copy.id)}
-                aria-label={`Compare with ${label}`}
+          <Fragment key={copy.id}>
+            {divider && (
+              <div
+                aria-hidden
+                data-testid="held-copy-divider"
                 style={{
-                  display: "block",
-                  width: THUMB_SIZE,
-                  height: THUMB_SIZE,
-                  padding: 0,
-                  // Going to the collection, a copy being sorted wears the collection's colour, so
-                  // it stands out in the strip (#2685).
-                  border: toCollection
-                    ? "2px solid var(--color-disposition-collection)"
-                    : photo
-                      ? "1px solid var(--color-border)"
-                      : "none",
-                  borderRadius: "0.375rem",
-                  overflow: "hidden",
-                  background: "var(--color-bg-page)",
-                  cursor: "pointer",
+                  width: 1,
+                  alignSelf: "stretch",
+                  margin: "0.25rem 0",
+                  background: "var(--color-border)",
                 }}
-              >
-                {photo ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={photoThumbUrl(collectionId, photo.id)}
-                    alt=""
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: THUMB_OBJECT_FIT,
-                      display: "block",
-                    }}
-                  />
-                ) : (
-                  <PhotoThumb
-                    collectionId={collectionId}
-                    photos={[]}
-                    reserveWhenEmpty
-                    size={THUMB_SIZE}
-                  />
-                )}
-              </button>
-            </ThumbPreview>
-            <HeldCopyPageLink itemId={copy.id} itemNo={itemNo} />
+              />
+            )}
             <div
+              data-in-collection={sorting ? undefined : "true"}
               style={{
+                width: THUMB_SIZE,
                 display: "flex",
-                gap: "0.125rem",
-                flexWrap: "wrap",
-                justifyContent: "center",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: "0.25rem",
+                // An in-collection copy sits on a soft collection-coloured card (#3020); the padding
+                // is drawn outward so its thumbnail lines up with the others.
+                ...(sorting
+                  ? {}
+                  : {
+                      boxSizing: "content-box",
+                      padding: "0.25rem 0.1875rem 0.375rem",
+                      margin: "-0.25rem -0.1875rem -0.375rem",
+                      borderRadius: "0.5rem",
+                      background: "var(--color-disposition-collection-soft)",
+                      boxShadow:
+                        "inset 0 0 0 1px var(--color-disposition-collection-border)",
+                    }),
               }}
             >
-              <ConditionChip
-                collectionId={collectionId}
-                conditionId={copy.conditionId}
-                label={condition ? condition.abbreviation || condition.name : "?"}
-              />
-              {certificate && (
-                <CertificateStatusChip
-                  collectionId={collectionId}
-                  certificateStatusId={certificate.id}
-                  label={certificate.abbreviation || certificate.name}
-                  tooltip={certificate.name}
-                />
-              )}
-            </div>
-            {sorting && (
-              <span
+              <ThumbPreview
+                src={photo ? photoFullUrl(collectionId, photo.id) : null}
+                thumbSrc={photo ? photoThumbUrl(collectionId, photo.id) : null}
+                label={label}
+              >
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => onOpen(copy.id)}
+                  aria-label={`Compare with ${label}`}
+                  style={{
+                    display: "block",
+                    width: THUMB_SIZE,
+                    height: THUMB_SIZE,
+                    padding: 0,
+                    // In the collection, a copy is framed in the collection's colour (#3020); going to
+                    // the collection, a copy being sorted wears it dashed, so it stands out in the strip
+                    // (#2685) without passing for one already filed.
+                    border: !sorting
+                      ? "2px solid var(--color-disposition-collection)"
+                      : toCollection
+                        ? "2px dashed var(--color-disposition-collection)"
+                        : photo
+                          ? "1px solid var(--color-border)"
+                          : "none",
+                    borderRadius: "0.375rem",
+                    overflow: "hidden",
+                    background: "var(--color-bg-page)",
+                    cursor: "pointer",
+                  }}
+                >
+                  {photo ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={photoThumbUrl(collectionId, photo.id)}
+                      alt=""
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit: THUMB_OBJECT_FIT,
+                        display: "block",
+                      }}
+                    />
+                  ) : (
+                    <PhotoThumb
+                      collectionId={collectionId}
+                      photos={[]}
+                      reserveWhenEmpty
+                      size={THUMB_SIZE}
+                    />
+                  )}
+                </button>
+              </ThumbPreview>
+              <HeldCopyPageLink itemId={copy.id} itemNo={itemNo} />
+              <div
                 style={{
-                  fontSize: "0.625rem",
-                  lineHeight: 1.1,
-                  textAlign: "center",
-                  fontWeight: 500,
-                  color: COPY_BUCKET_COLOR.to_sort,
+                  display: "flex",
+                  gap: "0.125rem",
+                  flexWrap: "wrap",
+                  justifyContent: "center",
                 }}
               >
-                sorting
-                {sorting.map((m) => (
-                  <span key={m.key}>
-                    {" · "}
-                    <span
-                      style={{
-                        color: m.token
-                          ? `var(--color-disposition-${m.token})`
-                          : "var(--color-text-muted)",
-                      }}
-                    >
-                      {m.short}
+                <ConditionChip
+                  collectionId={collectionId}
+                  conditionId={copy.conditionId}
+                  label={
+                    condition ? condition.abbreviation || condition.name : "?"
+                  }
+                />
+                {certificate && (
+                  <CertificateStatusChip
+                    collectionId={collectionId}
+                    certificateStatusId={certificate.id}
+                    label={certificate.abbreviation || certificate.name}
+                    tooltip={certificate.name}
+                  />
+                )}
+              </div>
+              {!sorting && (
+                <span
+                  style={{
+                    fontSize: "0.625rem",
+                    lineHeight: 1.1,
+                    textAlign: "center",
+                    fontWeight: 600,
+                    color: "var(--color-disposition-collection)",
+                  }}
+                >
+                  in collection
+                </span>
+              )}
+              {sorting && (
+                <span
+                  style={{
+                    fontSize: "0.625rem",
+                    lineHeight: 1.1,
+                    textAlign: "center",
+                    fontWeight: 500,
+                    color: COPY_BUCKET_COLOR.to_sort,
+                  }}
+                >
+                  sorting
+                  {sorting.map((m) => (
+                    <span key={m.key}>
+                      {" · "}
+                      <span
+                        style={{
+                          color: m.token
+                            ? `var(--color-disposition-${m.token})`
+                            : "var(--color-text-muted)",
+                        }}
+                      >
+                        {m.short}
+                      </span>
                     </span>
-                  </span>
-                ))}
-              </span>
-            )}
-          </div>
+                  ))}
+                </span>
+              )}
+            </div>
+          </Fragment>
         );
       })}
       {more > 0 && (
