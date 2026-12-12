@@ -158,6 +158,17 @@ describe("the starter strategy — the owner's flow (#2950)", () => {
     assert.equal(out.kind === "skip" && skipNeedsColnectRead(out.reason), false);
   });
 
+  it("skips an offer whose Estimated covers only some stamps, and says so (#3047)", () => {
+    const out = evaluatePricingStrategy(starter, {
+      ...facts("no-offers"),
+      estimatedPartial: { estimatedCopies: 2, copies: 3 },
+    });
+    assert.deepEqual(
+      out.kind === "skip" && out.reason,
+      { code: "no-figure", figure: "estimated", colnect: "no-offers", partial: { estimatedCopies: 2, copies: 3 } }
+    );
+  });
+
   it("skips an offer with no Estimated value, at the block that needed it", () => {
     const none = evaluatePricingStrategy(starter, facts("no-offers"));
     assert.deepEqual(
@@ -719,6 +730,15 @@ describe("saying it", () => {
     assert.equal(
       describePricingSkip({ code: "no-figure", figure: "colnectLowest", colnect: "no-offers" }),
       "Colnect has no offers, so there is no Colnect lowest"
+    );
+    assert.equal(
+      describePricingSkip({
+        code: "no-figure",
+        figure: "estimated",
+        colnect: "no-offers",
+        partial: { estimatedCopies: 2, copies: 3 },
+      }),
+      "No Estimated value — only 2 of 3 stamps have a catalogue value"
     );
     assert.equal(describePricingSkip({ code: "no-figure", figure: "market", colnect: "every-stamp" }), "No Market figure");
     assert.equal(describePricingSkip({ code: "zero", figure: "cost" }), "Cost is zero, which is no price");

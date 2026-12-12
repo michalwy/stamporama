@@ -40,14 +40,23 @@ const ESTIMATE_ROW_SELECT = {
   },
 } satisfies Prisma.ItemSelect;
 
+/** One group's estimates: an entry per held copy that could be estimated, and how many held stamp
+ *  copies could not (#3047) — no catalogue value in their condition, or no condition. Pieces valued by
+ *  their method are in neither, as the ratio is learned from stamps (#2359). */
+export interface GroupEstimates {
+  copies: CopyEstimateInput[];
+  unestimated: number;
+}
+
 /**
- * Each group's held copies as {@link CopyEstimateInput}s — one entry per copy that could be
- * estimated, none for the rest. Every group key is answered, with an empty list where nothing could.
+ * Each group's held copies as {@link CopyEstimateInput}s, with the count of those that could not be
+ * estimated — a group with any is *partial*, and Estimated does not count it (#3047). Every group key
+ * is answered, with an empty list where nothing could.
  */
 export async function estimateCopiesByGroup(
   collectionId: string,
   groups: { key: string; itemIds: string[] }[]
-): Promise<Map<string, CopyEstimateInput[]>> {
+): Promise<Map<string, GroupEstimates>> {
   const allIds = [...new Set(groups.flatMap((g) => g.itemIds))];
   const rows =
     allIds.length === 0
@@ -73,11 +82,16 @@ export async function estimateCopiesByGroup(
     held.length === 0 ? null : loadRealizationRatios(collectionId),
   ]);
   const byId = new Map<string, CopyEstimateInput>();
+  const unestimable = new Set<string>();
   for (const row of held) {
     const valuation = valuations.get(row.id);
-    if (!ratios || !valuation || valuation.piece !== null || valuation.baseAmount === null) continue;
+    // A piece valued by its method is outside Estimated altogether (#2359), not a gap in it.
+    if (valuation && valuation.piece !== null) continue;
     // A piece has no condition (#2383); it was left out just above, by its valuation.
-    if (row.conditionId === null) continue;
+    if (!ratios || !valuation || valuation.baseAmount === null || row.conditionId === null) {
+      unestimable.add(row.id);
+      continue;
+    }
     const ratio = ratios.resolve({
       areaId: primaryAreaIdOf(row.stamp.stampAreaLinks),
       conditionId: row.conditionId,
@@ -95,7 +109,10 @@ export async function estimateCopiesByGroup(
   return new Map(
     groups.map((g) => [
       g.key,
-      g.itemIds.map((id) => byId.get(id)).filter((copy) => copy !== undefined),
+      {
+        copies: g.itemIds.map((id) => byId.get(id)).filter((copy) => copy !== undefined),
+        unestimated: g.itemIds.filter((id) => unestimable.has(id)).length,
+      },
     ])
   );
 }

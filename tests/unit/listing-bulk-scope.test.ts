@@ -67,6 +67,18 @@ describe("the other actions over the filtered list (#3029)", () => {
     offer("o4", { readyBlockers: [unlinkedBlocker] }),
   ];
 
+  it("takes an offer with only a partial Estimated into Use estimated price, to name why it is not priced (#3047)", () => {
+    const partial = { amount: "0.07", estimatedCopies: 2, copies: 3 };
+    assert.deepEqual(
+      listingBulkTargets("estimated", [
+        offer("o1", { estimatePartial: partial }),
+        offer("o2", { price: "2.00", estimatePartial: partial }),
+        offer("o3"),
+      ]).map((o) => o.id),
+      ["o1"]
+    );
+  });
+
   it("prices only offers without a price that have the figure", () => {
     assert.deepEqual(
       listingBulkTargets("estimated", offers).map((o) => o.id),

@@ -117,8 +117,10 @@ export function isStatedSource(source: EstimateSource): boolean {
 export interface SetsEstimate {
   /** Average per estimated set, base currency, unrounded. */
   averageBase: number;
-  /** Sets carrying at least one estimated copy — the average's divisor. */
+  /** Sets whose every stamp copy was estimated — the average's divisor. */
   valuedSets: number;
+  /** Sets left out because only some of their stamp copies could be estimated (#3047). */
+  partialSets: number;
   /** Copies behind the figure. */
   copies: number;
   /** The estimate as a share of the catalogue value it was taken from — unitless, the one ratio
@@ -133,17 +135,32 @@ const bucketKey = (copy: CopyEstimateInput) => `${copy.level}\u0000${copy.bucket
 
 /**
  * Estimated value per set: each set's copies summed at catalogue × ratio, averaged over the sets
- * that have any. Null when no copy of any set can be estimated.
+ * whose **every** stamp copy was estimated. Null when no set is.
+ *
+ * `unestimated[i]` is how many held stamp copies of set `i` could not be estimated — no catalogue
+ * value in their condition, no condition — absent reading as none. Such a set is **partial** and
+ * counts no more than an unpriced set does (#3047): summing only the copies that have a value priced a
+ * set of three stamps as two and called it the set's estimate, which pricing strategies and *Use
+ * estimated price* then took as the full price. What the partial sets come to is
+ * {@link estimatePartialSets}'s, said beside the offer's Estimated and never as it.
  */
-export function estimateSets(sets: readonly (readonly CopyEstimateInput[])[]): SetsEstimate | null {
+export function estimateSets(
+  sets: readonly (readonly CopyEstimateInput[])[],
+  unestimated: readonly number[] = []
+): SetsEstimate | null {
   let sum = 0;
   let catalogueSum = 0;
   let valuedSets = 0;
+  let partialSets = 0;
   let copies = 0;
   const buckets = new Map<string, CopyEstimateInput>();
   const catalogues = new Set<string>();
-  for (const set of sets) {
-    if (set.length === 0) continue;
+  sets.forEach((set, i) => {
+    if (set.length === 0) return;
+    if ((unestimated[i] ?? 0) > 0) {
+      partialSets++;
+      return;
+    }
     for (const copy of set) {
       sum += copy.catalogueBase * copy.ratio;
       catalogueSum += copy.catalogueBase;
@@ -152,12 +169,13 @@ export function estimateSets(sets: readonly (readonly CopyEstimateInput[])[]): S
     }
     copies += set.length;
     valuedSets++;
-  }
+  });
   if (valuedSets === 0) return null;
   const only = buckets.size === 1 ? [...buckets.values()][0] : null;
   return {
     averageBase: sum / valuedSets,
     valuedSets,
+    partialSets,
     copies,
     ratio: only?.ratio ?? (catalogueSum > 0 ? sum / catalogueSum : 0),
     catalogues: [...catalogues].sort((a, b) => a.localeCompare(b)),
@@ -169,6 +187,47 @@ export function estimateSets(sets: readonly (readonly CopyEstimateInput[])[]): S
       n: only?.n ?? 0,
     },
   };
+}
+
+/** What the partial sets of an offer come to (#3047): a figure for some of their stamps only. */
+export interface PartialSetsEstimate {
+  /** Average per partial set of what its estimated copies come to, base currency, unrounded. */
+  averageBase: number;
+  sets: number;
+  /** Stamp copies estimated, and all the stamp copies of those sets — `2 of 3 stamps`. */
+  estimatedCopies: number;
+  copies: number;
+}
+
+/**
+ * The partial sets' figure (#3047), over the same inputs as {@link estimateSets}: each partial set's
+ * estimated copies summed, averaged over the partial sets. Null when no set is partial. A floor, not
+ * an estimate — the copies without a value are worth something — so it is shown as partial, beside
+ * an offer that has no Estimated, and nothing prices from it.
+ */
+export function estimatePartialSets(
+  sets: readonly (readonly CopyEstimateInput[])[],
+  unestimated: readonly number[] = []
+): PartialSetsEstimate | null {
+  let sum = 0;
+  let count = 0;
+  let estimatedCopies = 0;
+  let copies = 0;
+  sets.forEach((set, i) => {
+    const missing = unestimated[i] ?? 0;
+    if (set.length === 0 || missing === 0) return;
+    for (const copy of set) sum += copy.catalogueBase * copy.ratio;
+    estimatedCopies += set.length;
+    copies += set.length + missing;
+    count++;
+  });
+  if (count === 0) return null;
+  return { averageBase: sum / count, sets: count, estimatedCopies, copies };
+}
+
+/** A partial figure's count, as the row and the reads say it — `2 of 3 stamps` (#3047). */
+export function describePartialEstimate(partial: { estimatedCopies: number; copies: number }): string {
+  return `${partial.estimatedCopies} of ${partial.copies} stamp${partial.copies === 1 ? "" : "s"}`;
 }
 
 /** One held copy with recorded results, as the Market trend row reads it (#2461). A copy with none is
@@ -616,6 +675,9 @@ export interface PriceFigureSet {
   /** The set's COST (#1736), base currency. */
   cost: OfferSetCost;
   estimates: readonly CopyEstimateInput[];
+  /** Its held stamp copies that could not be estimated (#3047) — they make the set partial. Absent
+   *  reads as none. */
+  unestimated?: number;
   /** Its copies with recorded results, for Market trend (#2461). Absent reads as none. */
   marketTrends?: readonly CopyMarketTrendInput[];
 }
@@ -628,9 +690,21 @@ export interface OfferPriceFigureSummary {
   catalogFullPrice: string | null;
   catalogUnpricedSets: number;
   catalogFaultReducedCount: number;
-  /** Estimated value per set — the suggestion (#1829). */
+  /** Estimated value per set — the suggestion (#1829) — over the sets whose every stamp has one
+   *  (#3047). */
   suggestedPrice: string | null;
-  suggestedEstimate: { valuedSets: number; copies: number; ratio: number; source: EstimateSource } | null;
+  suggestedEstimate: {
+    valuedSets: number;
+    /** Sets left out because only some of their stamps have an estimate (#3047). */
+    partialSets?: number;
+    copies: number;
+    ratio: number;
+    source: EstimateSource;
+  } | null;
+  /** Set only while there is no {@link suggestedPrice} but some set is partial (#3047): what the
+   *  stamps that have an estimate come to per set, and how many of the stamps they are. Shown as
+   *  partial, never priced from. */
+  estimatePartial: { amount: string; estimatedCopies: number; copies: number } | null;
   catalogNames: string[];
   marketPrice: { amount: string; valuedSets: number; copies: number; noEvidenceCopies: number } | null;
   marketUnconvertible: boolean;
@@ -679,8 +753,12 @@ export function offerPriceFigures(
   const catalogFullPrice =
     valuedSets > 0 && faultReducedCount > 0 ? inOffer((sumSetCV + sumSetReduction) / valuedSets) : null;
 
-  const estimate = estimateSets(sets.map((s) => s.estimates));
+  const setEstimates = sets.map((s) => s.estimates);
+  const setUnestimated = sets.map((s) => s.unestimated ?? 0);
+  const estimate = estimateSets(setEstimates, setUnestimated);
   const suggestedPrice = estimate ? inOffer(estimate.averageBase) : null;
+  const partial = estimate ? null : estimatePartialSets(setEstimates, setUnestimated);
+  const partialAmount = partial ? inOffer(partial.averageBase) : null;
 
   let sumSetMarket = 0;
   let marketSets = 0;
@@ -708,9 +786,22 @@ export function offerPriceFigures(
     suggestedPrice,
     suggestedEstimate:
       estimate && suggestedPrice !== null
-        ? { valuedSets: estimate.valuedSets, copies: estimate.copies, ratio: estimate.ratio, source: estimate.source }
+        ? {
+            valuedSets: estimate.valuedSets,
+            partialSets: estimate.partialSets,
+            copies: estimate.copies,
+            ratio: estimate.ratio,
+            source: estimate.source,
+          }
         : null,
-    catalogNames: estimate?.catalogues ?? [],
+    estimatePartial:
+      partial && partialAmount !== null
+        ? { amount: partialAmount, estimatedCopies: partial.estimatedCopies, copies: partial.copies }
+        : null,
+    // The books every estimated copy was read in, a partial set's too: the Catalogue row names them.
+    catalogNames: [
+      ...new Set(setEstimates.flatMap((set) => set.flatMap((c) => (c.catalogueName === null ? [] : [c.catalogueName])))),
+    ].sort((a, b) => a.localeCompare(b)),
     marketPrice:
       marketAmount === null
         ? null

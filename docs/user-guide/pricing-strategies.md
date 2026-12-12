@@ -123,6 +123,10 @@ To price such offers anyway, say so with a rule of its own placed **above** the 
 figure — *Colnect market was not read yet → Estimated*, or *Estimated is missing → Leave the offer as
 it is*.
 
+An offer whose Estimated is only **partial** — some stamps of a set have no catalogue value — has no
+Estimated value: a rule that needs it skips the offer with *No Estimated value — only 2 of 3 stamps
+have a catalogue value*, and *Estimated is missing* answers yes.
+
 ## The Tree view
 
 **Tree** draws the strategy as blocks joined by arrows, starting from the tested offer at the top:

@@ -12,7 +12,7 @@
 // projection says anything at all about a marketplace.
 
 import { candidateSet, compact, catalogLabels, copyValue } from "./collection-reads";
-import { describeEstimateSource, type EstimateSource } from "../offer-price-table";
+import { describeEstimateSource, describePartialEstimate, type EstimateSource } from "../offer-price-table";
 import { isoDay, type EarlierOfferRow, type EarlierOffers, type LastSale } from "../earlier-offers-rules";
 import type { AgentColnectMarket } from "./pricing-reads";
 import type {
@@ -240,13 +240,18 @@ export interface AgentOfferPricing {
   /** Estimated value per set (#1829), in the **offer's** currency: each copy's catalogue value ×
    *  the realisation ratio learned from recorded results (or the catalogue's manual factor), averaged
    *  per set. What the offer screen suggests a price from. Still an estimate, not evidence — read it
-   *  with `estimatedSource`. Absent when no copy can be estimated or no rate reaches the currency. */
+   *  with `estimatedSource`. A set counts only when **every** stamp of it has a catalogue value
+   *  (#3047). Absent when no set does, or no rate reaches the currency. */
   readonly estimated?: string;
   /** Sets the estimate was computed over, read against the listing's set count as `suggested` is. */
   readonly estimatedValuedSets: number;
   /** Where the ratio came from: the bucket and how many results it was learned from, the
    *  catalogue's manual factor, or how many buckets when the copies resolved several. */
   readonly estimatedSource?: string;
+  /** Present only while `estimated` is absent because some of a set's stamps have no catalogue value
+   *  (#3047): what the stamps that have one come to per set, and how many of the stamps they are. A
+   *  floor, not an estimate — never price from it. */
+  readonly estimatedPartial?: { readonly amount: string; readonly stamps: string };
   /** What the catalogue says the whole listing is worth, in the collection's base currency. */
   readonly catalogueTotal?: string;
   /** What the market has actually paid for copies like these, base currency, with the count of
@@ -395,6 +400,7 @@ export interface OfferDetailRow {
     readonly valuedSets: number;
     readonly source: EstimateSource;
   } | null;
+  readonly estimatePartial: { readonly amount: string; readonly estimatedCopies: number; readonly copies: number } | null;
   readonly platformDefaultStartingPrice: string | null;
   readonly platformMinimumPrice: string | null;
   readonly url: string | null;
@@ -517,6 +523,9 @@ export function offerDetail(row: OfferDetailRow, path: string): AgentOfferDetail
       estimated: statedAmount(row.suggestedPrice),
       estimatedValuedSets: row.suggestedEstimate?.valuedSets ?? 0,
       estimatedSource: row.suggestedEstimate ? describeEstimateSource(row.suggestedEstimate.source) : undefined,
+      estimatedPartial: row.estimatePartial
+        ? { amount: row.estimatePartial.amount, stamps: describePartialEstimate(row.estimatePartial) }
+        : undefined,
       catalogueTotal: statedAmount(row.setsTotals.catalogTotal),
       marketTotal: marketTotal === 0 ? undefined : marketTotal.toFixed(2),
       marketNoEvidenceCopies,

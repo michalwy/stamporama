@@ -269,6 +269,16 @@ in brackets after their name — Estimated and Cost; hover any name for the rest
   collection's fallback percentage, or how many buckets when your copies were estimated from several.
   The note turns to the warning colour when the share is one you stated rather than one learned.
 
+  **A set counts only when every stamp in it has a catalogue value.** If one stamp of a set has none
+  (no price in its condition, say), the set has **no** Estimated value — adding up only the stamps
+  that have one would suggest a price for two stamps as though it were the whole set's. Such a set is
+  left out of the average the way a set with no catalogue value at all is, and its hover says so.
+  When no set of the offer is complete, the row reads *—* with the note **partial: 0.07 for 2 of 3
+  stamps**, in the warning colour: what the stamps that have a value come to, and how many of them
+  that is. It is not a price and cannot be clicked; fill in the missing catalogue values and Estimated
+  appears. On the Listing screen the Estimated column shows the same figure in the warning colour,
+  with *2 of 3 stamps* under it.
+
   The **New offer** form made from copies on the Copies list starts its price from the same figure,
   for one set: copies going in as **one set** are suggested at the **sum** of their Estimated values
   — a three-value series at the three added together — and copies going in **one set each** at
@@ -2412,7 +2422,9 @@ while no strategy is saved); **Mark ready**, **Check covers**, **Regenerate phot
   strategy saved yet, a link to the **Pricing strategies** screen stands in its place.
 - **Use estimated price** gives every ticked offer that has **no price yet** its estimated value. Offers
   that already have a price keep it, so you only need to type the exceptions. The count on the button
-  says how many it will price.
+  says how many it will price. An offer whose Estimated covers only some of its stamps (*partial*, see
+  the price table) is not priced: it is named under the bar with how many of its stamps have a
+  catalogue value.
 - **Use cost as price** does the same with what the offer's copies cost (the price table's **Cost**).
   An offer with no known cost is skipped and named under the bar.
 - **Clear prices** (in the same menu, below the two figures) empties the price of the ticked offers

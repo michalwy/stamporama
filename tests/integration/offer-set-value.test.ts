@@ -226,6 +226,22 @@ describe("per-set catalogue value + cost (#378)", () => {
     }
   });
 
+  // #3047: a set only some of whose stamps have a catalogue value was estimated at those stamps alone.
+  it("gives no Estimated for a set one of whose stamps has no catalogue value, only a partial figure", async () => {
+    const detail = await offerWithSets([[priced, unpriced]]);
+    assert.equal(detail.suggestedPrice, null);
+    assert.equal(detail.suggestedEstimate, null);
+    assert.deepEqual(detail.estimatePartial, { amount: "30.00", estimatedCopies: 1, copies: 2 });
+  });
+
+  it("estimates from the complete sets and leaves a partial one out (#3047)", async () => {
+    const detail = await offerWithSets([[priced], [pricedNoCost, unpriced]]);
+    assert.equal(detail.suggestedPrice, "30.00");
+    assert.equal(detail.suggestedEstimate?.valuedSets, 1);
+    assert.equal(detail.suggestedEstimate?.partialSets, 1);
+    assert.equal(detail.estimatePartial, null);
+  });
+
   it("leaves out what does not exist: no estimate over unpriced copies, no market without results", async () => {
     const detail = await offerWithSets([[unpriced]]);
     assert.equal(detail.suggestedPrice, null);

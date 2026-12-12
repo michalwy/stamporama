@@ -22,9 +22,9 @@ import {
 import { estimateCopiesByGroup } from "./copy-estimates";
 import { marketTrendCopiesByGroup } from "./copy-market-trends";
 import {
+  describePartialEstimate,
   estimateSets,
   offerPriceFigures,
-  type EstimateSource,
   type OfferPriceFigureSummary,
 } from "./offer-price-table";
 import { offerConditionCounts, type OfferConditionCount } from "./offer-condition-counts";
@@ -796,8 +796,8 @@ export async function previewCopyEstimates(
     itemIds.map((id) => ({ key: id, itemIds: [id] }))
   );
   const out: Record<string, string> = {};
-  for (const [id, estimates] of byCopy) {
-    const estimate = estimateSets([estimates]);
+  for (const [id, { copies }] of byCopy) {
+    const estimate = estimateSets([copies]);
     if (estimate) out[id] = estimate.averageBase.toFixed(2);
   }
   return out;
@@ -4443,7 +4443,9 @@ export interface PrepareOffer {
   itemCount: number;
   platformMinimumPrice: string | null;
   suggestedPrice: string | null;
-  suggestedEstimate: { valuedSets: number; copies: number; ratio: number; source: EstimateSource } | null;
+  suggestedEstimate: OfferPriceFigureSummary["suggestedEstimate"];
+  /** No Estimated, but some set is partial (#3047): what its stamps with an estimate come to. */
+  estimatePartial: OfferPriceFigureSummary["estimatePartial"];
   catalogNames: string[];
   catalogPrice: string | null;
   catalogUnpricedSets: number;
@@ -5117,7 +5119,8 @@ async function buildPrepareOffers(
       sets.map((s) => ({
         holdings: s.holdings,
         cost: s.cost,
-        estimates: estimatesBySet.get(s.id) ?? [],
+        estimates: estimatesBySet.get(s.id)?.copies ?? [],
+        unestimated: estimatesBySet.get(s.id)?.unestimated ?? 0,
         marketTrends: trendsBySet.get(s.id) ?? [],
       })),
       toOfferRates.get(row.currency) ?? null
@@ -5162,6 +5165,7 @@ async function buildPrepareOffers(
       platformMinimumPrice: row.platform.minimumPrice?.toFixed(2) ?? null,
       suggestedPrice: figures.suggestedPrice,
       suggestedEstimate: figures.suggestedEstimate,
+      estimatePartial: figures.estimatePartial,
       catalogNames: figures.catalogNames,
       catalogPrice: figures.catalogPrice,
       catalogUnpricedSets: figures.catalogUnpricedSets,
@@ -5247,7 +5251,9 @@ export async function applyFigurePrices(
         offerId,
         message:
           source === "estimated"
-            ? "No estimated value to use — its copies carry no catalogue value."
+            ? offer.estimatePartial
+              ? `No estimated value to use — only ${describePartialEstimate(offer.estimatePartial)} have a catalogue value.`
+              : "No estimated value to use — its copies carry no catalogue value."
             : offer.costUnconvertible
               ? `No cost to use — no exchange rate converts it into ${offer.currency}.`
               : "No cost to use — none of its copies has a known cost.",
@@ -5979,7 +5985,11 @@ export interface OfferDetail {
   /** What {@link suggestedPrice} rests on: the sets and copies behind it, its share of the catalogue
    * value (`ratio`, the price table's note since #1839), and the ratio's source — the bucket and its
    * `n`, or the catalogue's manual factor (#1828). Null with it. */
-  suggestedEstimate: { valuedSets: number; copies: number; ratio: number; source: EstimateSource } | null;
+  suggestedEstimate: OfferPriceFigureSummary["suggestedEstimate"];
+  /** Set only while there is no {@link suggestedPrice} and some set is partial — some of its stamps
+   * have no catalogue value (#3047): what the others come to per set and how many they are. Shown as
+   * partial; nothing prices from it. */
+  estimatePartial: OfferPriceFigureSummary["estimatePartial"];
   /** The books the copies' catalogue values were read in, by name — `Michel / Online` — which the
    * price table's Catalogue row names (#1839). Empty when none can be named. */
   catalogNames: string[];
@@ -6556,7 +6566,8 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
     sets.map((s) => ({
       holdings: s.holdings,
       cost: s.cost,
-      estimates: estimatesBySet.get(s.id) ?? [],
+      estimates: estimatesBySet.get(s.id)?.copies ?? [],
+      unestimated: estimatesBySet.get(s.id)?.unestimated ?? 0,
       marketTrends: trendsBySet.get(s.id) ?? [],
     })),
     offer.currency === baseCurrency ? 1 : baseToOffer
@@ -6715,6 +6726,7 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
     platformSale,
     suggestedPrice: figures.suggestedPrice,
     suggestedEstimate: figures.suggestedEstimate,
+    estimatePartial: figures.estimatePartial,
     catalogNames: figures.catalogNames,
     catalogPrice: figures.catalogPrice,
     catalogUnpricedSets: figures.catalogUnpricedSets,

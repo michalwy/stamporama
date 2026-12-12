@@ -176,6 +176,7 @@ const DETAIL: OfferDetailRow = {
     valuedSets: 2,
     source: { level: "area", bucketLabel: "Polska Ludowa", bucketCount: 1, ratio: 0.3, n: 7 },
   },
+  estimatePartial: null,
   platformDefaultStartingPrice: null,
   platformMinimumPrice: "2.00",
   url: null,
@@ -246,6 +247,21 @@ describe("an offer detail", () => {
     assert.equal("estimated" in detail.pricing, false);
     assert.equal("estimatedSource" in detail.pricing, false);
     assert.equal(detail.pricing.estimatedValuedSets, 0);
+    assert.equal("estimatedPartial" in detail.pricing, false);
+  });
+
+  it("states a partial estimate apart from Estimated, which it never stands in for (#3047)", () => {
+    const detail = offerDetail(
+      {
+        ...DETAIL,
+        suggestedPrice: null,
+        suggestedEstimate: null,
+        estimatePartial: { amount: "0.07", estimatedCopies: 2, copies: 3 },
+      },
+      "/c/pl/offers/offer-1"
+    );
+    assert.equal("estimated" in detail.pricing, false);
+    assert.deepEqual(detail.pricing.estimatedPartial, { amount: "0.07", stamps: "2 of 3 stamps" });
   });
 
   it("keeps a zero count rather than dropping it, because zero is an answer", () => {
