@@ -23,8 +23,17 @@ import {
   getQuickCatalogPriceContext,
   quickSetCatalogPrices,
   getStampTranslations,
+  getStampListItem,
   STAMP_TRANSLATION_FIELDS,
 } from "@/lib/stamps";
+import { getCollectionAreas, type AreaCatalogEntry } from "@/lib/areas";
+import { getIssueCatalogPrefixes } from "@/lib/issue-prefix";
+import {
+  buildAreaVendorMaps,
+  catalogChipLabels,
+  groupIssuePrefixRows,
+  type CatalogChipLabel,
+} from "@/lib/area-vendor";
 import type {
   BulkQuickPriceCatalog,
   BulkQuickPriceRow,
@@ -691,4 +700,50 @@ export async function getStampSelectionSubtreesAction(
 ): Promise<StampSelectionAnswer> {
   const session = await getSession();
   return getStampSelectionSubtrees(session.user.id, collectionId, stampIds);
+}
+
+/** What the shared stamp editor needs to open over one stamp from a screen that only knows its id
+ * (#3112): the Identify *Set condition* step names its pick by chips and carries no stamp row. The
+ * vendors are the stamp's area's as its first issue overrides them (#377) — the stamp page's own
+ * resolution — and `chips` are its numbers as that step draws them, so the step can redraw them
+ * after a save without a list row to re-read. */
+export async function getStampEditContextAction(stampId: string): Promise<StampEditContext> {
+  const session = await getSession();
+  const stamp = await getStampListItem(session.user.id, stampId);
+  const [areas, prefixRows] = await Promise.all([
+    getCollectionAreas(session.user.id, stamp.collectionId),
+    getIssueCatalogPrefixes(session.user.id, stamp.collectionId),
+  ]);
+  const maps = buildAreaVendorMaps(areas, groupIssuePrefixRows(prefixRows));
+  const vendorMap = maps.vendorMapFor(stamp.areaId, stamp.issues[0]?.issueId ?? null);
+  const primaryVendorId = maps.primaryVendorByArea.get(stamp.areaId ?? "") ?? null;
+  const catalogNumbers = stamp.catalogNumbers.map((cn) => ({
+    catalogVendorId: cn.catalogVendorId,
+    number: cn.number,
+  }));
+  return {
+    stamp: {
+      name: stamp.name,
+      issuedDay: stamp.issuedDay,
+      issuedMonth: stamp.issuedMonth,
+      issuedYear: stamp.issuedYear,
+      catalogNumbers,
+      colnectId: stamp.colnectId,
+    },
+    areaVendors: [...vendorMap.values()],
+    chips: catalogChipLabels(catalogNumbers, vendorMap, primaryVendorId),
+  };
+}
+
+export interface StampEditContext {
+  stamp: {
+    name: string | null;
+    issuedDay: number | null;
+    issuedMonth: number | null;
+    issuedYear: number | null;
+    catalogNumbers: { catalogVendorId: string; number: string }[];
+    colnectId: string | null;
+  };
+  areaVendors: AreaCatalogEntry[];
+  chips: CatalogChipLabel[];
 }
