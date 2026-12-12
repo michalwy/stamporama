@@ -8,6 +8,7 @@
  * (#407): an update opens a Colnect form and waits for the collector's Save, and closes are paced.
  */
 
+import { LISTING_PHOTO_LOOKAHEAD } from "./listing-runs";
 import { needsActionRemedy, type NeedsActionRemedy } from "./offer-needs-action-remedy";
 import type { OfferState } from "./offer-rules";
 import { supportsAssistantClose, supportsAssistantUpdate } from "./platform-modules";
@@ -143,6 +144,26 @@ export function patchRun(
   patch: Partial<Pick<AssistantRun, "status" | "message">>
 ): AssistantRun[] {
   return runs.map((r) => (r.offerId === offerId ? { ...r, ...patch } : r));
+}
+
+/**
+ * The queued updates whose listing photos are made **ahead** (#3080), while another run is in
+ * progress — the Listing queue's lookahead (#2832/#2930), so the next form does not wait on its photo
+ * run after each Save. Only updates (a close sends no pictures), and only those with no sets sold
+ * elsewhere to remove first: that removal changes the photo plan, so their photos are made at their
+ * turn, after it. Offers in `asked` are left out — each is asked once per queue.
+ */
+export function assistantRunsToPrefetch(
+  runs: readonly AssistantRun[],
+  asked: ReadonlySet<string>,
+  lookahead: number = LISTING_PHOTO_LOOKAHEAD
+): string[] {
+  if (!runs.some((r) => r.status === "running")) return [];
+  return runs
+    .filter((r) => r.status === "queued" && r.act === "update" && r.removeSetIds.length === 0)
+    .slice(0, lookahead)
+    .map((r) => r.offerId)
+    .filter((id) => !asked.has(id));
 }
 
 /** What one of the two handoff nodes last said (#407/#729), as far as a run needs to know it. */

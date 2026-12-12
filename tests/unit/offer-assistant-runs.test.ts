@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   assistantActsOn,
+  assistantRunsToPrefetch,
   assistantRunLabel,
   assistantRunSummary,
   cancelQueued,
@@ -169,5 +170,35 @@ describe("liveRun (#1969)", () => {
     const filled = liveRun(update, { offerId: "a", state: "filled", message: "Filled." }, null);
     assert.equal(filled.status, "running");
     assert.equal(filled.message, "Waiting for you to save it on Colnect");
+  });
+});
+
+describe("assistantRunsToPrefetch (#3080)", () => {
+  const updates = (ids: string[]) => enqueueRuns([], ids.map((id) => run(id, "update")));
+
+  it("asks nothing until a run is in progress", () => {
+    assert.deepEqual(assistantRunsToPrefetch(updates(["a", "b"]), new Set()), []);
+  });
+
+  it("takes the queued updates behind the running one, up to the lookahead", () => {
+    const q = patchRun(updates(["a", "b", "c", "d", "e", "f", "g"]), "a", { status: "running" });
+    assert.deepEqual(assistantRunsToPrefetch(q, new Set()), ["b", "c", "d", "e", "f"]);
+    assert.deepEqual(assistantRunsToPrefetch(q, new Set(), 2), ["b", "c"]);
+    assert.deepEqual(assistantRunsToPrefetch(q, new Set(["b", "c"]), 2), [], "asked once per offer");
+  });
+
+  it("leaves out closes and updates that remove sets sold elsewhere first", () => {
+    let q = enqueueRuns(
+      [],
+      [run("a", "update"), run("b", "close"), { ...run("c", "update"), removeSetIds: ["s1"] }, run("d", "update")]
+    );
+    q = patchRun(q, "a", { status: "running" });
+    assert.deepEqual(assistantRunsToPrefetch(q, new Set()), ["d"]);
+  });
+
+  it("asks nothing for finished runs", () => {
+    let q = patchRun(updates(["a", "b", "c"]), "a", { status: "done" });
+    q = patchRun(q, "b", { status: "running" });
+    assert.deepEqual(assistantRunsToPrefetch(q, new Set()), ["c"]);
   });
 });
