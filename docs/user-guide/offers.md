@@ -2397,7 +2397,11 @@ priced, so price them first.
 ### Acting on several offers
 
 Tick offers, or tick the box above the list to select every row loaded so far. That bar stays at the
-top of the window as you scroll. These actions act on the ticked offers in view:
+top of the window as you scroll, and its actions fit on one line: the pricing strategy with **Apply
+pricing**, **Link all**, **Check Colnect market** and **List on <platform>** are buttons; **Use estimated
+price** and **Use cost as price** are in the strategy's menu (the ▾ beside its name — or a **Price** menu
+while no strategy is saved); **Mark ready**, **Check covers**, **Regenerate photos**, the downloads and
+**Delete offers** are under **More**. These actions act on the ticked offers in view:
 
 - **Apply pricing** runs a saved [pricing strategy](pricing-strategies.md#running-a-strategy-on-listing)
   — your own rules — on the ticked offers. The half before it names the strategy (the default one

@@ -32,7 +32,7 @@ import { CheckCell } from "@/app/c/[collectionSlug]/shared/cell-target";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { usePinnedSelectionBar } from "@/app/c/[collectionSlug]/shared/sticky-header";
 import { SELECT_STRIP } from "@/app/c/[collectionSlug]/inventory/inventory-copy-list";
-import { Icon, type IconName } from "@/app/icons";
+import { Icon } from "@/app/icons";
 import { useToast } from "@/app/toast-provider";
 import {
   fetchPrepareOffersPage,
@@ -104,6 +104,7 @@ const BULK_BTN: React.CSSProperties = {
   fontSize: "0.8125rem",
   fontWeight: 600,
   cursor: "pointer",
+  whiteSpace: "nowrap",
 };
 
 const LINK_BTN: React.CSSProperties = {
@@ -366,18 +367,6 @@ export function ListingPanel({
   /** *Apply pricing* is showing its preview. */
   const [applyingPricing, setApplyingPricing] = useState(false);
   const pricingScreen = `/c/${collectionSlug}/offers/pricing`;
-  const strategyChoices: RowAction[] = [
-    ...strategies.map(
-      (s): RowAction => ({
-        key: s.id,
-        label: s.name,
-        icon: s.isDefault ? "primary" : "prices",
-        hint: s.isDefault ? "The default" : undefined,
-        onSelect: () => setPickedStrategyId(s.id),
-      })
-    ),
-    { key: "edit", label: "Edit strategies…", icon: "edit", href: pricingScreen, separatorBefore: true },
-  ];
 
   /** The bar's *Mark ready* is running (#2826), over how many — its button says so rather than
    *  sitting still. */
@@ -870,36 +859,347 @@ export function ListingPanel({
           ? "ready for listing"
           : "being prepared or ready";
 
-  /** One of the bar's buttons with nothing ticked (#3029): its count where every page is loaded, an
-   *  ellipsis where the rest of the list is still to be read — the confirmation names the count. */
-  function filteredButton(
-    action: ListingBulkAction,
-    label: string,
-    hint: string,
-    opts: { icon?: IconName; busyLabel?: string | null; disabled?: boolean } = {}
-  ) {
-    const known = knownTargets(action);
-    const none = known === 0;
-    const off = none || gathering !== null || !!opts.disabled;
-    return (
-      <Tooltip content={none ? listingBulkNothing(action, rows.length) : `${hint} ${ALL_FILTERED_HINT}`}>
-        <button
-          type="button"
-          onClick={() => void startOnFiltered(action)}
-          disabled={off}
-          aria-busy={gathering === action}
-          style={{ ...BULK_BTN, ...(off ? { cursor: "default", color: "var(--color-text-muted)" } : {}) }}
+  /**
+   * The selection bar's actions, on one line (the owner, 2026-12-12: the buttons wrapped). The
+   * everyday ones stay buttons — the pricing strategy and *Apply pricing*, *Link all*, *Check Colnect
+   * market*, *List on <platform>* — the fixed figures (*Use estimated price*, *Use cost as price*) sit in
+   * the strategy's menu, and the occasional ones (*Mark ready* — a row lists straight from Preparing —
+   * *Check covers*, *Regenerate photos*, the downloads, *Delete offers*) under **More**. `ticked`: over
+   * the ticked rows in view; else over every offer the filters match (#3029), gathered and confirmed
+   * first.
+   */
+  function bulkBar(ticked: boolean) {
+    const muted: React.CSSProperties = { cursor: "default", color: "var(--color-text-muted)" };
+    const noAssistant =
+      "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance";
+    const scopeHint = ticked ? "" : ` ${ALL_FILTERED_HINT}`;
+    const tickFirst = "Tick the offers first — this one never reaches the whole list.";
+    /** The count a label carries: the ticked rows', or — nothing ticked — known only once every page
+     *  is loaded; `null` then, and the label ends in an ellipsis. */
+    const countOf = (action: ListingBulkAction, tickedCount: number): number | null =>
+      ticked ? tickedCount : knownTargets(action);
+    const labelWith = (label: string, n: number | null) => (n === null ? `${label}…` : `${label} (${n})`);
+    const run = (action: ListingBulkAction, onTicked: () => void) =>
+      ticked ? onTicked() : void startOnFiltered(action);
+    const none = (action: ListingBulkAction, tickedWhy: string) =>
+      ticked ? tickedWhy : listingBulkNothing(action, rows.length);
+
+    const nEstimated = countOf("estimated", estimable.length);
+    const nCost = countOf("cost", costable.length);
+    // Covers count photos, as the walk does.
+    const nCovers = ticked
+      ? coverCount
+      : hasNextPage
+        ? null
+        : rows.reduce((sum, o) => sum + uncheckedCovers(o), 0);
+    const nLink = countOf("link", toLink.length);
+    const nMarket = countOf("market", marketReadable.length);
+    const nReady = countOf("ready", toMarkReady.length);
+
+    /* ── Pricing: the strategy, Apply pricing, and the fixed figures in the strategy's menu ── */
+    const pricingBusy = isPending || pricing !== null || gathering !== null;
+    const pricingLabel = pricing
+      ? `Pricing ${pricing.done}/${pricing.total}…`
+      : gathering === "pricing" || gathering === "estimated" || gathering === "cost"
+        ? "Loading the list…"
+        : null;
+    const fixedEntries: RowAction[] = [
+      {
+        key: "estimated",
+        heading: "Fixed figure, offers without a price",
+        label: labelWith("Use estimated price", nEstimated),
+        icon: "prices",
+        disabled: pricingBusy || nEstimated === 0,
+        hint:
+          nEstimated === 0
+            ? none("estimated", "None of the ticked offers is without a price and has an estimated value to take.")
+            : undefined,
+        onSelect: () => run("estimated", () => applyPrices("estimated")),
+      },
+      {
+        key: "cost",
+        label: labelWith("Use cost as price", nCost),
+        icon: "prices",
+        disabled: pricingBusy || nCost === 0,
+        hint:
+          nCost === 0
+            ? none("cost", "None of the ticked offers is without a price and has a known cost to take.")
+            : undefined,
+        onSelect: () => run("cost", () => applyPrices("cost")),
+      },
+    ];
+    const pricingControl = strategy ? (
+      // One control in two halves (#2953): which strategy — and the fixed figures — and run it.
+      <span style={{ display: "inline-flex", flexShrink: 0 }}>
+        <RowActionsMenu
+          ariaLabel="Choose the pricing strategy, or price at a fixed figure"
+          align="start"
+          actions={[
+            ...strategies.map(
+              (st, i): RowAction => ({
+                key: st.id,
+                heading: i === 0 ? "Pricing strategy" : undefined,
+                label: st.name,
+                checked: st.id === strategy.id,
+                hint: st.isDefault ? "The default" : undefined,
+                onSelect: () => setPickedStrategyId(st.id),
+              })
+            ),
+            { ...fixedEntries[0], separatorBefore: true },
+            fixedEntries[1],
+            { key: "edit", label: "Edit strategies…", icon: "edit", href: pricingScreen, separatorBefore: true },
+          ]}
+          trigger={{
+            icon: strategy.isDefault ? "primary" : "prices",
+            label: strategy.name,
+            style: { ...BULK_BTN, borderRadius: "0.375rem 0 0 0.375rem" },
+            hint: "The pricing strategy Apply pricing runs — and Use estimated price and Use cost as price for the offers without a price.",
+          }}
+        />
+        <Tooltip
+          content={`See what the strategy would do with ${ticked ? "each ticked offer" : "every offer the filters match"} — the price it has, the price it gets and the rule that decides — before any price is set.${scopeHint} Only prices in the app change; nothing is sent to Colnect.`}
         >
-          {opts.icon && (
-            <>
-              <Icon name={opts.icon} size="sm" />{" "}
-            </>
-          )}
-          {gathering === action
-            ? "Loading the list…"
-            : (opts.busyLabel ?? (known === null ? `${label}…` : `${label} (${known})`))}
-        </button>
-      </Tooltip>
+          <button
+            type="button"
+            onClick={() => (ticked ? setApplyingPricing(true) : void applyPricingOnFiltered())}
+            disabled={pricingBusy}
+            aria-busy={pricingLabel !== null}
+            style={{
+              ...BULK_BTN,
+              marginLeft: "-1px",
+              borderRadius: "0 0.375rem 0.375rem 0",
+              border: "1px solid var(--color-action-primary)",
+              background: "var(--color-action-primary)",
+              color: "#fff",
+              ...(pricingBusy ? { cursor: "default", opacity: 0.6 } : {}),
+            }}
+          >
+            {pricingLabel ??
+              (ticked
+                ? `Apply pricing (${selectedInView.length})`
+                : labelWith("Apply pricing", hasNextPage ? null : rows.length))}
+          </button>
+        </Tooltip>
+      </span>
+    ) : (
+      // No strategy to run yet: the fixed figures, and the way to build one.
+      <RowActionsMenu
+        ariaLabel="Price the offers without a price"
+        align="start"
+        actions={[
+          ...fixedEntries,
+          { key: "edit", label: "Pricing strategies…", icon: "edit", href: pricingScreen, separatorBefore: true },
+        ]}
+        trigger={{
+          icon: "prices",
+          label: pricingLabel ?? "Price",
+          style: BULK_BTN,
+          hint: "Use estimated price or Use cost as price for the offers without a price — or build your own price rules on the Pricing strategies screen.",
+        }}
+      />
+    );
+
+    /* ── More: the occasional actions ── */
+    const moreEntries: RowAction[] = [
+      ...(tab !== "ready"
+        ? [
+            {
+              key: "ready",
+              label: markingReady !== null ? `Marking ${markingReady} ready…` : labelWith("Mark ready", nReady),
+              icon: "check",
+              disabled: isPending || pricing !== null || gathering !== null || nReady === 0,
+              hint:
+                nReady === 0 ? none("ready", "None of the ticked offers is still being prepared.") : undefined,
+              onSelect: () => run("ready", () => markReady(toMarkReady, true)),
+            } satisfies RowAction,
+          ]
+        : []),
+      {
+        key: "covers",
+        label: labelWith("Check covers", nCovers),
+        icon: "visible",
+        disabled: isPending || gathering !== null || nCovers === 0,
+        hint:
+          nCovers === 0
+            ? none("covers", "None of the ticked offers has photos left to check for symbols.")
+            : undefined,
+        onSelect: () => run("covers", () => setWalking(toCover.map((o) => ({ id: o.id, offerNo: o.offerNo })))),
+      },
+      {
+        key: "regenerate",
+        label: ticked ? "Regenerate photos" : labelWith("Regenerate photos", hasNextPage ? null : rows.length),
+        icon: "refresh",
+        disabled: bulkPending !== null || gathering !== null,
+        onSelect: () => run("regenerate", () => setConfirmRegenerate(true)),
+      },
+      {
+        key: "zip",
+        label: bulkPending === "zip" ? "Preparing the ZIP…" : "Download ZIP",
+        icon: "download",
+        disabled: !ticked || bulkPending !== null,
+        hint: ticked ? "The ticked offers' upload sets, a folder per offer" : tickFirst,
+        onSelect: () => void downloadZip(),
+      },
+      // Delcampe's own listing path is a file (#610); absent on every other platform.
+      ...(isDelcampe
+        ? [
+            {
+              key: "delcampe",
+              label: bulkPending === "delcampe" ? "Building the bundle…" : "Download Easy Uploader bundle",
+              icon: "download",
+              disabled: !ticked || bulkPending !== null,
+              hint: ticked ? "One CSV plus the pictures it names" : tickFirst,
+              onSelect: () => void downloadDelcampeBundle(),
+            } satisfies RowAction,
+          ]
+        : []),
+      // Last and in red, as on the Offers list (#2824): the one action here that cannot be undone. Held
+      // while a listing runs, which may be on a ticked row; never over the whole list.
+      {
+        key: "delete",
+        label: ticked ? `Delete offers (${selectedInView.length})` : "Delete offers",
+        icon: "delete",
+        danger: true,
+        separatorBefore: true,
+        disabled: !ticked || isPending || listingBusy || walk.current !== null,
+        hint: !ticked
+          ? tickFirst
+          : listingBusy || walk.current !== null
+            ? "Waits while a listing or a Link all is running"
+            : undefined,
+        onSelect: () => {
+          setActionError(undefined);
+          setConfirmDelete(true);
+        },
+      },
+    ];
+    const moreLabel =
+      markingReady !== null
+        ? `Marking ${markingReady} ready…`
+        : bulkPending === "zip"
+          ? "Preparing the ZIP…"
+          : bulkPending === "delcampe"
+            ? "Building the bundle…"
+            : gathering === "ready" || gathering === "covers" || gathering === "regenerate"
+              ? "Loading the list…"
+              : "More";
+
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "0.5rem",
+          marginLeft: "auto",
+          flexShrink: 0,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {pricingControl}
+        {anyUnlinkable && (
+          <Tooltip
+            content={
+              !assistantPresent
+                ? noAssistant
+                : nLink === 0
+                  ? none("link", "None of the ticked offers has an unlinked stamp.")
+                  : `Link the unlinked stamps of ${ticked ? "the ticked offers" : "every offer the filters match"} one after another, as each row's ⚡ Link all does: match each in the Assistant window and the next search opens. Keep this screen open until it ends.${scopeHint}`
+            }
+          >
+            <button
+              type="button"
+              onClick={() => run("link", () => void walk.enqueueMany(toLink))}
+              disabled={!assistantPresent || nLink === 0 || gathering !== null}
+              aria-busy={gathering === "link"}
+              style={{ ...BULK_BTN, ...(!assistantPresent || nLink === 0 || gathering !== null ? muted : {}) }}
+            >
+              <Icon name="assistant" size="sm" />{" "}
+              {gathering === "link" ? "Loading the list…" : labelWith("Link all", nLink)}
+            </button>
+          </Tooltip>
+        )}
+        {anyColnect && (
+          <Tooltip
+            content={
+              !assistantPresent
+                ? noAssistant
+                : nMarket === 0
+                  ? none("market", "None of the ticked offers is on Colnect with a stamp linked to Colnect.")
+                  : ticked
+                    ? "Read Colnect's market for the ticked offers, one after another in your own Colnect session, a few seconds apart — a failed read stops the rest."
+                    : `Read Colnect's market for every offer the filters match that is linked to Colnect and has no Colnect price read yet — one after another in your own Colnect session, a few seconds apart; a failed read stops the rest.${scopeHint}`
+            }
+          >
+            <button
+              type="button"
+              onClick={() => run("market", () => readMarkets())}
+              disabled={!assistantPresent || nMarket === 0 || gathering !== null}
+              aria-busy={gathering === "market" || marketReads.pending > 0}
+              style={{ ...BULK_BTN, ...(!assistantPresent || nMarket === 0 || gathering !== null ? muted : {}) }}
+            >
+              <Icon name="assistant" size="sm" />{" "}
+              {gathering === "market"
+                ? "Loading the list…"
+                : marketReads.pending > 0
+                  ? `Reading Colnect market ${marketReads.progress.done}/${marketReads.progress.total}…`
+                  : labelWith("Check Colnect market", nMarket)}
+            </button>
+          </Tooltip>
+        )}
+        {marketReads.pending > 1 && (
+          <button type="button" onClick={marketReads.cancel} style={LINK_BTN}>
+            Stop reading ({marketReads.pending - 1} waiting)
+          </button>
+        )}
+        {ticked && toList.length > 0 && (
+          <Tooltip
+            content={
+              !assistantPresent
+                ? noAssistant
+                : "List the ticked offers one after another: each one's form opens filled in, and the next one opens only after you have saved it on the platform. Nothing is submitted for you."
+            }
+          >
+            <button
+              type="button"
+              onClick={listTicked}
+              disabled={!assistantPresent || listingBusy}
+              style={{ ...BULK_BTN, ...(!assistantPresent || listingBusy ? muted : {}) }}
+            >
+              <Icon name="assistant" size="sm" /> {listLabel} ({toList.length})
+            </button>
+          </Tooltip>
+        )}
+        {!ticked && listableTab && listAllCount > 0 && (
+          <Tooltip
+            content={
+              !assistantPresent
+                ? noAssistant
+                : "List every offer on this tab that the filters match — not only the rows loaded so far — one after another, in the list's order: each one's form opens filled in, and the next one opens only after you have saved it on the platform. Nothing is submitted for you."
+            }
+            align="end"
+          >
+            <button
+              type="button"
+              onClick={() => void listAll()}
+              disabled={!assistantPresent || listingBusy || gatheringAll}
+              aria-busy={gatheringAll}
+              style={{ ...BULK_BTN, ...(!assistantPresent || listingBusy || gatheringAll ? muted : {}) }}
+            >
+              <Icon name="assistant" size="sm" /> {gatheringAll ? "Loading the list…" : `${listAllLabel} (${listAllCount})`}
+            </button>
+          </Tooltip>
+        )}
+        <RowActionsMenu
+          ariaLabel={ticked ? "More actions on the ticked offers" : "More actions on every offer the filters match"}
+          actions={moreEntries}
+          trigger={{
+            icon: "selectionActions",
+            label: moreLabel,
+            style: BULK_BTN,
+            hint: `Mark ready, Check covers, Regenerate photos, the downloads and Delete offers.${scopeHint}`,
+          }}
+        />
+      </div>
     );
   }
 
@@ -1114,7 +1414,7 @@ export function ListingPanel({
                 </Tooltip>
                 {selectedOffers.length > 0 ? (
                   <>
-                    <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--color-accent)" }}>
+                    <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--color-accent)", whiteSpace: "nowrap" }}>
                       {hiddenSelectedCount > 0
                         ? `${selectedInView.length} of ${selectedOffers.length} ticked offers in view`
                         : `${selectedOffers.length} offer${selectedOffers.length === 1 ? "" : "s"} selected`}
@@ -1144,426 +1444,25 @@ export function ListingPanel({
                         Clear
                       </button>
                     </Tooltip>
-                    {selectedInView.length > 0 && (
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginLeft: "auto" }}>
-                        {strategy ? (
-                          // One control in two halves (#2953): which strategy, and run it.
-                          <span style={{ display: "inline-flex" }}>
-                            <RowActionsMenu
-                              ariaLabel="Choose the pricing strategy"
-                              actions={strategyChoices}
-                              trigger={{
-                                icon: strategy.isDefault ? "primary" : "prices",
-                                label: strategy.name,
-                                style: { ...BULK_BTN, borderRadius: "0.375rem 0 0 0.375rem" },
-                                hint: "The pricing strategy Apply pricing runs. Strategies are built on the Pricing strategies screen.",
-                              }}
-                            />
-                            <Tooltip content="See what the strategy would do with each ticked offer — the price it has, the price it gets and the rule that decides — before any price is set. Only prices in the app change; nothing is sent to Colnect.">
-                              <button
-                                type="button"
-                                onClick={() => setApplyingPricing(true)}
-                                disabled={isPending || pricing !== null}
-                                style={{
-                                  ...BULK_BTN,
-                                  marginLeft: "-1px",
-                                  borderRadius: "0 0.375rem 0.375rem 0",
-                                  border: "1px solid var(--color-action-primary)",
-                                  background: "var(--color-action-primary)",
-                                  color: "#fff",
-                                  ...(isPending || pricing !== null ? { cursor: "default", opacity: 0.6 } : {}),
-                                }}
-                              >
-                                Apply pricing ({selectedInView.length})
-                              </button>
-                            </Tooltip>
-                          </span>
-                        ) : savedStrategies ? (
-                          <Tooltip content="Build your own price rules once and run them here on the ticked offers. There is no pricing strategy to run yet.">
-                            <Link href={pricingScreen} style={LINK_BTN}>
-                              Pricing strategies…
-                            </Link>
-                          </Tooltip>
-                        ) : null}
-                        <Tooltip
-                          content={
-                            estimable.length > 0
-                              ? "Give the ticked offers that have no price yet their estimated value — catalogue × the learned realisation ratio — but never less than the platform's minimum price. Offers with a price keep it."
-                              : "None of the ticked offers is without a price and has an estimated value to take."
-                          }
-                        >
-                          <button
-                            type="button"
-                            onClick={() => applyPrices("estimated")}
-                            disabled={isPending || pricing !== null || estimable.length === 0}
-                            aria-busy={pricing?.source === "estimated"}
-                            style={{
-                              ...BULK_BTN,
-                              ...(estimable.length === 0 || (pricing !== null && pricing.source !== "estimated")
-                                ? { cursor: "default", color: "var(--color-text-muted)" }
-                                : {}),
-                            }}
-                          >
-                            {pricing?.source === "estimated"
-                              ? `Pricing ${pricing.done}/${pricing.total}…`
-                              : `Use estimated price${estimable.length > 0 ? ` (${estimable.length})` : ""}`}
-                          </button>
-                        </Tooltip>
-                        <Tooltip
-                          content={
-                            costable.length > 0
-                              ? "Give the ticked offers that have no price yet what their copies cost — but never less than the platform's minimum price. Offers with a price keep it."
-                              : "None of the ticked offers is without a price and has a known cost to take."
-                          }
-                        >
-                          <button
-                            type="button"
-                            onClick={() => applyPrices("cost")}
-                            disabled={isPending || pricing !== null || costable.length === 0}
-                            aria-busy={pricing?.source === "cost"}
-                            style={{
-                              ...BULK_BTN,
-                              ...(costable.length === 0 || (pricing !== null && pricing.source !== "cost")
-                                ? { cursor: "default", color: "var(--color-text-muted)" }
-                                : {}),
-                            }}
-                          >
-                            {pricing?.source === "cost"
-                              ? `Pricing ${pricing.done}/${pricing.total}…`
-                              : `Use cost as price${costable.length > 0 ? ` (${costable.length})` : ""}`}
-                          </button>
-                        </Tooltip>
-                        <Tooltip
-                          content={
-                            toCover.length > 0
-                              ? "Go through the ticked offers' photos not yet checked for symbols, offer after offer in one walk — covers carry on from photo to photo."
-                              : "None of the ticked offers has photos left to check for symbols."
-                          }
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setWalking(toCover.map((o) => ({ id: o.id, offerNo: o.offerNo })))}
-                            disabled={isPending || toCover.length === 0}
-                            style={{
-                              ...BULK_BTN,
-                              ...(toCover.length === 0 ? { cursor: "default", color: "var(--color-text-muted)" } : {}),
-                            }}
-                          >
-                            Check covers{coverCount > 0 ? ` (${coverCount})` : ""}
-                          </button>
-                        </Tooltip>
-                        {anyUnlinkable && (
-                          <Tooltip
-                            content={
-                              !assistantPresent
-                                ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
-                                : toLink.length > 0
-                                  ? "Link the ticked offers' unlinked stamps one after another, as each row's ⚡ Link all does: match each in the Assistant window and the next search opens. Keep this screen open until it ends."
-                                  : "None of the ticked offers has an unlinked stamp."
-                            }
-                          >
-                            <button
-                              type="button"
-                              onClick={() => void walk.enqueueMany(toLink)}
-                              disabled={!assistantPresent || toLink.length === 0}
-                              style={{
-                                ...BULK_BTN,
-                                ...(!assistantPresent || toLink.length === 0
-                                  ? { cursor: "default", color: "var(--color-text-muted)" }
-                                  : {}),
-                              }}
-                            >
-                              <Icon name="assistant" size="sm" /> Link all
-                              {toLink.length > 0 ? ` (${toLink.length})` : ""}
-                            </button>
-                          </Tooltip>
-                        )}
-                        {anyColnect && (
-                          <Tooltip
-                            content={
-                              !assistantPresent
-                                ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
-                                : marketReadable.length > 0
-                                  ? `Read Colnect's market for the ticked offers, one after another in your own Colnect session, a few seconds apart — a failed read stops the rest.`
-                                  : "None of the ticked offers is on Colnect with a stamp linked to Colnect."
-                            }
-                          >
-                            <button
-                              type="button"
-                              onClick={() => readMarkets()}
-                              disabled={!assistantPresent || marketReadable.length === 0}
-                              style={{
-                                ...BULK_BTN,
-                                ...(!assistantPresent || marketReadable.length === 0
-                                  ? { cursor: "default", color: "var(--color-text-muted)" }
-                                  : {}),
-                              }}
-                            >
-                              <Icon name="assistant" size="sm" />{" "}
-                              {marketReads.pending > 0
-                                ? `Reading Colnect market ${marketReads.progress.done}/${marketReads.progress.total}…`
-                                : `Check Colnect market${marketReadable.length > 0 ? ` (${marketReadable.length})` : ""}`}
-                            </button>
-                          </Tooltip>
-                        )}
-                        {marketReads.pending > 1 && (
-                          <button type="button" onClick={marketReads.cancel} style={LINK_BTN}>
-                            Stop reading ({marketReads.pending - 1} waiting)
-                          </button>
-                        )}
-                        {toList.length > 0 && (
-                          <Tooltip
-                            content={
-                              !assistantPresent
-                                ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
-                                : "List the ticked offers one after another: each one's form opens filled in, and the next one opens only after you have saved it on the platform. Nothing is submitted for you."
-                            }
-                          >
-                            <button
-                              type="button"
-                              onClick={listTicked}
-                              disabled={!assistantPresent || listingBusy}
-                              style={{
-                                ...BULK_BTN,
-                                ...(!assistantPresent || listingBusy ? { cursor: "default", color: "var(--color-text-muted)" } : {}),
-                              }}
-                            >
-                              <Icon name="assistant" size="sm" /> {listLabel} ({toList.length})
-                            </button>
-                          </Tooltip>
-                        )}
-                        {toMarkReady.length > 0 && (
-                          <Tooltip content="Mark the ticked offers being prepared ready. Missing or out-of-date photos are generated first, and the offer turns ready once they are done; an offer that cannot be readied is named below.">
-                            <button
-                              type="button"
-                              onClick={() => markReady(toMarkReady, true)}
-                              disabled={isPending || pricing !== null}
-                              aria-busy={markingReady !== null}
-                              style={BULK_BTN}
-                            >
-                              <Icon name="check" size="sm" />{" "}
-                              {markingReady !== null
-                                ? `Marking ${markingReady} ready…`
-                                : toMarkReady.length < selectedInView.length || hiddenSelectedCount > 0
-                                  ? `Mark ${toMarkReady.length} ready`
-                                  : "Mark ready"}
-                            </button>
-                          </Tooltip>
-                        )}
-                        {/* The batch photo actions (#323), over the ticked offers. */}
-                        <Tooltip content="Render the ticked offers' listing photos again">
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRegenerate(true)}
-                            disabled={bulkPending !== null}
-                            style={BULK_BTN}
-                          >
-                            <Icon name="refresh" size="sm" /> Regenerate photos
-                          </button>
-                        </Tooltip>
-                        <Tooltip content="Download the ticked offers' upload sets as one ZIP, a folder per offer" align="end">
-                          <button type="button" onClick={downloadZip} disabled={bulkPending !== null} style={BULK_BTN}>
-                            {bulkPending === "zip" ? "Preparing…" : "↓ ZIP"}
-                          </button>
-                        </Tooltip>
-                        {/* Delcampe's own listing path is a file (#610); absent on every other platform. */}
-                        {isDelcampe && (
-                          <Tooltip
-                            content="Build the Easy Uploader bundle for the ticked offers — one CSV plus the pictures it names"
-                            align="end"
-                          >
-                            <button
-                              type="button"
-                              onClick={downloadDelcampeBundle}
-                              disabled={bulkPending !== null}
-                              style={BULK_BTN}
-                            >
-                              {bulkPending === "delcampe" ? "Building…" : "↓ Easy Uploader bundle"}
-                            </button>
-                          </Tooltip>
-                        )}
-                        {/* Last and in red, as on the Offers list (#2824): the one action here that
-                            cannot be undone. Held while a listing runs, which may be on a ticked row. */}
-                        <Tooltip
-                          content="Permanently remove the ticked offers and their sets. The copies stay in your inventory. An offer with a sold set is skipped and named."
-                          align="end"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActionError(undefined);
-                              setConfirmDelete(true);
-                            }}
-                            disabled={isPending || listingBusy || walk.current !== null}
-                            style={{ ...BULK_BTN, color: "var(--color-error)" }}
-                          >
-                            <Icon name="delete" size="sm" /> Delete offers ({selectedInView.length})
-                          </button>
-                        </Tooltip>
-                      </div>
-                    )}
+                    {selectedInView.length > 0 && bulkBar(true)}
                   </>
                 ) : (
                   <>
                     <Tooltip content="Type each price — Enter or Tab moves to the next. Tick offers to act on only those.">
-                      <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)", cursor: "help" }}>
+                      <span
+                        style={{
+                          fontSize: "0.8125rem",
+                          color: "var(--color-text-muted)",
+                          cursor: "help",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
                         Nothing ticked — the buttons act on every offer the filters match
                       </span>
                     </Tooltip>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "flex-end",
-                        flexWrap: "wrap",
-                        gap: "0.5rem",
-                        marginLeft: "auto",
-                      }}
-                    >
-                      {strategy && (
-                        // One control in two halves (#2953), over the whole filtered list (#3029).
-                        <span style={{ display: "inline-flex" }}>
-                          <RowActionsMenu
-                            ariaLabel="Choose the pricing strategy"
-                            actions={strategyChoices}
-                            trigger={{
-                              icon: strategy.isDefault ? "primary" : "prices",
-                              label: strategy.name,
-                              style: { ...BULK_BTN, borderRadius: "0.375rem 0 0 0.375rem" },
-                              hint: "The pricing strategy Apply pricing runs. Strategies are built on the Pricing strategies screen.",
-                            }}
-                          />
-                          <Tooltip
-                            content={`See what the strategy would do with every offer the filters match — the price it has, the price it gets and the rule that decides — before any price is set. ${ALL_FILTERED_HINT} Only prices in the app change; nothing is sent to Colnect.`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => void applyPricingOnFiltered()}
-                              disabled={isPending || pricing !== null || gathering !== null}
-                              aria-busy={gathering === "pricing"}
-                              style={{
-                                ...BULK_BTN,
-                                marginLeft: "-1px",
-                                borderRadius: "0 0.375rem 0.375rem 0",
-                                border: "1px solid var(--color-action-primary)",
-                                background: "var(--color-action-primary)",
-                                color: "#fff",
-                                ...(isPending || pricing !== null || gathering !== null
-                                  ? { cursor: "default", opacity: 0.6 }
-                                  : {}),
-                              }}
-                            >
-                              {gathering === "pricing"
-                                ? "Loading the list…"
-                                : hasNextPage
-                                  ? "Apply pricing…"
-                                  : `Apply pricing (${rows.length})`}
-                            </button>
-                          </Tooltip>
-                        </span>
-                      )}
-                      {filteredButton(
-                        "estimated",
-                        "Use estimated price",
-                        "Give every offer the filters match that has no price yet its estimated value — catalogue × the learned realisation ratio — but never less than the platform's minimum price. Offers with a price keep it.",
-                        {
-                          busyLabel: pricing?.source === "estimated" ? `Pricing ${pricing.done}/${pricing.total}…` : null,
-                          disabled: isPending || pricing !== null,
-                        }
-                      )}
-                      {filteredButton(
-                        "cost",
-                        "Use cost as price",
-                        "Give every offer the filters match that has no price yet what its copies cost — but never less than the platform's minimum price. Offers with a price keep it.",
-                        {
-                          busyLabel: pricing?.source === "cost" ? `Pricing ${pricing.done}/${pricing.total}…` : null,
-                          disabled: isPending || pricing !== null,
-                        }
-                      )}
-                      {filteredButton(
-                        "covers",
-                        "Check covers",
-                        "Go through the photos not yet checked for symbols of every offer the filters match, offer after offer in one walk — covers carry on from photo to photo.",
-                        { disabled: isPending }
-                      )}
-                      {anyUnlinkable &&
-                        filteredButton(
-                          "link",
-                          "Link all",
-                          !assistantPresent
-                            ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
-                            : "Link the unlinked stamps of every offer the filters match one after another, as each row's ⚡ Link all does: match each in the Assistant window and the next search opens. Keep this screen open until it ends.",
-                          { icon: "assistant", disabled: !assistantPresent }
-                        )}
-                      {anyColnect &&
-                        filteredButton(
-                          "market",
-                          "Check Colnect market",
-                          !assistantPresent
-                            ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
-                            : "Read Colnect's market for every offer the filters match that is linked to Colnect and has no Colnect price read yet — one after another in your own Colnect session, a few seconds apart; a failed read stops the rest.",
-                          {
-                            icon: "assistant",
-                            busyLabel:
-                              marketReads.pending > 0
-                                ? `Reading Colnect market ${marketReads.progress.done}/${marketReads.progress.total}…`
-                                : null,
-                            disabled: !assistantPresent,
-                          }
-                        )}
-                      {marketReads.pending > 1 && (
-                        <button type="button" onClick={marketReads.cancel} style={LINK_BTN}>
-                          Stop reading ({marketReads.pending - 1} waiting)
-                        </button>
-                      )}
-                      {tab !== "ready" &&
-                        filteredButton(
-                          "ready",
-                          "Mark ready",
-                          "Mark every offer the filters match that is being prepared ready. Missing or out-of-date photos are generated first, and the offer turns ready once they are done; an offer that cannot be readied is named below.",
-                          {
-                            icon: "check",
-                            busyLabel: markingReady !== null ? `Marking ${markingReady} ready…` : null,
-                            disabled: isPending || pricing !== null,
-                          }
-                        )}
-                      {filteredButton(
-                        "regenerate",
-                        "Regenerate photos",
-                        "Render the listing photos of every offer the filters match again.",
-                        { icon: "refresh", disabled: bulkPending !== null }
-                      )}
-                      {listableTab && listAllCount > 0 && (
-                        <>
-                          <Tooltip
-                            content={
-                              !assistantPresent
-                                ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
-                                : "List every offer on this tab that the filters match — not only the rows loaded so far — one after another, in the list's order: each one's form opens filled in, and the next one opens only after you have saved it on the platform. Nothing is submitted for you."
-                            }
-                            align="end"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => void listAll()}
-                              disabled={!assistantPresent || listingBusy || gatheringAll}
-                              aria-busy={gatheringAll}
-                              style={{
-                                ...BULK_BTN,
-                                ...(!assistantPresent || listingBusy || gatheringAll
-                                  ? { cursor: "default", color: "var(--color-text-muted)" }
-                                  : {}),
-                              }}
-                            >
-                              <Icon name="assistant" size="sm" />{" "}
-                              {gatheringAll
-                                ? "Loading the list…"
-                                : `${listAllLabel} (${listAllCount})`}
-                            </button>
-                          </Tooltip>
-                        </>
-                      )}
-                    </div>
+                    {bulkBar(false)}
                   </>
                 )}
               </div>
