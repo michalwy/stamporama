@@ -89,3 +89,28 @@ export function ColnectChip({
     </Tooltip>
   );
 }
+
+/**
+ * *Colnect: parent item* (#3053): a stamp — or the variant a row stands under — that Colnect does not
+ * have and that the collector flagged as listed under its parent's Colnect item. Dashed like every
+ * other Colnect affordance; the parent it stands under is named in the hover hint.
+ */
+export function ColnectParentItemChip({
+  parents,
+  size = "small",
+}: {
+  /** The parents' catalogue numbers, each named once. */
+  parents: readonly string[];
+  size?: "small" | "medium";
+}) {
+  if (parents.length === 0) return null;
+  const hint =
+    parents.length === 1
+      ? `Listed on Colnect under its parent item ${parents[0]} — Colnect has no item for this variant.`
+      : `Listed on Colnect under parent items ${parents.join(", ")} — Colnect has no item for these variants.`;
+  return (
+    <Tooltip content={hint}>
+      <span style={{ ...CHIP, ...CHIP_SIZE[size], fontFamily: "inherit" }}>Colnect: parent item</span>
+    </Tooltip>
+  );
+}

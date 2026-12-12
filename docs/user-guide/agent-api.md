@@ -660,6 +660,12 @@ On a stamp with variants the item-ID is about that stamp itself. Listing a copy 
 identified down to the variant under its cheapest variant is worked out when you list it, and is
 never written onto the parent stamp.
 
+**A variant Colnect doesn't have.** The assistant can flag a variant as **on Colnect as its parent
+item** (`colnect_as_parent` on `update_stamp`) — the same box as on the variant's edit form — and
+reading a stamp says `colnectAsParent` on a flagged one. While such a variant has no item-ID of its
+own, listing, the Colnect market read and pricing strategies use its parent's item. A stamp with no
+parent cannot be flagged.
+
 **Linking many stamps to Colnect at once.** When the assistant lists your stamps it sees each one's
 Colnect item-ID, and it can ask for only the stamps that have none yet, so it no longer has to open
 them one by one. It can also hand Stamporama a batch of Colnect items — each item-ID with the

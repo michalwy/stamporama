@@ -360,4 +360,6 @@ the same heading in the history.
 
 ## An umbrella that can also be the main type (#2873)
 
+- **On Colnect as its parent item** (#3053): `update_stamp` takes `colnect_as_parent` (refused `true` on a stamp with no parent); `get_stamp` states `colnectAsParent: true` on a flagged stamp only.
+
 - **An umbrella that can also be the main type** (#2873): the MCP server covers the whole feature (the collector asked). `add_stamp_variants` takes `base_can_be_main_type` (#2877; the collector, 2026-12-08), the dialogs' *Parent is also the main type* box (`applyParentMainTypeOption`, after the variants exist).

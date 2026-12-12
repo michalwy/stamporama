@@ -13,6 +13,7 @@ import {
   deleteStamp,
   getStampChildCount,
   getStampSubtypeAssignment,
+  setVariantsColnectAsParent,
   upsertStampCatalogNumber,
   deleteStampCatalogNumber,
   getStampCatalogPrices,
@@ -425,6 +426,9 @@ export async function updateStampWithCatalogAction(
   // Rendered only for an umbrella (#2873); absent leaves the stored value alone.
   const canBeMainTypeRaw = formData.get("canBeMainType") as string | null;
   const canBeMainType = canBeMainTypeRaw === null ? undefined : canBeMainTypeRaw === "true";
+  // Rendered only for a child (#3053); absent leaves the stored value alone.
+  const colnectAsParentRaw = formData.get("colnectAsParent") as string | null;
+  const colnectAsParent = colnectAsParentRaw === null ? undefined : colnectAsParentRaw === "true";
   const overrideRaw = formData.get("actsAsVariantOverride") as string | null;
   const actsAsVariantOverride =
     overrideRaw === null
@@ -472,6 +476,7 @@ export async function updateStampWithCatalogAction(
       subtypeId,
       actsAsVariantOverride,
       canBeMainType,
+      colnectAsParent,
       ...attributes,
       ...size.input,
       translations: parseTranslationValues(formData, STAMP_TRANSLATION_FIELDS),
@@ -557,6 +562,20 @@ export async function getStampChildCountAction(
     return { count };
   } catch {
     return { error: "Failed to check stamp children." };
+  }
+}
+
+/** Flag or unflag every variant of an umbrella as *on Colnect as its parent item* (#3053). */
+export async function setVariantsColnectAsParentAction(
+  umbrellaId: string,
+  value: boolean
+): Promise<{ status: "success"; updated: number } | { status: "error"; message: string }> {
+  const session = await getSession();
+  try {
+    const { updated } = await setVariantsColnectAsParent(session.user.id, umbrellaId, value);
+    return { status: "success", updated };
+  } catch (e) {
+    return { status: "error", message: e instanceof Error ? e.message : "Could not update the variants." };
   }
 }
 

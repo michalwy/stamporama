@@ -1588,6 +1588,36 @@ different screens:
   [name one yourself](#saying-which-variant-it-should-be), which is a claim you are making rather
   than one the app made for you.
 
+#### A variant Colnect doesn't have
+
+Sometimes it is the other way round: your catalogue splits a stamp into variants — colour shades,
+papers, perforations — while Colnect has only the one stamp above them. An identified variant then has
+no Colnect item of its own to be listed under, and its offer was stuck.
+
+Tell the app so, by hand, once per variant: tick **On Colnect as its parent item** in the variant's
+edit form, next to its Colnect item-ID. For all the variants of one stamp at once, press
+**Colnect: as this item** on the base stamp's Variants card (and **Colnect: own items** to take the
+flag off them all again).
+
+While such a variant has **no item-ID of its own**, it is listed on Colnect, read on the Colnect
+market and priced by pricing strategies under its **parent's** item. Its rows on the Listing screen
+and on the offer's Items card carry a **Colnect: parent item** chip, and hovering it names the parent.
+If the parent is flagged too and has no item-ID, the nearest ancestor with one is used. If no ancestor
+has one, the offer is blocked on the parent — that is the stamp **Link all** and **⚡ Link** search
+for and match.
+
+Three things hold:
+
+- **A variant's own item-ID always wins.** Enter one and the flag no longer matters.
+- **Nothing is assumed.** A variant without the flag and without an item-ID stays unlinked, because
+  the app cannot tell "Colnect has no such variant" from "not matched yet" — and guessing would list,
+  read and price your stamp against a different, often cheaper, item without you noticing.
+- **Colnect takes one offer per item and condition.** Two flagged variants of one stamp in the same
+  condition are one Colnect item, so the app warns about them as about any other duplicate.
+
+A copy you haven't identified down to the variant is not affected: it is still listed under its
+cheapest variant, as above.
+
 ### Filling the missing item-IDs without leaving the offer
 
 An offer cannot be posted on Colnect until **every** stamp in it has an item-ID — its own, or its

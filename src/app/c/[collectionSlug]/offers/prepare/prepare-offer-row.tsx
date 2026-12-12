@@ -14,6 +14,7 @@ import {
 import { CheckCell } from "@/app/c/[collectionSlug]/shared/cell-target";
 import { ROW_OPEN_STYLE, RowTitleLink, useRowOpen } from "@/app/c/[collectionSlug]/shared/row-open";
 import { ConditionChip } from "@/app/c/[collectionSlug]/shared/dictionary-chip";
+import { ColnectParentItemChip } from "@/app/c/[collectionSlug]/shared/colnect-chip";
 import { TranslationGapLinks } from "@/app/c/[collectionSlug]/shared/title-preview";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { languageLabel } from "@/lib/languages";
@@ -304,6 +305,8 @@ export const PrepareOfferRow = forwardRef<
                   Copies ({offer.itemCount})…
                 </button>
               )}
+              {/* Stamps listed on Colnect under their parent item (#3053). */}
+              <ColnectParentItemChip parents={offer.colnectParentItems} />
             </div>
             {status ?? (
               <PrepareReadiness

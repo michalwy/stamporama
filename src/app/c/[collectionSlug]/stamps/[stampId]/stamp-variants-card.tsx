@@ -26,6 +26,7 @@ import {
 } from "@/app/c/[collectionSlug]/shared/reorder-list";
 import type { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
 import { Icon } from "@/app/icons";
+import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collectionSlug]/shared/umbrella-prices-question";
 
 // The variant tree, managed from the stamp's own screen (#630).
@@ -96,6 +97,23 @@ export function StampVariantsCard({
   }
 
   const canWrite = !!treeIssue;
+
+  // Variants flagged *on Colnect as its parent item* (#3053) — what the header's toggle reads. Any
+  // flagged one turns it into the way back: the server flags only the children that act as variants,
+  // so "every child" would never hold beside a plate flaw or a forgery.
+  const allColnectAsParent = children.some((c) => c.colnectAsParent);
+  const setColnectAsParent = (value: boolean) => {
+    setError(undefined);
+    startTransition(async () => {
+      const { setVariantsColnectAsParentAction } = await import("@/app/actions/stamps");
+      const result = await setVariantsColnectAsParentAction(stamp.id, value);
+      if (result.status === "error") {
+        setError(result.message);
+        return;
+      }
+      afterWrite();
+    });
+  };
   const canReorder = relatives.childrenOrderable;
 
   function closeDialog() {
@@ -199,6 +217,26 @@ export function StampVariantsCard({
                     <Icon name="range" size="sm" />
                     Add range
                   </button>
+                  {/* Colnect has no item for these variants, only this stamp (#3053): flag them all at
+                      once, or take the flag off them all. */}
+                  {children.length > 0 && (
+                    <Tooltip
+                      content={
+                        allColnectAsParent
+                          ? "Variants here are listed on Colnect under this stamp's item. Take the flag off them all, so each needs its own Colnect item-ID again."
+                          : "Colnect has only this stamp, not its variants: list, read and price every variant here under this stamp's Colnect item while it has no item-ID of its own."
+                      }
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setColnectAsParent(!allColnectAsParent)}
+                        disabled={isPending}
+                        style={DETAIL_BUTTON}
+                      >
+                        {allColnectAsParent ? "Colnect: own items" : "Colnect: as this item"}
+                      </button>
+                    </Tooltip>
+                  )}
                   {/* The whole tree, several levels at once, as indented text (#1447). */}
                   <button
                     type="button"

@@ -439,6 +439,9 @@ export function StampFormDialog(props: StampFormDialogProps) {
   // In edit mode the current classification is fetched fresh by stampId so it does
   // not depend on the caller's row shape (issue members, list rows, …) carrying it.
   const [editParentId, setEditParentId] = useState<string | null | undefined>(undefined);
+  // On Colnect as its parent item (#3053): a child's flag, prefilled from the stored value and only
+  // submitted once that has loaded.
+  const [colnectAsParent, setColnectAsParent] = useState<boolean | undefined>(undefined);
 
   const editStampId = props.mode === "edit" ? editProps!.stampId : undefined;
 
@@ -473,6 +476,7 @@ export function StampFormDialog(props: StampFormDialogProps) {
       const defId = list.find((s) => s.isDefault)?.id ?? list[0]?.id ?? "";
       if (assignment) {
         setEditParentId(assignment.parentId);
+        setColnectAsParent(assignment.colnectAsParent);
         setSelectedSubtypeId(assignment.subtypeId ?? defId);
         setOverrideValue(
           assignment.actsAsVariantOverride === true
@@ -1141,6 +1145,25 @@ export function StampFormDialog(props: StampFormDialogProps) {
                         />
                       </div>
                     </div>
+                  )}
+                  {/* A variant Colnect does not have (#3053): listed, read and priced under its parent's
+                      item while it has no item-ID of its own. Set by hand, never inferred. */}
+                  {showColnect && props.mode === "edit" && editParentId != null && colnectAsParent !== undefined && (
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.8125rem" }}>
+                      <input type="hidden" name="colnectAsParent" value={colnectAsParent ? "true" : "false"} />
+                      <input
+                        type="checkbox"
+                        checked={colnectAsParent}
+                        onChange={(e) => setColnectAsParent(e.target.checked)}
+                        disabled={isPending}
+                      />
+                      On Colnect as its parent item
+                      <Tooltip content="Colnect has no item for this variant, only the stamp above it. While no Colnect item-ID is entered here, the variant is listed, read on the market and priced under its parent's item.">
+                        <span style={{ color: "var(--color-text-muted)", display: "inline-flex" }}>
+                          <Icon name="info" size="sm" />
+                        </span>
+                      </Tooltip>
+                    </label>
                   )}
                 </div>
               </div>
