@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { listingItemGaps, type GapCopy, type GapItem } from "../../src/lib/offer-item-gaps";
+import { itemRowOrder, listingItemGaps, type GapCopy, type GapItem } from "../../src/lib/offer-item-gaps";
 
 const item = (over: Partial<GapItem> = {}): GapItem => ({
   stampId: "s1",
@@ -62,5 +62,26 @@ describe("listingItemGaps", () => {
       [copy({ stampId: "s2", value: { unpriced: true, mark: null } })]
     );
     assert.deepEqual(gaps, { unlinked: 1, unpriced: 1 });
+  });
+});
+
+describe("itemRowOrder", () => {
+  it("puts unmatched rows first and keeps the order within each part", () => {
+    const rows = [
+      item({ stampId: "a" }),
+      item({ stampId: "b", catalogUrl: null }),
+      item({ stampId: "c" }),
+      item({ stampId: "d", catalogUrl: null, unpricedVariantStampId: "d" }),
+    ];
+    assert.deepEqual(
+      itemRowOrder(rows).map((r) => r.stampId),
+      ["b", "d", "a", "c"]
+    );
+  });
+
+  it("leaves the input alone", () => {
+    const rows = [item({ stampId: "a" }), item({ stampId: "b", catalogUrl: null })];
+    itemRowOrder(rows);
+    assert.deepEqual(rows.map((r) => r.stampId), ["a", "b"]);
   });
 });

@@ -66,3 +66,15 @@ export function listingItemGaps(items: GapItem[], copies: GapCopy[]): ListingIte
   }
   return { unlinked, unpriced };
 }
+
+/**
+ * The order the Items window draws its rows in (#3076): every row **not matched** on the platform's
+ * catalogue first, then the rest, each part in the order it came. The unmatched rows are the work
+ * left in the offer — they carry the amber Search / Link / Enter ID — and on an offer of a dozen
+ * stamps they were scattered down the list between rows that needed nothing. Stable, so the server's
+ * own order holds within each part and a row that gets matched moves down once rather than jumping
+ * about.
+ */
+export function itemRowOrder<T extends Pick<GapItem, "catalogUrl">>(items: readonly T[]): T[] {
+  return [...items.filter((i) => !i.catalogUrl), ...items.filter((i) => i.catalogUrl)];
+}

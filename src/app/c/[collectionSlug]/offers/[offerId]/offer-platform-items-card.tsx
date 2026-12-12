@@ -32,7 +32,8 @@ import {
 import { ConditionChip } from "@/app/c/[collectionSlug]/shared/dictionary-chip";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { usesPlatformCatalogue } from "@/lib/platform-modules";
-import { listingItemGaps } from "@/lib/offer-item-gaps";
+import { itemRowOrder, listingItemGaps } from "@/lib/offer-item-gaps";
+import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { Icon } from "@/app/icons";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collectionSlug]/shared/umbrella-prices-question";
@@ -59,10 +60,12 @@ import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collecti
 // no catalog value — because both are answered on `stamp × condition`, both stop the listing, and
 // hunting for them copy by copy in the sets below is exactly the walk this card exists to end. A
 // value that *is* recorded stays silent: the gap is the news, the number is not.
-// The rows are therefore a **grid**, not a stack of flex lines:
-// the links follow the condition in a column of their own, and a column is the point — they are
-// pressed one row after another, and a pair that shifts sideways with the length of the name above
-// it is a pair the collector has to find again on every line.
+// The rows are therefore a **table** (#3076): one aligned line per item under the columns Stamp,
+// Cond., Colnect and a ⋯ menu, rows not yet matched first. A column is the point — the links are
+// pressed one row after another, and a pair that shifts sideways with the length of the name before
+// it is a pair the collector has to find again on every line. Corrections (Edit stamp, Details,
+// Listed as…) sit behind ⋯; only work left in the offer is drawn on the row, in amber. The owner
+// found the earlier two-line rows unreadable past a few items and approved this layout (2026-12-12).
 //
 // Open by default while the offer is `preparing` and collapsed from `ready` on, remembered
 // separately for the two — the same rule the photos card follows and for the same reason (#382): in
@@ -71,14 +74,13 @@ import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collecti
 // that card does; the header's count already says how many stamps a buyer would be comparing.
 //
 // A row whose stamp is an **unknown-variant umbrella** stands under its cheapest variant (#616), and
-// that variant gets a **line of its own** beneath the row — its name in the `~` + muted-italic
-// vocabulary #238 uses for inferred rather than recorded, and beside it, in the same links column,
-// the same buttons any other entry gets. The links live there and not on the umbrella's own row
-// because the entry they lead to *is* the variant: a row headed `Mi·PL 865` whose Catalog button
-// opened `Mi·PL 865a` was one row quietly standing for two stamps. Nothing is written onto the
-// stamp — the variant is derived, and the line says so.
+// the row says so beside its number — *listed as ~ 865a*, in the `~` + muted-italic vocabulary #238
+// uses for inferred rather than recorded — so the Colnect column's links, which lead to the variant,
+// are read as the variant's. (It was a line of its own under the row until #3076; one line per item
+// is what made the list readable.) Nothing is written onto the stamp — the variant is derived, and
+// the row says so.
 //
-// The line is drawn **whether or not that variant is itself matched**. An unmatched one is exactly
+// The variant is named **whether or not it is itself matched**. An unmatched one is exactly
 // what stops the offer being posted, so it is where the collector needs `Search` and `⚡ Link` most —
 // and those act on the *variant's* number, never the umbrella's: matching the umbrella would assert
 // that it *is* that variant, which is the one thing not known about it (#616).
@@ -99,11 +101,10 @@ import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collecti
 // All of that is a **default**, and the card is where it is overridden. The variant's name on that
 // line is a button: it opens the picker over the umbrella's whole tree, and what is chosen is
 // recorded on *this offer* (`OfferListedVariant`), never on the stamp. A chosen variant then drops
-// the `~` and the italics — #238's marks are for an inference, and this is a decision — while a row
-// that names no variant at all carries **Listed as…** in the last column instead, which is what makes
-// the choice reachable on the two rows the derivation could not answer: an unpriced tree, and an
-// umbrella whose own catalogue price won the valuation. Both entry points open the same dialog, and a
-// row that has a variant line does not get the button as well: the name is already the trigger.
+// the `~` and the italics — #238's marks are for an inference, and this is a decision. The row's ⋯
+// menu carries **Listed as…** too, which is what makes the choice reachable on the two rows the
+// derivation could not answer: an unpriced tree, and an umbrella whose own catalogue price won the
+// valuation. Both entry points open the same dialog.
 //
 // The heading also carries **+ CV all** (#720): the last column's dialog with every row stacked, one
 // figure per row in the area's primary catalog (#593's rule), one Save. A row there is drawn as a
@@ -170,33 +171,71 @@ const LINK: React.CSSProperties = {
 };
 
 /**
- * The list is one grid rather than a stack of rows, so the five things a row says line up into
- * columns: numbers, stamp name, condition, links, catalog value. Exactly **five** tracks, matching
- * the five cells a row hands over — one track more or fewer would take the next row's first cell
- * into it and stagger the whole list. Only the name may shrink; the rest are sized to what they
- * hold, and the space left over at the right is simply unused, which is what keeps the columns
- * beside the condition rather than flung out to the card's edge.
+ * The list is one grid with four columns — **Stamp**, **Cond.**, **Colnect**, and the row's own
+ * actions — under a header that names them (#3076). Each row is a `subgrid` box spanning all four,
+ * so the columns line up down the whole list while the row keeps a box of its own to draw its rule
+ * on and to hold the lines that span it (the parent line, an error). The stamp column takes what is
+ * left and is the only one that gives way; Colnect is at least as wide as its widest row, so its
+ * buttons stand in one column however long the numbers before them are.
  */
 const LIST: React.CSSProperties = {
   margin: 0,
   padding: 0,
   listStyle: "none",
   display: "grid",
-  gridTemplateColumns: "max-content minmax(0, max-content) max-content max-content max-content",
-  justifyContent: "start",
+  gridTemplateColumns: "minmax(0, 1.4fr) max-content minmax(max-content, 1fr) max-content",
   alignItems: "center",
 };
 
-/**
- * One cell of that grid. No rule between rows: the columns already carry the eye down the card, and
- * a per-cell border — the rows being `contents`, there is no row box to draw one on — reads as
- * stripes rather than as a line.
- */
+/** One row of that grid, on the grid's own tracks. */
+const ROW: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "subgrid",
+  gridColumn: "1 / -1",
+  alignItems: "center",
+  borderBottom: "1px solid var(--color-border)",
+};
+
+/** One cell of a row. */
 const CELL: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
-  gap: "0.5rem",
-  padding: "0.3rem 0.75rem 0.3rem 0",
+  gap: "0.375rem",
+  padding: "0.4rem 0.625rem",
+  minWidth: 0,
+};
+
+/** The column header's cells: small caps, as a table's. */
+const HEAD_CELL: React.CSSProperties = {
+  padding: "0.375rem 0.625rem",
+  fontSize: "0.6875rem",
+  fontWeight: 600,
+  textTransform: "uppercase",
+  letterSpacing: "0.04em",
+  color: "var(--color-text-muted)",
+};
+
+/** A matched entry's Colnect item-ID, selectable: it is pasted into Colnect's own forms. */
+const LINKED_ID: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.25rem",
+  fontSize: "0.8125rem",
+  fontVariantNumeric: "tabular-nums",
+  color: "var(--color-success)",
+  whiteSpace: "nowrap",
+};
+
+/** *not matched*, as the heading's count says it, on the row itself. */
+const NOT_MATCHED: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "0.0625rem 0.5rem",
+  borderRadius: "999px",
+  border: "1px solid",
+  fontSize: "0.75rem",
+  fontWeight: 600,
+  whiteSpace: "nowrap",
 };
 
 const MUTED: React.CSSProperties = {
@@ -279,6 +318,7 @@ export function OfferPlatformItemsCard({
   areas,
   inWindow = false,
   autoLinkAll = false,
+  onMenuOpenChange,
 }: {
   items: OfferPlatformItem[];
   /** Whose listing the hand-picked variants belong to — a choice is recorded on the offer, not on
@@ -303,6 +343,9 @@ export function OfferPlatformItemsCard({
   /** Start **Link all** as soon as there is something to link — the row's ⚡ Link all (#2810), which
    *  opens this card in its window for exactly that. Once per mount. */
   autoLinkAll?: boolean;
+  /** Raised as a row's ⋯ menu opens and closes (#3076), so a window holding the card can stop one
+   *  Escape closing the menu *and* the window under it (#361). */
+  onMenuOpenChange?: (open: boolean) => void;
 }) {
   // Whether an unmatched stamp is what stops *this* offer being posted (#493), or only a gap in the
   // stamp's own data. The rows are identical either way; the one thing that changes is how loudly
@@ -650,10 +693,31 @@ export function OfferPlatformItemsCard({
 
   return (
     // Collapsed, the card is its header alone, so it drops the body's bottom padding.
-    <div style={inWindow ? { ...CARD, border: "none", padding: 0 } : expanded ? CARD : { ...CARD, padding: "0.875rem 1.5rem" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-      {/* The whole heading is the toggle, as it is on the photos card, so the count and the
-          not-matched chip are all clickable and the header carries no separate button. */}
+    <div
+      style={
+        inWindow
+          ? // In a window the card fills it (#3076): the window keeps one size and only the list
+            // scrolls, below the heading.
+            { ...CARD, border: "none", padding: 0, flex: 1, minHeight: 0 }
+          : expanded
+            ? CARD
+            : { ...CARD, padding: "0.875rem 1.5rem" }
+      }
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+      {inWindow ? (
+        // The window is always open, so its heading is no toggle: the count and the gap, as text.
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.75rem" }}>
+          <h3 style={{ margin: 0, fontSize: "1rem", fontWeight: 600, color: "var(--color-text-primary)" }}>
+            {items.length} {items.length === 1 ? "item" : "items"}
+          </h3>
+          {linkable < items.length && (
+            <span style={{ ...HEADER_CHIP, ...ATTENTION }}>{items.length - linkable} not matched</span>
+          )}
+        </span>
+      ) : (
+      /* The whole heading is the toggle, as it is on the photos card, so the count and the
+         not-matched chip are all clickable and the header carries no separate button. */
       <Tooltip
         content={expanded ? "Collapse" : "Show what Colnect knows about these stamps"}
         align="start"
@@ -710,6 +774,7 @@ export function OfferPlatformItemsCard({
           )}
         </button>
       </Tooltip>
+      )}
         {/* Beside the heading rather than off at the card's right edge: every button these stand
             with is a per-row one, and those sit a few centimetres from the title on a wide screen.
             A card-wide action pinned to the far edge made the whole width a mouse journey between
@@ -839,202 +904,144 @@ export function OfferPlatformItemsCard({
       </div>
 
       {expanded && (
-        <ul style={LIST}>
-          {items.map((item) => {
-            // Which catalogue entry this row **stands under** (#616): its own stamp, or the cheapest
-            // variant an unknown-variant umbrella is listed as. Where there is one, the links move
-            // down to a line of their own headed by that variant's name — a row headed `Mi·PL 865`
-            // whose Catalog button opened `Mi·PL 865a` was one row quietly standing for two stamps,
-            // and a `~` chip beside the name was not enough to say which of them the buttons meant.
-            const variant = item.catalogItemVariant;
-            // Whether that variant is the collector's own decision rather than the rollup's answer.
-            const chosen = item.catalogItemVariantChosen;
-
-            // One block of links, drawn on the row or on the variant's line below it. Where they
-            // point is resolved server-side against whatever the row stands under, so the only
-            // thing that changes between the two placements is what the hints call the thing —
-            // and on a variant's line, "this stamp" would name the wrong one.
-            const subject = variant ? "variant" : "stamp";
-            const rowKey = `${item.stampId}|${item.conditionId}`;
-            const enteringHere = entering?.key === rowKey;
-            // The item-ID editor (#741), on the row's links or on its parent line (#3058) — one at a
-            // time for the whole card, keyed by which of the two it was opened on.
-            const parentKey = `parent|${rowKey}`;
-            const entryEditor = (ariaName: string) => (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
-                {/* Blur does **not** commit, unlike the inline fields elsewhere (#292): the
-                    answer to this write can be a refusal with a Replace beside it, and a
-                    field that saved itself on the way to pressing Replace would have made
-                    the decision the button is asking about. */}
-                <TextInput
-                  autoFocus
-                  value={entering?.draft ?? ""}
-                  placeholder="item-ID or address"
-                  aria-label={`Colnect item-ID for ${ariaName}`}
-                  disabled={savingId}
-                  onChange={(e) => entering && setEntering({ ...entering, draft: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      saveEntry();
-                    } else if (e.key === "Escape") closeEntry();
-                  }}
-                  style={ID_INPUT}
-                />
-                <button
-                  type="button"
-                  onClick={() => saveEntry()}
-                  disabled={savingId || !entering?.draft.trim()}
-                  style={{
-                    ...LINK,
-                    ...ATTENTION,
-                    fontFamily: "inherit",
-                    margin: 0,
-                    cursor: savingId ? "default" : "pointer",
-                    opacity: savingId || !entering?.draft.trim() ? 0.6 : 1,
-                  }}
-                >
-                  {savingId ? "Saving…" : "Save"}
-                </button>
-                <button
-                  type="button"
-                  onClick={closeEntry}
-                  disabled={savingId}
-                  aria-label="Cancel"
-                  style={{
-                    ...LINK,
-                    fontFamily: "inherit",
-                    margin: 0,
-                    cursor: "pointer",
-                  }}
-                >
-                  <Icon name="close" size="xs" />
-                </button>
-              </span>
-            );
-            const linksCell = (style?: React.CSSProperties) => (
-              <span style={{ ...CELL, gap: "0.375rem", ...style }}>
-                {item.catalogUrl ? (
-                  <a href={item.catalogUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
-                    Catalog
-                    <Icon name="externalLink" size="xs" />
-                  </a>
-                ) : item.searchUrl ? (
-                  <>
-                    {/* No item-ID, so no page to link to — but the number will find it. Search opens
-                        that search and leaves the rest to the collector; Link takes the same two
-                        steps they would then take by hand, which is why it sits beside it rather
-                        than replacing it — a browser without the Assistant still has Search. */}
-                    <Tooltip
-                      content={`No Colnect item-ID recorded for this ${subject} yet — search Colnect for its catalog number and match it there.`}
-                    >
-                      <a href={item.searchUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
-                        Search
-                        <Icon name="externalLink" size="xs" />
-                      </a>
-                    </Tooltip>
-                    {assistantPresent && (
-                      <Tooltip
-                        content={`Open that search and match it in the Assistant, without leaving this offer. The item-ID appears here on its own.`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handOver(item)}
-                          style={{
-                            ...LINK,
-                            ...ATTENTION,
-                            fontFamily: "inherit",
-                            margin: 0,
-                            cursor: "pointer",
-                          }}
-                        >
-                          <Icon name="assistant" size="sm" /> Link
-                        </button>
-                      </Tooltip>
-                    )}
-                  </>
-                ) : (
-                  <Tooltip
-                    content={`This ${subject} has no Colnect item-ID recorded yet, and no catalog number to search by.`}
+        // In the window the list is the one part that scrolls (#3076): the heading's count and its
+        // Link all stay where they are, and so does the column header, so a row read twenty lines
+        // down still says which column is which.
+        <div style={inWindow ? { flex: 1, minHeight: 0, overflowY: "auto" } : undefined}>
+          <ul style={LIST}>
+            <li
+              aria-hidden="true"
+              style={{
+                ...ROW,
+                ...(inWindow
+                  ? { position: "sticky", top: 0, zIndex: 1, background: "var(--color-bg-elevated)" }
+                  : {}),
+              }}
+            >
+              <span style={HEAD_CELL}>Stamp</span>
+              <span style={HEAD_CELL}>Cond.</span>
+              <span style={HEAD_CELL}>Colnect</span>
+              <span style={HEAD_CELL} />
+            </li>
+            {itemRowOrder(items).map((item) => {
+              // Which catalogue entry this row **stands under** (#616): its own stamp, or the
+              // cheapest variant an unknown-variant umbrella is listed as. The Colnect column's links
+              // act on that entry; the stamp column names it as *listed as ~ 865a*, on the same line
+              // (#3076) — a line of its own under every such row was what made the list unreadable.
+              const variant = item.catalogItemVariant;
+              // Whether that variant is the collector's own decision rather than the rollup's answer.
+              const chosen = item.catalogItemVariantChosen;
+              // What the hints call the entry the links act on — on a variant, "this stamp" would
+              // name the wrong one.
+              const subject = variant ? "variant" : "stamp";
+              const rowKey = `${item.stampId}|${item.conditionId}`;
+              const enteringHere = entering?.key === rowKey;
+              // The item-ID editor (#741), on the row or on its parent line (#3058) — one at a time
+              // for the whole card, keyed by which of the two it was opened on.
+              const parentKey = `parent|${rowKey}`;
+              const entryEditor = (ariaName: string) => (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+                  {/* Blur does **not** commit, unlike the inline fields elsewhere (#292): the answer
+                      to this write can be a refusal with a Replace beside it, and a field that saved
+                      itself on the way to pressing Replace would have made the decision the button
+                      is asking about. */}
+                  <TextInput
+                    autoFocus
+                    value={entering?.draft ?? ""}
+                    placeholder="item-ID or address"
+                    aria-label={`Colnect item-ID for ${ariaName}`}
+                    disabled={savingId}
+                    onChange={(e) => entering && setEntering({ ...entering, draft: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        saveEntry();
+                      } else if (e.key === "Escape") closeEntry();
+                    }}
+                    style={ID_INPUT}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => saveEntry()}
+                    disabled={savingId || !entering?.draft.trim()}
+                    style={{
+                      ...LINK,
+                      ...ATTENTION,
+                      fontFamily: "inherit",
+                      margin: 0,
+                      cursor: savingId ? "default" : "pointer",
+                      opacity: savingId || !entering?.draft.trim() ? 0.6 : 1,
+                    }}
                   >
-                    <span style={{ ...LINK, opacity: 0.5 }}>Catalog</span>
-                  </Tooltip>
-                )}
-                {/* The other way out of the same gap (#741): the collector who already knows the
-                    id says so here, rather than searching for a page they have already found. It
-                    is offered on every unmatched row — including the one with no number to search
-                    by, where until now the card had nothing to offer at all — and acts on whatever
-                    the links above act on, which on a variant's line is the variant. */}
-                {item.matchStampId &&
-                  !item.catalogUrl &&
-                  (enteringHere ? (
-                    entryEditor(item.catalogItemVariant ?? item.label)
-                  ) : (
-                    <Tooltip
-                      content={`Already know this ${subject}'s Colnect item-ID? Type it here — or paste its Colnect address — and the links appear.`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => openEntry(rowKey, item.matchStampId!)}
-                        style={{ ...LINK, ...ATTENTION, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
-                      >
-                        Enter ID
-                      </button>
-                    </Tooltip>
-                  ))}
-                {/* Market only where the entry *has* a page here. Without an item-ID it could never
-                    have been anything but greyed out, and a dead chip beside Search says nothing
-                    the line has not already said — the missing ID is the one fact, stated once.
-                    A matched entry whose condition is unmapped is a different gap and keeps its
-                    greyed chip: there, the link is one setting away. */}
-                {item.marketUrl ? (
-                  <Tooltip
-                    content={`What ${item.conditionName} copies are being asked for right now, cheapest first.`}
+                    {savingId ? "Saving…" : "Save"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeEntry}
+                    disabled={savingId}
+                    aria-label="Cancel"
+                    style={{ ...LINK, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
                   >
-                    <a href={item.marketUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
-                      Market
-                      <Icon name="externalLink" size="xs" />
-                    </a>
-                  </Tooltip>
-                ) : (
-                  item.catalogUrl && (
-                    <Tooltip content="This condition is not mapped to Colnect's own grades, so a market search would ask a different question. Map it in Settings → Colnect.">
-                      <span style={{ ...LINK, opacity: 0.5 }}>Market</span>
-                    </Tooltip>
-                  )
-                )}
-              </span>
-            );
+                    <Icon name="close" size="xs" />
+                  </button>
+                </span>
+              );
 
-            return (
-              // `display: contents` hands the cells straight to the list's own grid, which is
-              // what makes every column line up down the card — a per-row flex line cannot, since
-              // each row would size itself.
-              <li key={`${item.stampId}|${item.conditionId}`} style={{ display: "contents" }}>
-                {/* The stamp's **parent** (#3058), for the stamp Colnect has no item of its own for: the
-                    parent's item-ID is entered here without going to the parent's page and back.
-                    Drawn only while the stamp has no item-ID of its own — with one, neither the parent
-                    nor the flag matters. **Above** the stamp's row, which is then indented under it
-                    with ↳: drawn below, the parent read as the stamp's child (the owner chose this
-                    order, 2026-12-12). Three cells, so the row after it still starts in column one. */}
-                {item.colnectParent && (
-                  <>
-                    <span
-                      style={{
-                        ...CELL,
-                        gridColumn: "1 / 4",
-                        paddingBottom: 0,
-                        gap: "0.5rem",
-                        flexWrap: "wrap",
-                      }}
-                    >
+              // The row's corrections, behind ⋯ (#3076): none of them is work left in the offer, and
+              // drawn as buttons on every row they were most of what the eye had to step over.
+              const menu: RowAction[] = [];
+              const editable = editableStamp(item);
+              if (editable) {
+                menu.push({
+                  key: "edit",
+                  label: "Edit stamp…",
+                  icon: "edit",
+                  hint: "Its name, catalog numbers, Colnect item-ID and prices.",
+                  onSelect: () => {
+                    setStampError(undefined);
+                    setEditStampItem(editable);
+                  },
+                });
+              }
+              menu.push({
+                key: "details",
+                label: "Details",
+                icon: "externalLink",
+                hint: "The stamp's own page, in a new tab.",
+                // A new tab, so the offer — or the Listing screen this card sits in as a window —
+                // stays where it was.
+                onSelect: () =>
+                  window.open(`/c/${collectionSlug}/stamps/${item.stampId}`, "_blank", "noopener,noreferrer"),
+              });
+              // Saying outright which variant this offer sells an umbrella as (extends #616) — on
+              // every row where a variant is what gets listed, including the two that name none: an
+              // unpriced tree (#617) and an umbrella whose own catalogue price won the valuation.
+              if (item.variantChoiceStampId && item.conditionId) {
+                menu.push({
+                  key: "listed-as",
+                  label: "Listed as… (choose variant)",
+                  icon: "variantTree",
+                  hint: "Which variant this offer sells it as.",
+                  onSelect: () => setChoosingFor(item),
+                });
+              }
+
+              return (
+                // Each row is a box of its own on the list's grid (`subgrid`), so the columns line up
+                // down the whole list and the row can still carry the rule that separates it.
+                <li key={rowKey} style={ROW}>
+                  {/* The stamp's **parent** (#3058), for the stamp Colnect has no item of its own
+                      for: the parent's item-ID is entered here without going to the parent's page and
+                      back. Drawn only while the stamp has no item-ID of its own. A thin line **above**
+                      the stamp, which is then marked ↳ under it — drawn below, the parent read as the
+                      stamp's child (the owner chose this order, 2026-12-12). */}
+                  {item.colnectParent && (
+                    <span style={{ ...CELL, gridColumn: "1 / -1", paddingBottom: 0, flexWrap: "wrap" }}>
                       <span style={PARENT_LABEL}>Parent</span>
                       <CatalogNumberChip label={item.colnectParent.label} style={STAMP_SECONDARY_CHIP} />
                       {item.colnectParent.colnectId && (
                         <span style={MUTED}>Colnect {item.colnectParent.colnectId}</span>
                       )}
-                    </span>
-                    <span style={{ ...CELL, gap: "0.375rem", paddingBottom: 0 }}>
                       {item.colnectParent.catalogUrl ? (
                         <a href={item.colnectParent.catalogUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
                           Catalog
@@ -1066,381 +1073,375 @@ export function OfferPlatformItemsCard({
                         </>
                       )}
                     </span>
-                    <span style={{ ...CELL, paddingBottom: 0 }} />
-                  </>
-                )}
-                {/* Every number the stamp carries, each naming its catalogue (#423): this row is read
-                    against the *platform's* catalogue, so which vendor a number belongs to is the
-                    thing being checked, and a stamp recorded in two is looked up in both. They are
-                    the same chips as everywhere else — leading catalogue first — and selectable, since
-                    pasting a number into the platform's own search is what this card is for. A stamp carrying no number at all falls back to its bare label. */}
-                <span style={{ ...CELL, gap: "0.375rem", ...(item.colnectParent ? { paddingLeft: "1.25rem" } : {}) }}>
-                  {item.colnectParent && <span style={MUTED}>↳</span>}
-                  {item.catalogNumbers.length > 0 ? (
-                    item.catalogNumbers.map((label, i) => (
-                      <CatalogNumberChip
-                        key={`${i}|${label}`}
-                        label={label}
-                        style={i === 0 ? STAMP_PRIMARY_CHIP : STAMP_SECONDARY_CHIP}
-                      />
-                    ))
-                  ) : (
-                    <span
-                      style={{
-                        fontSize: "0.8125rem",
-                        fontWeight: 600,
-                        color: "var(--color-text-primary)",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {item.label}
-                    </span>
                   )}
-                  {/* The stamp's issue format (#2441), read off one of the row's own copies — the
-                      copies carry it, and the row is keyed on the stamp they share. */}
-                  <IssueFormatChip
-                    collectionId={collectionId}
-                    issueFormatId={copyByStamp.get(item.stampId)?.issueFormatId}
-                  />
-                  {/* Listed on Colnect under its parent item (#3053). */}
-                  {item.colnectParentItem && <ColnectParentItemChip parents={[item.colnectParentItem]} />}
-                </span>
-                <span style={{ ...CELL, minWidth: 0 }}>
-                  {item.stampName && (
-                    <span
-                      style={{
-                        fontSize: "0.8125rem",
-                        color: "var(--color-text-secondary)",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {item.stampName}
-                    </span>
-                  )}
-                  {/* The stamp's own setting (#3053), so on the stamp's line, under its parent (#3058). */}
-                  {item.colnectParent && (
-                  <Tooltip
-                    content={`Colnect has no item of its own for this stamp, only ${item.colnectParent!.label}: list it, read its market and price it under that item. A stamp's own item-ID always wins.`}
+
+                  {/* **Stamp**: every number the stamp carries, each naming its catalogue (#423) —
+                      the leading one as the row's chip, the others small — then what the row is
+                      *listed as* (#616) and the stamp's name in what room is left. One line wherever
+                      it fits (#3076). */}
+                  <span
+                    style={{
+                      ...CELL,
+                      flexWrap: "wrap",
+                      ...(item.colnectParent ? { paddingLeft: "1.5rem" } : {}),
+                    }}
                   >
-                    <label
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.25rem",
-                        fontSize: "0.75rem",
-                        color: "var(--color-text-secondary)",
-                        cursor: flagPending ? "progress" : "pointer",
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={
-                          flagPending?.stampId === item.stampId ? flagPending.value : item.colnectParent!.flagged
-                        }
-                        disabled={flagPending !== null}
-                        onChange={(e) => setAsParent(item.stampId, e.target.checked)}
-                      />
-                      is on Colnect as the parent item
-                      {flagPending?.stampId === item.stampId && (
-                        <span role="status" style={{ ...MUTED, fontStyle: "italic" }}>
-                          Saving…
-                        </span>
-                      )}
-                      {flagSaved === item.stampId && (
-                        <span role="status" style={{ color: "var(--color-success)", fontWeight: 600 }}>
-                          Saved ✓
-                        </span>
-                      )}
-                    </label>
-                  </Tooltip>
-                  )}
-                </span>
-                <span style={CELL}>
-                  {/* The same coloured chip the copies list, the trade line and the lot line draw
-                      (#728) — a condition the collector recognises by colour on those screens is the
-                      condition this row is about. It says the abbreviation, as a row chip does
-                      everywhere else, and keeps the full name in its hover: this column sits between
-                      the stamp name and the links, and the long form widened it on every row.
-                      A condition with no abbreviation says its name instead: an empty frame is
-                      never the right rendering (#1200). */}
-                  {item.conditionId && (
-                    <ConditionChip
-                      collectionId={collectionId}
-                      conditionId={item.conditionId}
-                      label={item.conditionAbbreviation || item.conditionName}
-                      tooltip={item.conditionName}
-                    />
-                  )}
-                  {item.copyCount > 1 && (
-                    <Tooltip content={`${item.copyCount} copies of this stamp in this condition are in the offer.`}>
-                      <span style={MUTED}>×{item.copyCount}</span>
-                    </Tooltip>
-                  )}
-                </span>
-                {/* The links close the row, in a column of their own: they are pressed one row after
-                    another, and a pair that shifts sideways with the length of the stamp name above
-                    it is a pair the collector has to re-find every time. An umbrella hands this cell
-                    down to its variant's line and leaves it **empty rather than absent**: the grid
-                    has five tracks, and a row that fills four takes the next row's first cell into
-                    it and staggers everything below. */}
-                {variant ? <span style={CELL} /> : linksCell()}
-                {/* The last column is the *other* gap this card is read for. A stamp and a condition
-                    are what a catalog value is recorded against, so the row can say whether one is
-                    missing and open the same quick dialog the copies below do — which is the scroll
-                    it saves. Priced rows say nothing: the figure is still not this card's business. */}
-                <span style={CELL}>
-                  {/* An umbrella whose tree is not fully priced (#618) is a different gap from an
-                      unpriced stamp: the figure the row is read at comes from the variants, so the
-                      variants are where the missing price goes. It is raised on **two** rows, and
-                      the difference is what the two tooltips say.
-
-                      Where the derivation was asked — an umbrella carrying no item-ID of its own —
-                      it also stops the listing outright: until every variant is priced, *which* of
-                      them is cheapest is not known, which is also why such a row names no variant
-                      below it. There it is offered ahead of `+ CV` **and instead of it**: a price on
-                      the umbrella would not close the gap but end the rollup, turning one blocker
-                      into another and silently taking the listing off the cheapest variant.
-
-                      Where the umbrella carries its own item-ID (#734) the listing is already resolved
-                      against it and nothing is blocked — but the catalogue still prices only the
-                      variants, and until this the grid was reachable from another screen alone,
-                      while the row offered `+ CV` on an umbrella the collector has no figure for.
-                      So the button appears there too, and `+ CV` **stays beside it**: an own price
-                      on a matched umbrella is a legitimate, if uncertain, valuation (#238), and
-                      which of the two answers this stamp wants is the collector's to pick. */}
-                  {(item.unpricedVariantStampId || hasUnpricedVariants(item)) && (
-                    <Tooltip
-                      content={
-                        item.unpricedVariantStampId
-                          ? "Some variant of this stamp carries no catalog price, so which one is cheapest — and so which one this would be listed under — is not known yet. Price the whole tree in one pass."
-                          : "This stamp's catalog value is rolled up from its variants, and some of them carry no price. Price the whole tree in one pass, without leaving the offer."
-                      }
-                    >
-                      <button
-                        type="button"
-                        // Narrowed to this row's own copy (#633): the gap is at one
-                        // `condition × certificate × format`, and that is the cell being asked for.
-                        // Narrowed in rows too (#679) — the umbrella on this row is the tree the
-                        // question is about, not whatever it happens to hang under.
-                        onClick={() =>
-                          // Never a piece's row: `unpricedVariantStampId` is not set on one (#2383).
-                          item.conditionId &&
-                          variantPrices.open(
-                            { kind: "stamp", stampId: item.stampId, subtree: true },
-                            {
-                              conditionId: item.conditionId,
-                              certificateStatusId: item.certificateStatusId,
-                              formatId: item.formatId,
-                            }
-                          )
-                        }
-                        style={{ ...LINK, ...ATTENTION, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
-                      >
-                        Price variants
-                      </button>
-                    </Tooltip>
-                  )}
-                  {!item.unpricedVariantStampId &&
-                    (() => {
-                      const unpriced = unpricedFor(item);
-                      if (!unpriced) return null;
-                      return (
-                        <Tooltip
-                          content={`No catalog value recorded for this stamp ${(item.conditionName ?? "").toLowerCase()}. Set it here, without going down to the copies.`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPriceError(undefined);
-                              setQuickPriceItem(unpriced);
-                            }}
-                            style={{ ...LINK, ...ATTENTION, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
-                          >
-                            + CV
-                          </button>
-                        </Tooltip>
-                      );
-                    })()}
-                  {/* Saying outright which variant this offer sells it as — the way out of a row the
-                      derivation could not answer (extends #616). It appears only where there is no
-                      variant *line* below: with one, the name on that line is the trigger, and a
-                      second control saying the same thing is the same button twice. So this covers
-                      the two rows that name nothing — an unpriced tree (#617), where pricing the
-                      whole thing is the other way out and this is the shortcut, and an umbrella whose
-                      own catalogue price won the valuation, which has no rollup gap at all and would
-                      otherwise have nowhere to say it. Plain, not amber: a decision this offer may
-                      take, not a gap that has to be closed. */}
-                  {item.variantChoiceStampId && !variant && (
-                    <Tooltip content="Say which variant this offer sells it as, rather than waiting for the cheapest one to be worked out.">
-                      <button
-                        type="button"
-                        onClick={() => setChoosingFor(item)}
-                        style={{ ...LINK, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
-                      >
-                        Listed as…
-                      </button>
-                    </Tooltip>
-                  )}
-                  {/* The stamp itself (#676), edited through the dialog every other screen edits it
-                      through — the numbers in the first column are what this card is read *against*,
-                      so a wrong one is found here and nowhere else, and the Copies list is two
-                      screens away. Plain rather than amber: nothing is missing, this is a correction
-                      the collector may make. It edits **this row's own stamp**, including on an
-                      umbrella standing under a variant: the variant on the line below is a different
-                      entry, reachable from its own catalog page. */}
-                  {editableStamp(item) && (
-                    <Tooltip content="Edit this stamp — its name, its catalog numbers and its prices — without leaving the offer.">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStampError(undefined);
-                          setEditStampItem(editableStamp(item));
+                    {item.colnectParent && <span style={MUTED}>↳</span>}
+                    {item.catalogNumbers.length > 0 ? (
+                      item.catalogNumbers.map((label, i) => (
+                        <CatalogNumberChip
+                          key={`${i}|${label}`}
+                          label={label}
+                          style={i === 0 ? STAMP_PRIMARY_CHIP : STAMP_SECONDARY_CHIP}
+                        />
+                      ))
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: "0.8125rem",
+                          fontWeight: 600,
+                          color: "var(--color-text-primary)",
+                          whiteSpace: "nowrap",
                         }}
-                        style={{ ...LINK, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
                       >
-                        Edit stamp
-                      </button>
-                    </Tooltip>
-                  )}
-                  {/* The stamp's own screen, in a new tab so the offer — or the Listing screen this
-                      card sits in as a window — stays where it was. */}
-                  <Tooltip content="Open this stamp's details in a new tab.">
-                    <a
-                      href={`/c/${collectionSlug}/stamps/${item.stampId}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={LINK}
-                    >
-                      Details
-                      <Icon name="externalLink" size="xs" />
-                    </a>
-                  </Tooltip>
-                </span>
-                {/* What this row is **listed as** (#616), on a line of its own beneath it: the
-                    variant's name in `~` + muted italic — #238's vocabulary for inferred rather than
-                    recorded — and beside it, in the links column, the same buttons any other entry
-                    gets. They belong here rather than on the row above because the entry the listing
-                    attaches to is the variant, and that is the page a collector opens while pricing.
-                    Drawn whether or not the variant is itself matched: an unmatched one is exactly
-                    the entry that has to be linked before this offer can be posted, and linking it
-                    from here — rather than hunting it down through the umbrella — is the point.
-                    Three cells and not two, so column five stays filled and the next row still
-                    starts in column one. */}
-                {variant && (
-                  <>
-                    <span style={{ ...CELL, gridColumn: "1 / 4", paddingTop: 0, paddingLeft: "1.25rem" }}>
+                        {item.label}
+                      </span>
+                    )}
+                    {/* The stamp's issue format (#2441), read off one of the row's own copies. */}
+                    <IssueFormatChip
+                      collectionId={collectionId}
+                      issueFormatId={copyByStamp.get(item.stampId)?.issueFormatId}
+                    />
+                    {/* Listed on Colnect under its parent item (#3053). */}
+                    {item.colnectParentItem && <ColnectParentItemChip parents={[item.colnectParentItem]} />}
+                    {/* What this row is **listed as** (#616): the variant's name in `~` + muted
+                        italic — #238's vocabulary for inferred rather than recorded — dropped for a
+                        variant chosen by hand, which is a decision and not an inference. The name is
+                        the picker's own trigger. */}
+                    {variant && (
                       <Tooltip
                         content={
                           chosen
                             ? `You told this offer to sell it as ${variant}. Nothing is recorded on the stamp, and the copy's catalog value still follows the cheapest variant. Press to change it or go back to automatic.`
                             : item.catalogUrl
-                              ? `This stamp's variant isn't identified, so it carries no item-ID of its own. The listing goes under ${variant} — the cheapest variant ${(item.conditionName ?? "").toLowerCase()}, which is also what the copy is valued at. Press to say which variant it should be instead.`
-                              : `This stamp's variant isn't identified, so the listing would go under ${variant} — the cheapest variant ${(item.conditionName ?? "").toLowerCase()}. That variant has no item-ID yet, which is what stops this offer being posted: match it here, or press to list under another variant.`
+                              ? `This stamp's variant isn't identified, so it carries no item-ID of its own. The listing goes under ${variant} — the cheapest variant ${(item.conditionName ?? "").toLowerCase()}, which is also what the copy is valued at; the Colnect links are that variant's. Press to say which variant it should be instead.`
+                              : `This stamp's variant isn't identified, so the listing would go under ${variant} — the cheapest variant ${(item.conditionName ?? "").toLowerCase()}. That variant has no item-ID yet, which is what stops this offer being posted: match it in the Colnect column, or press to list under another variant.`
                         }
                       >
-                        {/* The name is the picker's own trigger (extends #616). It belongs on the
-                            name rather than beside it: what is being changed is *which entry this
-                            line is about*, and a separate button would be a second thing to find on
-                            a line that already says the one thing it is for.
-
-                            A **chosen** variant drops the `~` and the italics. That pair is #238's
-                            vocabulary for *inferred, not recorded*, and a decision the collector
-                            made is recorded — so it reads as plain text, the same way an own
-                            catalogue price reads beside a rolled-up one. No glyph of its own: the
-                            absence of the inferred mark is the statement. */}
                         <button
                           type="button"
                           onClick={() => setChoosingFor(item)}
                           style={{
                             ...MUTED,
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "0.25rem",
+                            fontSize: "0.8125rem",
                             fontFamily: "inherit",
                             fontStyle: chosen ? "normal" : "italic",
                             fontWeight: chosen ? 600 : 400,
                             color: chosen ? "var(--color-text-secondary)" : "var(--color-text-muted)",
                             whiteSpace: "nowrap",
-                            padding: "0.0625rem 0.375rem",
-                            marginLeft: "-0.375rem",
-                            borderRadius: "0.375rem",
+                            padding: "0.0625rem 0.25rem",
                             border: "1px solid transparent",
+                            borderRadius: "0.375rem",
                             background: "none",
                             cursor: "pointer",
-                            textAlign: "left",
                           }}
                         >
-                          ↳ listed as {chosen ? "" : "~ "}{variant}
+                          listed as {chosen ? "" : "~ "}
+                          {variant}
                         </button>
                       </Tooltip>
-                    </span>
-                    {linksCell({ paddingTop: 0 })}
-                    <span style={{ ...CELL, paddingTop: 0 }} />
-                  </>
-                )}
-                {flagError?.stampId === item.stampId && (
-                  <span
-                    style={{
-                      ...CELL,
-                      gridColumn: "1 / -1",
-                      paddingTop: 0,
-                      paddingLeft: "1.25rem",
-                      fontSize: "0.75rem",
-                      color: "var(--color-error)",
-                    }}
-                  >
-                    {flagError.message}
-                  </span>
-                )}
-                {/* What came back from a typed item-ID (#741), on a line of its own across the whole
-                    grid: the links column is sized to its chips, and a sentence inside it would
-                    widen that column on every row of the card to say something about one of them.
-                    A **conflict** is amber and not red — nothing failed, the write was refused and
-                    is being offered again with the overwrite the Assistant's confirmation takes
-                    (#433) — and it names the id that is already there, since which one it is decides
-                    whether replacing it is right. */}
-                {(enteringHere || entering?.key === parentKey) && (entryConflict || entryError) && (
-                  <span
-                    style={{
-                      ...CELL,
-                      gridColumn: "1 / -1",
-                      paddingTop: 0,
-                      paddingLeft: "1.25rem",
-                      fontSize: "0.75rem",
-                      color: entryConflict ? "var(--color-warning)" : "var(--color-error)",
-                    }}
-                  >
-                    {entryConflict ? (
-                      <>
-                        <span>
-                          This {entering?.key === parentKey ? "parent" : subject} is already linked to Colnect item-ID {entryConflict}.
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => saveEntry(true)}
-                          disabled={savingId}
+                    )}
+                    {/* The name takes what room the line has left and is cut there, never wrapped:
+                        the number is what the row is read by, and the whole name is in the hover. */}
+                    {item.stampName && (
+                      <span
+                        title={item.stampName}
+                        style={{
+                          flex: "1 1 0",
+                          minWidth: 0,
+                          fontSize: "0.8125rem",
+                          color: "var(--color-text-muted)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {item.stampName}
+                      </span>
+                    )}
+                    {/* The stamp's own setting (#3053), on the stamp's line, under its parent (#3058). */}
+                    {item.colnectParent && (
+                      <Tooltip
+                        content={`Colnect has no item of its own for this stamp, only ${item.colnectParent.label}: list it, read its market and price it under that item. A stamp's own item-ID always wins.`}
+                      >
+                        <label
                           style={{
-                            ...LINK,
-                            ...ATTENTION,
-                            fontFamily: "inherit",
-                            margin: 0,
-                            cursor: savingId ? "default" : "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.25rem",
+                            fontSize: "0.75rem",
+                            color: "var(--color-text-secondary)",
+                            whiteSpace: "nowrap",
+                            cursor: flagPending ? "progress" : "pointer",
                           }}
                         >
-                          Replace
-                        </button>
-                      </>
-                    ) : (
-                      entryError
+                          <input
+                            type="checkbox"
+                            checked={
+                              flagPending?.stampId === item.stampId ? flagPending.value : item.colnectParent.flagged
+                            }
+                            disabled={flagPending !== null}
+                            onChange={(e) => setAsParent(item.stampId, e.target.checked)}
+                          />
+                          is on Colnect as the parent item
+                          {flagPending?.stampId === item.stampId && (
+                            <span role="status" style={{ ...MUTED, fontStyle: "italic" }}>
+                              Saving…
+                            </span>
+                          )}
+                          {flagSaved === item.stampId && (
+                            <span role="status" style={{ color: "var(--color-success)", fontWeight: 600 }}>
+                              Saved ✓
+                            </span>
+                          )}
+                        </label>
+                      </Tooltip>
                     )}
                   </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+
+                  {/* **Cond.**: the same coloured chip the copies list draws (#728), the abbreviation
+                      with the full name in its hover (#1200), and how many of the offer's copies the
+                      row stands for. */}
+                  <span style={CELL}>
+                    {item.conditionId && (
+                      <ConditionChip
+                        collectionId={collectionId}
+                        conditionId={item.conditionId}
+                        label={item.conditionAbbreviation || item.conditionName}
+                        tooltip={item.conditionName}
+                      />
+                    )}
+                    {item.copyCount > 1 && (
+                      <Tooltip content={`${item.copyCount} copies of this stamp in this condition are in the offer.`}>
+                        <span style={MUTED}>×{item.copyCount}</span>
+                      </Tooltip>
+                    )}
+                  </span>
+
+                  {/* **Colnect**, for whatever the row stands under (the variant, where there is
+                      one): a matched entry says its item-ID and offers its two pages; an unmatched
+                      one says so in amber and offers the three ways to match it (#3076). */}
+                  <span style={{ ...CELL, flexWrap: "wrap" }}>
+                    {item.catalogUrl ? (
+                      <>
+                        {item.colnectItemId && (
+                          <Tooltip content={`This ${subject} is linked to Colnect item ${item.colnectItemId}.`}>
+                            <span style={LINKED_ID}>
+                              <Icon name="check" size="xs" />
+                              {item.colnectItemId}
+                            </span>
+                          </Tooltip>
+                        )}
+                        <a href={item.catalogUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
+                          Catalog
+                          <Icon name="externalLink" size="xs" />
+                        </a>
+                      </>
+                    ) : (
+                      <>
+                        <Tooltip
+                          content={
+                            item.unpricedVariantStampId
+                              ? "Which variant this would be listed under is not known until every variant is priced: Price variants, or choose one under the row's menu (Listed as…)."
+                              : !item.searchUrl
+                                ? `No Colnect item-ID recorded for this ${subject} yet, and no catalog number to search by — Enter ID if you know it.`
+                                : catalogued
+                                  ? `No Colnect item-ID recorded for this ${subject} yet, so the listing cannot be posted. Search Colnect for it, Link it with the Assistant, or Enter ID.`
+                                  : `No Colnect item-ID recorded for this ${subject} yet, so its catalog numbers and date cannot be filled in from Colnect. Search, Link or Enter ID.`
+                          }
+                        >
+                          <span style={{ ...NOT_MATCHED, ...ATTENTION }}>not matched</span>
+                        </Tooltip>
+                        {item.searchUrl && (
+                          // A link to a page, not a trigger (#214): the field gets a control of its own.
+                          <a href={item.searchUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
+                            Search
+                            <Icon name="externalLink" size="xs" />
+                          </a>
+                        )}
+                        {item.searchUrl && assistantPresent && (
+                          <Tooltip content="Open that search and match it in the Assistant, without leaving this offer. The item-ID appears here on its own.">
+                            <button
+                              type="button"
+                              onClick={() => handOver(item)}
+                              style={{ ...LINK, ...ATTENTION, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
+                            >
+                              <Icon name="assistant" size="sm" /> Link
+                            </button>
+                          </Tooltip>
+                        )}
+                        {/* The collector who already knows the id says so here (#741), on whatever
+                            the links act on — on a row standing under a variant, the variant. */}
+                        {item.matchStampId &&
+                          (enteringHere ? (
+                            entryEditor(item.catalogItemVariant ?? item.label)
+                          ) : (
+                            <Tooltip
+                              content={`Already know this ${subject}'s Colnect item-ID? Type it here — or paste its Colnect address — and the links appear.`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openEntry(rowKey, item.matchStampId!)}
+                                style={{ ...LINK, ...ATTENTION, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
+                              >
+                                Enter ID
+                              </button>
+                            </Tooltip>
+                          ))}
+                      </>
+                    )}
+                    {/* Market only where the entry has a page. A matched entry whose condition is
+                        unmapped keeps a greyed chip: there, the link is one setting away. */}
+                    {item.marketUrl ? (
+                      <Tooltip content={`What ${item.conditionName} copies are being asked for right now, cheapest first.`}>
+                        <a href={item.marketUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
+                          Market
+                          <Icon name="externalLink" size="xs" />
+                        </a>
+                      </Tooltip>
+                    ) : (
+                      item.catalogUrl && (
+                        <Tooltip content="This condition is not mapped to Colnect's own grades, so a market search would ask a different question. Map it in Settings → Colnect.">
+                          <span style={{ ...LINK, opacity: 0.5 }}>Market</span>
+                        </Tooltip>
+                      )
+                    )}
+                  </span>
+
+                  {/* The last column: the row's *other* gap — a catalog value — in amber where there
+                      is one, then ⋯ with the corrections. */}
+                  <span style={{ ...CELL, justifyContent: "flex-end" }}>
+                    {/* An umbrella whose tree is not fully priced (#618/#734): the figure the row is
+                        read at comes from the variants, so the variants are where the missing price
+                        goes. Where the derivation was asked (no item-ID of its own) it stops the
+                        listing and is offered **instead of** `+ CV`; on an umbrella with its own
+                        item-ID `+ CV` stays beside it. */}
+                    {(item.unpricedVariantStampId || hasUnpricedVariants(item)) && (
+                      <Tooltip
+                        content={
+                          item.unpricedVariantStampId
+                            ? "Some variant of this stamp carries no catalog price, so which one is cheapest — and so which one this would be listed under — is not known yet. Price the whole tree in one pass."
+                            : "This stamp's catalog value is rolled up from its variants, and some of them carry no price. Price the whole tree in one pass, without leaving the offer."
+                        }
+                      >
+                        <button
+                          type="button"
+                          // Narrowed to this row's own cell (#633) and tree (#679).
+                          onClick={() =>
+                            // Never a piece's row: `unpricedVariantStampId` is not set on one (#2383).
+                            item.conditionId &&
+                            variantPrices.open(
+                              { kind: "stamp", stampId: item.stampId, subtree: true },
+                              {
+                                conditionId: item.conditionId,
+                                certificateStatusId: item.certificateStatusId,
+                                formatId: item.formatId,
+                              }
+                            )
+                          }
+                          style={{ ...LINK, ...ATTENTION, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
+                        >
+                          Price variants
+                        </button>
+                      </Tooltip>
+                    )}
+                    {!item.unpricedVariantStampId &&
+                      (() => {
+                        const unpriced = unpricedFor(item);
+                        if (!unpriced) return null;
+                        return (
+                          <Tooltip
+                            content={`No catalog value recorded for this stamp ${(item.conditionName ?? "").toLowerCase()}. Set it here, without going down to the copies.`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPriceError(undefined);
+                                setQuickPriceItem(unpriced);
+                              }}
+                              style={{ ...LINK, ...ATTENTION, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
+                            >
+                              + CV
+                            </button>
+                          </Tooltip>
+                        );
+                      })()}
+                    <RowActionsMenu
+                      actions={menu}
+                      ariaLabel={`More for ${item.catalogNumbers[0] ?? item.label}`}
+                      onOpenChange={onMenuOpenChange}
+                    />
+                  </span>
+
+                  {flagError?.stampId === item.stampId && (
+                    <span
+                      style={{
+                        ...CELL,
+                        gridColumn: "1 / -1",
+                        paddingTop: 0,
+                        paddingLeft: "1.5rem",
+                        fontSize: "0.75rem",
+                        color: "var(--color-error)",
+                      }}
+                    >
+                      {flagError.message}
+                    </span>
+                  )}
+                  {/* What came back from a typed item-ID (#741), across the whole row: a sentence
+                      inside the Colnect column would widen it on every row to say something about
+                      one. A **conflict** is amber — the write was refused and is offered again with
+                      the overwrite (#433) — and names the id that is already there. */}
+                  {(enteringHere || entering?.key === parentKey) && (entryConflict || entryError) && (
+                    <span
+                      style={{
+                        ...CELL,
+                        gridColumn: "1 / -1",
+                        paddingTop: 0,
+                        paddingLeft: "1.5rem",
+                        fontSize: "0.75rem",
+                        color: entryConflict ? "var(--color-warning)" : "var(--color-error)",
+                      }}
+                    >
+                      {entryConflict ? (
+                        <>
+                          <span>
+                            This {entering?.key === parentKey ? "parent" : subject} is already linked to Colnect item-ID {entryConflict}.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => saveEntry(true)}
+                            disabled={savingId}
+                            style={{
+                              ...LINK,
+                              ...ATTENTION,
+                              fontFamily: "inherit",
+                              margin: 0,
+                              cursor: savingId ? "default" : "pointer",
+                            }}
+                          >
+                            Replace
+                          </button>
+                        </>
+                      ) : (
+                        entryError
+                      )}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
 
       {/* Every item of the offer on one grid (#720) — the per-row `+ CV` stacked, saved through the
