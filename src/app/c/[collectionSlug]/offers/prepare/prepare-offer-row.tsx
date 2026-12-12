@@ -100,6 +100,9 @@ export const PrepareOfferRow = forwardRef<
     actions?: React.ReactNode;
     /** Drawn under the row, outside its click target — the Assistant's report on this offer. */
     below?: React.ReactNode;
+    /** Drawn in place of the ready gate's reasons — the Price review tab's line on a live offer
+     *  (#3046), where what stood between it and Ready no longer applies. */
+    status?: React.ReactNode;
     /** What the row's ⚡ Link all does in place of opening the Items window to walk (#2820): the
      *  Listing screen walks the stamps itself, so the collector can carry on down the list. */
     onLinkAll?: () => void;
@@ -107,7 +110,7 @@ export const PrepareOfferRow = forwardRef<
     onFillCatalogue?: () => void;
   }
 >(function PrepareOfferRow(
-  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, below, onLinkAll, onFillCatalogue },
+  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, below, status, onLinkAll, onFillCatalogue },
   ref
 ) {
   const auction = isAuctionListing(offer.listingType);
@@ -302,11 +305,13 @@ export const PrepareOfferRow = forwardRef<
                 </button>
               )}
             </div>
-            <PrepareReadiness
-              offer={offer}
-              onCheckCovers={() => setCheckingCovers(true)}
-              onLinkAll={market.assistantPresent ? (onLinkAll ?? (() => setItemsOpen({ linkAll: true }))) : undefined}
-            />
+            {status ?? (
+              <PrepareReadiness
+                offer={offer}
+                onCheckCovers={() => setCheckingCovers(true)}
+                onLinkAll={market.assistantPresent ? (onLinkAll ?? (() => setItemsOpen({ linkAll: true }))) : undefined}
+              />
+            )}
           </div>
 
           <PreparePriceField

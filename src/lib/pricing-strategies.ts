@@ -6,6 +6,8 @@ import { isAuctionListing, OPEN_OFFER_STATES, type OfferState } from "./offer-ru
 import { colnectMarketHeadline, type MarketHeadlineItem } from "./colnect-market-rules";
 import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
 import { pricingFactsOf, type ColnectPricingFacts } from "./pricing-facts";
+import { PRICE_REVIEW_STATES } from "./price-review";
+import { reviewPreviewRows, type ReviewRequest } from "./price-review-preview";
 import {
   describePricingSkip,
   evaluatePricingStrategy,
@@ -149,10 +151,19 @@ export async function updatePricingStrategy(
 ): Promise<void> {
   await ownedStrategy(ownerId, strategyId);
   const clean = check(input);
+  // A change of the rules — not a rename — makes the offers this strategy priced due for a price
+  // review (#3046). Compared as parsed documents, so a key order is no change.
+  const stored = await prisma.pricingStrategy.findUniqueOrThrow({ where: { id: strategyId }, select: { definition: true } });
+  const was = parsePricingStrategy(stored.definition);
+  const rulesChanged = !was.ok || JSON.stringify(was.doc) !== JSON.stringify(clean.doc);
   try {
     await prisma.pricingStrategy.update({
       where: { id: strategyId },
-      data: { name: clean.name, definition: asJson(clean.doc) },
+      data: {
+        name: clean.name,
+        definition: asJson(clean.doc),
+        ...(rulesChanged ? { definitionChangedAt: new Date() } : {}),
+      },
     });
   } catch (err) {
     rethrowNameClash(err, clean.name);
@@ -171,8 +182,8 @@ export async function setDefaultPricingStrategy(ownerId: string, strategyId: str
   ]);
 }
 
-/** Deletes a strategy. No offer points at one — a price it gave is the offer's own from then on — so
- *  nothing else changes; when it was the default, the first of the rest by name takes its place. */
+/** Deletes a strategy. The offers it priced forget it (#3046: the reference nulls itself) and keep
+ *  their prices; when it was the default, the first of the rest by name takes its place. */
 export async function deletePricingStrategy(ownerId: string, strategyId: string): Promise<void> {
   const strategy = await ownedStrategy(ownerId, strategyId);
   await prisma.$transaction(async (tx) => {
@@ -204,6 +215,8 @@ export interface OfferPricingFacts {
   colnectCoverage: ColnectPricingFacts["coverage"];
   /** When the Colnect market was last read, null before the first read or off Colnect. */
   colnectReadAt: string | null;
+  /** How the price was set and whether it is due for review (#3046) — the Listing row's own record. */
+  pricing: PrepareOffer["pricing"];
 }
 
 function factsOfRow(offer: PrepareOffer): OfferPricingFacts {
@@ -218,6 +231,7 @@ function factsOfRow(offer: PrepareOffer): OfferPricingFacts {
     facts,
     colnectCoverage,
     colnectReadAt: offer.colnectMarket?.readAt ? new Date(offer.colnectMarket.readAt).toISOString() : null,
+    pricing: offer.pricing,
   };
 }
 
@@ -414,11 +428,115 @@ export async function applyPricingStrategy(
       continue;
     }
     try {
-      await patchOffer(ownerId, offer.id, auction ? { startingPrice: outcome.price } : { price: outcome.price });
+      await patchOffer(ownerId, offer.id, auction ? { startingPrice: outcome.price } : { price: outcome.price }, {
+        pricedByStrategyId: strategyId,
+      });
       result.succeeded.push(offer.id);
       if (outcome.raised) result.raised.push(offer.id);
     } catch (e) {
       skip(offer.id, e instanceof Error ? e.message : "Failed to set the price.");
+    }
+  }
+  return result;
+}
+
+// ── Reviewing live prices (#3046) ──────────────────────────────────────────────────────────────────
+
+export interface PriceReviewRunResult {
+  /** Offers given a new price — on a live listing, now out of date (*Needs action*). */
+  updated: string[];
+  /** Offers whose price was kept and whose review was recorded. */
+  reviewed: string[];
+  skipped: { offerId: string; message: string; needsColnectRead: boolean }[];
+}
+
+/**
+ * *Review prices* on the Listing screen's Price review tab (#3046): each live offer is read again and
+ * judged **now**, on the server, by the same pure function the preview drew (`reviewPreviewRows`).
+ * A significant change is written through {@link patchOffer} with the strategy remembered — on a live
+ * listing that marks it out of date (#542), so it waits under *Needs action* for *Update via
+ * Assistant*; nothing is sent to Colnect. A kept price records the review. An offer whose outcome
+ * differs from what the preview showed is left alone and named.
+ */
+export async function reviewOfferPrices(
+  ownerId: string,
+  collectionId: string,
+  requests: readonly ReviewRequest[]
+): Promise<PriceReviewRunResult> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const strategyIds = [...new Set(requests.map((r) => r.strategyId))];
+  const rows = await prisma.pricingStrategy.findMany({
+    where: { id: { in: strategyIds }, collectionId },
+    select: { id: true, definition: true },
+  });
+  const docs = new Map<string, PricingStrategyDoc>();
+  for (const row of rows) {
+    const parsed = parsePricingStrategy(row.definition);
+    if (parsed.ok) docs.set(row.id, parsed.doc);
+  }
+  const offers = await readPrepareOffers(
+    ownerId,
+    collectionId,
+    requests.map((r) => r.offerId),
+    PRICE_REVIEW_STATES
+  );
+  const found = new Map(offers.map((o) => [o.id, o]));
+  const facts = new Map(offers.map((o) => [o.id, factsOfRow(o)]));
+  const result: PriceReviewRunResult = { updated: [], reviewed: [], skipped: [] };
+  const skip = (offerId: string, message: string, needsColnectRead = false) =>
+    result.skipped.push({ offerId, message, needsColnectRead });
+  const now = new Date();
+
+  for (const request of requests) {
+    const offer = found.get(request.offerId);
+    if (!offer) {
+      skip(request.offerId, "Not live any more — only an active or paused listing is reviewed.");
+      continue;
+    }
+    if (!offer.pricing.review) {
+      skip(offer.id, "Not under price review — only a Colnect listing whose platform has a review period.");
+      continue;
+    }
+    const [row] = reviewPreviewRows(
+      docs,
+      [
+        {
+          offerId: offer.id,
+          offerNo: offer.offerNo,
+          title: offer.name ?? offer.label,
+          strategyId: docs.has(request.strategyId) ? request.strategyId : null,
+          readFresh: offer.pricing.review.readFresh,
+          thresholdPct: offer.pricing.thresholdPct,
+        },
+      ],
+      facts
+    );
+    if (row.action === "skip") {
+      skip(offer.id, `${row.reason ?? "Skipped"}.`, row.needsColnectRead);
+      continue;
+    }
+    const expected = request.expected;
+    if (row.action !== expected.action || (expected.action === "update" && row.price !== Number(expected.price).toFixed(2))) {
+      skip(
+        offer.id,
+        `Its figures changed since the preview — now: ${row.result}${row.action === "update" ? ` at ${row.price}` : ""}.`
+      );
+      continue;
+    }
+    try {
+      if (row.action === "update") {
+        const price = row.price!;
+        const auction = isAuctionListing(offer.listingType);
+        await patchOffer(ownerId, offer.id, auction ? { startingPrice: price } : { price }, {
+          pricedByStrategyId: request.strategyId,
+        });
+        result.updated.push(offer.id);
+      } else {
+        await prisma.offer.update({ where: { id: offer.id }, data: { priceReviewedAt: now } });
+        result.reviewed.push(offer.id);
+      }
+    } catch (e) {
+      skip(offer.id, e instanceof Error ? e.message : "Failed to review the price.");
     }
   }
   return result;

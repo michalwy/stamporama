@@ -14,13 +14,18 @@ import {
   PricingStrategyInvalidError,
   PricingStrategyNameTakenError,
   readOfferPricingFacts,
+  reviewOfferPrices,
   setDefaultPricingStrategy,
   updatePricingStrategy,
   type OfferPricingFacts,
   type PricingRequest,
   type PricingRunResult,
   type PricingStrategyData,
+  type PriceReviewRunResult,
 } from "@/lib/pricing-strategies";
+import { markOffersPriceReviewed } from "@/lib/price-review-store";
+import { PRICE_REVIEW_STATES } from "@/lib/price-review";
+import type { ReviewRequest } from "@/lib/price-review-preview";
 
 // Server actions for pricing strategies (#2951) — `pricing-strategies.ts` holds the rules. A
 // strategy's document travels as the object the editor holds; the domain layer parses it again, so
@@ -101,10 +106,17 @@ export async function deletePricingStrategyAction(strategyId: string): Promise<P
 /** The given offers as a strategy sees them — the preview's and the live test's figures. */
 export async function readOfferPricingFactsAction(
   collectionId: string,
-  offerIds: string[]
+  offerIds: string[],
+  options: { review?: boolean } = {}
 ): Promise<OfferPricingFacts[]> {
   const session = await getSession();
-  return readOfferPricingFacts(session.user.id, collectionId, offerIds);
+  // The Price review tab's offers are live (#3046); every other Listing tab's are being prepared.
+  return readOfferPricingFacts(
+    session.user.id,
+    collectionId,
+    offerIds,
+    options.review ? { states: PRICE_REVIEW_STATES } : {}
+  );
 }
 
 /** The offers the editor's *Test on an offer* lists to choose from (#2952). */
@@ -141,6 +153,45 @@ export async function applyPricingStrategyAction(
       unchanged: [],
       raised: [],
       skipped: requests.map((r) => ({ offerId: r.offerId, message, needsColnectRead: false })),
+    };
+  }
+}
+
+/** *Review prices* on the Listing screen's Price review tab (#3046): each offer judged again on the
+ *  server; a significant change is written, a kept price records the review. A failure of the whole
+ *  run names every offer as skipped. */
+export async function reviewOfferPricesAction(
+  collectionId: string,
+  requests: ReviewRequest[]
+): Promise<PriceReviewRunResult> {
+  const session = await getSession();
+  try {
+    return await reviewOfferPrices(session.user.id, collectionId, requests);
+  } catch {
+    return {
+      updated: [],
+      reviewed: [],
+      skipped: requests.map((r) => ({
+        offerId: r.offerId,
+        message: "Failed to review the price. Please try again.",
+        needsColnectRead: false,
+      })),
+    };
+  }
+}
+
+/** *Mark reviewed, price kept* (#3046): the offers keep their prices and count as reviewed today. */
+export async function markOffersPriceReviewedAction(
+  collectionId: string,
+  offerIds: string[]
+): Promise<{ reviewed: string[]; skipped: { offerId: string; message: string }[] }> {
+  const session = await getSession();
+  try {
+    return await markOffersPriceReviewed(session.user.id, collectionId, offerIds);
+  } catch {
+    return {
+      reviewed: [],
+      skipped: offerIds.map((offerId) => ({ offerId, message: "Failed to record the review. Please try again." })),
     };
   }
 }

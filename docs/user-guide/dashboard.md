@@ -88,6 +88,9 @@ platform, and how long it has been waiting, and opens the offer.
   when they were last posted.
 - **Auctions ended, no result** — your auctions that have ended with a bid and have no sale or other
   result recorded yet, aged from when they ended.
+- **Colnect prices to review** — live Colnect offers whose price is due for a
+  [review](pricing-strategies.md#reviewing-live-prices); it opens Listing → Price review. Shown only
+  once the Colnect platform has a review period.
 
 Offers that were already in Ready or Pending before the Dashboard learned to age them show an
 estimate: the day they were created.

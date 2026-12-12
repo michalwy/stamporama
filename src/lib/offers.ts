@@ -112,6 +112,13 @@ import { colnectGradeFor } from "./colnect-conditions";
 import { catalogSearchValueFromLabel } from "./catalog-number";
 import { composeSetCatalogKeys, composeSetSearchText } from "./offer-compose-search";
 import { readEarlierOffers } from "./earlier-offers";
+import { offersDueForPriceReview } from "./price-review-store";
+import {
+  PRICE_REVIEW_STATES,
+  priceReviewReadIsFresh,
+  priceReviewStatus,
+  type PriceReviewReason,
+} from "./price-review";
 import type { EarlierOffers } from "./earlier-offers-rules";
 import { colnectMarketUrl, colnectSaleCode, colnectSearchUrl, colnectStampUrl } from "./colnect-link";
 import {
@@ -2131,6 +2138,31 @@ export async function offersWaiting(
   return { total: matches.length, offers: labelled.map(({ offer }) => offer) };
 }
 
+/**
+ * The Dashboard's *Colnect prices to review* (#3046): the live Colnect offers due for a price
+ * review, read through {@link offersDueForPriceReview} — the Listing *Price review* tab's own
+ * derivation, so the count is the tab's. Longest due first; each row says why it is due. `null`
+ * when no Colnect platform states a review period: the review is off, and the group is not shown.
+ */
+export async function offersDueForPriceReviewForDashboard(
+  ownerId: string,
+  collectionId: string,
+  limit: number
+): Promise<{ total: number; offers: (WaitingOffer & { reason: PriceReviewReason })[] } | null> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const enabled = await prisma.platform.count({
+    where: { collectionId, platformModule: COLNECT_PLATFORM_MODULE, priceReviewDays: { not: null } },
+  });
+  if (enabled === 0) return null;
+  const due = await offersDueForPriceReview(collectionId);
+  const head = [...due.entries()]
+    .map(([id, d]) => ({ id, since: d.status.dueSince, reason: d.reason }))
+    .sort((a, b) => (a.since?.getTime() ?? Infinity) - (b.since?.getTime() ?? Infinity) || a.id.localeCompare(b.id))
+    .slice(0, limit);
+  const labelled = await labelWaitingOffers(collectionId, head);
+  return { total: due.size, offers: labelled.map(({ offer, row }) => ({ ...offer, reason: row.reason })) };
+}
+
 /** Names the head of a waiting group — number, title (or derived label) and platform — in the
  *  head's own order, each beside the row it was made from. */
 async function labelWaitingOffers<T extends { id: string; since: Date | null }>(
@@ -3138,6 +3170,9 @@ export interface OfferListFilters {
    * group's. Each platform and group counts against its own, so the thresholds are read first and
    * handed in as a `where` (see {@link resolveOfferOverlays}); the dates are columns. */
   needsRefresh?: boolean;
+  /** Only live Colnect offers due for a price review (#3046) — the Listing *Price review* tab's set.
+   *  Not a chip on the Offers list; the agent API's `price_review_due` reads it. */
+  priceReviewDue?: boolean;
   /** Include closed (sold / withdrawn) offers. Off by default: the list hides dead listings unless
    * the user opts in (#245). Ignored when an explicit `states` filter is set. */
   includeClosed?: boolean;
@@ -3470,7 +3505,7 @@ export async function countOffers(
  */
 async function resolveOfferOverlays(
   collectionId: string,
-  filters: Pick<OfferListFilters, "needsAction" | "platformSale" | "states" | "needsRefresh">
+  filters: Pick<OfferListFilters, "needsAction" | "platformSale" | "states" | "needsRefresh" | "priceReviewDue">
 ): Promise<{
   ids?: string[];
   /** The flagged offers, whenever anything downstream needs to tell them apart. */
@@ -3509,9 +3544,12 @@ async function resolveOfferOverlays(
     : null;
   // Only a *selected* overlay narrows the page. A state selection reads the same set, but as a
   // reclassification rather than a filter, so it must not turn into an `id: { in: … }` here.
+  // *Due for a price review* (#3046): the Listing tab's own set, computed from dates, never stored.
+  const reviewIds = filters.priceReviewDue ? [...(await offersDueForPriceReview(collectionId)).keys()] : null;
   const lists = [
     needsActionIds,
     filters.platformSale && platformSales ? [...platformSales.keys()] : null,
+    reviewIds,
   ].filter((l): l is string[] => l !== null);
   const ids =
     lists.length === 0
@@ -4488,6 +4526,34 @@ export interface PrepareOffer {
   /** How many rows the offer's Items card has (`stamp × condition`, #423) — 0 where the platform
    *  lists by category or the offer holds nothing, and the row then offers no Items window (#2810). */
   platformItemCount: number;
+  /** The price review (#3046): which strategy set the current price (null: typed, or set before
+   *  strategies were remembered), the two dates, and — on a live Colnect offer whose platform has a
+   *  period — whether it is due and whether its Colnect read is fresh enough to review on. */
+  pricing: PrepareOfferPricingRecord;
+}
+
+/** What a Listing row knows of how its price was set and reviewed (#3046). */
+export interface PrepareOfferPricingRecord {
+  strategyId: string | null;
+  strategyName: string | null;
+  /** ISO; when the stated price last changed, else the listing date, else creation. */
+  priceSetAt: string;
+  priceReviewedAt: string | null;
+  /** The platform's significance threshold in %; null counts every move. */
+  thresholdPct: number | null;
+  /** The live listing no longer matches the offer (#542) — an update is already waiting. */
+  listingOutOfDate: boolean;
+  /** Null unless the offer is live on Colnect and its platform has a review period. */
+  review: {
+    due: boolean;
+    reason: PriceReviewReason | null;
+    /** ISO; since when it is due. */
+    dueSince: string | null;
+    /** ISO; when the period runs out. */
+    periodDueAt: string | null;
+    /** The stored Colnect read is late enough to review on. */
+    readFresh: boolean;
+  } | null;
 }
 
 export interface PrepareOfferFilters {
@@ -4508,7 +4574,11 @@ export interface PrepareOfferFilters {
   colnect?: ListingColnectFilter;
   /** Which states the page holds (#2811): the Listing screen's Preparing / Ready / Both tabs.
    *  `preparing` alone when not given — the Prepare screen's own question. */
-  states?: PrepareListState[];
+  states?: readonly OfferState[];
+  /** The *Price review* tab (#3046): the live Colnect offers due for a price review — the states
+   *  are then the live ones. `reason` narrows to why they are due, `read` to whether their Colnect
+   *  read is fresh enough to review on. Overrides `states` and `listable`. */
+  review?: { reason?: PriceReviewReason; read?: "fresh" | "stale" };
   /** The *Ready for listing* tab (#2822): the Ready offers and the Preparing ones that could be
    *  listed now ({@link offersListableNow}). Overrides `states`. */
   listable?: boolean;
@@ -4574,12 +4644,21 @@ const PREPARE_OFFER_SELECT = {
   // The last Colnect market read (#2454), drawn on the row (#2808).
   colnectMarketRead: true,
   colnectMarketReadAt: true,
+  // The price review (#3046).
+  priceSetAt: true,
+  priceReviewedAt: true,
+  listingDate: true,
+  createdAt: true,
+  listingContentChangedAt: true,
+  pricingStrategy: { select: { id: true, name: true, definitionChangedAt: true } },
   platform: {
     select: {
       name: true,
       platformModule: true,
       minimumPrice: true,
       marketPriceStep: true,
+      priceReviewDays: true,
+      priceReviewThresholdPct: true,
       maxTitleLength: true,
       maxDescriptionLength: true,
       maxPrivateNoteLength: true,
@@ -4665,7 +4744,9 @@ export async function listPreparingOffers(
   const offset = filters.offset ?? 0;
   // Every filter but the state, so the first page can count each tab (#2811); and every filter but
   // the year, so it can count the year rail's facets (#2814) — each facet drops its own dimension.
-  const allStates = [...PREPARE_LIST_STATES];
+  // The Price review tab (#3046) holds live offers, every other tab offers being prepared.
+  const review = filters.review;
+  const allStates: readonly OfferState[] = review ? PRICE_REVIEW_STATES : PREPARE_LIST_STATES;
   const noYear = prepareOfferWhere(collectionId, { ...filters, year: undefined, states: allStates });
   let links: Prisma.OfferWhereInput = {};
   if (filters.links) {
@@ -4682,9 +4763,23 @@ export async function listPreparingOffers(
     AND: [prepareOfferWhere(collectionId, { ...filters, states: allStates }), links],
   };
   const states = filters.states?.length ? filters.states : (["preparing"] as const);
+  // The offers due for a price review under the filters (#3046): its tab's rows, and its count.
+  const due = review ? await offersDueForPriceReview(collectionId, { AND: [noYear, links] }) : null;
   // Ready for listing (#2822): Ready, or Preparing with nothing but the photos in the way. Asked
   // without the year so the rail's facets can count over the same set.
-  const inTab: Prisma.OfferWhereInput = filters.listable
+  const inTab: Prisma.OfferWhereInput = due
+    ? {
+        id: {
+          in: [...due]
+            .filter(
+              ([, d]) =>
+                (!review?.reason || d.reason === review.reason) &&
+                (!review?.read || d.readFresh === (review.read === "fresh"))
+            )
+            .map(([id]) => id),
+        },
+      }
+    : filters.listable
     ? {
         OR: [
           { state: "ready" },
@@ -4708,10 +4803,16 @@ export async function listPreparingOffers(
             listingYearFacets(offers.map((o) => o.sets.flatMap((set) => set.items.map((li) => li.item.stamp.issuedYear))))
           )
       : undefined;
+  // On the Price review tab the other tabs are counted under the filters that are columns — the
+  // links and Colnect-price narrowings were worked out over the live offers — and off it, the
+  // review is counted the same way (#3046).
+  const listingAny: Prisma.OfferWhereInput = review
+    ? prepareOfferWhere(collectionId, { ...filters, states: PREPARE_LIST_STATES })
+    : anyState;
   const counts =
     offset === 0
       ? await prisma.offer
-          .groupBy({ by: ["state"], where: anyState, _count: { _all: true } })
+          .groupBy({ by: ["state"], where: listingAny, _count: { _all: true } })
           .then((groups) => {
             const of = (state: PrepareListState) => groups.find((g) => g.state === state)?._count._all ?? 0;
             return { preparing: of("preparing"), ready: of("ready") };
@@ -4719,6 +4820,17 @@ export async function listPreparingOffers(
           .then(async (byState) =>
             filters.listable ? { ...byState, listable: await prisma.offer.count({ where }) } : byState
           )
+          .then(async (byState) => ({
+            ...byState,
+            review: due
+              ? due.size
+              : (
+                  await offersDueForPriceReview(
+                    collectionId,
+                    prepareOfferWhere(collectionId, { ...filters, states: PRICE_REVIEW_STATES })
+                  )
+                ).size,
+          }))
       : undefined;
   const rows = await prisma.offer.findMany({
     where,
@@ -4744,6 +4856,8 @@ export interface PrepareStateCounts {
   /** The *Ready for listing* tab's count (#2822) — only while that tab is open, since it reads every
    *  Preparing offer's gate. */
   listable?: number;
+  /** The *Price review* tab's count (#3046): live Colnect offers due for a price review. */
+  review: number;
 }
 
 /**
@@ -4987,6 +5101,7 @@ async function buildPrepareOffers(
   rows: PrepareOfferRow[]
 ): Promise<PrepareOffer[]> {
   if (rows.length === 0) return [];
+  const now = new Date();
   const allSets = rows.flatMap((row) => row.sets);
   const allIds = allSets.flatMap((s) => s.items.map((li) => li.itemId));
 
@@ -5203,8 +5318,45 @@ async function buildPrepareOffers(
           ? (platformItemsByRow.get(row.id)?.find((i) => i.marketUrl)?.marketUrl ?? null)
           : null,
       platformItemCount: platformItemsByRow.get(row.id)?.length ?? 0,
+      pricing: prepareOfferPricingRecord(row, now),
     };
   });
+}
+
+/** A Listing row's price record (#3046), off its own read — no query of its own. */
+function prepareOfferPricingRecord(row: PrepareOfferRow, now: Date): PrepareOfferPricingRecord {
+  const reviewable =
+    row.platform.platformModule === COLNECT_PLATFORM_MODULE &&
+    row.platform.priceReviewDays !== null &&
+    (PRICE_REVIEW_STATES as readonly string[]).includes(row.state);
+  const status = priceReviewStatus(
+    {
+      priceSetAt: row.priceSetAt,
+      priceReviewedAt: row.priceReviewedAt,
+      listingDate: row.listingDate,
+      createdAt: row.createdAt,
+      strategyChangedAt: row.pricingStrategy?.definitionChangedAt ?? null,
+      periodDays: row.platform.priceReviewDays,
+    },
+    now
+  );
+  return {
+    strategyId: row.pricingStrategy?.id ?? null,
+    strategyName: row.pricingStrategy?.name ?? null,
+    priceSetAt: (row.priceSetAt ?? row.listingDate ?? row.createdAt).toISOString(),
+    priceReviewedAt: row.priceReviewedAt?.toISOString() ?? null,
+    thresholdPct: row.platform.priceReviewThresholdPct !== null ? Number(row.platform.priceReviewThresholdPct) : null,
+    listingOutOfDate: row.listingContentChangedAt !== null && isListedState(row.state as OfferState),
+    review: reviewable
+      ? {
+          due: status.due,
+          reason: status.reason,
+          dueSince: status.dueSince?.toISOString() ?? null,
+          periodDueAt: status.periodDueAt?.toISOString() ?? null,
+          readFresh: priceReviewReadIsFresh(status, row.colnectMarketReadAt),
+        }
+      : null,
+  };
 }
 
 /** Which figure a bulk *Use … price* gives an offer: its Estimated value (#1894) or its Cost (#2826). */
@@ -8130,12 +8282,17 @@ export async function updateOffer(
   // are not asked about: moving a listing to another marketplace or correcting its address is a
   // change to the record of where it is, not to what it says.
   const listedBefore = isListedState(ref.state);
-  const before = listedBefore
-    ? await prisma.offer.findUnique({
-        where: { id: offerId },
-        select: { startingPrice: true },
-      })
-    : null;
+  // Read in every state since #3046: whether the stated figure moved also dates the price.
+  const before = await prisma.offer.findUnique({
+    where: { id: offerId },
+    select: { startingPrice: true },
+  });
+  // The figure the listing states moved (#3046) — the price of a quick buy, the starting price of an
+  // auction, across a change of type too — which dates the price for the review and drops the
+  // strategy that had set it: the form is the collector's own figure.
+  const statedBefore = isAuctionListing(ref.listingType) ? (before?.startingPrice?.toFixed(2) ?? null) : ref.price;
+  const statedAfter = isAuctionListing(pricing.listingType) ? pricing.startingPrice : pricing.price;
+  const statedPriceChanged = amountOrNull(statedBefore) !== amountOrNull(statedAfter);
   // The listing's own id follows its address (#696), exactly as it does on the in-place edit.
   const colnectSaleId = await resolveColnectSaleId(ref.collectionId, offerId, input.url);
   const endsAt = isAuctionListing(pricing.listingType) ? (input.endsAt ?? null) : null;
@@ -8178,6 +8335,7 @@ export async function updateOffer(
           ? { priceCheckedAt: pricing.priceCheckedAt }
           : {}
         : { priceCheckedAt: null }),
+      ...(statedPriceChanged ? { priceSetAt: new Date(), pricingStrategyId: null } : {}),
       endsAt,
       // Listing date is editable on the header form (#257); the status is not — an existing offer's
       // lifecycle is driven by its dedicated controls, so `input.state` is ignored here.
@@ -8235,11 +8393,27 @@ export interface OfferPatch {
   facebookPostTemplate?: string | null;
 }
 
+/** A stated amount as two decimals, or null for none — so `0.3` and `0.30` are one figure. */
+function amountOrNull(value: string | null): string | null {
+  if (value === null || value.trim() === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n.toFixed(2) : value;
+}
+
 /** Patch one or more offer header fields in place (ADR-0013) — the detail screen edits name / price
  * / URL individually. Currency is not patchable (#196): it is inherited and locked from the
  * platform. Terminal offers freeze price and platform, but the listing URL and title stay editable
  * in every state for record-keeping (#213, #209); a changed platform is re-validated. */
-export async function patchOffer(ownerId: string, offerId: string, patch: OfferPatch): Promise<void> {
+export async function patchOffer(
+  ownerId: string,
+  offerId: string,
+  patch: OfferPatch,
+  options: {
+    /** The pricing strategy that gave this patch's price (#3046) — remembered on the offer, so an
+     *  edit of that strategy makes it due for a price review. Any other write of the price clears it. */
+    pricedByStrategyId?: string;
+  } = {}
+): Promise<void> {
   const ref = await assertOfferOwner(ownerId, offerId);
   const touchesFrozenField =
     patch.platformId !== undefined || patch.price !== undefined || patch.startingPrice !== undefined;
@@ -8317,8 +8491,10 @@ export async function patchOffer(ownerId: string, offerId: string, patch: OfferP
     patch.description !== undefined ||
     patch.privateNote !== undefined ||
     patch.facebookPostTemplate !== undefined;
+  // The starting price is read whatever the state: whether it changed is also what dates the price
+  // for the price review (#3046).
   const before =
-    listedBefore && (touchesText || patch.startingPrice !== undefined)
+    (listedBefore && touchesText) || patch.startingPrice !== undefined
       ? await prisma.offer.findUnique({
           where: { id: offerId },
           select: {
@@ -8343,6 +8519,13 @@ export async function patchOffer(ownerId: string, offerId: string, patch: OfferP
     patch.url !== undefined
       ? await resolveColnectSaleId(ref.collectionId, offerId, patch.url)
       : null;
+  // The figure the listing states changed (#3046): a quick buy's price, an auction's starting price
+  // — never an auction's current bid, which is an observation. It dates the price for the review
+  // and records which strategy, if any, wrote it.
+  const statedPriceChanged = isAuctionListing(ref.listingType)
+    ? patch.startingPrice !== undefined &&
+      amountOrNull(patch.startingPrice) !== amountOrNull(before?.startingPrice?.toFixed(2) ?? null)
+    : patch.price !== undefined && amountOrNull(patch.price) !== amountOrNull(ref.price);
   await prisma.offer.update({
     where: { id: offerId },
     data: {
@@ -8351,6 +8534,9 @@ export async function patchOffer(ownerId: string, offerId: string, patch: OfferP
       ...(patch.price !== undefined ? { price: patch.price } : {}),
       ...(patch.startingPrice !== undefined ? { startingPrice: patch.startingPrice } : {}),
       ...(refreshesBid ? { priceCheckedAt: new Date() } : {}),
+      ...(statedPriceChanged
+        ? { priceSetAt: new Date(), pricingStrategyId: options.pricedByStrategyId ?? null }
+        : {}),
       // Writing a generated text by hand takes it off the template (#380): from here on the field is
       // the collector's, and a composition change re-renders the others around it. **Clearing** it
       // hands it back — the flag protects written wording, and an emptied field holds none; blanking

@@ -211,11 +211,15 @@ export interface PrepareFilters {
   tab?: ListingTab;
   /** The rail's year value — one year, `none` or a span (#2811). */
   year?: string;
+  /** On the Price review tab (#3046): why the offers are due, and whether their Colnect read is fresh. */
+  reviewReason?: "period" | "strategy";
+  reviewRead?: "fresh" | "stale";
 }
 
 /** The Listing screen's tabs (#2811): which states its rows are in — or, for `listable`, Ready plus
- *  the Preparing offers that could be listed now (#2822). */
-export type ListingTab = "preparing" | "ready" | "both" | "listable";
+ *  the Preparing offers that could be listed now (#2822), and for `review` the live Colnect offers due
+ *  for a price review (#3046). */
+export type ListingTab = "preparing" | "ready" | "both" | "listable" | "review";
 
 /** The collection's Preparing offers for the Prepare screen (#1894), a page at a time. Asked again
  *  while a row it shows waits for its photos to turn it Ready (#1893), so the row leaves by itself. */
@@ -243,6 +247,10 @@ export async function fetchPrepareOffersPage(
   if (filters.colnect) params.set("colnect", filters.colnect);
   if (filters.tab && filters.tab !== "preparing") params.set("state", filters.tab);
   if (filters.year) params.set("year", filters.year);
+  if (filters.tab === "review") {
+    if (filters.reviewReason) params.set("reviewReason", filters.reviewReason);
+    if (filters.reviewRead) params.set("reviewRead", filters.reviewRead);
+  }
   const res = await fetch(`/api/collections/${collectionId}/offers/prepare?${params.toString()}`);
   if (!res.ok) throw new Error("Failed to fetch the offers being prepared");
   return res.json();

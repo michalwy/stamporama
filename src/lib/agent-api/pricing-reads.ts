@@ -70,6 +70,18 @@ export interface OfferPricingFactsRow {
   };
   readonly colnectCoverage: { readonly priced: number; readonly of: number } | null;
   readonly colnectReadAt: string | null;
+  /** When the price was set, by which strategy, and whether it is due for a review (#3046). */
+  readonly pricing?: {
+    readonly strategyName: string | null;
+    readonly priceSetAt: string;
+    readonly priceReviewedAt: string | null;
+    readonly review: {
+      readonly due: boolean;
+      readonly reason: "period" | "strategy" | null;
+      readonly dueSince: string | null;
+      readonly readFresh: boolean;
+    } | null;
+  };
 }
 
 /** One Colnect item of an offer, as the last read holds it (`MarketHeadlineItem`). */
@@ -128,6 +140,19 @@ export interface AgentColnectMarket {
   readonly readAt?: string;
   /** Per Colnect item — `get_offer` only. */
   readonly items?: AgentColnectItem[];
+  /** When the price was last set (#3046) — by hand, by a strategy or through this surface. */
+  readonly priceSetAt?: string;
+  /** The pricing strategy that set it; absent when it was set any other way. */
+  readonly pricedBy?: string;
+  /** The price review (#3046), on a live listing whose platform states a review period. */
+  readonly priceReview?: {
+    readonly due: boolean;
+    readonly reason?: "period" | "strategy";
+    readonly dueSince?: string;
+    readonly reviewedAt?: string;
+    /** The stored Colnect read is recent enough to review on; false means read the market first. */
+    readonly readFresh?: boolean;
+  };
 }
 
 function colnectItem(item: ColnectItemRow): AgentColnectItem {
@@ -164,8 +189,23 @@ export function agentColnectMarket(
     stamps: row.colnectCoverage?.of,
     readAt: row.colnectReadAt ?? undefined,
     items: items && items.length > 0 ? items.map(colnectItem) : undefined,
+    priceSetAt: row.pricing?.priceSetAt,
+    pricedBy: row.pricing?.strategyName ?? undefined,
+    priceReview: row.pricing?.review
+      ? compact({
+          due: row.pricing.review.due,
+          reason: row.pricing.review.reason ?? undefined,
+          dueSince: row.pricing.review.dueSince ?? undefined,
+          reviewedAt: row.pricing.priceReviewedAt ?? undefined,
+          readFresh: row.pricing.review.due ? row.pricing.review.readFresh : undefined,
+        })
+      : undefined,
   });
 }
+
+/** What the price review fields mean — said once, in the result descriptions of the two reads. */
+export const PRICE_REVIEW_SENTENCE =
+  "`colnect.priceSetAt` is when the price was last set and `colnect.pricedBy` the pricing strategy that set it, absent when it was set by hand. On an active or paused listing whose platform states a review period, `colnect.priceReview.due` says whether the price is due for a fresh look (`reason`: `period` passed, or the `strategy` was edited since); `readFresh` false means the Colnect market must be read again first. Re-pricing an active listing only flags it for the collector to update on Colnect.";
 
 /** What the states mean — said once, in the result descriptions of the two reads. */
 export const COLNECT_STATE_SENTENCE =

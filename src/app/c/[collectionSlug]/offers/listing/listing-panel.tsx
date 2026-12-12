@@ -58,6 +58,8 @@ import { AssistantOutcome, ListViaAssistantButton } from "../assistant-listing";
 import { ActivateOfferDialog, type PublishTarget } from "../activate-offer-dialog";
 import { ListingKitWindow } from "./listing-kit-window";
 import { ApplyPricingDialog } from "./apply-pricing-dialog";
+import { ReviewPricesDialog } from "./review-prices-dialog";
+import { PriceReviewLine, PriceReviewRowActions } from "./price-review-line";
 import { usePricingStrategies } from "../pricing/use-pricing-strategies";
 import { useListingQueue } from "./use-listing-queue";
 import { useLinkAllWalk } from "./use-link-all-walk";
@@ -145,14 +147,17 @@ const TABS: { key: ListingTab; label: string }[] = [
   { key: "both", label: "Both" },
   // Ready, and Preparing with nothing but the photos in the way (#2822): what *List on …* takes.
   { key: "listable", label: "Ready for listing" },
+  // Live Colnect offers whose price is due for a re-check (#3046) — shown where the collection lists on
+  // Colnect.
+  { key: "review", label: "Price review" },
 ];
 
 /** The filters the screen keeps only in the address, remembered per collection (#2850) — area, year
  *  and platform have memories of their own, shared with the other lists. */
-const REMEMBERED_FILTER_KEYS = ["tab", "noPrice", "links", "group", "colnect"] as const;
+const REMEMBERED_FILTER_KEYS = ["tab", "noPrice", "links", "group", "colnect", "reviewReason", "reviewRead"] as const;
 
 function readTab(value: string | null): ListingTab {
-  return value === "preparing" || value === "ready" || value === "listable" ? value : "both";
+  return value === "preparing" || value === "ready" || value === "listable" || value === "review" ? value : "both";
 }
 
 /** What stands between a row and **List on <platform>** (#2811): the ready gate's reasons other than
@@ -220,7 +225,10 @@ export function ListingPanel({
   // narrowing would contradict it (#2829): they are not offered there and not applied, but stay in
   // the address, so they are back on the tab they were set on.
   const listableTab = tab === "listable";
-  const noPrice = !listableTab && readParam("noPrice") === "1";
+  // The Price review tab (#3046) holds live offers, which always have a price and are linked: the
+  // two narrowings do not apply there either.
+  const reviewTab = tab === "review";
+  const noPrice = !listableTab && !reviewTab && readParam("noPrice") === "1";
   // Linked or not (#2810) — asked only of a platform that lists against a catalogue, where an unlinked
   // stamp is what stops a listing; kept in the URL like the other narrowings.
   const platformModule = platforms.find((p) => p.id === platformId)?.platformModule ?? null;
@@ -228,13 +236,24 @@ export function ListingPanel({
   const platformName = platforms.find((p) => p.id === platformId)?.name ?? null;
   const linksParam = readParam("links");
   const links =
-    linksApply && !listableTab && (linksParam === "linked" || linksParam === "missing") ? linksParam : undefined;
+    linksApply && !listableTab && !reviewTab && (linksParam === "linked" || linksParam === "missing")
+      ? linksParam
+      : undefined;
   // The Colnect price state (#3041) — asked while the list can hold Colnect offers: the platform is
   // Colnect, or no platform is picked and the collection lists on Colnect. Remembered like the others.
   const colnectApplies = platformId
     ? platformModule === COLNECT_PLATFORM_MODULE
     : platforms.some((p) => p.platformModule === COLNECT_PLATFORM_MODULE);
   const colnect = colnectApplies ? readListingColnectFilter(readParam("colnect")) : undefined;
+  // The Price review tab is offered wherever the collection lists on Colnect (Colnect only for now,
+  // the owner 2026-12-12); its own narrowings: why the offers are due, and whether their read is fresh.
+  const reviewApplies = platforms.some((p) => p.platformModule === COLNECT_PLATFORM_MODULE);
+  const reviewReasonParam = readParam("reviewReason");
+  const reviewReason =
+    reviewTab && (reviewReasonParam === "period" || reviewReasonParam === "strategy") ? reviewReasonParam : undefined;
+  const reviewReadParam = readParam("reviewRead");
+  const reviewRead =
+    reviewTab && (reviewReadParam === "fresh" || reviewReadParam === "stale") ? reviewReadParam : undefined;
 
   // The area and the year, the selection every list rail shares (#143, #844).
   const { filterAreaId, year } = useListAreaYearFilter(collectionId, areas);
@@ -245,8 +264,8 @@ export function ListingPanel({
   );
 
   const filters: PrepareFilters = useMemo(
-    () => ({ platformId, groupId, areaIds, noPrice, links, colnect, tab, year: year || undefined }),
-    [platformId, groupId, areaIds, noPrice, links, colnect, tab, year]
+    () => ({ platformId, groupId, areaIds, noPrice, links, colnect, tab, year: year || undefined, reviewReason, reviewRead }),
+    [platformId, groupId, areaIds, noPrice, links, colnect, tab, year, reviewReason, reviewRead]
   );
 
   const updateParams = useCallback(
@@ -399,6 +418,9 @@ export function ListingPanel({
   );
   /** Ticked and with a stamp linked to Colnect — what *Check Colnect market* reads. */
   const marketReadable = selectedInView.filter(colnectReadable);
+  /** With nothing ticked, what *Check Colnect market* reaches: on the Price review tab the offers whose
+   *  read is older than their due date (#3046), elsewhere the unread ones (#3029). */
+  const marketAction: ListingBulkAction = reviewTab ? "review-market" : "market";
   const anyColnect = rows.some((r) => r.colnectMarket !== null);
 
   function readMarkets(batch: readonly PrepareOffer[] = marketReadable) {
@@ -416,6 +438,10 @@ export function ListingPanel({
     strategies.find((s) => s.id === pickedStrategyId) ?? strategies.find((s) => s.isDefault) ?? strategies[0] ?? null;
   /** *Apply pricing* is showing its preview. */
   const [applyingPricing, setApplyingPricing] = useState(false);
+  /** On the Price review tab (#3046): a strategy picked for every offer, or null for each offer's own
+   *  (the owner's B, 2026-12-12) — the tab's default, and kept apart from Apply pricing's pick. */
+  const [reviewStrategyId, setReviewStrategyId] = useState<string | null>(null);
+  const reviewStrategy = strategies.find((s) => s.id === reviewStrategyId) ?? null;
   const pricingScreen = `/c/${collectionSlug}/offers/pricing`;
 
   /** The bar's *Mark ready* is running (#2826), over how many — its button says so rather than
@@ -453,6 +479,33 @@ export function ListingPanel({
           : []),
       ];
       if (parts.length > 0) toast({ message: parts.join(" · ") });
+    });
+  }
+
+  /* ── Mark reviewed, price kept (#3046) ──────────────────────────────────────────────────────── */
+  /** The ticked due offers in view — what *Mark reviewed* acts on. */
+  const toMarkReviewed = listingBulkTargets("reviewed", selectedInView);
+  /** Record a review of these offers' prices as they stand: they leave the tab until due again. */
+  function markReviewed(batch: readonly PrepareOffer[] = toMarkReviewed) {
+    if (batch.length === 0) return;
+    const noById = new Map(batch.map((o) => [o.id, o.offerNo] as const));
+    startTransition(async () => {
+      const { markOffersPriceReviewedAction } = await import("@/app/actions/pricing-strategies");
+      const result = await markOffersPriceReviewedAction(
+        collectionId,
+        batch.map((o) => o.id)
+      );
+      invalidateAll(collectionId);
+      setBulkSkips(result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
+      setSelection((prev) =>
+        keptAfterBulkRun(
+          prev,
+          batch.map((o) => o.id),
+          result.skipped.map((s) => s.offerId)
+        )
+      );
+      const n = result.reviewed.length;
+      if (n > 0) toast({ message: `${n} offer${n === 1 ? "" : "s"} marked reviewed — price kept` });
     });
   }
 
@@ -880,6 +933,12 @@ export function ListingPanel({
       case "regenerate":
         regenerate(run.offers);
         return;
+      case "review-market":
+        readMarkets(run.offers);
+        return;
+      case "reviewed":
+        markReviewed(run.offers);
+        return;
     }
   }
 
@@ -906,9 +965,11 @@ export function ListingPanel({
     [rows, hasNextPage, isFetchingNextPage, fetchNextPage]
   );
 
-  const hasFilters = !!platformId || !!filterAreaId || !!year || noPrice || !!links || !!colnect;
-  const tabNoun =
-    tab === "preparing"
+  const hasFilters =
+    !!platformId || !!filterAreaId || !!year || noPrice || !!links || !!colnect || !!reviewReason || !!reviewRead;
+  const tabNoun = reviewTab
+    ? "due for a price review"
+    : tab === "preparing"
       ? "being prepared"
       : tab === "ready"
         ? "ready"
@@ -952,7 +1013,8 @@ export function ListingPanel({
         ? null
         : rows.reduce((sum, o) => sum + uncheckedCovers(o), 0);
     const nLink = countOf("link", toLink.length);
-    const nMarket = countOf("market", marketReadable.length);
+    const nMarket = countOf(marketAction, marketReadable.length);
+    const nReviewed = countOf("reviewed", toMarkReviewed.length);
     const nReady = countOf("ready", toMarkReady.length);
 
     /* ── Pricing: the strategy, Apply pricing, and the fixed figures in the strategy's menu ── */
@@ -1002,7 +1064,68 @@ export function ListingPanel({
           ),
       },
     ];
-    const pricingControl = strategy ? (
+    const reviewControl = (
+      // The Price review tab's half (#3046): which strategy — each offer's own unless one is picked —
+      // and *Review prices*, the Apply pricing preview read against the significance threshold.
+      <span style={{ display: "inline-flex", flexShrink: 0 }}>
+        <RowActionsMenu
+          ariaLabel="Choose the pricing strategy the review runs"
+          align="start"
+          actions={[
+            {
+              key: "own",
+              heading: "Pricing strategy",
+              label: "Each offer's own strategy",
+              checked: reviewStrategy === null,
+              hint: "Each offer by the strategy that set its price; one priced by hand by the default",
+              onSelect: () => setReviewStrategyId(null),
+            },
+            ...strategies.map(
+              (st, i): RowAction => ({
+                key: st.id,
+                label: st.name,
+                separatorBefore: i === 0,
+                checked: st.id === reviewStrategy?.id,
+                hint: st.isDefault ? "The default" : undefined,
+                onSelect: () => setReviewStrategyId(st.id),
+              })
+            ),
+            { key: "edit", label: "Edit strategies…", icon: "edit", href: pricingScreen, separatorBefore: true },
+          ]}
+          trigger={{
+            icon: "prices",
+            label: reviewStrategy?.name ?? "Each offer's own strategy",
+            style: { ...BULK_BTN, borderRadius: "0.375rem 0 0 0.375rem" },
+            hint: "The pricing strategy Review prices runs: by default each offer's own.",
+          }}
+        />
+        <Tooltip
+          content={`Run the strategy again on ${ticked ? "each ticked offer" : "every offer the filters match"} and see, before anything is written, which prices change enough to update — the platform's percentage or more, or first place on Colnect gained or lost — and which are kept and counted as reviewed.${scopeHint} Check Colnect market first: an offer whose read is older than its due date is skipped. Nothing is sent to Colnect.`}
+        >
+          <button
+            type="button"
+            onClick={() => (ticked ? setApplyingPricing(true) : void applyPricingOnFiltered())}
+            disabled={pricingBusy || strategies.length === 0}
+            aria-busy={pricingLabel !== null}
+            style={{
+              ...BULK_BTN,
+              marginLeft: "-1px",
+              borderRadius: "0 0.375rem 0.375rem 0",
+              border: "1px solid var(--color-action-primary)",
+              background: "var(--color-action-primary)",
+              color: "#fff",
+              ...(pricingBusy || strategies.length === 0 ? { cursor: "default", opacity: 0.6 } : {}),
+            }}
+          >
+            {pricingLabel ??
+              (ticked
+                ? `Review prices (${selectedInView.length})`
+                : labelWith("Review prices", hasNextPage ? null : rows.length))}
+          </button>
+        </Tooltip>
+      </span>
+    );
+    const pricingControl = reviewTab ? reviewControl : strategy ? (
       // One control in two halves (#2953): which strategy — and the fixed figures — and run it.
       <span style={{ display: "inline-flex", flexShrink: 0 }}>
         <RowActionsMenu
@@ -1074,7 +1197,31 @@ export function ListingPanel({
     );
 
     /* ── More: the occasional actions ── */
-    const moreEntries: RowAction[] = [
+    const reviewMoreEntries: RowAction[] = [
+      {
+        key: "reviewed",
+        label: labelWith("Mark reviewed, price kept", nReviewed),
+        icon: "check",
+        disabled: isPending || gathering !== null || nReviewed === 0,
+        hint:
+          nReviewed === 0
+            ? none("reviewed", "None of the ticked offers is due for a price review.")
+            : "You checked these prices yourself: each keeps its price and leaves this tab until its period runs out again. Nothing is read or sent.",
+        onSelect: () => run("reviewed", () => markReviewed()),
+      },
+      {
+        key: "covers",
+        label: labelWith("Check covers", nCovers),
+        icon: "visible",
+        disabled: isPending || gathering !== null || nCovers === 0,
+        hint:
+          nCovers === 0
+            ? none("covers", "None of the ticked offers has photos left to check for symbols.")
+            : undefined,
+        onSelect: () => run("covers", () => setWalking(toCover.map((o) => ({ id: o.id, offerNo: o.offerNo })))),
+      },
+    ];
+    const moreEntries: RowAction[] = reviewTab ? reviewMoreEntries : [
       ...(tab !== "ready"
         ? [
             {
@@ -1154,7 +1301,7 @@ export function ListingPanel({
           ? "Preparing the ZIP…"
           : bulkPending === "delcampe"
             ? "Building the bundle…"
-            : gathering === "ready" || gathering === "covers" || gathering === "regenerate"
+            : gathering === "ready" || gathering === "covers" || gathering === "regenerate" || gathering === "reviewed"
               ? "Loading the list…"
               : "More";
 
@@ -1192,27 +1339,29 @@ export function ListingPanel({
             </button>
           </Tooltip>
         )}
-        {anyColnect && (
+        {(anyColnect || reviewTab) && (
           <Tooltip
             content={
               !assistantPresent
                 ? noAssistant
                 : nMarket === 0
-                  ? none("market", "None of the ticked offers is on Colnect with a stamp linked to Colnect.")
+                  ? none(marketAction, "None of the ticked offers is on Colnect with a stamp linked to Colnect.")
                   : ticked
                     ? "Read Colnect's market for the ticked offers, one after another in your own Colnect session, a few seconds apart — a failed read stops the rest."
-                    : `Read Colnect's market for every offer the filters match that is linked to Colnect and has no Colnect price read yet — one after another in your own Colnect session, a few seconds apart; a failed read stops the rest.${scopeHint}`
+                    : reviewTab
+                      ? `Read Colnect's market for every offer the filters match whose last read is older than the day it became due — one after another in your own Colnect session, a few seconds apart; a failed read stops the rest. Then Review prices judges them.${scopeHint}`
+                      : `Read Colnect's market for every offer the filters match that is linked to Colnect and has no Colnect price read yet — one after another in your own Colnect session, a few seconds apart; a failed read stops the rest.${scopeHint}`
             }
           >
             <button
               type="button"
-              onClick={() => run("market", () => readMarkets())}
+              onClick={() => run(marketAction, () => readMarkets())}
               disabled={!assistantPresent || nMarket === 0 || gathering !== null}
-              aria-busy={gathering === "market" || marketReads.pending > 0}
+              aria-busy={gathering === marketAction || marketReads.pending > 0}
               style={{ ...BULK_BTN, ...(!assistantPresent || nMarket === 0 || gathering !== null ? muted : {}) }}
             >
               <Icon name="assistant" size="sm" />{" "}
-              {gathering === "market"
+              {gathering === marketAction
                 ? "Loading the list…"
                 : marketReads.pending > 0
                   ? `Reading Colnect market ${marketReads.progress.done}/${marketReads.progress.total}…`
@@ -1270,7 +1419,9 @@ export function ListingPanel({
             icon: "selectionActions",
             label: moreLabel,
             style: BULK_BTN,
-            hint: `Mark ready, Check covers, Regenerate photos, the downloads and Delete offers.${scopeHint}`,
+            hint: reviewTab
+              ? `Mark reviewed, price kept and Check covers.${scopeHint}`
+              : `Mark ready, Check covers, Regenerate photos, the downloads and Delete offers.${scopeHint}`,
           }}
         />
       </div>
@@ -1286,7 +1437,7 @@ export function ListingPanel({
       {/* Toolbar: the tabs, the platform (and its Facebook group), the year, and the narrowings. */}
       <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap" }}>
         <div role="tablist" aria-label="Offers shown" style={TABS_STYLE}>
-          {TABS.map((t, i) => {
+          {TABS.filter((t) => t.key !== "review" || reviewApplies).map((t, i) => {
             const n = !counts
               ? null
               : t.key === "preparing"
@@ -1295,7 +1446,9 @@ export function ListingPanel({
                   ? counts.ready
                   : t.key === "listable"
                     ? (counts.listable ?? null)
-                    : counts.preparing + counts.ready;
+                    : t.key === "review"
+                      ? counts.review
+                      : counts.preparing + counts.ready;
             const on = tab === t.key;
             return (
               <button
@@ -1347,14 +1500,46 @@ export function ListingPanel({
             ))}
           </select>
         )}
-        {!listableTab && (
+        {reviewTab && (
+          <>
+            <select
+              aria-label="Filter by why the offers are due"
+              value={reviewReason ?? ""}
+              onChange={(e) => updateParams({ reviewReason: e.target.value })}
+              style={{
+                ...FILTER_CONTROL_STYLE,
+                cursor: "pointer",
+                ...(reviewReason ? { borderColor: "var(--color-accent)", color: "var(--color-accent)" } : {}),
+              }}
+            >
+              <option value="">Due because: any</option>
+              <option value="period">Due because: period ran out</option>
+              <option value="strategy">Due because: strategy edited</option>
+            </select>
+            <select
+              aria-label="Filter by the Colnect read"
+              value={reviewRead ?? ""}
+              onChange={(e) => updateParams({ reviewRead: e.target.value })}
+              style={{
+                ...FILTER_CONTROL_STYLE,
+                cursor: "pointer",
+                ...(reviewRead ? { borderColor: "var(--color-accent)", color: "var(--color-accent)" } : {}),
+              }}
+            >
+              <option value="">Colnect read: any</option>
+              <option value="stale">Colnect read: before due date</option>
+              <option value="fresh">Colnect read: fresh</option>
+            </select>
+          </>
+        )}
+        {!listableTab && !reviewTab && (
           <FilterChip
             label="No price yet"
             active={noPrice}
             onClick={() => updateParams({ noPrice: noPrice ? "" : "1" })}
           />
         )}
-        {linksApply && !listableTab && (
+        {linksApply && !listableTab && !reviewTab && (
           <>
             <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)", marginLeft: "0.5rem" }}>
               {platformName ? `${platformName} links:` : "Links:"}
@@ -1460,7 +1645,9 @@ export function ListingPanel({
             <Empty>
               {hasFilters
                 ? `No offer ${tabNoun} matches these filters.`
-                : tab === "ready"
+                : reviewTab
+                  ? "No live Colnect offer is due for a price review. An offer comes here once its price is older than the Colnect platform's price review period (Settings → Platforms), or when the strategy that set it is edited."
+                  : tab === "ready"
                   ? "No offer is ready. Price an offer on the Preparing tab and mark it ready."
                   : tab === "listable"
                     ? "No offer is ready for listing. An offer being prepared appears here once it is priced and nothing but its photos is missing."
@@ -1703,9 +1890,13 @@ export function ListingPanel({
                         onRead: () => void marketReads.read([offer]),
                       }}
                       showState={tab === "both" || tab === "listable"}
+                      status={reviewTab ? <PriceReviewLine offer={offer} /> : undefined}
                       onLinkAll={() => void walk.enqueue(offer, { now: true })}
                       onFillCatalogue={() => void openFill(offer)}
                       actions={
+                        reviewTab ? (
+                          <PriceReviewRowActions offer={offer} collectionSlug={collectionSlug} />
+                        ) : (
                         <ListingRowActions
                           offer={offer}
                           collectionSlug={collectionSlug}
@@ -1723,6 +1914,7 @@ export function ListingPanel({
                           }}
                           onSendBack={() => sendBack(offer)}
                         />
+                        )
                       }
                       below={
                         handoff?.offerId === offer.id ? (
@@ -1802,7 +1994,22 @@ export function ListingPanel({
           onSaved={() => void invalidateAll(collectionId)}
         />
       )}
-      {applyingPricing && strategy && (
+      {applyingPricing && reviewTab && strategies.length > 0 && (
+        <ReviewPricesDialog
+          collectionId={collectionId}
+          offers={pricingOffers ?? selectedInView}
+          strategies={strategies}
+          initialStrategyId={reviewStrategy?.id ?? null}
+          marketReads={marketReads}
+          assistantPresent={!!assistantPresent}
+          onApplied={() => void invalidateAll(collectionId)}
+          onClose={() => {
+            setApplyingPricing(false);
+            setPricingOffers(null);
+          }}
+        />
+      )}
+      {applyingPricing && !reviewTab && strategy && (
         <ApplyPricingDialog
           collectionId={collectionId}
           offers={pricingOffers ?? selectedInView}

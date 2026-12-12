@@ -10,6 +10,7 @@ import { isOfferListingType } from "./offer-rules";
 import { normalizeMarketCode } from "./market-anchoring";
 import { cleanRefreshQuickBuysAfterDays } from "./offer-refresh-rules";
 import { cleanBuyerLinkExpiryHours } from "./sale-share-rules";
+import { PRICE_REVIEW_DAYS_MAX } from "./price-review";
 import {
   COLNECT_PLATFORM_MODULE,
   DIRECT_PLATFORM_MODULE,
@@ -133,6 +134,12 @@ export interface PlatformData {
   /** How far under a Colnect market price a click on it prices an offer (#2454), a 2-dp string in
    * the platform's currency, or null for the default step (0.01). Colnect platform only. */
   marketPriceStep: string | null;
+  /** After how many days an active or paused offer here is due for a price review (#3046), or null
+   *  when prices are never reviewed. Colnect platform only. */
+  priceReviewDays: number | null;
+  /** How far (in percent of the current price) a reviewed price must move to be updated (#3046);
+   *  a smaller move only records the review. Null counts every move. Colnect platform only. */
+  priceReviewThresholdPct: string | null;
   /** How a new offer on this platform is sold by default (#449) — `fixed` | `auction`, or null when
    * the platform states no preference (which reads as `fixed`). Read at offer creation exactly as
    * {@link defaultStartingPrice} is, never seeded-and-followed. */
@@ -208,6 +215,8 @@ const PLATFORM_SELECT = {
   defaultStartingPrice: true,
   minimumPrice: true,
   marketPriceStep: true,
+  priceReviewDays: true,
+  priceReviewThresholdPct: true,
   defaultListingType: true,
   refreshQuickBuysAfterDays: true,
   buyerLinkExpiryHours: true,
@@ -240,6 +249,7 @@ type PlatformRow = Omit<
   | "defaultStartingPrice"
   | "minimumPrice"
   | "marketPriceStep"
+  | "priceReviewThresholdPct"
   | "freeExtrasMinimumOrder"
   | "freeExtrasBudgetPercent"
   | "freeExtrasMaximumBudget"
@@ -249,6 +259,7 @@ type PlatformRow = Omit<
   defaultStartingPrice: Decimal | null;
   minimumPrice: Decimal | null;
   marketPriceStep: Decimal | null;
+  priceReviewThresholdPct: Decimal | null;
   freeExtrasMinimumOrder: Decimal | null;
   freeExtrasBudgetPercent: Decimal | null;
   freeExtrasMaximumBudget: Decimal | null;
@@ -263,6 +274,9 @@ function toPlatformData({ proposalMessages, ...row }: PlatformRow): PlatformData
     defaultStartingPrice: row.defaultStartingPrice?.toFixed(2) ?? null,
     minimumPrice: row.minimumPrice?.toFixed(2) ?? null,
     marketPriceStep: row.marketPriceStep?.toFixed(2) ?? null,
+    // As typed, like the free-extras percentage.
+    priceReviewThresholdPct:
+      row.priceReviewThresholdPct != null ? String(Number(row.priceReviewThresholdPct)) : null,
     freeExtrasMinimumOrder: row.freeExtrasMinimumOrder?.toFixed(2) ?? null,
     // As typed — 5, not 5.00 — since a percentage is read as a number, not as money.
     freeExtrasBudgetPercent:
@@ -336,6 +350,12 @@ export interface PlatformInput {
   /** The Colnect market price step (#2454), or null for the default. Written on the Colnect platform
    *  only; a figure that is not positive is refused. */
   marketPriceStep?: string | null;
+  /** The price review period in days (#3046), or null for none. Colnect platform only; a value that
+   *  is not a whole number from 1 to 3650 is refused. */
+  priceReviewDays?: number | null;
+  /** The price review threshold in percent (#3046), or null. Colnect platform only; a value outside
+   *  0–100 is refused. */
+  priceReviewThresholdPct?: string | null;
   /** How a new offer on this platform is sold by default (#449), or null for "no preference". */
   defaultListingType?: string | null;
   /** The quick-buy refresh threshold (#1718) in days, or null for never. Out of range is refused. */
@@ -397,6 +417,28 @@ function buyerLinkHours(value: number | null | undefined): number | null {
   } catch (err) {
     throw new PlatformFieldError((err as Error).message);
   }
+}
+
+/** The price review period (#3046): blank is none, otherwise a whole number of days, 1–3650. */
+function priceReviewDays(value: number | null | undefined): number | null {
+  if (value == null) return null;
+  if (!Number.isInteger(value) || value < 1 || value > PRICE_REVIEW_DAYS_MAX) {
+    throw new PlatformFieldError(
+      `The price review period must be a whole number of days from 1 to ${PRICE_REVIEW_DAYS_MAX}.`
+    );
+  }
+  return value;
+}
+
+/** The price review threshold (#3046): blank is none, otherwise a percentage from 0 to 100. */
+function priceReviewThreshold(raw: string | null | undefined): string | null {
+  const value = raw?.trim();
+  if (!value) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0 || n > 100) {
+    throw new PlatformFieldError("The price review threshold must be a percentage from 0 to 100.");
+  }
+  return value;
 }
 
 /** A market as written (#1634): blank is none, anything else must be a two-letter country code. */
@@ -493,6 +535,14 @@ async function settingsData(
     marketPriceStep:
       platformModule === COLNECT_PLATFORM_MODULE
         ? freeExtrasFigure(data.marketPriceStep, "market price step")
+        : null,
+    // When a live Colnect price is due for a fresh look, and how far it must move to change (#3046)
+    // — Colnect's alone for now (the owner, 2026-12-12), written empty elsewhere as above.
+    priceReviewDays:
+      platformModule === COLNECT_PLATFORM_MODULE ? priceReviewDays(data.priceReviewDays) : null,
+    priceReviewThresholdPct:
+      platformModule === COLNECT_PLATFORM_MODULE
+        ? priceReviewThreshold(data.priceReviewThresholdPct)
         : null,
     refreshQuickBuysAfterDays: uses("refreshQuickBuysAfterDays")
       ? refreshDays(data.refreshQuickBuysAfterDays)
