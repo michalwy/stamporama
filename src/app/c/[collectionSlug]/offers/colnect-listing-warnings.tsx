@@ -73,6 +73,37 @@ const GREY_CHIP: React.CSSProperties = {
 
 const MUTED: React.CSSProperties = { color: "var(--color-text-muted)" };
 
+/** The compact form's mark of a lowest to look at (#3099): a small amber square with `!`, standing
+ *  before the Colnect figure on a Listing row where a chip widened the column. */
+const MARK: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "0.875rem",
+  height: "0.875rem",
+  padding: 0,
+  border: "none",
+  borderRadius: "3px",
+  background: "var(--color-warning)",
+  color: "var(--color-bg-page)",
+  fontSize: "0.625rem",
+  fontWeight: 800,
+  lineHeight: 1,
+  verticalAlign: "-0.125em",
+  cursor: "pointer",
+  fontFamily: "inherit",
+};
+
+/** The compact form's mark of listings left out (#3099): `−N`, muted. */
+const LEFT_OUT_MARK: React.CSSProperties = {
+  padding: 0,
+  border: "none",
+  background: "none",
+  color: "var(--color-text-muted)",
+  font: "inherit",
+  cursor: "pointer",
+};
+
 const PRIMARY_BUTTON: React.CSSProperties = {
   ...DETAIL_BUTTON,
   color: "var(--color-accent)",
@@ -218,7 +249,7 @@ function ChipWindow({
   title,
   children,
 }: {
-  chip: string;
+  chip: React.ReactNode;
   chipStyle: React.CSSProperties;
   hint: string;
   title: string;
@@ -372,6 +403,10 @@ function LeftOutBody({
  * when there is nothing to say. Without `onVerdict` the window names the listing but offers no buttons.
  * `wholeSet` — the offer is one a lot can be (#3087) — adds **It is this whole set** for a listing
  * that may be a set.
+ *
+ * `compact` (#3099) draws marks instead of chips, for the Listing row's fixed-width Colnect column:
+ * one amber `!` for whatever the lowest carries (both chips opened the same window), and `−N` for
+ * listings left out — the chips' words move into the hover.
  */
 export function ColnectListingWarnings({
   stamps,
@@ -379,6 +414,7 @@ export function ColnectListingWarnings({
   onVerdict,
   onRead = null,
   short = false,
+  compact = false,
   wholeSet = false,
 }: {
   stamps: readonly ColnectWarningStamp[];
@@ -386,6 +422,7 @@ export function ColnectListingWarnings({
   onVerdict: ColnectVerdictHandler | null;
   onRead?: (() => void) | null;
   short?: boolean;
+  compact?: boolean;
   wholeSet?: boolean;
 }) {
   const flagged = stampsWithWarnings(stamps);
@@ -396,6 +433,31 @@ export function ColnectListingWarnings({
   if (flagged.length === 0 && leftOut === 0) return null;
   const of = (n: number) => (stamps.length > 1 ? ` on ${n} of ${stamps.length} stamps` : "");
   const title = flagged.length > 1 ? "Colnect's lowest offers to look at" : "Colnect's lowest offer";
+  const setHint = `The seller's note on Colnect's lowest offer${of(setLike.length)} says it may be more than one stamp — click to look at it and leave it out or keep it`;
+  const outlierHint = `Colnect's lowest offer${of(outliers.length)} is below ${DEFAULT_OUTLIER_PERCENT}% of the median of the other offers — undercutting it would price this offer far too low. Click to leave it out or keep it`;
+  const leftOutHint = "Colnect offers you left out of this offer's figures — click to see them or put one back";
+  if (compact) {
+    const markHint = [
+      outliers.length > 0 ? `Lowest is an outlier: ${outlierHint}` : null,
+      setLike.length > 0 ? `May be a set: ${setHint}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+        {flagged.length > 0 && (
+          <ChipWindow chip="!" chipStyle={MARK} title={title} hint={markHint}>
+            {(close) => <WarningsBody flagged={flagged} currency={currency} onVerdict={onVerdict} onRead={onRead} close={close} wholeSet={wholeSet} />}
+          </ChipWindow>
+        )}
+        {leftOut > 0 && (
+          <ChipWindow chip={`−${leftOut}`} chipStyle={LEFT_OUT_MARK} title="Colnect offers you left out" hint={`${leftOut} left out: ${leftOutHint}`}>
+            {(close) => <LeftOutBody stamps={leftOutStamps} currency={currency} onVerdict={onVerdict} close={close} />}
+          </ChipWindow>
+        )}
+      </span>
+    );
+  }
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3125rem" }}>
       {setLike.length > 0 && (
@@ -403,7 +465,7 @@ export function ColnectListingWarnings({
           chip={short ? "set?" : "may be a set"}
           chipStyle={CHIP}
           title={title}
-          hint={`The seller's note on Colnect's lowest offer${of(setLike.length)} says it may be more than one stamp — click to look at it and leave it out or keep it`}
+          hint={setHint}
         >
           {(close) => <WarningsBody flagged={flagged} currency={currency} onVerdict={onVerdict} onRead={onRead} close={close} wholeSet={wholeSet} />}
         </ChipWindow>
@@ -413,7 +475,7 @@ export function ColnectListingWarnings({
           chip={short ? "outlier" : "lowest is an outlier"}
           chipStyle={CHIP}
           title={title}
-          hint={`Colnect's lowest offer${of(outliers.length)} is below ${DEFAULT_OUTLIER_PERCENT}% of the median of the other offers — undercutting it would price this offer far too low. Click to leave it out or keep it`}
+          hint={outlierHint}
         >
           {(close) => <WarningsBody flagged={flagged} currency={currency} onVerdict={onVerdict} onRead={onRead} close={close} wholeSet={wholeSet} />}
         </ChipWindow>
@@ -423,7 +485,7 @@ export function ColnectListingWarnings({
           chip={`${leftOut} left out`}
           chipStyle={GREY_CHIP}
           title="Colnect offers you left out"
-          hint="Colnect offers you left out of this offer's figures — click to see them or put one back"
+          hint={leftOutHint}
         >
           {(close) => <LeftOutBody stamps={leftOutStamps} currency={currency} onVerdict={onVerdict} close={close} />}
         </ChipWindow>

@@ -1065,7 +1065,20 @@ export function useInvalidateOffers() {
             ...data,
             pages: data.pages.map((page) => ({
               ...page,
-              items: page.items.map((o) => (o.id === offerId ? { ...o, colnectMarket } : o)),
+              items: page.items.map((o) =>
+                o.id === offerId
+                  ? {
+                      ...o,
+                      colnectMarket,
+                      // A read kept now is never older than the date the offer became due (#3099): the
+                      // Price review line said "before due date" beside today's read until a reload.
+                      pricing:
+                        o.pricing.review?.due && colnectMarket.readAt
+                          ? { ...o.pricing, review: { ...o.pricing.review, readFresh: true } }
+                          : o.pricing,
+                    }
+                  : o
+              ),
             })),
           }
       );

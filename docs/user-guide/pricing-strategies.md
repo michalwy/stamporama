@@ -97,9 +97,10 @@ is measured on its own, and the question says yes when any stamp's lowest is an 
 A rule such as *If Colnect market has an outlying lowest below 50% → Colnect 2nd lowest − 0.01*,
 placed above the rule that undercuts the lowest, prices such offers from the next offer instead.
 
-On the Listing screen such an offer's Colnect column shows a yellow **lowest is an outlier** chip
-(at 50%), and the stamp's lowest in the per-stamp list of a set a smaller **outlier** one; the
-**Apply pricing** preview shows the same chip on the row, whatever the strategy did with it.
+On the Listing screen such an offer's Colnect column shows a small amber **!** before the figure
+(at 50%; hover it for *lowest is an outlier*), with a single stamp's lowest drawn amber, and the
+stamp's lowest in the per-stamp list of a set a small **outlier** chip; the **Apply pricing** preview
+shows a yellow **lowest is an outlier** chip on the row, whatever the strategy did with it.
 
 ### A whole set listed as one stamp
 
@@ -109,15 +110,17 @@ Stamporama reads the seller's note of the offer that sets the lowest and looks f
 usual languages (*set, series, complete, Satz, Serie, komplett, seria, komplet, kpl, série,
 completa…*), a number of stamps (*8 stamps, 8 Marken, 8 Werte, 8 znaczków, 8 timbres…*), multi-stamp
 formats (*pair, strip, block, sheet, Paar, Streifen, Bogen, bloczek, arkusz…*) and a range of
-catalogue numbers (*1338A-45A, 1338-1345, 1338/45*). A hit gives the Listing row a yellow **may be a
-set** chip, and the **Apply pricing** preview the same one.
+catalogue numbers (*1338A-45A, 1338-1345, 1338/45*). A hit gives the Listing row's Colnect column the
+same amber **!** (hover it for *may be a set*), and the **Apply pricing** preview a yellow **may be a
+set** chip.
 
-A click on that chip — or on **lowest is an outlier** — opens the listing: its price, the seller's
+A click on the **!** — or on either chip — opens the listing: its price, the seller's
 note with the words that tripped it marked, and a link to it on Colnect. Then choose:
 
 - **Leave this offer out** — it counts in no Colnect figure of this offer any more: lowest, 2nd
-  lowest and median are worked out without it (an offer left with none then has *no offers*). A grey
-  **N left out** mark stays on the row; a click on it shows them, each with **Put it back**.
+  lowest and median are worked out without it (an offer left with none then has *no offers*). A muted
+  **−N** mark stays before the row's Colnect figure (a grey **N left out** elsewhere); a click on it
+  shows them, each with **Put it back**.
 - **It is one stamp, keep it** — the listing stays in the figures and its chips go away.
 
 Your word is kept for that Colnect listing on this offer, through every later read, until the
@@ -321,6 +324,14 @@ a strategy you have edited since. The Dashboard counts them under *Colnect price
    read is older than their due date, one after another, as everywhere else.
 2. Press **Review prices**. Each offer is priced again by the strategy that priced it (the default
    strategy for offers priced by hand), or by the one you pick.
+
+Each row of the tab says, on one line, why it is due (**Due N days ago**, or **Strategy edited …**),
+and **Paused** and **Update waiting** when they apply. Three icons follow; rest the pointer on one for
+its words: a **medal** — green when the offer is 1st on Colnect, grey when it is not (none while the
+market is not known); the **strategy** that priced it, or a **pencil** for a price set by hand; and a
+**calendar** with when the price was set and reviewed and when Colnect was last read. The calendar is
+an amber **⚠** when that read is older than the due date, or there is none: read it again before
+reviewing.
 
 The window sorts the offers into three groups:
 

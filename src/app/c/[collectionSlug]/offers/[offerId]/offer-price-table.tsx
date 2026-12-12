@@ -2,7 +2,7 @@
 
 import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { createContext, Fragment, useContext } from "react";
-import { ColnectPriceCellsEmpty } from "../prepare/prepare-colnect-market";
+import { COLNECT_STRIP_COLUMN, ColnectPriceCellsEmpty } from "../prepare/prepare-colnect-market";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { describeCostGaps, describeCostMarks, describeMissingCost, type CostGaps } from "@/lib/offer-cost";
 import {
@@ -744,6 +744,12 @@ export function OfferPriceStrip({
   const listHasColnect = useContext(PriceStripColnectColumn);
   const fallbackEstimate = offer.suggestedEstimate !== null && restsOnFallback(offer.suggestedEstimate.source);
   const colnectColumn = colnect ?? (listHasColnect ? <ColnectPriceCellsEmpty /> : null);
+  // The tracks in the order the cells are drawn: the Colnect column, before Cost, at its fixed width
+  // (#3099) — its note once carried a chip that widened it, and every column after it slid on that row.
+  const tracks = columns.flatMap((row) => [
+    ...(row.key === "cost" && colnectColumn ? [COLNECT_STRIP_COLUMN] : []),
+    `minmax(${PRICE_STRIP_COLUMN}, auto)`,
+  ]);
   return (
     <div
       style={{
@@ -753,7 +759,7 @@ export function OfferPriceStrip({
         // A fixed width rather than the figures' own (#2808): a row of `—` was narrower than one with
         // margins under its figures, so a column did not sit under the same column on the next row.
         // Wide enough for `+12.34 (+1234%)`; a wider margin still widens its own column.
-        gridAutoColumns: `minmax(${PRICE_STRIP_COLUMN}, auto)`,
+        gridTemplateColumns: tracks.join(" "),
         columnGap: "0.875rem",
         rowGap: "0.0625rem",
         alignItems: "baseline",

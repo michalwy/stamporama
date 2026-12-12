@@ -2332,8 +2332,8 @@ picks up where you left it. A link that names a filter still wins over the remem
 
 Each row shows:
 
-- **Pictures of the stamps** — the offer's generated listing photos once it has any, and until then
-  each copy's own photo. Rest the pointer on one to see it larger; click it to open them all full size.
+- **Pictures of the stamps** — up to three, then *+N*: the offer's generated listing photos once it
+  has any, and until then each copy's own photo. Rest the pointer on one to see it larger; click it to open them all full size.
 - **What the offer is** — its number (a link to the offer), its title, the platform and Facebook group,
   how many sets and copies it holds, and the **conditions** of those copies, each with how many are in
   it (*MNH ×3*, *MH ×1*), coloured as condition chips are everywhere. Clicking anywhere else on the
@@ -2499,11 +2499,13 @@ you ask, so opening or scrolling the screen sends no request to Colnect:
 - Click the lowest or the median to price the offer one step under it — the same step as on the
   offer's screen (the Colnect platform's **market price step**, 0.01 when none is set).
 - The ↻ beside the column's name reads the offer again; hover it for when it was last read.
-- A yellow chip under the figure says the lowest needs a look: **lowest is an outlier** (far below
-  the other offers) or **may be a set** (the seller's note on that listing says it is more than one
-  stamp — a whole set listed under one stamp). Click it to see the listing and either **leave this
-  offer out** of the figures or **keep it**; a grey **N left out** shows the ones you left out, each
-  with **Put it back**. See [A whole set listed as one
+- A small amber **!** before the figure says the lowest needs a look (a single stamp's lowest is
+  drawn amber too): **lowest is an outlier** (far below the other offers) or **may be a set** (the
+  seller's note on that listing says it is more than one stamp — a whole set listed under one stamp);
+  hover it to see which. Click it to see the listing and either **leave this offer out** of the
+  figures or **keep it**; a muted **−N** beside it shows the ones you left out, each with **Put it
+  back**. The column is as wide on every row, so the price columns line up down the list; a note too
+  long for it is cut. See [A whole set listed as one
   stamp](pricing-strategies.md#a-whole-set-listed-as-one-stamp).
 - For a set, a Colnect lot of exactly the offer's stamps counts as one more price of the whole offer:
   *· N whole-set offers* beside *N of M stamps*. See [A lot that is your whole
@@ -2625,15 +2627,15 @@ it does for ticked offers, with the same progress on its button.
   single grade**. These are the same states a [pricing strategy](pricing-strategies.md) asks about,
   so the filter shows exactly the offers a rule on that state would reach. Like the other filters it
   reaches every offer, not only the rows loaded, and it is remembered. **Lowest is an outlier** keeps the offers
-  whose row shows the yellow *lowest is an outlier* chip: on some stamp, Colnect's lowest offer is
-  below half of the median of its other offers. **Lowest may be a set** keeps those with the *may be
-  a set* chip.
+  whose row's amber **!** says *lowest is an outlier*: on some stamp, Colnect's lowest offer is
+  below half of the median of its other offers. **Lowest may be a set** keeps those whose **!** says
+  *may be a set*.
 
   Two values at the top sort the read offers for bulk pricing: **No warnings** — the market was read
   (no offers, offers for some stamps or for every stamp: your strategy has rules for each) and no
-  stamp carries a yellow chip you have not settled — and **Any warning**, the offers that do. Read
+  stamp carries an amber **!** you have not settled — and **Any warning**, the offers that do. Read
   the market with **Check Colnect market**, pick **No warnings** and **Apply pricing** with nothing
-  ticked, then switch to **Any warning** and settle each chip by hand (*Leave this offer out* or
+  ticked, then switch to **Any warning** and settle each **!** by hand (*Leave this offer out* or
   *keep it*); a settled offer moves to **No warnings** by itself.
 
 The list loads more rows as you scroll.

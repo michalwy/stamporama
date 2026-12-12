@@ -11,6 +11,13 @@ import { Icon } from "@/app/icons";
 // 2026-12-12): under the title, why the live offer is due, which strategy set its price, whether it
 // is first on Colnect and the dates it is judged by — in place of the ready gate's reasons, which a
 // live listing is past; and in the actions column, the listing on Colnect instead of *List on*.
+//
+// Calmer since #3099 (the owner, 2026-12-12: the row had become chaotic; the text under icons at his
+// word on the mockup): one line that never wraps. Only what asks for attention is a chip — the reason
+// the row is due, *Paused*, *Update waiting*; *Active* is not said (the tab holds live offers). The
+// rest is three icons, each saying its words in the hover: first place on Colnect, the strategy that
+// priced the offer (or the pencil of a price typed by hand), and the dates — a calendar, or an amber
+// ⚠ when the Colnect read is older than the due date or missing.
 
 const CHIP: React.CSSProperties = {
   display: "inline-flex",
@@ -36,9 +43,12 @@ function tone(name: string): React.CSSProperties {
 }
 
 const DUE = { ...tone("amber"), fontWeight: 600 };
-const STRATEGY = tone("violet");
-const LIVE = tone("blue");
-const WAITING = tone("pink");
+const WAITING = { ...tone("pink"), fontWeight: 600 };
+
+/** A chip's or an icon's trigger on the line: never squeezed. */
+const KEEP: React.CSSProperties = { flexShrink: 0 };
+/** An icon's hover target, a little larger than the drawing. */
+const MARK: React.CSSProperties = { ...KEEP, display: "inline-flex", alignItems: "center", padding: "0.125rem", cursor: "default" };
 
 /** A date as the row says it: "15 Sep", with the year when it is not this one. */
 function shortDate(iso: string | Date, now: Date): string {
@@ -62,50 +72,81 @@ export function PriceReviewLine({ offer }: { offer: PrepareOffer }) {
     facts.colnect === "every-stamp" || facts.colnect === "no-offers"
   );
   const readAt = offer.colnectMarket?.readAt ?? null;
+  const staleRead = !!review?.due && !review.readFresh;
+  const dates = `Price set ${shortDate(pricing.priceSetAt, now)} · reviewed ${
+    pricing.priceReviewedAt ? shortDate(pricing.priceReviewedAt, now) : "—"
+  } · Colnect read ${readAt ? shortDate(readAt, now) : "—"}`;
+  const firstWords = first ? "1st on Colnect" : "Not 1st on Colnect";
+  const strategyWords = pricing.strategyName
+    ? `Priced by the strategy ${pricing.strategyName}`
+    : "Priced by hand";
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.25rem 0.375rem" }}>
-        <span style={LIVE}>{offer.state === "paused" ? "Paused" : "Active"}</span>
-        {review?.due && review.reason && review.dueSince && (
-          <Tooltip
-            content={
-              review.reason === "strategy"
-                ? "The strategy that set this price was edited after the price was set or last reviewed."
-                : "The price was set or last reviewed longer ago than the platform's price review period."
-            }
-          >
-            <span style={DUE}>{priceReviewDueWords(review.reason, new Date(review.dueSince), now)}</span>
-          </Tooltip>
-        )}
-        {pricing.strategyName ? (
-          <Tooltip content="The pricing strategy that set this price — Review prices runs it again unless another is picked.">
-            <span style={STRATEGY}>{pricing.strategyName}</span>
-          </Tooltip>
-        ) : (
-          <Tooltip content="This price was typed, or set before strategies were remembered — Review prices runs the default strategy unless another is picked.">
-            <span style={CHIP}>priced by hand</span>
-          </Tooltip>
-        )}
+    <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", minWidth: 0, overflow: "hidden", whiteSpace: "nowrap" }}>
+      {offer.state === "paused" && <span style={{ ...CHIP, ...KEEP }}>Paused</span>}
+      {review?.due && review.reason && review.dueSince && (
+        <Tooltip
+          style={KEEP}
+          content={
+            review.reason === "strategy"
+              ? "The strategy that set this price was edited after the price was set or last reviewed."
+              : "The price was set or last reviewed longer ago than the platform's price review period."
+          }
+        >
+          <span style={DUE}>{priceReviewDueWords(review.reason, new Date(review.dueSince), now)}</span>
+        </Tooltip>
+      )}
+      {pricing.listingOutOfDate && (
+        <Tooltip style={KEEP} content="The listing on Colnect no longer matches this offer — the update waits under Needs action on the Offers list.">
+          <span style={WAITING}>Update waiting</span>
+        </Tooltip>
+      )}
+      <span style={{ ...KEEP, display: "inline-flex", alignItems: "center", gap: "0.375rem", marginLeft: "0.125rem" }}>
         {first !== null && (
-          <Tooltip content="From the last Colnect read: first means cheaper than every other seller's listing in this condition (yours left out); a tie is not first.">
-            <span style={CHIP}>{first ? "1st on Colnect" : "not 1st on Colnect"}</span>
+          <Tooltip
+            style={KEEP}
+            content={`${firstWords} — from the last Colnect read: first means cheaper than every other seller's listing in this condition (yours left out); a tie is not first.`}
+          >
+            <span style={MARK} aria-label={firstWords}>
+              <Icon name="firstPlace" size="sm" color={first ? "var(--color-success)" : "var(--color-text-muted)"} />
+            </span>
           </Tooltip>
         )}
-        {pricing.listingOutOfDate && (
-          <Tooltip content="The listing on Colnect no longer matches this offer — the update waits under Needs action on the Offers list.">
-            <span style={WAITING}>Update waiting</span>
-          </Tooltip>
-        )}
-      </div>
-      <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-        Price set {shortDate(pricing.priceSetAt, now)} · reviewed{" "}
-        {pricing.priceReviewedAt ? shortDate(pricing.priceReviewedAt, now) : "—"} · Colnect read{" "}
-        {readAt ? shortDate(readAt, now) : "—"}
-        {review?.due && !review.readFresh && (
-          <Tooltip content="This read is older than the date the offer became due: Check Colnect market reads it again before Review prices judges it.">
-            <span style={{ ...WAITING, marginLeft: "0.375rem" }}>before due date</span>
-          </Tooltip>
-        )}
+        <Tooltip
+          style={KEEP}
+          content={
+            pricing.strategyName
+              ? `${strategyWords} — Review prices runs it again unless another is picked.`
+              : `${strategyWords}: typed, or set before strategies were remembered — Review prices runs the default strategy unless another is picked.`
+          }
+        >
+          <span style={MARK} aria-label={strategyWords}>
+            {pricing.strategyName ? (
+              <Icon name="pricingStrategy" size="sm" color="var(--color-tag-violet)" />
+            ) : (
+              <Icon name="edit" size="sm" color="var(--color-text-muted)" />
+            )}
+          </span>
+        </Tooltip>
+        <Tooltip
+          style={KEEP}
+          content={
+            staleRead
+              ? `${
+                  readAt
+                    ? "The Colnect read is older than the date the offer became due"
+                    : "Colnect has not been read for this offer"
+                }: Check Colnect market reads it before Review prices judges it. ${dates}`
+              : dates
+          }
+        >
+          <span style={MARK} aria-label={staleRead ? `Colnect read before the due date. ${dates}` : dates}>
+            {staleRead ? (
+              <Icon name="warning" size="sm" color="var(--color-warning)" />
+            ) : (
+              <Icon name="date" size="sm" color="var(--color-text-muted)" />
+            )}
+          </span>
+        </Tooltip>
       </span>
     </div>
   );
