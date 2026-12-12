@@ -23,6 +23,8 @@ export interface PricingFactsSource {
   platformMinimumPrice: string | null;
   catalogPrice: string | null;
   suggestedPrice: string | null;
+  /** No Estimated because only some stamps have one (#3047). Absent reads as none. */
+  estimatePartial?: { estimatedCopies: number; copies: number } | null;
   marketPrice: { amount: string } | null;
   costPrice: string | null;
   /** Null on an offer that is not on Colnect. */
@@ -153,5 +155,9 @@ export function pricingFactsOf(offer: PricingFactsSource): PricingFacts & { coln
     isSet: stamps > 1,
     colnectStamps: colnect.stamps,
     colnectCoverage: colnect.coverage,
+    // Only where Estimated is missing because some stamps have none (#3047) — the skip then says so.
+    ...(offer.suggestedPrice === null && offer.estimatePartial
+      ? { estimatedPartial: { estimatedCopies: offer.estimatePartial.estimatedCopies, copies: offer.estimatePartial.copies } }
+      : {}),
   };
 }

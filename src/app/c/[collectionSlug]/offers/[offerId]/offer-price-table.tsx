@@ -9,6 +9,7 @@ import {
   describeEstimateBasis,
   describeEstimateNote,
   describeMarketTrendNote,
+  describePartialEstimate,
   formatPriceMargin,
   isStatedSource,
   marginSign,
@@ -17,7 +18,6 @@ import {
   priceScale,
   priceVsOwn,
   priceZones,
-  type EstimateSource,
   type OfferPriceFigureSummary,
   type OfferPriceRow,
   type OfferPriceRowKey,
@@ -39,7 +39,10 @@ export interface OfferPriceTableOffer {
   platformName: string;
   platformMinimumPrice: string | null;
   suggestedPrice: string | null;
-  suggestedEstimate: { valuedSets: number; copies: number; ratio: number; source: EstimateSource } | null;
+  suggestedEstimate: OfferPriceFigureSummary["suggestedEstimate"];
+  /** No Estimated, but some set has an estimate for only some of its stamps (#3047). Absent reads as
+   *  none. */
+  estimatePartial?: OfferPriceFigureSummary["estimatePartial"];
   catalogPrice: string | null;
   catalogNames: string[];
   catalogUnpricedSets: number;
@@ -108,9 +111,19 @@ function about(row: OfferPriceRow, offer: OfferPriceTableOffer, ownLabel: string
     case "estimated": {
       const parts = ["The suggested price: catalogue value × the realisation ratio learned from recorded results, per set"];
       const estimate = offer.suggestedEstimate;
+      const partial = offer.estimatePartial ?? null;
       if (estimate) {
         parts.push(describeEstimateBasis(estimate.source));
         if (estimate.valuedSets < setCount) parts.push(`${estimate.valuedSets} of ${sets(setCount)}`);
+        if (estimate.partialSets) {
+          parts.push(`${sets(estimate.partialSets)} left out: some of their stamps have no catalogue value`);
+        }
+      } else if (row.amount === null && partial) {
+        // A set some of whose stamps have no catalogue value has no Estimated (#3047); what the others
+        // come to is said, and is not a price.
+        parts.push(
+          `No estimate: only ${describePartialEstimate(partial)} have a catalogue value, which come to ${partial.amount} ${offer.currency} per set — fill in the missing catalogue values`
+        );
       }
       return parts.join(" — ");
     }
@@ -176,6 +189,13 @@ function about(row: OfferPriceRow, offer: OfferPriceTableOffer, ownLabel: string
 function note(row: OfferPriceRow, offer: OfferPriceTableOffer): { text: string; warn: boolean } | null {
   switch (row.key) {
     case "estimated":
+      if (row.amount === null && offer.estimatePartial) {
+        // Partial (#3047): the stamps that have an estimate, never drawn as the price.
+        return {
+          text: `partial: ${offer.estimatePartial.amount} for ${describePartialEstimate(offer.estimatePartial)}`,
+          warn: true,
+        };
+      }
       return offer.suggestedEstimate
         ? {
             text: describeEstimateNote(offer.suggestedEstimate.ratio),
@@ -237,7 +257,7 @@ function describeLastSaleSources(sale: LastSale, setCount: number): string {
 /** The table's rows for `offer` — its own price the saved one — so the price table and the Colnect
  *  market's zones (#2523) read the same figures. */
 function offerTableRows(offer: OfferPriceTableOffer) {
-  return offerPriceRows({
+  return withPartialEstimate(offer, offerPriceRows({
     minimum: offer.platformMinimumPrice,
     catalogue: offer.catalogPrice,
     estimated: offer.suggestedPrice,
@@ -247,7 +267,16 @@ function offerTableRows(offer: OfferPriceTableOffer) {
     lastSaleAny: offer.earlierOffers ? (offer.earlierOffers.lastSale.any?.amount ?? null) : undefined,
     cost: offer.costPrice,
     own: offer.price === "0.00" ? null : offer.price,
-  });
+  }));
+}
+
+/** The rows with an Estimated row drawn empty where there is only a partial estimate (#3047), so the
+ *  table says why there is no suggestion rather than leaving the row out as though nothing were known. */
+function withPartialEstimate(offer: OfferPriceTableOffer, rows: OfferPriceRow[]): OfferPriceRow[] {
+  if (!offer.estimatePartial || rows.some((row) => row.key === "estimated")) return rows;
+  const at = rows.findIndex((row) => row.key !== "minimum" && row.key !== "catalogue");
+  const empty: OfferPriceRow = { key: "estimated", amount: null, margin: null };
+  return at === -1 ? [...rows, empty] : [...rows.slice(0, at), empty, ...rows.slice(at)];
 }
 
 /** The offer's price zones (#2497) in prices, for the Colnect market's strips to tint their axes in
@@ -347,7 +376,7 @@ export function OfferPriceTable({
               <Tooltip content={about(row, offer, ownLabel, editable)} align="end">
                 <span>{row.key === "own" ? ownLabel : NAME[row.key]}</span>
               </Tooltip>
-              {row.key === "estimated" && (
+              {row.key === "estimated" && row.amount !== null && (
                 <span
                   style={{
                     marginLeft: "0.375rem",
@@ -748,6 +777,12 @@ export function OfferPriceStrip({
                   <Tooltip content={`No cost: ${rowNote.text}`} align="end">
                     <span style={{ color: "var(--color-warning)" }}>—</span>
                   </Tooltip>
+                ) : row.amount === null && row.key === "estimated" && offer.estimatePartial ? (
+                  // Partial (#3047): what the stamps with an estimate come to, in the warning tone and
+                  // never a link — it is not the set's price.
+                  <Tooltip content={hint} align="end">
+                    <span style={{ color: "var(--color-warning)" }}>{offer.estimatePartial.amount}</span>
+                  </Tooltip>
                 ) : row.amount === null ? (
                   <span style={MUTED}>—</span>
                 ) : linked ? (
@@ -782,7 +817,13 @@ export function OfferPriceStrip({
                   color: marginColor(row.margin),
                 }}
               >
-                {row.margin ? formatPriceMargin(row.margin) : " "}
+                {row.margin ? (
+                  formatPriceMargin(row.margin)
+                ) : row.amount === null && row.key === "estimated" && offer.estimatePartial ? (
+                  <span style={{ color: "var(--color-warning)" }}>{describePartialEstimate(offer.estimatePartial)}</span>
+                ) : (
+                  " "
+                )}
               </span>
             </div>
           </Fragment>

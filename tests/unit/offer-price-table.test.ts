@@ -6,6 +6,8 @@ import {
   describeEstimateNote,
   describeEstimateSource,
   describeMarketTrendNote,
+  describePartialEstimate,
+  estimatePartialSets,
   estimateSets,
   formatPriceMargin,
   marginSign,
@@ -69,6 +71,41 @@ describe("Estimated value per set", () => {
     });
     const two = estimateSets([[copy(), copy({ level: "collection", bucketLabel: "All recorded results", ratio: 0.5 })]]);
     assert.deepEqual(two?.source, { level: null, bucketLabel: null, bucketCount: 2, ratio: null, n: 0 });
+  });
+});
+
+describe("a set only some of whose stamps can be estimated (#3047)", () => {
+  it("leaves such a set out of Estimated, as it leaves out an unpriced one", () => {
+    // Three stamps, one without a catalogue value: summing the other two priced the set as two.
+    const estimate = estimateSets([[copy(), copy({ catalogueBase: 50 })], [copy()]], [1, 0]);
+    assert.ok(estimate);
+    assert.equal(estimate.averageBase, 30);
+    assert.equal(estimate.valuedSets, 1);
+    assert.equal(estimate.partialSets, 1);
+    assert.equal(estimate.copies, 1);
+  });
+
+  it("has no Estimated when every set is partial", () => {
+    assert.equal(estimateSets([[copy(), copy()]], [1]), null);
+  });
+
+  it("says what the partial sets come to, and how many of their stamps that is", () => {
+    const partial = estimatePartialSets([[copy(), copy({ catalogueBase: 50 })]], [1]);
+    assert.deepEqual(partial, { averageBase: 45, sets: 1, estimatedCopies: 2, copies: 3 });
+    assert.equal(describePartialEstimate(partial!), "2 of 3 stamps");
+    assert.equal(describePartialEstimate({ estimatedCopies: 0, copies: 1 }), "0 of 1 stamp");
+  });
+
+  it("has no partial figure when every set is complete or nothing was estimated", () => {
+    assert.equal(estimatePartialSets([[copy()]], [0]), null);
+    assert.equal(estimatePartialSets([[copy()]]), null);
+    // A set where nothing at all was estimated is unpriced, not partial.
+    assert.equal(estimatePartialSets([[]], [3]), null);
+  });
+
+  it("reads a missing count as none, so a caller that never says one prices as before", () => {
+    assert.equal(estimateSets([[copy()]])?.averageBase, 30);
+    assert.equal(estimateSets([[copy()]])?.partialSets, 0);
   });
 });
 
@@ -336,6 +373,7 @@ describe("the price table's figures over an offer's sets", () => {
     noEvidence?: number;
     cost?: string | null;
     estimates?: CopyEstimateInput[];
+    unestimated?: number;
   } = {}): PriceFigureSet => ({
     holdings: {
       pricedCount: over.priced ?? 1,
@@ -361,6 +399,24 @@ describe("the price table's figures over an offer's sets", () => {
       opening: false,
     },
     estimates: over.estimates ?? [copy()],
+    unestimated: over.unestimated,
+  });
+
+  it("gives no Estimated for an offer of partial sets, and says what their stamps come to (#3047)", () => {
+    const figures = offerPriceFigures([set({ estimates: [copy(), copy({ catalogueBase: 50 })], unestimated: 1 })], 0.25);
+    assert.equal(figures.suggestedPrice, null);
+    assert.equal(figures.suggestedEstimate, null);
+    assert.deepEqual(figures.estimatePartial, { amount: "11.25", estimatedCopies: 2, copies: 3 });
+    // The Catalogue row still names the book the values were read in.
+    assert.deepEqual(figures.catalogNames, ["Michel / Online"]);
+  });
+
+  it("prices from the complete sets and leaves the partial ones out (#3047)", () => {
+    const figures = offerPriceFigures([set(), set({ estimates: [copy({ catalogueBase: 10 })], unestimated: 2 })], 1);
+    assert.equal(figures.suggestedPrice, "30.00");
+    assert.equal(figures.suggestedEstimate?.valuedSets, 1);
+    assert.equal(figures.suggestedEstimate?.partialSets, 1);
+    assert.equal(figures.estimatePartial, null);
   });
 
   it("averages each figure over the sets that carry it, in the offer's currency", () => {

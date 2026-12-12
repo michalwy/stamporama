@@ -256,6 +256,12 @@ describe("pricingFactsOf", () => {
     });
   });
 
+  it("carries a partial Estimated only while Estimated is missing (#3047)", () => {
+    const partial = { amount: "0.07", estimatedCopies: 2, copies: 3 };
+    assert.deepEqual(pricingFactsOf(row({ estimatePartial: partial })).estimatedPartial, { estimatedCopies: 2, copies: 3 });
+    assert.equal("estimatedPartial" in pricingFactsOf(row({ suggestedPrice: "0.80", estimatePartial: partial })), false);
+  });
+
   it("holds nothing for a figure the row does not have", () => {
     const facts = pricingFactsOf(row({ platformMinimumPrice: null }));
     assert.deepEqual(facts.figures, {

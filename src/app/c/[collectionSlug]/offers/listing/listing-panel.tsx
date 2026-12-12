@@ -7,6 +7,7 @@ import type { CollectionAreaData } from "@/lib/areas";
 import type { PrepareOffer, PriceFigureSource } from "@/lib/offers";
 import {
   colnectReadable,
+  estimatedPriceTarget,
   listingBulkConfirm,
   listingBulkNothing,
   listingBulkTargets,
@@ -299,8 +300,9 @@ export function ListingPanel({
     });
   }, []);
 
-  /** Ticked, without a price, and with an estimate to take — what *Use estimated price* acts on. */
-  const estimable = selectedInView.filter((o) => unpriced(o) && o.suggestedPrice !== null);
+  /** Ticked, without a price, and with an estimate to take — what *Use estimated price* acts on; an
+   *  offer with only a partial one is taken too, and named with why it was not priced (#3047). */
+  const estimable = selectedInView.filter(estimatedPriceTarget);
 
   /** Ticked and with photos left to check, in the list's order — what *Check covers* walks (#1942). */
   const toCover = rows.filter((r) => selection.has(r.id) && uncheckedCovers(r) > 0);

@@ -30,12 +30,25 @@ type BulkOffer = Pick<
   PrepareOffer,
   "id" | "offerNo" | "state" | "listingType" | "price" | "startingPrice" | "suggestedPrice" | "costPrice" | "readyBlockers"
 > & {
+  /** No Estimated because only some stamps have one (#3047). Absent reads as none. */
+  estimatePartial?: unknown;
   colnectMarket: { targets: readonly unknown[]; readAt: Date | string | null } | null;
 };
 
 /** The offer has no stated price yet — the figure *Use estimated price* fills. */
 export function unpricedOffer(offer: Pick<BulkOffer, "listingType" | "price" | "startingPrice">): boolean {
   return !pricingReadyFor(offer.listingType, "ready", offer.price, offer.startingPrice);
+}
+
+/**
+ * What *Use estimated price* takes: no stated price yet, and an Estimated value — or a partial one
+ * (#3047), so that an offer whose Estimated covers only some of its stamps is named in the run with
+ * that reason rather than left out without a word. The server never prices such an offer.
+ */
+export function estimatedPriceTarget(
+  offer: Pick<BulkOffer, "listingType" | "price" | "startingPrice" | "suggestedPrice" | "estimatePartial">
+): boolean {
+  return unpricedOffer(offer) && (offer.suggestedPrice !== null || (offer.estimatePartial ?? null) !== null);
 }
 
 /** How many of the offer's photos its ready gate still wants checked for symbols (#1665). */
@@ -59,7 +72,7 @@ export function colnectMarketUnread(offer: Pick<BulkOffer, "colnectMarket">): bo
 export function listingBulkTargets<T extends BulkOffer>(action: ListingBulkAction, offers: readonly T[]): T[] {
   switch (action) {
     case "estimated":
-      return offers.filter((o) => unpricedOffer(o) && o.suggestedPrice !== null);
+      return offers.filter(estimatedPriceTarget);
     case "cost":
       return offers.filter((o) => unpricedOffer(o) && o.costPrice !== null);
     case "clear":

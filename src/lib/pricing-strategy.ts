@@ -106,6 +106,9 @@ export interface PricingFacts {
   /** Each stamp with Colnect offers, in `some-stamps` and `every-stamp` (#3039) — what *Colnect lowest
    *  is an outlier* asks of. Left out, as on a made-up offer, no lowest is known to be one. */
   colnectStamps?: readonly ColnectStampSpread[];
+  /** Set while Estimated is missing because only some of the offer's stamps have one (#3047) — what
+   *  the skip then says. */
+  estimatedPartial?: { estimatedCopies: number; copies: number } | null;
 }
 
 // ── The document ───────────────────────────────────────────────────────────────────────────────────
@@ -437,7 +440,13 @@ export type PricingSkipReason =
   /** The Colnect market cannot be asked about. */
   | { code: "colnect"; state: ColnectGapState }
   /** The offer lacks a figure the strategy reached for. */
-  | { code: "no-figure"; figure: PricingFigure; colnect: ColnectPricingState }
+  | {
+      code: "no-figure";
+      figure: PricingFigure;
+      colnect: ColnectPricingState;
+      /** On a missing Estimated: only some of the stamps have one (#3047). */
+      partial?: { estimatedCopies: number; copies: number };
+    }
   /** The figure a price starts from is zero — a cost of nothing, say — and zero is no price. */
   | { code: "zero"; figure: PricingFigure };
 
@@ -530,6 +539,11 @@ function missing(figure: PricingFigure, facts: PricingFacts): PricingSkipReason 
   // giving: "the market was not read" says what to do, "no Colnect lowest" does not.
   if (COLNECT_FIGURES.includes(figure) && isColnectGap(facts.colnect)) {
     return { code: "colnect", state: facts.colnect };
+  }
+  if (figure === "estimated" && facts.estimatedPartial) {
+    // A set only some of whose stamps have an estimate has none (#3047): saying so tells the collector
+    // which catalogue values to fill in, where "no Estimated" would not.
+    return { code: "no-figure", figure, colnect: facts.colnect, partial: facts.estimatedPartial };
   }
   return { code: "no-figure", figure, colnect: facts.colnect };
 }
@@ -881,7 +895,11 @@ export function describePricingSkip(reason: PricingSkipReason): string {
       ? "A stamp has only one Colnect offer, so there is no Colnect 2nd lowest"
       : `No ${PRICING_FIGURE_LABEL[reason.figure]} figure`;
   }
-  if (reason.figure === "estimated") return "No Estimated value";
+  if (reason.figure === "estimated") {
+    return reason.partial
+      ? `No Estimated value — only ${reason.partial.estimatedCopies} of ${reason.partial.copies} stamps have a catalogue value`
+      : "No Estimated value";
+  }
   if (reason.figure === "minimum") return "The platform has no Minimum price";
   if (reason.figure === "current") return "No price yet";
   return `No ${PRICING_FIGURE_LABEL[reason.figure]} figure`;
