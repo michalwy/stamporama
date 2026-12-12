@@ -82,8 +82,10 @@ partial: the tile says how many lack a rate, and hovering it says why.
 
 ## The platform's settings
 
-A platform's page is in four sections: the **platform** itself, what an **offer and a sale** on it
-start as, the **listing texts**, and the **photos**. Everything below is the same on a module
+A platform's page is in six sections, two side by side where the window has the room: the
+**platform** itself and its **pricing**, its **sales** and the **message to a buyer**, the **listing
+texts** and the **photos**. Each setting is a row — its name on the left, a narrow field with its unit
+(the platform's currency, days, %, hours) on the right — and what it does is in the ⓘ beside its name. Everything below is the same on a module
 platform's Platform tab and on one of your own, except where a module's tab leaves out what its
 marketplace never uses — [Facebook's](facebook.md#the-facebook-platform) and [Colnect's](collections.md#colnect-platform) do.
 
@@ -95,13 +97,14 @@ in. A result's market is its auction house's, or its platform's when the house n
 results on it count as the collection's home market. Changing it re-judges every result already
 recorded — nothing is stored on the results.
 
-### Offers and sales
-
 A platform's **Currency** is the one currency every
 [offer](offers.md) and [sale](sales.md) on that platform uses — it is inherited and locked there,
 so an offer and its sale can never disagree. You can set it on the platform, or leave it unset and pick it
 inline the first time you list or sell on the platform. Changing it later leaves existing offers
-and sales untouched — each keeps the currency it was created with.
+and sales untouched — each keeps the currency it was created with. Its **Listing language** is
+described [below](#listing-language).
+
+### Pricing
 
 A platform's **Default listing type** says how a new offer here is sold, for a
 marketplace you only ever auction on (or never do). It pre-selects **Quick buy** or **Auction** in
@@ -147,16 +150,18 @@ the offer's [Colnect market card](offers.md#checking-the-colnect-market) puts th
 the platform's currency. Left blank it is 0.01.
 
 It also has the two [price review](pricing-strategies.md#reviewing-live-prices) settings: **Review
-prices after (days)** — how long a live offer's price stands before it is due for a fresh look; blank
-switches the review off — and **Update a reviewed price when it moves by (%)** — a smaller move only
+prices after** (days) — how long a live offer's price stands before it is due for a fresh look; blank
+switches the review off — and **Update a reviewed price when it moves by** (%) — a smaller move only
 marks the offer reviewed.
+
+### Sales
 
 A platform's **Free extras** say when a sale here is due a few stamps for nothing on top of the order,
 and how generous they are — all three optional:
 
-- **From an order of** — the minimum order value. Below it no free extra is due.
-- **Budget (% of order)** — the default budget, as a percentage of the order's value (at most 100).
-- **At most** — the maximum budget. It caps what the percentage gives; set on its own, it *is* the
+- **from an order of** — the minimum order value. Below it no free extra is due.
+- **budget, share of the order** (%) — the default budget, as a percentage of the order's value (at most 100).
+- **at most** — the maximum budget. It caps what the percentage gives; set on its own, it *is* the
   budget.
 
 The amounts are in the platform's currency — the collection's where the platform has none — and are
@@ -168,7 +173,7 @@ a block. Leave all three empty and the dialog opens empty, as it always has. Eve
 Facebook's included. A [contact](contacts.md#free-extras) can have terms of its own that improve on
 these for sales to it.
 
-A platform also has **Refresh quick buys after (days)**: how long a quick buy may be up there before
+A platform also has **Refresh quick buys after** (days): how long a quick buy may be up there before
 it has sunk out of sight and wants posting again — a few days on Delcampe, for example. An
 active quick buy up that long is marked on the offers list (see [Quick buys that need
 refreshing](offers.md#quick-buys-that-need-refreshing)). Leave it empty for never. The Facebook
@@ -176,7 +181,7 @@ platform does not show it: there it is set on the Groups tab of Settings → Fac
 can follow it or set its own. Nor does the Allegro platform, whose quick buys never need reposting
 ([Allegro](allegro.md#the-allegro-platforms-settings)).
 
-A platform can also have **Buyer link expires after (hours)**: how long a new
+A platform can also have **Buyer link expires after** (hours): how long a new
 [buyer link](sales.md) — *Ask the buyer* on a sale — runs by default for sales on that platform. When
 you generate a link, its *Expires* field starts at now plus that many hours, rounded up to a full
 hour (48 hours asked at 20:47 gives 21:00 two days later), and you can still change or clear it. Leave
@@ -638,7 +643,8 @@ what the [message to the buyer](sales.md#message-to-the-buyer) lists for `{shipp
 ## Message to buyer
 
 A platform's **Message to buyer** is the template of what you send a buyer after a sale here — what
-to pay, the account to pay into, and what happens next. Placeholders under the field fill in the
+to pay, the account to pay into, and what happens next — its own section of the page. Placeholders
+(listed under **Placeholders and amount formats**, folded under the field) fill in the
 sale's own figures; the [sales guide](sales.md#message-to-the-buyer) lists them and what each becomes.
 Leave it empty and sales on this platform offer no message.
 
@@ -662,8 +668,8 @@ another language.
 
 ## Listing text limits
 
-Under the templates sits **Listing text limits** — **Max title (characters)**, **Max description
-(characters)** and **Max private note (characters)** (not on the Delcampe or Allegro platform, which
+Under the templates sits **Listing text limits** — **max title**, **max description** and **max
+private note**, in characters (not on the Delcampe or Allegro platform, which
 have no private note). These are the platform's own hard caps: how
 much text its listing form will physically accept. Colnect, for example, takes 100 characters for
 each of its two texts. Leave a field blank when the platform states no limit, which is the usual
@@ -694,8 +700,8 @@ listings you prepared earlier.
 
 A platform's **Photos** section works on two levels.
 
-The three fields on the first row — **Max photos**, **Max longest edge (px)** and **Max file size
-(MiB)** — are the platform's hard limits: what it will physically accept when you upload. Leave a
+The three **Platform limits** at the top — **max photos**, **max longest edge** (px) and **max file
+size** (MiB) — are the platform's hard limits: what it will physically accept when you upload. Leave a
 field blank when the platform states no limit for it. These are read **live** whenever photos are
 generated, so tightening a limit applies to every offer at once, including ones you prepared
 earlier.

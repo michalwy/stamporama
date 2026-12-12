@@ -50,7 +50,7 @@ import {
 import type { PlatformData } from "@/lib/platforms";
 import { ListingTemplatesDialog, type ListingTemplates } from "./listing-templates-dialog";
 import { ShippingOptionsDialog } from "./shipping-options-dialog";
-import { DetailSections, FieldNote, Fields, INPUT_STYLE, InfoHint } from "./list-detail";
+import { DetailSections, FieldNote, INPUT_STYLE, InfoHint } from "./list-detail";
 
 // A platform's settings (#1955; ADR-0071) — the fields the contact form's Platform tab carried until
 // platforms became their own entity, market and currency included. One component, drawn inside a
@@ -58,8 +58,10 @@ import { DetailSections, FieldNote, Fields, INPUT_STYLE, InfoHint } from "./list
 // Platform tab on its own page. The form around it is the one Save; the field names are what
 // `updatePlatformAction` reads.
 //
-// Four sections side by side where the pane has the room (`DetailSections`): the platform itself,
-// what an offer and a sale on it start as, the listing texts, and the photos.
+// Six sections, two side by side where the pane has the room (`DetailSections`), so a pair is of
+// like length (#3066): the platform itself and its pricing, its sales and the message to a buyer,
+// the listing texts and the photos. A setting is a row — its name on the left, a narrow control
+// with its unit on the right — and what it does is in the ⓘ beside the name, not a line under it.
 
 /** How many listing templates the platform can configure — the summary row counts against it. */
 const TEMPLATE_COUNT = 4;
@@ -75,10 +77,105 @@ const SECTION_HEADING: React.CSSProperties = {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section aria-label={title}>
+    <section
+      aria-label={title}
+      style={{
+        border: "1px solid var(--color-border)",
+        borderRadius: "0.5rem",
+        padding: "0.875rem 1rem 1rem",
+      }}
+    >
       <h4 style={SECTION_HEADING}>{title}</h4>
-      <Fields>{children}</Fields>
+      <div style={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>{children}</div>
     </section>
+  );
+}
+
+/** A number of a few digits: narrow, right-aligned, its unit beside it. */
+const COMPACT_INPUT: React.CSSProperties = {
+  ...INPUT_STYLE,
+  width: "7rem",
+  padding: "0.375rem 0.625rem",
+  textAlign: "right",
+};
+
+/** A pick from a list, as wide as its longest everyday option. */
+const SELECT_STYLE: React.CSSProperties = {
+  ...INPUT_STYLE,
+  width: "16rem",
+  maxWidth: "100%",
+  padding: "0.375rem 0.625rem",
+  cursor: "pointer",
+};
+
+/** The right-hand cell of a setting row: the control, then its unit. */
+const CONTROL_CELL: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.5rem",
+  flexShrink: 0,
+  minWidth: 0,
+};
+
+const UNIT_STYLE: React.CSSProperties = {
+  width: "2.5rem",
+  fontSize: "0.8125rem",
+  color: "var(--color-text-muted)",
+};
+
+/**
+ * One setting as a row: the name (with its ⓘ) on the left, the control and its unit on the right.
+ * `sub` indents a part of the row above it (free extras, the limits); with no children it is a
+ * heading row for such parts. `wide` lets the control take the rest of the row (a summary with its
+ * button) and drops the unit cell.
+ */
+function SettingRow({
+  label,
+  htmlFor,
+  hint,
+  unit,
+  sub,
+  wide,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  hint?: React.ReactNode;
+  unit?: string;
+  sub?: boolean;
+  wide?: boolean;
+  children?: React.ReactNode;
+}) {
+  const name = (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+      {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : label}
+      {hint && <InfoHint>{hint}</InfoHint>}
+    </span>
+  );
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", minHeight: "2.125rem" }}>
+      <div
+        style={{
+          flex: wide ? "0 0 auto" : 1,
+          minWidth: 0,
+          paddingLeft: sub ? "0.875rem" : 0,
+          fontSize: "0.875rem",
+          fontWeight: sub ? 400 : 500,
+          color: sub ? "var(--color-text-muted)" : "var(--color-text-secondary)",
+        }}
+      >
+        {name}
+      </div>
+      {children &&
+        (wide ? (
+          <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
+        ) : (
+          <span style={CONTROL_CELL}>
+            {children}
+            <span style={UNIT_STYLE}>{unit ?? ""}</span>
+          </span>
+        ))}
+    </div>
   );
 }
 
@@ -88,20 +185,19 @@ function LimitField({
   id,
   name,
   label,
+  unit,
   max,
   defaultValue,
 }: {
   id: string;
   name: string;
   label: string;
+  unit?: string;
   max: number;
   defaultValue: number | null | undefined;
 }) {
-  // A column with the input at its foot, so a row of limits keeps its inputs level when one label
-  // wraps onto a second line and its neighbours do not.
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-      <LabelWithError htmlFor={id}>{label}</LabelWithError>
+    <SettingRow htmlFor={id} label={label} unit={unit} sub>
       <input
         id={id}
         name={name}
@@ -111,9 +207,9 @@ function LimitField({
         max={max}
         defaultValue={defaultValue ?? ""}
         placeholder="no limit"
-        style={INPUT_STYLE}
+        style={COMPACT_INPUT}
       />
-    </div>
+    </SettingRow>
   );
 }
 
@@ -266,6 +362,9 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
         : `${t.rows} × ${t.columns}`
     })`;
 
+  // The unit beside an amount: the platform's currency, once one is picked.
+  const money = platformCurrency || undefined;
+
   return (
     <>
       <DetailSections>
@@ -305,13 +404,16 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
           </label>
 
           {/* Where results on it count when their auction house names no market (#1634). */}
-          <div>
-            <LabelWithError htmlFor="platform-market">Market</LabelWithError>
+          <SettingRow
+            htmlFor="platform-market"
+            label="Market"
+            hint="The country it sells in, for results whose auction house names none."
+          >
             <select
               id="platform-market"
               name="market"
               defaultValue={platform?.market ?? ""}
-              style={{ ...INPUT_STYLE, cursor: "pointer" }}
+              style={SELECT_STYLE}
             >
               <option value="">— not known (home market) —</option>
               {platform?.market && !COMMON_MARKETS.some((m) => m.code === platform.market) && (
@@ -323,75 +425,63 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
                 </option>
               ))}
             </select>
-            <FieldNote>The country it sells in, for results whose house names none.</FieldNote>
-          </div>
+          </SettingRow>
+
+          <SettingRow
+            htmlFor="platform-currency"
+            label="Currency"
+            hint="Every offer and sale on this platform uses it, and is locked to it. Changing it later leaves existing offers and sales untouched."
+          >
+            <select
+              id="platform-currency"
+              name="platformCurrency"
+              value={platformCurrency}
+              onChange={(e) => setPlatformCurrency(e.target.value)}
+              style={SELECT_STYLE}
+            >
+              <option value="">— not set yet —</option>
+              {COMMON_CURRENCIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </SettingRow>
+
+          <SettingRow
+            htmlFor="platform-title-language"
+            label="Listing language"
+            hint="Generated text for this platform uses this language, falling back to the default text where no translation is set."
+          >
+            <select
+              id="platform-title-language"
+              name="titleLanguage"
+              value={titleLanguage}
+              onChange={(e) => setTitleLanguage(e.target.value)}
+              style={SELECT_STYLE}
+            >
+              <option value="">— default language —</option>
+              {COMMON_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label} ({l.code})
+                </option>
+              ))}
+            </select>
+          </SettingRow>
 
           <div>
             <LabelWithError htmlFor="platform-notes">Notes</LabelWithError>
             <TextArea
               id="platform-notes"
               name="notes"
-              rows={3}
+              rows={2}
               defaultValue={platform?.notes ?? ""}
-              style={{ ...INPUT_STYLE, ...multiLineFormControl, resize: "vertical", minHeight: "4rem" }}
+              style={{ ...INPUT_STYLE, ...multiLineFormControl, resize: "vertical", minHeight: "3rem" }}
             />
           </div>
         </Section>
 
-        <Section title="Offers and sales">
-          <div style={{ display: "flex", gap: "0.75rem" }}>
-            <div style={{ flex: 1 }}>
-              <LabelWithError htmlFor="platform-currency">
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-                  Currency
-                  <InfoHint>
-                    Every offer and sale on this platform uses it, and is locked to it. Changing it
-                    later leaves existing offers and sales untouched.
-                  </InfoHint>
-                </span>
-              </LabelWithError>
-              <select
-                id="platform-currency"
-                name="platformCurrency"
-                value={platformCurrency}
-                onChange={(e) => setPlatformCurrency(e.target.value)}
-                style={{ ...INPUT_STYLE, cursor: "pointer" }}
-              >
-                <option value="">— not set yet —</option>
-                {COMMON_CURRENCIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div style={{ flex: 1 }}>
-              <LabelWithError htmlFor="platform-title-language">
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-                  Listing language
-                  <InfoHint>
-                    Generated text for this platform uses this language, falling back to the default
-                    text where no translation is set.
-                  </InfoHint>
-                </span>
-              </LabelWithError>
-              <select
-                id="platform-title-language"
-                name="titleLanguage"
-                value={titleLanguage}
-                onChange={(e) => setTitleLanguage(e.target.value)}
-                style={{ ...INPUT_STYLE, cursor: "pointer" }}
-              >
-                <option value="">— default language —</option>
-                {COMMON_LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.label} ({l.code})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
+        <Section title="Pricing">
           {/* What a new offer here starts as (#449). Not on Facebook, which offers only what it uses
               (#1958): a new offer there is sold as its group says (#1671), and the opening figure,
               the refresh and the buyer's message are Facebook defaults its groups follow (#1661).
@@ -403,17 +493,18 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
               message to a buyer are Facebook defaults, on the Groups tab.
             </FieldNote>
           ) : !usesListingType ? null : (
-            <div style={{ display: "flex", gap: "0.75rem" }}>
-              <div style={{ flex: 1 }}>
-                <LabelWithError htmlFor="platform-default-listing-type">
-                  Default listing type (optional)
-                </LabelWithError>
+            <>
+              <SettingRow
+                htmlFor="platform-default-listing-type"
+                label="Default listing type"
+                hint="Pre-selects how a new offer here is sold. Optional."
+              >
                 <select
                   id="platform-default-listing-type"
                   name="defaultListingType"
                   value={defaultListingType}
                   onChange={(e) => setDefaultListingType(e.target.value)}
-                  style={{ ...INPUT_STYLE, cursor: "pointer" }}
+                  style={SELECT_STYLE}
                 >
                   <option value="">— no preference —</option>
                   {OFFER_LISTING_TYPES.map((t) => (
@@ -422,84 +513,76 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
                     </option>
                   ))}
                 </select>
-                <FieldNote>Pre-selects how a new offer here is sold.</FieldNote>
-              </div>
+              </SettingRow>
               {defaultListingType === "auction" && (
-                <div style={{ flex: 1 }}>
-                  <LabelWithError htmlFor="platform-default-starting-price">
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-                      Default starting price
-                      <InfoHint>
-                        In the platform&rsquo;s currency, for a house you always open at the same
-                        figure. Pre-fills a new auction only when neither the lot nor the copies&rsquo;
-                        catalog value suggests a price — always editable afterwards.
-                      </InfoHint>
-                    </span>
-                  </LabelWithError>
+                <SettingRow
+                  htmlFor="platform-default-starting-price"
+                  label="Default starting price"
+                  unit={money}
+                  hint="For a house you always open at the same figure. Pre-fills a new auction only when neither the lot nor the copies' catalog value suggests a price — always editable afterwards."
+                >
                   <NumericInput
                     kind="amount"
                     id="platform-default-starting-price"
                     name="defaultStartingPrice"
                     defaultValue={platform?.defaultStartingPrice ?? ""}
                     placeholder="—"
-                    style={INPUT_STYLE}
+                    style={COMPACT_INPUT}
                   />
-                </div>
+                </SettingRow>
               )}
-            </div>
+            </>
           )}
 
           {/* The floor this platform lists at (#731): advisory, applied by hand beside a price. */}
-          <div>
-            <LabelWithError htmlFor="platform-minimum-price">Minimum price (optional)</LabelWithError>
+          <SettingRow
+            htmlFor="platform-minimum-price"
+            label="Minimum price"
+            unit={money}
+            hint={
+              <>
+                Optional. Fills nothing on its own: click <strong>min</strong> beside an offer&rsquo;s
+                price to apply it.
+              </>
+            }
+          >
             <NumericInput
               kind="amount"
               id="platform-minimum-price"
               name="minimumPrice"
               defaultValue={platform?.minimumPrice ?? ""}
               placeholder="—"
-              style={INPUT_STYLE}
+              style={COMPACT_INPUT}
             />
-            <FieldNote>
-              Fills nothing on its own: click <strong>min</strong> beside an offer&rsquo;s price to apply it.
-            </FieldNote>
-          </div>
+          </SettingRow>
 
           {/* How far under a Colnect market price a click on it prices an offer (#2454). */}
           {isColnect && (
-            <div>
-              <LabelWithError htmlFor="platform-market-price-step">
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-                  Market price step
-                  <InfoHint>
-                    Clicking a price on an offer&rsquo;s Colnect market card sets the offer&rsquo;s price
-                    this much under it. In the platform&rsquo;s currency; 0.01 when left blank.
-                  </InfoHint>
-                </span>
-              </LabelWithError>
+            <SettingRow
+              htmlFor="platform-market-price-step"
+              label="Market price step"
+              unit={money}
+              hint="Clicking a price on an offer's Colnect market card sets the offer's price this much under it. 0.01 when left blank."
+            >
               <NumericInput
                 kind="amount"
                 id="platform-market-price-step"
                 name="marketPriceStep"
                 defaultValue={platform?.marketPriceStep ?? ""}
                 placeholder="0.01"
-                style={INPUT_STYLE}
+                style={COMPACT_INPUT}
               />
-            </div>
+            </SettingRow>
           )}
 
           {/* When a live Colnect price is due for a fresh look, and how far it must move (#3046). */}
           {isColnect && (
-            <div>
-              <LabelWithError htmlFor="platform-price-review-days">
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-                  Review prices after (days)
-                  <InfoHint>
-                    An active or paused offer here whose price was set or last reviewed this many days ago
-                    shows on Listing &rarr; Price review. Blank: prices are never due for review.
-                  </InfoHint>
-                </span>
-              </LabelWithError>
+            <SettingRow
+              htmlFor="platform-price-review-days"
+              label="Review prices after"
+              unit="days"
+              hint="An active or paused offer here whose price was set or last reviewed this many days ago shows on Listing → Price review. Blank: prices are never due for review."
+            >
               <input
                 id="platform-price-review-days"
                 name="priceReviewDays"
@@ -509,91 +592,77 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
                 max={PRICE_REVIEW_DAYS_MAX}
                 defaultValue={platform?.priceReviewDays ?? ""}
                 placeholder="never"
-                style={INPUT_STYLE}
+                style={COMPACT_INPUT}
               />
-            </div>
+            </SettingRow>
           )}
 
           {isColnect && (
-            <div>
-              <LabelWithError htmlFor="platform-price-review-threshold">
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-                  Update a reviewed price when it moves by (%)
-                  <InfoHint>
-                    A reviewed price that moves less than this is kept and only marked reviewed. Moving
-                    into or out of first place on Colnect always updates. Blank: every move updates.
-                  </InfoHint>
-                </span>
-              </LabelWithError>
+            <SettingRow
+              htmlFor="platform-price-review-threshold"
+              label="Update a reviewed price when it moves by"
+              unit="%"
+              hint="A reviewed price that moves less than this is kept and only marked reviewed. Moving into or out of first place on Colnect always updates. Blank: every move updates."
+            >
               <NumericInput
                 kind="amount"
                 id="platform-price-review-threshold"
                 name="priceReviewThresholdPct"
                 defaultValue={platform?.priceReviewThresholdPct ?? ""}
                 placeholder="0"
-                style={INPUT_STYLE}
+                style={COMPACT_INPUT}
               />
-            </div>
+            </SettingRow>
           )}
+        </Section>
 
+        <Section title="Sales">
           {/* When a sale here is due free extras and how generous they are (#2409): they prefill the
               free-extras action on the sale (#2408), on every platform, Facebook's included. */}
-          <div>
-            <LabelWithError>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-                Free extras (optional)
-                <InfoHint>
-                  What the Add free extras action on a sale here opens with. Below the minimum order the
-                  sale says no free extra is due, but one can still be added by hand. The budget is the
-                  percentage of the order, capped at the maximum; with the maximum alone, the maximum is
-                  the budget. Amounts are in the platform&rsquo;s currency.
-                </InfoHint>
-              </span>
-            </LabelWithError>
-            <div style={{ display: "flex", gap: "0.75rem" }}>
-              <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-                <LabelWithError htmlFor="platform-free-extras-minimum-order">From an order of</LabelWithError>
-                <NumericInput
-                  kind="amount"
-                  id="platform-free-extras-minimum-order"
-                  name="freeExtrasMinimumOrder"
-                  defaultValue={platform?.freeExtrasMinimumOrder ?? ""}
-                  placeholder="any"
-                  style={INPUT_STYLE}
-                />
-              </div>
-              <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-                <LabelWithError htmlFor="platform-free-extras-budget-percent">Budget (% of order)</LabelWithError>
-                <NumericInput
-                  kind="number"
-                  id="platform-free-extras-budget-percent"
-                  name="freeExtrasBudgetPercent"
-                  defaultValue={platform?.freeExtrasBudgetPercent ?? ""}
-                  placeholder="—"
-                  style={INPUT_STYLE}
-                />
-              </div>
-              <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-                <LabelWithError htmlFor="platform-free-extras-maximum-budget">At most</LabelWithError>
-                <NumericInput
-                  kind="amount"
-                  id="platform-free-extras-maximum-budget"
-                  name="freeExtrasMaximumBudget"
-                  defaultValue={platform?.freeExtrasMaximumBudget ?? ""}
-                  placeholder="no cap"
-                  style={INPUT_STYLE}
-                />
-              </div>
-            </div>
-          </div>
+          <SettingRow
+            label="Free extras"
+            hint="Optional. What the Add free extras action on a sale here opens with. Below the minimum order the sale says no free extra is due, but one can still be added by hand. The budget is the percentage of the order, capped at the maximum; with the maximum alone, the maximum is the budget."
+          />
+          <SettingRow htmlFor="platform-free-extras-minimum-order" label="from an order of" unit={money} sub>
+            <NumericInput
+              kind="amount"
+              id="platform-free-extras-minimum-order"
+              name="freeExtrasMinimumOrder"
+              defaultValue={platform?.freeExtrasMinimumOrder ?? ""}
+              placeholder="any"
+              style={COMPACT_INPUT}
+            />
+          </SettingRow>
+          <SettingRow htmlFor="platform-free-extras-budget-percent" label="budget, share of the order" unit="%" sub>
+            <NumericInput
+              kind="number"
+              id="platform-free-extras-budget-percent"
+              name="freeExtrasBudgetPercent"
+              defaultValue={platform?.freeExtrasBudgetPercent ?? ""}
+              placeholder="—"
+              style={COMPACT_INPUT}
+            />
+          </SettingRow>
+          <SettingRow htmlFor="platform-free-extras-maximum-budget" label="at most" unit={money} sub>
+            <NumericInput
+              kind="amount"
+              id="platform-free-extras-maximum-budget"
+              name="freeExtrasMaximumBudget"
+              defaultValue={platform?.freeExtrasMaximumBudget ?? ""}
+              placeholder="no cap"
+              style={COMPACT_INPUT}
+            />
+          </SettingRow>
 
-          {/* Not on Facebook: there the refresh and the buyer's message are Facebook's own settings,
-              which its groups follow (#1661). */}
+          {/* Not on Facebook: there the refresh is Facebook's own setting, which its groups follow
+              (#1661). */}
           {!isFacebook && usesRefresh && (
-            <div>
-              <LabelWithError htmlFor="platform-refresh-quick-buys">
-                Refresh quick buys after (days, optional)
-              </LabelWithError>
+            <SettingRow
+              htmlFor="platform-refresh-quick-buys"
+              label="Refresh quick buys after"
+              unit="days"
+              hint="Optional. Marks an active quick buy up this long since it was posted, to post it again."
+            >
               <input
                 id="platform-refresh-quick-buys"
                 name="refreshQuickBuysAfterDays"
@@ -603,29 +672,19 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
                 max={REFRESH_QUICK_BUYS_DAYS_MAX}
                 defaultValue={platform?.refreshQuickBuysAfterDays ?? ""}
                 placeholder="never"
-                style={INPUT_STYLE}
+                style={COMPACT_INPUT}
               />
-              <FieldNote>Marks an active quick buy up this long since it was posted, to post it again.</FieldNote>
-            </div>
-          )}
-
-          {!isFacebook && (
-            <div>
-              <LabelWithError htmlFor="platform-buyer-message">Message to buyer (optional)</LabelWithError>
-              <BuyerMessageTemplateField
-                id="platform-buyer-message"
-                defaultValue={platform?.buyerMessageTemplate ?? ""}
-                style={{ ...INPUT_STYLE, ...multiLineFormControl, resize: "vertical", minHeight: "8rem" }}
-              />
-            </div>
+            </SettingRow>
           )}
 
           {/* How long a new buyer link runs by default (#2893) — every platform, Facebook's included:
               the link is a sale's, whatever it was sold on. */}
-          <div>
-            <LabelWithError htmlFor="platform-buyer-link-expiry">
-              Buyer link expires after (hours, optional)
-            </LabelWithError>
+          <SettingRow
+            htmlFor="platform-buyer-link-expiry"
+            label="Buyer link expires after"
+            unit="hours"
+            hint="Optional. Prefills a new Ask the buyer link's expiry, rounded up to a full hour."
+          >
             <input
               id="platform-buyer-link-expiry"
               name="buyerLinkExpiryHours"
@@ -635,43 +694,23 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
               max={BUYER_LINK_EXPIRY_HOURS_MAX}
               defaultValue={platform?.buyerLinkExpiryHours ?? ""}
               placeholder="no expiry"
-              style={INPUT_STYLE}
+              style={COMPACT_INPUT}
             />
-            <FieldNote>Prefills a new Ask the buyer link&rsquo;s expiry, rounded up to a full hour.</FieldNote>
-          </div>
-
-          {/* The message a proposal's buyer is sent (#2288) — Direct's alone, the platform a proposal's
-              lots are on — one text per language (#2603). */}
-          {isDirect && (
-            <div>
-              <LabelWithError>Proposal message (optional)</LabelWithError>
-              <ProposalMessageTemplateFields
-                collectionId={collectionId}
-                idPrefix="platform-proposal-message"
-                templates={platform?.proposalMessageTemplates ?? []}
-                style={{ ...INPUT_STYLE, ...multiLineFormControl, resize: "vertical", minHeight: "8rem" }}
-              />
-            </div>
-          )}
+          </SettingRow>
 
           {/* Shipping options (#468, #1909): records of their own, saved as they are edited. */}
-          <div>
-            <LabelWithError>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-                Shipping options
-                <InfoHint>
-                  The shipping buyers on this platform choose from, at what they pay for it, each linked
-                  to a carrier service. Picking one on a sale fills in the postage from that service.
-                </InfoHint>
-              </span>
-            </LabelWithError>
+          <SettingRow
+            label="Shipping options"
+            hint="The shipping buyers on this platform choose from, at what they pay for it, each linked to a carrier service. Picking one on a sale fills in the postage from that service."
+            wide
+          >
             <SummaryRow
               summary={
                 platform
                   ? shippingOptionCount == null
                     ? "…"
                     : shippingOptionCount === 0
-                      ? "None — a sale here names its own shipping"
+                      ? "None — a sale names its own"
                       : `${shippingOptionCount} option${shippingOptionCount === 1 ? "" : "s"}`
                   : "Available once the platform is added"
               }
@@ -680,30 +719,60 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
               onOpen={() => setShippingOpen(true)}
               disabled={!platform}
             />
-          </div>
+          </SettingRow>
         </Section>
+
+        {/* The buyer's message is not on Facebook, where it is Facebook's own setting (#1661); the
+            proposal message (#2288) is Direct's alone, one text per language (#2603). */}
+        {(!isFacebook || isDirect) && (
+          <Section title="Message to buyer">
+            {!isFacebook && (
+              <div>
+                <BuyerMessageTemplateField
+                  id="platform-buyer-message"
+                  ariaLabel="Message to buyer"
+                  foldPlaceholders
+                  defaultValue={platform?.buyerMessageTemplate ?? ""}
+                  style={{ ...INPUT_STYLE, ...multiLineFormControl, resize: "vertical", minHeight: "8rem" }}
+                />
+              </div>
+            )}
+
+            {isDirect && (
+              <div>
+                <LabelWithError>Proposal message (optional)</LabelWithError>
+                <ProposalMessageTemplateFields
+                  collectionId={collectionId}
+                  idPrefix="platform-proposal-message"
+                  templates={platform?.proposalMessageTemplates ?? []}
+                  style={{ ...INPUT_STYLE, ...multiLineFormControl, resize: "vertical", minHeight: "8rem" }}
+                />
+              </div>
+            )}
+          </Section>
+        )}
 
         <Section title="Listing texts">
           {/* Listing templates (#210, #266, #267, #312) and the description format (#319). */}
-          <div>
-            <input ref={templatesFieldRef} type="hidden" name="titleTemplate" value={templates.titleTemplate} />
-            <input type="hidden" name="descriptionTemplate" value={templates.descriptionTemplate} />
-            {usesPrivateNote && (
-              <input type="hidden" name="privateNoteTemplate" value={templates.privateNoteTemplate} />
-            )}
-            {usesFormat && <input type="hidden" name="descriptionFormat" value={descriptionFormat} />}
-            <input type="hidden" name="tileLabelLeftTemplate" value={templates.tileLabelLeftTemplate} />
-            <input type="hidden" name="tileLabelRightTemplate" value={templates.tileLabelRightTemplate} />
-            <LabelWithError>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-                Listing templates
-                <InfoHint>
-                  Title, description{usesPrivateNote ? ", private note" : ""} and photo tile label for
-                  this platform&rsquo;s listings, each generated from a {"{token}"} template with a live preview
-                  {usesFormat ? " — and what the description field accepts: plain text, HTML or Markdown." : "."}
-                </InfoHint>
-              </span>
-            </LabelWithError>
+          <input ref={templatesFieldRef} type="hidden" name="titleTemplate" value={templates.titleTemplate} />
+          <input type="hidden" name="descriptionTemplate" value={templates.descriptionTemplate} />
+          {usesPrivateNote && (
+            <input type="hidden" name="privateNoteTemplate" value={templates.privateNoteTemplate} />
+          )}
+          {usesFormat && <input type="hidden" name="descriptionFormat" value={descriptionFormat} />}
+          <input type="hidden" name="tileLabelLeftTemplate" value={templates.tileLabelLeftTemplate} />
+          <input type="hidden" name="tileLabelRightTemplate" value={templates.tileLabelRightTemplate} />
+          <SettingRow
+            label="Listing templates"
+            hint={
+              <>
+                Title, description{usesPrivateNote ? ", private note" : ""} and photo tile label for
+                this platform&rsquo;s listings, each generated from a {"{token}"} template with a live preview
+                {usesFormat ? " — and what the description field accepts: plain text, HTML or Markdown." : "."}
+              </>
+            }
+            wide
+          >
             <SummaryRow
               summary={
                 configuredTemplates
@@ -716,162 +785,114 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
               button="Templates…"
               onOpen={() => setTemplatesOpen(true)}
             />
-          </div>
+          </SettingRow>
 
           {/* Listing text limits (#403): read live, never seeded; nothing is truncated against them. */}
-          <div>
-            <LabelWithError>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-                Listing text limits
-                <InfoHint>
-                  How long this platform lets each text be — a character counter appears wherever the
-                  offer&rsquo;s texts are written or copied. Delcampe refuses an upload row whose title is
-                  over its cap, so the export refuses it first.
-                </InfoHint>
-              </span>
-            </LabelWithError>
-            <div style={{ display: "flex", gap: "0.75rem" }}>
-              {usesTitleLimit && (
-                <LimitField
-                  id="platform-max-title-length"
-                  name="maxTitleLength"
-                  label="Max title"
-                  max={MAX_LISTING_TEXT_LENGTH_LIMIT}
-                  defaultValue={platform?.maxTitleLength}
-                />
-              )}
-              <LimitField
-                id="platform-max-description-length"
-                name="maxDescriptionLength"
-                label="Max description"
-                max={MAX_LISTING_TEXT_LENGTH_LIMIT}
-                defaultValue={platform?.maxDescriptionLength}
-              />
-              {usesPrivateNoteLimit && (
-                <LimitField
-                  id="platform-max-private-note-length"
-                  name="maxPrivateNoteLength"
-                  label="Max private note"
-                  max={MAX_LISTING_TEXT_LENGTH_LIMIT}
-                  defaultValue={platform?.maxPrivateNoteLength}
-                />
-              )}
-            </div>
-            <FieldNote>In characters. Blank where the platform states no limit.</FieldNote>
-          </div>
+          <SettingRow
+            label="Listing text limits"
+            hint="How long this platform lets each text be, in characters — a character counter appears wherever the offer's texts are written or copied. Blank where the platform states no limit. Delcampe refuses an upload row whose title is over its cap, so the export refuses it first."
+          />
+          {usesTitleLimit && (
+            <LimitField
+              id="platform-max-title-length"
+              name="maxTitleLength"
+              label="max title"
+              unit="chars"
+              max={MAX_LISTING_TEXT_LENGTH_LIMIT}
+              defaultValue={platform?.maxTitleLength}
+            />
+          )}
+          <LimitField
+            id="platform-max-description-length"
+            name="maxDescriptionLength"
+            label="max description"
+            unit="chars"
+            max={MAX_LISTING_TEXT_LENGTH_LIMIT}
+            defaultValue={platform?.maxDescriptionLength}
+          />
+          {usesPrivateNoteLimit && (
+            <LimitField
+              id="platform-max-private-note-length"
+              name="maxPrivateNoteLength"
+              label="max private note"
+              unit="chars"
+              max={MAX_LISTING_TEXT_LENGTH_LIMIT}
+              defaultValue={platform?.maxPrivateNoteLength}
+            />
+          )}
         </Section>
 
         <Section title="Photos">
           {/* The limits are what the platform accepts, read live (#308); the defaults below are
               seeded onto every new offer and never reach back into prepared ones. */}
-          <div>
-            <div style={{ display: "flex", gap: "0.75rem" }}>
-              <LimitField
-                id="platform-max-photos"
-                name="maxPhotos"
-                label="Max photos"
-                max={MAX_PHOTO_COUNT_LIMIT}
-                defaultValue={platform?.maxPhotos}
-              />
-              <LimitField
-                id="platform-max-photo-edge"
-                name="maxPhotoEdge"
-                label="Max longest edge (px)"
-                max={MAX_PHOTO_EDGE_LIMIT}
-                defaultValue={platform?.maxPhotoEdge}
-              />
-              <LimitField
-                id="platform-max-photo-size"
-                name="maxPhotoFileSizeMib"
-                label="Max file size (MiB)"
-                max={MAX_PHOTO_FILE_SIZE_MIB_LIMIT}
-                defaultValue={platform?.maxPhotoFileSizeMib}
-              />
-            </div>
-            <FieldNote>What this platform accepts. Blank where it states no limit.</FieldNote>
-          </div>
+          <SettingRow
+            label="Platform limits"
+            hint="What this platform accepts. Blank where it states no limit."
+          />
+          <LimitField
+            id="platform-max-photos"
+            name="maxPhotos"
+            label="max photos"
+            max={MAX_PHOTO_COUNT_LIMIT}
+            defaultValue={platform?.maxPhotos}
+          />
+          <LimitField
+            id="platform-max-photo-edge"
+            name="maxPhotoEdge"
+            label="max longest edge"
+            unit="px"
+            max={MAX_PHOTO_EDGE_LIMIT}
+            defaultValue={platform?.maxPhotoEdge}
+          />
+          <LimitField
+            id="platform-max-photo-size"
+            name="maxPhotoFileSizeMib"
+            label="max file size"
+            unit="MiB"
+            max={MAX_PHOTO_FILE_SIZE_MIB_LIMIT}
+            defaultValue={platform?.maxPhotoFileSizeMib}
+          />
 
-          {/* Covering symbols (#1665): read live, like the limits. */}
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem 0.75rem" }}>
-            <label style={CHECK_LABEL}>
-              <input
-                type="checkbox"
-                name="coverSymbols"
-                value="true"
-                defaultChecked={platform?.coverSymbols ?? false}
-                style={{ cursor: "pointer" }}
-              />
-              Cover symbols on offer photos
-            </label>
-            <label
-              htmlFor="platform-cover-style"
-              style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)", marginLeft: "auto" }}
-            >
-              New covers start as
-            </label>
+          <SettingRow
+            htmlFor="platform-photo-sides"
+            label="Sides to photograph"
+            hint="Copied onto every new offer here; prepared offers keep theirs."
+          >
             <select
-              id="platform-cover-style"
-              name="coverStyle"
-              defaultValue={platform?.coverStyle ?? DEFAULT_PHOTO_COVER_STYLE}
-              style={{ ...INPUT_STYLE, width: "auto", cursor: "pointer" }}
+              id="platform-photo-sides"
+              name="photoSides"
+              defaultValue={platform?.photoSides ?? DEFAULT_PHOTO_SIDES}
+              style={SELECT_STYLE}
             >
-              {PHOTO_COVER_STYLES.map((style) => (
-                <option key={style} value={style}>
-                  {PHOTO_COVER_STYLE_LABELS[style]}
+              {PHOTO_SIDES.map((side) => (
+                <option key={side} value={side}>
+                  {PHOTO_SIDES_LABELS[side]}
                 </option>
               ))}
             </select>
-            <Tooltip content="The colour of the first solid bar drawn. After that a new bar starts in the colour last used on this browser.">
-              <label
-                htmlFor="platform-cover-color"
-                style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}
-              >
-                Bars in
-              </label>
-            </Tooltip>
-            <CoverColorPicker id="platform-cover-color" value={coverColor} onChange={setCoverColor} />
-            <input type="hidden" name="coverColor" value={coverColor} />
-          </div>
+          </SettingRow>
 
-          <div style={{ display: "flex", gap: "0.75rem" }}>
-            <div style={{ flex: 1 }}>
-              <LabelWithError htmlFor="platform-photo-sides">Sides to photograph</LabelWithError>
-              <select
-                id="platform-photo-sides"
-                name="photoSides"
-                defaultValue={platform?.photoSides ?? DEFAULT_PHOTO_SIDES}
-                style={{ ...INPUT_STYLE, cursor: "pointer" }}
-              >
-                {PHOTO_SIDES.map((side) => (
-                  <option key={side} value={side}>
-                    {PHOTO_SIDES_LABELS[side]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div style={{ flex: 1 }}>
-              <LabelWithError htmlFor="platform-default-collage">Collage template</LabelWithError>
-              {/* Carried by a hidden field: the select is disabled until the templates load, and a
-                  disabled control submits nothing — which would clear the setting. */}
-              <input type="hidden" name="defaultCollageTemplateId" value={defaultCollageTemplateId} />
-              <select
-                id="platform-default-collage"
-                value={defaultCollageTemplateId}
-                onChange={(e) => setDefaultCollageTemplateId(e.target.value)}
-                disabled={collageTemplates.length === 0}
-                style={{ ...INPUT_STYLE, cursor: "pointer" }}
-              >
-                <option value="">
-                  {collageTemplates.length === 0 ? "— none defined yet —" : "— none —"}
+          <SettingRow htmlFor="platform-default-collage" label="Collage template">
+            {/* Carried by a hidden field: the select is disabled until the templates load, and a
+                disabled control submits nothing — which would clear the setting. */}
+            <input type="hidden" name="defaultCollageTemplateId" value={defaultCollageTemplateId} />
+            <select
+              id="platform-default-collage"
+              value={defaultCollageTemplateId}
+              onChange={(e) => setDefaultCollageTemplateId(e.target.value)}
+              disabled={collageTemplates.length === 0}
+              style={SELECT_STYLE}
+            >
+              <option value="">
+                {collageTemplates.length === 0 ? "— none defined yet —" : "— none —"}
+              </option>
+              {collageTemplates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {templateLabel(t)}
                 </option>
-                {collageTemplates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {templateLabel(t)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+              ))}
+            </select>
+          </SettingRow>
 
           {/* #521: single-copy sets on photos of their own while the limit above has room. */}
           <label style={CHECK_LABEL}>
@@ -887,19 +908,22 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
 
           {/* #1673: a set's series on photos of their own, laid out with the template beside. */}
           <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
-            <Tooltip content="Every series a set holds two or more stamps of gets photos of its own, in the series' order, laid out with the template beside; with none, the collage template above.">
-              <label style={{ ...CHECK_LABEL, flex: 1 }}>
-                <input
-                  type="checkbox"
-                  name="photoGroupByChecklist"
-                  value="true"
-                  defaultChecked={platform?.photoGroupByChecklist ?? false}
-                  style={{ cursor: "pointer" }}
-                />
-                Group series on their own photos
-              </label>
-            </Tooltip>
-            <div style={{ flex: 1 }}>
+            <label style={{ ...CHECK_LABEL, flex: 1 }}>
+              <input
+                type="checkbox"
+                name="photoGroupByChecklist"
+                value="true"
+                defaultChecked={platform?.photoGroupByChecklist ?? false}
+                style={{ cursor: "pointer" }}
+              />
+              Group series on their own photos
+              <InfoHint>
+                Every series a set holds two or more stamps of gets photos of its own, in the
+                series&rsquo; order, laid out with the template beside; with none, the collage
+                template above.
+              </InfoHint>
+            </label>
+            <span style={CONTROL_CELL}>
               <input
                 type="hidden"
                 name="defaultGroupCollageTemplateId"
@@ -910,7 +934,7 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
                 value={defaultGroupCollageTemplateId}
                 onChange={(e) => setDefaultGroupCollageTemplateId(e.target.value)}
                 disabled={collageTemplates.length === 0}
-                style={{ ...INPUT_STYLE, cursor: "pointer" }}
+                style={SELECT_STYLE}
               >
                 <option value="">Series: same as the collage template</option>
                 {collageTemplates.map((t) => (
@@ -919,9 +943,52 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
                   </option>
                 ))}
               </select>
-            </div>
+            </span>
           </div>
-          <FieldNote>Copied onto every new offer here; prepared offers keep theirs.</FieldNote>
+
+          {/* Covering symbols (#1665): read live, like the limits. */}
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem 0.75rem" }}>
+            <label style={{ ...CHECK_LABEL, flex: 1, whiteSpace: "nowrap" }}>
+              <input
+                type="checkbox"
+                name="coverSymbols"
+                value="true"
+                defaultChecked={platform?.coverSymbols ?? false}
+                style={{ cursor: "pointer" }}
+              />
+              Cover symbols on offer photos
+            </label>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+              <label
+                htmlFor="platform-cover-style"
+                style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}
+              >
+                New covers start as
+              </label>
+              <select
+                id="platform-cover-style"
+                name="coverStyle"
+                defaultValue={platform?.coverStyle ?? DEFAULT_PHOTO_COVER_STYLE}
+                style={{ ...INPUT_STYLE, width: "auto", cursor: "pointer" }}
+              >
+                {PHOTO_COVER_STYLES.map((style) => (
+                  <option key={style} value={style}>
+                    {PHOTO_COVER_STYLE_LABELS[style]}
+                  </option>
+                ))}
+              </select>
+              <Tooltip content="The colour of the first solid bar drawn. After that a new bar starts in the colour last used on this browser.">
+                <label
+                  htmlFor="platform-cover-color"
+                  style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}
+                >
+                  Bars in
+                </label>
+              </Tooltip>
+              <CoverColorPicker id="platform-cover-color" value={coverColor} onChange={setCoverColor} />
+              <input type="hidden" name="coverColor" value={coverColor} />
+            </span>
+          </div>
         </Section>
       </DetailSections>
 

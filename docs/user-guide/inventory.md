@@ -1841,7 +1841,7 @@ What the offers *do* carry is whatever the platform itself says about listings o
 listing type** and, on an auction platform, its **default starting price**. Quick mode never asks
 those two questions, so the platform's own answers stand — exactly as they would if you had opened
 the create form and left both fields alone. Both are set on the
-[platform](platforms.md#offers-and-sales).
+[platform](platforms.md#pricing).
 
 Press **Done** (or the button at the top again) to leave. Two things to know:
 
