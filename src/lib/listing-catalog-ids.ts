@@ -146,6 +146,9 @@ export interface ResolvedCatalogItemId {
   /** Why the derivation resolved nothing (#617), and null whenever it resolved something or was never
    *  asked. It is what lets the preconditions state the two gaps apart. */
   gap: CatalogRollupGap | null;
+  /** The copy has no catalogue price at its key (#3052) — set by the offer readers that judge the
+   *  ready gate; absent reads as priced. */
+  noCataloguePrice?: boolean;
 }
 
 /**

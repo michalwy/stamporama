@@ -112,6 +112,9 @@ export interface PricingFacts {
   /** Estimated rests, at least in part, on the collection's fallback percentage (#3049) — policy, not
    *  evidence. Said on the preview; the strategy prices from it as from any Estimated. */
   estimatedFallback?: boolean;
+  /** How many of the offer's copies have no catalogue price (#3052). While any, the offer is not
+   *  priced at all, whatever the rules say. Left out, as on a made-up offer, there are none. */
+  noCataloguePrice?: number;
 }
 
 // ── The document ───────────────────────────────────────────────────────────────────────────────────
@@ -451,7 +454,10 @@ export type PricingSkipReason =
       partial?: { estimatedCopies: number; copies: number };
     }
   /** The figure a price starts from is zero — a cost of nothing, say — and zero is no price. */
-  | { code: "zero"; figure: PricingFigure };
+  | { code: "zero"; figure: PricingFigure }
+  /** Stamps of the offer have no catalogue price (#3052): an offer that cannot be valued is not priced
+   *  (the owner, 2026-12-12). Checked before any rule. */
+  | { code: "no-catalogue-price"; stamps: number };
 
 /** One question's answer, with the figures it compared where it compared any. */
 export interface PricingTestResult {
@@ -683,6 +689,9 @@ function runRecipe(
  */
 export function evaluatePricingStrategy(doc: PricingStrategyDoc, facts: PricingFacts): PricingOutcome {
   const path: PricingPathStep[] = [];
+  if ((facts.noCataloguePrice ?? 0) > 0) {
+    return { kind: "skip", nodeId: doc.root.id, reason: { code: "no-catalogue-price", stamps: facts.noCataloguePrice! }, path };
+  }
   let node = doc.root;
   while (node.type === "if") {
     const asked = runQuestions(node.all, facts);
@@ -890,6 +899,9 @@ const COLNECT_SKIP_TEXT: Record<ColnectGapState, string> = {
 export function describePricingSkip(reason: PricingSkipReason): string {
   if (reason.code === "colnect") return COLNECT_SKIP_TEXT[reason.state];
   if (reason.code === "zero") return `${PRICING_FIGURE_LABEL[reason.figure]} is zero, which is no price`;
+  if (reason.code === "no-catalogue-price") {
+    return reason.stamps === 1 ? "A stamp has no catalogue price" : `${reason.stamps} stamps have no catalogue price`;
+  }
   if (COLNECT_FIGURES.includes(reason.figure) && reason.colnect === "no-offers") {
     return `Colnect has no offers, so there is no ${PRICING_FIGURE_LABEL[reason.figure]}`;
   }

@@ -2224,8 +2224,9 @@ default) — each with how many offers it holds under the other filters. On **Bo
 state. The filters, the ticks and the actions are the same on every tab.
 
 **Ready for listing** shows every offer you could list right now: the Ready ones, and the ones still
-being prepared whose requirements are all met — priced, every stamp linked, covers checked, texts
-within the platform's limits and no set sold elsewhere. Missing photos do not keep an offer out:
+being prepared whose requirements are all met — priced, every stamp linked and with a catalogue price,
+covers checked, texts within the platform's limits and no set sold elsewhere. A Ready offer one of whose
+stamps has lost its catalogue price since is left out too. Missing photos do not keep an offer out:
 **List on …** makes them and marks the offer ready on the way, so there is no need to press **Mark
 ready** first. Its count shows while the tab is open, and every row names its state. **No price yet**
 and the links filter are not offered on this tab, since its offers are all priced and linked; they
@@ -2249,6 +2250,9 @@ Each row shows:
   row opens the offer.
 - **What still stops it from being marked ready** — short chips: **No price** (**No starting price**
   on an auction), **N unlinked** for stamps with no catalogue item-ID on the platform yet,
+  **No catalogue price** (**N without catalogue price**) for stamps with no catalogue price in the
+  copy's condition — an offer that cannot be valued is neither priced nor listed, so fill the price in
+  on the stamp's own screen first,
   **Covers N** for photos not yet checked for symbols, and the short name of any other reason the
   offer's own **Mark ready** button gives (a text over the platform's limit, a set sold elsewhere).
   Hover a chip for the full sentence and what to do about it. **Covers N** opens the covers walk

@@ -30,6 +30,7 @@ import {
   resolveListingCatalogItemIds,
 } from "./listing-catalog-ids";
 import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { copiesWithoutCataloguePrice } from "./copy-estimates";
 import type { OfferState } from "./offer-rules";
 import type { DescriptionFormat } from "./description-format";
 
@@ -264,7 +265,14 @@ export async function getOfferListingKit(
   // …including the variants this offer names by hand, which short-circuit that rollup (part of #616's
   // override). Read only where the platform lists against a catalogue at all — a choice about a
   // catalogue entry says nothing where there is no catalogue.
-  const chosen = catalogued ? await loadOfferListedVariants([offerId]) : new Map<string, string>();
+  const [chosen, unpriced] = await Promise.all([
+    catalogued ? loadOfferListedVariants([offerId]) : new Map<string, string>(),
+    // Copies with no catalogue price (#3052): the kit refuses on them as the ready gate does.
+    copiesWithoutCataloguePrice(
+      collectionId,
+      offer.sets.flatMap((set) => set.items.map(({ itemId }) => itemId))
+    ),
+  ]);
   const catalogIds = await resolveListingCatalogItemIds(
     collectionId,
     catalogued
@@ -365,6 +373,7 @@ export async function getOfferListingKit(
         // Why a null id came back null (#617) — read off the one derivation above, never re-derived,
         // so the refusal names the same stamp the resolution was about.
         catalogRollup: catalogIds.get(c.itemId)?.gap ?? null,
+        noCataloguePrice: unpriced.has(c.itemId),
         conditionId: c.condition?.id ?? null,
         conditionName: c.condition?.name ?? null,
         certificateStatusId: priceAxes.get(c.itemId)?.certificateStatusId ?? null,

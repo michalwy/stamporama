@@ -2,6 +2,7 @@ import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/items";
+import { giveCataloguePrice } from "./fixtures/catalogue-price";
 import {
   addOfferSet,
   createOffer,
@@ -69,6 +70,7 @@ describe("offers sold on a platform without a recorded sale (#499)", () => {
         data: { collectionId, name: "Used", abbreviation: "U", sortOrder: 0 },
       })
     ).id;
+    await giveCataloguePrice(collectionId, stampId, conditionId);
   });
 
   /** A live listing holding `items`, on the platform given. */
@@ -320,6 +322,7 @@ describe("a listing sold on its platform counts as sold (#501)", () => {
         data: { collectionId, name: "Used", abbreviation: "U", sortOrder: 0 },
       })
     ).id;
+    await giveCataloguePrice(collectionId, stampId, conditionId);
 
     const live = async (name: string, price: string) => {
       const itemId = (await createItem(userId, collectionId, { stampId, conditionId, forSale: true }))

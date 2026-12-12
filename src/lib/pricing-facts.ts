@@ -26,6 +26,8 @@ export interface PricingFactsSource {
   suggestedPrice: string | null;
   /** No Estimated because only some stamps have one (#3047). Absent reads as none. */
   estimatePartial?: { estimatedCopies: number; copies: number } | null;
+  /** Copies with no catalogue price (#3052); while any, no strategy prices the offer. Absent reads as none. */
+  noCataloguePriceCount?: number;
   /** What Estimated rests on (#1829); only its source is read, for a fallback (#3049). */
   suggestedEstimate?: { source: EstimateSource } | null;
   marketPrice: { amount: string } | null;
@@ -162,6 +164,8 @@ export function pricingFactsOf(offer: PricingFactsSource): PricingFacts & { coln
     ...(offer.suggestedPrice === null && offer.estimatePartial
       ? { estimatedPartial: { estimatedCopies: offer.estimatePartial.estimatedCopies, copies: offer.estimatePartial.copies } }
       : {}),
+    // Only where a stamp has no catalogue price (#3052) — the strategy then prices nothing.
+    ...(offer.noCataloguePriceCount ? { noCataloguePrice: offer.noCataloguePriceCount } : {}),
     // Only where Estimated rests on the fallback percentage (#3049) — the preview warns of it.
     ...(offer.suggestedPrice !== null && offer.suggestedEstimate && restsOnFallback(offer.suggestedEstimate.source)
       ? { estimatedFallback: true }

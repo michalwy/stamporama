@@ -451,7 +451,7 @@ function ListingBlockers({
             </span>
             {/* The one reason with a screen here to go and fix it on (#617): the umbrella's own page
                 carries both its catalog prices and its variants. */}
-            {blocker.code === "no-variant-price" &&
+            {(blocker.code === "no-variant-price" || blocker.code === "missing-catalogue-price") &&
               "stampSubjects" in blocker &&
               (blocker.stampSubjects ?? []).length > 0 && (
               <span style={{ display: "block", marginTop: "0.125rem" }}>
