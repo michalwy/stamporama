@@ -185,3 +185,37 @@ export async function verifyAssistantToken(
     kind: assistantTokenKindOrLegacy(row.kind),
   };
 }
+
+/**
+ * The shortest gap between two writes of `lastUsedAt` by {@link recordAssistantTokenUse}. Settings
+ * shows the date only, and the extension fetches a thumbnail per row on the same token, so a write
+ * per request would be a write per picture for nothing anyone can see.
+ */
+export const TOKEN_USE_WRITE_INTERVAL_MS = 60_000;
+
+/**
+ * Record that a request presented this Assistant token **for this collection**, when something else
+ * — the collector's session — authorized it (#3104). Authorizes nothing and returns nothing.
+ *
+ * Why it exists: `authorizeCollectionCaller` lets a session decide alone (#2742), and the extension's
+ * worker sends the instance's session cookie alongside its bearer whenever the collector is signed
+ * in in that browser. So {@link verifyAssistantToken}, the only other writer of `lastUsedAt`, was
+ * never reached, and Settings → Assistant & API showed the token the collector uses daily as unused.
+ *
+ * Only a token issued for `collectionId` is touched: one sent to a collection it does not belong to
+ * is not "used", and the match is by hash alone, so an unknown or revoked token writes nothing. The
+ * throttle is in the `where`, so concurrent requests cannot write it twice.
+ */
+export async function recordAssistantTokenUse(rawToken: string, collectionId: string): Promise<void> {
+  const token = rawToken.trim();
+  if (!token.startsWith(TOKEN_PREFIX)) return;
+  const now = new Date();
+  await prisma.assistantToken.updateMany({
+    where: {
+      tokenHash: hashToken(token),
+      collectionId,
+      OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(now.getTime() - TOKEN_USE_WRITE_INTERVAL_MS) } }],
+    },
+    data: { lastUsedAt: now },
+  });
+}
