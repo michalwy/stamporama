@@ -11,6 +11,8 @@ import {
   type OfferColnectMarket,
 } from "@/lib/colnect-market-rules";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
+import { colnectStampSpreads } from "@/lib/pricing-facts";
+import { DEFAULT_OUTLIER_PERCENT, isOutlyingLowest, outlyingStamps } from "@/lib/pricing-strategy";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { FILTER_MENU_Z_INDEX, filterMenuStyle, useFilterPopover } from "@/app/c/[collectionSlug]/shared/filter-popover";
 import { Icon } from "@/app/icons";
@@ -33,6 +35,9 @@ import { Icon } from "@/app/icons";
 //   Colnect link, `variant unknown` when the only gap is an unknown-variant umbrella whose variants
 //   are not all priced — nothing is missing a link there, so the *Linked* filter keeps the offer and
 //   the row must not say it is not linked.
+// - A lowest far below the rest — under half of the median of that stamp's other offers — gets a
+//   yellow **lowest is an outlier** chip in the note (#3039, the owner on 2026-12-12), and the stamp's
+//   lowest in the per-stamp popup a smaller one: undercutting it would price the offer far too low.
 // - A set's figure that covers only some of its stamps (#2885) is drawn in the warning colour with a
 //   ⚠ before it, and so is its note: the sum is part of the set's price, not the set's, and must not
 //   read as a full set's (the owner, 2026-12-08).
@@ -76,6 +81,37 @@ function partialHint(priced: number, of: number) {
 }
 
 const CELL: React.CSSProperties = { justifySelf: "end", whiteSpace: "nowrap" };
+
+/** The yellow chip of an outlying lowest (#3039) — the Listing row's chip shape. */
+const OUTLIER_CHIP: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "0 0.4375rem",
+  borderRadius: "999px",
+  border: "1px solid var(--color-warning-border, var(--color-border))",
+  background: "var(--color-warning-soft)",
+  color: "var(--color-warning)",
+  fontSize: "0.6875rem",
+  fontWeight: 600,
+  lineHeight: 1.4,
+  whiteSpace: "nowrap",
+};
+
+function OutlierChip({ hint, short = false }: { hint: string; short?: boolean }) {
+  return (
+    <Tooltip content={hint} align="end">
+      <span aria-label={hint} style={OUTLIER_CHIP}>
+        {short ? "outlier" : "lowest is an outlier"}
+      </span>
+    </Tooltip>
+  );
+}
+
+/** The hover of an outlying lowest: what it is measured against, and the next offer up. */
+function outlierHint(lowest: string, othersMedian: string | null, secondLowest: string | null): string {
+  const next = secondLowest ? ` The 2nd lowest is ${secondLowest}.` : "";
+  return `Colnect's lowest offer, ${lowest}, is below ${DEFAULT_OUTLIER_PERCENT}% of the median of the other offers, ${othersMedian ?? "—"} — undercutting it would price this offer far too low.${next}`;
+}
 
 function Figure({
   amount,
@@ -250,6 +286,11 @@ function BreakdownPopup({
                       ) : (
                         <>
                           <td style={td}>
+                            {row.lowest !== null && isOutlyingLowest({ lowest: row.lowest, othersMedian: row.othersMedian }) && (
+                              <span style={{ marginRight: "0.25rem" }}>
+                                <OutlierChip short hint={outlierHint(row.lowest, row.othersMedian, row.secondLowest)} />
+                              </span>
+                            )}
                             <Figure
                               amount={row.lowest!}
                               what="lowest"
@@ -403,6 +444,18 @@ export function ColnectPriceCells({
   const several = items.length > 1;
   const single = items.length === 1 ? items[0] : null;
   const singleRow = single && !single.unread && single.rows.length === 1 ? single.rows[0] : null;
+  // An outlying lowest on any stamp of the read (#3039), at the owner's default threshold.
+  const outliers = busy ? [] : outlyingStamps({ colnectStamps: colnectStampSpreads(items) });
+  const outlierChip =
+    outliers.length === 0 ? null : (
+      <OutlierChip
+        hint={
+          several
+            ? `On ${outliers.length} of ${items.length} stamps, Colnect's lowest offer is below ${DEFAULT_OUTLIER_PERCENT}% of the median of that stamp's other offers — see the stamps' list. Undercutting the sum would price this offer far too low.`
+            : outlierHint(outliers[0].lowest, outliers[0].othersMedian, singleRow?.secondLowest ?? null)
+        }
+      />
+    );
 
   // The name: "Colnect", its market page and — once read — Read again.
   const header = (
@@ -560,7 +613,16 @@ export function ColnectPriceCells({
     <div style={{ display: "contents" }}>
       {header}
       <span style={CELL}>{figure}</span>
-      <span style={CELL}>{note}</span>
+      <span style={CELL}>
+        {outlierChip ? (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3125rem" }}>
+            {outlierChip}
+            {note}
+          </span>
+        ) : (
+          note
+        )}
+      </span>
     </div>
   );
 }

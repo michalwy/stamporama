@@ -20,6 +20,7 @@ const offer: PricingFacts = {
     estimated: "0.80",
     market: null,
     colnectLowest: "0.54",
+    colnectSecondLowest: null,
     colnectMedian: "0.59",
     cost: "0.10",
     current: null,
@@ -67,6 +68,31 @@ describe("applyPricingWhatIf", () => {
     assert.equal(applyPricingWhatIf(offer, { figures: { colnectLowest: "0.30" } }).colnect, "some-stamps");
     // A cleared figure is not a typed one.
     assert.equal(applyPricingWhatIf(unread, { figures: { colnectLowest: null } }).colnect, "not-read");
+  });
+});
+
+describe("what if, for the outlying-lowest question (#3039)", () => {
+  const single: PricingFacts = {
+    ...offer,
+    colnect: "every-stamp",
+    isSet: false,
+    colnectStamps: [{ lowest: "0.54", othersMedian: "0.70" }],
+  };
+
+  it("measures a lowest typed over one stamp's against that stamp's other offers", () => {
+    const facts = applyPricingWhatIf(single, { figures: { colnectLowest: "0.06" } });
+    assert.deepEqual(facts.colnectStamps, [{ lowest: "0.06", othersMedian: "0.70" }]);
+    assert.deepEqual(single.colnectStamps, [{ lowest: "0.54", othersMedian: "0.70" }]);
+  });
+
+  it("drops the stamps and the 2nd lowest in a state with no offers to speak of", () => {
+    const facts = applyPricingWhatIf({ ...single, figures: { ...single.figures, colnectSecondLowest: "0.60" } }, { figures: {}, colnect: "not-read" });
+    assert.deepEqual([facts.colnectStamps, facts.figures.colnectSecondLowest], [[], null]);
+  });
+
+  it("reads a typed 2nd lowest as a Colnect figure", () => {
+    const facts = applyPricingWhatIf({ ...MADE_UP_OFFER_FACTS }, { figures: { colnectSecondLowest: "0.30" } });
+    assert.deepEqual([facts.colnect, facts.figures.colnectSecondLowest], ["every-stamp", "0.30"]);
   });
 });
 

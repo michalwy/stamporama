@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { starterPricingStrategy, type PricingFacts, type PricingStrategyDoc } from "../../src/lib/pricing-strategy";
 import {
+  colnectOutlierNote,
   filterPricingPreview,
   filterPricingPreviewByRule,
   pricingRuleCounts,
@@ -30,6 +31,7 @@ const figures = (over: Partial<PricingFacts["figures"]> = {}): PricingFacts["fig
   estimated: "0.80",
   market: null,
   colnectLowest: "0.54",
+  colnectSecondLowest: null,
   colnectMedian: "0.59",
   cost: "0.10",
   current: null,
@@ -259,5 +261,41 @@ describe("the deciding rule at a glance (#3038)", () => {
       },
     };
     assert.equal(pricingRuleCounts(doc, []), null);
+describe("the outlying-lowest chip (#3039)", () => {
+  const withStamps = (stamps: { lowest: string; othersMedian: string | null }[], colnect: PricingFacts["colnect"] = "every-stamp"): PreviewFacts => {
+    const base = read({}, { colnect });
+    return { ...base, facts: { ...base.facts, colnectStamps: stamps } };
+  };
+
+  it("marks a row whose Colnect lowest is below half of the others' median, whatever the strategy did", () => {
+    const facts = new Map<string, PreviewFacts>([
+      ["o1", withStamps([{ lowest: "0.06", othersMedian: "0.30" }])],
+      ["o2", withStamps([{ lowest: "0.20", othersMedian: "0.30" }])],
+      ["o3", withStamps([{ lowest: "0.06", othersMedian: null }])],
+    ]);
+    const rows = pricingPreviewRows(starter(), [offer(1), offer(2), offer(3)], facts, { onlyUnpriced: false });
+    assert.deepEqual(rows[0].notes, [
+      {
+        kind: "outlier",
+        text: "lowest is an outlier",
+        hint: "Colnect's lowest offer, 0.06, is below 50% of the median of the other offers, 0.30.",
+      },
+    ]);
+    assert.deepEqual([rows[1].notes, rows[2].notes], [[], []]);
+    // A row the strategy leaves alone or skips still says it.
+    const outlying = withStamps([{ lowest: "0.06", othersMedian: "0.30" }]);
+    const hasPrice = { ...outlying, facts: { ...outlying.facts, figures: figures({ current: "1.00" }) } };
+    const priced = pricingPreviewRows(starter(), [offer(1)], new Map([["o1", hasPrice]]), { onlyUnpriced: true });
+    assert.deepEqual([priced[0].status, priced[0].notes.map((n) => n.kind)], ["priced", ["outlier"]]);
+  });
+
+  it("counts a set's stamps in the hint", () => {
+    const note = colnectOutlierNote({
+      ...withStamps([
+        { lowest: "0.06", othersMedian: "0.30" },
+        { lowest: "0.50", othersMedian: "0.60" },
+      ]).facts,
+    });
+    assert.equal(note?.hint, "On 1 of 2 stamps, Colnect's lowest offer is below 50% of the median of that stamp's other offers.");
   });
 });

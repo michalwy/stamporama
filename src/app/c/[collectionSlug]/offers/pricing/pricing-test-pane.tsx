@@ -2,7 +2,13 @@
 
 import { useState, useTransition } from "react";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
-import { PRICING_FIGURES, PRICING_FIGURE_LABEL, type ColnectPricingState, type PricingFigure } from "@/lib/pricing-strategy";
+import {
+  COLNECT_FIGURES,
+  PRICING_FIGURES,
+  PRICING_FIGURE_LABEL,
+  type ColnectPricingState,
+  type PricingFigure,
+} from "@/lib/pricing-strategy";
 import type { PricingTrace, PricingTraceQuestion } from "@/lib/pricing-strategy-trace";
 import {
   canTypeColnectFigures,
@@ -81,7 +87,7 @@ export function PricingTestPane({ test, trace }: { test: PricingTest; trace: Pri
         {PRICING_FIGURES.map((figure) => {
           const own = ownFacts.figures[figure];
           const typedOver = figure in whatIf.figures;
-          const locked = (figure === "colnectLowest" || figure === "colnectMedian") && !colnectTypable;
+          const locked = COLNECT_FIGURES.includes(figure) && !colnectTypable;
           return (
             <div key={figure} style={FACT_ROW}>
               <span style={FACT_LABEL}>

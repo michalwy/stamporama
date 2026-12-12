@@ -1,7 +1,7 @@
 // *What if* on the editor's live test (#2952): the tested offer's figures with some typed over. Pure —
 // nothing here touches the offer; the typed figures live on the screen and go nowhere else.
 
-import type { ColnectPricingState, PricingFacts, PricingFigure } from "./pricing-strategy";
+import { COLNECT_FIGURES, type ColnectPricingState, type PricingFacts, type PricingFigure } from "./pricing-strategy";
 
 /** What the collector typed over the tested offer. A figure set to null was cleared: tried as
  *  *missing*. */
@@ -50,6 +50,7 @@ export const MADE_UP_OFFER_FACTS: PricingFacts = {
     estimated: null,
     market: null,
     colnectLowest: null,
+    colnectSecondLowest: null,
     colnectMedian: null,
     cost: null,
     current: null,
@@ -70,20 +71,28 @@ export function typedFigure(text: string): string | null | undefined {
 /**
  * The facts a strategy is tried on: the offer's own, with what was typed over them.
  *
- * The Colnect state and its two figures are kept telling one story, as they do on a real offer: a
+ * The Colnect state and its figures are kept telling one story, as they do on a real offer: a
  * Colnect figure typed over an offer whose market is not known makes it *offers for every stamp*
  * unless a state was chosen, and a state with no offers to speak of has no Colnect figures whatever
- * was typed.
+ * was typed. A lowest typed over a single stamp's is measured against that stamp's other offers when
+ * the outlier question is tried (#3039).
  */
 export function applyPricingWhatIf(facts: PricingFacts, whatIf: PricingWhatIf): PricingFacts {
-  const typedColnect =
-    (whatIf.figures.colnectLowest ?? null) !== null || (whatIf.figures.colnectMedian ?? null) !== null;
+  const typedColnect = COLNECT_FIGURES.some((figure) => (whatIf.figures[figure] ?? null) !== null);
   const colnect =
     whatIf.colnect ?? (typedColnect && !hasColnectFigures(facts.colnect) ? "every-stamp" : facts.colnect);
   const figures = { ...facts.figures, ...whatIf.figures };
+  let colnectStamps = facts.colnectStamps;
   if (!hasColnectFigures(colnect)) {
-    figures.colnectLowest = null;
-    figures.colnectMedian = null;
+    for (const figure of COLNECT_FIGURES) figures[figure] = null;
+    colnectStamps = [];
+  } else if (colnectStamps?.length === 1 && figures.colnectLowest !== null) {
+    colnectStamps = [{ ...colnectStamps[0], lowest: figures.colnectLowest }];
   }
-  return { figures, colnect, isSet: whatIf.isSet ?? facts.isSet };
+  return {
+    figures,
+    colnect,
+    isSet: whatIf.isSet ?? facts.isSet,
+    ...(colnectStamps !== undefined ? { colnectStamps } : {}),
+  };
 }

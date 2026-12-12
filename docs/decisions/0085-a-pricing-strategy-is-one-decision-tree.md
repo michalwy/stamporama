@@ -38,7 +38,10 @@ is what it becomes once one branch needs a question of its own.
    one line per outcome, read-only, and it is edited in the tree. Rejected: two models with a
    conversion between them, which is two things to keep true of each other.
 3. **A closed vocabulary, not a formula language.** A question asks about the Colnect market (*no
-   offers*, *offers for some stamps only*, *offers for every stamp*, *not read yet*, *not linked*),
+   offers*, *offers for some stamps only*, *offers for every stamp*, *not read yet*, *not linked*,
+   and — *added 2026-12-12, #3039* — *its lowest is an outlier*: below a percentage, set on the
+   question and 50% by default, of the median of the stamp's other offers, never with fewer than two
+   of them),
    compares one of the price strip's figures with another or with a typed amount, asks whether a
    figure is there, or asks about the offer (*a set*, *already priced*). A price is one figure,
    optionally changed (± an amount, ± a percentage, a percentage of it), optionally kept *not above*
@@ -67,7 +70,9 @@ is what it becomes once one branch needs a question of its own.
    figures, the stored Colnect read, the ready gate's reasons. Nothing is read for it. *Colnect
    lowest* is the row's own figure — the collector's own listings left out (#2454), a set's stamps
    added up (#2848) — and exists only once every stamp of the offer is linked, read, and in one
-   condition.
+   condition. *Colnect 2nd lowest* (#3039) is the next offer up, summed the same way, and missing
+   where a stamp has a single offer; the outlier question is asked of each stamp on its own and says
+   *yes* for a set when it holds for any of its stamps.
 7. **Nothing goes to Colnect.** A strategy changes the offer's price in this app — the asking price
    of a quick buy, the starting price of an auction — through `patchOffer`, as a typed price does.
    Reading the market stays the collector's click; saving on Colnect stays his.

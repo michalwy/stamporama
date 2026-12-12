@@ -272,6 +272,7 @@ describe("pricingTreePath", () => {
         estimated: null,
         market: null,
         colnectLowest: null,
+        colnectSecondLowest: null,
         colnectMedian: null,
         cost: null,
         current: null,

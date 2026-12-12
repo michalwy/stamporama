@@ -70,9 +70,10 @@ rule's own limit does.
 The first dropdown says what the question is about, the next what is asked of it:
 
 - **Colnect market** — *has no offers*, *has offers for some stamps only*, *has offers for every
-  stamp*, *was not read yet*, *is not linked*.
-- **A figure** — Minimum, Catalogue, Estimated, Market, Colnect lowest, Colnect median, Cost, Current
-  price — compared with another figure or with an amount you type (*is above*, *is below*, *is at
+  stamp*, *was not read yet*, *is not linked*, *has an outlying lowest* (below a percentage you type,
+  50% to start with, of the other offers' median).
+- **A figure** — Minimum, Catalogue, Estimated, Market, Colnect lowest, Colnect 2nd lowest, Colnect
+  median, Cost, Current price — compared with another figure or with an amount you type (*is above*, *is below*, *is at
   least*, *is at most*), or asked on its own: *is known*, *is missing*.
 - **The offer** — *is a set*, *is a single stamp*, *already has a price*, *has no price yet*.
 
@@ -80,7 +81,25 @@ The first dropdown says what the question is about, the next what is asked of it
 answered yes. A rule takes up to six questions.
 
 *Colnect lowest* and *Colnect median* are the figures the Listing row shows. Your own Colnect offers
-are never counted in them, and for a set they are the stamps' figures added up.
+are never counted in them, and for a set they are the stamps' figures added up. *Colnect 2nd lowest*
+is the next offer up from the lowest, added up the same way; it is missing when a stamp has only one
+offer.
+
+### A lowest far below the rest
+
+One Colnect offer much cheaper than the others — 0.06 against 0.25, 0.30 and 0.50 — would have a
+strategy that undercuts the lowest price your offer far too low. **Colnect market has an outlying
+lowest** catches it: the lowest is an outlier when it is below the percentage you set (50% to start
+with) of the **median of the other offers**, not counting the lowest itself. With fewer than two
+other offers there is nothing to measure it against, and it is not an outlier. For a set, each stamp
+is measured on its own, and the question says yes when any stamp's lowest is an outlier.
+
+A rule such as *If Colnect market has an outlying lowest below 50% → Colnect 2nd lowest − 0.01*,
+placed above the rule that undercuts the lowest, prices such offers from the next offer instead.
+
+On the Listing screen such an offer's Colnect column shows a yellow **lowest is an outlier** chip
+(at 50%), and the stamp's lowest in the per-stamp list of a set a smaller **outlier** one; the
+**Apply pricing** preview shows the same chip on the row, whatever the strategy did with it.
 
 ### What a rule does
 

@@ -4,10 +4,12 @@
 // what was shown is what is set or nothing is.
 
 import {
+  DEFAULT_OUTLIER_PERCENT,
   describePricingLeaf,
   describePricingQuestions,
   evaluatePricingStrategy,
   describePricingSkip,
+  outlyingStamps,
   PRICING_FIGURE_LABEL,
   skipNeedsColnectRead,
   type PricingFacts,
@@ -45,10 +47,27 @@ export type PricingPreviewStatus = "new" | "change" | "same" | "kept" | "priced"
 
 /** A remark on a row's price: the figure was `raised` to the minimum — the row's price is not what
  *  its rule built — the price ends `below` the platform's minimum, which a strategy without the floor
- *  allows (#3033), or its Colnect figure stands for only `part` of a set's stamps. */
+ *  allows (#3033), its Colnect figure stands for only `part` of a set's stamps, or its Colnect lowest
+ *  is an `outlier` (#3039) — said on every row it is true of, whatever the strategy did. */
 export interface PricingPreviewNote {
-  kind: "raised" | "below" | "part";
+  kind: "raised" | "below" | "part" | "outlier";
   text: string;
+  /** The full sentence, for the note's hover; absent where the text says it all. */
+  hint?: string;
+}
+
+/** The chip a Colnect lowest far below the rest gets (#3039): at the owner's default threshold, half
+ *  of the median of the stamp's other offers. Null when no stamp's lowest is one. */
+export function colnectOutlierNote(facts: PricingFacts): PricingPreviewNote | null {
+  const outliers = outlyingStamps(facts, DEFAULT_OUTLIER_PERCENT);
+  if (outliers.length === 0) return null;
+  const stamps = facts.colnectStamps?.length ?? 0;
+  const one = outliers[0];
+  const hint =
+    stamps > 1
+      ? `On ${outliers.length} of ${stamps} stamps, Colnect's lowest offer is below ${DEFAULT_OUTLIER_PERCENT}% of the median of that stamp's other offers.`
+      : `Colnect's lowest offer, ${one.lowest}, is below ${DEFAULT_OUTLIER_PERCENT}% of the median of the other offers, ${one.othersMedian}.`;
+  return { kind: "outlier", text: "lowest is an outlier", hint };
 }
 
 export interface PricingPreviewRow extends PreviewOffer {
@@ -92,6 +111,7 @@ export function pricingPreviewRows(
 ): PricingPreviewRow[] {
   return offers.map((offer): PricingPreviewRow => {
     const read = facts.get(offer.offerId);
+    const outlier = read ? colnectOutlierNote(read.facts) : null;
     const blank = {
       ...offer,
       currency: read?.currency ?? null,
@@ -100,7 +120,7 @@ export function pricingPreviewRows(
       price: null,
       diff: null,
       decision: null,
-      notes: [],
+      notes: outlier ? [outlier] : [],
       needsColnectRead: false,
     };
     if (!read) return { ...blank, status: "skip", reason: options.goneReason ?? "Not being prepared any more" };
@@ -121,7 +141,7 @@ export function pricingPreviewRows(
     if (outcome.kind === "keep") {
       return { ...blank, status: "kept", decision, reason: "Left as it is" };
     }
-    const notes: PricingPreviewNote[] = [];
+    const notes: PricingPreviewNote[] = [...blank.notes];
     if (outcome.raised) {
       // The price the floor lifted: what the steps before it had made of the rule's figure.
       const at = outcome.finalSteps.findIndex((s) => s.changed && s.kind === "not-below" && s.figure === "minimum");

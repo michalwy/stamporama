@@ -10,7 +10,9 @@ import {
   describePricingSkip,
   describePricingTest,
   evaluatePricingStrategy,
+  isOutlyingLowest,
   LEGACY_FLOOR_STEP_ID,
+  outlyingStamps,
   parsePricingStrategy,
   pricingNodes,
   PRICING_LIMITS,
@@ -47,6 +49,7 @@ function facts(
       estimated: null,
       market: null,
       colnectLowest: null,
+      colnectSecondLowest: null,
       colnectMedian: null,
       cost: null,
       current: null,
@@ -719,5 +722,107 @@ describe("saying it", () => {
     );
     assert.equal(describePricingSkip({ code: "no-figure", figure: "market", colnect: "every-stamp" }), "No Market figure");
     assert.equal(describePricingSkip({ code: "zero", figure: "cost" }), "Cost is zero, which is no price");
+  });
+});
+
+describe("an outlying Colnect lowest and the 2nd lowest (#3039)", () => {
+  // The owner's example of 2026-12-12: offers at 0.06, 0.25, 0.30 and 0.50 EUR.
+  const example = (): PricingFacts => ({
+    ...facts("every-stamp", { colnectLowest: "0.06", colnectSecondLowest: "0.25", colnectMedian: "0.28", estimated: "0.40" }),
+    colnectStamps: [{ lowest: "0.06", othersMedian: "0.30" }],
+  });
+  const outlier = (percent = "50"): PricingTest => ({ kind: "outlier", percent });
+
+  /** If the lowest is an outlier → 2nd lowest − 0.01, otherwise lowest − 0.01: the rule the owner asked for. */
+  const strategy = (percent = "50"): PricingStrategyDoc => ({
+    v: 2,
+    final: [],
+    root: {
+      type: "if",
+      id: "q",
+      all: [outlier(percent)],
+      yes: { type: "price", id: "second", price: { base: "colnectSecondLowest", change: { kind: "minus-amount", value: "0.01" } } },
+      no: { type: "price", id: "lowest", price: { base: "colnectLowest", change: { kind: "minus-amount", value: "0.01" } } },
+    },
+  });
+
+  it("calls the owner's 0.06 an outlier at the default 50%, and prices from the 2nd lowest", () => {
+    const out = evaluatePricingStrategy(strategy(), example());
+    assert.equal(out.kind, "price");
+    if (out.kind !== "price") return;
+    assert.equal(out.price, "0.24");
+    assert.equal(out.leafId, "second");
+    assert.deepEqual(out.path[0].tests[0], { answer: "yes", detail: "0.06 vs 50% of 0.30 = 0.15", reason: null });
+  });
+
+  it("measures the lowest against the threshold the question sets, strictly below it", () => {
+    // 0.06 is 20% of 0.30: an outlier below 25%, not below 20% or 15%.
+    const at25 = evaluatePricingStrategy(strategy("25"), example());
+    assert.ok(at25.kind === "price" && at25.leafId === "second");
+    for (const percent of ["20", "15"]) {
+      const out = evaluatePricingStrategy(strategy(percent), example());
+      assert.ok(out.kind === "price" && out.leafId === "lowest", percent);
+    }
+  });
+
+  it("is never an outlier with fewer than two other offers", () => {
+    const few: PricingFacts = { ...example(), colnectStamps: [{ lowest: "0.01", othersMedian: null }] };
+    const out = evaluatePricingStrategy(strategy(), few);
+    assert.ok(out.kind === "price" && out.leafId === "lowest");
+    assert.equal(isOutlyingLowest({ lowest: "0.01", othersMedian: null }), false);
+  });
+
+  it("says no when Colnect has no offers, and cannot tell while the market is not known", () => {
+    const none: PricingFacts = { ...facts("no-offers"), colnectStamps: [] };
+    const asked = evaluatePricingStrategy({ v: 2, final: [], root: { type: "if", id: "q", all: [outlier()], yes: { type: "keep", id: "y" }, no: { type: "keep", id: "n" } } }, none);
+    assert.ok(asked.kind === "keep" && asked.leafId === "n");
+    const unread = evaluatePricingStrategy(strategy(), facts("not-read"));
+    assert.deepEqual(unread.kind === "skip" && unread.reason, { code: "colnect", state: "not-read" });
+  });
+
+  it("asks a set stamp by stamp, and says yes when any stamp's lowest is an outlier", () => {
+    const set: PricingFacts = {
+      ...facts("every-stamp", { colnectLowest: "1.06", colnectSecondLowest: "1.45", colnectMedian: "1.50" }, true),
+      colnectStamps: [
+        { lowest: "1.00", othersMedian: "1.20" },
+        { lowest: "0.06", othersMedian: "0.30" },
+      ],
+    };
+    assert.deepEqual(outlyingStamps(set), [{ lowest: "0.06", othersMedian: "0.30" }]);
+    const out = evaluatePricingStrategy(strategy(), set);
+    assert.ok(out.kind === "price");
+    if (out.kind !== "price") return;
+    assert.deepEqual([out.leafId, out.price, out.path[0].tests[0].detail], ["second", "1.44", "1 of 2 stamps"]);
+  });
+
+  it("skips an offer priced from a 2nd lowest it does not have, saying why", () => {
+    const single: PricingFacts = { ...example(), figures: { ...example().figures, colnectSecondLowest: null } };
+    const out = evaluatePricingStrategy(strategy("90"), single);
+    assert.equal(out.kind, "skip");
+    if (out.kind !== "skip") return;
+    assert.equal(describePricingSkip(out.reason), "A stamp has only one Colnect offer, so there is no Colnect 2nd lowest");
+    const unread = evaluatePricingStrategy(
+      { v: 2, final: [], root: { type: "price", id: "p", price: { base: "colnectSecondLowest" } } },
+      facts("not-read")
+    );
+    assert.deepEqual(unread.kind === "skip" && unread.reason, { code: "colnect", state: "not-read" });
+    assert.equal(
+      describePricingSkip({ code: "no-figure", figure: "colnectSecondLowest", colnect: "no-offers" }),
+      "Colnect has no offers, so there is no Colnect 2nd lowest"
+    );
+  });
+
+  it("reads and words the question, and refuses a threshold it cannot keep", () => {
+    const doc = strategy("33.5");
+    const parsed = parsePricingStrategy(JSON.parse(JSON.stringify(doc)));
+    assert.deepEqual(parsed, { ok: true, doc });
+    for (const percent of ["0", "100.01", "-5", "abc", 50]) {
+      const bad = { ...doc, root: { ...doc.root, all: [{ kind: "outlier", percent }] } };
+      assert.equal(parsePricingStrategy(bad).ok, false, String(percent));
+    }
+    assert.equal(parsePricingStrategy({ ...doc, root: { ...doc.root, all: [{ kind: "outlier", percent: "50", extra: 1 }] } }).ok, false);
+    assert.equal(describePricingTest(outlier()), "Colnect lowest is an outlier (below 50% of the other offers' median)");
+    assert.equal(describePricingTest(outlier("33.5"), true), "Colnect lowest is not an outlier (below 33.5% of the other offers' median)");
+    assert.equal(describePriceRecipe({ base: "colnectSecondLowest" }), "Colnect 2nd lowest");
   });
 });

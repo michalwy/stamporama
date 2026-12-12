@@ -317,12 +317,15 @@ describe("pricing strategies (#2951)", () => {
           estimated,
           market: null,
           colnectLowest: "0.90",
+          colnectSecondLowest: "1.40",
           colnectMedian: "1.15",
           cost: null,
           current: "3.00",
         },
         colnect: "every-stamp",
         isSet: false,
+        // One other offer is too few to tell an outlying lowest (#3039).
+        colnectStamps: [{ lowest: "0.90", othersMedian: null }],
       });
       assert.deepEqual(singleRow.colnectCoverage, { priced: 1, of: 1 });
       assert.ok(singleRow.colnectReadAt);
