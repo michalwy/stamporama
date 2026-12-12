@@ -13,6 +13,7 @@ import {
   revisitSkipped,
   skipCurrent,
   stepBack,
+  summarizeSortLog,
   takeSortId,
   tilePlace,
   unpileSortId,
@@ -189,14 +190,81 @@ describe("parseStoredSortMode (#3024)", () => {
   });
 
   it("reads nothing, junk or a stray shape as a fresh round in card order", () => {
-    assert.deepEqual(parseStoredSortMode(null), { order: "card", session: EMPTY_SORT_SESSION });
-    assert.deepEqual(parseStoredSortMode("{nope"), { order: "card", session: EMPTY_SORT_SESSION });
+    assert.deepEqual(parseStoredSortMode(null), { order: "card", session: EMPTY_SORT_SESSION, log: [] });
+    assert.deepEqual(parseStoredSortMode("{nope"), { order: "card", session: EMPTY_SORT_SESSION, log: [] });
     const odd = parseStoredSortMode(
       JSON.stringify({ order: "x", session: { pile: ["a", 3], history: [{ kind: "jump", id: "a" }] } })
     );
     assert.deepEqual(odd, {
       order: "card",
       session: { pile: ["a"], skipped: [], history: [], current: null },
+      log: [],
     });
+  });
+
+  it("keeps the session log and drops entries it cannot read (#3026)", () => {
+    const log = [
+      { at: "2026-12-12T00:41:00.000Z", locationId: "L1", ref: "S2-8-4", copies: [{ id: "a", photoId: "p1" }] },
+      { at: 3, locationId: "L1", ref: "x", copies: [{ id: "b" }] },
+      { at: "2026-12-12T00:50:00.000Z", locationId: "L2", copies: [{ id: "c" }, { nope: 1 }] },
+      { at: "2026-12-12T00:51:00.000Z", locationId: "L2", ref: "A1", copies: [] },
+    ];
+    const parsed = parseStoredSortMode(JSON.stringify({ order: "card", session: EMPTY_SORT_SESSION, log }));
+    assert.deepEqual(parsed.log, [
+      log[0],
+      { at: "2026-12-12T00:50:00.000Z", locationId: "L2", ref: "", copies: [{ id: "c", photoId: null }] },
+    ]);
+  });
+});
+
+describe("summarizeSortLog (#3026)", () => {
+  const c = (id: string) => ({ id, photoId: `p-${id}` });
+
+  it("is empty for no log", () => {
+    assert.deepEqual(summarizeSortLog([]), {
+      startedAt: null,
+      endedAt: null,
+      stores: 0,
+      count: 0,
+      refCount: 0,
+      locations: [],
+    });
+  });
+
+  it("groups refs by location, in first-filed order, refs in reading order and blank last", () => {
+    const sum = summarizeSortLog([
+      { at: "t1", locationId: "S2", ref: "S2-8-10", copies: [c("a"), c("b")] },
+      { at: "t2", locationId: "BOX", ref: "A147", copies: [c("c")] },
+      { at: "t3", locationId: "S2", ref: "S2-8-9", copies: [c("d")] },
+      { at: "t4", locationId: "S2", ref: "", copies: [c("e")] },
+      { at: "t5", locationId: "S2", ref: "s2-8-10 ", copies: [c("f")] },
+    ]);
+    assert.equal(sum.startedAt, "t1");
+    assert.equal(sum.endedAt, "t5");
+    assert.equal(sum.stores, 5);
+    assert.equal(sum.count, 6);
+    assert.equal(sum.refCount, 4);
+    assert.deepEqual(
+      sum.locations.map((l) => [l.locationId, l.count, l.refs.map((r) => [r.ref, r.copies.map((x) => x.id)])]),
+      [
+        ["S2", 5, [["S2-8-9", ["d"]], ["S2-8-10", ["a", "b", "f"]], ["", ["e"]]]],
+        ["BOX", 1, [["A147", ["c"]]]],
+      ]
+    );
+  });
+
+  it("counts a copy filed twice once, where it was filed last", () => {
+    const sum = summarizeSortLog([
+      { at: "t1", locationId: "S2", ref: "S2-1-1", copies: [c("a"), c("b")] },
+      { at: "t2", locationId: "BOX", ref: "A1", copies: [c("a")] },
+    ]);
+    assert.equal(sum.count, 2);
+    assert.deepEqual(
+      sum.locations.map((l) => [l.locationId, l.refs.map((r) => [r.ref, r.copies.map((x) => x.id)])]),
+      [
+        ["S2", [["S2-1-1", ["b"]]]],
+        ["BOX", [["A1", ["a"]]]],
+      ]
+    );
   });
 });

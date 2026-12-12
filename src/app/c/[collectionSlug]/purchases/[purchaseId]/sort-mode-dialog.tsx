@@ -32,10 +32,12 @@ import {
   skipCurrent,
   sortCardKey,
   stepBack,
+  summarizeSortLog,
   takeSortId,
   tilePlace,
   unpileSortId,
   type SortCard,
+  type SortLogEntry,
   type SortModeOrder,
   type SortSession,
   type StoredSortMode,
@@ -53,6 +55,7 @@ import { CHIP } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
 import { InventoryItemRow } from "@/app/c/[collectionSlug]/inventory/inventory-item-row";
 import { photoFullUrl, photoThumbUrl } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { useLotSelectionRefs } from "./use-lot-copies-query";
+import { SortSummaryPanel, sortModeNamespace } from "./sort-summary";
 
 interface SortQueueResponse {
   items: ItemListItem[];
@@ -142,9 +145,10 @@ export function SortModeDialog({
   });
 
   // ── The session, kept in this browser per order ─────────────────────────────────────────────
-  const [raw, setRaw] = usePersistedCollectionValue(`sort-mode:${purchaseId}`, collectionId);
+  const [raw, setRaw] = usePersistedCollectionValue(sortModeNamespace(purchaseId), collectionId);
   const stored = useMemo(() => parseStoredSortMode(raw), [raw]);
-  const { order, session } = stored;
+  const { order, session, log } = stored;
+  const summary = useMemo(() => summarizeSortLog(log), [log]);
   const save = useCallback(
     (next: Partial<StoredSortMode>) => setRaw(JSON.stringify({ ...stored, ...next })),
     [stored, setRaw]
@@ -197,15 +201,27 @@ export function SortModeDialog({
   const filingRefs = useLotSelectionRefs(collectionId, { itemIds: session.pile }, locationId);
   const { trimmed: trimmedRef } = resolveLocationRefChoice(typedRef, usage.data);
 
-  const canStore = pile.length > 0 && !!locationId && !isPending;
+  // Not while the location's refs are still being read: the ref the box offers comes from them, and a
+  // Store pressed before they land would file the pile under no ref at all.
+  const canStore = pile.length > 0 && !!locationId && !usage.isLoading && !isPending;
   function store() {
     if (!canStore) return;
     const ids = pile.map((i) => i.id);
+    // The session's log (#3026): what went where, for the summary and the count after sorting.
+    const entry: SortLogEntry = {
+      at: new Date().toISOString(),
+      locationId,
+      ref: trimmedRef,
+      copies: pile.map((i) => ({
+        id: i.id,
+        photoId: (i.photos.find((p) => p.role === "front") ?? i.photos[0])?.id ?? null,
+      })),
+    };
     writeLast(LS_LAST_LOCATION, collectionId, locationId);
     const usageKey = locationRefUsageQueryOptions(collectionId, locationId).queryKey;
     onStore(ids, { locationId, locationRef: trimmedRef }, () => {
       setJustStored((prev) => new Set([...prev, ...ids]));
-      setSession(afterSortStore(session, ids));
+      save({ session: afterSortStore(session, ids), log: [...log, entry] });
       void queryClient.invalidateQueries({ queryKey: queueKey });
       // Once the location's refs are read again, the box takes the next ref — a new strip (the
       // owner, 2026-12-11), still editable.
@@ -216,9 +232,21 @@ export function SortModeDialog({
     });
   }
 
+  // ── The session summary (#3026): on demand, and on its own once the round is through ──────────
+  const [view, setView] = useState<"auto" | "sort" | "summary">("auto");
+  const [withThumbnails, setWithThumbnails] = useState(false);
+  const roundDone =
+    !!queue.data && !currentId && session.pile.length === 0 && session.skipped.length === 0;
+  const showSummary = view === "summary" || (view === "auto" && roundDone && summary.count > 0);
+  const finishSession = () => {
+    save({ log: [] });
+    setView("sort");
+  };
+
   // ── Keys: Enter places, S skips, Backspace goes back ─────────────────────────────────────────
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (showSummary) return;
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       const t = e.target as HTMLElement | null;
       // Typing a ref, or choosing a location, keeps every key it is given.
@@ -237,7 +265,7 @@ export function SortModeDialog({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [place, skip, back]);
+  }, [place, skip, back, showSummary]);
 
   const total = queueIds.length;
   const position = Math.min(total, session.pile.length + session.skipped.length + (current ? 1 : 0));
@@ -316,9 +344,20 @@ export function SortModeDialog({
             {session.pile.length} in pile · {session.skipped.length} skipped
           </span>
         </div>
+        {summary.count > 0 && (
+          <DialogSecondaryButton
+            aria-pressed={showSummary}
+            onClick={() => setView(showSummary ? "sort" : "summary")}
+            style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}
+          >
+            <Icon name="list" size="sm" /> Summary · {summary.count} stored
+          </DialogSecondaryButton>
+        )}
       </div>
 
-      {queue.isLoading ? (
+      {showSummary ? (
+        <SortSummaryPanel collectionId={collectionId} summary={summary} locations={locations} />
+      ) : queue.isLoading ? (
         <p style={{ padding: "1.5rem", color: "var(--color-text-muted)" }}>Reading the copies to sort…</p>
       ) : queue.isError ? (
         <p style={{ padding: "1.5rem", color: "var(--color-error)" }}>The copies to sort could not be read.</p>
@@ -475,7 +514,50 @@ export function SortModeDialog({
         </div>
       )}
 
+      {/* The summary's own acts (#3026). */}
+      {showSummary && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.75rem",
+            padding: "0.875rem 1.5rem",
+            borderTop: "1px solid var(--color-border)",
+            flexShrink: 0,
+          }}
+        >
+          <DialogSecondaryButton onClick={() => setView("sort")}>Back to sorting</DialogSecondaryButton>
+          <span style={{ flex: 1 }} />
+          <label style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem", fontSize: "0.8125rem" }}>
+            <input
+              type="checkbox"
+              checked={withThumbnails}
+              onChange={(e) => setWithThumbnails(e.target.checked)}
+            />
+            With thumbnails
+          </label>
+          <DialogSecondaryButton
+            onClick={() =>
+              window.open(
+                `/c/${params.collectionSlug}/purchases/${purchaseId}/sort-summary${withThumbnails ? "?thumbnails=1" : ""}`,
+                "_blank",
+                "noopener"
+              )
+            }
+            style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}
+          >
+            <Icon name="print" size="sm" /> Print
+          </DialogSecondaryButton>
+          <Tooltip content="Empties this list; nothing in the collection changes. The next Store starts a new session.">
+            <DialogPrimaryButton type="button" disabled={summary.count === 0} onClick={finishSession}>
+              Finish session
+            </DialogPrimaryButton>
+          </Tooltip>
+        </div>
+      )}
+
       {/* Back · Skip · Placed — next. */}
+      {!showSummary && (
       <div
         style={{
           display: "flex",
@@ -503,6 +585,7 @@ export function SortModeDialog({
         </DialogPrimaryButton>
         <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>{pending.length} to go</span>
       </div>
+      )}
     </DialogShell>
   );
 }
