@@ -4,6 +4,7 @@ import { areaSubtreeIds } from "../../areas";
 import { parseCatalogSearch } from "../../catalog-number";
 import { countStamps, listStampsPaginated, type StampListFilterOpts } from "../../stamps";
 import { stampListRow, type AgentStampListRow } from "../collection-reads";
+import { parseAgentColnectId } from "../colnect-ids";
 import { issueFormatFilterParameter, resolveIssueFormatFilter } from "../issue-formats";
 import { listResponse, parseListWindow, type ListResponse } from "../list";
 import { optionalBoolean, optionalInteger, optionalString, stringList } from "../params";
@@ -25,6 +26,21 @@ import type { Operation, OperationContext, ParsedParams } from "../types";
 //
 // **A short set of narrowings, not the screen's dozen**, by #710's argument for `list_holdings`: an
 // area, a span of years, a piece of text and the issue format — what a collector would say out loud.
+//
+// **And the Colnect ID** (#3042): every row says the ID it carries, and `colnect_id` narrows to the
+// stamps carrying none, any or one — so linking a catalogue to Colnect is one paged read of what is
+// left to link, not a `get_stamp` per stamp (the owner, 2026-12-12).
+
+/** `colnect_id`'s value: `none`, `any`, or an item-ID (or its Colnect address) read as the item-ID
+ *  field reads one. */
+function colnectIdFilter(raw: string | null): StampListFilterOpts["colnectId"] {
+  const value = raw?.trim() ?? "";
+  if (value === "") return undefined;
+  const word = value.toLocaleLowerCase();
+  if (word === "none") return { kind: "none" };
+  if (word === "any") return { kind: "any" };
+  return { kind: "equals", id: parseAgentColnectId(value, "colnect_id") };
+}
 
 async function listStamps(context: OperationContext, params: ParsedParams): Promise<ListResponse<AgentStampListRow>> {
   const window = parseListWindow(params);
@@ -33,11 +49,13 @@ async function listStamps(context: OperationContext, params: ParsedParams): Prom
   const yearFrom = optionalInteger(params, "year_from");
   const yearTo = optionalInteger(params, "year_to");
   const issueFormatRefs = stringList(params, "issue_format");
+  const colnectId = colnectIdFilter(optionalString(params, "colnect_id"));
   const header = await loadCollectionHeader(context);
 
   const filter: StampListFilterOpts = {
     ...(yearFrom !== null ? { yearFrom } : {}),
     ...(yearTo !== null ? { yearTo } : {}),
+    ...(colnectId ? { colnectId } : {}),
   };
   if (area !== null) {
     const areaId = resolveVocabularyValue(area, await areaEntries(context), { vocabulary: "area", parameter: "area" });
@@ -87,7 +105,7 @@ export const listStampsOperation: Operation = {
   method: "GET",
   path: "/stamps",
   description:
-    "List the stamps of the catalogue — held or not, variants included — as the Stamps list reads them: by date of issue, then by the leading catalogue's number. Narrow by `area` (with its sub-areas unless `sub_areas` is false), by a span of years, by `text` (a stamp's or its issue's name, a catalogue number — `Mi 200` is Michel 200 exactly — a denomination or a perforation), and by `issue_format`, the form a stamp was issued in, `none` for the ordinary stamps: `area=Poland&issue_format=none` is every Polish stamp with no issue format yet. Call `get_stamp` for one stamp in full, `update_stamp` or `update_stamps` to change them.",
+    "List the stamps of the catalogue — held or not, variants included — as the Stamps list reads them: by date of issue, then by the leading catalogue's number. Narrow by `area` (with its sub-areas unless `sub_areas` is false), by a span of years, by `text` (a stamp's or its issue's name, a catalogue number — `Mi 200` is Michel 200 exactly — a denomination or a perforation), and by `issue_format`, the form a stamp was issued in, `none` for the ordinary stamps: `area=Poland&issue_format=none` is every Polish stamp with no issue format yet. Narrow by `colnect_id` too: `none` for the stamps not yet linked to a Colnect item, `any` for the linked ones — every row says its `colnectId`, so there is no need to read stamps one by one for it; `match_colnect_ids` links many at once. Call `get_stamp` for one stamp in full, `update_stamp` or `update_stamps` to change them.",
   writes: false,
   parameters: [
     {
@@ -121,11 +139,19 @@ export const listStampsOperation: Operation = {
         "Matches a stamp's name, its issue's name, a catalogue number, a denomination or a perforation; a number with its catalogue in front (`Mi 200`) matches that catalogue's number exactly.",
     },
     issueFormatFilterParameter("stamps"),
+    {
+      name: "colnect_id",
+      in: "query",
+      type: "string",
+      required: false,
+      description:
+        "`none` for the stamps carrying no Colnect ID, `any` for those carrying one, or a Colnect item-ID (`1133075`, or the stamp's Colnect address) for the stamp carrying it.",
+    },
   ],
   result: {
     kind: "list",
     description:
-      "Stamps, each with `stampId`, `stampNo` (its short number, `st 123`), `name`, `issuedYear`, `parentStampId` on a variant, `subtype` on a variant of a subtype other than the default, `issueFormat` (absent on an ordinary stamp), `catalogNumbers` (every catalogue, the area's primary first), `area`, `issue` and `issueYear` (its first issue), and `copies` and `variantCopies` — copies held of the stamp itself and under its variants, two figures never added together. `total` counts every matching stamp.",
+      "Stamps, each with `stampId`, `stampNo` (its short number, `st 123`), `name`, `issuedYear`, `parentStampId` on a variant, `subtype` on a variant of a subtype other than the default, `issueFormat` (absent on an ordinary stamp), `catalogNumbers` (every catalogue, the area's primary first), `colnectId` (the Colnect item-ID, absent when the stamp carries none), `area`, `issue` and `issueYear` (its first issue), and `copies` and `variantCopies` — copies held of the stamp itself and under its variants, two figures never added together. `total` counts every matching stamp.",
   },
   handler: async (context, params) => listStamps(context, params),
 };

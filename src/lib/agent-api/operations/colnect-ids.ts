@@ -1,11 +1,23 @@
 import "server-only";
 import { prisma } from "../../db";
-import { clearColnectMatch, confirmColnectMatch, findColnectIdHolders } from "../../colnect";
+import { clearColnectMatch, confirmColnectMatch, findColnectIdHolders, matchColnectItems } from "../../colnect";
 import { checkBatchSize, parsePairFields, refusalOf, refused } from "../batch";
 import {
+  COLNECT_MATCH_EXAMPLE,
+  COLNECT_MATCH_FIELDS,
   COLNECT_PAIR_EXAMPLE,
   COLNECT_PAIR_FIELDS,
   MAX_COLNECT_ID_PAIRS,
+  MAX_COLNECT_MATCH_ENTRIES,
+  MAX_MATCH_CANDIDATES,
+  classifyColnectMatches,
+  parseColnectCodes,
+  summarizeColnectMatches,
+  type AgentColnectMatchAnswer,
+  type AgentColnectMatchRow,
+  type AgentColnectMatchStamp,
+  type ColnectCode,
+  type ColnectMatchInput,
   colnectIdHeld,
   parseAgentColnectId,
   stampNamedTwice,
@@ -206,4 +218,180 @@ export const setStampColnectIdsOperation: Operation = {
       "The counts `written`, `unchanged` and `refused`, and `pairs` in the order sent — each with its `index` and the `entry` as sent, and then `set_stamp_colnect_id`'s answer (`status` `written` or `unchanged`, `stampId`, `stampNo`, `catalogNumbers`, `colnectId`, `replaced` with the ID a change took off), or `status: refused` with the `reason` and, where it names stamps, their ids in `accepted`.",
   },
   handler: async (context, params) => writeColnectIdPairs(context, params),
+};
+
+// ── match_colnect_ids (#3042) ──────────────────────────────────────────────
+
+// **The Colnect Assistant's matcher, asked by the agent.** Each entry is an item-ID and the codes the
+// item prints; `matchColnectItems` — always as a dry run here — resolves the Colnect abbreviations
+// through the collection's mappings (#248) and compares full keys (#250), exactly as when the
+// collector matches a Colnect page. The answer is `classifyColnectMatches`'; a write, on `apply`, is
+// `writeStampColnectId` for each match, `set_stamp_colnect_ids`' own write a pair at a time — so an ID
+// that reached another stamp since the preview is refused, not moved. Nothing else is filled from the
+// codes (the Assistant's backfill of numbers, dates and attributes stays the Assistant's), and
+// nothing is sent to Colnect.
+
+interface ReadEntry {
+  readonly index: number;
+  readonly colnectId: string;
+  readonly codes: ColnectCode[];
+  readonly unread: string[];
+}
+
+export async function matchColnectIds(context: OperationContext, params: ParsedParams): Promise<AgentColnectMatchAnswer> {
+  const entries = stringList(params, "entries");
+  checkBatchSize(entries, "entries", MAX_COLNECT_MATCH_ENTRIES, "entry", COLNECT_MATCH_EXAMPLE);
+  const apply = optionalBoolean(params, "apply") ?? false;
+
+  const refusedRows: AgentColnectMatchRow[] = [];
+  const readable: ReadEntry[] = [];
+  for (const [index, entry] of entries.entries()) {
+    const p = parsePairFields(entry, COLNECT_MATCH_FIELDS, COLNECT_MATCH_EXAMPLE);
+    if (!p.ok) {
+      refusedRows.push({ ...refused(index, p.reason), entry });
+      continue;
+    }
+    let colnectId: string;
+    try {
+      colnectId = parseAgentColnectId(p.fields.get("colnect_id")!, "colnect_id");
+    } catch (err) {
+      refusedRows.push({ ...refusalOf(index, err), entry });
+      continue;
+    }
+    const { codes, unread } = parseColnectCodes(p.fields.get("numbers")!);
+    if (codes.length === 0) {
+      refusedRows.push({
+        ...refused(index, `No catalogue code in "numbers" could be read. Write each as Colnect prints it, \`Mi:PL 301\`, separated by commas — ${COLNECT_MATCH_EXAMPLE}.`),
+        entry,
+      });
+      continue;
+    }
+    readable.push({ index, colnectId, codes, unread });
+  }
+
+  const results =
+    readable.length === 0
+      ? []
+      : await matchColnectItems(
+          context.ownerId,
+          context.collectionId,
+          readable.map((entry) => ({ colnectId: entry.colnectId, catalogRefs: entry.codes })),
+          { dryRun: true }
+        );
+
+  const holderRows =
+    readable.length === 0
+      ? []
+      : await prisma.stamp.findMany({
+          where: { collectionId: context.collectionId, colnectId: { in: [...new Set(readable.map((e) => e.colnectId))] } },
+          select: { id: true, colnectId: true },
+          orderBy: { id: "asc" },
+        });
+  const holders = new Map<string, string[]>();
+  for (const row of holderRows) {
+    if (row.colnectId === null) continue;
+    holders.set(row.colnectId, [...(holders.get(row.colnectId) ?? []), row.id]);
+  }
+
+  const inputs: ColnectMatchInput[] = readable.map((entry, i) => {
+    const result = results[i];
+    return {
+      index: entry.index,
+      colnectId: entry.colnectId,
+      unread: entry.unread,
+      refs: result.refs,
+      decision:
+        result.status === "auto"
+          ? { status: "auto", stampId: result.stampId, alreadySet: result.alreadySet }
+          : result.status === "needs-confirm"
+            ? {
+                status: "needs-confirm",
+                reason: result.reason,
+                candidateStampIds: result.candidates.map((candidate) => candidate.stampId),
+              }
+            : { status: "skipped", reason: result.reason },
+    };
+  });
+
+  // Every stamp the answer will name, labelled once.
+  const named = new Set<string>();
+  for (const input of inputs) {
+    const d = input.decision;
+    if (d.status === "auto") named.add(d.stampId);
+    if (d.status === "needs-confirm") d.candidateStampIds.slice(0, MAX_MATCH_CANDIDATES).forEach((id) => named.add(id));
+    holders.get(input.colnectId)?.forEach((id) => named.add(id));
+  }
+  const [labels, current] = await Promise.all([
+    loadStampLabels(context, [...named]),
+    named.size === 0
+      ? []
+      : prisma.stamp.findMany({
+          where: { id: { in: [...named] }, collectionId: context.collectionId },
+          select: { id: true, colnectId: true },
+        }),
+  ]);
+  const colnectIdOf = new Map(current.map((row) => [row.id, row.colnectId]));
+  const describe = (stampId: string): AgentColnectMatchStamp => {
+    const label = labels.get(stampId);
+    const colnectId = colnectIdOf.get(stampId) ?? null;
+    return {
+      stampId,
+      stampNo: stampNoOf(labels, stampId),
+      ...(label?.name ? { name: label.name } : {}),
+      catalogNumbers: label?.catalogNumbers ?? [],
+      ...(colnectId !== null ? { colnectId } : {}),
+    };
+  };
+
+  let rows = classifyColnectMatches(inputs, holders, describe);
+  if (apply) {
+    const applied: AgentColnectMatchRow[] = [];
+    for (const row of rows) {
+      if (row.status !== "match" || !row.stamp) {
+        applied.push(row);
+        continue;
+      }
+      try {
+        const answer = await writeStampColnectId(context, row.stamp.stampId, row.colnectId);
+        applied.push({ ...row, status: "written", stamp: { ...row.stamp, colnectId: answer.colnectId } });
+      } catch (err) {
+        if (!isApiError(err)) console.error("[api/v1] match_colnect_ids write failed", err);
+        applied.push({ ...refusalOf(row.index, err), entry: entries[row.index] });
+      }
+    }
+    rows = applied;
+  }
+
+  const all = [...rows, ...refusedRows].sort((a, b) => a.index - b.index);
+  return summarizeColnectMatches(apply, all);
+}
+
+export const matchColnectIdsOperation: Operation = {
+  name: "match_colnect_ids",
+  method: "POST",
+  path: "/colnect-id-matches",
+  description:
+    "Find which stamp each Colnect item is, for up to 100 items at once — each a Colnect item-ID with the catalogue codes the item prints on Colnect — and, only when `apply` is true, link the clear matches by setting their Colnect ID. Matched as the Colnect Assistant matches a Colnect page: Colnect's catalogue abbreviations through the collection's Colnect catalogue mappings, and a code must equal the stamp's number exactly, country prefix included. Each entry is answered on its own: `match` (one stamp, carrying no Colnect ID, and no other stamp carries this ID), `already_linked`, `conflict` with a `reason`, or `miss`. **Without `apply` nothing is written** — preview first, show the collector the conflicts, then send the same entries with `apply: true`; that writes the matches only, as `set_stamp_colnect_ids` would, and leaves every conflict and miss alone. Settle a conflict with `set_stamp_colnect_id`. Nothing is sent to Colnect and nothing else about a stamp changes. `list_stamps` with `colnect_id=none` lists the stamps still unlinked.",
+  writes: true,
+  parameters: [
+    {
+      name: "entries",
+      in: "body",
+      type: "string[]",
+      required: true,
+      description: `One Colnect item per entry, at most ${MAX_COLNECT_MATCH_ENTRIES}, as \`name=value\` pairs separated by \`;\`: ${COLNECT_MATCH_EXAMPLE}. \`colnect_id\` is the item-ID or the item's Colnect address; \`numbers\` the item's catalogue codes, comma-separated, each as Colnect prints it (\`Mi:PL 301\` — catalogue, colon, number with its country prefix; \`Mi PL 301\` is read the same).`,
+    },
+    {
+      name: "apply",
+      in: "body",
+      type: "boolean",
+      required: false,
+      description: "True to write the matches. Left out or false, the call is a preview and writes nothing.",
+    },
+  ],
+  result: {
+    kind: "object",
+    description: `\`applied\` (false on a preview), the counts \`matches\`, \`written\`, \`alreadyLinked\`, \`conflicts\`, \`misses\` and \`refused\`, and \`entries\` in the order sent, each with its \`index\`, \`colnectId\` and \`status\`: \`match\` (would be written), \`written\` (on apply), \`already_linked\`, \`conflict\` or \`miss\` with a \`reason\`, or \`refused\` with the sentence and the \`entry\` as sent. A conflict's reason is \`stamp_has_other_id\` (the stamp carries another ID — its \`colnectId\`), \`several_stamps\` (\`candidates\`, at most ${MAX_MATCH_CANDIDATES}, and \`candidateCount\`), \`numbers_disagree\` (the codes reach one stamp but another of its numbers differs — \`disagreeing\`), \`id_used_elsewhere\` (\`heldBy\` already carries this ID), \`repeated_id\` or \`stamp_matched_twice\` (\`earlierIndex\` names the entry answered first). A miss's reason is \`no_stamp\` or \`no_known_catalogue\` (no code is in a catalogue the collection keeps). A stamp is \`stampId\`, \`stampNo\`, \`name\`, \`catalogNumbers\` and its current \`colnectId\`; \`unmapped\` lists codes in catalogues the collection does not keep, \`unread\` codes that could not be read.`,
+  },
+  handler: async (context, params) => matchColnectIds(context, params),
 };
