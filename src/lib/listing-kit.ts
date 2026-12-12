@@ -1,5 +1,5 @@
 import "server-only";
-import { loadColnectEntryHolders } from "./offers";
+import { loadColnectEntryHolderOf } from "./offers";
 import { prisma } from "./db";
 import { candidateIdsOf } from "./candidate-set-rules";
 import { makeOfferLabeller, orderedLabelItems, STAMP_LABEL_SELECT } from "./offer-labels";
@@ -364,7 +364,7 @@ export async function getOfferListingKit(
   // offer already holds is refused, as the ready gate refuses it.
   const holder =
     mode === "create" && platformModule === COLNECT_PLATFORM_MODULE
-      ? (await loadColnectEntryHolders(collectionId)).get(offerId)
+      ? await loadColnectEntryHolderOf(collectionId, offerId)
       : undefined;
   const blockers = evaluateListingPreconditions({
     platformModule,

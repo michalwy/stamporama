@@ -221,6 +221,14 @@ const ATTENTION: React.CSSProperties = {
 /** The item-ID field itself (#741), sized to what it holds: a Colnect id is six or seven digits, and
  *  a pasted address is read for its number and thrown away, so a box wide enough for a URL would be
  *  a column of empty space on every row that never uses one. */
+/** The *Parent* label on the parent line (#3058): small caps, as a field label, not a row of its own. */
+const PARENT_LABEL: React.CSSProperties = {
+  fontSize: "0.6875rem",
+  textTransform: "uppercase",
+  letterSpacing: "0.04em",
+  color: "var(--color-text-muted)",
+};
+
 const ID_INPUT: React.CSSProperties = {
   width: "8.5rem",
   padding: "0.125rem 0.375rem",
@@ -502,10 +510,12 @@ export function OfferPlatformItemsCard({
       if (r.status === "conflict") setEntryConflict(r.existingColnectId);
       else if (r.status === "error") setEntryError(r.message);
       else {
-        setEntering(null);
         // The row's links, its blocker and the offer's own gate all read the id that was just
-        // written — the same one invalidation every other write on this card ends with.
-        void invalidateAll(collectionId);
+        // written — the same one invalidation every other write on this card ends with. Waited for
+        // inside the save, so the field says *Saving…* until the row has its links (#3058): closing
+        // first left the old row on screen for the length of the re-read.
+        await invalidateAll(collectionId);
+        setEntering(null);
       }
     });
   };
@@ -514,22 +524,34 @@ export function OfferPlatformItemsCard({
   // Saved on the click, as the Variants card's toggle is: the answer is the offer re-read, which is
   // also what makes a "Colnect ID taken by #N" blocker appear at once where the flag joins two offers'
   // entries (#3055).
-  const [flaggingStamp, setFlaggingStamp] = useState<string | null>(null);
+  // The tick turns at once and says *Saving…* until the offer has been read again — that re-read
+  // (the offer's blockers, #3055, included) is most of the wait, and a tick that sat unchanged through
+  // it read as a click that missed (the owner, 2026-12-12). One save at a time; a failure puts the
+  // tick back and says why.
+  const [flagPending, setFlagPending] = useState<{ stampId: string; value: boolean } | null>(null);
+  const [flagSaved, setFlagSaved] = useState<string | null>(null);
   const [flagError, setFlagError] = useState<{ stampId: string; message: string } | null>(null);
   const setAsParent = (stampId: string, value: boolean) => {
+    if (flagPending) return;
     setFlagError(null);
-    setFlaggingStamp(stampId);
+    setFlagSaved(null);
+    setFlagPending({ stampId, value });
     void (async () => {
       try {
         const { setStampColnectAsParentAction } = await import("@/app/actions/stamps");
         const r = await setStampColnectAsParentAction(stampId, value);
-        if (r.status === "error") setFlagError({ stampId, message: r.message });
-        else {
-          await invalidateAll(collectionId);
-          void invalidateStampsAndIssues(collectionId);
+        if (r.status === "error") {
+          setFlagError({ stampId, message: r.message });
+          return;
         }
+        await invalidateAll(collectionId);
+        void invalidateStampsAndIssues(collectionId);
+        setFlagSaved(stampId);
+        setTimeout(() => setFlagSaved((cur) => (cur === stampId ? null : cur)), 2000);
+      } catch {
+        setFlagError({ stampId, message: "Could not save — try again." });
       } finally {
-        setFlaggingStamp(null);
+        setFlagPending(null);
       }
     })();
   };
@@ -872,7 +894,7 @@ export function OfferPlatformItemsCard({
                     opacity: savingId || !entering?.draft.trim() ? 0.6 : 1,
                   }}
                 >
-                  Save
+                  {savingId ? "Saving…" : "Save"}
                 </button>
                 <button
                   type="button"
@@ -989,12 +1011,71 @@ export function OfferPlatformItemsCard({
               // what makes every column line up down the card — a per-row flex line cannot, since
               // each row would size itself.
               <li key={`${item.stampId}|${item.conditionId}`} style={{ display: "contents" }}>
+                {/* The stamp's **parent** (#3058), for the stamp Colnect has no item of its own for: the
+                    parent's item-ID is entered here without going to the parent's page and back.
+                    Drawn only while the stamp has no item-ID of its own — with one, neither the parent
+                    nor the flag matters. **Above** the stamp's row, which is then indented under it
+                    with ↳: drawn below, the parent read as the stamp's child (the owner chose this
+                    order, 2026-12-12). Three cells, so the row after it still starts in column one. */}
+                {item.colnectParent && (
+                  <>
+                    <span
+                      style={{
+                        ...CELL,
+                        gridColumn: "1 / 4",
+                        paddingBottom: 0,
+                        gap: "0.5rem",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={PARENT_LABEL}>Parent</span>
+                      <CatalogNumberChip label={item.colnectParent.label} style={STAMP_SECONDARY_CHIP} />
+                      {item.colnectParent.colnectId && (
+                        <span style={MUTED}>Colnect {item.colnectParent.colnectId}</span>
+                      )}
+                    </span>
+                    <span style={{ ...CELL, gap: "0.375rem", paddingBottom: 0 }}>
+                      {item.colnectParent.catalogUrl ? (
+                        <a href={item.colnectParent.catalogUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
+                          Catalog
+                          <Icon name="externalLink" size="xs" />
+                        </a>
+                      ) : (
+                        <>
+                          {item.colnectParent.searchUrl && (
+                            <Tooltip content="Search Colnect for the parent's catalog number.">
+                              <a href={item.colnectParent.searchUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
+                                Search
+                                <Icon name="externalLink" size="xs" />
+                              </a>
+                            </Tooltip>
+                          )}
+                          {entering?.key === parentKey ? (
+                            entryEditor(item.colnectParent.label)
+                          ) : (
+                            <Tooltip content="Type the parent's Colnect item-ID here — or paste its Colnect address, or the number Copy ID put on your clipboard.">
+                              <button
+                                type="button"
+                                onClick={() => openEntry(parentKey, item.colnectParent!.stampId)}
+                                style={{ ...LINK, ...ATTENTION, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
+                              >
+                                Enter ID
+                              </button>
+                            </Tooltip>
+                          )}
+                        </>
+                      )}
+                    </span>
+                    <span style={{ ...CELL, paddingBottom: 0 }} />
+                  </>
+                )}
                 {/* Every number the stamp carries, each naming its catalogue (#423): this row is read
                     against the *platform's* catalogue, so which vendor a number belongs to is the
                     thing being checked, and a stamp recorded in two is looked up in both. They are
                     the same chips as everywhere else — leading catalogue first — and selectable, since
                     pasting a number into the platform's own search is what this card is for. A stamp carrying no number at all falls back to its bare label. */}
-                <span style={{ ...CELL, gap: "0.375rem" }}>
+                <span style={{ ...CELL, gap: "0.375rem", ...(item.colnectParent ? { paddingLeft: "1.25rem" } : {}) }}>
+                  {item.colnectParent && <span style={MUTED}>↳</span>}
                   {item.catalogNumbers.length > 0 ? (
                     item.catalogNumbers.map((label, i) => (
                       <CatalogNumberChip
@@ -1037,6 +1118,43 @@ export function OfferPlatformItemsCard({
                     >
                       {item.stampName}
                     </span>
+                  )}
+                  {/* The stamp's own setting (#3053), so on the stamp's line, under its parent (#3058). */}
+                  {item.colnectParent && (
+                  <Tooltip
+                    content={`Colnect has no item of its own for this stamp, only ${item.colnectParent!.label}: list it, read its market and price it under that item. A stamp's own item-ID always wins.`}
+                  >
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.25rem",
+                        fontSize: "0.75rem",
+                        color: "var(--color-text-secondary)",
+                        cursor: flagPending ? "progress" : "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={
+                          flagPending?.stampId === item.stampId ? flagPending.value : item.colnectParent!.flagged
+                        }
+                        disabled={flagPending !== null}
+                        onChange={(e) => setAsParent(item.stampId, e.target.checked)}
+                      />
+                      is on Colnect as the parent item
+                      {flagPending?.stampId === item.stampId && (
+                        <span role="status" style={{ ...MUTED, fontStyle: "italic" }}>
+                          Saving…
+                        </span>
+                      )}
+                      {flagSaved === item.stampId && (
+                        <span role="status" style={{ color: "var(--color-success)", fontWeight: 600 }}>
+                          Saved ✓
+                        </span>
+                      )}
+                    </label>
+                  </Tooltip>
                   )}
                 </span>
                 <span style={CELL}>
@@ -1259,86 +1377,6 @@ export function OfferPlatformItemsCard({
                       </Tooltip>
                     </span>
                     {linksCell({ paddingTop: 0 })}
-                    <span style={{ ...CELL, paddingTop: 0 }} />
-                  </>
-                )}
-                {/* The stamp's **parent** (#3058), for the stamp Colnect has no item of its own for: the
-                    parent's item-ID is entered here, and the stamp told it is on Colnect as that item
-                    (#3053), without going to the parent's page and back. Drawn only while the stamp
-                    has no item-ID of its own — with one, neither the parent nor the flag matters.
-                    Three cells, as the variant line above, so the next row still starts in column one. */}
-                {item.colnectParent && (
-                  <>
-                    <span
-                      style={{
-                        ...CELL,
-                        gridColumn: "1 / 4",
-                        paddingTop: 0,
-                        paddingLeft: "1.25rem",
-                        gap: "0.5rem",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <span style={MUTED}>↳ parent</span>
-                      <CatalogNumberChip label={item.colnectParent.label} style={STAMP_SECONDARY_CHIP} />
-                      {item.colnectParent.colnectId && (
-                        <span style={MUTED}>Colnect {item.colnectParent.colnectId}</span>
-                      )}
-                      <Tooltip
-                        content={`Colnect has no item of its own for this stamp, only ${item.colnectParent.label}: list it, read its market and price it under that item. A stamp's own item-ID always wins.`}
-                      >
-                        <label
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "0.25rem",
-                            fontSize: "0.75rem",
-                            color: "var(--color-text-secondary)",
-                            cursor: flaggingStamp === item.stampId ? "default" : "pointer",
-                          }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={item.colnectParent.flagged}
-                            disabled={flaggingStamp !== null}
-                            onChange={(e) => setAsParent(item.stampId, e.target.checked)}
-                          />
-                          is on Colnect as this parent item
-                        </label>
-                      </Tooltip>
-                    </span>
-                    <span style={{ ...CELL, gap: "0.375rem", paddingTop: 0 }}>
-                      {item.colnectParent.catalogUrl ? (
-                        <a href={item.colnectParent.catalogUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
-                          Catalog
-                          <Icon name="externalLink" size="xs" />
-                        </a>
-                      ) : (
-                        <>
-                          {item.colnectParent.searchUrl && (
-                            <Tooltip content="Search Colnect for the parent's catalog number.">
-                              <a href={item.colnectParent.searchUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
-                                Search
-                                <Icon name="externalLink" size="xs" />
-                              </a>
-                            </Tooltip>
-                          )}
-                          {entering?.key === parentKey ? (
-                            entryEditor(item.colnectParent.label)
-                          ) : (
-                            <Tooltip content="Type the parent's Colnect item-ID here — or paste its Colnect address, or the number Copy ID put on your clipboard.">
-                              <button
-                                type="button"
-                                onClick={() => openEntry(parentKey, item.colnectParent!.stampId)}
-                                style={{ ...LINK, ...ATTENTION, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
-                              >
-                                Enter ID
-                              </button>
-                            </Tooltip>
-                          )}
-                        </>
-                      )}
-                    </span>
                     <span style={{ ...CELL, paddingTop: 0 }} />
                   </>
                 )}
