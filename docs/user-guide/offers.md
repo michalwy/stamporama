@@ -1411,7 +1411,10 @@ Beside it, every row carries **Edit stamp**. This card is where you read your ow
 somebody else's catalogue, so it is where a number typed wrong or a name never filled in gets
 noticed — and it opens the same stamp editor the Copies list and the Issues list open, so the
 correction is made on the spot instead of two screens away. It edits the stamp on **that row**; where
-the row is listed under a variant, that variant is a separate entry with its own catalog page.
+the row is listed under a variant, that variant is a separate entry with its own catalog page. The
+editor includes the stamp's **Colnect item-ID** (and, on a variant, *On Colnect as its parent item*),
+so an ID you already know can be fixed here too. **Details ↗** next to it opens the stamp's own screen
+in a new tab, leaving the offer or the Listing screen where it was.
 
 The heading carries a **↻** beside *Link all*. The card is a picture of what Colnect knows about
 these stamps, and that changes from things this screen does not see — a match you made in another

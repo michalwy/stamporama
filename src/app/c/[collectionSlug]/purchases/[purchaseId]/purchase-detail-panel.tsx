@@ -2721,6 +2721,8 @@ function useCopyEditing(ctx: {
             issuedMonth: editStampItem.issuedMonth,
             issuedYear: editStampItem.issuedYear,
             catalogNumbers: editStampItem.catalogNumbers,
+            // Shown wherever a stamp is edited (#3053), with *On Colnect as its parent item* on a variant.
+            colnectId: editStampItem.colnectId ?? null,
           }}
           areaVendors={[...vendorMapFor(editStampItem.areaId, editStampItem.issueId).values()]}
           isPending={isPending}
