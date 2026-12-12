@@ -252,6 +252,7 @@ model Collection {
   oauthAuthorizationCodes OAuthAuthorizationCode[]
   oauthGrants OAuthGrant[]
   oauthGrantCollections OAuthGrantCollection[]
+  agentFileLinks AgentFileLink[]
   assistantRegistrationCodes AssistantRegistrationCode[]
   allegroConnection AllegroConnection?
   allegroSyncState  AllegroSyncState?
@@ -9019,6 +9020,35 @@ model OAuthGrantCollection {
   @@id([grantId, collectionId])
   @@index([collectionId])
   @@map("oauth_grant_collection")
+}
+
+// A one-time link to a file the agent API hands out (#3107): the address `export_catalogue` answers
+// with, which the assistant's sandbox fetches without a token — so a whole area leaves as a file and
+// never passes through the model. The key in the address is the whole credential, so only its
+// SHA-256 is stored, as every token here is; the raw key is in the one answer that minted it.
+//
+// A link is for **one collection and one operation**: `purpose` names the operation and `spec` holds
+// what it was asked for, as JSON text, already resolved to ids when the link was minted — the request
+// that follows the link carries nothing but the key. It works **once** (`usedAt`) and only until
+// `expiresAt`, about fifteen minutes. A link past its time is dead whatever `usedAt` says; the rows
+// are swept by the next mint, as OAuth authorization codes are.
+model AgentFileLink {
+  id           String    @id @default(cuid())
+  collectionId String
+  keyHash      String    @unique
+  /** What following the link does — `AGENT_FILE_LINK_PURPOSES` in `agent-file-link-rules.ts`. */
+  purpose      String
+  /** What the link serves, as JSON text; read by the purpose's own reader and nothing else. */
+  spec         String
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([collectionId])
+  @@index([expiresAt])
+  @@map("agent_file_link")
 }
 
 // What an administrator has set for the whole instance (#2719) — one row, id "instance", made the

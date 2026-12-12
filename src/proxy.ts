@@ -106,11 +106,14 @@ export const config = {
   //   already over the limit. Both take a bearer token and nothing else, so neither the renewal nor
   //   the screen header has anything to do there.
   //
+  // - **`/api/files`** (#3107), the one-time file links the agent API hands out: the key in the
+  //   address is the only credential there, a file sent to one is not a visit, and it may be large.
+  //
   // Raising `proxyClientMaxBodySize` instead would make the proxy hold a second in-memory copy of
   // every upload up to that size, and a request carrying several files could still pass it.
   matcher: [
     {
-      source: "/((?!api/auth|api/feedback|api/v1|api/mcp|_next/static|_next/image|favicon.ico).*)",
+      source: "/((?!api/auth|api/feedback|api/v1|api/mcp|api/files|_next/static|_next/image|favicon.ico).*)",
       missing: [{ type: "header", key: "content-type", value: "multipart/form-data.*" }],
     },
   ],
