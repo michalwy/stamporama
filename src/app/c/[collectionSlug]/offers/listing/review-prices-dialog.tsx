@@ -22,7 +22,7 @@ import { pricingPreviewNeedingColnect, pricingRuleCounts, pricingRuleTone } from
 import { factsOfOffers, seededChunk, type OfferPricingFacts } from "@/lib/pricing-facts";
 import type { PricingStrategyData } from "@/lib/pricing-strategies";
 import type { PricingStrategyDoc } from "@/lib/pricing-strategy";
-import { formatPct } from "@/lib/price-review";
+import { formatChangePct } from "@/lib/price-review";
 import {
   narrowReviewPreview,
   REVIEW_CHANGE_FILTER_LABEL,
@@ -595,8 +595,7 @@ function ReviewRow({
           <span style={MUTED}>0%</span>
         ) : (
           <span style={{ color: DIRECTION_COLOR[pct > 0 ? "gain" : "loss"], fontWeight: 600 }}>
-            {pct > 0 ? "+" : "−"}
-            {formatPct(Math.abs(pct))}
+            {formatChangePct(pct)}
           </span>
         )}
       </span>

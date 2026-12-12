@@ -165,6 +165,15 @@ export function formatPct(pct: number): string {
   return `${Number.isInteger(pct) ? pct : pct.toFixed(1)}%`;
 }
 
+/** A price change as the Review prices dialog's Change column writes it: signed, whole percent, so
+ *  the column lines up (#3097). A change that rounds to nothing still shows its direction: "<1%". */
+export function formatChangePct(pct: number): string {
+  if (pct === 0) return "0%";
+  const sign = pct > 0 ? "+" : "−";
+  const whole = Math.round(Math.abs(pct));
+  return whole === 0 ? `${sign}<1%` : `${sign}${whole}%`;
+}
+
 /** Whole days from `from` to `to`, rounded down; never negative. */
 export function daysBetween(from: Date, to: Date): number {
   return Math.max(0, Math.floor((to.getTime() - from.getTime()) / DAY_MS));

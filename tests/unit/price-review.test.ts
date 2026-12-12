@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   describePriceReviewVerdict,
+  formatChangePct,
   isFirstOnColnect,
   priceChangePct,
   priceReviewDueWords,
@@ -145,5 +146,20 @@ describe("priceChangePct and due words", () => {
     assert.equal(priceReviewDueWords("period", day(1), day(19)), "Due 18 days ago");
     assert.equal(priceReviewDueWords("period", day(5), day(5)), "Due today");
     assert.equal(priceReviewDueWords("strategy", day(4), day(5)), "Strategy edited yesterday");
+  });
+});
+
+describe("formatChangePct", () => {
+  it("writes the Change column in whole, signed percents (#3097)", () => {
+    assert.equal(formatChangePct(-41.666), "−42%");
+    assert.equal(formatChangePct(7.69), "+8%");
+    assert.equal(formatChangePct(5), "+5%");
+    assert.equal(formatChangePct(-6.7), "−7%");
+    assert.equal(formatChangePct(0), "0%");
+  });
+
+  it("keeps the direction of a change that rounds to nothing", () => {
+    assert.equal(formatChangePct(0.3), "+<1%");
+    assert.equal(formatChangePct(-0.4), "−<1%");
   });
 });
