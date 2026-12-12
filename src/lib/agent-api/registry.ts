@@ -232,7 +232,12 @@ import {
 import { listStampsOperation } from "./operations/stamp-list";
 import { deleteStampOperation, deleteStampVariantOperation, moveStampVariantOperation } from "./operations/variant-tree";
 import { deleteIssueOperation, moveStampToIssueOperation } from "./operations/issue-tree";
-import { matchColnectIdsOperation, setStampColnectIdOperation, setStampColnectIdsOperation } from "./operations/colnect-ids";
+import {
+  matchColnectIdsOperation,
+  moveColnectIdOperation,
+  setStampColnectIdOperation,
+  setStampColnectIdsOperation,
+} from "./operations/colnect-ids";
 import {
   deletePriceObservationOperation,
   listPriceObservationsOperation,
@@ -463,6 +468,7 @@ export const OPERATIONS: readonly Operation[] = [
   setStampColnectIdOperation,
   setStampColnectIdsOperation,
   matchColnectIdsOperation,
+  moveColnectIdOperation,
   listCatalogEditionsOperation,
   getCatalogPricesOperation,
   setCatalogPricesOperation,

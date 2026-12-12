@@ -794,13 +794,14 @@ describe("a stamp's issue format on every read that names the stamp (#2445)", ()
         copies: { total: 1 },
         variantCopies: { total: 0 },
       },
-      { catalogNumbers: CATALOG, area: "Poland", path: "/c/pl/stamps/s2" }
+      { catalogNumbers: CATALOG, area: "Poland", path: "/c/pl/stamps/s2", hasVariants: false }
     );
     assert.deepEqual(row, {
       stampId: "s2",
       stampNo: 77,
       issuedYear: 1938,
       parentStampId: "s1",
+      hasVariants: false,
       subtype: "Perforation",
       issueFormat: "Souvenir sheet",
       catalogNumbers: catalogLabels(CATALOG),

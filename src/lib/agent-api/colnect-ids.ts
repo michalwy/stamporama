@@ -344,3 +344,69 @@ export function summarizeColnectMatches(applied: boolean, entries: readonly Agen
     entries,
   };
 }
+
+// -- Moving an ID from one stamp to another (#3103) ----------------------------------------
+
+// An ID set on an umbrella that belongs to one of its variants (102A → 102Ax, the owner's example)
+// used to take two calls — a clear on the umbrella, then a set on the variant — with a moment between
+// them where the ID was on neither stamp, lost if the second call was refused. `move_colnect_id` is
+// the two in one transaction.
+//
+// **Any two stamps of the collection**, not only an umbrella and its variant: the owner's spec
+// (2026-12-12) names the umbrella case as the reason and sets one refusal, a target carrying another
+// ID. A move adds no second holder of the ID, so *one ID names one stamp* holds either way.
+// **A different ID on the target is refused, never replaced** — which of the two is right is the
+// collector's to say, as `set_stamp_colnect_id`'s refusal of a held ID is.
+
+/** A stamp as `move_colnect_id`'s answer names it. */
+export interface AgentColnectMoveStamp {
+  readonly stampId: string;
+  readonly stampNo: number;
+  readonly catalogNumbers: readonly string[];
+}
+
+/** What `move_colnect_id` answers. */
+export interface AgentColnectMove {
+  readonly status: "moved";
+  readonly colnectId: string;
+  readonly from: AgentColnectMoveStamp;
+  readonly to: AgentColnectMoveStamp;
+  /** The source's direct variants flagged *on Colnect as its parent item* (#3053) and carrying no ID
+   *  of their own: they were listed under the moved ID and now find none on the source. Their short
+   *  numbers; absent when there are none. */
+  readonly parentItemVariants?: readonly number[];
+}
+
+/** The refusal for a stamp named as both ends of the move. */
+export function colnectMoveSameStamp(): ApiError {
+  return invalidRequest(
+    '"from_stamp" and "to_stamp" name the same stamp. Name the stamp carrying the ID as "from_stamp" and the one it belongs to as "to_stamp".',
+    ["from_stamp", "to_stamp"]
+  );
+}
+
+/** The refusal for a source carrying no ID. */
+export function colnectMoveNothingToMove(source: ColnectIdHolder, targetColnectId: string | null): ApiError {
+  const already =
+    targetColnectId !== null
+      ? ` The stamp named as "to_stamp" carries ${targetColnectId} — if that is the ID you meant, it has already been moved.`
+      : "";
+  return invalidRequest(
+    `${describeHolder(source)} carries no Colnect ID, so there is nothing to move. Nothing was written.${already} To set an ID, use set_stamp_colnect_id.`
+  );
+}
+
+/** The refusal for a target already carrying another ID. */
+export function colnectMoveTargetHasId(target: ColnectIdHolder, targetColnectId: string, colnectId: string): ApiError {
+  return invalidRequest(
+    `${describeHolder(target)} already carries Colnect ID ${targetColnectId}, so ${colnectId} was not moved onto it. Nothing was written. If ${targetColnectId} is wrong, clear it with set_stamp_colnect_id ("clear": true) first.`,
+    [target.stampId]
+  );
+}
+
+/** The refusal for a move another write overtook between the read and the transaction. */
+export function colnectMoveOvertaken(): ApiError {
+  return invalidRequest(
+    "The Colnect ID changed on one of the two stamps while it was being moved, so nothing was written. Read both stamps with get_stamp and try again."
+  );
+}

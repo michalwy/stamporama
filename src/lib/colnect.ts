@@ -1608,6 +1608,48 @@ export async function findColnectIdHolders(
   return rows.map((row) => row.id);
 }
 
+/** Thrown inside {@link moveColnectMatch}'s transaction to undo the half already written. */
+class ColnectMoveLostRace extends Error {}
+
+/**
+ * Move a Colnect item-ID from one stamp to another in one transaction (#3103): the source's ID is
+ * cleared and the target's set, or neither is. Each half is a guarded `updateMany` — the source must
+ * still carry `colnectId`, the target none or that same one — so a write made in between makes the
+ * move write nothing and answer false, rather than leave the ID on neither stamp or on both.
+ * Owner-authorized and collection-scoped, as {@link confirmColnectMatch} is; which stamps may give and
+ * take the ID is the caller's rule (the agent API's `move_colnect_id`: an umbrella to its variant).
+ */
+export async function moveColnectMatch(
+  ownerId: string,
+  collectionId: string,
+  input: { colnectId: string; fromStampId: string; toStampId: string }
+): Promise<boolean> {
+  await assertCollectionOwner(ownerId, collectionId);
+  if (input.fromStampId === input.toStampId) throw new Error("A Colnect ID is moved to another stamp.");
+  try {
+    await prisma.$transaction(async (tx) => {
+      const cleared = await tx.stamp.updateMany({
+        where: { id: input.fromStampId, collectionId, colnectId: input.colnectId },
+        data: { colnectId: null },
+      });
+      if (cleared.count !== 1) throw new ColnectMoveLostRace();
+      const set = await tx.stamp.updateMany({
+        where: {
+          id: input.toStampId,
+          collectionId,
+          OR: [{ colnectId: null }, { colnectId: input.colnectId }],
+        },
+        data: { colnectId: input.colnectId },
+      });
+      if (set.count !== 1) throw new ColnectMoveLostRace();
+    });
+    return true;
+  } catch (err) {
+    if (err instanceof ColnectMoveLostRace) return false;
+    throw err;
+  }
+}
+
 /**
  * Take a stamp's Colnect item-ID off it, returning the id it carried (null when it carried none) so
  * the caller can say what was removed and the collector can put it back. The stamp form clears one
