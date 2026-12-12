@@ -17,6 +17,7 @@ import {
   findStaleCatalogPrices,
 } from "../../src/lib/stamps";
 import { deleteStampCondition, ConditionInUseError } from "../../src/lib/conditions";
+import { valuateItemRows, type ValuationRow } from "../../src/lib/item-valuation";
 
 async function createTestUser(suffix: string) {
   return prisma.user.create({
@@ -571,6 +572,43 @@ describe("listStamps mainCatalogPriceStale", () => {
     // main price is now the 2024 (latest) edition
     assert.equal(item.mainCatalogPrice?.amount, "20.00");
     assert.equal(item.mainCatalogPriceStale, false);
+  });
+
+  // #3070: a copy's value carries the same test, so every surface built on it can mark it.
+  it("flags a copy valued from an older edition, and not one valued from the newest", async () => {
+    const row: ValuationRow = {
+      id: "copy",
+      stampId,
+      conditionId,
+      certificateStatusId: null,
+      formatId: null,
+      unknownVariant: false,
+      copy: null,
+      faultReductionPercent: null,
+      valueModifier: null,
+      candidateStampIds: null,
+    };
+    await updateStampWithCatalog(userId, stampId, {
+      catalogNumbers: [],
+      catalogPrices: [
+        { catalogEditionId: editionId2023, conditionId, certificateStatusId: null, price: "12.50", currency: "EUR" },
+      ],
+    });
+    const older = (await valuateItemRows(collectionId, [row])).get("copy")!;
+    assert.equal(older.amount, "12.50");
+    assert.equal(older.editionYear, 2023);
+    assert.equal(older.olderEdition, true);
+
+    await updateStampWithCatalog(userId, stampId, {
+      catalogNumbers: [],
+      catalogPrices: [
+        { catalogEditionId: editionId2023, conditionId, certificateStatusId: null, price: "12.50", currency: "EUR" },
+        { catalogEditionId: editionId2024, conditionId, certificateStatusId: null, price: "20.00", currency: "EUR" },
+      ],
+    });
+    const current = (await valuateItemRows(collectionId, [row])).get("copy")!;
+    assert.equal(current.amount, "20.00");
+    assert.equal(current.olderEdition, false);
   });
 });
 

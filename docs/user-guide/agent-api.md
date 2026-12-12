@@ -169,7 +169,9 @@ The `st` is needed: a bare `901` is read as a catalog number, because that is wh
 **It reads a series' catalogue value as the Issues list shows it.** Asked what a series is worth, it
 gets the one figure on the series' row — every stamp on its checklists counted once, even one on two
 of them — with the `~` when a price in it is an estimate and a warning when it is summed from an
-older edition, and each checklist's own total beside it.
+older edition, and each checklist's own total beside it. A copy's catalogue value is flagged the same way when it is read from an
+older edition (`catalogPriceStale`), and a valuation summary says how many copies are
+(`olderEditionCount`).
 
 **It can tell you what needs your attention.** Asked *what is waiting on me today?*, it reads the same
 list as the bell at the top of the app — lots closing within a day, listings that could sell twice,

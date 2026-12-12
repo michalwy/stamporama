@@ -338,6 +338,7 @@ const UNPRICED: CopyValuation = {
   baseAmountDisplay: null,
   catalogNameId: null,
   editionYear: null,
+  olderEdition: false,
   uncertain: false,
   unpriced: true,
   sourceStampId: null,

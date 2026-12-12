@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { useTransition } from "react";
 import type {
   TradeBalanceRead,
@@ -134,6 +135,7 @@ function MeasureRow({
   give,
   receive,
   note,
+  olderEdition = 0,
   verdict,
 }: {
   label: string;
@@ -141,6 +143,8 @@ function MeasureRow({
   give: string;
   receive: string;
   note?: string | null;
+  /** Lines whose figure is read from an older catalogue edition (#3070), marked after the note. */
+  olderEdition?: number;
   verdict: React.ReactNode;
 }) {
   return (
@@ -153,6 +157,7 @@ function MeasureRow({
       <span style={{ display: "flex", alignItems: "baseline", gap: "0.5rem", flexWrap: "wrap" }}>
         {verdict}
         {note && <span style={NOTE}>{note}</span>}
+        {olderEdition > 0 && <StalePriceIcon count={olderEdition} unit={["line", "lines"]} />}
       </span>
     </>
   );
@@ -362,6 +367,7 @@ export function TradeBalanceSummary({
             v.give.ownManual + v.receive.ownManual,
             v.give.ownMissing + v.receive.ownMissing
           )}
+          olderEdition={v.give.ownOlderEdition + v.receive.ownOlderEdition}
           verdict={ownVerdict(v)}
         />
 
@@ -378,6 +384,7 @@ export function TradeBalanceSummary({
               v.give.agreedManual + v.receive.agreedManual,
               v.give.agreedMissing + v.receive.agreedMissing
             )}
+            olderEdition={v.give.agreedOlderEdition + v.receive.agreedOlderEdition}
             verdict={agreedVerdict(v)}
           />
         ) : v.byValue ? (

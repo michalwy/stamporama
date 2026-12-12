@@ -619,9 +619,20 @@ describe("summarizeLotComposition", () => {
       markedLines: 0,
       unconvertibleLines: 0,
       uncertain: false,
+      olderEditionLines: 0,
       catalogValueHigh: null,
       unsettledLines: 0,
     });
+  });
+
+  // #3070: the lines priced from an older catalogue edition are counted, the unpriced ones never.
+  it("counts the priced lines read from an older catalogue edition", () => {
+    const s = summarizeLotComposition([
+      line({ unitValue: 10, olderEdition: true }),
+      line({ unitValue: 5 }),
+      line({ unitValue: null, unpriced: true, olderEdition: true }),
+    ]);
+    assert.equal(s.olderEditionLines, 1);
   });
 
   it("counts a line the catalogue gives no price for apart from the unpriced ones (#1615)", () => {

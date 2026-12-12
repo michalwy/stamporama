@@ -7,6 +7,7 @@ import {
   valuateCopy,
   valuatePiece,
   aggregateHoldings,
+  markOlderEdition,
   aggregateMarketHoldings,
   applyFaultReduction,
   reduceForFaults,
@@ -343,6 +344,7 @@ describe("aggregateHoldings", () => {
     baseAmountDisplay: baseAmount === null ? null : baseAmount.toFixed(2),
     catalogNameId: unpriced ? null : "michel",
     editionYear: unpriced ? null : 2026,
+    olderEdition: false,
     uncertain: false,
     unpriced,
     sourceStampId: null,
@@ -374,6 +376,28 @@ describe("aggregateHoldings", () => {
     assert.equal(total.uncertainCount, 1);
     assert.equal(total.uncertainBaseAmount, "20.00");
     assert.equal(total.baseCurrency, "EUR");
+  });
+
+  // #3070: an older-edition figure is counted, so a total over it can be marked.
+  it("counts the priced copies read from an older edition", () => {
+    const total = aggregateHoldings(
+      [certain(50), { ...certain(20), olderEdition: true }, { ...certain(null, true), olderEdition: true }],
+      "EUR"
+    );
+    assert.equal(total.olderEditionCount, 1);
+    assert.equal(aggregateHoldings([certain(5)], "EUR").olderEditionCount, 0);
+  });
+
+  describe("markOlderEdition (#3070)", () => {
+    const latest = new Map([["michel", 2027]]);
+    it("flags a figure from an edition older than the catalogue's newest", () => {
+      assert.equal(markOlderEdition(certain(10), latest).olderEdition, true);
+    });
+    it("leaves a figure from the newest edition, an unknown catalogue and an unpriced copy", () => {
+      assert.equal(markOlderEdition(certain(10), new Map([["michel", 2026]])).olderEdition, false);
+      assert.equal(markOlderEdition(certain(10), new Map()).olderEdition, false);
+      assert.equal(markOlderEdition(certain(null, true), latest).olderEdition, false);
+    });
   });
 
   // #1560: the total is of the lowered figures, and says how many copies were lowered and by how much.

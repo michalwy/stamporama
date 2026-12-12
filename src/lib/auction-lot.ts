@@ -425,6 +425,8 @@ export interface LotLineValue {
   /** The figure came from the cheapest variant child of an unknown-variant umbrella (#238) — an
    * estimate, rendered with the same `~` + italics vocabulary the issue list uses. */
   uncertain: boolean;
+  /** The figure is read from an older edition of its catalogue (#3070). Absent reads as no. */
+  olderEdition?: boolean;
   /** The top of the line's range when its condition is not settled (#1623) — the highest value over
    * its possible conditions, where {@link unitValue} is the lowest. Absent or equal to
    * {@link unitValue} on a settled line. */
@@ -449,6 +451,8 @@ export interface CatalogueLineValuation {
   /** The figure in the **collection's base** currency, or null when nothing priced it. */
   baseAmount: number | null;
   uncertain: boolean;
+  /** Read from an older edition of its catalogue (#3070). Absent reads as no. */
+  olderEdition?: boolean;
 }
 
 /**
@@ -486,6 +490,8 @@ export function lotLineValueOf(
     mark: unpriced ? (valuation?.mark ?? null) : null,
     unconvertible,
     uncertain: valuation?.uncertain ?? false,
+    // Only when it is so (#3070), as the optional fields below are.
+    ...(!unpriced && valuation?.olderEdition ? { olderEdition: true } : {}),
   };
 }
 
@@ -590,6 +596,7 @@ export function lotLineRangeOf(
     mark: null,
     unconvertible: false,
     uncertain: priced.some((value) => value.uncertain),
+    ...(priced.some((value) => value.olderEdition) ? { olderEdition: true } : {}),
     conditionUnsettled: unsettled,
     unpricedConditions,
   };
@@ -643,6 +650,8 @@ export interface LotCompositionValue {
   unconvertibleLines: number;
   /** Whether any line contributing to the total is a lowest-variant estimate. */
   uncertain: boolean;
+  /** Lines contributing to the total whose figure is read from an older catalogue edition (#3070). */
+  olderEditionLines: number;
   /**
    * The top of the range when a line's condition is not settled (#1623) — the sum of each line's
    * highest figure, where {@link catalogValue} sums the lowest. **Null when the value is one figure**,
@@ -669,6 +678,7 @@ export function summarizeLotComposition(lines: LotLineValue[]): LotCompositionVa
   let markedLines = 0;
   let unconvertibleLines = 0;
   let uncertain = false;
+  let olderEditionLines = 0;
   let totalHigh = 0;
   let unsettledLines = 0;
 
@@ -684,6 +694,7 @@ export function summarizeLotComposition(lines: LotLineValue[]): LotCompositionVa
     total += line.unitValue * count;
     totalHigh += (line.unitValueHigh ?? line.unitValue) * count;
     if (line.uncertain) uncertain = true;
+    if (line.olderEdition) olderEditionLines++;
   }
 
   const catalogValue = valued > 0 ? money(total) : null;
@@ -696,6 +707,7 @@ export function summarizeLotComposition(lines: LotLineValue[]): LotCompositionVa
     markedLines,
     unconvertibleLines,
     uncertain,
+    olderEditionLines,
     catalogValueHigh: high !== null && high !== catalogValue ? high : null,
     unsettledLines,
   };

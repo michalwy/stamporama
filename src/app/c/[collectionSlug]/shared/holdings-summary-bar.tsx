@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "./stale-price-icon";
 import { markedCopiesNote } from "@/lib/catalog-price-mark";
 import { useState } from "react";
 import { costBasisCopyCount, type HoldingsSummary } from "@/lib/valuation";
@@ -757,6 +758,8 @@ function CatalogValueRow({
         currency={total.baseCurrency}
         style={headline ? HEADLINE_AMOUNT_STYLE : AMOUNT_STYLE}
       />
+      {/* Some of it read from an older catalogue edition (#3070). */}
+      {total.olderEditionCount > 0 && <StalePriceIcon count={total.olderEditionCount} of={total.pricedCount} />}
       <span style={NOTE_STYLE}>
         {/* How many copies are in scope, first in the note because it is the plainest thing the
             row can say and the one the toolbar above it cannot (#845). */}

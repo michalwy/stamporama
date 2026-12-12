@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { CollectionAreaData } from "@/lib/areas";
@@ -356,6 +357,10 @@ function LotCompositionFooter({ lot }: { lot: AuctionLotDetailView }) {
           {lot.currency}
         </span>
       </Tooltip>
+      {/* Some of it read from an older catalogue edition (#3070). */}
+      {lot.catalogValue !== null && lot.catalogOlderEditionLines > 0 && (
+        <StalePriceIcon count={lot.catalogOlderEditionLines} of={lot.catalogPricedLines} unit={["line", "lines"]} />
+      )}
       {/* #498 — inline here rather than stacked: the footing is one line of small print, and a
           second line under one figure in it would break the row it shares with the gaps. */}
       <BaseAmount amount={lot.catalogValue} rate={lot.baseRate} baseCurrency={lot.baseCurrency} />

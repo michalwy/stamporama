@@ -36,6 +36,7 @@ function catalogue(amount: number | null, currency = "EUR", rate: number | null 
     baseAmountDisplay: baseAmount === null ? null : baseAmount.toFixed(2),
     catalogNameId: priced ? "cat-michel" : null,
     editionYear: priced ? 2026 : null,
+    olderEdition: false,
     uncertain: false,
     unpriced: !priced,
     mark: null,

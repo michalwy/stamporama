@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { markedCopiesNote } from "@/lib/catalog-price-mark";
 import type { OffersSummary } from "@/lib/offers";
 import { usePersistedFlag } from "@/app/c/[collectionSlug]/shared/use-persisted-flag";
@@ -343,6 +344,10 @@ export function OffersSummaryBar({
             <span style={AMOUNT_STYLE}>
               {holdings.totalBaseAmount} {holdings.baseCurrency}
             </span>
+            {/* Some of it read from an older catalogue edition (#3070). */}
+            {holdings.olderEditionCount > 0 && (
+              <StalePriceIcon count={holdings.olderEditionCount} of={holdings.pricedCount} />
+            )}
             <span style={NOTE_STYLE}>
               {holdings.pricedCount} priced
               {valuationNotes.length > 0 ? ` · ${valuationNotes.join(" · ")}` : ""}

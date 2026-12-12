@@ -712,6 +712,10 @@ export interface AgentCopyValue {
   /** The copy links to a base stamp with variants, so the figure is the **lowest** of its priced
    *  variants rather than a price for this piece (#238/#616) — an estimate, and marked as one. */
   readonly uncertain?: boolean;
+  /** The figure is read from an **older edition** of its catalogue than the newest one the collection
+   *  has (#3070) — the same flag `list_stamps` gives a stamp's main price. A newer price may need
+   *  recording. */
+  readonly catalogPriceStale?: boolean;
   /** The copy is a **piece** — several stamps on it, or a format on cover or on piece — so the figure
    *  is computed by its valuation method from its stamps' prices (#2359), not read off one catalogue
    *  cell. Absent on every catalogue figure. */
@@ -770,6 +774,8 @@ export interface CopyValueRow {
    *  frozen trade figure's reason below. */
   readonly mark?: CatalogPriceMark | null;
   readonly uncertain: boolean;
+  /** Read from an older catalogue edition (#3070). Optional: a trade's frozen figure records none. */
+  readonly olderEdition?: boolean;
   /** Optional because a trade's frozen figure is shaped like this too and records no such answer. */
   readonly piece?: PieceValuation | null;
   /** Optional for the same reason: a frozen trade figure records no reduction of its own. */
@@ -876,6 +882,7 @@ export function copyValue(row: CopyValueRow): AgentCopyValue {
     unpriced: row.unpriced || undefined,
     catalogueMark: row.mark ?? undefined,
     uncertain: row.uncertain || undefined,
+    catalogPriceStale: row.olderEdition || undefined,
     piece: row.piece ? agentPieceValue(row.piece) : undefined,
     faultReductionPercent: row.faultReduction?.percent,
     fullAmount: row.faultReduction?.fullAmount,
@@ -1157,6 +1164,8 @@ export interface AgentCatalogueTotal {
   /** Priced copies lowered for their faults (#1560), and what that took off {@link total}. */
   readonly faultReducedCount: number;
   readonly faultReductionTotal: string;
+  /** Priced copies whose figure is read from an older catalogue edition (#3070). */
+  readonly olderEditionCount: number;
 }
 
 /**
@@ -1228,6 +1237,7 @@ export interface HoldingsSummaryRow {
   readonly uncertainBaseAmount: string;
   readonly faultReducedCount: number;
   readonly faultReductionBaseAmount: string;
+  readonly olderEditionCount: number;
   readonly market: {
     readonly totalBaseAmount: string;
     readonly valuedCount: number;
@@ -1275,6 +1285,7 @@ export function valuationSummary(row: HoldingsSummaryRow): AgentValuationSummary
       uncertainTotal: row.uncertainBaseAmount,
       faultReducedCount: row.faultReducedCount,
       faultReductionTotal: row.faultReductionBaseAmount,
+      olderEditionCount: row.olderEditionCount,
     },
     market: {
       total: row.market.totalBaseAmount,

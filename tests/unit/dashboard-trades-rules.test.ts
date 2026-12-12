@@ -126,10 +126,12 @@ function side(over: Partial<TradeSideTotals>): TradeSideTotals {
     ownMissing: 0,
     ownUncertain: 0,
     ownManual: 0,
+    ownOlderEdition: 0,
     agreed: 0,
     agreedMissing: 0,
     agreedUncertain: 0,
     agreedManual: 0,
+    agreedOlderEdition: 0,
     ...over,
   };
 }

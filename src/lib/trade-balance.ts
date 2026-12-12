@@ -69,11 +69,15 @@ export interface TradeLineValue {
   ownUncertain: boolean;
   /** The own figure is the collector's own typed number, never a catalog one. */
   ownManual: boolean;
+  /** The own figure is read from an older edition of its catalogue (#3070) — live lines only; a
+   *  frozen line is the agreement as it was made and is not re-judged. Absent reads as no. */
+  ownOlderEdition?: boolean;
   /** Agreed valuation per piece, in the **trade's** currency. Null on every line of a trade that
    *  names no agreed catalog, and on one the agreed catalog does not price. */
   agreed: number | null;
   agreedUncertain: boolean;
   agreedManual: boolean;
+  agreedOlderEdition?: boolean;
   /** What became of this line (#642). It changes **no figure above it**: the agreement is what it is,
    *  and a struck-off line simply drops out of the realised sums below. */
   fulfillment: TradeFulfillment;
@@ -93,11 +97,14 @@ export interface TradeSideTotals {
   ownUncertain: number;
   /** Lines valued from the collector's own typed figure rather than from a catalog. */
   ownManual: number;
+  /** Valued lines whose own figure is read from an older catalogue edition (#3070). */
+  ownOlderEdition: number;
   /** Agreed valuation, trade currency, quantities counted. */
   agreed: number;
   agreedMissing: number;
   agreedUncertain: number;
   agreedManual: number;
+  agreedOlderEdition: number;
 }
 
 const EMPTY_SIDE: TradeSideTotals = {
@@ -107,10 +114,12 @@ const EMPTY_SIDE: TradeSideTotals = {
   ownMissing: 0,
   ownUncertain: 0,
   ownManual: 0,
+  ownOlderEdition: 0,
   agreed: 0,
   agreedMissing: 0,
   agreedUncertain: 0,
   agreedManual: 0,
+  agreedOlderEdition: 0,
 };
 
 /** Sum one side's lines. Missing figures are **counted, never assumed** — see `ownMissing`. */
@@ -125,6 +134,7 @@ export function summariseTradeSide(values: readonly TradeLineValue[]): TradeSide
       totals.own += v.own * v.quantity;
       if (v.ownUncertain) totals.ownUncertain += 1;
       if (v.ownManual) totals.ownManual += 1;
+      if (v.ownOlderEdition) totals.ownOlderEdition += 1;
     }
     if (v.agreed === null) {
       totals.agreedMissing += 1;
@@ -132,6 +142,7 @@ export function summariseTradeSide(values: readonly TradeLineValue[]): TradeSide
       totals.agreed += v.agreed * v.quantity;
       if (v.agreedUncertain) totals.agreedUncertain += 1;
       if (v.agreedManual) totals.agreedManual += 1;
+      if (v.agreedOlderEdition) totals.agreedOlderEdition += 1;
     }
   }
   totals.own = round2(totals.own);

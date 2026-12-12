@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { NO_CONDITION } from "@/lib/piece-condition";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -226,6 +227,11 @@ export function NewOfferCopiesPanel({
             label={`Catalogue · ${baseCurrency}`}
             value={catalogue.amount === null ? "—" : `${catalogue.uncertain ? "~" : ""}${catalogue.amount}`}
             note={catalogue.unpricedCount > 0 ? `${catalogue.unpricedCount} unpriced` : undefined}
+            marker={
+              catalogue.olderEditionCount > 0 ? (
+                <StalePriceIcon count={catalogue.olderEditionCount} of={summary.count - catalogue.unpricedCount} />
+              ) : undefined
+            }
           />
         </Tooltip>
         <Tooltip content={costHint}>
@@ -431,6 +437,12 @@ function GroupHeader({
           <span style={{ color: "var(--color-text-primary)", fontWeight: 600 }}>
             {catalogue.amount === null ? "—" : `${catalogue.uncertain ? "~" : ""}${catalogue.amount} ${baseCurrency}`}
           </span>
+          {catalogue.olderEditionCount > 0 && (
+            <>
+              {" "}
+              <StalePriceIcon count={catalogue.olderEditionCount} of={summary.count - catalogue.unpricedCount} />
+            </>
+          )}
         </span>
         <span style={{ color: MUTED }}>
           {cost.opening ? "Cost incl. opening value" : "Cost"}{" "}
@@ -454,17 +466,21 @@ function SummaryFigure({
   value,
   note,
   estimated = false,
+  marker,
 }: {
   label: string;
   value: string;
   note?: string;
   estimated?: boolean;
+  /** Drawn right after the figure — the older-edition marker (#3070). */
+  marker?: React.ReactNode;
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.1rem" }}>
       <span style={LABEL}>{label}</span>
       <span style={{ display: "flex", alignItems: "baseline", gap: "0.375rem" }}>
         <span style={{ ...FIGURE, ...(estimated ? COST_ESTIMATE_STYLE : {}) }}>{value}</span>
+        {marker}
         {note && <span style={{ fontSize: "0.75rem", color: MUTED }}>{note}</span>}
       </span>
     </div>

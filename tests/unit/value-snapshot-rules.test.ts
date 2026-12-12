@@ -45,6 +45,7 @@ describe("holdingsSnapshotFields", () => {
     uncertainCount: 1,
     uncertainBaseAmount: "10.00",
     faultReducedCount: 0,
+    olderEditionCount: 0,
     faultReductionBaseAmount: "0.00",
     cost: { baseCurrency: "PLN", totalCostBasis: "80.00", knownCount: 5, pendingCount: 1, noneCount: 1, noOpeningValueCount: 0 },
     // #1324: never in the acquisition cost or its counts, but its copies are still held.

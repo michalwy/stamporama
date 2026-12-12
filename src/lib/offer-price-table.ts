@@ -687,6 +687,8 @@ export interface PriceFigureSet {
     totalBaseAmount: string;
     faultReductionBaseAmount: string;
     faultReducedCount: number;
+    /** Priced copies read from an older catalogue edition (#3070). Absent reads as none. */
+    olderEditionCount?: number;
     market: { valuedCount: number; totalBaseAmount: string; noEvidenceCount: number };
   };
   /** The set's COST (#1736), base currency. */
@@ -707,6 +709,10 @@ export interface OfferPriceFigureSummary {
   catalogFullPrice: string | null;
   catalogUnpricedSets: number;
   catalogFaultReducedCount: number;
+  /** Copies behind {@link catalogPrice} read from an older catalogue edition (#3070), and how many
+   *  copies it was taken over — the marker's count and what it is out of. */
+  catalogOlderEditionCount: number;
+  catalogPricedCopies: number;
   /** Estimated value per set — the suggestion (#1829) — over the sets whose every stamp has one
    *  (#3047). */
   suggestedPrice: string | null;
@@ -759,11 +765,15 @@ export function offerPriceFigures(
   let valuedSets = 0;
   let sumSetReduction = 0;
   let faultReducedCount = 0;
+  let olderEditionCount = 0;
+  let pricedCopies = 0;
   for (const s of sets) {
     if (s.holdings.pricedCount === 0) continue;
     sumSetCV += Number(s.holdings.totalBaseAmount);
     sumSetReduction += Number(s.holdings.faultReductionBaseAmount);
     faultReducedCount += s.holdings.faultReducedCount;
+    olderEditionCount += s.holdings.olderEditionCount ?? 0;
+    pricedCopies += s.holdings.pricedCount;
     valuedSets++;
   }
   const catalogPrice = valuedSets > 0 ? inOffer(sumSetCV / valuedSets) : null;
@@ -800,6 +810,8 @@ export function offerPriceFigures(
     catalogFullPrice,
     catalogUnpricedSets: sets.length - valuedSets,
     catalogFaultReducedCount: faultReducedCount,
+    catalogOlderEditionCount: olderEditionCount,
+    catalogPricedCopies: pricedCopies,
     suggestedPrice,
     suggestedEstimate:
       estimate && suggestedPrice !== null

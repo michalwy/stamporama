@@ -46,6 +46,7 @@ import {
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { FaultReductionMark } from "@/app/c/[collectionSlug]/shared/fault-reduction-mark";
 import { faultReductionHint } from "@/lib/fault-reduction";
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { ValueModifierMark } from "@/app/c/[collectionSlug]/shared/value-modifier-mark";
 import { valueModifierHint } from "@/lib/value-modifier";
 import {
@@ -462,30 +463,36 @@ export function CopyValue({
       </span>
     </span>
   );
-  if (onSetPrice) {
-    return (
-      <Tooltip content={`${title} — click to edit`} align="end">
-        <button
-          type="button"
-          onClick={onSetPrice}
-          style={{
-            background: "none",
-            border: "none",
-            padding: 0,
-            cursor: "pointer",
-            textDecoration: "underline dotted",
-            textUnderlineOffset: "0.2em",
-          }}
-        >
-          {inner}
-        </button>
-      </Tooltip>
-    );
-  }
-  return (
+  const value = onSetPrice ? (
+    <Tooltip content={`${title} — click to edit`} align="end">
+      <button
+        type="button"
+        onClick={onSetPrice}
+        style={{
+          background: "none",
+          border: "none",
+          padding: 0,
+          cursor: "pointer",
+          textDecoration: "underline dotted",
+          textUnderlineOffset: "0.2em",
+        }}
+      >
+        {inner}
+      </button>
+    </Tooltip>
+  ) : (
     <Tooltip content={title} align="end">
       {inner}
     </Tooltip>
+  );
+  // Read from an older catalogue edition (#3070): the stamps list's marker, beside the figure and
+  // outside its hover so the two tooltips never nest.
+  if (!v.olderEdition) return value;
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+      {value}
+      <StalePriceIcon />
+    </span>
   );
 }
 
