@@ -34,6 +34,7 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { usesPlatformCatalogue } from "@/lib/platform-modules";
 import { itemRowOrder, listingItemGaps } from "@/lib/offer-item-gaps";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
+import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { Icon } from "@/app/icons";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collectionSlug]/shared/umbrella-prices-question";
@@ -171,8 +172,8 @@ const LINK: React.CSSProperties = {
 };
 
 /**
- * The list is one grid with four columns — **Stamp**, **Cond.**, **Colnect**, and the row's own
- * actions — under a header that names them (#3076). Each row is a `subgrid` box spanning all four,
+ * The list is one grid with five columns — the copies' **photo**, **Stamp**, **Cond.**, **Colnect**,
+ * and the row's own actions — under a header that names them (#3076). Each row is a `subgrid` box spanning all four,
  * so the columns line up down the whole list while the row keeps a box of its own to draw its rule
  * on and to hold the lines that span it (the parent line, an error). The stamp column takes what is
  * left and is the only one that gives way; Colnect is at least as wide as its widest row, so its
@@ -183,9 +184,13 @@ const LIST: React.CSSProperties = {
   padding: 0,
   listStyle: "none",
   display: "grid",
-  gridTemplateColumns: "minmax(0, 1.4fr) max-content minmax(max-content, 1fr) max-content",
+  gridTemplateColumns: "max-content minmax(0, 1.4fr) max-content minmax(max-content, 1fr) max-content",
   alignItems: "center",
 };
+
+/** The row's picture: big enough to tell two stamps of a set apart, small enough to keep a row one
+ *  line high (#3076). */
+const ROW_PHOTO_SIZE = "2.75rem";
 
 /** One row of that grid, on the grid's own tracks. */
 const ROW: React.CSSProperties = {
@@ -498,6 +503,17 @@ export function OfferPlatformItemsCard({
   /** One of the row's own copies, which is what the dialog is opened over. Null where the offer
    *  holds none for that stamp — nothing to edit from, and the action is simply absent. */
   const editableStamp = (item: OfferPlatformItem) => copyByStamp.get(item.stampId) ?? null;
+  /** Every photo of the copies a row stands for (#3076), keyed as the rows are — `stamp × condition`
+   *  — front and back of the first copy first. */
+  const photosByRow = useMemo(() => {
+    const map = new Map<string, ItemListItem["photos"]>();
+    for (const copy of copies) {
+      if (copy.photos.length === 0) continue;
+      const key = `${copy.stampId}|${copy.conditionId}`;
+      map.set(key, [...(map.get(key) ?? []), ...copy.photos]);
+    }
+    return map;
+  }, [copies]);
   const { collectionSlug } = useParams<{ collectionSlug: string }>();
   const [editStampItem, setEditStampItem] = useState<ItemListItem | null>(null);
   const [stampError, setStampError] = useState<string | undefined>();
@@ -918,6 +934,7 @@ export function OfferPlatformItemsCard({
                   : {}),
               }}
             >
+              <span style={HEAD_CELL} />
               <span style={HEAD_CELL}>Stamp</span>
               <span style={HEAD_CELL}>Cond.</span>
               <span style={HEAD_CELL}>Colnect</span>
@@ -1074,6 +1091,18 @@ export function OfferPlatformItemsCard({
                       )}
                     </span>
                   )}
+
+                  {/* The row's **photos** (#3076, the owner, 2026-12-12): every picture of the offer's
+                      copies this row stands for, the first shown and the rest a click away — the
+                      stamp is told apart from its neighbours by eye long before its number is read. */}
+                  <span style={{ ...CELL, paddingRight: 0 }}>
+                    <PhotoThumb
+                      collectionId={collectionId}
+                      photos={photosByRow.get(rowKey) ?? []}
+                      reserveWhenEmpty
+                      size={ROW_PHOTO_SIZE}
+                    />
+                  </span>
 
                   {/* **Stamp**: every number the stamp carries, each naming its catalogue (#423) —
                       the leading one as the row's chip, the others small — then what the row is

@@ -1369,7 +1369,8 @@ the stamp itself and not about where it is being sold.
 
 The card lists the offer's stamps as a table — one line per **stamp and condition**,
 since that is what the marketplace pages are keyed on, with a `×3` where several copies of the offer
-share a row. The columns are **Stamp**, **Cond.** — the same coloured
+share a row. Each row starts with a **photo** of its copies — click it to see it large, and to step
+through the other copies' pictures — then come the columns **Stamp**, **Cond.** — the same coloured
 [condition chip](collections.md#condition-and-certificate-colours) the copies list draws, saying the condition's
 abbreviation with its full name on hover — **Colnect**, and a last column with the row's catalog-value
 gap and its **⋯** menu. Each column lines up down the list, so a batch of rows is worked straight down
