@@ -14,7 +14,19 @@ describe("the Colnect price filter (#3041)", () => {
   it("offers every Colnect state but not-colnect, the reads' answers first", () => {
     assert.deepEqual(
       LISTING_COLNECT_FILTERS.map((f) => f.value),
-      ["not-read", "no-offers", "some-stamps", "every-stamp", "lowest-outlier", "not-linked", "variant-unknown", "unclear"]
+      [
+        "no-warnings",
+        "any-warning",
+        "not-read",
+        "no-offers",
+        "some-stamps",
+        "every-stamp",
+        "lowest-outlier",
+        "lowest-set-like",
+        "not-linked",
+        "variant-unknown",
+        "unclear",
+      ]
     );
   });
 
@@ -45,5 +57,32 @@ describe("the Colnect price filter (#3041)", () => {
       ["c", { state: "some-stamps", outlier: true }],
     ]);
     assert.deepEqual(offersInColnectState(states, "lowest-outlier"), ["b", "c"]);
+  });
+
+  it("keeps the offers whose lowest may be a set (#3085)", () => {
+    const states = new Map<string, ListingColnectFacts>([
+      ["a", { state: "every-stamp", outlier: false, setLike: true }],
+      ["b", { state: "every-stamp", outlier: true }],
+    ]);
+    assert.deepEqual(offersInColnectState(states, "lowest-set-like"), ["a"]);
+    assert.equal(readListingColnectFilter("lowest-set-like"), "lowest-set-like");
+  });
+
+  it("splits the read offers into no warnings and any warning (#3086)", () => {
+    const states = new Map<string, ListingColnectFacts>([
+      ["clean", { state: "every-stamp", outlier: false, setLike: false }],
+      ["none", { state: "no-offers", outlier: false }],
+      ["part", { state: "some-stamps", outlier: false }],
+      ["outlier", { state: "every-stamp", outlier: true }],
+      ["set", { state: "some-stamps", outlier: false, setLike: true }],
+      ["both", { state: "every-stamp", outlier: true, setLike: true }],
+      ["unread", { state: "not-read", outlier: false }],
+      ["unlinked", { state: "not-linked", outlier: false }],
+      ["unclear", { state: "unclear", outlier: false }],
+    ]);
+    assert.deepEqual(offersInColnectState(states, "no-warnings"), ["clean", "none", "part"]);
+    assert.deepEqual(offersInColnectState(states, "any-warning"), ["outlier", "set", "both"]);
+    assert.equal(readListingColnectFilter("no-warnings"), "no-warnings");
+    assert.equal(readListingColnectFilter("any-warning"), "any-warning");
   });
 });

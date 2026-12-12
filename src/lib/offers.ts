@@ -248,7 +248,7 @@ import {
 } from "./colnect-market";
 import type { OfferColnectMarket } from "./colnect-market-rules";
 import { colnectPricingFacts } from "./pricing-facts";
-import { outlyingStamps } from "./pricing-strategy";
+import { outlyingStamps, setLikeStamps } from "./pricing-strategy";
 import { offersInColnectState, type ListingColnectFacts, type ListingColnectFilter } from "./listing-colnect-filter";
 
 // Server-side domain logic for **offer-owned composition** (ADR-0013, supersedes ADR-0012 §1–§2).
@@ -4971,8 +4971,13 @@ async function offersColnectStates(
   for (const { offer, input } of inputs) {
     const blockers = listingBlockersFor(offer.sets, COLNECT_PLATFORM_MODULE, labeller, conditionMap, catalogIds, "ready");
     const facts = colnectPricingFacts(buildOfferColnectMarket(input, names), blockers);
-    // The row's *lowest is an outlier* chip (#3039), at its default threshold.
-    states.set(offer.id, { state: facts.state, outlier: outlyingStamps({ colnectStamps: facts.stamps }).length > 0 });
+    // The row's *lowest is an outlier* chip (#3039), at its default threshold, and its *may be a set*
+    // chip (#3085) — each only while the collector has not settled it.
+    states.set(offer.id, {
+      state: facts.state,
+      outlier: outlyingStamps({ colnectStamps: facts.stamps }).length > 0,
+      setLike: setLikeStamps({ colnectStamps: facts.stamps }).length > 0,
+    });
   }
   return states;
 }

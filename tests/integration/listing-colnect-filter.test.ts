@@ -4,7 +4,7 @@ import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/items";
 import { addOfferSet, clearOfferPrices, createOffer, listPreparingOffers } from "../../src/lib/offers";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
-import { recordColnectMarketRead } from "../../src/lib/colnect-market";
+import { recordColnectMarketRead, setColnectMarketVerdict } from "../../src/lib/colnect-market";
 
 // The Listing screen's Colnect price filter and Clear prices (#3041): the filter narrows to the
 // offers on Colnect whose price is in one state — the state a pricing strategy reads — across every
@@ -134,6 +134,29 @@ describe("the Listing screen's Colnect price filter and Clear prices (#3041)", (
     // The first page's tab counts follow the filter.
     const page = await listPreparingOffers(userId, collectionId, { colnect: "no-offers", states: ["preparing", "ready"] });
     assert.deepEqual(page.counts, { preparing: 0, ready: 1, review: 0 });
+  });
+
+  it("splits the read offers into no warnings and any warning, a settled chip moving one across (#3086)", async () => {
+    const clean = await offer([linked]);
+    await recordColnectMarketRead(userId, clean, read({ "101": [listing("0.90"), listing("1.40")] }));
+    const setLike = await offer([linked]);
+    const set = { ...listing("0.50"), saleCode: `set-${ts}`, note: "Set of 8 stamps" };
+    await recordColnectMarketRead(userId, setLike, read({ "101": [set, listing("1.40"), listing("1.60")] }));
+    const outlier = await offer([linked]);
+    await recordColnectMarketRead(userId, outlier, read({ "101": [listing("0.05"), listing("1.40"), listing("1.60")] }));
+    const notRead = await offer([linked]);
+
+    const noWarnings = await ids({ colnect: "no-warnings" });
+    const anyWarning = await ids({ colnect: "any-warning" });
+    assert.ok(noWarnings.includes(clean));
+    assert.ok(![setLike, outlier, notRead].some((id) => noWarnings.includes(id)));
+    assert.deepEqual([setLike, outlier].every((id) => anyWarning.includes(id)), true);
+    assert.ok(![clean, notRead].some((id) => anyWarning.includes(id)));
+    assert.deepEqual(await ids({ colnect: "lowest-set-like" }), [setLike]);
+
+    await setColnectMarketVerdict(userId, setLike, set.saleCode, "out");
+    assert.ok((await ids({ colnect: "no-warnings" })).includes(setLike));
+    assert.ok(!(await ids({ colnect: "any-warning" })).includes(setLike));
   });
 
   it("clears the price of the offers being prepared, and names the Ready and the unpriced ones", async () => {
