@@ -112,3 +112,49 @@ export function variantGridRestriction(
     formatId: formatId || null,
   };
 }
+
+/** One catalogue value already on file for the stamp, as the quick-price context reports it
+ * (`QuickCatalogPriceReference`) — only the parts the intake step's *on file* list reads (#3115). */
+export interface CatalogValueOnFile {
+  catalogNameId: string;
+  editionYear: number;
+  price: string;
+  mark: string | null;
+  currency: string;
+  isTarget: boolean;
+  sameAxes: boolean;
+}
+
+/**
+ * The values on file the intake step lists under its field (#3115), split the way the list draws
+ * them: those for the condition × certificate being answered (at the single) first, then the rest.
+ *
+ * The row the field itself reads — the primary catalogue's latest edition on the same axes — is left
+ * out: it is already in the input, prefilled, so listing it would offer to type a figure over itself.
+ * Order within each part is the context's, newest edition first.
+ */
+export function splitValuesOnFile<T extends CatalogValueOnFile>(
+  values: readonly T[],
+  primaryCatalogNameId: string
+): { same: T[]; other: T[] } {
+  const same: T[] = [];
+  const other: T[] = [];
+  for (const v of values) {
+    if (v.isTarget && v.catalogNameId === primaryCatalogNameId) continue;
+    (v.sameAxes ? same : other).push(v);
+  }
+  return { same, other };
+}
+
+/**
+ * Whether a value on file can be typed into the field by *Use* (#3115). The field writes the
+ * primary catalogue in its own currency, so a figure in another currency is shown for reference
+ * only — copying 12 EUR in as 12 PLN would be a wrong number that looks right. A mark (`-`, `?`)
+ * says the catalogue gives no price, which carries no currency, so it can always be taken.
+ */
+export function canUseValueOnFile(
+  value: Pick<CatalogValueOnFile, "mark" | "currency">,
+  fieldCurrency: string
+): boolean {
+  return value.mark != null || value.currency === fieldCurrency;
+}
