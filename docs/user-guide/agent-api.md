@@ -654,7 +654,7 @@ does it, so the listing and the links use it straight away. Two things hold:
 
 - **One item-ID belongs to one stamp.** An ID another of your stamps already has is refused, and the
   assistant is told which stamp that is. If the ID sits on the wrong stamp, it has to be taken off
-  there first — the assistant never moves it on its own.
+  there first, or moved from it in one step (below) — the assistant never just takes it over.
 - **A change or a removal names the ID it replaced**, so you can see what was there and put it back
   on the stamp's screen.
 
@@ -668,9 +668,18 @@ reading a stamp says `colnectAsParent` on a flagged one. While such a variant ha
 own, listing, the Colnect market read and pricing strategies use its parent's item. A stamp with no
 parent cannot be flagged.
 
+**Moving an item-ID to the right stamp.** When an item-ID sits on the wrong stamp — typically put on
+a stamp with variants when Colnect's item is really one of those variants — the assistant can move it
+in one step: it is taken off the one stamp and put on the other together, so it is never left on
+neither. It is moved only to a stamp with no item-ID yet (or this same one), and never replaces a
+different one. If variants of the stamp it came from are flagged **on Colnect as its parent item**
+and have no item-ID of their own, the assistant is told which ones: they were listed under the moved
+item-ID and now find none on their parent.
+
 **Linking many stamps to Colnect at once.** When the assistant lists your stamps it sees each one's
 Colnect item-ID, and it can ask for only the stamps that have none yet, so it no longer has to open
-them one by one. It can also hand Stamporama a batch of Colnect items — each item-ID with the
+them one by one — and for only the stamps with no variants of their own, which leaves out the parent
+stamps that usually carry no item-ID. It can also hand Stamporama a batch of Colnect items — each item-ID with the
 catalogue numbers Colnect prints for it, such as `Mi:PL 301, Sn:PL 250` — and get back, for each
 item, which stamp it is. The matching is the same as when you match a Colnect page with the Colnect
 Assistant, so it uses your Colnect catalogue mappings. Each item comes back as one of:

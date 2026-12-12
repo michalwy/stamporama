@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "../../db";
-import { clearColnectMatch, confirmColnectMatch, findColnectIdHolders, matchColnectItems } from "../../colnect";
+import { clearColnectMatch, confirmColnectMatch, findColnectIdHolders, matchColnectItems, moveColnectMatch } from "../../colnect";
 import { checkBatchSize, parsePairFields, refusalOf, refused } from "../batch";
 import {
   COLNECT_MATCH_EXAMPLE,
@@ -25,6 +25,13 @@ import {
   type AgentColnectIdBatch,
   type AgentColnectIdPairAnswer,
   type AgentColnectIdWrite,
+  colnectMoveNothingToMove,
+  colnectMoveOvertaken,
+  colnectMoveSameStamp,
+  colnectMoveTargetHasId,
+  type AgentColnectMove,
+  type AgentColnectMoveStamp,
+  type ColnectIdHolder,
 } from "../colnect-ids";
 import { invalidRequest, isApiError } from "../errors";
 import { optionalBoolean, optionalString, requiredString, stringList } from "../params";
@@ -394,4 +401,101 @@ export const matchColnectIdsOperation: Operation = {
     description: `\`applied\` (false on a preview), the counts \`matches\`, \`written\`, \`alreadyLinked\`, \`conflicts\`, \`misses\` and \`refused\`, and \`entries\` in the order sent, each with its \`index\`, \`colnectId\` and \`status\`: \`match\` (would be written), \`written\` (on apply), \`already_linked\`, \`conflict\` or \`miss\` with a \`reason\`, or \`refused\` with the sentence and the \`entry\` as sent. A conflict's reason is \`stamp_has_other_id\` (the stamp carries another ID — its \`colnectId\`), \`several_stamps\` (\`candidates\`, at most ${MAX_MATCH_CANDIDATES}, and \`candidateCount\`), \`numbers_disagree\` (the codes reach one stamp but another of its numbers differs — \`disagreeing\`), \`id_used_elsewhere\` (\`heldBy\` already carries this ID), \`repeated_id\` or \`stamp_matched_twice\` (\`earlierIndex\` names the entry answered first). A miss's reason is \`no_stamp\` or \`no_known_catalogue\` (no code is in a catalogue the collection keeps). A stamp is \`stampId\`, \`stampNo\`, \`name\`, \`catalogNumbers\` and its current \`colnectId\`; \`unmapped\` lists codes in catalogues the collection does not keep, \`unread\` codes that could not be read.`,
   },
   handler: async (context, params) => matchColnectIds(context, params),
+};
+
+// ── move_colnect_id (#3103) ────────────────────────────────────────────────
+
+// **An ID moved from one stamp to another in one write** — the umbrella's ID onto its variant, in the
+// owner's example. The refusals are pure in `colnect-ids.ts`; the write is `moveColnectMatch`, one
+// transaction, so the ID is on one of the two stamps whatever happens. Nothing else about either
+// stamp is touched.
+
+async function moveColnectId(context: OperationContext, params: ParsedParams): Promise<AgentColnectMove> {
+  const [fromId] = await resolveStampRefs(context, [requiredString(params, "from_stamp")], "from_stamp");
+  const [toId] = await resolveStampRefs(context, [requiredString(params, "to_stamp")], "to_stamp");
+  if (fromId === toId) throw colnectMoveSameStamp();
+
+  const select = { id: true, colnectId: true } as const;
+  const [source, target] = await Promise.all([
+    prisma.stamp.findUniqueOrThrow({ where: { id: fromId }, select }),
+    prisma.stamp.findUniqueOrThrow({ where: { id: toId }, select }),
+  ]);
+  const labels = await loadStampLabels(context, [fromId, toId]);
+  const holder = (stampId: string): ColnectIdHolder => ({
+    stampId,
+    name: labels.get(stampId)?.name ?? null,
+    catalogNumbers: labels.get(stampId)?.catalogNumbers ?? [],
+  });
+
+  if (source.colnectId === null) throw colnectMoveNothingToMove(holder(fromId), target.colnectId);
+  const colnectId = source.colnectId;
+  if (target.colnectId !== null && target.colnectId !== colnectId) {
+    throw colnectMoveTargetHasId(holder(toId), target.colnectId, colnectId);
+  }
+
+  const moved = await moveColnectMatch(context.ownerId, context.collectionId, {
+    colnectId,
+    fromStampId: fromId,
+    toStampId: toId,
+  });
+  if (!moved) throw colnectMoveOvertaken();
+
+  // The source's variants listed on Colnect under its ID (#3053) lose it with the move: say so.
+  const flagged = await prisma.stamp.findMany({
+    where: {
+      collectionId: context.collectionId,
+      parentId: fromId,
+      colnectAsParent: true,
+      colnectId: null,
+      id: { not: toId },
+    },
+    select: { stampNo: true },
+    orderBy: { stampNo: "asc" },
+  });
+
+  const named = (stampId: string): AgentColnectMoveStamp => ({
+    stampId,
+    stampNo: stampNoOf(labels, stampId),
+    catalogNumbers: labels.get(stampId)?.catalogNumbers ?? [],
+  });
+  return {
+    status: "moved",
+    colnectId,
+    from: named(fromId),
+    to: named(toId),
+    ...(flagged.length > 0 ? { parentItemVariants: flagged.map((row) => row.stampNo) } : {}),
+  };
+}
+
+const STAMP_REF_TAIL = STAMP_PARAMETER_DESCRIPTION.replace("The stamp: its", "Its");
+
+export const moveColnectIdOperation: Operation = {
+  name: "move_colnect_id",
+  method: "POST",
+  path: "/stamp-colnect-id/move",
+  description:
+    "Move a stamp's Colnect ID to another stamp in one step: it is taken off `from_stamp` and set on `to_stamp` together, or nothing is written. Use it when an ID sits on the wrong stamp — typically set on a stamp with variants (an umbrella) when Colnect's item is one of its variants — instead of clearing it with `set_stamp_colnect_id` and setting it again. Refused, with nothing written, when `from_stamp` carries no ID or when `to_stamp` already carries a different one. Nothing else about either stamp changes.",
+  writes: true,
+  parameters: [
+    {
+      name: "from_stamp",
+      in: "body",
+      type: "string",
+      required: true,
+      description: `The stamp carrying the ID now, such as the umbrella. ${STAMP_REF_TAIL}`,
+    },
+    {
+      name: "to_stamp",
+      in: "body",
+      type: "string",
+      required: true,
+      description: `The stamp the ID belongs to, such as the variant. ${STAMP_REF_TAIL}`,
+    },
+  ],
+  result: {
+    kind: "object",
+    description:
+      "`status` is `moved`; `colnectId` is the ID moved, `from` and `to` the two stamps (`stampId`, `stampNo`, `catalogNumbers`). `parentItemVariants` lists the short numbers of `from_stamp`'s variants that are flagged to list on Colnect as their parent item and carry no ID of their own — they were listed under the moved ID and now find none; absent when there are none.",
+  },
+  handler: async (context, params) => moveColnectId(context, params),
 };

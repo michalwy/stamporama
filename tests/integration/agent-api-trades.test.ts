@@ -382,6 +382,8 @@ describe("the want, checklist and trade operations (#712)", () => {
       //   - `set_stamp_colnect_ids` (#2173) is the same write for many stamps, on the same reasons.
       //   - `match_colnect_ids` (#3042) matches Colnect items to stamps with the Colnect Assistant's own
       //     matcher, read only, and on `apply` writes the matches through the same single write.
+      //   - `move_colnect_id` (#3103) is the same field again: an ID taken off one stamp and set on
+      //     another of this collection, in one transaction. It sends nothing to Colnect.
       //   - The proposal operations (#2303) are about a **Proposal** (ADR-0075) — an offer the collector
       //     prepares for one contact — and not a trade proposal to a partner, which `proposal` is
       //     here for. None of them reaches the buyer: marking one sent, declining it and its link stay
@@ -398,6 +400,7 @@ describe("the want, checklist and trade operations (#712)", () => {
         "set_stamp_colnect_id",
         "set_stamp_colnect_ids",
         "match_colnect_ids",
+        "move_colnect_id",
         "list_proposals",
         "get_proposal",
         "create_proposal",

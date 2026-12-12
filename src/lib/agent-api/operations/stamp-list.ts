@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "../../db";
 import { areaSubtreeIds } from "../../areas";
 import { parseCatalogSearch } from "../../catalog-number";
-import { countStamps, listStampsPaginated, type StampListFilterOpts } from "../../stamps";
+import { STAMP_CHILD_ACTS_AS_VARIANT, countStamps, listStampsPaginated, type StampListFilterOpts } from "../../stamps";
 import { stampListRow, type AgentStampListRow } from "../collection-reads";
 import { parseAgentColnectId } from "../colnect-ids";
 import { issueFormatFilterParameter, resolveIssueFormatFilter } from "../issue-formats";
@@ -30,6 +30,10 @@ import type { Operation, OperationContext, ParsedParams } from "../types";
 // **And the Colnect ID** (#3042): every row says the ID it carries, and `colnect_id` narrows to the
 // stamps carrying none, any or one — so linking a catalogue to Colnect is one paged read of what is
 // left to link, not a `get_stamp` per stamp (the owner, 2026-12-12).
+//
+// **And whether a stamp has variants** (#3103): an umbrella's ID is a claim about the umbrella itself
+// (#616), and most umbrellas carry none, so `colnect_id=none` alone listed three umbrellas for every
+// stamp really left to link. `has_variants=false` keeps the stamps with no variants of their own.
 
 /** `colnect_id`'s value: `none`, `any`, or an item-ID (or its Colnect address) read as the item-ID
  *  field reads one. */
@@ -50,12 +54,14 @@ async function listStamps(context: OperationContext, params: ParsedParams): Prom
   const yearTo = optionalInteger(params, "year_to");
   const issueFormatRefs = stringList(params, "issue_format");
   const colnectId = colnectIdFilter(optionalString(params, "colnect_id"));
+  const hasVariants = optionalBoolean(params, "has_variants");
   const header = await loadCollectionHeader(context);
 
   const filter: StampListFilterOpts = {
     ...(yearFrom !== null ? { yearFrom } : {}),
     ...(yearTo !== null ? { yearTo } : {}),
     ...(colnectId ? { colnectId } : {}),
+    ...(hasVariants !== null ? { hasVariants } : {}),
   };
   if (area !== null) {
     const areaId = resolveVocabularyValue(area, await areaEntries(context), { vocabulary: "area", parameter: "area" });
@@ -87,9 +93,23 @@ async function listStamps(context: OperationContext, params: ParsedParams): Prom
     countStamps(context.ownerId, context.collectionId, filter),
     loadCatalogLabelling(context.collectionId),
   ]);
+  // Which rows are umbrellas (#3103), in one read over the page, on the filter's own rule.
+  const umbrellas = new Set(
+    (
+      await prisma.stamp.findMany({
+        where: {
+          collectionId: context.collectionId,
+          id: { in: page.items.map((stamp) => stamp.id) },
+          variants: { some: STAMP_CHILD_ACTS_AS_VARIANT },
+        },
+        select: { id: true },
+      })
+    ).map((row) => row.id)
+  );
   return listResponse(
     page.items.map((stamp) =>
       stampListRow(stamp, {
+        hasVariants: umbrellas.has(stamp.id),
         catalogNumbers: labelling.labelFor(stamp.areaId, stamp.issues[0]?.issueId ?? null, stamp.catalogNumbers),
         area: stamp.areaId ? (labelling.areaName.get(stamp.areaId) ?? null) : null,
         path: collectionPath(header, `/stamps/${stamp.id}`),
@@ -105,7 +125,7 @@ export const listStampsOperation: Operation = {
   method: "GET",
   path: "/stamps",
   description:
-    "List the stamps of the catalogue — held or not, variants included — as the Stamps list reads them: by date of issue, then by the leading catalogue's number. Narrow by `area` (with its sub-areas unless `sub_areas` is false), by a span of years, by `text` (a stamp's or its issue's name, a catalogue number — `Mi 200` is Michel 200 exactly — a denomination or a perforation), and by `issue_format`, the form a stamp was issued in, `none` for the ordinary stamps: `area=Poland&issue_format=none` is every Polish stamp with no issue format yet. Narrow by `colnect_id` too: `none` for the stamps not yet linked to a Colnect item, `any` for the linked ones — every row says its `colnectId`, so there is no need to read stamps one by one for it; `match_colnect_ids` links many at once. Call `get_stamp` for one stamp in full, `update_stamp` or `update_stamps` to change them.",
+    "List the stamps of the catalogue — held or not, variants included — as the Stamps list reads them: by date of issue, then by the leading catalogue's number. Narrow by `area` (with its sub-areas unless `sub_areas` is false), by a span of years, by `text` (a stamp's or its issue's name, a catalogue number — `Mi 200` is Michel 200 exactly — a denomination or a perforation), and by `issue_format`, the form a stamp was issued in, `none` for the ordinary stamps: `area=Poland&issue_format=none` is every Polish stamp with no issue format yet. Narrow by `colnect_id` too: `none` for the stamps not yet linked to a Colnect item, `any` for the linked ones — every row says its `colnectId`, so there is no need to read stamps one by one for it; `match_colnect_ids` links many at once. Narrow by `has_variants`: `false` for the stamps with no variants of their own, `true` for the umbrellas — `colnect_id=none&has_variants=false` is what is really left to link, since an umbrella usually carries no ID of its own; `move_colnect_id` moves an ID set on an umbrella to the variant it belongs to. Call `get_stamp` for one stamp in full, `update_stamp` or `update_stamps` to change them.",
   writes: false,
   parameters: [
     {
@@ -147,11 +167,19 @@ export const listStampsOperation: Operation = {
       description:
         "`none` for the stamps carrying no Colnect ID, `any` for those carrying one, or a Colnect item-ID (`1133075`, or the stamp's Colnect address) for the stamp carrying it.",
     },
+    {
+      name: "has_variants",
+      in: "query",
+      type: "boolean",
+      required: false,
+      description:
+        "false for the stamps with no variants of their own — plain stamps and the variants themselves; true for the stamps that have variants (umbrellas). Every row says `hasVariants`. Left out, both.",
+    },
   ],
   result: {
     kind: "list",
     description:
-      "Stamps, each with `stampId`, `stampNo` (its short number, `st 123`), `name`, `issuedYear`, `parentStampId` on a variant, `subtype` on a variant of a subtype other than the default, `issueFormat` (absent on an ordinary stamp), `catalogNumbers` (every catalogue, the area's primary first), `colnectId` (the Colnect item-ID, absent when the stamp carries none), `area`, `issue` and `issueYear` (its first issue), and `copies` and `variantCopies` — copies held of the stamp itself and under its variants, two figures never added together. `total` counts every matching stamp.",
+      "Stamps, each with `stampId`, `stampNo` (its short number, `st 123`), `name`, `issuedYear`, `parentStampId` on a variant, `hasVariants` (true on a stamp with variants of its own — an umbrella), `subtype` on a variant of a subtype other than the default, `issueFormat` (absent on an ordinary stamp), `catalogNumbers` (every catalogue, the area's primary first), `colnectId` (the Colnect item-ID, absent when the stamp carries none), `area`, `issue` and `issueYear` (its first issue), and `copies` and `variantCopies` — copies held of the stamp itself and under its variants, two figures never added together. `total` counts every matching stamp.",
   },
   handler: async (context, params) => listStamps(context, params),
 };

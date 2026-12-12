@@ -764,6 +764,15 @@ async function buildStampListItems(
 
 export type StampSortBy = "issueDate" | "catalogNumber" | "name" | "issueName";
 
+/**
+ * `Stamp` fragment: a child stamp **acting as a variant** (ADR-0010 §3) — its override when set, else
+ * its subtype's flag; an unclassified child is not one. `childIsVariant` in the database's words, so a
+ * stamp with `variants: { some: … }` is exactly an `isUnknownVariantStamp` umbrella (#3103).
+ */
+export const STAMP_CHILD_ACTS_AS_VARIANT = {
+  OR: [{ actsAsVariantOverride: true }, { actsAsVariantOverride: null, subtype: { actsAsVariant: true } }],
+} satisfies Prisma.StampWhereInput;
+
 export interface StampListFilterOpts {
   /** List the memberships' specialised checklists too (#1617). Off by default. */
   includeSpecialised?: boolean;
@@ -820,6 +829,11 @@ export interface StampListFilterOpts {
    *  stamps carrying none, `any` those carrying one, `equals` the stamp carrying that one. Omitted is
    *  no narrowing. No screen sends it. */
   colnectId?: { readonly kind: "none" } | { readonly kind: "any" } | { readonly kind: "equals"; readonly id: string };
+  /** Whether the stamp has variants of its own (#3103), for the agent API's `list_stamps`: `true` is
+   *  the umbrellas — a stamp with a child acting as a variant, `isUnknownVariantStamp`'s rule
+   *  ({@link STAMP_CHILD_ACTS_AS_VARIANT}) — and `false` every other stamp. Omitted is no narrowing.
+   *  No screen sends it. */
+  hasVariants?: boolean;
 }
 
 
@@ -918,6 +932,12 @@ function buildStampListWhere(collectionId: string, opts: StampListFilterOpts): a
     const c = opts.colnectId;
     conditions.push({
       colnectId: c.kind === "none" ? null : c.kind === "any" ? { not: null } : c.id,
+    });
+  }
+
+  if (opts.hasVariants !== undefined) {
+    conditions.push({
+      variants: opts.hasVariants ? { some: STAMP_CHILD_ACTS_AS_VARIANT } : { none: STAMP_CHILD_ACTS_AS_VARIANT },
     });
   }
 

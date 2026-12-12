@@ -296,6 +296,9 @@ export interface AgentStampListRow {
   readonly name?: string;
   readonly issuedYear?: number;
   readonly parentStampId?: string;
+  /** Whether the stamp has variants of its own — an umbrella (#3103, `isUnknownVariantStamp`'s rule).
+   *  Always stated, `false` included: `list_stamps`' `has_variants` filters on it. */
+  readonly hasVariants: boolean;
   readonly subtype?: string;
   /** The form it was issued in, by name; absent on an ordinary stamp. */
   readonly issueFormat?: string;
@@ -328,7 +331,12 @@ export interface StampListRowSource {
 
 export function stampListRow(
   row: StampListRowSource,
-  extra: { readonly catalogNumbers: readonly CatalogLabelRow[]; readonly area: string | null; readonly path: string }
+  extra: {
+    readonly catalogNumbers: readonly CatalogLabelRow[];
+    readonly area: string | null;
+    readonly path: string;
+    readonly hasVariants: boolean;
+  }
 ): AgentStampListRow {
   const issue = row.issues[0];
   return compact({
@@ -337,6 +345,7 @@ export function stampListRow(
     name: row.name ?? undefined,
     issuedYear: row.issuedYear ?? undefined,
     parentStampId: row.parentId ?? undefined,
+    hasVariants: extra.hasVariants,
     subtype: subtypeName(row.subtype) ?? undefined,
     issueFormat: row.issueFormat?.name,
     catalogNumbers: catalogLabels(extra.catalogNumbers),
