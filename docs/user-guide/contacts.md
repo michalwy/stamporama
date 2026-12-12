@@ -77,7 +77,7 @@ person opens in it.
 ### Free extras
 
 Any contact can have **free extras** of its own — for a regular customer you want to be more generous
-with than a [platform's free extras](platforms.md#offers-and-sales) are with every buyer on it. The
+with than a [platform's free extras](platforms.md#sales) are with every buyer on it. The
 same three fields, all optional:
 
 - **From an order of** — the minimum order value from which free extras are due;

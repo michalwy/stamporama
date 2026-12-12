@@ -209,7 +209,7 @@ While a filter change is on its way, the list says **Refreshing for the new filt
 greyed out: the copies still shown are the previous filters' answer, cannot be ticked, and
 **Propose** waits until the new list is in.
 
-When the sale's platform states [free-extras settings](platforms.md#offers-and-sales), the dialog
+When the sale's platform states [free-extras settings](platforms.md#sales), the dialog
 opens with them: the **Budget** is filled in as the platform's percentage of the order, capped at its
 maximum, and a line beside the summary says what the platform's rule is. Change it freely for this
 sale; nothing is ticked until you press **Propose**. When the order is under the platform's minimum,
