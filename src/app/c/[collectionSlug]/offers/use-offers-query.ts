@@ -59,6 +59,7 @@ import type { LotBuilderPresetData } from "@/lib/lot-builder-presets";
 import type { SeriesRecombinationResult } from "@/lib/series-recombination";
 import type { OfferGeneratorPreview } from "@/lib/offer-generator";
 import { SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
+import { gatherAllPages, offerListSearchParams } from "@/lib/offer-list-gather";
 import { CATALOG_SCOPE_PARAM } from "@/lib/catalog-search-scope";
 import { useCatalogSearchScope } from "@/app/c/[collectionSlug]/shared/catalog-search-scope";
 import {
@@ -158,29 +159,28 @@ export interface FacebookPostFilters {
   notOver?: boolean;
 }
 
+/** One page of the Offers list for `filters`, from `offset`. */
+async function fetchOffersPage(
+  collectionId: string,
+  filters: OfferFilters,
+  offset: string | undefined
+): Promise<OffersPage> {
+  const params = offerListSearchParams(filters, offset);
+  const res = await fetch(`/api/collections/${collectionId}/offers?${params.toString()}`);
+  if (!res.ok) throw new Error("Failed to fetch offers");
+  return res.json();
+}
+
+/** Every offer matching `filters`, on every page (#3028) — what *Fix everything* runs on when
+ *  nothing is ticked. Asked fresh, outside the list's cache, so the loaded pages stay as they are. */
+export function fetchAllFilteredOffers(collectionId: string, filters: OfferFilters): Promise<OfferListItem[]> {
+  return gatherAllPages((cursor) => fetchOffersPage(collectionId, filters, cursor));
+}
+
 export function useOffersInfinite(collectionId: string, filters: OfferFilters) {
   return useInfiniteQuery<OffersPage>({
     queryKey: offerKeys.list(collectionId, filters),
-    queryFn: async ({ pageParam }) => {
-      const params = new URLSearchParams();
-      if (pageParam) params.set("offset", pageParam as string);
-      if (filters.platformId) params.set("platformId", filters.platformId);
-      if (filters.bidding) params.set("bidding", "1");
-      if (filters.endedAuction) params.set("endedAuction", "1");
-      if (filters.listingOutOfDate) params.set("listingOutOfDate", "1");
-      if (filters.needsRefresh) params.set("needsRefresh", "1");
-      if (filters.platformSale) params.set("platformSale", "1");
-      if (filters.needsAction) params.set("needsAction", "1");
-      else if (filters.states?.length) params.set("state", filters.states.join(","));
-      else if (filters.includeClosed) params.set("includeClosed", "1");
-      if (filters.search) params.set("search", filters.search);
-      if (filters.searchFields) params.set(SEARCH_FIELDS_PARAM, filters.searchFields.join(","));
-      if (filters.catalogScope) params.set(CATALOG_SCOPE_PARAM, filters.catalogScope.join(","));
-      if (filters.post) params.set("post", String(filters.post));
-      const res = await fetch(`/api/collections/${collectionId}/offers?${params.toString()}`);
-      if (!res.ok) throw new Error("Failed to fetch offers");
-      return res.json();
-    },
+    queryFn: ({ pageParam }) => fetchOffersPage(collectionId, filters, pageParam as string | undefined),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     // An offer waiting for its photos turns Ready in the background (#1893); the list is asked again

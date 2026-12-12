@@ -3304,6 +3304,15 @@ sale on Allegro not recorded yet, a listing to close or update by hand on its pl
 said once, with its count, and the offers it applies to follow.
 Those stay ticked and carry the reason on their row, so **Withdraw** and **Delete** still reach them.
 
+**With nothing ticked, Fix everything reaches every offer the filters match** (#3028). The bar then
+offers **Fix everything…** beside its hint. It gathers all the offers matching the current filters,
+search and chips — on every page, not only the ones scrolled into view — and plans each exactly as
+above. While it gathers, the button reads *Gathering filtered offers…*. The confirmation says how
+many offers it covers (*All 214 offers matching the filters, on every page*) before the same groups,
+and nothing runs until you confirm. The offers it leaves alone are not ticked; they carry the reason
+on their row until the filters change. When none of the filtered offers has anything to fix, a
+message says so and no confirmation opens.
+
 Removals and withdrawals happen at once. Closes and updates join the Assistant's queue and run one
 listing at a time, exactly as **Close N / Update N via Assistant** do — see
 [When sets have sold elsewhere](#when-sets-have-sold-elsewhere). A failure stops nothing else: the
