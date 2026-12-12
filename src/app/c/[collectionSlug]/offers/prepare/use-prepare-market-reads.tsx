@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PrepareOffer } from "@/lib/offers";
 import { colnectMarketTaskItems } from "@/lib/colnect-market-rules";
+import { backgroundRunLockName, holdWebLock, runProgressTitle } from "@/lib/background-run";
 import {
   cancelMarketReads,
+  dismissStoppedMarketRun,
   EMPTY_MARKET_READ_QUEUE,
   enqueueMarketReads,
   finishMarketRead,
@@ -12,6 +14,7 @@ import {
   marketReadProgress,
   marketReadStatus,
   marketReadWaitMs,
+  resumeMarketReads,
   skipMarketRead,
   takeNextMarketRead,
   type MarketReadQueue,
@@ -26,6 +29,11 @@ import { MARKET_ELEMENT_ID, useAssistantMarket } from "../assistant-market-hando
 // A run reads every offer asked for (#2867), each handed over no sooner than a gap of 2 s plus a random
 // 0–2 s after the Assistant answered the one before — a run of reads, or a row's own button pressed
 // right after one, is never a burst on Colnect.
+//
+// A run goes on with the tab in the background (#3101): while it runs the page holds a Web Lock and
+// shows its progress in the tab's title, which keep Chrome from freezing or discarding the tab under it
+// (`background-run.ts`). A failed read still stops it, but what it did not read is kept — the screen
+// says where and why it stopped, and *Resume* reads the rest at the same pace.
 
 export interface PrepareMarketReads {
   status: (offerId: string) => MarketReadStatus;
@@ -37,6 +45,12 @@ export interface PrepareMarketReads {
   pending: number;
   /** The run's progress: offers finished with, of the run's size so far. */
   progress: { done: number; total: number };
+  /** A run a failed read stopped with offers still to read (#3101): which offer, why, how many are left. */
+  stopped: { offerNo: number | null; message: string; unread: number } | null;
+  /** Read the stopped run's offers, the failed one first, at the usual pace. */
+  resume: () => void;
+  /** Forget the stopped run. */
+  dismissStopped: () => void;
   /** The handoff node, rendered once by the screen. */
   node: React.ReactNode;
 }
@@ -112,11 +126,18 @@ export function usePrepareMarketReads(
     startNextRef.current = startNext;
   }, [startNext]);
 
+  // The offer the last failed read was on, by its number — what a stopped run is named by (#3101).
+  const [failedOffer, setFailedOffer] = useState<{ id: string; offerNo: number } | null>(null);
   const finish = useCallback(
     (outcome: { ok: true } | { ok: false; message: string }) => {
+      const offerId = queueRef.current.current;
       dismiss();
       setQueue(finishMarketRead(queueRef.current, outcome));
       if (outcome.ok) startNext();
+      else if (offerId) {
+        const offer = rowsRef.current.find((r) => r.id === offerId) ?? handedRef.current.get(offerId);
+        setFailedOffer(offer ? { id: offer.id, offerNo: offer.offerNo } : null);
+      }
     },
     [dismiss, setQueue, startNext]
   );
@@ -163,7 +184,36 @@ export function usePrepareMarketReads(
   );
 
   const cancel = useCallback(() => setQueue(cancelMarketReads(queueRef.current)), [setQueue]);
+  const resume = useCallback(() => {
+    setQueue(resumeMarketReads(queueRef.current));
+    startNext();
+  }, [setQueue, startNext]);
+  const dismissStopped = useCallback(() => setQueue(dismissStoppedMarketRun(queueRef.current)), [setQueue]);
   const status = useCallback((offerId: string) => marketReadStatus(queue, offerId), [queue]);
+
+  const pending = queue.waiting.length + (queue.current ? 1 : 0);
+  const progress = marketReadProgress(queue);
+  const running = pending > 0;
+
+  // Kept going in the background (#3101): a Web Lock while the run lasts…
+  useEffect(() => {
+    if (!running) return;
+    return holdWebLock(navigator.locks, backgroundRunLockName("colnect-market"));
+  }, [running]);
+  // …and its progress in the tab's title, put back as it was when the run ends — unless the title has
+  // since become another screen's.
+  useEffect(() => {
+    if (!running) return;
+    const title = document.title;
+    const shown = runProgressTitle(title, "Reading Colnect market", progress.done, progress.total);
+    document.title = shown;
+    return () => {
+      if (document.title === shown) document.title = title;
+    };
+  }, [running, progress.done, progress.total]);
+
+  const stopped = queue.stopped;
+  const stoppedOfferNo = stopped && failedOffer?.id === stopped.offerId ? failedOffer.offerNo : null;
 
   const node = handoff ? (
     <div ref={nodeRef} id={MARKET_ELEMENT_ID} hidden>
@@ -175,8 +225,11 @@ export function usePrepareMarketReads(
     status,
     read,
     cancel,
-    pending: queue.waiting.length + (queue.current ? 1 : 0),
-    progress: marketReadProgress(queue),
+    pending,
+    progress,
+    stopped: stopped ? { offerNo: stoppedOfferNo, message: stopped.message, unread: stopped.unread.length } : null,
+    resume,
+    dismissStopped,
     node,
   };
 }

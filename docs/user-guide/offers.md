@@ -2553,9 +2553,14 @@ while no strategy is saved); **Mark ready**, **Check covers**, **Regenerate phot
   ticked offers whose stamps are linked to Colnect — **all of them, one after another**, 2 to 4 seconds
   apart (a random pause each time, so Colnect does not see a fixed rhythm). While it runs the button
   counts the offers done (*Reading Colnect market 12/180…*), and a row says *Waiting to read Colnect…*
-  until its turn. If a read fails —
-  the Assistant is not connected, Colnect is not signed in — the run stops there and the row says why;
-  **Stop reading** above the list stops the offers still waiting.
+  until its turn. **The run carries on with the tab in the background**: you can work in another tab or
+  window, and the tab's own title counts along (*(12/180) Reading Colnect market · …*) so you see how
+  far it got without switching back. If a read fails —
+  the Assistant is not connected, Colnect is not signed in, the Colnect tab stopped answering — the run
+  stops there and the row says why; a line under the bar says so too, at which offer and how many were
+  not read, with **Resume** (read them, the one that failed first, at the same pace) and **Dismiss**.
+  Nothing is read again until you press Resume. **Stop reading** above the list stops the offers still
+  waiting.
 - **Mark ready** moves the ticked offers still being prepared to **Ready**. Where only the photos are
   missing it generates them first, and the offer turns ready once they are done — the row says so while
   it waits. An offer that cannot be marked ready stays ticked and is named under the bar with the
