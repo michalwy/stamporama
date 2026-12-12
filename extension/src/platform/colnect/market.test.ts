@@ -1,7 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
-import { colnectMarketPath, ColnectMarketPageError, readColnectMarketPage } from "./market";
+import {
+  colnectMarketPath,
+  ColnectMarketPageError,
+  colnectSalePath,
+  readColnectMarketPage,
+  readColnectSalePage,
+} from "./market";
 
 // Reading Colnect's market list for one item (#2454), against markup copied from the live page on
 // 2026-11-05 (item 60512) — trimmed, the structure and the attributes kept as served.
@@ -132,6 +138,23 @@ describe("readColnectMarketPage (#2454)", () => {
     assert.equal(read.lots, 1);
   });
 
+  it("keeps a lot apart with its price, title count and each item's condition (#3087)", () => {
+    const read = readColnectMarketPage(page(`<div class="sales-list">${entry({ code: "x" })}${LOT}${LOT}</div>`));
+    assert.equal(read.lots, 2);
+    assert.deepEqual(read.lotListings, [
+      {
+        saleCode: "TM4z7",
+        amount: "0.51",
+        currency: "EUR",
+        originalPrice: null,
+        seller: "Darrin",
+        note: null,
+        grades: ["4", "4"],
+        count: 7,
+      },
+    ]);
+  });
+
   it("says where Colnect converted a price, with what the seller asked", () => {
     const read = readColnectMarketPage(
       page(`<div class="sales-list">${entry({ code: "c", orig: "A$ 0.01" })}</div>`)
@@ -173,5 +196,57 @@ describe("readColnectMarketPage (#2454)", () => {
   it("refuses a page that is not a market list — never 'nobody is selling it'", () => {
     const { document } = parseHTML(`<html><body><h1>Colnect Collectors Protection</h1></body></html>`);
     assert.throws(() => readColnectMarketPage(document), ColnectMarketPageError);
+  });
+});
+
+// A lot's own sale page (#3087), trimmed from lot hMQKvF as served on 2026-12-12.
+function saleItem(id: string, slug: string, grade: string): string {
+  return `<div class="_sl-c-entry-sep sale-catalog-pics count-1" itemscope itemtype="https://schema.org/Product">
+    <strong class="label" itemprop="name">Stamp: <a target="_blank" href="/en/stamps/stamp/${id}-${slug}-Poland">${slug}</a></strong>
+    <div class="_sl-condition _sl-c-entry"><a href="/en/help/collecting/item_condition_stamps" target="_blank">Item Condition</a>:
+      <span class="_tip _t-cond" data-tip="condition_20_${grade}" itemprop="itemCondition">MNH - Mint Never Hinged</span>
+      <br>Catalog codes: <strong>Mi:</strong>PL 1338A, <strong>Sn:</strong>PL 1079<br></div>
+    <meta itemprop="sku" content="ST-${id}">
+  </div>`;
+}
+
+function salePage(items: string): Document {
+  return parseHTML(`<!doctype html><html><body><main>
+    <div class="sale-page options-column-container"><div class="options-column">
+      <h1 class="column-title">8 stamps, including: Poland: Pole vault, 1962</h1>
+      <div class="column-body columns-2">
+        <div class="sale-pictures item-preview">
+          <div class="sale-user-pics count-0">Seller's pictures</div>
+          ${items}
+        </div>
+      </div>
+    </div></div>
+    <div class="rand_marketplace">${saleItem("999", "Elsewhere", "4")}</div>
+  </main></body></html>`).document;
+}
+
+describe("readColnectSalePage (#3087)", () => {
+  it("reads every item of the lot with its condition, and nothing drawn elsewhere on the page", () => {
+    const items = readColnectSalePage(
+      salePage(saleItem("135871", "Pole_vault", "1") + saleItem("135872", "Relay_race", "1") + saleItem("135873", "Javelin", "2"))
+    );
+    assert.deepEqual(items, [
+      { colnectId: "135871", grade: "1" },
+      { colnectId: "135872", grade: "1" },
+      { colnectId: "135873", grade: "2" },
+    ]);
+  });
+
+  it("refuses a page with no items, or an item it cannot place — a lot read short would match the wrong offer", () => {
+    assert.throws(() => readColnectSalePage(salePage("")), ColnectMarketPageError);
+    assert.throws(
+      () => readColnectSalePage(salePage(saleItem("135871", "Pole_vault", "1").replace("/stamps/stamp/135871-", "/stamps/list/"))),
+      ColnectMarketPageError
+    );
+  });
+
+  it("asks for the sale page same-origin, and refuses a code that is not one", () => {
+    assert.equal(colnectSalePath("hMQKvF"), "/en/market/sale/hMQKvF");
+    assert.throws(() => colnectSalePath("../sell"));
   });
 });

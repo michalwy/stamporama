@@ -14,7 +14,7 @@
 // Mirrored by hand in `src/app/c/[collectionSlug]/offers/assistant-market-handoff.ts` — separate
 // builds, no import path between them.
 
-import type { ColnectMarketOfferRead } from "../platform/colnect/market";
+import type { ColnectMarketLotRead, ColnectMarketOfferRead, ColnectSaleItemRead } from "../platform/colnect/market";
 
 /** Element id the task lives in, and the node whose attributes carry the read back. */
 export const MARKET_ELEMENT_ID = "stamporama-assistant-colnect-market";
@@ -26,11 +26,22 @@ export interface MarketTaskItem {
   label: string;
 }
 
+/**
+ * The offer as a whole (#3087), for telling which lots on the market could be it: one Colnect grade
+ * per stamp it holds. Sent only for an offer of several stamps, one copy each, every one in a single
+ * grade — the only offer a lot can be. Which lot *is* the offer the instance decides, off the items
+ * the lot's page names; this only says which lots' pages are worth opening.
+ */
+export interface MarketWholeOffer {
+  grades: string[];
+}
+
 /** What the page writes into the element when the collector presses the button. */
 export interface MarketTask {
   offerId: string;
   collectionId: string;
   items: MarketTaskItem[];
+  wholeOffer?: MarketWholeOffer;
 }
 
 export interface MarketHandoff {
@@ -45,10 +56,18 @@ export interface MarketItemRead {
   colnectId: string;
   offers: ColnectMarketOfferRead[];
   lots: number;
+  /** The lots among them (#3087) — kept in the worker to pick the ones whose page is read; not sent
+   *  back to the page, which gets {@link MarketRead.lots} instead. */
+  lotListings?: ColnectMarketLotRead[];
   unreadable: number;
   /** Pages read, and whether there were more than {@link COLNECT_MARKET_MAX_PAGES} allows. */
   pages: number;
   truncated: boolean;
+}
+
+/** A lot that could be the offer (#3087), with the items its own page names. */
+export interface MarketLotRead extends Omit<ColnectMarketLotRead, "grades" | "count"> {
+  items: ColnectSaleItemRead[];
 }
 
 /** The whole read, as it goes back to the page. */
@@ -56,6 +75,43 @@ export interface MarketRead {
   /** The Colnect login the pages were read as — whose listings are the collector's own. */
   signedInAs: string | null;
   items: MarketItemRead[];
+  /** Lots that could be the offer, each read off its own page (#3087). Absent for a task with no
+   *  {@link MarketTask.wholeOffer}. */
+  lots?: MarketLotRead[];
+  /** Lots that could be the offer but whose page was not read — past {@link MARKET_MAX_LOT_PAGES}, or
+   *  past the time the lot pages may take. */
+  lotsUnchecked?: number;
+}
+
+/** At most this many lot pages in one read (#3087) — a safety ceiling, not a sample: the owner wanted
+ *  no small cap, series often having more than five stamps. */
+export const MARKET_MAX_LOT_PAGES = 50;
+
+/**
+ * Whether a lot on the list could be the offer (#3087): as many items as the offer has stamps, their
+ * conditions the offer's, one for one, and a title count (where it states one) that agrees. Only such
+ * a lot's own page is worth opening.
+ */
+export function lotCouldBeOffer(lot: ColnectMarketLotRead, whole: MarketWholeOffer): boolean {
+  if (whole.grades.length < 2 || lot.grades.length !== whole.grades.length) return false;
+  if (lot.count !== null && lot.count !== whole.grades.length) return false;
+  if (lot.grades.some((g) => g === null)) return false;
+  const a = [...(lot.grades as string[])].sort();
+  const b = [...whole.grades].sort();
+  return a.every((g, i) => g === b[i]);
+}
+
+/** The lots of a read worth opening (#3087): those that could be the offer, each once — a lot is on
+ *  the list of every stamp it holds — cheapest first, so a ceiling reached leaves the dear ones. */
+export function lotCandidates(items: readonly MarketItemRead[], whole: MarketWholeOffer): ColnectMarketLotRead[] {
+  const out = new Map<string, ColnectMarketLotRead>();
+  for (const item of items) {
+    for (const lot of item.lotListings ?? []) {
+      if (!lot.saleCode || out.has(lot.saleCode) || !lotCouldBeOffer(lot, whole)) continue;
+      out.set(lot.saleCode, lot);
+    }
+  }
+  return [...out.values()].sort((x, y) => Number(x.amount) - Number(y.amount));
 }
 
 /**
@@ -117,7 +173,17 @@ export function parseMarketHandoff(raw: string | null | undefined): MarketHandof
   }
   if (items.length === 0 || items.length > MARKET_MAX_ITEMS) return null;
 
-  return { v: 1, requestId, task: { offerId, collectionId, items } };
+  let wholeOffer: MarketWholeOffer | undefined;
+  if (t.wholeOffer !== undefined) {
+    const w = t.wholeOffer as Record<string, unknown> | null;
+    const grades = typeof w === "object" && w !== null && Array.isArray(w.grades) ? w.grades : null;
+    if (!grades || grades.length > MARKET_MAX_ITEMS || !grades.every((g) => typeof g === "string" && /^\d+$/.test(g))) {
+      return null;
+    }
+    if (grades.length >= 2) wholeOffer = { grades: grades as string[] };
+  }
+
+  return { v: 1, requestId, task: { offerId, collectionId, items, ...(wholeOffer ? { wholeOffer } : {}) } };
 }
 
 /** The sentence for a finished read. English and complete: the page renders it as it stands. */

@@ -221,7 +221,7 @@ export const PRICE_REVIEW_SENTENCE =
 export const COLNECT_STATE_SENTENCE =
   "`colnect.state` is what a pricing strategy sees: `not-linked` (a stamp has no Colnect item), `variant-unknown` (which variant a stamp lists under is not known), `not-read` (the market was never read, or the last read misses a stamp — the collector reads it from the Listing screen; nothing here reads Colnect), `unclear` (the offer's condition maps to no single Colnect grade), `no-offers` (read, and nobody else offers it), `some-stamps` (a partial figure: only `pricedStamps` of `stamps` have offers) and `every-stamp`. `lowest`, `secondLowest` and `median` leave the collector's own Colnect listings out; `lowestIsOutlier` marks a lowest below " +
   DEFAULT_OUTLIER_PERCENT +
-  "% of the median of that stamp's other offers; `lowestMayBeSet` marks a lowest whose seller's note looks like a whole set listed as one stamp (the collector settles it on the Listing screen: left out of the figures, or kept). A listing the collector left out is in no figure.";
+  "% of the median of that stamp's other offers; `lowestMayBeSet` marks a lowest whose seller's note looks like a whole set listed as one stamp (the collector settles it on the Listing screen: left out of the figures, kept, or named the whole set). A listing the collector left out is in no figure. For a set offer, a Colnect lot of exactly its stamps (or a listing the collector named the whole set) is one more price of the whole offer: `lowest`, `secondLowest` and `median` take it in beside the stamps' sum, and `pricedStamps` is then every stamp.";
 
 // ── A strategy ───────────────────────────────────────────────────────────────────────────────────
 

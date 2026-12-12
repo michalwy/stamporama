@@ -11,6 +11,7 @@ import {
   priceUnder,
   type MarketHeadlineItem,
   type OfferColnectMarket,
+  marketWholeOffer,
 } from "@/lib/colnect-market-rules";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
 import { DEFAULT_OUTLIER_PERCENT, isOutlyingLowest } from "@/lib/pricing-strategy";
@@ -340,6 +341,35 @@ function BreakdownPopup({
                     </tr>
                   ));
                 })}
+                {/* Listings of the whole offer (#3087): a lot that is the offer, or a listing named the
+                    whole set — each one more price of the offer, in the line below. */}
+                {market.view.wholeOffer.map((w, i) => (
+                  <tr key={`whole:${w.saleCode ?? i}`}>
+                    <td style={{ ...td, textAlign: "left", color: "var(--color-text-primary)" }}>
+                      Whole set on Colnect
+                      <span style={MUTED}> · {w.kind === "lot" ? "lot" : "listed as one stamp"}</span>
+                    </td>
+                    <td style={td}>
+                      <Figure amount={w.amount} what="whole set" market={market} disabled={disabled} onApply={apply} />
+                    </td>
+                    <td style={{ ...td, ...MUTED }}>—</td>
+                    <td style={td}>
+                      {w.saleCode && (
+                        <Tooltip content="Open this listing on Colnect in a new tab" align="end">
+                          <a
+                            href={`https://colnect.com/en/market/sale/${encodeURIComponent(w.saleCode)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label="Open this listing on Colnect"
+                            style={{ ...LINK_BTN, textDecoration: "none" }}
+                          >
+                            ↗
+                          </a>
+                        </Tooltip>
+                      )}
+                    </td>
+                  </tr>
+                ))}
                 {total && (
                   <tr>
                     <td
@@ -458,7 +488,10 @@ export function ColnectPriceCells({
       : "Read what Colnect's market asks for this offer's stamps, in your own Colnect session";
 
   const items = read ? colnectMarketHeadline(market.view) : [];
-  const total = colnectMarketHeadlineTotal(items);
+  // A lot that is the whole offer, or a listing named the whole set (#3087), is one more price of it.
+  const wholeOffer = read ? market.view.wholeOffer : [];
+  const total = colnectMarketHeadlineTotal(items, wholeOffer);
+  const singlesPriced = colnectMarketHeadlineTotal(items)?.priced ?? 0;
   const partial = isPartialHeadlineTotal(total) ? total : null;
   const several = items.length > 1;
   const single = items.length === 1 ? items[0] : null;
@@ -477,6 +510,7 @@ export function ColnectPriceCells({
         currency={market.currency}
         onVerdict={onVerdict}
         onRead={unavailable ? null : onRead}
+        wholeSet={marketWholeOffer(market.targets) !== null}
       />
     );
 
@@ -590,7 +624,7 @@ export function ColnectPriceCells({
     note = <span>&nbsp;</span>;
   } else if (!read) {
     note = <span style={MUTED}>not read</span>;
-  } else if (isNoOffersHeadline(items)) {
+  } else if (isNoOffersHeadline(items, wholeOffer)) {
     const own = items.reduce((sum, item) => sum + item.rows[0].ownCount, 0);
     note = (
       <span style={MUTED}>
@@ -603,9 +637,24 @@ export function ColnectPriceCells({
       </span>
     );
   } else if (several || (single && single.rows.length > 1)) {
-    const label = several ? `${total ? total.priced : 0} of ${items.length} stamps` : `${single!.rows.length} grades`;
+    const label = several ? `${singlesPriced} of ${items.length} stamps` : `${single!.rows.length} grades`;
     note = (
-      <BreakdownPopup items={items} total={total} market={market} disabled={disabled} label={label} onApply={onApply} />
+      <>
+        <BreakdownPopup items={items} total={total} market={market} disabled={disabled} label={label} onApply={onApply} />
+        {wholeOffer.length > 0 && (
+          <Tooltip
+            content={`Colnect has this whole offer on sale as one listing: ${wholeOffer
+              .map((w) => `${w.amount} ${market.currency} (${w.kind === "lot" ? "lot" : "listed as one stamp"})`)
+              .join(", ")} — counted in the lowest and median beside the stamps' sum`}
+            align="end"
+          >
+            <span style={MUTED}>
+              {" "}
+              · {wholeOffer.length} whole-set {wholeOffer.length === 1 ? "offer" : "offers"}
+            </span>
+          </Tooltip>
+        )}
+      </>
     );
   } else if (!single || single.unread) {
     note = <span style={MUTED}>not in the last read</span>;

@@ -12,6 +12,11 @@ import {
 } from "../../src/lib/offers";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
 import { ColnectMarketReadError, recordColnectMarketRead, setColnectMarketVerdict } from "../../src/lib/colnect-market";
+import {
+  colnectMarketHeadline,
+  colnectMarketHeadlineTotal,
+  colnectMarketTaskItems,
+} from "../../src/lib/colnect-market-rules";
 import { PlatformFieldError, updatePlatform } from "../../src/lib/platforms";
 
 // Check Colnect market (#2454) against a real database: a read the Assistant took is kept on the
@@ -116,7 +121,7 @@ describe("Check Colnect market (#2454)", () => {
 
   it("offers the card on Colnect only, asking about the item the offer is listed under", async () => {
     const detail = await getOfferDetail(userId, offerId);
-    assert.deepEqual(detail?.colnectMarket?.targets, [{ colnectId: "60512", label: "Knight", grades: ["4"] }]);
+    assert.deepEqual(detail?.colnectMarket?.targets, [{ colnectId: "60512", label: "Knight", grades: ["4"], copies: 1 }]);
     assert.equal(detail?.colnectMarket?.readAt, null);
     assert.equal(detail?.colnectMarket?.step, "0.01");
 
@@ -231,6 +236,51 @@ describe("Check Colnect market (#2454)", () => {
 
     await assert.rejects(setColnectMarketVerdict(userId, offerId, "gone", "out"), ColnectMarketReadError);
     await assert.rejects(setColnectMarketVerdict("someone-else", offerId, "s2", "out"), ColnectMarketReadError);
+  });
+
+  it("counts a lot of exactly a set offer's stamps as a price of the whole offer (#3087)", async () => {
+    const second = (
+      await prisma.stamp.create({ data: { collectionId, name: "Knight II", issuedYear: 1953, colnectId: "60513" } })
+    ).id;
+    const first = (await prisma.stamp.findFirstOrThrow({ where: { collectionId, colnectId: "60512" } })).id;
+    const setOffer = await createOffer(userId, collectionId, {
+      platformId: colnectId,
+      url: null,
+      listingType: "fixed",
+      price: "0.00",
+      currency: "EUR",
+      listingDate: null,
+    });
+    const a = (await createItem(userId, collectionId, { stampId: first, conditionId: usedId, forSale: true })).id;
+    const b = (await createItem(userId, collectionId, { stampId: second, conditionId: usedId, forSale: true })).id;
+    await addOfferSet(userId, setOffer, [a, b]);
+
+    const before = (await getOfferDetail(userId, setOffer))!.colnectMarket!;
+    assert.deepEqual(colnectMarketTaskItems(before.targets).wholeOffer, { grades: ["4", "4"] });
+
+    const items = [{ colnectId: "60512" }, { colnectId: "60513" }];
+    await recordColnectMarketRead(userId, setOffer, {
+      signedInAs: "me",
+      items: [
+        { colnectId: "60512", offers: [offerRead({ saleCode: "x1", amount: "1.00" })], lots: 2, unreadable: 0, pages: 1, truncated: false },
+        { colnectId: "60513", offers: [offerRead({ saleCode: "x2", amount: "1.50" })], lots: 2, unreadable: 0, pages: 1, truncated: false },
+      ],
+      lots: [
+        { saleCode: "lot1", amount: "2.00", currency: "EUR", originalPrice: null, seller: "someone", note: null, items: items.map((i) => ({ ...i, grade: "4" })) },
+        { saleCode: "lot2", amount: "1.20", currency: "EUR", originalPrice: null, seller: "me", note: null, items: items.map((i) => ({ ...i, grade: "4" })) },
+      ],
+      lotsUnchecked: 1,
+    });
+
+    const market = (await getOfferDetail(userId, setOffer))!.colnectMarket!;
+    assert.deepEqual(
+      market.view.wholeOffer.map((w) => [w.kind, w.saleCode, w.amount]),
+      [["lot", "lot1", "8.00"]] // the offer's currency, PLN at 4 to the euro
+    );
+    assert.equal(market.view.lotsUnchecked, 1);
+    assert.deepEqual(market.view.items.map((i) => i.lots), [0, 0]);
+    const total = colnectMarketHeadlineTotal(colnectMarketHeadline(market.view), market.view.wholeOffer);
+    assert.deepEqual([total?.lowest, total?.median, total?.wholeOffer], ["8.00", "9.00", 1]);
   });
 
   it("takes the step from the Colnect platform's settings, and only there", async () => {

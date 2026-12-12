@@ -125,9 +125,31 @@ listing is gone from Colnect. A market read before this was added holds no listi
 offers **Read again** instead. On the offer's own screen the same chips sit on the offer's condition,
 and a listing left out is drawn on the strip as a dashed, struck dot.
 
+On a **set offer** (several stamps, one of each, each in one condition) the window has a third
+choice, **It is this whole set**: the listing then leaves that stamp's figures and counts as one more
+price of the **whole offer**, like a lot of exactly these stamps (below). It shows under **N left
+out**, with **Put it back**.
+
 **Colnect market has a lowest that may be a set** asks the same in a strategy (for a set, of any of
 its stamps), so a rule can, for example, price such offers from the **Colnect 2nd lowest**. A
 listing you kept answers *no*, and so does the outlier question for a lowest you kept.
+
+### A lot that is your whole offer
+
+A Colnect lot (*8 stamps, including: …*) is one price for several stamps, so it is never a single
+stamp's price. But a lot of **exactly your set offer** — the same Colnect items, each once, each in
+your offer's condition — is a better guide to the set's price than the sum of its stamps, and it
+counts like any other offer of it: the set's **lowest** is the cheaper of the lot and the stamps'
+summed lowest, the **2nd lowest** the next of them, and the **median** the middle of the lots and the
+stamps' summed median. The Listing row says *· N whole-set offers* beside *N of M stamps*, whose popup
+lists them (*Whole set on Colnect*), and the offer's own screen names each with a link to Colnect.
+Where not every stamp has single offers, the set's figures come from the lots alone.
+
+When you read the market, the Assistant opens the page of each lot that **could** be your offer (as
+many stamps as the offer, all in its condition) to see which stamps it holds — once per lot, at the
+usual pace, at most 50 a read; a lot not opened is said so on the offer's screen. Any other lot is
+left out, as before. A one-stamp offer opens no lot pages. This needs the Assistant from the same
+release.
 
 ### What a rule does
 

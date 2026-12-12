@@ -122,8 +122,11 @@ export function colnectPricingFacts(
       coverage: { priced: 1, of: 1 },
     };
   }
-  const total = colnectMarketHeadlineTotal(items);
-  if (isNoOffersHeadline(items) || total === null) {
+  // A lot that is the whole offer, or a listing the collector named the whole set (#3087), is one more
+  // listing of the offer: in its lowest, 2nd lowest and median.
+  const wholeOffer = market.view.wholeOffer ?? [];
+  const total = colnectMarketHeadlineTotal(items, wholeOffer);
+  if (isNoOffersHeadline(items, wholeOffer) || total === null) {
     return { ...NOTHING, state: "no-offers", coverage: { priced: 0, of: items.length } };
   }
   return {
