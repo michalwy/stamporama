@@ -166,6 +166,7 @@ import {
   toggleIdentifyDisposition,
 } from "@/lib/disposition-choice";
 import { ConditionCertificateChips } from "./dictionary-chip";
+import { useEditPickedStamp, type EditedPickedStamp } from "./use-edit-picked-stamp";
 import { formControl } from "@/app/control-style";
 
 /**
@@ -1662,6 +1663,34 @@ function IntakeConditionDialog({
       </FoldLine>
     </div>
   );
+  // The picked stamp's own editor, opened from beside its chips (#3112): a wrong number is noticed
+  // here, and fixing it no longer means leaving the step. A save redraws the chips and the name, and
+  // remounts the catalog value field so it reads the stamp as it now stands. Single-stamp pick only,
+  // the chips' own rule — a piece is named as the piece, a whole set by its label.
+  const [editedStamp, setEditedStamp] = useState<EditedPickedStamp | null>(null);
+  const [stampRevision, setStampRevision] = useState(0);
+  const editPickedStamp = useEditPickedStamp({
+    collectionId,
+    stampId:
+      selection.kind === "stamp" &&
+      !pieceStamps &&
+      !(carriedStamps && carriedStamps.length > 0)
+        ? selection.stampId
+        : null,
+    disabled: isPending || savingPrice,
+    onSaved: (edited) => {
+      setEditedStamp(edited);
+      setStampRevision((n) => n + 1);
+    },
+  });
+  const shownChips =
+    selection.kind === "stamp" ? (editedStamp?.chips ?? selection.chips) : undefined;
+  const shownName =
+    selection.kind === "stamp"
+      ? editedStamp
+        ? editedStamp.name
+        : (selection.name ?? null)
+      : null;
   const count = selection.kind === "checklist" ? selection.requiredCount : 1;
   const summary =
     selection.kind === "checklist" ? (
@@ -1675,12 +1704,32 @@ function IntakeConditionDialog({
           carriedStampCount,
         )}
       </span>
-    ) : selection.chips && selection.chips.length > 0 ? (
+    ) : shownChips && (shownChips.length > 0 || editedStamp) ? (
       // The numbers are what the piece is checked against, so they are the chips every stamp row
       // draws (#1525) rather than a line of small text — the main catalogue's leading, highlighted.
-      <StampChipsLine chips={selection.chips} name={selection.name ?? null} />
+      <span
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "0.75rem",
+        }}
+      >
+        <StampChipsLine chips={shownChips} name={shownName} />
+        {editPickedStamp.button}
+      </span>
     ) : (
-      selection.label
+      <span
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "0.75rem",
+        }}
+      >
+        <span>{selection.label}</span>
+        {editPickedStamp.button}
+      </span>
     );
   const actionLabel = isPending
     ? submitLabel
@@ -2174,6 +2223,8 @@ function IntakeConditionDialog({
                     a cover included (#2382), whose stamps' prices and computed value are listed above. */}
                 {selection.kind === "stamp" && !pieceStamps && (
                   <IntakeCatalogValueField
+                    // Re-read after the stamp is edited from this step (#3112).
+                    key={stampRevision}
                     stampId={selection.stampId}
                     conditionId={conditionId}
                     certificateStatusId={certId}
@@ -2416,6 +2467,8 @@ function IntakeConditionDialog({
           error={priceError ?? error}
         />
       </form>
+      {/* Outside the form (#3112): the editor's own submit would otherwise bubble into this one. */}
+      {editPickedStamp.dialog}
       {/* Portalled to the body rather than drawn inside the shell: the shell's panel is transformed,
           which would make it the containing block of the comparison's fixed overlay and crop it to
           this dialog — the lightbox's own reason for a portal. */}

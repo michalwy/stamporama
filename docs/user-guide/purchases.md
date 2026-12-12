@@ -2076,6 +2076,13 @@ margin — so moving from one to the other does not resize anything. Its form ke
 enough for *Faults* and *Tags* side by side, and the piece takes the rest, so at **Fit** the piece is as large as the window allows; on a small window the
 picture gives way before the form does. Without a piece to show, the step is its usual form, in two columns: the piece's description on the left, where it goes and its photos on the right.
 
+**A wrong number on the stamp? Fix it without leaving the step.** The box at the top of the
+condition step names the stamp you picked by its catalogue numbers; **Edit stamp…** at its right
+end opens the same *Edit stamp* dialog as everywhere else — numbers, name, dates, prices — over that
+stamp. What you have already answered on the step stays as it was, and after **Save** the box shows
+the new numbers and the catalog value field reads the stamp again. It is there for a single stamp;
+a whole set and a piece carrying several stamps have no one stamp to edit.
+
 It appears **only where there is a picture of that piece** — which means the scan-tile path and
 nothing else. Adding stamps by hand shows no picture at all, and deliberately does not fall back to
 the stamp's catalogue photo: that is a picture of *a* specimen of the stamp, not the one in your
