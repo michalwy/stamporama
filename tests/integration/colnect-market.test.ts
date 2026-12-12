@@ -2,7 +2,14 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/items";
-import { addOfferSet, createOffer, getOfferDetail, listPreparingOffers, readPrepareOffers } from "../../src/lib/offers";
+import {
+  addOfferSet,
+  createOffer,
+  getOfferDetail,
+  listPreparingOffers,
+  readListingRowColnectMarket,
+  readPrepareOffers,
+} from "../../src/lib/offers";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
 import { ColnectMarketReadError, recordColnectMarketRead } from "../../src/lib/colnect-market";
 import { PlatformFieldError, updatePlatform } from "../../src/lib/platforms";
@@ -239,5 +246,19 @@ describe("Check Colnect market (#2454)", () => {
     const [row] = await readPrepareOffers(userId, collectionId, [unlinked]);
     assert.equal(row.platformItemCount, 1);
     assert.ok(row.readyBlockers.some((b) => b.code === "missing-catalog-id"));
+  });
+
+  it("reads a live or Ready row's market back after a read, not only a Preparing one's (#3088)", async () => {
+    for (const state of ["ready", "active", "paused"] as const) {
+      await prisma.offer.update({ where: { id: offerId }, data: { state } });
+      await recordColnectMarketRead(userId, offerId, read([offerRead()]));
+      const market = await readListingRowColnectMarket(userId, collectionId, offerId);
+      assert.ok(market, `a ${state} row keeps its Colnect market`);
+      assert.equal(market.targets.length, 1);
+      assert.ok(market.readAt instanceof Date);
+    }
+    await prisma.offer.update({ where: { id: offerId }, data: { state: "sold" } });
+    assert.equal(await readListingRowColnectMarket(userId, collectionId, offerId), null);
+    await prisma.offer.update({ where: { id: offerId }, data: { state: "preparing" } });
   });
 });
