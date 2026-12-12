@@ -2502,7 +2502,9 @@ it does for ticked offers, with the same progress on its button.
   nothing can be said yet — **a stamp not linked**, **variant not known yet**, **condition has no
   single grade**. These are the same states a [pricing strategy](pricing-strategies.md) asks about,
   so the filter shows exactly the offers a rule on that state would reach. Like the other filters it
-  reaches every offer, not only the rows loaded, and it is remembered.
+  reaches every offer, not only the rows loaded, and it is remembered. **Lowest is an outlier** keeps the offers
+  whose row shows the yellow *lowest is an outlier* chip: on some stamp, Colnect's lowest offer is
+  below half of the median of its other offers.
 
 The list loads more rows as you scroll.
 

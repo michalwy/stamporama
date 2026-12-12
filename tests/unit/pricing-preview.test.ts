@@ -261,6 +261,9 @@ describe("the deciding rule at a glance (#3038)", () => {
       },
     };
     assert.equal(pricingRuleCounts(doc, []), null);
+  });
+});
+
 describe("the outlying-lowest chip (#3039)", () => {
   const withStamps = (stamps: { lowest: string; othersMedian: string | null }[], colnect: PricingFacts["colnect"] = "every-stamp"): PreviewFacts => {
     const base = read({}, { colnect });
