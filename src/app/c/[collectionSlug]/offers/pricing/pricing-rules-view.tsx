@@ -40,7 +40,13 @@ import type { PricingTrace } from "@/lib/pricing-strategy-trace";
 import { RemoveToken } from "./pricing-controls";
 import { PricingLeafEditor } from "./pricing-leaf-editor";
 import { PricingQuestionEditor } from "./pricing-question-editor";
-import { CAP, KEYWORD, LINK_BUTTON, TOKEN_HEIGHT, TOKEN_LINE } from "./pricing-styles";
+import {
+  CAP,
+  KEYWORD,
+  LINK_BUTTON,
+  TOKEN_HEIGHT,
+  TOKEN_LINE,
+} from "./pricing-styles";
 
 // A strategy as its rule list (#2952): *if … → price*, tried from the top, the first that matches
 // deciding, then *otherwise*, then the one step no strategy can drop. The list is a view of the
@@ -49,18 +55,33 @@ import { CAP, KEYWORD, LINK_BUTTON, TOKEN_HEIGHT, TOKEN_LINE } from "./pricing-s
 type Change = (change: (doc: PricingStrategyDoc) => PricingStrategyDoc) => void;
 
 /** What the live test says of one line of the list. */
-type Verdict = { tone: "decides"; text: string } | { tone: "stuck"; text: string } | null;
+type Verdict =
+  | { tone: "decides"; text: string }
+  | { tone: "stuck"; text: string }
+  | null;
 
 /** The verdict on one line: the leaf that priced or kept the tested offer, or — for an offer the
  *  strategy skips — the rule whose question had no answer, or whose price had no figure to start from. */
-function verdictOf(trace: PricingTrace | null, rule: { id?: string; leafId: string }): Verdict {
+function verdictOf(
+  trace: PricingTrace | null,
+  rule: { id?: string; leafId: string },
+): Verdict {
   if (!trace) return null;
   if (trace.result.kind === "skip") {
-    if (rule.id !== undefined && trace.decidedBy === rule.id) return { tone: "stuck", text: "cannot tell" };
-    return trace.decidedBy === rule.leafId ? { tone: "stuck", text: "cannot price" } : null;
+    if (rule.id !== undefined && trace.decidedBy === rule.id)
+      return { tone: "stuck", text: "cannot tell" };
+    return trace.decidedBy === rule.leafId
+      ? { tone: "stuck", text: "cannot price" }
+      : null;
   }
   if (trace.decidedBy !== rule.leafId) return null;
-  return { tone: "decides", text: trace.result.kind === "price" ? `decides · ${trace.result.price}` : "decides · left as it is" };
+  return {
+    tone: "decides",
+    text:
+      trace.result.kind === "price"
+        ? `decides · ${trace.result.price}`
+        : "decides · left as it is",
+  };
 }
 
 const ROW: React.CSSProperties = {
@@ -81,6 +102,22 @@ const DECIDES_ROW: React.CSSProperties = {
 const STUCK_ROW: React.CSSProperties = {
   border: "1px solid var(--color-warning-border)",
   background: "var(--color-warning-soft)",
+};
+
+/** The rule rows and the *Otherwise* row share one set of columns — grip, number, the rule's
+ *  body, the verdict badge, the menu — so a badge on one row does not narrow that row's body, and
+ *  every row's action starts in one column (#3031). */
+const RULE_GRID: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "auto auto minmax(0, 1fr) auto auto",
+  rowGap: "0.5rem",
+};
+
+/** A row, or a rule's wrapper, laid on {@link RULE_GRID}'s columns. */
+const SPAN_GRID: React.CSSProperties = {
+  gridColumn: "1 / -1",
+  display: "grid",
+  gridTemplateColumns: "subgrid",
 };
 
 /** A cell as tall as a token, so a row's fixed parts line up with its first line of dropdowns. */
@@ -104,8 +141,9 @@ const NUMBER: React.CSSProperties = {
 /** The grip's column, kept on the lines that cannot be dragged so every line starts at one edge. */
 const GRIP_WIDTH = "1.375rem";
 
+/** The verdict badge's cell, kept (empty) on a row without one so the columns stay in place. */
 function VerdictBadge({ verdict }: { verdict: Verdict }) {
-  if (!verdict) return null;
+  if (!verdict) return <span />;
   const token = verdict.tone === "decides" ? "success" : "warning";
   return (
     <span
@@ -120,6 +158,7 @@ function VerdictBadge({ verdict }: { verdict: Verdict }) {
         fontWeight: 600,
         whiteSpace: "nowrap",
         fontVariantNumeric: "tabular-nums",
+        justifySelf: "end",
       }}
     >
       {verdict.text}
@@ -128,17 +167,34 @@ function VerdictBadge({ verdict }: { verdict: Verdict }) {
 }
 
 function rowStyle(verdict: Verdict): React.CSSProperties {
-  if (!verdict) return ROW;
-  return { ...ROW, ...(verdict.tone === "decides" ? DECIDES_ROW : STUCK_ROW) };
+  const row = { ...ROW, ...SPAN_GRID };
+  if (!verdict) return row;
+  return { ...row, ...(verdict.tone === "decides" ? DECIDES_ROW : STUCK_ROW) };
 }
 
 /** A rule's two halves — what it asks and what it does — side by side, the second under the first
  *  where the pane is too narrow for both. */
 function RuleBody({ asks, does }: { asks: ReactNode; does: ReactNode }) {
   return (
-    <div style={{ flex: "1 1 0", minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: "0.5rem 0.75rem" }}>
-      {asks !== null && <div style={{ flex: "1.3 1 19rem", minWidth: 0 }}>{asks}</div>}
-      <div style={{ flex: "1 1 15rem", minWidth: 0, display: "flex", alignItems: "flex-start", gap: "0.5rem" }}>
+    <div
+      style={{
+        minWidth: 0,
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "flex-start",
+        gap: "0.5rem 0.75rem",
+      }}
+    >
+      <div style={{ flex: "1.3 1 19rem", minWidth: 0 }}>{asks}</div>
+      <div
+        style={{
+          flex: "1 1 15rem",
+          minWidth: 0,
+          display: "flex",
+          alignItems: "flex-start",
+          gap: "0.5rem",
+        }}
+      >
         <span style={{ ...LEAD, color: "var(--color-text-muted)" }}>
           <Icon name="next" size="sm" />
         </span>
@@ -150,7 +206,13 @@ function RuleBody({ asks, does }: { asks: ReactNode; does: ReactNode }) {
 
 /** A question block's questions, each a line of dropdowns, joined by *and* — a rule's in this list,
  *  and the selected block's in the Tree view's side panel (#2954). */
-export function RuleQuestions({ rule, onChange }: { rule: Pick<PricingRule, "id" | "all">; onChange: Change }) {
+export function RuleQuestions({
+  rule,
+  onChange,
+}: {
+  rule: Pick<PricingRule, "id" | "all">;
+  onChange: Change;
+}) {
   const full = rule.all.length >= PRICING_LIMITS.testsPerQuestion;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
@@ -158,19 +220,31 @@ export function RuleQuestions({ rule, onChange }: { rule: Pick<PricingRule, "id"
         // A rule's questions have no ids of their own, and they are edited in place rather than
         // reordered, so their position is their key.
         <div key={index} style={TOKEN_LINE}>
-          <span style={{ ...KEYWORD, minWidth: "1.5rem" }}>{index === 0 ? "If" : "and"}</span>
+          <span style={{ ...KEYWORD, minWidth: "1.5rem" }}>
+            {index === 0 ? "If" : "and"}
+          </span>
           <PricingQuestionEditor
             test={test}
-            onChange={(next) => onChange((doc) => setPricingQuestion(doc, rule.id, index, next))}
+            onChange={(next) =>
+              onChange((doc) => setPricingQuestion(doc, rule.id, index, next))
+            }
           />
           {rule.all.length > 1 && (
             <RemoveToken
               label="Remove this question"
-              onRemove={() => onChange((doc) => removePricingQuestion(doc, rule.id, index))}
+              onRemove={() =>
+                onChange((doc) => removePricingQuestion(doc, rule.id, index))
+              }
             />
           )}
           {index === rule.all.length - 1 && !full && (
-            <button type="button" onClick={() => onChange((doc) => addPricingQuestion(doc, rule.id))} style={LINK_BUTTON}>
+            <button
+              type="button"
+              onClick={() =>
+                onChange((doc) => addPricingQuestion(doc, rule.id))
+              }
+              style={LINK_BUTTON}
+            >
               + and
             </button>
           )}
@@ -181,12 +255,22 @@ export function RuleQuestions({ rule, onChange }: { rule: Pick<PricingRule, "id"
 }
 
 /** What a way through the strategy ends in — a price or *leave the offer as it is* — as its controls. */
-export function LeafEditor({ leaf, onChange }: { leaf: PricingLeafNode; onChange: Change }) {
+export function LeafEditor({
+  leaf,
+  onChange,
+}: {
+  leaf: PricingLeafNode;
+  onChange: Change;
+}) {
   return (
     <PricingLeafEditor
       leaf={leaf}
-      onType={(type) => onChange((doc) => setPricingLeafType(doc, leaf.id, type))}
-      onPrice={(change: (price: PriceRecipe) => PriceRecipe) => onChange((doc) => setPricingPrice(doc, leaf.id, change))}
+      onType={(type) =>
+        onChange((doc) => setPricingLeafType(doc, leaf.id, type))
+      }
+      onPrice={(change: (price: PriceRecipe) => PriceRecipe) =>
+        onChange((doc) => setPricingPrice(doc, leaf.id, change))
+      }
     />
   );
 }
@@ -206,21 +290,34 @@ export function PricingRulesView({
   const drag = useReorderList(
     list.rules.length > 1,
     (from, to) => onChange((current) => movePricingRule(current, from, to)),
-    { handleOnly: true }
+    { handleOnly: true },
   );
   const canAdd = canAddPricingQuestionBlock(doc);
   const otherwiseVerdict = verdictOf(trace, { leafId: list.otherwise.id });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-      <div {...(drag?.containerProps ?? {})} style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+      <div {...(drag?.containerProps ?? {})} style={RULE_GRID}>
         {list.rules.map((rule, index) => {
-          const verdict = verdictOf(trace, { id: rule.id, leafId: rule.then.id });
+          const verdict = verdictOf(trace, {
+            id: rule.id,
+            leafId: rule.then.id,
+          });
           return (
-            <div key={rule.id}>
-              {showLineAt(drag, index) && <InsertionLine />}
-              <div {...(drag?.itemProps(index) ?? {})} style={{ ...rowStyle(verdict), ...dragStyle(drag, index) }}>
-                <span style={{ ...LEAD, width: GRIP_WIDTH }} {...(drag?.handleProps(index) ?? {})}>
+            <div key={rule.id} style={SPAN_GRID}>
+              {showLineAt(drag, index) && (
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <InsertionLine />
+                </div>
+              )}
+              <div
+                {...(drag?.itemProps(index) ?? {})}
+                style={{ ...rowStyle(verdict), ...dragStyle(drag, index) }}
+              >
+                <span
+                  style={{ ...LEAD, width: GRIP_WIDTH }}
+                  {...(drag?.handleProps(index) ?? {})}
+                >
                   {drag && <DragGrip label="Drag to change the order" />}
                 </span>
                 <span style={NUMBER}>{index + 1}</span>
@@ -237,13 +334,19 @@ export function PricingRulesView({
                         key: "up",
                         label: "Move up",
                         disabled: index === 0,
-                        onSelect: () => onChange((current) => movePricingRule(current, index, index - 1)),
+                        onSelect: () =>
+                          onChange((current) =>
+                            movePricingRule(current, index, index - 1),
+                          ),
                       },
                       {
                         key: "down",
                         label: "Move down",
                         disabled: index === list.rules.length - 1,
-                        onSelect: () => onChange((current) => movePricingRule(current, index, index + 1)),
+                        onSelect: () =>
+                          onChange((current) =>
+                            movePricingRule(current, index, index + 1),
+                          ),
                       },
                       {
                         key: "delete",
@@ -251,7 +354,10 @@ export function PricingRulesView({
                         icon: "delete",
                         danger: true,
                         separatorBefore: true,
-                        onSelect: () => onChange((current) => removePricingRule(current, rule.id)),
+                        onSelect: () =>
+                          onChange((current) =>
+                            removePricingRule(current, rule.id),
+                          ),
                       },
                     ]}
                   />
@@ -260,42 +366,84 @@ export function PricingRulesView({
             </div>
           );
         })}
-        {showLineAt(drag, list.rules.length) && <InsertionLine />}
-      </div>
+        {showLineAt(drag, list.rules.length) && (
+          <div style={{ gridColumn: "1 / -1" }}>
+            <InsertionLine />
+          </div>
+        )}
 
-      <div style={rowStyle(otherwiseVerdict)}>
-        <span style={{ ...LEAD, width: GRIP_WIDTH }} />
-        <span style={NUMBER}>{list.rules.length + 1}</span>
-        <div style={{ flex: "1 1 0", minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: "0.5rem 0.75rem" }}>
-          <span style={{ ...LEAD, ...KEYWORD }}>{list.rules.length > 0 ? "Otherwise" : "Every offer"}</span>
-          <LeafEditor leaf={list.otherwise} onChange={onChange} />
+        <div style={rowStyle(otherwiseVerdict)}>
+          <span style={{ ...LEAD, width: GRIP_WIDTH }} />
+          <span style={NUMBER}>{list.rules.length + 1}</span>
+          <RuleBody
+            asks={
+              <span style={{ ...LEAD, ...KEYWORD }}>
+                {list.rules.length > 0 ? "Otherwise" : "Every offer"}
+              </span>
+            }
+            does={<LeafEditor leaf={list.otherwise} onChange={onChange} />}
+          />
+          <VerdictBadge verdict={otherwiseVerdict} />
+          <span />
         </div>
-        <VerdictBadge verdict={otherwiseVerdict} />
       </div>
 
-      <div style={{ ...ROW, background: "var(--color-bg-subtle)", alignItems: "center" }}>
-        <span style={{ ...LEAD, width: GRIP_WIDTH, color: "var(--color-text-muted)" }}>
+      <div
+        style={{
+          ...ROW,
+          background: "var(--color-bg-subtle)",
+          alignItems: "center",
+        }}
+      >
+        <span
+          style={{
+            ...LEAD,
+            width: GRIP_WIDTH,
+            color: "var(--color-text-muted)",
+          }}
+        >
           <Icon name="locked" size="sm" />
         </span>
         <div style={{ minWidth: 0 }}>
           <p style={CAP}>Always last</p>
-          <p style={{ margin: "0.125rem 0 0", fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
-            Never below the Minimum price: a lower result is raised to it. This step cannot be removed or moved.
+          <p
+            style={{
+              margin: "0.125rem 0 0",
+              fontSize: "0.8125rem",
+              color: "var(--color-text-secondary)",
+            }}
+          >
+            Never below the Minimum price: a lower result is raised to it. This
+            step cannot be removed or moved.
           </p>
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginTop: "0.25rem" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "0.75rem",
+          marginTop: "0.25rem",
+        }}
+      >
         <button
           type="button"
           disabled={!canAdd}
           onClick={() => onChange((current) => addPricingRule(current))}
-          style={{ ...LINK_BUTTON, ...(canAdd ? {} : { color: "var(--color-text-muted)", cursor: "not-allowed" }) }}
+          style={{
+            ...LINK_BUTTON,
+            ...(canAdd
+              ? {}
+              : { color: "var(--color-text-muted)", cursor: "not-allowed" }),
+          }}
         >
           + Add rule
         </button>
         {!canAdd && (
-          <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+          <span
+            style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}
+          >
             A strategy holds at most {PRICING_LIMITS.questions} rules.
           </span>
         )}
@@ -311,10 +459,17 @@ const LEGEND_LINE: React.CSSProperties = {
   color: "var(--color-text-secondary)",
 };
 
-function LegendLine({ about, children }: { about: string; children: ReactNode }) {
+function LegendLine({
+  about,
+  children,
+}: {
+  about: string;
+  children: ReactNode;
+}) {
   return (
     <p style={LEGEND_LINE}>
-      <strong style={{ color: "var(--color-text-primary)" }}>{about}</strong> {children}
+      <strong style={{ color: "var(--color-text-primary)" }}>{about}</strong>{" "}
+      {children}
     </p>
   );
 }
@@ -338,19 +493,37 @@ export function PricingRulesLegend() {
     >
       <div>
         <p style={CAP}>What a rule can ask</p>
-        <LegendLine about="Colnect market">{listed(COLNECT_QUESTIONS.map((q) => COLNECT_QUESTION_LABEL[q]))}</LegendLine>
-        <LegendLine about="A figure, compared">
-          {listed(COMPARE_OPS.map((op) => COMPARE_OP_LABEL[op]))} another figure or an amount
+        <LegendLine about="Colnect market">
+          {listed(COLNECT_QUESTIONS.map((q) => COLNECT_QUESTION_LABEL[q]))}
         </LegendLine>
-        <LegendLine about="A figure, on its own">is known · is missing</LegendLine>
-        <LegendLine about="The offer">{listed(OFFER_QUESTIONS.map((q) => OFFER_QUESTION_LABEL[q]))}</LegendLine>
-        <LegendLine about="+ and">joins several questions in one rule</LegendLine>
+        <LegendLine about="A figure, compared">
+          {listed(COMPARE_OPS.map((op) => COMPARE_OP_LABEL[op]))} another figure
+          or an amount
+        </LegendLine>
+        <LegendLine about="A figure, on its own">
+          is known · is missing
+        </LegendLine>
+        <LegendLine about="The offer">
+          {listed(OFFER_QUESTIONS.map((q) => OFFER_QUESTION_LABEL[q]))}
+        </LegendLine>
+        <LegendLine about="+ and">
+          joins several questions in one rule
+        </LegendLine>
       </div>
       <div>
         <p style={CAP}>What a price is built from</p>
-        <LegendLine about="A figure">{listed(PRICING_FIGURES.map((figure) => PRICING_FIGURE_LABEL[figure]))}</LegendLine>
-        <LegendLine about="Changed by">minus or plus an amount · minus or plus a percentage · times a percentage</LegendLine>
-        <LegendLine about="Limits">not above a figure · not below a figure</LegendLine>
+        <LegendLine about="A figure">
+          {listed(
+            PRICING_FIGURES.map((figure) => PRICING_FIGURE_LABEL[figure]),
+          )}
+        </LegendLine>
+        <LegendLine about="Changed by">
+          minus or plus an amount · minus or plus a percentage · times a
+          percentage
+        </LegendLine>
+        <LegendLine about="Limits">
+          not above a figure · not below a figure
+        </LegendLine>
         <LegendLine about="Or">leave the offer as it is</LegendLine>
       </div>
     </div>
