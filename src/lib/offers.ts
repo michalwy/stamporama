@@ -239,8 +239,8 @@ import {
 } from "./colnect-market";
 import type { OfferColnectMarket } from "./colnect-market-rules";
 import { colnectPricingFacts } from "./pricing-facts";
-import type { ColnectPricingState } from "./pricing-strategy";
-import { offersInColnectState, type ListingColnectFilter } from "./listing-colnect-filter";
+import { outlyingStamps } from "./pricing-strategy";
+import { offersInColnectState, type ListingColnectFacts, type ListingColnectFilter } from "./listing-colnect-filter";
 
 // Server-side domain logic for **offer-owned composition** (ADR-0013, supersedes ADR-0012 §1–§2).
 // An `Offer` is a listing on one platform that **owns its composition directly**: it holds N
@@ -4797,7 +4797,7 @@ async function offersMissingCatalogIds(collectionId: string, where: Prisma.Offer
 async function offersColnectStates(
   collectionId: string,
   where: Prisma.OfferWhereInput
-): Promise<Map<string, ColnectPricingState>> {
+): Promise<Map<string, ListingColnectFacts>> {
   const offers = await prisma.offer.findMany({
     where: { AND: [where, { platform: { platformModule: COLNECT_PLATFORM_MODULE } }] },
     select: {
@@ -4809,7 +4809,7 @@ async function offersColnectStates(
       sets: { select: LISTING_SETS_SELECT, orderBy: OFFER_SETS_ORDER_BY },
     },
   });
-  const states = new Map<string, ColnectPricingState>();
+  const states = new Map<string, ListingColnectFacts>();
   if (offers.length === 0) return states;
   const [labeller, conditionMap] = await Promise.all([
     makeOfferLabeller(collectionId),
@@ -4836,7 +4836,9 @@ async function offersColnectStates(
     : new Map<string, string[]>();
   for (const { offer, input } of inputs) {
     const blockers = listingBlockersFor(offer.sets, COLNECT_PLATFORM_MODULE, labeller, conditionMap, catalogIds, "ready");
-    states.set(offer.id, colnectPricingFacts(buildOfferColnectMarket(input, names), blockers).state);
+    const facts = colnectPricingFacts(buildOfferColnectMarket(input, names), blockers);
+    // The row's *lowest is an outlier* chip (#3039), at its default threshold.
+    states.set(offer.id, { state: facts.state, outlier: outlyingStamps({ colnectStamps: facts.stamps }).length > 0 });
   }
   return states;
 }
