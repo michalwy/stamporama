@@ -2453,6 +2453,27 @@ top of the window as you scroll. These actions act on the ticked offers in view:
 As on the Offers list, changing a filter never unticks anything: ticks the filter is hiding are kept,
 and the actions only reach the rows you can see.
 
+#### With nothing ticked: every offer the filters match
+
+You do not have to tick anything. With no offer ticked the bar shows **Apply pricing**, **Use estimated
+price**, **Use cost as price**, **Check covers**, **Link all**, **Check Colnect market**, **Mark ready**
+and **↻ Regenerate photos**, and each then works on **every offer on the tab that the filters match**
+(platform, group, area, year, *No price yet*, the links filter) — on every page, not only the rows
+loaded so far. Pressing one reads the rest of the list first (the button says *Loading the list…*),
+keeps the offers the action applies to, and asks before anything happens, naming how many it will
+reach of how many match (*Check Colnect market for 37 offers? … 37 of the 120 offers the filters
+match…*). **Apply pricing** asks through its own preview. Once you confirm, the action runs exactly as
+it does for ticked offers, with the same progress on its button.
+
+- **Check Colnect market** with nothing ticked reads only the offers that are **linked to Colnect and
+  have no Colnect price read yet** — an offer read before is left alone (tick it to read it again).
+  The reads are paced as above, 2 to 4 seconds apart, and **Stop reading** ends the run.
+- When every page is already loaded, a button shows its count before you press it, and is greyed out
+  when nothing it could do is left; otherwise it ends in *…* and the confirmation gives the count.
+- **Delete offers**, **↓ ZIP** and the **Easy Uploader bundle** still need ticked offers: deleting cannot
+  be undone, and an archive is built in one go. To list everything, use **List all** on **Ready for
+  listing**.
+
 ### Filtering
 
 - **Platform** — and, on Facebook, the **group**. The platform is the one the Offers list is filtered

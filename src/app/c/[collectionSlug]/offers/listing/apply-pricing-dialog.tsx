@@ -181,7 +181,8 @@ export function ApplyPricingDialog({
   onClose,
 }: {
   collectionId: string;
-  /** The ticked offers in view, as the Listing rows now read — the set is fixed when the dialog opens. */
+  /** The ticked offers in view — or, with nothing ticked, every offer the filters match (#3029) — as
+   *  the Listing rows now read; the set is fixed when the dialog opens. */
   offers: readonly PrepareOffer[];
   /** The collection's strategies that can be run. */
   strategies: readonly PricingStrategyData[];

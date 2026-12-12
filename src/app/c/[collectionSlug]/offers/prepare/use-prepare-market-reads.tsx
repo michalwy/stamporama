@@ -55,6 +55,9 @@ export function usePrepareMarketReads(
   const { handoff, nodeRef, start, dismiss } = useAssistantMarket();
 
   const rowsRef = useRef(rows);
+  // The offers as they were handed to `read` — a run over the whole filtered list (#3029) carries
+  // offers on pages the screen never loaded, so their Colnect items come from here.
+  const handedRef = useRef(new Map<string, PrepareOffer>());
   const onRecordedRef = useRef(onRecorded);
   useEffect(() => {
     rowsRef.current = rows;
@@ -88,10 +91,11 @@ export function usePrepareMarketReads(
     }
     while (q.current === null && q.waiting.length > 0) {
       q = takeNextMarketRead(q);
-      const offer = rowsRef.current.find((r) => r.id === q.current);
+      // The row as it now reads where it is loaded; else the offer as it was handed over (#3029).
+      const offer = rowsRef.current.find((r) => r.id === q.current) ?? handedRef.current.get(q.current ?? "");
       const targets = offer?.colnectMarket?.targets ?? [];
       if (!offer || targets.length === 0) {
-        // Left the screen (marked ready, filtered away) or unlinked since it was queued: skipped.
+        // Unlinked since it was queued: skipped.
         q = skipMarketRead(q);
         continue;
       }
@@ -148,7 +152,9 @@ export function usePrepareMarketReads(
 
   const read = useCallback(
     (offers: readonly PrepareOffer[]) => {
-      const ids = offers.filter((o) => (o.colnectMarket?.targets.length ?? 0) > 0).map((o) => o.id);
+      const readable = offers.filter((o) => (o.colnectMarket?.targets.length ?? 0) > 0);
+      for (const o of readable) handedRef.current.set(o.id, o);
+      const ids = readable.map((o) => o.id);
       setQueue(enqueueMarketReads(queueRef.current, ids));
       startNext();
     },
