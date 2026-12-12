@@ -2019,6 +2019,7 @@ export function ListingPanel({
       {applyingPricing && reviewTab && strategies.length > 0 && (
         <ReviewPricesDialog
           collectionId={collectionId}
+          collectionSlug={collectionSlug}
           offers={pricingOffers ?? selectedInView}
           strategies={strategies}
           initialStrategyId={reviewStrategy?.id ?? null}
@@ -2034,6 +2035,7 @@ export function ListingPanel({
       {applyingPricing && !reviewTab && strategy && (
         <ApplyPricingDialog
           collectionId={collectionId}
+          collectionSlug={collectionSlug}
           offers={pricingOffers ?? selectedInView}
           strategies={strategies}
           initialStrategyId={strategy.id}

@@ -83,7 +83,7 @@ export interface PreviewMarketReads {
   progress: { done: number; total: number };
 }
 
-const COLUMNS = "1.75rem minmax(14rem, 2.4fr) 5.75rem 5.75rem 4.5rem minmax(16rem, 2.2fr) minmax(10rem, 1.2fr)";
+const COLUMNS = "1.75rem minmax(14rem, 2.4fr) minmax(9rem, 0.8fr) 5.75rem 5.75rem 4.5rem minmax(16rem, 2.2fr) minmax(10rem, 1.2fr)";
 
 /** A line of the list — the column heads' and an offer's alike. */
 const ROW: React.CSSProperties = {
@@ -217,6 +217,7 @@ export const NOTE_CHIP: React.CSSProperties = {
 
 export function ApplyPricingDialog({
   collectionId,
+  collectionSlug,
   offers,
   strategies,
   initialStrategyId,
@@ -226,6 +227,8 @@ export function ApplyPricingDialog({
   onClose,
 }: {
   collectionId: string;
+  /** For each row's link to the offer's own screen (#3095). */
+  collectionSlug: string;
   /** The ticked offers in view — or, with nothing ticked, every offer the filters match (#3029) — as
    *  the Listing rows now read; the set is fixed when the dialog opens. */
   offers: readonly PrepareOffer[];
@@ -244,6 +247,8 @@ export function ApplyPricingDialog({
   // The offers asked for are those ticked when the dialog opened; a tick changed behind it, or a row
   // that left the list, does not change what is being previewed.
   const [asked] = useState(() => offers.map((o) => ({ offerId: o.id, offerNo: o.offerNo, title: o.name ?? o.label })));
+  // Each row's links (#3095), fixed with the offers asked for.
+  const [links] = useState(() => offerRowLinks(collectionSlug, offers));
   const [strategyId, setStrategyId] = useState(initialStrategyId);
   const [filter, setFilter] = useState<PricingPreviewFilter>("all");
   /** The rule whose offers alone are shown (#3038); null for every rule. */
@@ -389,7 +394,7 @@ export function ApplyPricingDialog({
     <DialogShell
       title="Apply pricing"
       onClose={close}
-      maxWidth="min(96vw, 120rem)"
+      maxWidth="min(98vw, 140rem)"
       height="92vh"
       dismissable={!busy}
     >
@@ -489,6 +494,7 @@ export function ApplyPricingDialog({
                 />
               </span>
               <span style={HEAD_CELL}>Offer</span>
+              <span style={HEAD_CELL}>Open</span>
               <span style={{ ...HEAD_CELL, textAlign: "right" }}>Now</span>
               <span style={{ ...HEAD_CELL, textAlign: "right" }}>New</span>
               <span style={{ ...HEAD_CELL, textAlign: "right" }}>Change</span>
@@ -521,6 +527,7 @@ export function ApplyPricingDialog({
               <PreviewRow
                 key={row.offerId}
                 row={row}
+                links={links.get(row.offerId)}
                 ticked={!unticked.has(row.offerId)}
                 refusal={refusals.get(row.offerId) ?? failedRead(marketReads.status(row.offerId))}
                 disabled={busy}
@@ -587,6 +594,56 @@ export function ApplyPricingDialog({
   );
 }
 
+/** Where a row of the pricing dialogs leads (#3095; the owner, 2026-12-12): the offer's own screen,
+ *  and its listing on the marketplace once it has one. */
+export interface OfferRowLinks {
+  details: string;
+  listing: { url: string; platform: string } | null;
+}
+
+/** Each offer's {@link OfferRowLinks}, by id, off the rows the dialog was opened with. */
+export function offerRowLinks(collectionSlug: string, offers: readonly PrepareOffer[]): ReadonlyMap<string, OfferRowLinks> {
+  return new Map(
+    offers.map((o) => [
+      o.id,
+      {
+        details: `/c/${collectionSlug}/offers/${o.id}`,
+        listing: o.url ? { url: o.url, platform: o.platformName } : null,
+      },
+    ])
+  );
+}
+
+const ROW_LINK: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.25rem",
+  color: "var(--color-accent)",
+  textDecoration: "none",
+  whiteSpace: "nowrap",
+};
+
+/** The row's two links, each in a new tab so the preview stays as it is. */
+export function OfferLinksCell({ links, offerNo }: { links: OfferRowLinks | undefined; offerNo: number }) {
+  if (!links) return <span />;
+  return (
+    <span style={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
+      <Tooltip content={`Open offer ${formatEntityNo(offerNo)} in a new tab`}>
+        <a href={links.details} target="_blank" rel="noopener noreferrer" style={ROW_LINK}>
+          <Icon name="open" size="xs" /> Details
+        </a>
+      </Tooltip>
+      {links.listing && (
+        <Tooltip content={`The listing on ${links.listing.platform}, in a new tab`}>
+          <a href={links.listing.url} target="_blank" rel="noopener noreferrer" style={ROW_LINK}>
+            {links.listing.platform} <Icon name="externalLink" size="xs" />
+          </a>
+        </Tooltip>
+      )}
+    </span>
+  );
+}
+
 /** A Colnect market read that failed, said against its row. */
 export function failedRead(status: MarketReadStatus): string | null {
   return status.kind === "failed" ? status.message : null;
@@ -594,12 +651,14 @@ export function failedRead(status: MarketReadStatus): string | null {
 
 function PreviewRow({
   row,
+  links,
   ticked,
   refusal,
   disabled,
   onToggle,
 }: {
   row: PricingPreviewRow;
+  links: OfferRowLinks | undefined;
   ticked: boolean;
   refusal: string | null;
   disabled: boolean;
@@ -625,6 +684,7 @@ function PreviewRow({
         <span style={{ ...MUTED, fontVariantNumeric: "tabular-nums" }}>{formatEntityNo(row.offerNo)}</span>{" "}
         <span style={{ fontWeight: group === "change" ? 600 : 400 }}>{row.title}</span>
       </span>
+      <OfferLinksCell links={links} offerNo={row.offerNo} />
       <span style={NUMBER_CELL}>
         {row.current !== null ? (
           <>

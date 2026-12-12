@@ -5,7 +5,9 @@ import type { PreviewFacts } from "../../src/lib/pricing-preview";
 import {
   STALE_READ_REASON,
   filterReviewPreview,
+  narrowReviewPreview,
   reviewPreviewCounts,
+  reviewResultCounts,
   reviewPreviewRequests,
   reviewPreviewRows,
   reviewStrategyFor,
@@ -161,5 +163,45 @@ describe("listingBulkTargets on the Price review tab", () => {
     ];
     assert.deepEqual(listingBulkTargets("review-market", offers).map((o) => o.id), ["stale"]);
     assert.deepEqual(listingBulkTargets("reviewed", offers).map((o) => o.id), ["stale", "fresh", "unlinked"]);
+  });
+});
+
+describe("Review prices filters (#3095)", () => {
+  const strategies = new Map([["s1", starter()]]);
+  const facts = new Map<string, PreviewFacts>([
+    ["o1", read()], // 0.60 → 0.53: update, down
+    ["o2", read({ current: "0.40" })], // 0.40 → 0.53: update, up
+    ["o3", read({ current: "0.50" })], // +6 %, still first: keep
+    ["o4", read()], // stale read: skipped
+    ["o5", read()], // stale read: skipped
+  ]);
+  const rows = reviewPreviewRows(
+    strategies,
+    [offer(1), offer(2), offer(3), offer(4, { readFresh: false }), offer(5, { readFresh: false })],
+    facts
+  );
+  const ids = (list: { offerId: string }[]) => list.map((r) => r.offerId);
+  const all = { filter: "all", rule: null, result: null, change: "any" } as const;
+
+  it("counts each Result line, in the order the rows show them", () => {
+    const counts = reviewResultCounts(rows);
+    assert.equal(counts.reduce((sum, c) => sum + c.count, 0), rows.length);
+    assert.deepEqual(counts.at(-1), { result: `Skipped — ${STALE_READ_REASON}`, count: 2 });
+    assert.equal(counts[0].result, rows[0].result);
+  });
+
+  it("keeps the rows of one Result line", () => {
+    assert.deepEqual(ids(narrowReviewPreview(rows, { ...all, result: `Skipped — ${STALE_READ_REASON}` })), ["o4", "o5"]);
+  });
+
+  it("keeps the prices that go down or up, never a row without a new price", () => {
+    assert.deepEqual(ids(narrowReviewPreview(rows, { ...all, change: "down" })), ["o1"]);
+    assert.deepEqual(ids(narrowReviewPreview(rows, { ...all, change: "up" })), ["o2", "o3"]);
+  });
+
+  it("combines with the segment and the rule", () => {
+    assert.deepEqual(ids(narrowReviewPreview(rows, { ...all, filter: "update", change: "up" })), ["o2"]);
+    assert.deepEqual(ids(narrowReviewPreview(rows, { ...all, rule: 999 })), []);
+    assert.deepEqual(ids(narrowReviewPreview(rows, all)), ids(rows));
   });
 });

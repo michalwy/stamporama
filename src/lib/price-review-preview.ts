@@ -193,3 +193,34 @@ export function reviewStrategyFor(
   if (own && available.has(own)) return own;
   return defaultId;
 }
+
+/** The *Result* filter (#3095; the owner, 2026-12-12: "filtrowanie też tam będzie pomocne"): each
+ *  distinct Result line with how many offers have it, in the order the rows first show it. */
+export function reviewResultCounts(rows: readonly ReviewPreviewRow[]): { result: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(row.result, (counts.get(row.result) ?? 0) + 1);
+  return [...counts].map(([result, count]) => ({ result, count }));
+}
+
+/** Which way a price moves, for the *Change* filter (#3095): `down` and `up` only for a new price. */
+export type ReviewChangeFilter = "any" | "down" | "up";
+
+export const REVIEW_CHANGE_FILTER_LABEL: Record<ReviewChangeFilter, string> = {
+  any: "Any change",
+  down: "Price goes down",
+  up: "Price goes up",
+};
+
+/** The rows the dialog's narrowings keep: the segment, the rule, the Result line and the direction. */
+export function narrowReviewPreview(
+  rows: readonly ReviewPreviewRow[],
+  narrow: { filter: ReviewPreviewFilter; rule: number | null; result: string | null; change: ReviewChangeFilter }
+): ReviewPreviewRow[] {
+  return filterReviewPreview(rows, narrow.filter).filter(
+    (row) =>
+      (narrow.rule === null || row.decision?.number === narrow.rule) &&
+      (narrow.result === null || row.result === narrow.result) &&
+      (narrow.change === "any" ||
+        (row.changePct !== null && (narrow.change === "down" ? row.changePct < 0 : row.changePct > 0)))
+  );
+}

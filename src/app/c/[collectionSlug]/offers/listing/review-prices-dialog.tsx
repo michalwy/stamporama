@@ -24,13 +24,16 @@ import type { PricingStrategyData } from "@/lib/pricing-strategies";
 import type { PricingStrategyDoc } from "@/lib/pricing-strategy";
 import { formatPct } from "@/lib/price-review";
 import {
-  filterReviewPreview,
+  narrowReviewPreview,
+  REVIEW_CHANGE_FILTER_LABEL,
   REVIEW_PREVIEW_FILTER_LABEL,
   REVIEW_PREVIEW_FILTERS,
   reviewPreviewCounts,
   reviewPreviewRequests,
   reviewPreviewRows,
+  reviewResultCounts,
   reviewStrategyFor,
+  type ReviewChangeFilter,
   type ReviewPreviewFilter,
   type ReviewPreviewOffer,
   type ReviewPreviewRow,
@@ -46,6 +49,9 @@ import {
   NUMBER_CELL,
   ONE_LINE,
   RETRY_LINK,
+  OfferLinksCell,
+  offerRowLinks,
+  type OfferRowLinks,
   RULE_NUMBER,
   RuleChip,
   ruleChipStyle,
@@ -73,7 +79,7 @@ const previewKey = (collectionId: string) => ["price-review-preview", collection
 const OWN = "";
 
 const COLUMNS =
-  "1.75rem minmax(14rem, 2.4fr) 5.25rem 5.25rem 4.75rem 7.5rem minmax(14rem, 2fr) minmax(12rem, 1.3fr)";
+  "1.75rem minmax(14rem, 2.4fr) minmax(9rem, 0.8fr) 5.25rem 5.25rem 4.75rem 7.5rem minmax(14rem, 2fr) minmax(12rem, 1.3fr)";
 
 const ROW: React.CSSProperties = {
   display: "grid",
@@ -110,6 +116,7 @@ function place(first: boolean | null): string {
 
 export function ReviewPricesDialog({
   collectionId,
+  collectionSlug,
   offers,
   strategies,
   initialStrategyId,
@@ -119,6 +126,8 @@ export function ReviewPricesDialog({
   onClose,
 }: {
   collectionId: string;
+  /** For each row's link to the offer's own screen (#3095). */
+  collectionSlug: string;
   /** The ticked live offers in view — or every one the filters match — fixed when the dialog opens. */
   offers: readonly PrepareOffer[];
   strategies: readonly PricingStrategyData[];
@@ -132,9 +141,14 @@ export function ReviewPricesDialog({
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [asked] = useState(() => offers.map((o) => ({ offerId: o.id, offerNo: o.offerNo, title: o.name ?? o.label })));
+  // Each row's links (#3095), fixed with the offers asked for.
+  const [links] = useState(() => offerRowLinks(collectionSlug, offers));
   const [picked, setPicked] = useState<string>(initialStrategyId ?? OWN);
   const [filter, setFilter] = useState<ReviewPreviewFilter>("all");
   const [ruleFilter, setRuleFilter] = useState<number | null>(null);
+  /** One Result line, and which way the price moves (#3095); null / `any` for every row. */
+  const [resultFilter, setResultFilter] = useState<string | null>(null);
+  const [changeFilter, setChangeFilter] = useState<ReviewChangeFilter>("any");
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(() => new Set());
   const [writing, setWriting] = useState<{ done: number; total: number } | null>(null);
   const [refusals, setRefusals] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -205,9 +219,10 @@ export function ReviewPricesDialog({
   }, [oneStrategy, docs, rows]);
 
   const counts = reviewPreviewCounts(rows);
-  const shown = filterReviewPreview(rows, filter).filter(
-    (row) => ruleFilter === null || row.decision?.number === ruleFilter
-  );
+  const resultCounts = useMemo(() => reviewResultCounts(rows), [rows]);
+  // A Result line no row has any more (after a re-read, or another strategy) narrows to nothing.
+  const result = resultFilter !== null && resultCounts.some((r) => r.result === resultFilter) ? resultFilter : null;
+  const shown = narrowReviewPreview(rows, { filter, rule: ruleFilter, result, change: changeFilter });
   const requests = reviewPreviewRequests(rows, unticked);
   const actionable = rows.filter((row) => row.action !== "skip");
   const allTicked = actionable.length > 0 && actionable.every((row) => !unticked.has(row.offerId));
@@ -281,6 +296,8 @@ export function ReviewPricesDialog({
       setRefusals(refused);
       setFilter("all");
       setRuleFilter(null);
+      setResultFilter(null);
+      setChangeFilter("any");
       await reread(batch.map((r) => r.offerId));
       setWriting(null);
     })();
@@ -292,7 +309,7 @@ export function ReviewPricesDialog({
   };
 
   return (
-    <DialogShell title="Review prices" onClose={close} maxWidth="min(96vw, 120rem)" height="92vh" dismissable={!busy}>
+    <DialogShell title="Review prices" onClose={close} maxWidth="min(98vw, 140rem)" height="92vh" dismissable={!busy}>
       <DialogBody>
         <div style={STICKY_HEAD}>
           <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.75rem 1rem" }}>
@@ -305,6 +322,7 @@ export function ReviewPricesDialog({
                   setPicked(e.currentTarget.value);
                   setRefusals(new Map());
                   setRuleFilter(null);
+                  setResultFilter(null);
                 }}
                 style={{ ...FILTER_CONTROL_STYLE, fontWeight: 600 }}
               >
@@ -326,6 +344,38 @@ export function ReviewPricesDialog({
                   label: `${REVIEW_PREVIEW_FILTER_LABEL[f]} ${counts[f]}`,
                 }))}
               />
+            )}
+            {ready && (
+              // The Result line and the direction of the change (#3095; the owner, 2026-12-12).
+              <select
+                aria-label="Show the offers with this result"
+                value={result ?? ""}
+                disabled={busy}
+                onChange={(e) => setResultFilter(e.currentTarget.value || null)}
+                style={{ ...FILTER_CONTROL_STYLE, maxWidth: "22rem" }}
+              >
+                <option value="">Every result</option>
+                {resultCounts.map((r) => (
+                  <option key={r.result} value={r.result}>
+                    {r.result} · {r.count}
+                  </option>
+                ))}
+              </select>
+            )}
+            {ready && (
+              <select
+                aria-label="Show the offers whose price moves this way"
+                value={changeFilter}
+                disabled={busy}
+                onChange={(e) => setChangeFilter(e.currentTarget.value as ReviewChangeFilter)}
+                style={FILTER_CONTROL_STYLE}
+              >
+                {(Object.keys(REVIEW_CHANGE_FILTER_LABEL) as ReviewChangeFilter[]).map((c) => (
+                  <option key={c} value={c}>
+                    {REVIEW_CHANGE_FILTER_LABEL[c]}
+                  </option>
+                ))}
+              </select>
             )}
             <span style={{ flex: "1 1 0" }} />
             <span style={{ fontSize: "0.8125rem", ...MUTED }}>
@@ -389,6 +439,7 @@ export function ReviewPricesDialog({
                 />
               </span>
               <span style={HEAD_CELL}>Offer</span>
+              <span style={HEAD_CELL}>Open</span>
               <span style={{ ...HEAD_CELL, textAlign: "right" }}>Now</span>
               <span style={{ ...HEAD_CELL, textAlign: "right" }}>New</span>
               <span style={{ ...HEAD_CELL, textAlign: "right" }}>Change</span>
@@ -422,6 +473,7 @@ export function ReviewPricesDialog({
               <ReviewRow
                 key={row.offerId}
                 row={row}
+                links={links.get(row.offerId)}
                 strategyName={!oneStrategy && row.strategyId ? (names.get(row.strategyId) ?? null) : null}
                 ticked={!unticked.has(row.offerId)}
                 refusal={refusals.get(row.offerId) ?? failedRead(marketReads.status(row.offerId))}
@@ -479,6 +531,7 @@ export function ReviewPricesDialog({
 
 function ReviewRow({
   row,
+  links,
   strategyName,
   ticked,
   refusal,
@@ -486,6 +539,7 @@ function ReviewRow({
   onToggle,
 }: {
   row: ReviewPreviewRow;
+  links: OfferRowLinks | undefined;
   /** Named on the row when the offers are reviewed by more than one strategy. */
   strategyName: string | null;
   ticked: boolean;
@@ -513,6 +567,7 @@ function ReviewRow({
         <span style={{ ...MUTED, fontVariantNumeric: "tabular-nums" }}>{formatEntityNo(row.offerNo)}</span>{" "}
         <span style={{ fontWeight: row.action === "update" ? 600 : 400 }}>{row.title}</span>
       </span>
+      <OfferLinksCell links={links} offerNo={row.offerNo} />
       <span style={NUMBER_CELL}>
         {row.current !== null ? (
           <>
