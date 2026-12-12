@@ -74,6 +74,8 @@ are never counted in them, and for a set they are the stamps' figures added up.
   minus or plus a percentage, or times a percentage — and optionally kept **not above** or **not
   below** other figures. *Colnect lowest − 0.01* undercuts by a cent; *Colnect lowest − 1%* by a
   hundredth of the price, and by at least a cent. *Catalogue × 30%* is a share of the catalogue value.
+  **+ change** adds the change; **+ limit** shows a choice of *not above* or *not below* a figure,
+  and adding one leaves **+ limit** ready for the next.
 - **Leave the offer as it is** sets no price: an offer the rule matches keeps the price it has, or
   stays without one.
 
