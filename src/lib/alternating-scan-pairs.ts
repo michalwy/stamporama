@@ -83,3 +83,19 @@ export function toggleNoBack<T>(noBack: ReadonlySet<T>, front: T): Set<T> {
   else next.add(front);
   return next;
 }
+
+/**
+ * Take files off the list before anything uploads (#3059): a whole card (its front and its back) or
+ * one stray file. The files after them move up, so removing a single file re-pairs everything after
+ * it — exactly as *No back* does for a skipped scan. A removed file loses its *no back* mark with it.
+ */
+export function removeFiles<T>(
+  order: readonly T[],
+  noBack: ReadonlySet<T>,
+  files: readonly T[]
+): { order: T[]; noBack: Set<T> } {
+  const gone = new Set(files);
+  const nextNoBack = new Set(noBack);
+  for (const f of gone) nextNoBack.delete(f);
+  return { order: order.filter((f) => !gone.has(f)), noBack: nextNoBack };
+}

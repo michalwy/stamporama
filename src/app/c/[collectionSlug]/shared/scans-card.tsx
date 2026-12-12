@@ -5,7 +5,12 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Icon, type IconSize } from "@/app/icons";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
-import { THUMB_OBJECT_FIT, ThumbPreview } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
+import {
+  PhotoCompareLightbox,
+  THUMB_OBJECT_FIT,
+  ThumbPreview,
+  type CompareSlide,
+} from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { useScanPreviews, type ScanPreview } from "./use-scan-previews";
 import { scanPreviewTurn } from "@/lib/scan-preview";
 import { usePurchaseScansUi } from "./purchase-ui-state";
@@ -26,7 +31,14 @@ import {
   type ScanTileChrome,
 } from "@/lib/scan-tile-size";
 import { CELL_GLYPH, CheckCell } from "./cell-target";
-import { ConfirmDialog, DialogActions, DialogBody, DialogShell } from "@/app/dialog-shell";
+import {
+  ConfirmDialog,
+  DIALOG_MAX_HEIGHT,
+  DIALOG_MAX_WIDTH,
+  DialogActions,
+  DialogBody,
+  DialogShell,
+} from "@/app/dialog-shell";
 import {
   commitCutAction,
   deleteBatchesAction,
@@ -133,6 +145,7 @@ import { enqueueCardPairs, enqueueScans, onScanSent, useQueuedScans } from "./sc
 import { usePersistentString } from "./lot-view-prefs";
 import {
   pairAlternating,
+  removeFiles,
   sortByFileName,
   swapPair,
   toggleNoBack,
@@ -3673,6 +3686,12 @@ const ADD_MODE_LABEL: Record<AddMode, string> = {
  * taken as its back. A back skipped at the scanner puts every pair after it one file off, so a front
  * can be said to have no back — shifting the rest up — and a pair scanned back first can be swapped.
  * How the backs were made is asked here once, for every card.
+ *
+ * **Laid out for checking by eye** (#3059): almost the whole window wide at a **fixed height**, so the
+ * cards scroll inside it and the header and footer never move; each card a tile with its front and
+ * back side by side and large, the file names small beneath. A click on either picture shows the
+ * card's two sides enlarged together (← → step through the cards). A whole card, or one stray file,
+ * can be taken off the list (`removeFiles`); removing one file re-pairs everything after it.
  */
 function AlternatingPairsDialog({
   files,
@@ -3688,94 +3707,170 @@ function AlternatingPairsDialog({
   const [order, setOrder] = useState<File[]>(() => sortByFileName(files));
   const [noBack, setNoBack] = useState<ReadonlySet<File>>(new Set());
   const [turnover, setTurnover] = useState<BackTurnover>(lastBackTurnover);
+  const [enlarged, setEnlarged] = useState<number | null>(null);
   const pairs = pairAlternating(order, noBack);
   const backs = pairs.filter((p) => p.back != null).length;
   const previews = useScanPreviews(files);
-  const cell: React.CSSProperties = {
-    padding: "0.375rem 0.5rem",
-    borderBottom: "1px solid var(--color-border)",
-    fontSize: "0.8125rem",
-    textAlign: "left",
-    overflowWrap: "anywhere",
+  const remove = (gone: File[]) => {
+    const next = removeFiles(order, noBack, gone);
+    setOrder(next.order);
+    setNoBack(next.noBack);
   };
+  const srcOf = (file: File) => {
+    const p = previews.get(file);
+    return p && p !== "failed" ? p : null;
+  };
+  const slides: CompareSlide[] = pairs.map((pair, i) => ({
+    key: `${i}:${pair.front.name}`,
+    label: `Card ${i + 1}`,
+    panels: [
+      {
+        key: "front",
+        label: `Front · ${pair.front.name}`,
+        src: srcOf(pair.front),
+        empty: "No preview",
+      },
+      pair.back
+        ? {
+            key: "back",
+            label: `Back · ${pair.back.name}`,
+            src: srcOf(pair.back),
+            empty: "No preview",
+            turn: scanPreviewTurn("back", turnover),
+          }
+        : { key: "back", label: "Back", src: null, empty: "No back" },
+    ],
+  }));
 
   return (
-    <DialogShell title="Fronts and backs" onClose={onClose} maxWidth="52rem">
-      <DialogBody>
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-          <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
-            Sorted by file name, each front followed by its back. Check the pairs before they are
-            uploaded.
-          </p>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.8125rem" }}>
-            <span>How the backs are scanned</span>
-            <BackTurnoverSelect
-              value={turnover}
-              busy={false}
-              label="How the backs of these cards are scanned"
-              onChange={setTurnover}
-            />
+    <DialogShell
+      title="Fronts and backs"
+      onClose={onClose}
+      maxWidth={PAIRS_DIALOG_WIDTH}
+      height={DIALOG_MAX_HEIGHT}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "0.5rem 1rem",
+          padding: "0.875rem 1.5rem",
+          borderBottom: "1px solid var(--color-border)",
+          fontSize: "0.875rem",
+          color: "var(--color-text-secondary)",
+          flexShrink: 0,
+        }}
+      >
+        <span>
+          Sorted by file name, each front followed by its back. Check the pairs before they are
+          uploaded.
+        </span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+          How the backs are scanned
+          <BackTurnoverSelect
+            value={turnover}
+            busy={false}
+            label="How the backs of these cards are scanned"
+            onChange={setTurnover}
+          />
+        </span>
+        <span style={{ marginLeft: "auto", color: "var(--color-text-primary)", fontWeight: 500 }}>
+          {pairs.length} {pairs.length === 1 ? "card" : "cards"} · {order.length}{" "}
+          {order.length === 1 ? "file" : "files"}
+        </span>
+      </div>
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: "auto",
+          padding: "1.25rem 1.5rem",
+          background: "var(--color-bg-page)",
+        }}
+      >
+        {pairs.length === 0 ? (
+          <Muted>Every file has been removed from the list.</Muted>
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: `repeat(auto-fill, minmax(${PAIR_TILE_MIN}, 1fr))`,
+              gap: "1rem",
+            }}
+          >
+            {pairs.map((pair, i) => (
+              <div
+                key={`${i}:${pair.front.name}`}
+                style={{
+                  background: "var(--color-bg-elevated)",
+                  border: "1px solid var(--color-border)",
+                  borderRadius: "0.625rem",
+                  padding: "0.75rem",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.625rem",
+                }}
+              >
+                <span style={{ fontWeight: 600, fontSize: "0.9375rem" }}>Card {i + 1}</span>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.625rem" }}>
+                  <PairScan
+                    file={pair.front}
+                    side="front"
+                    preview={previews.get(pair.front)}
+                    turnover={turnover}
+                    onOpen={() => setEnlarged(i)}
+                    onRemove={() => remove([pair.front])}
+                  />
+                  <PairScan
+                    file={pair.back}
+                    side="back"
+                    preview={pair.back ? previews.get(pair.back) : undefined}
+                    turnover={turnover}
+                    onOpen={() => setEnlarged(i)}
+                    onRemove={() => pair.back && remove([pair.back])}
+                  />
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    fontSize: "0.8125rem",
+                    borderTop: "1px solid var(--color-border)",
+                    paddingTop: "0.5rem",
+                  }}
+                >
+                  <TickBox
+                    state={noBack.has(pair.front) ? "on" : "off"}
+                    label={`${pair.front.name} has no back`}
+                    onToggle={() => setNoBack((s) => toggleNoBack(s, pair.front))}
+                  />
+                  <span>No back</span>
+                  {pair.back && (
+                    <SmallButton
+                      onClick={() => {
+                        const next = swapPair(order, noBack, pair);
+                        setOrder(next.order);
+                        setNoBack(next.noBack);
+                      }}
+                    >
+                      Swap
+                    </SmallButton>
+                  )}
+                  <span style={{ flex: 1 }} />
+                  <SmallButton
+                    danger
+                    onClick={() => remove(pair.back ? [pair.front, pair.back] : [pair.front])}
+                  >
+                    Remove card
+                  </SmallButton>
+                </div>
+              </div>
+            ))}
           </div>
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr style={{ color: "var(--color-text-muted)" }}>
-                <th style={{ ...cell, width: "3rem" }}>Card</th>
-                <th style={cell}>Front</th>
-                <th style={cell}>Back</th>
-                <th style={{ ...cell, width: "12rem" }} aria-label="Corrections" />
-              </tr>
-            </thead>
-            <tbody>
-              {pairs.map((pair, i) => (
-                <tr key={`${i}:${pair.front.name}`}>
-                  <td style={{ ...cell, color: "var(--color-text-muted)" }}>{i + 1}</td>
-                  <td style={cell}>
-                    <PairScan
-                      file={pair.front}
-                      side="front"
-                      preview={previews.get(pair.front)}
-                      turnover={turnover}
-                    />
-                  </td>
-                  <td style={cell}>
-                    {pair.back ? (
-                      <PairScan
-                        file={pair.back}
-                        side="back"
-                        preview={previews.get(pair.back)}
-                        turnover={turnover}
-                      />
-                    ) : (
-                      <Muted>No back</Muted>
-                    )}
-                  </td>
-                  <td style={cell}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                      <TickBox
-                        state={noBack.has(pair.front) ? "on" : "off"}
-                        label={`${pair.front.name} has no back`}
-                        onToggle={() => setNoBack((s) => toggleNoBack(s, pair.front))}
-                      />
-                      <span>No back</span>
-                      {pair.back && (
-                        <SmallButton
-                          onClick={() => {
-                            const next = swapPair(order, noBack, pair);
-                            setOrder(next.order);
-                            setNoBack(next.noBack);
-                          }}
-                        >
-                          Swap
-                        </SmallButton>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </DialogBody>
+        )}
+      </div>
       <DialogActions
         actionLabel={`Add ${pairs.length} ${pairs.length === 1 ? "card" : "cards"}${
           backs > 0 ? `, ${backs} with a back` : ""
@@ -3784,81 +3879,156 @@ function AlternatingPairsDialog({
         onCancel={onClose}
         onAction={() => onAdd(pairs, turnover)}
       />
+      {enlarged != null && slides.length > 0 && (
+        <PhotoCompareLightbox
+          slides={slides}
+          index={Math.min(enlarged, slides.length - 1)}
+          onIndex={setEnlarged}
+          onClose={() => setEnlarged(null)}
+        />
+      )}
     </DialogShell>
   );
 }
 
-/** Edge of a scan's thumbnail in the pairs list (#2599) — enough to tell a front from a back and one
- * card from the next, small enough that the list still reads as a list. */
-const PAIR_THUMB = "3rem";
+/** The pairs dialog's width (#3059): wide enough for three card tiles across on an ordinary screen,
+ * never wider than the window allows. */
+const PAIRS_DIALOG_WIDTH = `min(80rem, ${DIALOG_MAX_WIDTH})`;
+
+/** The narrowest a card tile gets (#3059) — its two pictures still large enough to tell one card
+ * from the next and a front from its back by eye. */
+const PAIR_TILE_MIN = "22rem";
 
 /**
- * One file of the pairs list (#2599): its thumbnail beside its name. Hovering the thumbnail shows the
- * scan enlarged, captioned with the name and the side. A back is drawn turned as its cut will be
- * (`scanPreviewTurn`), so it appears as it will sit on the card and follows *How the backs are
- * scanned* at once. While the picture is being made the frame is empty; a scan the browser cannot
- * draw keeps a plain frame that says so, and the list works the same.
+ * One side of a card in the pairs list (#2599, #3059): a large square picture with the file name
+ * small beneath. A back is drawn turned as its cut will be (`scanPreviewTurn`), so it appears as it
+ * will sit on the card and follows *How the backs are scanned* at once. While the picture is being
+ * made the frame is empty; a scan the browser cannot draw keeps a plain frame that says so. A click
+ * enlarges the card's two sides together; the × on hover takes this one file off the list. A card
+ * with no back shows a dashed frame that says so.
  */
 function PairScan({
   file,
   side,
   preview,
   turnover,
+  onOpen,
+  onRemove,
 }: {
-  file: File;
+  file: File | null;
   side: "front" | "back";
   preview: ScanPreview | undefined;
   turnover: BackTurnover;
+  onOpen: () => void;
+  onRemove: () => void;
 }) {
+  const [hover, setHover] = useState(false);
   const src = preview && preview !== "failed" ? preview : null;
   const turn = scanPreviewTurn(side, turnover);
-  const label = `${file.name} — ${side}`;
+  const sideLabel = side === "front" ? "Front" : "Back";
   const frame: React.CSSProperties = {
-    width: PAIR_THUMB,
-    height: PAIR_THUMB,
-    flexShrink: 0,
-    borderRadius: "0.25rem",
+    position: "relative",
+    width: "100%",
+    aspectRatio: "1 / 1",
+    borderRadius: "0.375rem",
     overflow: "hidden",
     background: "var(--color-bg-page)",
-    border: "1px solid var(--color-border)",
+    border: file ? "1px solid var(--color-border)" : "1px dashed var(--color-border)",
     boxSizing: "border-box",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
+    padding: 0,
+    cursor: file ? "zoom-in" : "default",
+    color: "var(--color-text-muted)",
+    fontSize: "0.8125rem",
   };
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-      <ThumbPreview src={src} thumbSrc={src} label={label} turn={turn} style={frame}>
-        {src ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={src}
-            alt={label}
-            draggable={false}
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: THUMB_OBJECT_FIT,
-              display: "block",
-              transform: turn ? `rotate(${turn}deg)` : undefined,
-            }}
-          />
-        ) : (
-          <span
-            aria-label={preview === "failed" ? `${label}: no preview` : label}
-            style={{
-              fontSize: "0.625rem",
-              lineHeight: 1.2,
-              textAlign: "center",
-              color: "var(--color-text-muted)",
-              padding: "0.125rem",
-            }}
+    <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
+      <span
+        style={{
+          fontSize: "0.6875rem",
+          fontWeight: 600,
+          textTransform: "uppercase",
+          letterSpacing: "0.04em",
+          color: "var(--color-text-muted)",
+        }}
+      >
+        {sideLabel}
+      </span>
+      {file ? (
+        <div
+          style={{ position: "relative" }}
+          onMouseEnter={() => setHover(true)}
+          onMouseLeave={() => setHover(false)}
+        >
+          <button
+            type="button"
+            onClick={onOpen}
+            aria-label={`Enlarge ${file.name} — ${side}`}
+            style={frame}
           >
-            {preview === "failed" ? "No preview" : null}
-          </span>
-        )}
-      </ThumbPreview>
-      <span>{file.name}</span>
+            {src ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={src}
+                alt={`${file.name} — ${side}`}
+                draggable={false}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: THUMB_OBJECT_FIT,
+                  display: "block",
+                  transform: turn ? `rotate(${turn}deg)` : undefined,
+                }}
+              />
+            ) : (
+              <span>{preview === "failed" ? "No preview" : null}</span>
+            )}
+          </button>
+          {hover && (
+            <button
+              type="button"
+              onClick={onRemove}
+              aria-label={`Remove ${file.name} from the list`}
+              title="Remove this file only"
+              style={{
+                position: "absolute",
+                top: "0.375rem",
+                right: "0.375rem",
+                width: "1.75rem",
+                height: "1.75rem",
+                borderRadius: "999px",
+                border: "1px solid var(--color-border)",
+                background: "var(--color-bg-elevated)",
+                color: "var(--color-text-secondary)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              <Icon name="close" size="sm" />
+            </button>
+          )}
+        </div>
+      ) : (
+        <div style={frame}>No back</div>
+      )}
+      <span
+        title={file?.name}
+        style={{
+          fontSize: "0.75rem",
+          color: "var(--color-text-muted)",
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          minHeight: "1rem",
+        }}
+      >
+        {file?.name ?? ""}
+      </span>
     </div>
   );
 }

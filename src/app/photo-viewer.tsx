@@ -211,6 +211,9 @@ export interface ComparePanel {
   src: string | null;
   /** What an empty frame says. */
   empty?: string;
+  /** Degrees the picture is turned clockwise, for a scan shown as it will sit (#3059: a back). The
+   * frame is square, so a picture fitted inside it stays inside it at any quarter turn. */
+  turn?: number;
 }
 
 /** Pictures looked at **together**: what is in hand beside what it is being called (#1920). */
@@ -297,6 +300,7 @@ export function PhotoCompareLightbox({
                         objectFit: "contain",
                         borderRadius: "0.5rem",
                         boxShadow: "0 8px 40px rgba(0,0,0,0.5)",
+                        transform: panel.turn ? `rotate(${panel.turn}deg)` : undefined,
                       }}
                     />
                   ) : (
