@@ -2454,6 +2454,8 @@ export function InventoryListPanel({
             issuedMonth: dialog.item.issuedMonth,
             issuedYear: dialog.item.issuedYear,
             catalogNumbers: dialog.item.catalogNumbers,
+            // Shown wherever a stamp is edited (#3053), with *On Colnect as its parent item* on a variant.
+            colnectId: dialog.item.colnectId ?? null,
           }}
           areaVendors={[...vendorMapFor(dialog.item.areaId, dialog.item.issueId).values()]}
           isPending={isPending}

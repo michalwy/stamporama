@@ -1,5 +1,6 @@
 "use client";
 
+import { useParams } from "next/navigation";
 import { ColnectParentItemChip } from "@/app/c/[collectionSlug]/shared/colnect-chip";
 import { conditioned } from "@/lib/piece-condition";
 import { isMissingCatalogPrice } from "@/lib/valuation";
@@ -446,6 +447,7 @@ export function OfferPlatformItemsCard({
   /** One of the row's own copies, which is what the dialog is opened over. Null where the offer
    *  holds none for that stamp — nothing to edit from, and the action is simply absent. */
   const editableStamp = (item: OfferPlatformItem) => copyByStamp.get(item.stampId) ?? null;
+  const { collectionSlug } = useParams<{ collectionSlug: string }>();
   const [editStampItem, setEditStampItem] = useState<ItemListItem | null>(null);
   const [stampError, setStampError] = useState<string | undefined>();
   const [isSavingStamp, startSavingStamp] = useTransition();
@@ -1154,6 +1156,19 @@ export function OfferPlatformItemsCard({
                       </button>
                     </Tooltip>
                   )}
+                  {/* The stamp's own screen, in a new tab so the offer — or the Listing screen this
+                      card sits in as a window — stays where it was. */}
+                  <Tooltip content="Open this stamp's details in a new tab.">
+                    <a
+                      href={`/c/${collectionSlug}/stamps/${item.stampId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={LINK}
+                    >
+                      Details
+                      <Icon name="externalLink" size="xs" />
+                    </a>
+                  </Tooltip>
                 </span>
                 {/* What this row is **listed as** (#616), on a line of its own beneath it: the
                     variant's name in `~` + muted italic — #238's vocabulary for inferred rather than
@@ -1353,6 +1368,9 @@ export function OfferPlatformItemsCard({
             issuedMonth: editStampItem.issuedMonth,
             issuedYear: editStampItem.issuedYear,
             catalogNumbers: editStampItem.catalogNumbers,
+            // The Colnect item-ID is what this card is read for: the form shows the field (and, on a
+            // variant, *On Colnect as its parent item*, #3053) only when it is handed one.
+            colnectId: editStampItem.colnectId ?? null,
           }}
           areaVendors={[...vendorMapFor(editStampItem.areaId, editStampItem.issueId).values()]}
           isPending={isSavingStamp}
