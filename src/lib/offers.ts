@@ -138,10 +138,12 @@ import {
   type RefreshThresholds,
 } from "./offer-refresh";
 import {
+  colnectIdTakenBlocker,
   evaluateListingPreconditions,
   type ListingBlocker,
   type ListingMode,
 } from "./listing-preconditions";
+import { colnectEntryHolders, type ColnectEntryHolder } from "./colnect-offer-collisions";
 import {
   COLNECT_PLATFORM_MODULE,
   FACEBOOK_PLATFORM_MODULE,
@@ -265,6 +267,9 @@ import { offersInColnectState, type ListingColnectFacts, type ListingColnectFilt
 // ── Errors ────────────────────────────────────────────────────────────────
 
 export type OfferBlockReason =
+  /** Join #N (#3055) asked of two offers it cannot join — the same one, another platform, or one no
+   *  longer being prepared. */
+  | "not-joinable"
   | "not-eligible"
   | "terminal"
   | "bad-transition"
@@ -5067,10 +5072,17 @@ async function offersListableNow(collectionId: string, where: Prisma.OfferWhereI
     );
     for (const [itemId, value] of resolved) catalogIds.set(itemId, value);
   }
+  // A taken Colnect entry (#3055) keeps an offer out of the tab, as it keeps it from being listed.
+  const entryHolders = offers.some((o) => o.platform.platformModule === COLNECT_PLATFORM_MODULE)
+    ? await loadColnectEntryHolders(collectionId)
+    : new Map<string, ColnectEntryHolder>();
   const listable = new Set<string>();
   for (const offer of offers) {
     const blockers = prepareReadyBlockers({
-      listing: listingBlockersFor(offer.sets, offer.platform.platformModule, labeller, conditionMap, catalogIds, "ready"),
+      listing: [
+        ...listingBlockersFor(offer.sets, offer.platform.platformModule, labeller, conditionMap, catalogIds, "ready"),
+        ...colnectTakenBlockers(entryHolders, offer.id, offer.platform.platformModule),
+      ],
       text: evaluateListingTextLimits(offer, {
         maxTitleLength: offer.platform.maxTitleLength,
         maxDescriptionLength: offer.platform.maxDescriptionLength,
@@ -5202,6 +5214,10 @@ async function buildPrepareOffers(
   )) {
     noCataloguePrice.add(itemId);
   }
+  // Colnect ID taken by #N (#3055): one read across the collection's Colnect offers, for the page.
+  const entryHolders = rows.some((row) => row.platform.platformModule === COLNECT_PLATFORM_MODULE)
+    ? await loadColnectEntryHolders(collectionId)
+    : new Map<string, ColnectEntryHolder>();
 
   // base → offer currency, once per currency; null where no rate is known.
   const toOfferRates = new Map<string, number | null>();
@@ -5345,7 +5361,10 @@ async function buildPrepareOffers(
         0
       ),
       readyBlockers: prepareReadyBlockers({
-        listing: listingBlockersFor(row.sets, platformModule, labeller, conditionMap, catalogIds, "ready"),
+        listing: [
+          ...listingBlockersFor(row.sets, platformModule, labeller, conditionMap, catalogIds, "ready"),
+          ...colnectTakenBlockers(entryHolders, row.id, platformModule),
+        ],
         text: textBlockers,
         photos: photoGates.get(row.id)?.blockers ?? [],
         soldElsewhereSets: sets.filter((s) => s.soldElsewhere).length,
@@ -5654,6 +5673,72 @@ function listingBlockersFor(
   });
 }
 
+/** The states in which a Colnect offer holds or heads for an entry on Colnect (#3055). */
+const COLNECT_ENTRY_STATES: OfferState[] = ["preparing", "ready", "pending", "active"];
+
+/**
+ * For every Colnect offer of the collection not yet on Colnect, the offer that already holds one of
+ * its entries — same item, same condition (#3055, `colnect-offer-collisions.ts`).
+ *
+ * The question is across offers, so it reads them all: every Colnect offer preparing, ready or on
+ * Colnect, resolved by the listing's own resolution so the blocker and the listing cannot disagree
+ * about what an offer is listed as. One read, asked once per screen or transition.
+ */
+export async function loadColnectEntryHolders(collectionId: string): Promise<Map<string, ColnectEntryHolder>> {
+  const offers = await prisma.offer.findMany({
+    where: {
+      collectionId,
+      state: { in: COLNECT_ENTRY_STATES },
+      platform: { platformModule: COLNECT_PLATFORM_MODULE },
+    },
+    select: {
+      id: true,
+      offerNo: true,
+      state: true,
+      createdAt: true,
+      sets: { select: LISTING_SETS_SELECT, orderBy: OFFER_SETS_ORDER_BY },
+    },
+  });
+  if (offers.length < 2) return new Map();
+  const [labeller, conditionMap] = await Promise.all([
+    makeOfferLabeller(collectionId),
+    loadColnectConditionMap(collectionId),
+  ]);
+  const catalogIds = await resolveSetCatalogItemIds(
+    collectionId,
+    offers.flatMap((o) => o.sets),
+    COLNECT_PLATFORM_MODULE,
+    labeller
+  );
+  return colnectEntryHolders(
+    offers.map((o) => ({
+      offerId: o.id,
+      offerNo: o.offerNo,
+      state: o.state,
+      createdAt: o.createdAt,
+      sets: o.sets.map((set) => ({
+        copies: set.items.map(({ itemId, item }) => ({
+          catalogItemId: catalogIds.get(itemId)?.catalogItemId ?? null,
+          platformCondition: item.conditionId ? (conditionMap.get(item.conditionId) ?? null) : null,
+          conditionId: item.conditionId,
+        })),
+      })),
+    }))
+  );
+}
+
+/** The *Colnect ID taken by #N* blocker for one offer, or none (#3055) — only on a Colnect offer,
+ *  and only where {@link loadColnectEntryHolders} named a holder. */
+function colnectTakenBlockers(
+  holders: ReadonlyMap<string, ColnectEntryHolder>,
+  offerId: string,
+  platformModule: string | null
+): ListingBlocker[] {
+  if (platformModule !== COLNECT_PLATFORM_MODULE) return [];
+  const holder = holders.get(offerId);
+  return holder ? [colnectIdTakenBlocker(holder)] : [];
+}
+
 /**
  * Everything that stands between one offer and **`ready`** — the state it is about to reach (#418),
  * never the one it is in: the Assistant's listing preconditions (#406) and its listing photos.
@@ -5713,14 +5798,13 @@ async function readReadyBlockers(collectionId: string, offerId: string): Promise
         platformModule,
         labeller
       );
-      return listingBlockersFor(
-        offer.sets,
-        platformModule,
-        labeller,
-        conditionMap,
-        catalogIds,
-        "ready"
-      );
+      return [
+        ...listingBlockersFor(offer.sets, platformModule, labeller, conditionMap, catalogIds, "ready"),
+        // Colnect ID taken by #N (#3055): read across offers, only for a Colnect offer.
+        ...(platformModule === COLNECT_PLATFORM_MODULE
+          ? colnectTakenBlockers(await loadColnectEntryHolders(collectionId), offerId, platformModule)
+          : []),
+      ];
     })(),
     readOfferPhotoBlockers(offerId),
   ]);
@@ -6704,6 +6788,12 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
     labeller,
     true
   );
+  // Colnect ID taken by #N (#3055): asked of an offer not yet on Colnect, across the collection's
+  // Colnect offers.
+  const takenBlockers =
+    platformModule === COLNECT_PLATFORM_MODULE && (state === "preparing" || state === "ready")
+      ? colnectTakenBlockers(await loadColnectEntryHolders(offer.collectionId), offer.id, platformModule)
+      : [];
 
   // The base → offer-currency rate, fetched **once** for the whole screen: every set's two figures
   // and the suggested asking price are all converted with it. Null when the offer already prices in
@@ -6991,6 +7081,7 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
     platformModule,
     listingBlockers: [
       ...listingBlockersFor(offer.sets, platformModule, labeller, conditionMap, catalogIds, state),
+      ...takenBlockers,
       ...textBlockers,
     ],
     // The same evaluation asked as an **update** (#462). Its own field rather than a mode on the one
@@ -7027,6 +7118,7 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
               catalogIds,
               "ready"
             ),
+            ...takenBlockers,
             ...textBlockers,
             ...readyPhotoBlockers,
             // Off this screen's own sets, the very flag the Needs action chip reads (#1876).
@@ -9371,6 +9463,73 @@ export async function acknowledgeOfferBiddingNotice(
     where: { id: offerId, biddingNoticeAt: { not: null } },
     data: { biddingNoticeAt: null },
   });
+}
+
+/**
+ * **Join #N** (#3055): move every set of `fromOfferId` into `intoOfferId`, the offer that already
+ * holds its Colnect entry, and delete the offer left empty. Only on the collector's click — the
+ * owner's decision of 2026-12-12 is that nothing is merged on its own.
+ *
+ * Both offers are the collector's, in one collection and on one platform; the one joined is still
+ * being prepared (`preparing` or `ready`, nothing sold through it) and the one joined into is not
+ * closed. A copy the target already lists is not listed twice: it stays out of the moved set, and a
+ * set left with nothing is dropped. The target's generated texts follow its new composition, and a
+ * target already on the platform is marked as selling something its listing does not say yet (#542).
+ */
+export async function joinOfferInto(
+  ownerId: string,
+  fromOfferId: string,
+  intoOfferId: string
+): Promise<{ movedSets: number }> {
+  if (fromOfferId === intoOfferId) {
+    throw new OfferActionBlockedError("not-joinable", "An offer cannot be joined into itself.");
+  }
+  const from = await assertOfferOwner(ownerId, fromOfferId);
+  const into = await assertOfferOwner(ownerId, intoOfferId);
+  if (from.collectionId !== into.collectionId || from.platformId !== into.platformId) {
+    throw new OfferActionBlockedError("not-joinable", "Only an offer on the same platform can be joined into.");
+  }
+  if (from.state !== "preparing" && from.state !== "ready") {
+    throw new OfferActionBlockedError("not-joinable", "Only an offer still being prepared can be joined into another.");
+  }
+  if (isTerminalState(into.state)) {
+    throw new OfferActionBlockedError("terminal", `A ${into.state} offer is read-only.`);
+  }
+  if ((await prisma.saleLine.count({ where: { offerSet: { offerId: fromOfferId } } })) > 0) {
+    throw new OfferActionBlockedError("sold-set", "This offer has sold sets and cannot be joined into another.");
+  }
+  const [sets, targetItems] = await Promise.all([
+    prisma.offerSet.findMany({
+      where: { offerId: fromOfferId },
+      orderBy: OFFER_SETS_ORDER_BY,
+      select: { id: true, items: { select: { itemId: true } } },
+    }),
+    prisma.offerSetItem.findMany({ where: { offerSet: { offerId: intoOfferId } }, select: { itemId: true } }),
+  ]);
+  const already = new Set(targetItems.map((i) => i.itemId));
+  const moving = sets.flatMap((set) => set.items.map((i) => i.itemId)).filter((id) => !already.has(id));
+  await assertNotCommittedElsewhere(into.collectionId, into.state, moving); // #639
+  const firstSortOrder = await nextSetSortOrder(intoOfferId);
+  let movedSets = 0;
+  await prisma.$transaction(async (tx) => {
+    for (const set of sets) {
+      const dropped = set.items.filter((i) => already.has(i.itemId)).map((i) => i.itemId);
+      if (dropped.length === set.items.length) continue;
+      if (dropped.length > 0) {
+        await tx.offerSetItem.deleteMany({ where: { offerSetId: set.id, itemId: { in: dropped } } });
+      }
+      await tx.offerSet.update({
+        where: { id: set.id },
+        data: { offerId: intoOfferId, sortOrder: firstSortOrder + movedSets },
+      });
+      movedSets += 1;
+    }
+  });
+  // What is left behind is an offer with no set worth keeping; it goes the way a deleted one does.
+  await deleteOffer(ownerId, fromOfferId);
+  await syncGeneratedTexts(ownerId, intoOfferId); // #380, as in addOfferSet
+  await markListingContentChanged(intoOfferId); // #542, as in addOfferSet
+  return { movedSets };
 }
 
 /** Delete an offer and all its sets (the underlying copies are untouched). Blocked when any set

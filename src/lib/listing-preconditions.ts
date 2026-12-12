@@ -1,5 +1,6 @@
 import { OFFER_STATE_LABEL, type OfferState } from "./offer-rules";
 import { listingModuleRules } from "./platform-modules";
+import { formatEntityNo } from "./quick-jump";
 
 // What has to be true before an offer can be handed to the Assistant to post (#406, part of #155) —
 // pure, no Prisma. The listing kit (#405) evaluates these over its own payload and refuses to serve
@@ -47,7 +48,10 @@ export type ListingBlockerCode =
   // is not live has no listing to correct, and there is nothing else worth saying about it.
   | "not-active"
   | "no-listing-url"
-  | "no-update-support";
+  | "no-update-support"
+  // #3055: another Colnect offer already holds the same item in the same condition. Read across
+  // offers, so it is added by the callers that load them (`colnect-offer-collisions.ts`), never here.
+  | "colnect-id-taken";
 
 /**
  * Why a copy's catalogue item-ID could not be **derived from its variants** (#617) — asked only of an
@@ -103,6 +107,27 @@ export interface ListingBlocker {
    *  different things — a name a collector reads, and an identity — so positions cannot be paired
    *  without eventually naming the wrong stamp. Absent wherever `stampIds` is empty. */
   stampSubjects?: StampSubject[];
+  /** The offer that already holds this offer's Colnect entry (`colnect-id-taken`, #3055) — what the
+   *  blocker's *Join #N* moves this offer's sets into. Absent on every other blocker. */
+  takenBy?: { offerId: string; offerNo: number };
+}
+
+/**
+ * **Colnect ID taken by #N** (#3055, the owner's decision of 2026-12-12): another Colnect offer —
+ * preparing, ready or already listed — heads for the same Colnect item in the same condition, and
+ * Colnect takes one offer per item and condition. The collector joins this offer into that one with
+ * *Join #N*, or changes it; nothing is merged on its own.
+ */
+export function colnectIdTakenBlocker(holder: { offerId: string; offerNo: number }): ListingBlocker {
+  const offerNoLabel = formatEntityNo(holder.offerNo);
+  return {
+    code: "colnect-id-taken",
+    title: `Colnect ID taken by ${offerNoLabel}`,
+    message: `Offer ${offerNoLabel} already holds the same Colnect item in the same condition, and Colnect takes one offer per item and condition. Join this offer into ${offerNoLabel}, or change what it holds.`,
+    subjects: [offerNoLabel],
+    stampIds: [],
+    takenBy: { offerId: holder.offerId, offerNo: holder.offerNo },
+  };
 }
 
 /** The rest of the key a catalog price is recorded against, beside the condition a copy already

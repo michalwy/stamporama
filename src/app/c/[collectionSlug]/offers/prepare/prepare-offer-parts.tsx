@@ -163,11 +163,14 @@ export function PrepareReadiness({
   offer,
   onCheckCovers,
   onLinkAll,
+  onJoined,
 }: {
   offer: PrepareOffer;
   onCheckCovers: () => void;
   /** Link the unlinked stamps one after another, as the offer page's Link all does. */
   onLinkAll?: () => void;
+  /** This offer was joined into another (#3055) and is gone: the list re-reads. */
+  onJoined?: () => void;
 }) {
   const chips = prepareReadinessChips({
     priced: pricingReadyFor(offer.listingType, "ready", offer.price, offer.startingPrice),
@@ -197,6 +200,9 @@ export function PrepareReadiness({
               </span>
             )}
           </Tooltip>
+          {chip.kind === "taken" && chip.takenBy && onJoined && (
+            <JoinOfferButton offerId={offer.id} into={chip.takenBy} onJoined={onJoined} />
+          )}
           {chip.kind === "unlinked" && onLinkAll && (
             <Tooltip content="Link these stamps one after another with the Assistant, as Link all on the offer's page does">
               <button type="button" onClick={onLinkAll} style={CHIP_ACTION}>
@@ -207,6 +213,64 @@ export function PrepareReadiness({
         </span>
       ))}
     </div>
+  );
+}
+
+/**
+ * **Join #N** (#3055): move this offer's sets into the offer that already holds its Colnect entry.
+ * Two presses — the first asks, the second joins — because the offer pressed on is removed once it
+ * is empty, and nothing is ever joined on its own (the owner, 2026-12-12).
+ */
+export function JoinOfferButton({
+  offerId,
+  into,
+  onJoined,
+}: {
+  offerId: string;
+  into: { offerId: string; offerNo: number };
+  onJoined: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+  const label = formatEntityNo(into.offerNo);
+  const join = () =>
+    startTransition(async () => {
+      setError(null);
+      const { joinOfferIntoAction } = await import("@/app/actions/offers");
+      const result = await joinOfferIntoAction(offerId, into.offerId);
+      if (result.status === "error") {
+        setError(result.message);
+        setAsking(false);
+        return;
+      }
+      onJoined();
+    });
+  if (error) {
+    return (
+      <Tooltip content={error}>
+        <span style={{ ...CHIP, ...TONE.warning }}>Join failed</span>
+      </Tooltip>
+    );
+  }
+  return asking ? (
+    <span style={{ display: "inline-flex", gap: "0.25rem", alignItems: "center" }}>
+      <span>Move its sets into {label} and remove this offer?</span>
+      <button type="button" onClick={join} disabled={isPending} style={CHIP_ACTION}>
+        {isPending ? "Joining…" : "Join"}
+      </button>
+      <button type="button" onClick={() => setAsking(false)} disabled={isPending} style={CHIP_ACTION}>
+        Cancel
+      </button>
+    </span>
+  ) : (
+    <Tooltip
+      content={`Move this offer's sets into ${label}, which already holds the same Colnect item in the same condition, and remove this offer once it is empty.`}
+    >
+      <button type="button" onClick={() => setAsking(true)} style={CHIP_ACTION}>
+        Join {label}
+      </button>
+    </Tooltip>
   );
 }
 

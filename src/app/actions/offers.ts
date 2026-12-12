@@ -28,6 +28,7 @@ import {
   addItemsToOfferSet,
   updateOfferSet,
   removeOfferSet,
+  joinOfferInto,
   removeOfferSetsSoldElsewhere,
   reorderOfferSets,
   reorderOfferSetItems,
@@ -749,6 +750,17 @@ export async function resetOfferSetItemOrderAction(setId: string): Promise<Offer
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to reset the copy order.");
+  }
+}
+
+/** Join #N (#3055): move this offer's sets into the offer that already holds its Colnect entry. */
+export async function joinOfferIntoAction(fromOfferId: string, intoOfferId: string): Promise<OfferActionState> {
+  const session = await getSession();
+  try {
+    await joinOfferInto(session.user.id, fromOfferId, intoOfferId);
+    return { status: "success" };
+  } catch (e) {
+    return fail(e, "Failed to join the offers.");
   }
 }
 
