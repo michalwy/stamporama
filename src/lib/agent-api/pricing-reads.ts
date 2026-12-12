@@ -30,6 +30,7 @@ import {
   describePricingQuestions,
   OFFER_QUESTIONS,
   outlyingStamps,
+  setLikeStamps,
   parsePricingStrategy,
   PRICE_CHANGES,
   PRICING_FIGURES,
@@ -97,6 +98,8 @@ export interface ColnectItemRow {
     readonly secondLowest: string | null;
     readonly count: number;
     readonly ownCount: number;
+    /** Listings the collector left out of the figures (#3085); absent in older callers. */
+    readonly leftOut?: readonly unknown[];
   }[];
 }
 
@@ -117,6 +120,8 @@ export interface AgentColnectItem {
     readonly offers: number;
     /** The collector's own listings, left out of `lowest` and `median`. */
     readonly ownOffers?: number;
+    /** Listings the collector left out of every figure (#3085) — a whole set listed as one stamp. */
+    readonly leftOut?: number;
   }[];
 }
 
@@ -133,6 +138,9 @@ export interface AgentColnectMarket {
   /** The lowest is far below the rest: under half of the median of that stamp's other offers, on at
    *  least one stamp (#3039) — the Listing row's *lowest is an outlier* chip. */
   readonly lowestIsOutlier?: true;
+  /** The seller's note on the lowest offer says it may be more than one stamp — a whole set listed
+   *  as one — on at least one stamp, and the collector has not settled it (#3085). */
+  readonly lowestMayBeSet?: true;
   /** How many of the offer's stamps `lowest` and `median` stand for: `some-stamps` is a partial figure. */
   readonly pricedStamps?: number;
   readonly stamps?: number;
@@ -169,6 +177,7 @@ function colnectItem(item: ColnectItemRow): AgentColnectItem {
         secondLowest: row.secondLowest ?? undefined,
         offers: row.count,
         ownOffers: row.ownCount > 0 ? row.ownCount : undefined,
+        leftOut: row.leftOut && row.leftOut.length > 0 ? row.leftOut.length : undefined,
       })
     ),
   };
@@ -185,6 +194,7 @@ export function agentColnectMarket(
     median: row.facts.figures.colnectMedian ?? undefined,
     secondLowest: row.facts.figures.colnectSecondLowest ?? undefined,
     lowestIsOutlier: outlyingStamps(row.facts).length > 0 ? (true as const) : undefined,
+    lowestMayBeSet: setLikeStamps(row.facts).length > 0 ? (true as const) : undefined,
     pricedStamps: row.colnectCoverage?.priced,
     stamps: row.colnectCoverage?.of,
     readAt: row.colnectReadAt ?? undefined,
@@ -211,7 +221,7 @@ export const PRICE_REVIEW_SENTENCE =
 export const COLNECT_STATE_SENTENCE =
   "`colnect.state` is what a pricing strategy sees: `not-linked` (a stamp has no Colnect item), `variant-unknown` (which variant a stamp lists under is not known), `not-read` (the market was never read, or the last read misses a stamp — the collector reads it from the Listing screen; nothing here reads Colnect), `unclear` (the offer's condition maps to no single Colnect grade), `no-offers` (read, and nobody else offers it), `some-stamps` (a partial figure: only `pricedStamps` of `stamps` have offers) and `every-stamp`. `lowest`, `secondLowest` and `median` leave the collector's own Colnect listings out; `lowestIsOutlier` marks a lowest below " +
   DEFAULT_OUTLIER_PERCENT +
-  "% of the median of that stamp's other offers.";
+  "% of the median of that stamp's other offers; `lowestMayBeSet` marks a lowest whose seller's note looks like a whole set listed as one stamp (the collector settles it on the Listing screen: left out of the figures, or kept). A listing the collector left out is in no figure.";
 
 // ── A strategy ───────────────────────────────────────────────────────────────────────────────────
 
@@ -304,7 +314,7 @@ export const DEFINITION_SENTENCE = [
   'A **rule list** (first match wins): `{"rules":[{"when":[<question>…],"then":<leaf>}…],"otherwise":<leaf>,"final":[<final step>…]}`.',
   'Or the **decision tree** `list_pricing_strategies` returns: `{"v":2,"root":<node>,"final":[<final step>…]}`, a node being `{"type":"if","all":[<question>…],"yes":<node>,"no":<node>}` or a leaf; block `id`s may be left out.',
   'A leaf is `{"price":{"base":<figure>,"change":{"kind":<change>,"value":"0.01"},"notAbove":[<figure>…],"notBelow":[<figure>…]}}` (only `base` required; in the tree form `{"type":"price","price":{…}}`) or `{"keep":true}` (in the tree form `{"type":"keep"}`) to leave the offer as it is.',
-  `A question is \`{"kind":"colnect","is":${COLNECT_QUESTIONS.map((q) => `"${q}"`).join("|")}}\`, \`{"kind":"compare","left":<figure>,"op":${COMPARE_OPS.map((o) => `"${o}"`).join("|")},"right":{"figure":<figure>} or {"amount":"1.50"}}\`, \`{"kind":"outlier","percent":"50"}\` (Colnect's lowest is below that percentage of the median of the stamp's other offers — for a set, on any stamp; never with fewer than two other offers), \`{"kind":"known","figure":<figure>,"known":true|false}\` or \`{"kind":"offer","is":${OFFER_QUESTIONS.map((q) => `"${q}"`).join("|")}}\`.`,
+  `A question is \`{"kind":"colnect","is":${COLNECT_QUESTIONS.map((q) => `"${q}"`).join("|")}}\`, \`{"kind":"compare","left":<figure>,"op":${COMPARE_OPS.map((o) => `"${o}"`).join("|")},"right":{"figure":<figure>} or {"amount":"1.50"}}\`, \`{"kind":"outlier","percent":"50"}\` (Colnect's lowest is below that percentage of the median of the stamp's other offers — for a set, on any stamp; never with fewer than two other offers), \`{"kind":"set-like"}\` (the seller's note on Colnect's lowest offer looks like a whole set listed as one stamp, and the collector has not settled it — for a set, on any stamp), \`{"kind":"known","figure":<figure>,"known":true|false}\` or \`{"kind":"offer","is":${OFFER_QUESTIONS.map((q) => `"${q}"`).join("|")}}\`.`,
   `Figures: ${PRICING_FIGURES.join(", ")}. Changes: ${PRICE_CHANGES.join(", ")} (amounts in the offer's currency, percentages as numbers).`,
   `A final step is \`{"kind":${FINAL_STEP_KINDS.map((k) => `"${k}"`).join("|")},"figure":<figure>}\`: run in order on whichever price a rule built (not on a leaf that leaves the offer as it is). Left out, \`final\` is \`[{"kind":"not-below","figure":"minimum"}]\` — never below the platform's minimum, which holds on a platform that sets none; send \`"final":[]\` for a strategy without that floor.`,
   "A question that cannot be answered (an unread market, a missing figure) skips the offer rather than guessing.",

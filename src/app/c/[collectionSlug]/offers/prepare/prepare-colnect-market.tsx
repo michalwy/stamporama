@@ -6,13 +6,15 @@ import {
   colnectMarketHeadlineTotal,
   isNoOffersHeadline,
   isPartialHeadlineTotal,
+  lowestKept,
+  lowestMayBeSet,
   priceUnder,
   type MarketHeadlineItem,
   type OfferColnectMarket,
 } from "@/lib/colnect-market-rules";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
-import { colnectStampSpreads } from "@/lib/pricing-facts";
-import { DEFAULT_OUTLIER_PERCENT, isOutlyingLowest, outlyingStamps } from "@/lib/pricing-strategy";
+import { DEFAULT_OUTLIER_PERCENT, isOutlyingLowest } from "@/lib/pricing-strategy";
+import { ColnectListingWarnings, type ColnectVerdictHandler, type ColnectWarningStamp } from "../colnect-listing-warnings";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { FILTER_MENU_Z_INDEX, filterMenuStyle, useFilterPopover } from "@/app/c/[collectionSlug]/shared/filter-popover";
 import { Icon } from "@/app/icons";
@@ -38,6 +40,9 @@ import { Icon } from "@/app/icons";
 // - A lowest far below the rest — under half of the median of that stamp's other offers — gets a
 //   yellow **lowest is an outlier** chip in the note (#3039, the owner on 2026-12-12), and the stamp's
 //   lowest in the per-stamp popup a smaller one: undercutting it would price the offer far too low.
+// - A lowest whose seller's note looks like more than one stamp gets a yellow **may be a set** chip
+//   (#3085). Either chip opens a window to leave the listing out or keep it, and listings left out
+//   show as a grey **N left out** (`ColnectListingWarnings`).
 // - A set's figure that covers only some of its stamps (#2885) is drawn in the warning colour with a
 //   ⚠ before it, and so is its note: the sum is part of the set's price, not the set's, and must not
 //   read as a full set's (the owner, 2026-12-08).
@@ -286,7 +291,18 @@ function BreakdownPopup({
                       ) : (
                         <>
                           <td style={td}>
-                            {row.lowest !== null && isOutlyingLowest({ lowest: row.lowest, othersMedian: row.othersMedian }) && (
+                            {lowestMayBeSet(row) && (
+                              <span style={{ marginRight: "0.25rem" }}>
+                                <Tooltip
+                                  content={`The seller's note on this lowest offer says it may be more than one stamp${row.lowestListing?.note ? `: “${row.lowestListing.note}”` : ""} — settle it from the row's chip`}
+                                  align="end"
+                                >
+                                  <span style={OUTLIER_CHIP}>set?</span>
+                                </Tooltip>
+                              </span>
+                            )}
+                            {row.lowest !== null &&
+                              isOutlyingLowest({ lowest: row.lowest, othersMedian: row.othersMedian, kept: lowestKept(row) }) && (
                               <span style={{ marginRight: "0.25rem" }}>
                                 <OutlierChip short hint={outlierHint(row.lowest, row.othersMedian, row.secondLowest)} />
                               </span>
@@ -394,8 +410,11 @@ export function ColnectPriceCells({
   disabled,
   onRead,
   onApply,
+  onVerdict = null,
 }: {
   market: OfferColnectMarket;
+  /** The collector's word on one Colnect listing (#3085) — null where it cannot be given. */
+  onVerdict?: ColnectVerdictHandler | null;
   /** Colnect's market page for the offer's first stamp (#2848), or null. */
   marketUrl?: string | null;
   status: MarketReadStatus;
@@ -444,16 +463,20 @@ export function ColnectPriceCells({
   const several = items.length > 1;
   const single = items.length === 1 ? items[0] : null;
   const singleRow = single && !single.unread && single.rows.length === 1 ? single.rows[0] : null;
-  // An outlying lowest on any stamp of the read (#3039), at the owner's default threshold.
-  const outliers = busy ? [] : outlyingStamps({ colnectStamps: colnectStampSpreads(items) });
+  // The lowest's chips (#3039, #3085): an outlier, a note that looks like a set, listings left out —
+  // each stamp in the offer's one condition.
+  const warningStamps: ColnectWarningStamp[] = busy
+    ? []
+    : items.flatMap((item) =>
+        !item.unread && item.rows.length === 1 ? [{ key: item.colnectId, label: item.label, row: item.rows[0] }] : []
+      );
   const outlierChip =
-    outliers.length === 0 ? null : (
-      <OutlierChip
-        hint={
-          several
-            ? `On ${outliers.length} of ${items.length} stamps, Colnect's lowest offer is below ${DEFAULT_OUTLIER_PERCENT}% of the median of that stamp's other offers — see the stamps' list. Undercutting the sum would price this offer far too low.`
-            : outlierHint(outliers[0].lowest, outliers[0].othersMedian, singleRow?.secondLowest ?? null)
-        }
+    warningStamps.length === 0 ? null : (
+      <ColnectListingWarnings
+        stamps={warningStamps}
+        currency={market.currency}
+        onVerdict={onVerdict}
+        onRead={unavailable ? null : onRead}
       />
     );
 

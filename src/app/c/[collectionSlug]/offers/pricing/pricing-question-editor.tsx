@@ -65,7 +65,7 @@ export function PricingQuestionEditor({
         groups={SUBJECT_GROUPS}
         figure={subject !== "colnect" && subject !== "offer"}
       />
-      {(test.kind === "colnect" || test.kind === "outlier") && (
+      {(test.kind === "colnect" || test.kind === "outlier" || test.kind === "set-like") && (
         <TokenSelect<ColnectAsked>
           label="What is asked of the Colnect market"
           value={colnectAsked(test) ?? "no-offers"}

@@ -14,7 +14,7 @@ function item(id: string, lowest: string | null, median: string | null, count = 
     colnectId: id,
     label: `Mi ${id}`,
     unread: false,
-    rows: [{ key: "u", name: "Used", colnectGrade: "U", lowest, median, secondLowest: null, othersMedian: null, count, ownCount: 0 }],
+    rows: [{ key: "u", name: "Used", colnectGrade: "U", lowest, median, secondLowest: null, othersMedian: null, count, ownCount: 0, lowestListing: null, leftOut: [] }],
   };
 }
 

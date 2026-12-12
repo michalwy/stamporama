@@ -474,7 +474,7 @@ describe("the tree's own changes (#2954)", () => {
   it("offers the kinds of question as blocks, each one a question the parser reads", () => {
     assert.deepEqual(
       QUESTION_BLOCKS.map((block) => block.test.kind),
-      ["colnect", "outlier", "compare", "known", "offer"]
+      ["colnect", "outlier", "set-like", "compare", "known", "offer"]
     );
     for (const block of QUESTION_BLOCKS) assert.ok(reads(insertPricingQuestion(starter, "n2", block.test)), block.label);
   });

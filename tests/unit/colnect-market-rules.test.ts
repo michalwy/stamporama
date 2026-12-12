@@ -10,8 +10,12 @@ import {
   dotDiameter,
   dotLegendCounts,
   parseColnectMarketReadInput,
+  carryMarketVerdicts,
+  lowestKept,
+  lowestMayBeSet,
   priceUnder,
   storeColnectMarketRead,
+  withMarketVerdict,
   type ColnectMarketOfferInput,
   type MarketItemSource,
   type StoredColnectMarketRead,
@@ -89,6 +93,7 @@ describe("storeColnectMarketRead (#2454)", () => {
       original: "1.00 EUR",
       note: null,
       own: false,
+      saleCode: "s1",
     });
     assert.equal(read.currency, "PLN");
   });
@@ -410,6 +415,17 @@ describe("colnectMarketHeadline (#2808)", () => {
             othersMedian: "0.73",
             count: 3,
             ownCount: 1,
+            lowestListing: {
+              saleCode: "s1",
+              amount: "0.40",
+              position: view.items[0].rows![3].lowestListing!.position,
+              converted: false,
+              original: null,
+              note: null,
+              setLike: [],
+              verdict: null,
+            },
+            leftOut: [],
           },
         ],
       },
@@ -462,5 +478,75 @@ describe("colnectMarketGap", () => {
 
   it("says not linked for an offer with no rows", () => {
     assert.equal(colnectMarketGap([]), "not-linked");
+  });
+});
+
+// #3085: a whole set listed as one stamp — the note on the lowest listing, and the collector's word.
+describe("the collector's verdict on a listing (#3085)", () => {
+  const targets = [{ colnectId: "60512", label: "Fi 1190B", grades: ["4"] }];
+  const names = new Map([["4", ["Used"]]]);
+  const read = () =>
+    store([
+      offer({ saleCode: "set", amount: "1.10", note: "Set of 8 stamps Mi:PL 1338A-45A" }),
+      offer({ saleCode: "a", amount: "2.00" }),
+      offer({ saleCode: "b", amount: "3.00" }),
+      offer({ saleCode: "c", amount: "4.00" }),
+    ]);
+  const row = (stored: StoredColnectMarketRead) => colnectMarketHeadline(colnectMarketView(stored, targets, names))[0].rows[0];
+
+  it("names the listing that sets the lowest, with where its note looks like a set", () => {
+    const r = row(read());
+    assert.equal(r.lowest, "1.10");
+    assert.equal(r.lowestListing?.saleCode, "set");
+    assert.deepEqual(r.lowestListing?.setLike.map((m) => m.text), ["Set", "8 stamps", "1338A-45A"]);
+    assert.equal(lowestMayBeSet(r), true);
+    assert.equal(lowestKept(r), false);
+  });
+
+  it("leaves a listing out of every figure and the count, and lists it apart", () => {
+    const r = row(withMarketVerdict(read(), "set", "out")!);
+    assert.deepEqual([r.lowest, r.secondLowest, r.median, r.count], ["2.00", "3.00", "3.00", 3]);
+    assert.deepEqual(r.leftOut.map((l) => [l.saleCode, l.amount, l.verdict]), [["set", "1.10", "out"]]);
+    assert.equal(lowestMayBeSet(r), false);
+  });
+
+  it("settles the warning when the collector keeps the listing", () => {
+    const r = row(withMarketVerdict(read(), "set", "keep")!);
+    assert.equal(r.lowest, "1.10");
+    assert.equal(lowestMayBeSet(r), false);
+    assert.equal(lowestKept(r), true);
+  });
+
+  it("clears a verdict, and refuses one on a listing the read does not hold", () => {
+    const out = withMarketVerdict(read(), "set", "out")!;
+    assert.deepEqual(out.verdicts, [{ saleCode: "set", verdict: "out" }]);
+    assert.equal(withMarketVerdict(out, "set", null)!.verdicts, undefined);
+    assert.equal(withMarketVerdict(read(), "gone", "out"), null);
+  });
+
+  it("carries verdicts to the next read while the listing is still on the market", () => {
+    const before = withMarketVerdict(withMarketVerdict(read(), "set", "out")!, "a", "keep")!;
+    const next = store([offer({ saleCode: "set", amount: "1.10" }), offer({ saleCode: "b", amount: "3.00" })]);
+    assert.deepEqual(carryMarketVerdicts(before, next).verdicts, [{ saleCode: "set", verdict: "out" }]);
+    assert.equal(carryMarketVerdicts(null, next).verdicts, undefined);
+  });
+
+  it("names a listing of an older read without a sale code, which cannot be given a verdict", () => {
+    const old = read();
+    for (const o of old.items[0].offers) delete o.saleCode;
+    const r = row(old);
+    assert.equal(r.lowestListing?.saleCode, null);
+    assert.equal(lowestMayBeSet(r), true);
+  });
+
+  it("names the set-like listing among several at the lowest price", () => {
+    const r = row(
+      store([
+        offer({ saleCode: "plain", amount: "1.10" }),
+        offer({ saleCode: "set", amount: "1.10", note: "kompletter Satz" }),
+        offer({ saleCode: "b", amount: "3.00" }),
+      ])
+    );
+    assert.equal(r.lowestListing?.saleCode, "set");
   });
 });

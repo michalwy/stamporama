@@ -6,6 +6,8 @@
 
 import {
   colnectMarketHeadline,
+  lowestKept,
+  lowestMayBeSet,
   colnectMarketHeadlineTotal,
   isNoOffersHeadline,
   isPartialHeadlineTotal,
@@ -61,7 +63,17 @@ export interface ColnectPricingFacts {
 export function colnectStampSpreads(items: readonly MarketHeadlineItem[]): ColnectStampSpread[] {
   return items.flatMap((item) => {
     const row = !item.unread && item.rows.length === 1 ? item.rows[0] : null;
-    return row && row.count > 0 && row.lowest !== null ? [{ lowest: row.lowest, othersMedian: row.othersMedian }] : [];
+    if (!row || row.count === 0 || row.lowest === null) return [];
+    // The collector's verdict on the lowest listing (#3085) is said only where there is one, so a
+    // stamp nobody looked at reads as it did before.
+    return [
+      {
+        lowest: row.lowest,
+        othersMedian: row.othersMedian,
+        ...(lowestMayBeSet(row) ? { setLike: true } : {}),
+        ...(lowestKept(row) ? { kept: true } : {}),
+      },
+    ];
   });
 }
 

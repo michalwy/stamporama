@@ -1,5 +1,6 @@
 "use client";
 
+import type { MarketVerdict } from "@/lib/colnect-market-rules";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -417,6 +418,14 @@ export function ListingPanel({
   const marketReads = usePrepareMarketReads(collectionId, rows, (offerId, market) =>
     void settlePrepareMarket(collectionId, offerId, market)
   );
+  /** The collector's word on one Colnect listing of a row (#3085): kept, then that row redrawn. */
+  async function setMarketVerdict(offerId: string, saleCode: string, verdict: MarketVerdict | null): Promise<string | null> {
+    const { setColnectMarketVerdictAction } = await import("@/app/actions/offers");
+    const result = await setColnectMarketVerdictAction(collectionId, offerId, saleCode, verdict);
+    if (result.status === "error") return result.message;
+    await settlePrepareMarket(collectionId, offerId, result.colnectMarket);
+    return null;
+  }
   /** Ticked and with a stamp linked to Colnect — what *Check Colnect market* reads. */
   const marketReadable = selectedInView.filter(colnectReadable);
   /** With nothing ticked, what *Check Colnect market* reaches: on the Price review tab the offers whose
@@ -1893,6 +1902,7 @@ export function ListingPanel({
                         status: marketReads.status(offer.id),
                         assistantPresent,
                         onRead: () => void marketReads.read([offer]),
+                        onVerdict: (saleCode, verdict) => setMarketVerdict(offer.id, saleCode, verdict),
                       }}
                       showState={tab === "both" || tab === "listable"}
                       status={reviewTab ? <PriceReviewLine offer={offer} /> : undefined}

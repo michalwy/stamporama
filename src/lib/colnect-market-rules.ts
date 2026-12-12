@@ -16,6 +16,7 @@
 // mapping (#404) as it stands — a mapping corrected after a read is honoured without reading again.
 
 import { COLNECT_CONDITIONS } from "./colnect-conditions";
+import { setLikeMatches, type SetLikeMatch } from "./colnect-set-words";
 
 // ── 1. The read, as the Assistant sends it ──────────────────────────────────────────────────────────
 
@@ -132,6 +133,9 @@ export interface StoredMarketOffer {
   /** One of the collector's own listings — counted apart, never a dot, so the offer never undercuts
    *  itself. */
   own: boolean;
+  /** Colnect's code for the sale (#3085) — what the collector's verdict on a listing is kept by.
+   *  Absent from a read stored before it was kept. */
+  saleCode?: string | null;
 }
 
 export interface StoredMarketItem {
@@ -142,12 +146,27 @@ export interface StoredMarketItem {
   truncated: boolean;
 }
 
+/**
+ * The collector's word on one listing of the read (#3085, the owner on 2026-12-12): `out` leaves it
+ * out of the figures — a whole set listed as one stamp — and `keep` says it is one stamp after all, so
+ * its warning goes away.
+ */
+export type MarketVerdict = "out" | "keep";
+
+export interface MarketVerdictEntry {
+  saleCode: string;
+  verdict: MarketVerdict;
+}
+
 /** The document `Offer.colnectMarketRead` holds. */
 export interface StoredColnectMarketRead {
   v: 1;
   /** The offer's currency at the time of the read — every amount is in it. */
   currency: string;
   items: StoredMarketItem[];
+  /** The collector's verdicts on listings of this offer's market (#3085), by sale code. Carried over
+   *  to the next read for every sale code it still holds. */
+  verdicts?: MarketVerdictEntry[];
 }
 
 /** Integer cents for a 2-dp-or-finer decimal string, rounded half up. */
@@ -206,6 +225,7 @@ export function storeColnectMarketRead(
         own:
           (o.saleCode !== null && options.ownSaleCodes.has(o.saleCode)) ||
           (me !== null && o.seller?.toLowerCase() === me),
+        saleCode: o.saleCode,
       });
     }
     items.push({
@@ -217,6 +237,43 @@ export function storeColnectMarketRead(
     });
   }
   return { ok: true, read: { v: 1, currency: options.currency, items } };
+}
+
+/** Every sale code a read holds. */
+function saleCodesOf(read: StoredColnectMarketRead): Set<string> {
+  const codes = new Set<string>();
+  for (const item of read.items) for (const o of item.offers) if (o.saleCode) codes.add(o.saleCode);
+  return codes;
+}
+
+/**
+ * The collector's verdicts (#3085) carried from the last read to a new one: each listing keeps its
+ * verdict while the market still has it, and a listing gone from the market takes its verdict with it.
+ */
+export function carryMarketVerdicts(
+  previous: StoredColnectMarketRead | null,
+  next: StoredColnectMarketRead
+): StoredColnectMarketRead {
+  const codes = saleCodesOf(next);
+  const verdicts = (previous?.verdicts ?? []).filter((v) => codes.has(v.saleCode));
+  return verdicts.length > 0 ? { ...next, verdicts } : next;
+}
+
+/**
+ * The read with the collector's verdict on one listing set (#3085) — or cleared, with `null`. Refused
+ * for a sale code the read does not hold: a verdict on a listing nobody can see is not one to keep.
+ */
+export function withMarketVerdict(
+  read: StoredColnectMarketRead,
+  saleCode: string,
+  verdict: MarketVerdict | null
+): StoredColnectMarketRead | null {
+  if (!saleCodesOf(read).has(saleCode)) return null;
+  const verdicts = (read.verdicts ?? []).filter((v) => v.saleCode !== saleCode);
+  if (verdict !== null) verdicts.push({ saleCode, verdict });
+  const { verdicts: _old, ...rest } = read;
+  void _old;
+  return verdicts.length > 0 ? { ...rest, verdicts } : rest;
 }
 
 /** A stored read as it came back out of the JSON column, or null for anything this build did not
@@ -256,6 +313,38 @@ export interface MarketDotGroup {
   notes: string[];
 }
 
+/**
+ * A listing a row names (#3085): the one that sets its lowest, or one the collector left out — with
+ * what the window that settles it shows.
+ */
+export interface MarketListing {
+  /** Null on a read stored before sale codes were kept: such a listing cannot be given a verdict
+   *  until the market is read again. */
+  saleCode: string | null;
+  amount: string;
+  /** Where on the shared axis. */
+  position: number;
+  converted: boolean;
+  original: string | null;
+  note: string | null;
+  /** Where its note says it is more than one stamp (`setLikeMatches`); empty when it does not. */
+  setLike: SetLikeMatch[];
+  verdict: MarketVerdict | null;
+}
+
+/** Whether a row's lowest may be a whole set listed as one stamp, unsettled (#3085): its note looks
+ *  like more than one stamp and the collector has not said it is one. */
+export function lowestMayBeSet(row: { lowestListing: MarketListing | null }): boolean {
+  const listing = row.lowestListing;
+  return listing !== null && listing.setLike.length > 0 && listing.verdict !== "keep";
+}
+
+/** Whether the collector said a row's lowest is one stamp after all (#3085) — its warnings, the
+ *  outlier's too, are settled. */
+export function lowestKept(row: { lowestListing: MarketListing | null }): boolean {
+  return row.lowestListing?.verdict === "keep";
+}
+
 /** One condition of one item. */
 export interface MarketRow {
   key: string;
@@ -285,6 +374,10 @@ export interface MarketRow {
   count: number;
   /** The collector's own listings in this condition, left out of the strip. */
   ownCount: number;
+  /** The listing that sets {@link lowest} (#3085); null with no listings. */
+  lowestListing: MarketListing | null;
+  /** Listings the collector left out (#3085), cheapest first — in no dot and no figure. */
+  leftOut: MarketListing[];
 }
 
 export interface MarketItemView {
@@ -454,8 +547,11 @@ export function colnectMarketView(
   conditionNames: ReadonlyMap<string, readonly string[]>
 ): ColnectMarketView {
   const byId = new Map((stored?.items ?? []).map((i) => [i.colnectId, i]));
+  const verdicts = new Map((stored?.verdicts ?? []).map((v) => [v.saleCode, v.verdict]));
+  const verdictOf = (o: StoredMarketOffer): MarketVerdict | null => (o.saleCode ? (verdicts.get(o.saleCode) ?? null) : null);
 
-  // One axis for the whole read, so a condition can be compared with another at a glance.
+  // One axis for the whole read, so a condition can be compared with another at a glance — a listing
+  // left out (#3085) is still drawn, struck, so it is on the axis too.
   const values = targets.flatMap((t) =>
     (byId.get(t.colnectId)?.offers ?? []).filter((o) => !o.own).map((o) => Number(o.amount))
   );
@@ -505,9 +601,25 @@ export function colnectMarketView(
     const hasOwnRow = rowKeys.some((r) => isOwn(r.grade));
     const rows = rowKeys.map(({ key, grade, label }): MarketRow => {
       const inRow = item.offers.filter((o) => keyOf(o) === key);
-      const listed = inRow.filter((o) => !o.own).sort((a, b) => cents(a.amount) - cents(b.amount));
+      const notOwn = inRow.filter((o) => !o.own).sort((a, b) => cents(a.amount) - cents(b.amount));
+      const listed = notOwn.filter((o) => verdictOf(o) !== "out");
       const sorted = listed.map((o) => cents(o.amount));
-      if (listed.length > 0) anyListings = true;
+      const listing = (o: StoredMarketOffer): MarketListing => ({
+        saleCode: o.saleCode ?? null,
+        amount: o.amount,
+        position: at(o.amount),
+        converted: o.converted,
+        original: o.original,
+        note: o.note,
+        setLike: setLikeMatches(o.note),
+        verdict: verdictOf(o),
+      });
+      // Of the listings at the lowest price, one whose note looks like a set and is unsettled is the
+      // one named — the warning is about the price, whichever listing asks it.
+      const atLowest = listed.filter((o) => cents(o.amount) === sorted[0]).map(listing);
+      const lowestListing = atLowest.find((l) => lowestMayBeSet({ lowestListing: l })) ?? atLowest[0] ?? null;
+      // A listing left out (#3085) is still drawn, struck, so the card has something to show.
+      if (notOwn.length > 0) anyListings = true;
       const known = COLNECT_CONDITIONS.find((g) => g.value === key);
       const mine = (grade !== null && conditionNames.get(grade)) || [];
       const lowest = sorted.length ? fromCents(sorted[0]) : null;
@@ -534,7 +646,9 @@ export function colnectMarketView(
         lowestPosition: lowest === null ? null : at(lowest),
         medianPosition: median === null ? null : at(median),
         count: listed.length,
-        ownCount: inRow.length - listed.length,
+        ownCount: inRow.length - notOwn.length,
+        lowestListing,
+        leftOut: notOwn.filter((o) => verdictOf(o) === "out").map(listing),
       };
     });
     return {
@@ -679,6 +793,9 @@ export interface MarketHeadlineRow {
   othersMedian: string | null;
   count: number;
   ownCount: number;
+  /** {@link MarketRow.lowestListing} and {@link MarketRow.leftOut} (#3085). */
+  lowestListing: MarketListing | null;
+  leftOut: MarketListing[];
 }
 
 /** One Colnect item of an offer, as a Prepare row states it. */
@@ -715,6 +832,8 @@ export function colnectMarketHeadline(view: ColnectMarketView): MarketHeadlineIt
         othersMedian: row.othersMedian,
         count: row.count,
         ownCount: row.ownCount,
+        lowestListing: row.lowestListing,
+        leftOut: row.leftOut,
       })),
   }));
 }

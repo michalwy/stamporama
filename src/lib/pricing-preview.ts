@@ -11,6 +11,7 @@ import {
   describePricingSkip,
   outlyingStamps,
   PRICING_FIGURE_LABEL,
+  setLikeStamps,
   skipNeedsColnectRead,
   type PricingFacts,
   type PricingStrategyDoc,
@@ -58,7 +59,7 @@ export type PricingPreviewStatus = "new" | "change" | "same" | "kept" | "priced"
  *  allows (#3033), its Colnect figure stands for only `part` of a set's stamps, or its Colnect lowest
  *  is an `outlier` (#3039) — said on every row it is true of, whatever the strategy did. */
 export interface PricingPreviewNote {
-  kind: "raised" | "below" | "part" | "outlier" | "fallback";
+  kind: "raised" | "below" | "part" | "outlier" | "set-like" | "fallback";
   text: string;
   /** The full sentence, for the note's hover; absent where the text says it all. */
   hint?: string;
@@ -76,6 +77,19 @@ export function colnectOutlierNote(facts: PricingFacts): PricingPreviewNote | nu
       ? `On ${outliers.length} of ${stamps} stamps, Colnect's lowest offer is below ${DEFAULT_OUTLIER_PERCENT}% of the median of that stamp's other offers.`
       : `Colnect's lowest offer, ${one.lowest}, is below ${DEFAULT_OUTLIER_PERCENT}% of the median of the other offers, ${one.othersMedian}.`;
   return { kind: "outlier", text: "lowest is an outlier", hint };
+}
+
+/** The chip a Colnect lowest whose seller's note looks like a whole set gets (#3085), until the
+ *  collector settles it on the Listing row. Null when no stamp's lowest is one. */
+export function colnectSetLikeNote(facts: PricingFacts): PricingPreviewNote | null {
+  const setLike = setLikeStamps(facts);
+  if (setLike.length === 0) return null;
+  const stamps = facts.colnectStamps?.length ?? 0;
+  const hint =
+    stamps > 1
+      ? `On ${setLike.length} of ${stamps} stamps, the seller's note on Colnect's lowest offer says it may be more than one stamp — settle it on the Listing row.`
+      : `The seller's note on Colnect's lowest offer, ${setLike[0].lowest}, says it may be more than one stamp — settle it on the Listing row.`;
+  return { kind: "set-like", text: "lowest may be a set", hint };
 }
 
 export interface PricingPreviewRow extends PreviewOffer {
@@ -120,6 +134,7 @@ export function pricingPreviewRows(
   return offers.map((offer): PricingPreviewRow => {
     const read = facts.get(offer.offerId);
     const outlier = read ? colnectOutlierNote(read.facts) : null;
+    const setLike = read ? colnectSetLikeNote(read.facts) : null;
     const fallback = read ? estimateFallbackNote(read.facts) : null;
     const blank = {
       ...offer,
@@ -129,7 +144,7 @@ export function pricingPreviewRows(
       price: null,
       diff: null,
       decision: null,
-      notes: [outlier, fallback].filter((note) => note !== null),
+      notes: [setLike, outlier, fallback].filter((note) => note !== null),
       needsColnectRead: false,
     };
     if (!read) return { ...blank, status: "skip", reason: options.goneReason ?? "Not being prepared any more" };
