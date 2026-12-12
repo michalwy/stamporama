@@ -528,4 +528,74 @@ describe("evaluateListingPreconditions", () => {
       assert.deepEqual(codes(input({ state: "active" })), ["not-ready"]);
     });
   });
+
+  describe("a stamp with no catalogue price (#3052)", () => {
+    it("refuses the listing, naming each stamp once with the copy's own key", () => {
+      const blockers = evaluateListingPreconditions(
+        input({
+          sets: [
+            {
+              setId: "set-1",
+              label: "A",
+              copies: [
+                copy({ label: "Fi\u00b7PL 187", stampId: "stamp-187", noCataloguePrice: true }),
+                copy({ label: "Fi\u00b7PL 187", stampId: "stamp-187", noCataloguePrice: true }),
+                copy(),
+              ],
+            },
+          ],
+        })
+      );
+      assert.deepEqual(
+        blockers.map((b) => b.code),
+        ["missing-catalogue-price"]
+      );
+      assert.equal(blockers[0].title, "A stamp has no catalogue price");
+      assert.deepEqual(blockers[0].subjects, ["Fi\u00b7PL 187"]);
+      assert.deepEqual(blockers[0].stampIds, ["stamp-187"]);
+      assert.equal(blockers[0].stampSubjects?.[0].axes?.conditionId, "cond-mnh");
+    });
+
+    it("counts the stamps when several have none", () => {
+      const blockers = evaluateListingPreconditions(
+        input({
+          sets: [
+            {
+              setId: "set-1",
+              label: "A",
+              copies: [copy({ noCataloguePrice: true }), copy({ noCataloguePrice: true })],
+            },
+          ],
+        })
+      );
+      assert.equal(blockers[0].title, "2 stamps have no catalogue price");
+    });
+
+    it("holds on a platform that lists by category as well", () => {
+      const byCategory = input({
+        platformModule: "allegro",
+        sets: [{ setId: "set-1", label: "A", copies: [copy({ catalogItemId: null, noCataloguePrice: true })] }],
+      });
+      assert.equal(codes(byCategory).includes("missing-catalogue-price"), true);
+    });
+
+    it("does not name an umbrella twice that is already refused for its unpriced variants", () => {
+      const umbrella = copy({
+        catalogItemId: null,
+        noCataloguePrice: true,
+        catalogRollup: { kind: "unpriced-variants", variants: [{ stampId: "v1", label: "Mi\u00b7PL 9a" }] },
+      });
+      assert.deepEqual(codes(input({ sets: [{ setId: "set-1", label: "A", copies: [umbrella] }] })), ["no-variant-price"]);
+    });
+
+    it("does not stop correcting a listing that is already live", () => {
+      const live = input({
+        state: "active",
+        mode: "update",
+        listingUrl: "https://example.org/item/1",
+        sets: [{ setId: "set-1", label: "A", copies: [copy({ noCataloguePrice: true })] }],
+      });
+      assert.equal(codes(live).includes("missing-catalogue-price"), false);
+    });
+  });
 });

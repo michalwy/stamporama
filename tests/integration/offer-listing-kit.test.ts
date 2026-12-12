@@ -2,6 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/items";
+import { giveCataloguePrice } from "./fixtures/catalogue-price";
 import { addOfferSet, createOffer, getOfferDetail, setOfferState } from "../../src/lib/offers";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
 import { getOfferListingKit } from "../../src/lib/listing-kit";
@@ -210,6 +211,9 @@ describe("offer listing kit (#405)", () => {
   }
 
   async function copy(stampId: string, conditionId = mnhId): Promise<string> {
+    // Priced, as a listable copy must be (#3052) — an umbrella by its variants, as the tests set them.
+    const umbrella = await prisma.stamp.count({ where: { parentId: stampId } });
+    if (umbrella === 0) await giveCataloguePrice(collectionId, stampId, conditionId);
     return (await createItem(userId, collectionId, { stampId, conditionId, forSale: true })).id;
   }
 

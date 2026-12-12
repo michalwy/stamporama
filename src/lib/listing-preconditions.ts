@@ -37,6 +37,8 @@ export type ListingBlockerCode =
   // are what the surfaces route on and a shared code with a variable sentence is how a link ends up
   // pointing at the wrong screen.
   | "no-variant-price"
+  // #3052: a stamp of the offer has no catalogue price — the owner's rule, on every listing platform.
+  | "missing-catalogue-price"
   | "unmapped-condition"
   // #2383: a piece has no condition, so a platform that grades every listing cannot take it.
   | "piece-without-condition"
@@ -139,6 +141,9 @@ export interface PreconditionCopy {
   formatId: string | null;
   /** The condition translated into the platform's vocabulary (#404), or null when unmapped. */
   platformCondition: string | null;
+  /** No catalogue price at the copy's key (#3052). Absent reads as priced — a caller that does not
+   *  read prices does not refuse on them. */
+  noCataloguePrice?: boolean;
 }
 
 export interface PreconditionSet {
@@ -395,6 +400,29 @@ export function evaluateListingPreconditions(input: PreconditionInput): ListingB
       code: "no-variant-price",
       title: `${one ? "A variant is" : `${subjects.length} variants are`} unpriced, so the cheapest one is unknown`,
       message: `${one ? "One variant has" : `${subjects.length} variants have`} no catalog price at the condition being listed: ${subjects.join(", ")}. A listing stands under the cheapest variant, and which one that is cannot be known until every variant is priced — a price recorded on the dearest one alone would list the copy under exactly that variant. Price ${one ? "it" : "them"} on ${one ? "its" : "their"} own stamp screen first.`,
+      subjects,
+      stampIds: stamps.map((s) => s.stampId),
+      stampSubjects: stamps,
+    });
+  }
+
+  // No catalogue price (#3052, the owner 2026-12-12): asked of every module, being about the offer —
+  // an offer that cannot be valued is neither priced by a strategy nor listed. Named against the copy
+  // and linked to its stamp's price grid at the copy's own key, as the unpriced-variant blocker is.
+  // Asked of a new listing only: correcting one that is already live is not listing it again.
+  // An umbrella already refused for its unpriced variants is not named twice for the same gap.
+  const noPrice =
+    (input.mode ?? "create") === "create"
+      ? copies.filter((c) => c.noCataloguePrice === true && !unpriced.includes(c))
+      : [];
+  if (noPrice.length > 0) {
+    const stamps = distinctStamps(noPrice.map((c) => ({ stampId: c.stampId, label: c.label, axes: axesOf(c) })));
+    const subjects = distinct(stamps.map((s) => s.label));
+    const one = subjects.length === 1;
+    blockers.push({
+      code: "missing-catalogue-price",
+      title: `${one ? "A stamp has" : `${subjects.length} stamps have`} no catalogue price`,
+      message: `${one ? "One stamp has" : `${subjects.length} stamps have`} no catalogue price in the condition being listed: ${subjects.join(", ")}. Fill ${one ? "it" : "them"} in on ${one ? "its" : "their"} own stamp screen first — an offer that cannot be valued is neither priced nor listed.`,
       subjects,
       stampIds: stamps.map((s) => s.stampId),
       stampSubjects: stamps,

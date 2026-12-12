@@ -127,6 +127,11 @@ The preview marks an offer whose Estimated rests on the collection's fallback pe
 **Estimated is a fallback** chip: its catalogue has no results and no manual factor, so the figure is
 policy rather than evidence — set a factor in Settings → Catalogs.
 
+An offer one of whose stamps has **no catalogue price** is skipped before any rule is asked, whatever
+the rules say — *A stamp has no catalogue price* (or *3 stamps have no catalogue price*). An offer that
+cannot be valued is neither priced nor listed: fill in the missing price on the stamp's own screen, and
+the next run prices it.
+
 An offer whose Estimated is only **partial** — some stamps of a set have no catalogue value — has no
 Estimated value: a rule that needs it skips the offer with *No Estimated value — only 2 of 3 stamps
 have a catalogue value*, and *Estimated is missing* answers yes.

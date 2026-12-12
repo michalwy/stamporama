@@ -2,6 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/items";
+import { giveCataloguePrice } from "./fixtures/catalogue-price";
 import {
   addOfferSet,
   createOffer,
@@ -110,9 +111,11 @@ describe("bulk listing workspace read model (#322)", () => {
     over: { platformId?: string; price?: string } = {}
   ): Promise<string> {
     const itemIds = await Promise.all(
-      stampIds.map(async (stampId) =>
-        (await createItem(userId, collectionId, { stampId, conditionId, forSale: true })).id
-      )
+      stampIds.map(async (stampId) => {
+        // Priced, as a listable copy must be (#3052).
+        await giveCataloguePrice(collectionId, stampId, conditionId);
+        return (await createItem(userId, collectionId, { stampId, conditionId, forSale: true })).id;
+      })
     );
     const offerId = await createOffer(userId, collectionId, {
       platformId: over.platformId ?? platformId,

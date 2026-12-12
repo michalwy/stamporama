@@ -18,6 +18,11 @@ export interface PrepareChip {
   count?: number;
 }
 
+/** The chip of a missing catalogue price (#3052): `No catalogue price`, or how many stamps lack one. */
+function catalogueChipLabel(stamps: number): string {
+  return stamps > 1 ? `${stamps} without catalogue price` : "No catalogue price";
+}
+
 export function prepareReadinessChips(input: {
   priced: boolean;
   auction: boolean;
@@ -68,7 +73,8 @@ export function prepareReadinessChips(input: {
       chips.push({
         key: `${b.code}-${i}`,
         kind: "blocker",
-        label: b.title,
+        // The owner's own words for it (#3052), short like *unlinked*; the stamps are in the hover.
+        label: b.code === "missing-catalogue-price" ? catalogueChipLabel(b.subjects.length) : b.title,
         hint: b.message,
         tone: "warning",
       })

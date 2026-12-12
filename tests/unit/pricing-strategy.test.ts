@@ -169,6 +169,29 @@ describe("the starter strategy — the owner's flow (#2950)", () => {
     );
   });
 
+  it("skips an offer with a stamp lacking a catalogue price before any rule, whatever it would price from (#3052)", () => {
+    // Every figure the rules could reach is there: the owner's rule stops it regardless.
+    const out = evaluatePricingStrategy(starter, {
+      ...facts("every-stamp", { estimated: "0.80", colnectLowest: "0.54", colnectMedian: "0.70" }),
+      noCataloguePrice: 1,
+    });
+    assert.deepEqual(out.kind === "skip" && [out.nodeId, out.reason, out.path], [
+      "n1",
+      { code: "no-catalogue-price", stamps: 1 },
+      [],
+    ]);
+    assert.equal(out.kind === "skip" && describePricingSkip(out.reason), "A stamp has no catalogue price");
+    assert.equal(
+      describePricingSkip({ code: "no-catalogue-price", stamps: 3 }),
+      "3 stamps have no catalogue price"
+    );
+    assert.equal(out.kind === "skip" && skipNeedsColnectRead(out.reason), false);
+    // Even a strategy that only leaves offers as they are says why it did nothing.
+    const keep: PricingStrategyDoc = { v: 2, root: { type: "keep", id: "k" }, final: [FLOOR] };
+    assert.equal(evaluatePricingStrategy(keep, { ...facts("no-offers"), noCataloguePrice: 2 }).kind, "skip");
+    assert.equal(evaluatePricingStrategy(keep, { ...facts("no-offers"), noCataloguePrice: 0 }).kind, "keep");
+  });
+
   it("skips an offer with no Estimated value, at the block that needed it", () => {
     const none = evaluatePricingStrategy(starter, facts("no-offers"));
     assert.deepEqual(

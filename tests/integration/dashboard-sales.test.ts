@@ -12,6 +12,7 @@ import {
   type SaleHeaderInput,
   type SaleStatus,
 } from "../../src/lib/sales";
+import { giveCataloguePrice } from "./fixtures/catalogue-price";
 
 // The Dashboard's Sales section (#1809): sales awaiting payment, to pack and to send, oldest in their
 // status first, beside the bell's own *Sold on Allegro, no sale recorded* group.
@@ -180,6 +181,7 @@ describe("the Dashboard's Sales section (#1809)", () => {
         data: { collectionId, name: "Used", abbreviation: "U", sortOrder: 0 },
       })
     ).id;
+    await giveCataloguePrice(collectionId, stampId, conditionId);
     const itemId = (await createItem(userId, collectionId, { stampId, conditionId, forSale: true }))
       .id;
     const offerId = await createOffer(userId, collectionId, {

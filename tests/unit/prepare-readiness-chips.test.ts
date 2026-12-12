@@ -43,6 +43,16 @@ describe("prepareReadinessChips (#2810)", () => {
     assert.match(chip.hint, /7, 8/);
   });
 
+  it("says a stamp without a catalogue price in the owner's words, the stamps in the hover (#3052)", () => {
+    const noPrice = (subjects: string[]) =>
+      ({ code: "missing-catalogue-price", title: "…", message: `No catalogue price: ${subjects.join(", ")}`, subjects, stampIds: subjects } as unknown as ReadyBlocker);
+    const [one] = chips({ readyBlockers: [noPrice(["Fi·PL 187"])] });
+    assert.deepEqual([one.kind, one.label, one.tone], ["blocker", "No catalogue price", "warning"]);
+    assert.match(one.hint, /Fi·PL 187/);
+    assert.equal(chips({ readyBlockers: [noPrice(["1", "2"])] })[0].label, "2 without catalogue price");
+    assert.ok(!chips({ readyBlockers: [noPrice(["1"])] }).some((c) => c.kind === "ready"));
+  });
+
   it("counts the covers left, and keeps every other blocker's short title", () => {
     const out = chips({ readyBlockers: [covers, tooLong] });
     assert.deepEqual(out.map((c) => c.label), ["Covers 3", "Title too long"]);

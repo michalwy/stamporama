@@ -19,7 +19,7 @@ import {
   listItemsPaginated,
   type ItemListItem,
 } from "./items";
-import { estimateCopiesByGroup } from "./copy-estimates";
+import { copiesWithoutCataloguePrice, estimateCopiesByGroup } from "./copy-estimates";
 import { marketTrendCopiesByGroup } from "./copy-market-trends";
 import {
   describePartialEstimate,
@@ -4484,6 +4484,8 @@ export interface PrepareOffer {
   suggestedEstimate: OfferPriceFigureSummary["suggestedEstimate"];
   /** No Estimated, but some set is partial (#3047): what its stamps with an estimate come to. */
   estimatePartial: OfferPriceFigureSummary["estimatePartial"];
+  /** Copies with no catalogue price (#3052) — while any, no pricing strategy prices the offer. */
+  noCataloguePriceCount: number;
   catalogNames: string[];
   catalogPrice: string | null;
   catalogUnpricedSets: number;
@@ -4767,6 +4769,11 @@ export async function listPreparingOffers(
   const due = review ? await offersDueForPriceReview(collectionId, { AND: [noYear, links] }) : null;
   // Ready for listing (#2822): Ready, or Preparing with nothing but the photos in the way. Asked
   // without the year so the rail's facets can count over the same set.
+  // A Ready offer one of whose stamps has lost its catalogue price since is not listable either (#3052).
+  const readyWithoutPrice =
+    !due && filters.listable
+      ? await offersMissingCataloguePrice(collectionId, { AND: [noYear, links, { state: "ready" }] })
+      : new Set<string>();
   const inTab: Prisma.OfferWhereInput = due
     ? {
         id: {
@@ -4782,7 +4789,7 @@ export async function listPreparingOffers(
     : filters.listable
     ? {
         OR: [
-          { state: "ready" },
+          { state: "ready", id: { notIn: [...readyWithoutPrice] } },
           {
             id: {
               in: [...(await offersListableNow(collectionId, { AND: [noYear, links, { state: "preparing" }] }))],
@@ -4976,6 +4983,25 @@ function prepareReadyBlockers(parts: {
   ];
 }
 
+/** Which of these offers hold a stamp with no catalogue price (#3052) — kept off *Ready for listing*
+ *  even when already Ready. Asked, as the ready gate asks it, only on a platform with a listing
+ *  module. Reads the copies' ids and their valuation, nothing else. */
+async function offersMissingCataloguePrice(collectionId: string, where: Prisma.OfferWhereInput): Promise<Set<string>> {
+  const offers = (
+    await prisma.offer.findMany({
+      where,
+      select: {
+        id: true,
+        platform: { select: { platformModule: true } },
+        sets: { select: { items: { select: { itemId: true } } } },
+      },
+    })
+  ).filter((o) => hasListingModule(o.platform.platformModule));
+  const itemsOf = (o: (typeof offers)[number]) => o.sets.flatMap((s) => s.items.map((li) => li.itemId));
+  const unpriced = await copiesWithoutCataloguePrice(collectionId, offers.flatMap(itemsOf));
+  return new Set(offers.filter((o) => itemsOf(o).some((id) => unpriced.has(id))).map((o) => o.id));
+}
+
 /** What {@link offersListableNow} reads of an offer: the gate's inputs and nothing a valuation needs. */
 const LISTABLE_OFFER_SELECT = {
   id: true,
@@ -5162,6 +5188,17 @@ async function buildPrepareOffers(
     );
     for (const [itemId, value] of resolved) catalogIds.set(itemId, value);
   }
+  // Copies with no catalogue price (#3052): no strategy prices an offer holding one, on any platform.
+  // The ids above already carry it; the rest — offers on a platform with no listing module — are read.
+  const noCataloguePrice = new Set(
+    [...catalogIds].filter(([, value]) => value.noCataloguePrice).map(([itemId]) => itemId)
+  );
+  for (const itemId of await copiesWithoutCataloguePrice(
+    collectionId,
+    rows.flatMap((row) => row.sets.flatMap((s) => s.items.map((li) => li.itemId))).filter((id) => !catalogIds.has(id))
+  )) {
+    noCataloguePrice.add(itemId);
+  }
 
   // base → offer currency, once per currency; null where no rate is known.
   const toOfferRates = new Map<string, number | null>();
@@ -5300,6 +5337,10 @@ async function buildPrepareOffers(
       },
       pictures: generated.length > 0 ? generated : copyPictures,
       picturesGenerated: generated.length > 0,
+      noCataloguePriceCount: row.sets.reduce(
+        (n, s) => n + s.items.filter((li) => noCataloguePrice.has(li.itemId)).length,
+        0
+      ),
       readyBlockers: prepareReadyBlockers({
         listing: listingBlockersFor(row.sets, platformModule, labeller, conditionMap, catalogIds, "ready"),
         text: textBlockers,
@@ -5511,10 +5552,16 @@ async function resolveSetCatalogItemIds(
   // What the offers themselves say to list under, where the collector has said anything. One query
   // for the whole batch, and none at all for a platform listing against no catalogue — a choice
   // about a catalogue entry has nothing to say where there is no catalogue.
-  const chosen = catalogued
-    ? await loadOfferListedVariants(sets.map((set) => set.offerId))
-    : new Map<string, string>();
-  return resolveListingCatalogItemIds(
+  const [chosen, unpriced] = await Promise.all([
+    catalogued ? loadOfferListedVariants(sets.map((set) => set.offerId)) : new Map<string, string>(),
+    // Copies with no catalogue price (#3052), which the ready gate refuses on — read with the ids,
+    // so every surface judging the gate has them without a read of its own.
+    copiesWithoutCataloguePrice(
+      collectionId,
+      sets.flatMap((set) => set.items.map(({ itemId }) => itemId))
+    ),
+  ]);
+  const resolved = await resolveListingCatalogItemIds(
     collectionId,
     sets.flatMap((set) =>
       set.items.map(({ itemId, item }) => ({
@@ -5532,6 +5579,11 @@ async function resolveSetCatalogItemIds(
     ),
     labeller
   );
+  for (const itemId of unpriced) {
+    const entry = resolved.get(itemId);
+    if (entry) entry.noCataloguePrice = true;
+  }
+  return resolved;
 }
 
 /**
@@ -5579,6 +5631,7 @@ function listingBlockersFor(
         catalogItemId: catalogIds.get(itemId)?.catalogItemId ?? null,
         // Which of the two catalogue gaps left it null (#617), from the same resolution.
         catalogRollup: catalogIds.get(itemId)?.gap ?? null,
+        noCataloguePrice: catalogIds.get(itemId)?.noCataloguePrice ?? false,
         conditionId: item.conditionId,
         conditionName: item.condition?.name ?? null,
         // The rest of the valuation key (#616), carried so a blocker raised on this copy can open

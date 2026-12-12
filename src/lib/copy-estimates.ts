@@ -116,3 +116,41 @@ export async function estimateCopiesByGroup(
     ])
   );
 }
+
+/**
+ * The held stamp copies among `itemIds` that have **no catalogue price** at their key — condition,
+ * certificate, format — in their area's catalogue (#3052). A piece valued by its method is never one
+ * (#2359): its value is its method's, not a catalogue cell's. A copy whose price exists but cannot be
+ * converted is not one either; that is a missing rate, not a missing price.
+ *
+ * The owner's rule (2026-12-12): such a copy blocks pricing its offer by a strategy and listing it.
+ */
+export async function copiesWithoutCataloguePrice(collectionId: string, itemIds: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(itemIds)];
+  if (ids.length === 0) return new Set();
+  const rows = await prisma.item.findMany({
+    where: { id: { in: ids }, collectionId },
+    select: ESTIMATE_ROW_SELECT,
+  });
+  const held = rows.filter(isHeld);
+  const valuations = await valuateItemRows(
+    collectionId,
+    held.map((row) => ({
+      id: row.id,
+      stampId: row.stampId,
+      conditionId: row.conditionId,
+      certificateStatusId: row.certificateStatusId,
+      formatId: row.formatId,
+      unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
+      ...copyValuationOf(row),
+    }))
+  );
+  const missing = new Set<string>();
+  for (const row of held) {
+    const valuation = valuations.get(row.id);
+    if (valuation && valuation.piece !== null) continue;
+    if (!valuation || valuation.amount === null) missing.add(row.id);
+  }
+  return missing;
+}
+
