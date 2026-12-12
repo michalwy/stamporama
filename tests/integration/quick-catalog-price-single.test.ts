@@ -156,4 +156,35 @@ describe("quick catalog price always lands on the single (#343)", () => {
     });
     assert.equal(block.price!.toFixed(2), "40.00");
   });
+
+  it("names the newest earlier edition's single price for the same axes (#3068)", async () => {
+    const e2023 = await prisma.catalogEdition.create({ data: { catalogNameId, year: 2023 } });
+    const e2022 = await prisma.catalogEdition.create({ data: { catalogNameId, year: 2022 } });
+    await prisma.stampCatalogPrice.createMany({
+      data: [
+        { stampId, catalogEditionId: e2022.id, conditionId, certificateStatusId: null, formatId: null, price: "8.00", currency: "EUR" },
+        { stampId, catalogEditionId: e2023.id, conditionId, certificateStatusId: null, formatId: null, price: "10.00", currency: "EUR" },
+        // A block row on the earlier edition is not the single's figure and is not offered.
+        { stampId, catalogEditionId: e2023.id, conditionId, certificateStatusId: null, formatId: block4Id, price: "30.00", currency: "EUR" },
+      ],
+    });
+    const context = await getQuickCatalogPriceContext(userId, stampId, conditionId, null, null);
+    const primary = context.catalogs.find((c) => c.isPrimary);
+    assert.equal(primary?.editionYear, 2024);
+    assert.deepEqual(primary?.previousEdition, {
+      editionYear: 2023,
+      price: "10.00",
+      mark: null,
+      currency: "EUR",
+    });
+    // The list offers copying only rows filed under the subject's own axes at the single.
+    const ref2023 = context.otherPrices.filter((p) => p.editionYear === 2023);
+    assert.deepEqual(
+      ref2023.map((p) => [p.catalogNameId, p.formatAbbreviation, p.sameAxes]).sort(),
+      [
+        [catalogNameId, "Blk4", false],
+        [catalogNameId, null, true],
+      ].sort()
+    );
+  });
 });

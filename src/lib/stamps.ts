@@ -1832,6 +1832,9 @@ export function priceCellWrite(value: number | CatalogPriceMark): {
 /** One already-recorded catalog price shown for reference in the quick editor, so the user
  * can price a new (condition × certificate × edition) consistently with what's on file. */
 export interface QuickCatalogPriceReference {
+  /** The catalogue this price is in, so the dialog can offer to copy it onto that catalogue's
+   * latest edition (#3068). */
+  catalogNameId: string;
   catalogLabel: string;
   editionYear: number;
   conditionAbbreviation: string;
@@ -1847,6 +1850,9 @@ export interface QuickCatalogPriceReference {
    * this condition × this certificate, at the **single**) — the value the amount field prefills
    * from. Never a format row: the quick editor does not write those. */
   isTarget: boolean;
+  /** Filed under the same condition × certificate as the dialog's subject, at the single — the only
+   * rows whose figure can be copied into one of its inputs, which write exactly those axes (#3068). */
+  sameAxes: boolean;
 }
 
 /** One catalog the quick-price editor can write to: the latest edition of a catalog active
@@ -1867,6 +1873,15 @@ export interface QuickCatalogTarget {
    * outranks the derivation (`pickFormatCatalogPrice`), and only the stamp's Prices tab can edit it.
    * Null when there is none — the format's value then derives from the single being typed here. */
   formatAmount: string | null;
+  /** The newest price on file in this catalogue for the same condition × certificate at the single,
+   * on an **earlier** edition than the one the field writes (#3068) — what the dialog's table shows
+   * beside the input, so last year's figure is read on the row it is typed against. Null when none. */
+  previousEdition: {
+    editionYear: number;
+    price: string;
+    mark: CatalogPriceMark | null;
+    currency: string;
+  } | null;
 }
 
 /** Context for the quick catalog-price editor: every catalog the value can land in (one row
@@ -2012,7 +2027,7 @@ export async function getQuickCatalogPriceContext(
       certificateStatus: { select: { name: true } },
       format: { select: { abbreviation: true } },
       catalogEdition: {
-        select: { year: true, catalogName: { select: { name: true } } },
+        select: { year: true, catalogNameId: true, catalogName: { select: { name: true } } },
       },
     },
     orderBy: { catalogEdition: { year: "desc" } },
@@ -2035,6 +2050,26 @@ export async function getQuickCatalogPriceContext(
     return existing ? priceCellInput(existing) : null;
   };
   const targetEditionIds = new Set(targets.map((t) => t.editionId));
+  // `prices` is newest edition first, so the first match is the latest earlier edition.
+  const previousEditionFor = (catalogNameId: string, editionId: string, editionYear: number) => {
+    const p = prices.find(
+      (r) =>
+        r.catalogEdition.catalogNameId === catalogNameId &&
+        r.catalogEditionId !== editionId &&
+        r.catalogEdition.year < editionYear &&
+        r.conditionId === conditionId &&
+        r.certificateStatusId === certId &&
+        r.formatId === null
+    );
+    return p
+      ? {
+          editionYear: p.catalogEdition.year,
+          price: priceCellInput(p),
+          mark: catalogPriceMarkOf(p.mark),
+          currency: p.currency,
+        }
+      : null;
+  };
 
   const areaName = await resolvePrimaryAreaName(stampId);
   const variantFlags = await prisma.stamp.findUnique({
@@ -2053,9 +2088,11 @@ export async function getQuickCatalogPriceContext(
       amount: amountFor(t.editionId, null),
       isPrimary: t.isPrimary,
       formatAmount: displayFormatId ? amountFor(t.editionId, displayFormatId) : null,
+      previousEdition: previousEditionFor(t.catalogNameId, t.editionId, t.editionYear),
     })),
     areaName,
     otherPrices: prices.map((p) => ({
+      catalogNameId: p.catalogEdition.catalogNameId,
       catalogLabel: p.catalogEdition.catalogName.name,
       editionYear: p.catalogEdition.year,
       conditionAbbreviation: p.condition.abbreviation,
@@ -2071,6 +2108,7 @@ export async function getQuickCatalogPriceContext(
         p.conditionId === conditionId &&
         p.certificateStatusId === certId &&
         p.formatId === null,
+      sameAxes: p.conditionId === conditionId && p.certificateStatusId === certId && p.formatId === null,
     })),
     displayFormat: await resolveDisplayFormat(collectionId, stampId, conditionId, displayFormatId),
   };
