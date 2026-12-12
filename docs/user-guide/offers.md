@@ -2322,6 +2322,9 @@ come back as you left them on the other tabs.
 **Price review** (with a Colnect platform) lists the **active and paused** Colnect offers whose price
 is due for a fresh look; see [Reviewing live prices](pricing-strategies.md#reviewing-live-prices). Its
 **Due because** and **Colnect read** filters narrow it, and **Review prices** replaces Apply pricing.
+Its offers are already live on Colnect and linked, so the bar has no **Link all** and no **List on
+Colnect** there: it keeps **Check Colnect market**, **Review prices** and, under **More**, **Mark
+reviewed, price kept** and **Check covers**.
 
 **The filters are remembered** per collection in this browser: the tab, **No price yet**, the links
 filter and the Facebook group, together with the area, year and platform, so coming back to Listing
