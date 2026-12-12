@@ -15,7 +15,12 @@ import {
 } from "@/lib/colnect-market-rules";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
 import { DEFAULT_OUTLIER_PERCENT, isOutlyingLowest } from "@/lib/pricing-strategy";
-import { ColnectListingWarnings, type ColnectVerdictHandler, type ColnectWarningStamp } from "../colnect-listing-warnings";
+import {
+  ColnectListingWarnings,
+  stampsWithWarnings,
+  type ColnectVerdictHandler,
+  type ColnectWarningStamp,
+} from "../colnect-listing-warnings";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { FILTER_MENU_Z_INDEX, filterMenuStyle, useFilterPopover } from "@/app/c/[collectionSlug]/shared/filter-popover";
 import { Icon } from "@/app/icons";
@@ -38,12 +43,13 @@ import { Icon } from "@/app/icons";
 //   Colnect link, `variant unknown` when the only gap is an unknown-variant umbrella whose variants
 //   are not all priced — nothing is missing a link there, so the *Linked* filter keeps the offer and
 //   the row must not say it is not linked.
-// - A lowest far below the rest — under half of the median of that stamp's other offers — gets a
-//   yellow **lowest is an outlier** chip in the note (#3039, the owner on 2026-12-12), and the stamp's
-//   lowest in the per-stamp popup a smaller one: undercutting it would price the offer far too low.
-// - A lowest whose seller's note looks like more than one stamp gets a yellow **may be a set** chip
-//   (#3085). Either chip opens a window to leave the listing out or keep it, and listings left out
-//   show as a grey **N left out** (`ColnectListingWarnings`).
+// - A lowest far below the rest — under half of the median of that stamp's other offers (#3039) — or
+//   whose seller's note looks like more than one stamp (#3085) gets an amber **!** mark before the
+//   figure, and a single stamp's lowest is drawn amber (#3099, the owner's mockup of 2026-12-12; it
+//   was a chip in the note, which widened the column on that row alone). The mark opens a window to
+//   leave the listing out or keep it; listings left out show as a muted **−N**
+//   (`ColnectListingWarnings`, compact). The per-stamp popup keeps its smaller chips.
+// - The column has a fixed width (`COLNECT_STRIP_COLUMN`); a note longer than it is cut.
 // - A set's figure that covers only some of its stamps (#2885) is drawn in the warning colour with a
 //   ⚠ before it, and so is its note: the sum is part of the set's price, not the set's, and must not
 //   read as a full set's (the owner, 2026-12-08).
@@ -88,6 +94,18 @@ function partialHint(priced: number, of: number) {
 
 const CELL: React.CSSProperties = { justifySelf: "end", whiteSpace: "nowrap" };
 
+/** The Colnect column's fixed width (#3099): the same on every row so the strip does not shift, and
+ *  wide enough for `22 offers +1 yours`; a longer note is cut with an ellipsis, its words in the hover. */
+export const COLNECT_STRIP_COLUMN = "8rem";
+
+/** A note cell held to the column's width (#3099). */
+const NOTE_CELL: React.CSSProperties = {
+  ...CELL,
+  maxWidth: COLNECT_STRIP_COLUMN,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+};
+
 /** The yellow chip of an outlying lowest (#3039) — the Listing row's chip shape. */
 const OUTLIER_CHIP: React.CSSProperties = {
   display: "inline-flex",
@@ -125,6 +143,7 @@ function Figure({
   market,
   disabled,
   partial = null,
+  warn = false,
   onApply,
 }: {
   amount: string;
@@ -133,6 +152,8 @@ function Figure({
   disabled: boolean;
   /** Set when the figure is a set's sum over only some of its stamps (#2885). */
   partial?: { priced: number; of: number } | null;
+  /** The lowest carries a mark to look at (#3099): drawn in the warning colour, still a link. */
+  warn?: boolean;
   onApply: (amount: string) => void;
 }) {
   const setsTo = priceUnder(amount, market.step);
@@ -144,7 +165,7 @@ function Figure({
         tabIndex={-1}
         disabled={disabled}
         onClick={() => onApply(setsTo)}
-        style={partial ? { ...FIGURE_BTN, ...WARNING } : FIGURE_BTN}
+        style={partial || warn ? { ...FIGURE_BTN, ...WARNING } : FIGURE_BTN}
       >
         {amount}
       </button>
@@ -496,16 +517,20 @@ export function ColnectPriceCells({
   const several = items.length > 1;
   const single = items.length === 1 ? items[0] : null;
   const singleRow = single && !single.unread && single.rows.length === 1 ? single.rows[0] : null;
-  // The lowest's chips (#3039, #3085): an outlier, a note that looks like a set, listings left out —
-  // each stamp in the offer's one condition.
+  // The lowest's marks (#3039, #3085): an outlier, a note that looks like a set, listings left out —
+  // each stamp in the offer's one condition. Marks before the figure rather than chips in the note
+  // since #3099: a chip widened the column, and every column after it slid on that row alone.
   const warningStamps: ColnectWarningStamp[] = busy
     ? []
     : items.flatMap((item) =>
         !item.unread && item.rows.length === 1 ? [{ key: item.colnectId, label: item.label, row: item.rows[0] }] : []
       );
-  const outlierChip =
+  // One stamp's lowest flagged: the lowest itself is drawn in the warning colour beside its mark.
+  const warnLowest = single !== null && stampsWithWarnings(warningStamps).length > 0;
+  const marks =
     warningStamps.length === 0 ? null : (
       <ColnectListingWarnings
+        compact
         stamps={warningStamps}
         currency={market.currency}
         onVerdict={onVerdict}
@@ -578,7 +603,7 @@ export function ColnectPriceCells({
           </span>
         </Tooltip>
       )}
-      <Figure amount={lowest} what="lowest" market={market} disabled={disabled} partial={of} onApply={onApply} />
+      <Figure amount={lowest} what="lowest" market={market} disabled={disabled} partial={of} warn={warnLowest} onApply={onApply} />
       <span style={of ? WARNING : MUTED}> / </span>
       <Figure amount={median} what="median" market={market} disabled={disabled} partial={of} onApply={onApply} />
     </>
@@ -684,17 +709,17 @@ export function ColnectPriceCells({
   return (
     <div style={{ display: "contents" }}>
       {header}
-      <span style={CELL}>{figure}</span>
       <span style={CELL}>
-        {outlierChip ? (
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3125rem" }}>
-            {outlierChip}
-            {note}
+        {marks ? (
+          <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.25rem" }}>
+            {marks}
+            <span>{figure}</span>
           </span>
         ) : (
-          note
+          figure
         )}
       </span>
+      <span style={NOTE_CELL}>{note}</span>
     </div>
   );
 }

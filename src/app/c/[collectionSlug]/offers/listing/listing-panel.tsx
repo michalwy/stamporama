@@ -1911,7 +1911,9 @@ export function ListingPanel({
                       onOpenItems={() => setItemsFor(offer)}
                       // Only a Ready row has actions of its own (#3077): none on the Preparing tab, and a
                       // narrow column where Ready rows can show, so the freed width goes to the row.
-                      actionsWidth={reviewTab ? undefined : "8.5rem"}
+                      // The Price review tab's column is fixed too (#3099): a row with no listing link
+                      // drew it narrower, and its price strip slid right.
+                      actionsWidth={reviewTab ? "9.5rem" : "8.5rem"}
                       actions={
                         reviewTab ? (
                           <PriceReviewRowActions offer={offer} collectionSlug={collectionSlug} />

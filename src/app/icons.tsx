@@ -89,6 +89,7 @@ import {
   Layers,
   Lightbulb,
   Link2,
+  Medal,
   Share2,
   Unlink2,
   List,
@@ -158,6 +159,7 @@ import {
   Upload,
   FileUp,
   Users,
+  Workflow,
   X,
   Zap,
   ZoomIn,
@@ -364,6 +366,10 @@ const GLYPHS = {
   // Markers — an icon that says something about the thing beside it.
   warning: TriangleAlert,
   suggestion: Lightbulb,
+  /** First place among the other sellers on a marketplace (#3099): a live offer's price review line. */
+  firstPlace: Medal,
+  /** A price set by a pricing strategy (#3099), against `edit`'s price typed by hand. */
+  pricingStrategy: Workflow,
   /** The ⓘ beside a page title (#1469): what the page is for, a hover away rather than a paragraph
    *  under the title. */
   info: Info,

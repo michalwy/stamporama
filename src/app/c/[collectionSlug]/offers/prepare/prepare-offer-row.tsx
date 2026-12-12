@@ -24,8 +24,9 @@ import { PrepareCopiesWindow, PrepareItemsWindow } from "./prepare-offer-windows
 import { PreparePriceField, PrepareReadiness, PrepareTitleField } from "./prepare-offer-parts";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
 
-/** How many pictures a row draws before it says how many more there are. */
-const STRIP_PICTURES = 4;
+/** How many pictures a row draws before it says how many more there are — three since #3099, the
+ *  fourth's width going to the title and the row's lines, which wrapped. */
+const STRIP_PICTURES = 3;
 const THUMB = "3.25rem";
 
 /** A link-styled control on the row's meta line — the copies toggle. */
