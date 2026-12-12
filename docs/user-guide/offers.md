@@ -1683,10 +1683,11 @@ stamp in the site's search. Press it and the bare number is on your clipboard ("
 button only reads the page and sends nothing anywhere.
 
 When the stamp's own item does not exist on Colnect and only its parent does
-([a variant Colnect doesn't have](#a-variant-colnect-doesnt-have)), the row has a second line,
-**↳ parent**, naming the parent stamp. Enter the **parent's** item-ID there (or Search for it), and
-tick **is on Colnect as this parent item** — all without leaving the window. The line is there only
-while the stamp has no item-ID of its own.
+([a variant Colnect doesn't have](#a-variant-colnect-doesnt-have)), a **Parent** line sits above
+the row, naming the parent stamp, and the row is indented under it with ↳. Enter the **parent's**
+item-ID on that line (or Search for it), and tick **is on Colnect as the parent item** on the stamp's
+own line — all without leaving the window, which stays open. The tick turns at once and says
+*Saving…*, then *Saved ✓*. The line is there only while the stamp has no item-ID of its own.
 
 The offer is read again after every such change, so if it now heads for a Colnect entry another offer
 already holds, [Colnect ID taken by #N](#colnect-id-taken-by-n) shows at once — at the top of the

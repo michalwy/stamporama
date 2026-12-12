@@ -5684,12 +5684,20 @@ const COLNECT_ENTRY_STATES: OfferState[] = ["preparing", "ready", "pending", "ac
  * Colnect, resolved by the listing's own resolution so the blocker and the listing cannot disagree
  * about what an offer is listed as. One read, asked once per screen or transition.
  */
-export async function loadColnectEntryHolders(collectionId: string): Promise<Map<string, ColnectEntryHolder>> {
+export async function loadColnectEntryHolders(
+  collectionId: string,
+  /** Only the offers holding a copy of one of these stamps — {@link loadColnectEntryHolderOf}'s
+   *  narrowing. Absent: every Colnect offer in those states (the Listing screen's one read). */
+  stampIds?: readonly string[]
+): Promise<Map<string, ColnectEntryHolder>> {
   const offers = await prisma.offer.findMany({
     where: {
       collectionId,
       state: { in: COLNECT_ENTRY_STATES },
       platform: { platformModule: COLNECT_PLATFORM_MODULE },
+      ...(stampIds
+        ? { sets: { some: { items: { some: { item: { stampId: { in: [...stampIds] } } } } } } }
+        : {}),
     },
     select: {
       id: true,
@@ -5725,6 +5733,71 @@ export async function loadColnectEntryHolders(collectionId: string): Promise<Map
       })),
     }))
   );
+}
+
+/**
+ * The one offer's answer of {@link loadColnectEntryHolders}, read over the offers that could collide
+ * with it only (#3058): an offer's screen, its ready gate and its kit asked about every Colnect offer
+ * in the collection, which made each save in its Items window wait for hundreds of resolutions.
+ *
+ * Two offers can only head for the same Colnect item through stamps of one **tree**: a copy resolves
+ * to its own stamp's item, a flagged ancestor's (#3053), or a variant of its umbrella (#616/#1651). So
+ * the offers read are those holding a copy of any stamp in the trees this offer's stamps — and its
+ * copies' candidates — belong to.
+ */
+export async function loadColnectEntryHolderOf(
+  collectionId: string,
+  offerId: string
+): Promise<ColnectEntryHolder | undefined> {
+  const copies = await prisma.offerSetItem.findMany({
+    where: { offerSet: { offerId } },
+    select: { item: { select: { stampId: true, candidates: { select: { stampId: true } } } } },
+  });
+  const own = [
+    ...new Set(copies.flatMap(({ item }) => [item.stampId, ...item.candidates.map((c) => c.stampId)])),
+  ];
+  if (own.length === 0) return undefined;
+  const family = await stampTreeIds(collectionId, own);
+  return (await loadColnectEntryHolders(collectionId, family)).get(offerId);
+}
+
+/** {@link loadColnectEntryHolderOf} as the map `colnectTakenBlockers` reads. */
+async function holderMapOf(collectionId: string, offerId: string): Promise<Map<string, ColnectEntryHolder>> {
+  const holder = await loadColnectEntryHolderOf(collectionId, offerId);
+  return holder ? new Map([[offerId, holder]]) : new Map();
+}
+
+/** Every stamp in the trees the given stamps belong to: up to each root, then all the way down. */
+async function stampTreeIds(collectionId: string, stampIds: readonly string[]): Promise<string[]> {
+  const seen = new Set(stampIds);
+  const roots = new Set<string>();
+  let frontier = [...stampIds];
+  for (let depth = 0; frontier.length > 0 && depth < 32; depth++) {
+    const rows = await prisma.stamp.findMany({
+      where: { id: { in: frontier }, collectionId },
+      select: { id: true, parentId: true },
+    });
+    frontier = [];
+    for (const row of rows) {
+      if (row.parentId === null) roots.add(row.id);
+      else if (!seen.has(row.parentId)) {
+        seen.add(row.parentId);
+        frontier.push(row.parentId);
+      }
+    }
+  }
+  const tree = new Set(roots);
+  frontier = [...roots];
+  for (let depth = 0; frontier.length > 0 && depth < 32; depth++) {
+    const kids = await prisma.stamp.findMany({
+      where: { parentId: { in: frontier }, collectionId },
+      select: { id: true },
+    });
+    frontier = kids.map((k) => k.id).filter((id) => !tree.has(id));
+    for (const id of frontier) tree.add(id);
+  }
+  for (const id of seen) tree.add(id);
+  return [...tree];
 }
 
 /** The *Colnect ID taken by #N* blocker for one offer, or none (#3055) — only on a Colnect offer,
@@ -5802,7 +5875,7 @@ async function readReadyBlockers(collectionId: string, offerId: string): Promise
         ...listingBlockersFor(offer.sets, platformModule, labeller, conditionMap, catalogIds, "ready"),
         // Colnect ID taken by #N (#3055): read across offers, only for a Colnect offer.
         ...(platformModule === COLNECT_PLATFORM_MODULE
-          ? colnectTakenBlockers(await loadColnectEntryHolders(collectionId), offerId, platformModule)
+          ? colnectTakenBlockers(await holderMapOf(collectionId, offerId), offerId, platformModule)
           : []),
       ];
     })(),
@@ -6810,7 +6883,7 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
   // Colnect offers.
   const takenBlockers =
     platformModule === COLNECT_PLATFORM_MODULE && (state === "preparing" || state === "ready")
-      ? colnectTakenBlockers(await loadColnectEntryHolders(offer.collectionId), offer.id, platformModule)
+      ? colnectTakenBlockers(await holderMapOf(offer.collectionId, offer.id), offer.id, platformModule)
       : [];
 
   // The base → offer-currency rate, fetched **once** for the whole screen: every set's two figures

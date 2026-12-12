@@ -47,6 +47,7 @@ import {
 import { OffersCoverWalk } from "../[offerId]/offer-cover-walk";
 import { anyMarketTrend, PriceStripColnectColumn, PriceStripTrendColumn } from "../[offerId]/offer-price-table";
 import { PrepareOfferRow } from "../prepare/prepare-offer-row";
+import { PrepareItemsWindow } from "../prepare/prepare-offer-windows";
 import { usePrepareMarketReads } from "../prepare/use-prepare-market-reads";
 import {
   LISTING_ELEMENT_ID,
@@ -550,6 +551,9 @@ export function ListingPanel({
   }
   const [publishing, setPublishing] = useState<PrepareOffer | null>(null);
   const [kitFor, setKitFor] = useState<PrepareOffer | null>(null);
+  // The Items window lives here, not in its row (#3058): saving an item-ID or the parent flag in it
+  // can take the row out of the list, and the window must stay open with the result in place.
+  const [itemsFor, setItemsFor] = useState<PrepareOffer | null>(null);
   // An offer saved on the platform activates itself (#412) and leaves the list; the photo step (#727)
   // changes the row's pictures. Either way the list is read again.
   const refresh = useCallback(() => void invalidateAll(collectionId), [collectionId, invalidateAll]);
@@ -1893,6 +1897,7 @@ export function ListingPanel({
                       status={reviewTab ? <PriceReviewLine offer={offer} /> : undefined}
                       onLinkAll={() => void walk.enqueue(offer, { now: true })}
                       onFillCatalogue={() => void openFill(offer)}
+                      onOpenItems={() => setItemsFor(offer)}
                       actions={
                         reviewTab ? (
                           <PriceReviewRowActions offer={offer} collectionSlug={collectionSlug} />
@@ -1956,6 +1961,15 @@ export function ListingPanel({
         <div ref={nodeRef} id={LISTING_ELEMENT_ID} hidden>
           {handoff.payload}
         </div>
+      )}
+      {itemsFor && (
+        <PrepareItemsWindow
+          collectionId={collectionId}
+          areas={areas}
+          offer={itemsFor}
+          autoLinkAll={false}
+          onClose={() => setItemsFor(null)}
+        />
       )}
       {kitFor && (
         <ListingKitWindow

@@ -7,6 +7,7 @@ import {
   createOffer,
   getOfferDetail,
   joinOfferInto,
+  loadColnectEntryHolderOf,
   loadColnectEntryHolders,
 } from "../../src/lib/offers";
 
@@ -116,6 +117,9 @@ describe("Colnect ID taken by #N (#3055)", () => {
     const holders = await loadColnectEntryHolders(collectionId);
     assert.deepEqual(holders.get(second.offerId), { offerId: first.offerId, offerNo: firstNo });
     assert.equal(holders.has(first.offerId), false);
+    // The one offer's narrowed read (only offers in the same stamp tree) gives the same answer.
+    assert.deepEqual(await loadColnectEntryHolderOf(collectionId, second.offerId), { offerId: first.offerId, offerNo: firstNo });
+    assert.equal(await loadColnectEntryHolderOf(collectionId, first.offerId), undefined);
 
     const blocker = await takenOn(second.offerId);
     assert.ok(blocker, "the later offer carries the blocker");

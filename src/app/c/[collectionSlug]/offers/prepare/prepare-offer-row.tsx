@@ -109,9 +109,13 @@ export const PrepareOfferRow = forwardRef<
     onLinkAll?: () => void;
     /** Opens *Fill catalogue values* for this offer's copies from its Catalogue `—` (#2840). */
     onFillCatalogue?: () => void;
+    /** Opens the **Items** window from the list rather than from the row (#3058): a write in the
+     *  window can take the row out of the list (a filter, a tab, a Join), and a window owned by the
+     *  row closed with it — mid-edit, with nothing said. */
+    onOpenItems?: () => void;
   }
 >(function PrepareOfferRow(
-  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, below, status, onLinkAll, onFillCatalogue },
+  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, below, status, onLinkAll, onFillCatalogue, onOpenItems },
   ref
 ) {
   const auction = isAuctionListing(offer.listingType);
@@ -296,7 +300,7 @@ export const PrepareOfferRow = forwardRef<
               ))}
               {/* The offer's Items and its copies, each in a window (#2810). */}
               {offer.platformItemCount > 0 && (
-                <button type="button" onClick={() => setItemsOpen({ linkAll: false })} style={ROW_LINK}>
+                <button type="button" onClick={() => (onOpenItems ? onOpenItems() : setItemsOpen({ linkAll: false }))} style={ROW_LINK}>
                   Items ({offer.platformItemCount})…
                 </button>
               )}
