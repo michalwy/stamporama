@@ -5,8 +5,15 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { PrepareOffer, PriceFigureSource } from "@/lib/offers";
-import { pricingReadyFor } from "@/lib/offer-rules";
-import { isCoverReadinessBlocker } from "@/lib/offer-photo-readiness";
+import {
+  colnectReadable,
+  listingBulkConfirm,
+  listingBulkNothing,
+  listingBulkTargets,
+  uncheckedCovers,
+  unpricedOffer as unpriced,
+  type ListingBulkAction,
+} from "@/lib/listing-bulk-scope";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { rowsInView, selectionInView } from "@/lib/rows-in-view";
 import { keptAfterBulkRun, toggleRowsInView } from "@/lib/offer-selection";
@@ -25,7 +32,7 @@ import { CheckCell } from "@/app/c/[collectionSlug]/shared/cell-target";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { usePinnedSelectionBar } from "@/app/c/[collectionSlug]/shared/sticky-header";
 import { SELECT_STRIP } from "@/app/c/[collectionSlug]/inventory/inventory-copy-list";
-import { Icon } from "@/app/icons";
+import { Icon, type IconName } from "@/app/icons";
 import { useToast } from "@/app/toast-provider";
 import {
   fetchPrepareOffersPage,
@@ -80,7 +87,10 @@ import { priceListStep } from "@/lib/price-list-step";
 // (#323) and Delcampe's Easy Uploader bundle (#610) act on the ticked offers, not on everything shown.
 //
 // It is the Offers list's selection model (#1031), not a new one: a filter never unticks anything,
-// and every bulk action reaches only the ticked rows in view (`rows-in-view.ts`, `offer-selection.ts`).
+// and with offers ticked every bulk action reaches only the ticked rows in view (`rows-in-view.ts`,
+// `offer-selection.ts`). With **nothing** ticked (#3029, the owner 2026-12-12) the bar's buttons that
+// make sense over a whole list reach every offer the tab and filters match, on every page — gathered
+// first, then confirmed with the count (`listing-bulk-scope.ts`).
 
 const BULK_BTN: React.CSSProperties = {
   display: "inline-flex",
@@ -106,6 +116,10 @@ const LINK_BTN: React.CSSProperties = {
   textDecoration: "underline",
 };
 
+/** The tail of every hint of a button acting on the whole filtered list (#3029). */
+const ALL_FILTERED_HINT =
+  "Nothing is ticked, so it reaches every offer on this tab the filters match, on every page — not only the rows loaded so far — and asks first, naming how many.";
+
 /** What a bulk run could not do, named against its row (#323's rule). */
 interface BulkSkip {
   offerNo: number;
@@ -115,16 +129,6 @@ interface BulkSkip {
 /** How many offers one *Use … price* request prices (#2826): small enough that the button's count
  *  moves every second or two, large enough not to pay a page read per offer. */
 const PRICING_CHUNK = 5;
-
-/** The offer has no stated price yet — the figure *Use estimated price* fills. */
-function unpriced(offer: PrepareOffer): boolean {
-  return !pricingReadyFor(offer.listingType, "ready", offer.price, offer.startingPrice);
-}
-
-/** How many of the offer's photos its ready gate still wants checked for symbols (#1665). */
-function uncheckedCovers(offer: PrepareOffer): number {
-  return offer.readyBlockers.find(isCoverReadinessBlocker)?.count ?? 0;
-}
 
 /** The Listing tabs (#2811), in the order an offer passes through them. */
 const TABS: { key: ListingTab; label: string }[] = [
@@ -300,8 +304,7 @@ export function ListingPanel({
   /** *Use estimated price* / *Use cost as price*: the batch in chunks of {@link PRICING_CHUNK}, so the
    *  button can count them off, each chunk's refusals named against their rows. A figure under the
    *  platform's minimum is raised to it on the server (the owner, 2026-12-06). */
-  function applyPrices(source: PriceFigureSource) {
-    const batch = source === "estimated" ? estimable : costable;
+  function applyPrices(source: PriceFigureSource, batch: PrepareOffer[] = source === "estimated" ? estimable : costable) {
     if (batch.length === 0 || pricing) return;
     const noById = new Map(batch.map((o) => [o.id, o.offerNo] as const));
     setPricing({ source, done: 0, total: batch.length });
@@ -344,11 +347,11 @@ export function ListingPanel({
     void settlePrepareMarket(collectionId, offerId, market)
   );
   /** Ticked and with a stamp linked to Colnect — what *Check Colnect market* reads. */
-  const marketReadable = selectedInView.filter((o) => (o.colnectMarket?.targets.length ?? 0) > 0);
+  const marketReadable = selectedInView.filter(colnectReadable);
   const anyColnect = rows.some((r) => r.colnectMarket !== null);
 
-  function readMarkets() {
-    marketReads.read(marketReadable);
+  function readMarkets(batch: readonly PrepareOffer[] = marketReadable) {
+    marketReads.read(batch);
   }
 
   /* ── Pricing strategies (#2953) ──────────────────────────────────────────────────────────────── */
@@ -376,8 +379,9 @@ export function ListingPanel({
     { key: "edit", label: "Edit strategies…", icon: "edit", href: pricingScreen, separatorBefore: true },
   ];
 
-  /** The bar's *Mark ready* is running (#2826) — its button says so rather than sitting still. */
-  const [markingReady, setMarkingReady] = useState(false);
+  /** The bar's *Mark ready* is running (#2826), over how many — its button says so rather than
+   *  sitting still. */
+  const [markingReady, setMarkingReady] = useState<number | null>(null);
   /** The ticked offers in view still being prepared — what *Mark ready* acts on. */
   const toMarkReady = selectedInView.filter((o) => o.state === "preparing");
 
@@ -387,11 +391,11 @@ export function ListingPanel({
   function markReady(batch: PrepareOffer[] = toMarkReady, fromBar = false) {
     if (batch.length === 0) return;
     const noById = new Map(batch.map((o) => [o.id, o.offerNo] as const));
-    if (fromBar) setMarkingReady(true);
+    if (fromBar) setMarkingReady(batch.length);
     startTransition(async () => {
       const { markOffersReadyAction } = await import("@/app/actions/offers");
       const result = await markOffersReadyAction(batch.map((o) => o.id));
-      setMarkingReady(false);
+      setMarkingReady(null);
       invalidateAll(collectionId);
       setBulkSkips(result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
       setSelection((prev) =>
@@ -635,9 +639,10 @@ export function ListingPanel({
   const [exportRefusals, setExportRefusals] = useState<{ offerId: string; label: string; reasons: string[] }[]>([]);
   const isDelcampe = platform?.platformModule === DELCAMPE_PLATFORM_MODULE;
 
-  /** Queue the ticked offers' photos for rendering again; offers with nothing to render are reported. */
-  function regenerateTicked() {
-    const ids = selectedInView.map((o) => o.id);
+  /** Queue the ticked offers' photos — or a whole filtered list's (#3029) — for rendering again;
+   *  offers with nothing to render are reported. */
+  function regenerate(batch: readonly PrepareOffer[] = selectedInView) {
+    const ids = batch.map((o) => o.id);
     setActionError(undefined);
     setBulkNotice(undefined);
     setBulkPending("regenerate");
@@ -736,6 +741,102 @@ export function ListingPanel({
     }
   }
 
+  /* ── With nothing ticked: the whole filtered list (#3029) ─────────────────────────────────────── */
+  /** Which button is gathering the rest of the list — it says so while the pages come in. */
+  const [gathering, setGathering] = useState<ListingBulkAction | "pricing" | null>(null);
+  /** The action waiting for its confirmation: the offers it reaches, of how many the filters match. */
+  const [allRun, setAllRun] = useState<{ action: ListingBulkAction; offers: PrepareOffer[]; matched: number } | null>(
+    null
+  );
+  /** *Apply pricing* opened over the whole filtered list rather than the ticked rows. */
+  const [pricingOffers, setPricingOffers] = useState<PrepareOffer[] | null>(null);
+
+  /** Every offer the tab and filters match: the loaded rows, then the pages after them, read outside
+   *  the list's own query as *List all* does (#2930). Null when a page failed — half a list is not
+   *  "all", so nothing runs. */
+  async function gatherFiltered(): Promise<PrepareOffer[] | null> {
+    const lastPage = data?.pages.at(-1);
+    try {
+      return await gatherRemainingPages(rows, hasNextPage ? lastPage?.nextCursor : null, (cursor) =>
+        fetchPrepareOffersPage(collectionId, filters, cursor)
+      );
+    } catch {
+      toast({ message: "Could not load the rest of the list — nothing was started. Try again." });
+      return null;
+    }
+  }
+
+  /** How many offers an action would reach, where every page is already loaded — else unknown until
+   *  the button gathers them. */
+  const knownTargets = (action: ListingBulkAction): number | null =>
+    hasNextPage ? null : listingBulkTargets(action, rows).length;
+
+  /** Gather the whole filtered list, keep what the action applies to, and ask first. */
+  async function startOnFiltered(action: ListingBulkAction) {
+    if (gathering) return;
+    setGathering(action);
+    try {
+      const all = await gatherFiltered();
+      if (!all) return;
+      const targets = listingBulkTargets(action, all);
+      if (targets.length === 0) {
+        toast({ message: listingBulkNothing(action, all.length) });
+        return;
+      }
+      setActionError(undefined);
+      setAllRun({ action, offers: targets, matched: all.length });
+    } finally {
+      setGathering(null);
+    }
+  }
+
+  /** *Apply pricing* over the whole filtered list: its preview is the confirmation. */
+  async function applyPricingOnFiltered() {
+    if (gathering) return;
+    setGathering("pricing");
+    try {
+      const all = await gatherFiltered();
+      if (!all) return;
+      if (all.length === 0) {
+        toast({ message: "No offer matches these filters." });
+        return;
+      }
+      setPricingOffers(all);
+      setApplyingPricing(true);
+    } finally {
+      setGathering(null);
+    }
+  }
+
+  /** The confirmed action, run by the same code the ticked rows' button runs. */
+  function runOnFiltered() {
+    const run = allRun;
+    if (!run) return;
+    setAllRun(null);
+    setBulkSkips([]);
+    switch (run.action) {
+      case "estimated":
+      case "cost":
+        applyPrices(run.action, run.offers);
+        return;
+      case "covers":
+        setWalking(run.offers.map((o) => ({ id: o.id, offerNo: o.offerNo })));
+        return;
+      case "link":
+        void walk.enqueueMany(run.offers);
+        return;
+      case "market":
+        readMarkets(run.offers);
+        return;
+      case "ready":
+        markReady(run.offers, true);
+        return;
+      case "regenerate":
+        regenerate(run.offers);
+        return;
+    }
+  }
+
   /* ── Enter and Tab move down the price column, Shift+Tab up it (#2489) ─────────────────────────── */
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const focusStep = useCallback(
@@ -768,6 +869,39 @@ export function ListingPanel({
         : tab === "listable"
           ? "ready for listing"
           : "being prepared or ready";
+
+  /** One of the bar's buttons with nothing ticked (#3029): its count where every page is loaded, an
+   *  ellipsis where the rest of the list is still to be read — the confirmation names the count. */
+  function filteredButton(
+    action: ListingBulkAction,
+    label: string,
+    hint: string,
+    opts: { icon?: IconName; busyLabel?: string | null; disabled?: boolean } = {}
+  ) {
+    const known = knownTargets(action);
+    const none = known === 0;
+    const off = none || gathering !== null || !!opts.disabled;
+    return (
+      <Tooltip content={none ? listingBulkNothing(action, rows.length) : `${hint} ${ALL_FILTERED_HINT}`}>
+        <button
+          type="button"
+          onClick={() => void startOnFiltered(action)}
+          disabled={off}
+          aria-busy={gathering === action}
+          style={{ ...BULK_BTN, ...(off ? { cursor: "default", color: "var(--color-text-muted)" } : {}) }}
+        >
+          {opts.icon && (
+            <>
+              <Icon name={opts.icon} size="sm" />{" "}
+            </>
+          )}
+          {gathering === action
+            ? "Loading the list…"
+            : (opts.busyLabel ?? (known === null ? `${label}…` : `${label} (${known})`))}
+        </button>
+      </Tooltip>
+    );
+  }
 
   // The selection bar pins at the top edge while the rows scroll (#1979) — nothing above it on
   // this screen is pinned, so there is no toolbar height to sit under.
@@ -1156,7 +1290,7 @@ export function ListingPanel({
                           >
                             <button
                               type="button"
-                              onClick={readMarkets}
+                              onClick={() => readMarkets()}
                               disabled={!assistantPresent || marketReadable.length === 0}
                               style={{
                                 ...BULK_BTN,
@@ -1204,12 +1338,12 @@ export function ListingPanel({
                               type="button"
                               onClick={() => markReady(toMarkReady, true)}
                               disabled={isPending || pricing !== null}
-                              aria-busy={markingReady}
+                              aria-busy={markingReady !== null}
                               style={BULK_BTN}
                             >
                               <Icon name="check" size="sm" />{" "}
-                              {markingReady
-                                ? `Marking ${toMarkReady.length} ready…`
+                              {markingReady !== null
+                                ? `Marking ${markingReady} ready…`
                                 : toMarkReady.length < selectedInView.length || hiddenSelectedCount > 0
                                   ? `Mark ${toMarkReady.length} ready`
                                   : "Mark ready"}
@@ -1271,40 +1405,165 @@ export function ListingPanel({
                   </>
                 ) : (
                   <>
-                    <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
-                      Type each price — Enter or Tab moves to the next — or tick offers to price them at their
-                      estimate, mark them ready or work on their photos together
-                    </span>
-                    {listableTab && listAllCount > 0 && (
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginLeft: "auto" }}>
-                        <Tooltip
-                          content={
-                            !assistantPresent
-                              ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
-                              : "List every offer on this tab that the filters match — not only the rows loaded so far — one after another, in the list's order: each one's form opens filled in, and the next one opens only after you have saved it on the platform. Nothing is submitted for you."
-                          }
-                          align="end"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => void listAll()}
-                            disabled={!assistantPresent || listingBusy || gatheringAll}
-                            aria-busy={gatheringAll}
-                            style={{
-                              ...BULK_BTN,
-                              ...(!assistantPresent || listingBusy || gatheringAll
-                                ? { cursor: "default", color: "var(--color-text-muted)" }
-                                : {}),
+                    <Tooltip content="Type each price — Enter or Tab moves to the next. Tick offers to act on only those.">
+                      <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)", cursor: "help" }}>
+                        Nothing ticked — the buttons act on every offer the filters match
+                      </span>
+                    </Tooltip>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "flex-end",
+                        flexWrap: "wrap",
+                        gap: "0.5rem",
+                        marginLeft: "auto",
+                      }}
+                    >
+                      {strategy && (
+                        // One control in two halves (#2953), over the whole filtered list (#3029).
+                        <span style={{ display: "inline-flex" }}>
+                          <RowActionsMenu
+                            ariaLabel="Choose the pricing strategy"
+                            actions={strategyChoices}
+                            trigger={{
+                              icon: strategy.isDefault ? "primary" : "prices",
+                              label: strategy.name,
+                              style: { ...BULK_BTN, borderRadius: "0.375rem 0 0 0.375rem" },
+                              hint: "The pricing strategy Apply pricing runs. Strategies are built on the Pricing strategies screen.",
                             }}
+                          />
+                          <Tooltip
+                            content={`See what the strategy would do with every offer the filters match — the price it has, the price it gets and the rule that decides — before any price is set. ${ALL_FILTERED_HINT} Only prices in the app change; nothing is sent to Colnect.`}
                           >
-                            <Icon name="assistant" size="sm" />{" "}
-                            {gatheringAll
-                              ? "Loading the list…"
-                              : `${listAllLabel} (${listAllCount})`}
-                          </button>
-                        </Tooltip>
-                      </div>
-                    )}
+                            <button
+                              type="button"
+                              onClick={() => void applyPricingOnFiltered()}
+                              disabled={isPending || pricing !== null || gathering !== null}
+                              aria-busy={gathering === "pricing"}
+                              style={{
+                                ...BULK_BTN,
+                                marginLeft: "-1px",
+                                borderRadius: "0 0.375rem 0.375rem 0",
+                                border: "1px solid var(--color-action-primary)",
+                                background: "var(--color-action-primary)",
+                                color: "#fff",
+                                ...(isPending || pricing !== null || gathering !== null
+                                  ? { cursor: "default", opacity: 0.6 }
+                                  : {}),
+                              }}
+                            >
+                              {gathering === "pricing"
+                                ? "Loading the list…"
+                                : hasNextPage
+                                  ? "Apply pricing…"
+                                  : `Apply pricing (${rows.length})`}
+                            </button>
+                          </Tooltip>
+                        </span>
+                      )}
+                      {filteredButton(
+                        "estimated",
+                        "Use estimated price",
+                        "Give every offer the filters match that has no price yet its estimated value — catalogue × the learned realisation ratio — but never less than the platform's minimum price. Offers with a price keep it.",
+                        {
+                          busyLabel: pricing?.source === "estimated" ? `Pricing ${pricing.done}/${pricing.total}…` : null,
+                          disabled: isPending || pricing !== null,
+                        }
+                      )}
+                      {filteredButton(
+                        "cost",
+                        "Use cost as price",
+                        "Give every offer the filters match that has no price yet what its copies cost — but never less than the platform's minimum price. Offers with a price keep it.",
+                        {
+                          busyLabel: pricing?.source === "cost" ? `Pricing ${pricing.done}/${pricing.total}…` : null,
+                          disabled: isPending || pricing !== null,
+                        }
+                      )}
+                      {filteredButton(
+                        "covers",
+                        "Check covers",
+                        "Go through the photos not yet checked for symbols of every offer the filters match, offer after offer in one walk — covers carry on from photo to photo.",
+                        { disabled: isPending }
+                      )}
+                      {anyUnlinkable &&
+                        filteredButton(
+                          "link",
+                          "Link all",
+                          !assistantPresent
+                            ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
+                            : "Link the unlinked stamps of every offer the filters match one after another, as each row's ⚡ Link all does: match each in the Assistant window and the next search opens. Keep this screen open until it ends.",
+                          { icon: "assistant", disabled: !assistantPresent }
+                        )}
+                      {anyColnect &&
+                        filteredButton(
+                          "market",
+                          "Check Colnect market",
+                          !assistantPresent
+                            ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
+                            : "Read Colnect's market for every offer the filters match that is linked to Colnect and has no Colnect price read yet — one after another in your own Colnect session, a few seconds apart; a failed read stops the rest.",
+                          {
+                            icon: "assistant",
+                            busyLabel:
+                              marketReads.pending > 0
+                                ? `Reading Colnect market ${marketReads.progress.done}/${marketReads.progress.total}…`
+                                : null,
+                            disabled: !assistantPresent,
+                          }
+                        )}
+                      {marketReads.pending > 1 && (
+                        <button type="button" onClick={marketReads.cancel} style={LINK_BTN}>
+                          Stop reading ({marketReads.pending - 1} waiting)
+                        </button>
+                      )}
+                      {tab !== "ready" &&
+                        filteredButton(
+                          "ready",
+                          "Mark ready",
+                          "Mark every offer the filters match that is being prepared ready. Missing or out-of-date photos are generated first, and the offer turns ready once they are done; an offer that cannot be readied is named below.",
+                          {
+                            icon: "check",
+                            busyLabel: markingReady !== null ? `Marking ${markingReady} ready…` : null,
+                            disabled: isPending || pricing !== null,
+                          }
+                        )}
+                      {filteredButton(
+                        "regenerate",
+                        "Regenerate photos",
+                        "Render the listing photos of every offer the filters match again.",
+                        { icon: "refresh", disabled: bulkPending !== null }
+                      )}
+                      {listableTab && listAllCount > 0 && (
+                        <>
+                          <Tooltip
+                            content={
+                              !assistantPresent
+                                ? "The Stamporama Assistant is not installed in this browser, or it has not been connected to this instance"
+                                : "List every offer on this tab that the filters match — not only the rows loaded so far — one after another, in the list's order: each one's form opens filled in, and the next one opens only after you have saved it on the platform. Nothing is submitted for you."
+                            }
+                            align="end"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void listAll()}
+                              disabled={!assistantPresent || listingBusy || gatheringAll}
+                              aria-busy={gatheringAll}
+                              style={{
+                                ...BULK_BTN,
+                                ...(!assistantPresent || listingBusy || gatheringAll
+                                  ? { cursor: "default", color: "var(--color-text-muted)" }
+                                  : {}),
+                              }}
+                            >
+                              <Icon name="assistant" size="sm" />{" "}
+                              {gatheringAll
+                                ? "Loading the list…"
+                                : `${listAllLabel} (${listAllCount})`}
+                            </button>
+                          </Tooltip>
+                        </>
+                      )}
+                    </div>
                   </>
                 )}
               </div>
@@ -1553,13 +1812,24 @@ export function ListingPanel({
       {applyingPricing && strategy && (
         <ApplyPricingDialog
           collectionId={collectionId}
-          offers={selectedInView}
+          offers={pricingOffers ?? selectedInView}
           strategies={strategies}
           initialStrategyId={strategy.id}
           marketReads={marketReads}
           assistantPresent={!!assistantPresent}
           onApplied={() => void invalidateAll(collectionId)}
-          onClose={() => setApplyingPricing(false)}
+          onClose={() => {
+            setApplyingPricing(false);
+            setPricingOffers(null);
+          }}
+        />
+      )}
+      {allRun && (
+        <ConfirmDialog
+          {...listingBulkConfirm(allRun.action, allRun.offers.length, allRun.matched)}
+          variant="primary"
+          onConfirm={runOnFiltered}
+          onClose={() => setAllRun(null)}
         />
       )}
       {confirmDelete && (
@@ -1598,7 +1868,7 @@ export function ListingPanel({
           variant="primary"
           isPending={bulkPending === "regenerate"}
           error={actionError}
-          onConfirm={regenerateTicked}
+          onConfirm={() => regenerate()}
           onClose={() => {
             if (bulkPending !== "regenerate") {
               setConfirmRegenerate(false);
