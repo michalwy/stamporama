@@ -106,6 +106,13 @@ Options.
 Those buttons only appear on an instance the Assistant is connected to — connecting is what lets the
 extension read that page at all.
 
+## Copy ID on Colnect
+
+Wherever a Colnect page states an item-ID — a stamp's own page, its *Minor variants*, the cards of a
+list page, the stamps in the site's search — the Assistant adds a small **Copy ID** button showing
+the number. It copies the bare number for [Enter ID](offers.md#entering-an-item-id-by-hand) on an
+offer's Items card, for the stamps you link by hand. It reads the page only.
+
 ## Capturing an Allegro lot
 
 Click the toolbar icon while an **Allegro auction** is in front of you and the Assistant opens a

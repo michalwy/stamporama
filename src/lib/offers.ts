@@ -6531,6 +6531,11 @@ export interface OfferPlatformItem {
    * itself is edited and not from a list of links — and on a row standing under no nameable entry at
    * all (#617's unpriced tree), where *which* variant this would be is exactly what is missing. */
   matchStampId: string | null;
+  /** The row's stamp's **parent** (#3058), for the Items window's parent line: where the stamp has no
+   *  item-ID of its own, the collector enters the parent's there and says the stamp is on Colnect as
+   *  that item (#3053) without leaving the offer. Null on a stamp with no parent or an item-ID of its
+   *  own, on a row standing under a variant, on a piece, and off Colnect. */
+  colnectParent: ColnectParentLine | null;
   /** The Colnect item this row is listed under (#616) — the stamp's own, or the variant's — null when
    *  there is none. What a Colnect market read (#2454) asks about. */
   colnectItemId: string | null;
@@ -6538,6 +6543,19 @@ export interface OfferPlatformItem {
   colnectGrade: string | null;
   /** How many of the offer's copies this row stands for. */
   copyCount: number;
+}
+
+/** A row's parent stamp on the Items window (#3058). */
+export interface ColnectParentLine {
+  stampId: string;
+  /** The parent's label, as the rows name a stamp. */
+  label: string;
+  colnectId: string | null;
+  catalogUrl: string | null;
+  /** A Colnect search for the parent's number, where it has no item-ID yet. */
+  searchUrl: string | null;
+  /** Whether the row's stamp is flagged as listed on Colnect as this parent item (#3053). */
+  flagged: boolean;
 }
 
 /** One earlier posting of a listing (#1718): the link it had and when it was up. */
@@ -6950,6 +6968,8 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
     (await unrecordedPlatformSales(offer.collectionId, [offerId])).get(offerId) ?? null;
 
   const platformItems = platformItemsFor(offer.sets, labeller, conditionMap, catalogIds);
+  // The parent line of the Items window (#3058), on an offer on Colnect only.
+  if (platformModule === COLNECT_PLATFORM_MODULE) await attachColnectParents(platformItems, labeller);
   // The Colnect market card (#2454), on an offer on Colnect only.
   const colnectMarket =
     platformModule === COLNECT_PLATFORM_MODULE
@@ -7260,6 +7280,7 @@ function platformItemsFor(
             : resolved?.gap?.kind === "unmatched-variant"
               ? resolved.gap.stampId
               : item.stampId,
+        colnectParent: null, // filled by `attachColnectParents`, on Colnect only
         colnectItemId: colnectId,
         colnectGrade: grade?.value ?? null,
         copyCount: 1,
@@ -7267,6 +7288,41 @@ function platformItemsFor(
     }
   }
   return [...rows.values()];
+}
+
+/**
+ * Fill each row's {@link OfferPlatformItem.colnectParent} (#3058): one read for the rows' stamps that
+ * have a parent and no item-ID of their own. Rows standing under a variant (#616) and pieces get none
+ * — the line would be about a stamp other than the one the row's links act on.
+ */
+async function attachColnectParents(items: OfferPlatformItem[], labeller: OfferLabeller): Promise<void> {
+  const eligible = items.filter((i) => i.conditionId !== null && !i.catalogItemVariant);
+  const ids = [...new Set(eligible.map((i) => i.stampId))];
+  if (ids.length === 0) return;
+  const stamps = await prisma.stamp.findMany({
+    where: { id: { in: ids }, parentId: { not: null } },
+    select: {
+      id: true,
+      colnectId: true,
+      colnectAsParent: true,
+      parent: { select: { id: true, colnectId: true, ...STAMP_LABEL_SELECT.stamp.select } },
+    },
+  });
+  const byId = new Map(stamps.map((s) => [s.id, s]));
+  for (const item of eligible) {
+    const stamp = byId.get(item.stampId);
+    if (!stamp?.parent || stamp.colnectId?.trim()) continue;
+    const label = labeller.copy(stamp.parent);
+    const parentId = stamp.parent.colnectId?.trim() || null;
+    item.colnectParent = {
+      stampId: stamp.parent.id,
+      label,
+      colnectId: parentId,
+      catalogUrl: colnectStampUrl(parentId),
+      searchUrl: parentId ? null : colnectSearchUrl(catalogSearchValueFromLabel(label)),
+      flagged: stamp.colnectAsParent,
+    };
+  }
 }
 
 /** What the offer's page reads on the server (#2426): enough to check the offer is the owner's and in

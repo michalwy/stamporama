@@ -69,6 +69,8 @@ import type {
   ColnectMarketFetchResponse,
 } from "../core/messages";
 import { colnectCloseSaleBody, colnectCloseSalePath } from "../platform/colnect/sale-close";
+import { renderCopyIdButtons } from "../platform/colnect/copy-id";
+import { matchesColnectUrl } from "../platform/colnect/parse";
 import {
   COLNECT_MARKET_FETCH_TIMEOUT_MS,
   COLNECT_MARKET_INTERVAL_MS,
@@ -704,6 +706,22 @@ async function importOrder(module: string, order: PlatformOrder): Promise<void> 
   say({ kind: "refused", message: error, problems: res?.problems ?? [] });
 }
 
+/**
+ * Put a *Copy ID* button beside every Colnect item-ID the page states (#3058), for the stamps whose
+ * item-ID the collector enters by hand in Stamporama. Reads the page only; nothing is sent anywhere.
+ */
+function markColnectIds(): void {
+  if (!matchesColnectUrl(location.href)) return;
+  renderCopyIdButtons(document, location.href, async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** How long to let a burst of DOM changes settle before re-scanning. A filtered, sorted or paged
  *  table rewrites hundreds of rows in one go, and scanning after each would be a scan per row. */
 const RESCAN_DELAY_MS = 300;
@@ -734,6 +752,11 @@ function watchForNewListings(): void {
       timer = null;
       void markOwnListings().catch(() => {});
       void markSoldOrders().catch(() => {});
+      try {
+        markColnectIds();
+      } catch {
+        /* a button that cannot be drawn must not break the page */
+      }
     }, RESCAN_DELAY_MS);
   });
   observer.observe(document.body, { childList: true, subtree: true });
@@ -947,6 +970,11 @@ if (!window.__stamporamaAssistantLoaded) {
   // listing marker, which additionally asks the instance a question — one it may not be there to
   // answer, on a page that must not notice either way.
   void linkifyPrivateNote().catch(() => {});
+  try {
+    markColnectIds();
+  } catch {
+    /* a button that cannot be drawn must not break the page */
+  }
   void markSoldOrders().catch(() => {});
   void markOwnListings()
     .catch(() => {})
