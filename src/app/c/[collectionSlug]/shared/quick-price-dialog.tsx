@@ -26,6 +26,7 @@ import {
   ConditionChip,
 } from "@/app/c/[collectionSlug]/shared/dictionary-chip";
 import { formControl } from "@/app/control-style";
+import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
 import {
   IntakeVariantPricesSection,
   type IntakeVariantPricesHandle,
@@ -46,6 +47,58 @@ const INPUT_STYLE: React.CSSProperties = {
  * are one statement on the "this stamp" card rather than one of six chips on a line, and missing
  * which condition a figure is being filed under is the mistake they exist to prevent. */
 const AXIS_BADGE: React.CSSProperties = { fontWeight: 600 };
+
+const SECTION_HEADING: React.CSSProperties = {
+  fontSize: "0.6875rem",
+  fontWeight: 600,
+  textTransform: "uppercase",
+  letterSpacing: "0.04em",
+  color: "var(--color-text-muted)",
+  marginBottom: "0.5rem",
+};
+
+/** One row per catalogue (#3068): catalogue, edition, the last figure on file for these axes, input. */
+const TH: React.CSSProperties = {
+  textAlign: "left",
+  fontSize: "0.6875rem",
+  fontWeight: 600,
+  color: "var(--color-text-muted)",
+  padding: "0 0.5rem 0.375rem",
+  borderBottom: "1px solid var(--color-border)",
+};
+const TD: React.CSSProperties = {
+  padding: "0.5rem",
+  borderBottom: "1px solid var(--color-border)",
+  verticalAlign: "middle",
+};
+const LIST_TD: React.CSSProperties = { padding: "0.3125rem 0.625rem" };
+
+/** A figure that can be clicked to copy it into an input: drawn as a link, not a button. */
+const LINK_BUTTON: React.CSSProperties = {
+  padding: 0,
+  border: "none",
+  background: "none",
+  color: "var(--color-accent)",
+  font: "inherit",
+  cursor: "pointer",
+  textDecoration: "underline",
+  textUnderlineOffset: "2px",
+};
+
+/** PRIMARY as a chip beside the catalogue's name, rather than a loose word in a column of its own. */
+const PRIMARY_CHIP: React.CSSProperties = {
+  marginLeft: "0.375rem",
+  padding: "0 0.4375rem",
+  borderRadius: "999px",
+  border: "1px solid var(--color-accent-border)",
+  color: "var(--color-accent)",
+  fontSize: "0.625rem",
+  fontWeight: 700,
+  textTransform: "uppercase",
+  letterSpacing: "0.04em",
+  verticalAlign: "1px",
+  whiteSpace: "nowrap",
+};
 
 /** What the dialog prices: a stamp at one condition × certificate, plus the context it shows.
  * `ItemListItem` satisfies it structurally (a copy carries its own condition and format), and the
@@ -255,11 +308,33 @@ export function QuickPriceDialog({
     return `${fmt.abbreviation}: × ${fmt.factor} = ${deriveFormatPrice(typed, fmt.factor).toFixed(2)} ${c.currency}`;
   }
 
+  /** The catalogue a recorded price can be copied onto (#3068): the same catalogue, on an earlier
+   * edition than the one its input writes, filed under the subject's own condition × certificate at
+   * the single — any other row would put another axis's figure into this one's field. Copying only
+   * fills the field; Save writes it, as for a typed figure. */
+  function copyTargetFor(p: {
+    catalogNameId: string;
+    editionYear: number;
+    sameAxes: boolean;
+  }): QuickCatalogPriceContext["catalogs"][number] | null {
+    if (!p.sameAxes || isPending) return null;
+    const target = context?.catalogs.find((c) => c.catalogNameId === p.catalogNameId);
+    return target && p.editionYear < target.editionYear ? target : null;
+  }
+
+  function copyInto(catalogNameId: string, price: string) {
+    setAmounts((prev) => ({ ...prev, [catalogNameId]: price }));
+    document.getElementById(`quick-price-${catalogNameId}`)?.focus();
+  }
+
   const canSave = !isPending && !loading && !loadError && filledEntries.length > 0;
 
   const issueLabel = item.issueName
     ? `${item.issueName}${item.issueYear ? ` (${item.issueYear})` : ""}`
     : null;
+  const placeLabel = context?.areaName ?? areaName;
+  /** The axes the value is filed under, for the table's headings: `U`, or `MNH · Certificate`. */
+  const axesLabel = [item.conditionAbbreviation, item.certificateStatusName].filter(Boolean).join(" · ");
   const catalogNumbers = [...item.catalogNumbers].sort((a, b) => {
     const ap = a.catalogVendorId === primaryVendorId ? 0 : 1;
     const bp = b.catalogVendorId === primaryVendorId ? 0 : 1;
@@ -277,129 +352,70 @@ export function QuickPriceDialog({
     <DialogShell
       title="Set catalog value"
       onClose={variantMode ? () => void finishVariants(true) : onClose}
-      maxWidth="32rem"
+      maxWidth="48rem"
     >
       <form style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }} onSubmit={handleSubmit}>
         <DialogBody>
+          {/* The stamp on one block (#3068): a photo large enough to recognise it, then the name, one
+              line of chips and one muted line of where it sits. */}
           <div
             style={{
-              marginBottom: "1rem",
-              padding: "0.625rem 0.75rem",
-              borderRadius: "0.5rem",
-              background: "var(--color-bg-page)",
-              border: "1px solid var(--color-border)",
-              fontSize: "0.8125rem",
-              color: "var(--color-text-secondary)",
               display: "flex",
-              flexDirection: "column",
-              gap: "0.375rem",
+              alignItems: "center",
+              gap: "1rem",
+              paddingBottom: "1rem",
+              marginBottom: "1rem",
+              borderBottom: "1px solid var(--color-border)",
             }}
           >
-            <div style={{ fontWeight: 600, color: "var(--color-text-primary)" }}>
-              {item.stampName || "This stamp"}
-            </div>
-            {issueLabel && <div style={{ color: "var(--color-text-muted)" }}>Issue: {issueLabel}</div>}
-            {catalogNumbers.length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem", marginTop: "0.125rem" }}>
-                {/* No "Primary catalog" hint: the accent styling already says which catalogue
-                    leads, exactly as it does on every list. */}
+            {item.photos.length > 0 && (
+              <div style={{ flexShrink: 0, maxWidth: "50%" }}>
+                <PhotoStrip collectionId={collectionId} photos={item.photos} size="7rem" />
+              </div>
+            )}
+            <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+              <div style={{ fontSize: "0.9375rem", fontWeight: 600, color: "var(--color-text-primary)" }}>
+                {item.stampName || "This stamp"}
+              </div>
+              {/* The badges name every axis the value is keyed on — condition and certificate, at the
+                  single. The shown format is deliberately **not** among them: it is not an axis of
+                  what is being written (#343); it gets its own derived line under each input.
+                  Two chips rather than one badge (#728): each axis carries its own colour, the same
+                  chips the copies list draws. No "Primary catalog" hint on the numbers: the accent
+                  styling already says which catalogue leads. */}
+              <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap" }}>
                 {catalogNumbers.map((cn) => (
                   <CatalogNumberChip
                     key={cn.catalogVendorId}
                     number={cn.number}
                     vendor={vendorMap.get(cn.catalogVendorId)}
                     style={
-                      cn.catalogVendorId === primaryVendorId
-                        ? STAMP_PRIMARY_CHIP
-                        : STAMP_SECONDARY_CHIP
+                      cn.catalogVendorId === primaryVendorId ? STAMP_PRIMARY_CHIP : STAMP_SECONDARY_CHIP
                     }
                   />
                 ))}
-              </div>
-            )}
-            {/* The badges name every axis the value is keyed on — condition and certificate, at the
-                single. The shown format is deliberately **not** among them: it is not an axis of
-                what is being written, and a badge reading "MNH · 4-blk" over an input that files
-                the single's price would be the exact misreading #343's badge was added to prevent.
-                The format gets its own derived line below.
-
-                Two chips rather than one "MNH · Certificate" badge (#728): each axis carries its
-                own colour, so one badge could only have shown one of them. They are the same chips
-                the copies list draws, which is the point — the condition a collector recognises by
-                colour on the list is the condition this figure is being filed under. */}
-            <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap" }}>
-              <span style={{ color: "var(--color-text-muted)" }}>Condition:</span>
-              <ConditionChip
-                collectionId={collectionId}
-                conditionId={item.conditionId}
-                label={item.conditionAbbreviation}
-                style={AXIS_BADGE}
-              />
-              {item.certificateStatusName && (
-                <CertificateStatusChip
+                <ConditionChip
                   collectionId={collectionId}
-                  certificateStatusId={item.certificateStatusId}
-                  label={item.certificateStatusName}
+                  conditionId={item.conditionId}
+                  label={item.conditionAbbreviation}
                   style={AXIS_BADGE}
                 />
+                {item.certificateStatusName && (
+                  <CertificateStatusChip
+                    collectionId={collectionId}
+                    certificateStatusId={item.certificateStatusId}
+                    label={item.certificateStatusName}
+                    style={AXIS_BADGE}
+                  />
+                )}
+              </div>
+              {(issueLabel || placeLabel) && (
+                <div style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
+                  {[issueLabel, placeLabel].filter(Boolean).join(" · ")}
+                </div>
               )}
             </div>
-            {(context?.areaName ?? areaName) && (
-              <div style={{ color: "var(--color-text-muted)" }}>Area: {context?.areaName ?? areaName}</div>
-            )}
-            {item.photos.length > 0 && (
-              <div style={{ marginTop: "0.25rem" }}>
-                <PhotoStrip collectionId={collectionId} photos={item.photos} />
-              </div>
-            )}
           </div>
-
-          {/* An umbrella's own recorded prices are not what it is worth once its variants are
-              priced, so they are left to the section's umbrella row and the full grid. */}
-          {context && !variantMode && context.otherPrices.length > 0 && (
-            <div style={{ marginBottom: "1rem" }}>
-              <div
-                style={{
-                  fontSize: "0.6875rem",
-                  fontWeight: 600,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.04em",
-                  color: "var(--color-text-muted)",
-                  marginBottom: "0.375rem",
-                }}
-              >
-                Recorded prices
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}>
-                {context.otherPrices.map((p, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      display: "flex",
-                      alignItems: "baseline",
-                      gap: "0.5rem",
-                      fontSize: "0.8125rem",
-                      color: p.isTarget ? "var(--color-text-primary)" : "var(--color-text-secondary)",
-                      fontWeight: p.isTarget ? 600 : 400,
-                    }}
-                  >
-                    <span style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}>
-                      {p.catalogLabel} {p.editionYear}
-                    </span>
-                    <span style={{ whiteSpace: "nowrap" }}>
-                      {p.conditionAbbreviation}
-                      {p.certificateStatusName ? ` · ${p.certificateStatusName}` : ""}
-                      {p.formatAbbreviation ? ` · ${p.formatAbbreviation}` : ""}
-                    </span>
-                    <span style={{ marginLeft: "auto", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-                      {p.mark ? p.price : `${p.price} ${p.currency}`}
-                      {p.isTarget ? " ←" : ""}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           {loadError ? (
             <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-error)" }}>{loadError}</p>
@@ -453,105 +469,189 @@ export function QuickPriceDialog({
             />
           ) : (
             <>
+              <div style={{ ...SECTION_HEADING, display: "flex", alignItems: "center", gap: "0.375rem" }}>
+                Catalog value · {axesLabel}, single
+                <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>
+                  <InfoHint>
+                    Each value is saved on the latest edition of its catalog for this condition ×
+                    certificate, as the <strong>single&apos;s</strong> value — a multiple is derived
+                    from it by that format&apos;s factor. Leave a field blank to skip it. Type{" "}
+                    <strong>-</strong> where the catalogue prints —, <strong>?</strong> where it
+                    prints ?. To price a multiple differently from its factor, edit the stamp&apos;s{" "}
+                    <strong>Prices</strong> tab.
+                  </InfoHint>
+                </span>
+              </div>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8125rem" }}>
+                <thead>
+                  <tr>
+                    <th style={TH}>Catalogue</th>
+                    <th style={TH}>Edition</th>
+                    <th style={{ ...TH, textAlign: "right" }}>Last recorded ({axesLabel})</th>
+                    <th style={{ ...TH, textAlign: "right" }}>New value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {context!.catalogs.map((c) => {
+                    const derived = derivedLineFor(c);
+                    const prev = c.previousEdition;
+                    return (
+                      <tr key={c.catalogNameId}>
+                        <td style={TD}>
+                          <label htmlFor={`quick-price-${c.catalogNameId}`} style={{ display: "block" }}>
+                            <span style={{ fontWeight: 600, color: "var(--color-text-primary)" }}>
+                              {c.catalogLabel}
+                            </span>
+                            {c.isPrimary && <span style={PRIMARY_CHIP}>Primary</span>}
+                            <span
+                              style={{
+                                display: "block",
+                                fontSize: "0.75rem",
+                                color: "var(--color-text-muted)",
+                              }}
+                            >
+                              {c.vendorAbbreviation}
+                            </span>
+                          </label>
+                        </td>
+                        <td style={{ ...TD, whiteSpace: "nowrap", color: "var(--color-text-secondary)" }}>
+                          {c.editionYear} · {c.currency}
+                        </td>
+                        <td
+                          style={{
+                            ...TD,
+                            textAlign: "right",
+                            whiteSpace: "nowrap",
+                            fontVariantNumeric: "tabular-nums",
+                            color: "var(--color-text-secondary)",
+                          }}
+                        >
+                          {prev ? (
+                            <>
+                              {isPending ? (
+                                prev.mark ? prev.price : `${prev.price} ${prev.currency}`
+                              ) : (
+                                <button
+                                  type="button"
+                                  tabIndex={-1}
+                                  onClick={() => copyInto(c.catalogNameId, prev.price)}
+                                  title={`Copy to the ${c.editionYear} edition`}
+                                  style={LINK_BUTTON}
+                                >
+                                  {prev.mark ? prev.price : `${prev.price} ${prev.currency}`}
+                                </button>
+                              )}{" "}
+                              <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+                                ({prev.editionYear})
+                              </span>
+                            </>
+                          ) : (
+                            <span style={{ color: "var(--color-text-muted)" }}>—</span>
+                          )}
+                        </td>
+                        <td style={{ ...TD, textAlign: "right", width: "8rem" }}>
+                          <NumericInput
+                            kind="amount"
+                            priceMark
+                            id={`quick-price-${c.catalogNameId}`}
+                            ref={c.isPrimary ? primaryInputRef : undefined}
+                            name={`amount-${c.catalogNameId}`}
+                            value={amounts[c.catalogNameId] ?? ""}
+                            onChange={(e) =>
+                              setAmounts((prev) => ({ ...prev, [c.catalogNameId]: e.target.value }))
+                            }
+                            disabled={isPending}
+                            placeholder="0.00"
+                            style={{ ...INPUT_STYLE, width: "8rem", textAlign: "right" }}
+                          />
+                          {/* What the copy on screen is worth, when it is not a single — read-only,
+                              right under the input it follows from. */}
+                          {derived && (
+                            <span
+                              style={{
+                                display: "block",
+                                marginTop: "0.25rem",
+                                fontSize: "0.6875rem",
+                                color: "var(--color-text-muted)",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {derived}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </>
+          )}
+
+          {/* Every price on file, for pricing consistently. An umbrella's own recorded prices are not
+              what it is worth once its variants are priced, so they are left to the section's
+              umbrella row and the full grid. The list scrolls on its own when long (#3068). */}
+          {context && !variantMode && context.otherPrices.length > 0 && (
+            <div style={{ marginTop: "1.25rem" }}>
+              <div style={SECTION_HEADING}>All recorded prices · {context.otherPrices.length}</div>
               <div
                 style={{
-                  fontSize: "0.6875rem",
-                  fontWeight: 600,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.04em",
-                  color: "var(--color-text-muted)",
-                  marginBottom: "0.5rem",
+                  maxHeight: "10rem",
+                  overflowY: "auto",
+                  border: "1px solid var(--color-border)",
+                  borderRadius: "0.5rem",
                 }}
               >
-                Catalog value
-              </div>
-              <p style={{ margin: "0 0 0.5rem", fontSize: "0.6875rem", color: "var(--color-text-muted)" }}>
-                Type - where the catalogue prints —, ? where it prints ?.
-              </p>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
-                {context!.catalogs.map((c) => (
-                  <div
-                    key={c.catalogNameId}
-                    style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}
-                  >
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                    <label
-                      htmlFor={`quick-price-${c.catalogNameId}`}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "0.125rem",
-                      }}
-                    >
-                      <span
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8125rem" }}>
+                  <tbody>
+                    {context.otherPrices.map((p, i) => (
+                      <tr
+                        key={i}
                         style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "0.375rem",
-                          fontSize: "0.8125rem",
-                          fontWeight: c.isPrimary ? 600 : 500,
-                          color: "var(--color-text-primary)",
+                          color: p.isTarget ? "var(--color-text-primary)" : "var(--color-text-secondary)",
+                          fontWeight: p.isTarget ? 600 : 400,
+                          background: p.isTarget ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined,
                         }}
                       >
-                        {c.catalogLabel}
-                        {c.isPrimary && (
-                          <span
-                            style={{
-                              fontSize: "0.625rem",
-                              fontWeight: 600,
-                              textTransform: "uppercase",
-                              letterSpacing: "0.04em",
-                              color: "var(--color-accent)",
-                            }}
-                          >
-                            Primary
-                          </span>
-                        )}
-                      </span>
-                      <span style={{ fontSize: "0.6875rem", color: "var(--color-text-muted)" }}>
-                        {c.vendorAbbreviation} · {c.editionYear} · {c.currency}
-                      </span>
-                    </label>
-                    <NumericInput
-                      kind="amount"
-                      priceMark
-                      id={`quick-price-${c.catalogNameId}`}
-                      ref={c.isPrimary ? primaryInputRef : undefined}
-                      name={`amount-${c.catalogNameId}`}
-                      value={amounts[c.catalogNameId] ?? ""}
-                      onChange={(e) =>
-                        setAmounts((prev) => ({ ...prev, [c.catalogNameId]: e.target.value }))
-                      }
-                      disabled={isPending}
-                      placeholder="0.00"
-                      style={{ ...INPUT_STYLE, width: "8rem", flexShrink: 0, textAlign: "right" }}
-                    />
-                  </div>
-                    {/* What the copy on screen is worth, when it is not a single — read-only, and
-                        right-aligned under the input it follows from. */}
-                    {derivedLineFor(c) && (
-                      <span
-                        style={{
-                          alignSelf: "flex-end",
-                          fontSize: "0.6875rem",
-                          color: "var(--color-text-muted)",
-                        }}
-                      >
-                        {derivedLineFor(c)}
-                      </span>
-                    )}
-                  </div>
-                ))}
+                        <td style={LIST_TD}>{p.catalogLabel}</td>
+                        <td style={{ ...LIST_TD, whiteSpace: "nowrap" }}>{p.editionYear}</td>
+                        <td style={{ ...LIST_TD, whiteSpace: "nowrap" }}>
+                          {p.conditionAbbreviation}
+                          {p.certificateStatusName ? ` · ${p.certificateStatusName}` : ""}
+                          {p.formatAbbreviation ? ` · ${p.formatAbbreviation}` : ""}
+                        </td>
+                        <td
+                          style={{
+                            ...LIST_TD,
+                            textAlign: "right",
+                            whiteSpace: "nowrap",
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          {p.mark ? p.price : `${p.price} ${p.currency}`}
+                          {p.isTarget ? " ←" : ""}
+                        </td>
+                        <td style={{ ...LIST_TD, textAlign: "right", whiteSpace: "nowrap", width: "1%" }}>
+                          {(() => {
+                            const t = copyTargetFor(p);
+                            return t ? (
+                              <button
+                                type="button"
+                                tabIndex={-1}
+                                onClick={() => copyInto(t.catalogNameId, p.price)}
+                                style={{ ...LINK_BUTTON, fontSize: "0.75rem", fontWeight: 500 }}
+                              >
+                                Copy to {t.editionYear}
+                              </button>
+                            ) : null;
+                          })()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <p style={{ margin: "0.625rem 0 0", fontSize: "0.6875rem", color: "var(--color-text-muted)" }}>
-                Each value is saved on the latest edition of its catalog for this condition ×
-                certificate, as the <strong>single&apos;s</strong> value — a multiple is derived from
-                it by that format&apos;s factor. Leave a field blank to skip it. To price a multiple
-                differently from its factor, edit the stamp&apos;s <strong>Prices</strong> tab.
-              </p>
-            </>
+            </div>
           )}
         </DialogBody>
         <DialogFooter error={error}>

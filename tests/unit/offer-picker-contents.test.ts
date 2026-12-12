@@ -85,7 +85,7 @@ describe("offerPickerMatches", () => {
 
   it("finds the offer by its number, with or without #", () => {
     assert.ok(offerPickerMatches(offer, "3065"));
-    assert.ok(offerPickerMatches(offer, "#3065"));
+    assert.ok(offerPickerMatches(offer, "#3068"));
   });
 
   it("finds it by any catalogue number it holds, past the sets its row shows", () => {
