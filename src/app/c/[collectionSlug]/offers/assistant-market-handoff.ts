@@ -24,9 +24,11 @@ const RESULT_ATTRIBUTE = "data-market-result";
 /** How long a read may go unanswered before the page stops waiting: a Colnect tab may take thirty
  *  seconds to open and ten more to take the script (`colnect-tab.ts`), and the Assistant gives each
  *  item a minute of its own (`COLNECT_MARKET_ITEM_TIMEOUT_MS`, #2786) — so the Assistant's own error,
- *  which names the item and what to do, normally arrives first. */
-export function marketTimeoutMs(itemCount: number): number {
-  return 60_000 + 65_000 * Math.max(1, itemCount);
+ *  which names the item and what to do, normally arrives first. A read that also opens lots (#3087)
+ *  gets the two minutes the Assistant allows its lot pages (`COLNECT_LOT_PAGES_TIMEOUT_MS`), and a
+ *  little more. */
+export function marketTimeoutMs(itemCount: number, lots = false): number {
+  return 60_000 + 65_000 * Math.max(1, itemCount) + (lots ? 130_000 : 0);
 }
 
 /** How far a read has got — the extension's own vocabulary, mirrored. `done` carries the read. */
@@ -36,6 +38,9 @@ export interface MarketTask {
   offerId: string;
   collectionId: string;
   items: { colnectId: string; label: string }[];
+  /** One Colnect grade per stamp, for an offer a lot can be (#3087) — the lots that could be it are
+   *  opened on their own pages. */
+  wholeOffer?: { grades: string[] };
 }
 
 export interface MarketHandoff {
@@ -54,6 +59,14 @@ function taskItemCount(payload: string): number {
     return Array.isArray(items) ? items.length : 0;
   } catch {
     return 0;
+  }
+}
+
+function taskReadsLots(payload: string): boolean {
+  try {
+    return (JSON.parse(payload) as { task?: { wholeOffer?: unknown } }).task?.wholeOffer !== undefined;
+  } catch {
+    return false;
   }
 }
 
@@ -107,6 +120,7 @@ export function useAssistantMarket() {
   // stopped. It ends here rather than spinning.
   const running = handoff?.state === "running";
   const itemCount = handoff ? taskItemCount(handoff.payload) : 0;
+  const readsLots = handoff ? taskReadsLots(handoff.payload) : false;
   useEffect(() => {
     if (!requestId || !running) return;
     const timer = setTimeout(() => {
@@ -120,9 +134,9 @@ export function useAssistantMarket() {
             }
           : current
       );
-    }, marketTimeoutMs(itemCount));
+    }, marketTimeoutMs(itemCount, readsLots));
     return () => clearTimeout(timer);
-  }, [requestId, running, itemCount]);
+  }, [requestId, running, itemCount, readsLots]);
 
   /** Ask for one read. A fresh request id per press, which is what a refresh is. */
   const start = useCallback((task: MarketTask) => {

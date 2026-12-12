@@ -152,7 +152,8 @@ export async function recordColnectMarketRead(ownerId: string, offerId: string, 
 
 /**
  * The collector's verdict on one Colnect listing of an offer's last read (#3085): leave it out of the
- * figures, keep it (its warning settled), or — `null` — neither, as it was read. Kept on the read
+ * figures, keep it (its warning settled), name it the whole offer (`set`, #3087), or — `null` — none
+ * of these, as it was read. Kept on the read
  * itself, so it lasts as long as the listing does (`carryMarketVerdicts`). App-only: Colnect is not
  * asked anything.
  */
@@ -162,7 +163,7 @@ export async function setColnectMarketVerdict(
   saleCode: string,
   verdict: MarketVerdict | null
 ): Promise<void> {
-  if (verdict !== null && verdict !== "out" && verdict !== "keep") {
+  if (verdict !== null && verdict !== "out" && verdict !== "keep" && verdict !== "set") {
     throw new ColnectMarketReadError("Unknown verdict on a Colnect listing.");
   }
   const offer = await prisma.offer.findUnique({

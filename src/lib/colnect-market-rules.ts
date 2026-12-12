@@ -41,16 +41,38 @@ export interface ColnectMarketItemInput {
   truncated: boolean;
 }
 
+/** One item of a lot, as its sale page names it (#3087). Mirrored from `ColnectSaleItemRead`. */
+export interface ColnectMarketLotItemInput {
+  colnectId: string;
+  grade: string | null;
+}
+
+/** A lot that could be the offer, read off its own page (#3087). Mirrored from `MarketLotRead`. */
+export interface ColnectMarketLotInput {
+  saleCode: string | null;
+  amount: string;
+  currency: string;
+  originalPrice: string | null;
+  seller: string | null;
+  note: string | null;
+  items: ColnectMarketLotItemInput[];
+}
+
 /** Mirrored from `extension/src/core/colnect-market-handoff.ts` (`MarketRead`). */
 export interface ColnectMarketReadInput {
   signedInAs: string | null;
   items: ColnectMarketItemInput[];
+  /** Absent from a read by an Assistant older than #3087, or for an offer no lot can be. */
+  lots?: ColnectMarketLotInput[];
+  lotsUnchecked?: number;
 }
 
 /** More listings than one item can sensibly be said to have — ten pages of two hundred. */
 const MAX_OFFERS_PER_ITEM = 2000;
 const MAX_ITEMS = 40;
 const MAX_TEXT = 300;
+/** The Assistant reads at most fifty lot pages a read (#3087). */
+const MAX_LOTS = 50;
 
 function optionalText(value: unknown): string | null | undefined {
   if (value === null || value === undefined) return null;
@@ -111,7 +133,35 @@ export function parseColnectMarketReadInput(raw: unknown): ColnectMarketReadInpu
     }
     items.push({ colnectId, offers, lots, unreadable, truncated: i.truncated === true });
   }
-  return { signedInAs, items };
+
+  if (r.lots === undefined) return { signedInAs, items };
+  const lotsUnchecked = count(r.lotsUnchecked ?? 0);
+  if (!Array.isArray(r.lots) || r.lots.length > MAX_LOTS || lotsUnchecked === undefined) return null;
+  const lots: ColnectMarketLotInput[] = [];
+  for (const rawLot of r.lots) {
+    if (typeof rawLot !== "object" || rawLot === null) return null;
+    const l = rawLot as Record<string, unknown>;
+    const amount = typeof l.amount === "string" ? l.amount.trim() : "";
+    const currency = typeof l.currency === "string" ? l.currency.trim().toUpperCase() : "";
+    if (!/^\d+(\.\d+)?$/.test(amount) || !(Number(amount) > 0) || !/^[A-Z]{3}$/.test(currency)) return null;
+    const saleCode = optionalText(l.saleCode);
+    const originalPrice = optionalText(l.originalPrice);
+    const seller = optionalText(l.seller);
+    const note = optionalText(l.note);
+    if (saleCode === undefined || originalPrice === undefined || seller === undefined || note === undefined) return null;
+    if (!Array.isArray(l.items) || l.items.length === 0 || l.items.length > MAX_ITEMS) return null;
+    const lotItems: ColnectMarketLotItemInput[] = [];
+    for (const rawItem of l.items) {
+      if (typeof rawItem !== "object" || rawItem === null) return null;
+      const li = rawItem as Record<string, unknown>;
+      const colnectId = typeof li.colnectId === "string" ? li.colnectId.trim() : "";
+      const grade = optionalText(li.grade);
+      if (!/^\d+$/.test(colnectId) || grade === undefined || (grade !== null && !/^\d+$/.test(grade))) return null;
+      lotItems.push({ colnectId, grade });
+    }
+    lots.push({ saleCode, amount, currency, originalPrice, seller, note, items: lotItems });
+  }
+  return { signedInAs, items, lots, lotsUnchecked };
 }
 
 // ── 2. What is kept on the offer ────────────────────────────────────────────────────────────────────
@@ -138,6 +188,18 @@ export interface StoredMarketOffer {
   saleCode?: string | null;
 }
 
+/** A lot that could be the offer (#3087), as kept: in the offer's currency, the items its page names.
+ *  Whether it *is* the offer is decided at view time, against the offer as it then stands. */
+export interface StoredMarketLot {
+  saleCode: string | null;
+  amount: string;
+  converted: boolean;
+  original: string | null;
+  note: string | null;
+  own: boolean;
+  items: ColnectMarketLotItemInput[];
+}
+
 export interface StoredMarketItem {
   colnectId: string;
   offers: StoredMarketOffer[];
@@ -149,9 +211,10 @@ export interface StoredMarketItem {
 /**
  * The collector's word on one listing of the read (#3085, the owner on 2026-12-12): `out` leaves it
  * out of the figures — a whole set listed as one stamp — and `keep` says it is one stamp after all, so
- * its warning goes away.
+ * its warning goes away. `set` (#3087) says it is this whole offer, listed under one of its stamps: it
+ * leaves the stamp's figures and counts as a whole-offer listing, like a lot that is the offer.
  */
-export type MarketVerdict = "out" | "keep";
+export type MarketVerdict = "out" | "keep" | "set";
 
 export interface MarketVerdictEntry {
   saleCode: string;
@@ -167,6 +230,10 @@ export interface StoredColnectMarketRead {
   /** The collector's verdicts on listings of this offer's market (#3085), by sale code. Carried over
    *  to the next read for every sale code it still holds. */
   verdicts?: MarketVerdictEntry[];
+  /** Lots that could be the offer, read off their own pages (#3087); absent before. */
+  lots?: StoredMarketLot[];
+  /** Lots that could be the offer whose page was not read (#3087). */
+  lotsUnchecked?: number;
 }
 
 /** Integer cents for a 2-dp-or-finer decimal string, rounded half up. */
@@ -202,6 +269,9 @@ export function storeColnectMarketRead(
     return rates.get(currency)!;
   };
 
+  const isOwn = (saleCode: string | null, seller: string | null) =>
+    (saleCode !== null && options.ownSaleCodes.has(saleCode)) || (me !== null && seller?.toLowerCase() === me);
+
   const items: StoredMarketItem[] = [];
   for (const item of input.items) {
     const offers: StoredMarketOffer[] = [];
@@ -222,9 +292,7 @@ export function storeColnectMarketRead(
         converted: !same || o.originalPrice !== null,
         original: o.originalPrice ?? (same ? null : `${o.amount} ${o.currency}`),
         note: o.note,
-        own:
-          (o.saleCode !== null && options.ownSaleCodes.has(o.saleCode)) ||
-          (me !== null && o.seller?.toLowerCase() === me),
+        own: isOwn(o.saleCode, o.seller),
         saleCode: o.saleCode,
       });
     }
@@ -236,7 +304,31 @@ export function storeColnectMarketRead(
       truncated: item.truncated,
     });
   }
-  return { ok: true, read: { v: 1, currency: options.currency, items } };
+  if (input.lots === undefined) return { ok: true, read: { v: 1, currency: options.currency, items } };
+  const lots: StoredMarketLot[] = [];
+  for (const l of input.lots) {
+    const r = rate(l.currency);
+    if (r === null) {
+      return {
+        ok: false,
+        error: `Colnect showed prices in ${l.currency} and there is no ${l.currency} → ${options.currency} rate to convert them with.`,
+      };
+    }
+    const same = l.currency === options.currency;
+    lots.push({
+      saleCode: l.saleCode,
+      amount: fromCents(Math.max(1, cents(Number(l.amount) * r))),
+      converted: !same || l.originalPrice !== null,
+      original: l.originalPrice ?? (same ? null : `${l.amount} ${l.currency}`),
+      note: l.note,
+      own: isOwn(l.saleCode, l.seller),
+      items: l.items,
+    });
+  }
+  return {
+    ok: true,
+    read: { v: 1, currency: options.currency, items, lots, lotsUnchecked: input.lotsUnchecked ?? 0 },
+  };
 }
 
 /** Every sale code a read holds. */
@@ -376,8 +468,24 @@ export interface MarketRow {
   ownCount: number;
   /** The listing that sets {@link lowest} (#3085); null with no listings. */
   lowestListing: MarketListing | null;
-  /** Listings the collector left out (#3085), cheapest first — in no dot and no figure. */
+  /** Listings the collector left out (#3085), cheapest first — in no dot and no figure of the stamp;
+   *  one named the whole set (#3087, verdict `set`) among them, counted for the offer instead. */
   leftOut: MarketListing[];
+}
+
+/**
+ * A listing of the **whole offer** (#3087): a lot whose items are exactly the offer's, or a listing
+ * the collector said is this whole set listed under one stamp (verdict `set`). It takes part in the
+ * offer's figures beside the sum of its stamps' singles.
+ */
+export interface WholeOfferListing {
+  saleCode: string | null;
+  amount: string;
+  converted: boolean;
+  original: string | null;
+  note: string | null;
+  /** A lot of several items, or one listing the collector named the whole set. */
+  kind: "lot" | "listing";
 }
 
 export interface MarketItemView {
@@ -413,6 +521,11 @@ export interface ColnectMarketView {
   anyListings: boolean;
   /** The most listings at one price in any row of the read — the largest dot (#2473); 0 with none. */
   largestGroup: number;
+  /** Listings of the whole offer (#3087), cheapest first — the collector's own left out. Empty for an
+   *  offer no lot can be ({@link marketWholeOffer}). */
+  wholeOffer: WholeOfferListing[];
+  /** Lots that could have been the offer but whose page the last read did not open (#3087). */
+  lotsUnchecked: number;
 }
 
 /**
@@ -454,6 +567,46 @@ export interface MarketItemTarget {
   label: string;
   /** Colnect grades the offer's copies of this item are in — the rows drawn highlighted. */
   grades: readonly string[];
+  /** How many of the offer's copies stand under this item (#3087); absent where not known. */
+  copies?: number;
+}
+
+/**
+ * The offer as a whole a lot could be (#3087), or null when no lot can be it: several Colnect items,
+ * one copy of each, each in a single grade — the offer a set's sum of singles prices. A lot "with 2 of
+ * one stamp is not your set of singles" (the approved design, 2026-12-12), so an offer holding two
+ * copies of a stamp has no whole-offer listings.
+ */
+export function marketWholeOffer(targets: readonly MarketItemTarget[]): { grades: string[] } | null {
+  if (targets.length < 2) return null;
+  if (targets.some((t) => t.grades.length !== 1 || (t.copies !== undefined && t.copies !== 1))) return null;
+  return { grades: targets.map((t) => t.grades[0]) };
+}
+
+/** What a read asks the Assistant (#2454): the offer's items, and — for an offer a lot can be — the
+ *  offer as a whole, so the lots that could be it are opened (#3087). */
+export function colnectMarketTaskItems(targets: readonly MarketItemTarget[]): {
+  items: { colnectId: string; label: string }[];
+  wholeOffer?: { grades: string[] };
+} {
+  const whole = marketWholeOffer(targets);
+  return {
+    items: targets.map((t) => ({ colnectId: t.colnectId, label: t.label })),
+    ...(whole ? { wholeOffer: whole } : {}),
+  };
+}
+
+/** Whether a lot's items are exactly the offer's (#3087): the same Colnect items, each once, each in
+ *  the grade the offer holds it in. */
+export function lotIsOffer(lot: Pick<StoredMarketLot, "items">, targets: readonly MarketItemTarget[]): boolean {
+  if (marketWholeOffer(targets) === null || lot.items.length !== targets.length) return false;
+  const want = new Map(targets.map((t) => [t.colnectId, t.grades[0]]));
+  const seen = new Set<string>();
+  for (const item of lot.items) {
+    if (seen.has(item.colnectId) || item.grade === null || want.get(item.colnectId) !== item.grade) return false;
+    seen.add(item.colnectId);
+  }
+  return true;
 }
 
 /**
@@ -549,6 +702,16 @@ export function colnectMarketView(
   const byId = new Map((stored?.items ?? []).map((i) => [i.colnectId, i]));
   const verdicts = new Map((stored?.verdicts ?? []).map((v) => [v.saleCode, v.verdict]));
   const verdictOf = (o: StoredMarketOffer): MarketVerdict | null => (o.saleCode ? (verdicts.get(o.saleCode) ?? null) : null);
+  const wholeOffer: WholeOfferListing[] = [];
+  const isSet = marketWholeOffer(targets) !== null;
+  // A lot that is the offer (#3087) counts once for the offer, not as a lot left out of each stamp.
+  let matchedLots = 0;
+  for (const lot of stored?.lots ?? []) {
+    if (!lotIsOffer(lot, targets)) continue;
+    matchedLots += 1;
+    if (lot.own || (lot.saleCode && verdicts.get(lot.saleCode) === "out")) continue;
+    wholeOffer.push({ saleCode: lot.saleCode, amount: lot.amount, converted: lot.converted, original: lot.original, note: lot.note, kind: "lot" });
+  }
 
   // One axis for the whole read, so a condition can be compared with another at a glance — a listing
   // left out (#3085) is still drawn, struck, so it is on the axis too.
@@ -602,7 +765,15 @@ export function colnectMarketView(
     const rows = rowKeys.map(({ key, grade, label }): MarketRow => {
       const inRow = item.offers.filter((o) => keyOf(o) === key);
       const notOwn = inRow.filter((o) => !o.own).sort((a, b) => cents(a.amount) - cents(b.amount));
-      const listed = notOwn.filter((o) => verdictOf(o) !== "out");
+      // A listing the collector said is the whole set (#3087) leaves the stamp's figures for the offer's
+      // — and where the offer is no longer a set, it is no single stamp's price either.
+      const listed = notOwn.filter((o) => verdictOf(o) !== "out" && verdictOf(o) !== "set");
+      if (isSet && highlighted.size > 0) {
+        for (const o of notOwn) {
+          if (verdictOf(o) !== "set" || !isOwn(o.grade)) continue;
+          wholeOffer.push({ saleCode: o.saleCode ?? null, amount: o.amount, converted: o.converted, original: o.original, note: o.note, kind: "listing" });
+        }
+      }
       const sorted = listed.map((o) => cents(o.amount));
       const listing = (o: StoredMarketOffer): MarketListing => ({
         saleCode: o.saleCode ?? null,
@@ -648,14 +819,15 @@ export function colnectMarketView(
         count: listed.length,
         ownCount: inRow.length - notOwn.length,
         lowestListing,
-        leftOut: notOwn.filter((o) => verdictOf(o) === "out").map(listing),
+        // Named the whole set (#3087) is out of the stamp's figures too; its window puts it back.
+        leftOut: notOwn.filter((o) => verdictOf(o) === "out" || verdictOf(o) === "set").map(listing),
       };
     });
     return {
       colnectId: target.colnectId,
       label: target.label,
       rows,
-      lots: item.lots,
+      lots: Math.max(0, item.lots - matchedLots),
       unreadable: item.unreadable,
       truncated: item.truncated,
     };
@@ -677,7 +849,16 @@ export function colnectMarketView(
       for (const group of row.groups) largestGroup = Math.max(largestGroup, group.count);
     }
   }
-  return { items, ticks, axis: { lo, hi }, anyListings, largestGroup };
+  wholeOffer.sort((a, b) => cents(a.amount) - cents(b.amount));
+  return {
+    items,
+    ticks,
+    axis: { lo, hi },
+    anyListings: anyListings || wholeOffer.length > 0,
+    largestGroup,
+    wholeOffer,
+    lotsUnchecked: stored?.lotsUnchecked ?? 0,
+  };
 }
 
 /** Listings sorted cheapest first, one entry per price. */
@@ -726,6 +907,8 @@ export interface MarketItemSource {
   /** Set on an unknown-variant umbrella whose item-ID cannot be derived because its variants are not
    *  all priced (#617) — the row has no item, but nothing is missing a link (#2905). */
   unpricedVariantStampId?: string | null;
+  /** How many of the offer's copies the row stands for (#3087). */
+  copyCount?: number;
 }
 
 /**
@@ -734,16 +917,17 @@ export interface MarketItemSource {
  * row carries — and a row with no item (unmatched) is not one there is a market to read for.
  */
 export function colnectMarketTargets(rows: readonly MarketItemSource[]): MarketItemTarget[] {
-  const targets = new Map<string, { colnectId: string; label: string; grades: string[] }>();
+  const targets = new Map<string, { colnectId: string; label: string; grades: string[]; copies?: number }>();
   for (const row of rows) {
     const id = row.colnectItemId?.trim();
     if (!id) continue;
-    let target = targets.get(id);
+    let target: { colnectId: string; label: string; grades: string[]; copies?: number } | undefined = targets.get(id);
     if (!target) {
       target = { colnectId: id, label: row.catalogItemVariant ?? row.catalogNumbers[0] ?? row.label, grades: [] };
       targets.set(id, target);
     }
     if (row.colnectGrade && !target.grades.includes(row.colnectGrade)) target.grades.push(row.colnectGrade);
+    if (row.copyCount !== undefined) target.copies = (target.copies ?? 0) + row.copyCount;
   }
   return [...targets.values()];
 }
@@ -847,10 +1031,14 @@ export interface MarketHeadlineTotal {
   /** The same items' second-lowest prices added up (#3039), 2-dp — null when one of them has a single
    *  listing, since a sum missing a stamp would read lower than the lowest one. */
   secondLowest: string | null;
-  /** How many items the sums hold. */
+  /** How many items the sums hold — all of them where a whole-offer listing (#3087) stands for the
+   *  offer. */
   priced: number;
   /** How many items the offer has on Colnect. */
   of: number;
+  /** Whole-offer listings among the figures (#3087): lots that are the offer, and listings named the
+   *  whole set. 0 for a sum of singles alone. */
+  wholeOffer: number;
 }
 
 /**
@@ -860,7 +1048,10 @@ export interface MarketHeadlineTotal {
  * it — one unread, in several conditions or with none is left out, and `priced` against `of` says so.
  * Null for an offer of one item, or when no item has a figure.
  */
-export function colnectMarketHeadlineTotal(items: readonly MarketHeadlineItem[]): MarketHeadlineTotal | null {
+export function colnectMarketHeadlineTotal(
+  items: readonly MarketHeadlineItem[],
+  wholeOffer: readonly { amount: string }[] = []
+): MarketHeadlineTotal | null {
   if (items.length < 2) return null;
   let lowest = 0;
   let median = 0;
@@ -876,13 +1067,35 @@ export function colnectMarketHeadlineTotal(items: readonly MarketHeadlineItem[])
     secondLowest = secondLowest === null || row.secondLowest === null ? null : secondLowest + Math.round(Number(row.secondLowest) * 100);
     priced += 1;
   }
-  if (priced === 0) return null;
+  if (wholeOffer.length === 0) {
+    if (priced === 0) return null;
+    return {
+      lowest: (lowest / 100).toFixed(2),
+      median: (median / 100).toFixed(2),
+      secondLowest: secondLowest === null ? null : (secondLowest / 100).toFixed(2),
+      priced,
+      of: items.length,
+      wholeOffer: 0,
+    };
+  }
+  // Whole-offer listings (#3087, the owner on 2026-12-12) take part like any other listing: the
+  // offer's candidates are they and the sum of singles — where that sum holds every stamp; a sum of
+  // some stamps is no price for the whole offer. Lowest is the cheapest candidate, 2nd lowest the
+  // next (the singles' own second-lowest sum among them), median the middle of the whole-offer
+  // listings with the singles' summed median.
+  const lots = wholeOffer.map((w) => Math.round(Number(w.amount) * 100));
+  const full = priced === items.length;
+  const asc = (a: number, b: number) => a - b;
+  const lowests = [...lots, ...(full ? [lowest] : [])].sort(asc);
+  const seconds = [...lots, ...(full ? [lowest, ...(secondLowest === null ? [] : [secondLowest])] : [])].sort(asc);
+  const medians = [...lots, ...(full ? [median] : [])].sort(asc);
   return {
-    lowest: (lowest / 100).toFixed(2),
-    median: (median / 100).toFixed(2),
-    secondLowest: secondLowest === null ? null : (secondLowest / 100).toFixed(2),
-    priced,
+    lowest: (lowests[0] / 100).toFixed(2),
+    median: (medianCents(medians) / 100).toFixed(2),
+    secondLowest: seconds.length > 1 ? (seconds[1] / 100).toFixed(2) : null,
+    priced: items.length,
     of: items.length,
+    wholeOffer: wholeOffer.length,
   };
 }
 
@@ -892,8 +1105,8 @@ export function colnectMarketHeadlineTotal(items: readonly MarketHeadlineItem[])
  * rather than `0 of M stamps` (the owner, 2026-12-08). A stamp unread or in no or several conditions
  * keeps the count, since the read does not say Colnect has nothing.
  */
-export function isNoOffersHeadline(items: readonly MarketHeadlineItem[]): boolean {
-  return items.length > 1 && items.every((item) => !item.unread && item.rows.length === 1 && item.rows[0].count === 0);
+export function isNoOffersHeadline(items: readonly MarketHeadlineItem[], wholeOffer: readonly unknown[] = []): boolean {
+  return items.length > 1 && wholeOffer.length === 0 && items.every((item) => !item.unread && item.rows.length === 1 && item.rows[0].count === 0);
 }
 
 /**

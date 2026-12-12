@@ -67,6 +67,8 @@ import type {
   ColnectCloseSaleResponse,
   ColnectMarketFetchRequest,
   ColnectMarketFetchResponse,
+  ColnectSaleFetchRequest,
+  ColnectSaleFetchResponse,
 } from "../core/messages";
 import { colnectCloseSaleBody, colnectCloseSalePath } from "../platform/colnect/sale-close";
 import { renderCopyIdButtons } from "../platform/colnect/copy-id";
@@ -76,7 +78,10 @@ import {
   COLNECT_MARKET_INTERVAL_MS,
   COLNECT_MARKET_MAX_PAGES,
   colnectMarketPath,
+  colnectSalePath,
   readColnectMarketPage,
+  readColnectSalePage,
+  type ColnectMarketLotRead,
   type ColnectMarketOfferRead,
 } from "../platform/colnect/market";
 import {
@@ -925,6 +930,17 @@ if (!window.__stamporamaAssistantLoaded) {
     }
   );
 
+  // Reading one lot's own sale page (#3087) — which items it holds. Reads only, as above.
+  chrome.runtime.onMessage.addListener(
+    (msg: ColnectSaleFetchRequest, _sender, sendResponse: (r: ColnectSaleFetchResponse) => void) => {
+      if (msg?.type !== "colnect-sale-fetch") return;
+      void readColnectSale(msg.saleCode).then(sendResponse, (e: unknown) =>
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) })
+      );
+      return true;
+    }
+  );
+
   chrome.runtime.onMessage.addListener(
     (msg: ExtractRequest, _sender, sendResponse: (r: ExtractResponse) => void) => {
       if (msg?.type !== "extract") return;
@@ -1075,6 +1091,7 @@ async function closeColnectSale(saleId: string): Promise<ColnectCloseSaleRespons
 async function readColnectMarket(colnectId: string): Promise<ColnectMarketFetchResponse> {
   const offers: ColnectMarketOfferRead[] = [];
   const seen = new Set<string>();
+  const lotListings: ColnectMarketLotRead[] = [];
   let lots = 0;
   let unreadable = 0;
   let signedInAs: string | null = null;
@@ -1100,6 +1117,10 @@ async function readColnectMarket(colnectId: string): Promise<ColnectMarketFetchR
     signedInAs ??= read.signedInAs;
     lastPage = Math.max(lastPage, read.lastPage);
     lots += read.lots;
+    for (const lot of read.lotListings) {
+      if (lot.saleCode && lotListings.some((l) => l.saleCode === lot.saleCode)) continue;
+      lotListings.push(lot);
+    }
     unreadable += read.unreadable;
     for (const offer of read.offers) {
       // Paging a list sorted by price can repeat a listing at a page boundary.
@@ -1115,9 +1136,30 @@ async function readColnectMarket(colnectId: string): Promise<ColnectMarketFetchR
       colnectId,
       offers,
       lots,
+      lotListings,
       unreadable,
       pages: page - 1,
       truncated: lastPage > COLNECT_MARKET_MAX_PAGES,
     },
   };
+}
+
+/** Read one lot's own sale page (#3087): the items it holds. What the page *says* is
+ *  `platform/colnect/market.ts`'s answer. */
+async function readColnectSale(saleCode: string): Promise<ColnectSaleFetchResponse> {
+  let res: Response;
+  try {
+    res = await fetch(colnectSalePath(saleCode), {
+      credentials: "include",
+      signal: AbortSignal.timeout(COLNECT_MARKET_FETCH_TIMEOUT_MS),
+    });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "TimeoutError") {
+      return { ok: false, error: `Colnect did not answer within ${COLNECT_MARKET_FETCH_TIMEOUT_MS / 1000} seconds` };
+    }
+    throw e;
+  }
+  if (!res.ok) return { ok: false, error: `Colnect answered HTTP ${res.status}` };
+  const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+  return { ok: true, items: readColnectSalePage(doc) };
 }

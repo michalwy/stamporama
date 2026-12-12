@@ -7,11 +7,13 @@ import {
   dotAreaScale,
   dotDiameter,
   dotLegendCounts,
+  colnectMarketTaskItems,
   priceUnder,
   type MarketDotGroup,
   type MarketRow,
   type MarketTick,
   type OfferColnectMarket,
+  marketWholeOffer,
 } from "@/lib/colnect-market-rules";
 import type { PriceZone } from "@/lib/offer-price-table";
 import { recordColnectMarketReadAction, setColnectMarketVerdictAction } from "@/app/actions/offers";
@@ -624,7 +626,7 @@ export function OfferColnectMarketCard({
     start({
       offerId,
       collectionId,
-      items: market.targets.map((t) => ({ colnectId: t.colnectId, label: t.label })),
+      ...colnectMarketTaskItems(market.targets),
     });
   }
 
@@ -780,6 +782,7 @@ export function OfferColnectMarketCard({
                           currency={currency}
                           onVerdict={verdict}
                           onRead={running || noItems ? null : check}
+                          wholeSet={marketWholeOffer(market.targets) !== null}
                         />
                       )}
                     </div>
@@ -804,6 +807,45 @@ export function OfferColnectMarketCard({
             )}
           </div>
         ))}
+
+      {/* Listings of the whole offer (#3087): a lot of exactly these stamps, or a listing named the
+          whole set — each one more price of the offer, beside the stamps' sum. */}
+      {market.readAt && (view.wholeOffer.length > 0 || view.lotsUnchecked > 0) && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.8125rem" }}>
+          {view.wholeOffer.length > 0 && (
+            <div style={{ fontWeight: 600, color: "var(--color-text-primary)" }}>Whole set on Colnect</div>
+          )}
+          {view.wholeOffer.map((w, i) => (
+            <span key={w.saleCode ?? i} style={{ color: "var(--color-text-secondary)" }}>
+              <b style={{ fontVariantNumeric: "tabular-nums", color: "var(--color-text-primary)" }}>{w.amount}</b> {currency}
+              {w.converted && w.original && <span style={MUTED}> ({w.original})</span>}
+              <span style={MUTED}> · {w.kind === "lot" ? "a lot of exactly these stamps" : "listed as one stamp, named the whole set by you"}</span>
+              {w.saleCode && (
+                <>
+                  {" "}
+                  <a
+                    href={`https://colnect.com/en/market/sale/${encodeURIComponent(w.saleCode)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "var(--color-accent)", textDecoration: "none" }}
+                  >
+                    Open on Colnect ↗
+                  </a>
+                </>
+              )}
+            </span>
+          ))}
+          {view.wholeOffer.length > 0 && (
+            <span style={MUTED}>Each counts in the offer&apos;s lowest, 2nd lowest and median beside the stamps&apos; sum.</span>
+          )}
+          {view.lotsUnchecked > 0 && (
+            <span style={MUTED}>
+              {view.lotsUnchecked} lot{view.lotsUnchecked === 1 ? "" : "s"} that could be this offer {view.lotsUnchecked === 1 ? "was" : "were"} not
+              opened — read again to check {view.lotsUnchecked === 1 ? "it" : "them"}.
+            </span>
+          )}
+        </div>
+      )}
 
       {!market.readAt && !failure && (
         <span style={MUTED}>

@@ -30,6 +30,7 @@ import type {
 } from "./colnect-export-handoff";
 import type { CloseTask } from "./colnect-close-handoff";
 import type { MarketItemRead, MarketRead, MarketTask } from "./colnect-market-handoff";
+import type { ColnectSaleItemRead } from "../platform/colnect/market";
 
 // Typed message contracts. The popup asks the content script to extract, and asks the background
 // service worker to match/confirm against the active profile's instance (background fetch is exempt
@@ -517,6 +518,14 @@ export interface ColnectMarketFetchRequest {
 export type ColnectMarketFetchResponse =
   | { ok: true; signedInAs: string | null; item: MarketItemRead }
   | { ok: false; error: string };
+
+// background → content script on a **colnect.com** page: read one lot's own sale page (#3087) — which
+// items it holds, in which condition. Reads only, for the market list's reason.
+export interface ColnectSaleFetchRequest {
+  type: "colnect-sale-fetch";
+  saleCode: string;
+}
+export type ColnectSaleFetchResponse = { ok: true; items: ColnectSaleItemRead[] } | { ok: false; error: string };
 
 export type BackgroundRequest =
   | MatchRequest

@@ -2505,6 +2505,9 @@ you ask, so opening or scrolling the screen sends no request to Colnect:
   offer out** of the figures or **keep it**; a grey **N left out** shows the ones you left out, each
   with **Put it back**. See [A whole set listed as one
   stamp](pricing-strategies.md#a-whole-set-listed-as-one-stamp).
+- For a set, a Colnect lot of exactly the offer's stamps counts as one more price of the whole offer:
+  *· N whole-set offers* beside *N of M stamps*. See [A lot that is your whole
+  offer](pricing-strategies.md#a-lot-that-is-your-whole-offer).
 
 A row whose stamps are not linked to Colnect yet says *not linked* there: link them first. A row whose
 only stamp is of unknown variant, with its variants not all priced, says *variant unknown*: which

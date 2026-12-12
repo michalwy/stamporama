@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PrepareOffer } from "@/lib/offers";
+import { colnectMarketTaskItems } from "@/lib/colnect-market-rules";
 import {
   cancelMarketReads,
   EMPTY_MARKET_READ_QUEUE,
@@ -102,7 +103,7 @@ export function usePrepareMarketReads(
       start({
         offerId: offer.id,
         collectionId,
-        items: targets.map((t) => ({ colnectId: t.colnectId, label: t.label })),
+        ...colnectMarketTaskItems(targets),
       });
     }
     setQueue(q);

@@ -77,13 +77,34 @@ export interface ColnectMarketOfferRead {
   note: string | null;
 }
 
+/**
+ * A listing of several items — a **lot** (#3087) — as the market list prints it: what it asks, and the
+ * condition of each item it holds (the list draws them all, clipped by CSS). Which items they are is
+ * only on the lot's own sale page ({@link readColnectSalePage}).
+ */
+export interface ColnectMarketLotRead {
+  saleCode: string | null;
+  amount: string;
+  currency: string;
+  originalPrice: string | null;
+  seller: string | null;
+  note: string | null;
+  /** One grade per item the list names, in its order; null where one could not be placed. */
+  grades: (string | null)[];
+  /** The count its title states (`8 stamps, including: …`), null where it states none. */
+  count: number | null;
+}
+
 /** One page of an item's listings. */
 export interface ColnectMarketPageRead {
   /** The login Colnect greets in its header — whose own listings these may include. */
   signedInAs: string | null;
   offers: ColnectMarketOfferRead[];
-  /** Listings of several items — a lot's price is not this item's, so they are counted, not read. */
+  /** Listings of several items — a lot's price is not this item's, so they are counted, not read as
+   *  this item's price. */
   lots: number;
+  /** The same lots, each as {@link ColnectMarketLotRead} (#3087) — those whose price could be read. */
+  lotListings: ColnectMarketLotRead[];
   /** Listings whose price could not be read. Counted so a strip with holes in it says so. */
   unreadable: number;
   /** The highest page number the page links to — 1 when it has no paging. */
@@ -132,13 +153,13 @@ function amountOf(raw: string | null | undefined): string | null {
   return Number.isFinite(n) && n > 0 ? s : null;
 }
 
-function readOffer(entry: Element): ColnectMarketOfferRead | "lot" | null {
-  const conditions = [...entry.querySelectorAll('[data-tip^="condition_"]')];
-  // A lot lists one condition per item it holds, under "Items in this listing:". Its price is for all
-  // of them, so it says nothing about what this one stamp is being asked.
-  if (conditions.length > 1 || /Items in this listing/i.test(text(entry))) return "lot";
+function gradeOf(cond: Element | null | undefined): string | null {
+  return /^condition_\d+_(\d+)$/.exec(cond?.getAttribute("data-tip") ?? "")?.[1] ?? null;
+}
 
-  const priceBox = entry.querySelector('[class~="_sl-price"]');
+/** What a listing asks — the figure, its currency and what the seller typed where Colnect converted
+ *  it — or null where the price cannot be read. A list entry and a sale page draw it alike. */
+function priceOf(priceBox: Element | null | undefined): { amount: string; currency: string; originalPrice: string | null } | null {
   const valueEl = priceBox?.querySelector('[class~="_sl-price-val"]');
   const currencyEl = priceBox?.querySelector('[class~="_sl-price-currency"]');
   const amount = amountOf(valueEl?.getAttribute("content")) ?? amountOf(text(valueEl));
@@ -147,30 +168,52 @@ function readOffer(entry: Element): ColnectMarketOfferRead | "lot" | null {
     (currencyEl?.getAttribute("content") ?? "").trim().toUpperCase() || CURRENCY_SIGNS[sign] || "";
   if (!amount || !/^[A-Z]{3}$/.test(currency)) return null;
 
-  const cond = conditions[0] ?? null;
-  const grade = /^condition_\d+_(\d+)$/.exec(cond?.getAttribute("data-tip") ?? "")?.[1] ?? null;
-
   const converted = priceBox?.querySelector("[data-orig-val]") ?? null;
   let originalPrice: string | null = null;
   if (converted) {
     const tip = (converted.getAttribute("data-tip-text") ?? "").replace(/<[^>]*>/g, " ");
     originalPrice = tip.replace(/\s+/g, " ").replace(/^.*?Original price:\s*/i, "").trim() || null;
   }
+  return { amount, currency, originalPrice };
+}
 
+function readOffer(entry: Element): ColnectMarketOfferRead | { lot: ColnectMarketLotRead | null } | null {
+  const conditions = [...entry.querySelectorAll('[data-tip^="condition_"]')];
+  const price = priceOf(entry.querySelector('[class~="_sl-price"]'));
   const saleLink =
     entry.querySelector('a[class~="_sl-title"][href*="/market/sale/"]') ??
     entry.querySelector('a[href*="/market/sale/"]');
   const sellerLink = entry.querySelector('a[href*="/collectors/collector/"]');
   const note = text(entry.querySelector('[class~="_sl-subtitle"]'));
+  const saleCode = saleCodeOf(saleLink?.getAttribute("href"));
+  const seller = loginOf(sellerLink?.getAttribute("href"));
 
+  // A lot lists one condition per item it holds, under "Items in this listing:". Its price is for all
+  // of them, so it says nothing about what this one stamp is being asked — it is kept apart (#3087),
+  // for the offer it may be as a whole.
+  if (conditions.length > 1 || /Items in this listing/i.test(text(entry))) {
+    if (!price) return { lot: null };
+    const count = Number(/^\s*(\d+)\s+\S+,\s*including/i.exec(text(saleLink))?.[1]);
+    return {
+      lot: {
+        saleCode,
+        ...price,
+        seller,
+        note: note || null,
+        grades: conditions.map(gradeOf),
+        count: Number.isInteger(count) && count > 0 ? count : null,
+      },
+    };
+  }
+  if (!price) return null;
+
+  const cond = conditions[0] ?? null;
   return {
-    saleCode: saleCodeOf(saleLink?.getAttribute("href")),
-    grade,
+    saleCode,
+    grade: gradeOf(cond),
     gradeLabel: text(cond) || null,
-    amount,
-    currency,
-    originalPrice,
-    seller: loginOf(sellerLink?.getAttribute("href")),
+    ...price,
+    seller,
     note: note || null,
   };
 }
@@ -196,14 +239,19 @@ export function readColnectMarketPage(doc: Document): ColnectMarketPageRead {
   const offers: ColnectMarketOfferRead[] = [];
   const seen = new Set<string>();
   let lots = 0;
+  const lotListings: ColnectMarketLotRead[] = [];
   let unreadable = 0;
   // Direct children only: Colnect also draws "Sale listings you might like" with the same entry
   // markup, and those are other stamps.
   for (const entry of list ? [...list.children] : []) {
     if (!entry.matches('[class~="_sl-entry"]')) continue;
     const read = readOffer(entry);
-    if (read === "lot") lots += 1;
-    else if (read === null) unreadable += 1;
+    if (read !== null && "lot" in read) {
+      lots += 1;
+      if (read.lot && !(read.lot.saleCode && lotListings.some((l) => l.saleCode === read.lot!.saleCode))) {
+        lotListings.push(read.lot);
+      }
+    } else if (read === null) unreadable += 1;
     else {
       // A featured listing is drawn at the head of the list as well as in its place.
       if (read.saleCode) {
@@ -220,5 +268,51 @@ export function readColnectMarketPage(doc: Document): ColnectMarketPageRead {
     if (Number.isInteger(n) && n > lastPage) lastPage = n;
   }
 
-  return { signedInAs, offers, lots, unreadable, lastPage };
+  return { signedInAs, offers, lots, lotListings, unreadable, lastPage };
+}
+
+// ── A lot's own sale page (#3087) ───────────────────────────────────────────────────────────────────
+//
+// Mapped from the live site on 2026-12-12, signed in, on lot hMQKvF (8 stamps, one series):
+//
+// ```
+// GET /en/market/sale/<code>
+//   h1.column-title                                       "8 stamps, including: Poland: Pole vault, 1962"
+//   div.sale-pictures > div.sale-catalog-pics             one per item
+//     strong.label > a[href=/en/stamps/stamp/<id>-<slug>] the item
+//     div._sl-condition span._t-cond[data-tip=condition_20_<grade>]   its condition
+// ```
+
+/** Where a sale's own page is. Relative and checked, for {@link colnectMarketPath}'s reason. */
+export function colnectSalePath(saleCode: string): string {
+  const code = saleCode.trim();
+  if (!/^[A-Za-z0-9_-]+$/.test(code)) throw new Error(`Not a Colnect sale code: ${saleCode}`);
+  return `/${MARKET_LANG}/market/sale/${code}`;
+}
+
+/** One item of a lot, as its sale page names it. */
+export interface ColnectSaleItemRead {
+  colnectId: string;
+  /** Its condition, as the sale form's option value; null where the page named one not placed. */
+  grade: string | null;
+}
+
+/**
+ * The items a lot's sale page lists (#3087), in its order. Throws {@link ColnectMarketPageError} on a
+ * page that lists none, or an item whose id cannot be read — a lot read short would match an offer
+ * it is not.
+ */
+export function readColnectSalePage(doc: Document): ColnectSaleItemRead[] {
+  const items: ColnectSaleItemRead[] = [];
+  // Inside the lot's own pictures only: the page may draw other sales further down.
+  for (const box of doc.querySelectorAll('[class~="sale-pictures"] > [class~="sale-catalog-pics"]')) {
+    const href = box.querySelector('[class~="label"] a[href*="/stamps/stamp/"]')?.getAttribute("href") ?? "";
+    const id = /\/stamps\/stamp\/(\d+)/.exec(href)?.[1];
+    if (!id) throw new ColnectMarketPageError("A Colnect lot page named an item this reader could not place.");
+    items.push({ colnectId: id, grade: gradeOf(box.querySelector('[data-tip^="condition_"]')) });
+  }
+  if (items.length === 0) {
+    throw new ColnectMarketPageError("The Colnect page did not show a lot's items. Check that you are signed in to Colnect in this browser.");
+  }
+  return items;
 }

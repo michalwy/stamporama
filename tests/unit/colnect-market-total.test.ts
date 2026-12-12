@@ -26,7 +26,7 @@ describe("colnectMarketHeadlineTotal (#2848)", () => {
       item("3", "0.10", "0.20"),
     ]);
     // A stamp's 2nd lowest is not known here, so the sum of them is not either (#3039).
-    assert.deepEqual(total, { lowest: "0.12", median: "0.27", secondLowest: null, priced: 3, of: 3 });
+    assert.deepEqual(total, { lowest: "0.12", median: "0.27", secondLowest: null, priced: 3, of: 3, wholeOffer: 0 });
   });
 
   it("leaves out a stamp with no offers, unread or in several conditions, and says how many count", () => {
@@ -40,7 +40,7 @@ describe("colnectMarketHeadlineTotal (#2848)", () => {
       { ...item("3", "5.00", "5.00"), unread: true },
       several,
     ]);
-    assert.deepEqual(total, { lowest: "0.25", median: "0.30", secondLowest: null, priced: 1, of: 4 });
+    assert.deepEqual(total, { lowest: "0.25", median: "0.30", secondLowest: null, priced: 1, of: 4, wholeOffer: 0 });
   });
 
   it("adds up the stamps' 2nd lowest, and has none when a stamp the sum holds has a single offer (#3039)", () => {
@@ -62,8 +62,8 @@ describe("colnectMarketHeadlineTotal (#2848)", () => {
 
 describe("isPartialHeadlineTotal (#2885)", () => {
   it("is true only when the sum covers fewer stamps than the offer has", () => {
-    assert.equal(isPartialHeadlineTotal({ lowest: "0.60", median: "0.60", secondLowest: null, priced: 1, of: 4 }), true);
-    assert.equal(isPartialHeadlineTotal({ lowest: "0.30", median: "0.30", secondLowest: null, priced: 2, of: 2 }), false);
+    assert.equal(isPartialHeadlineTotal({ lowest: "0.60", median: "0.60", secondLowest: null, priced: 1, of: 4, wholeOffer: 0 }), true);
+    assert.equal(isPartialHeadlineTotal({ lowest: "0.30", median: "0.30", secondLowest: null, priced: 2, of: 2, wholeOffer: 0 }), false);
     assert.equal(isPartialHeadlineTotal(null), false);
   });
 });

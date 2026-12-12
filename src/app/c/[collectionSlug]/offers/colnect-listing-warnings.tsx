@@ -132,6 +132,7 @@ function WarningEntry({
   onVerdict,
   onRead,
   give,
+  wholeSet,
 }: {
   stamp: ColnectWarningStamp;
   several: boolean;
@@ -140,6 +141,7 @@ function WarningEntry({
   onVerdict: ColnectVerdictHandler | null;
   onRead: (() => void) | null;
   give: (saleCode: string, verdict: MarketVerdict | null) => void;
+  wholeSet: boolean;
 }) {
   const listing = stamp.row.lowestListing!;
   const setLike = lowestMayBeSet(stamp.row);
@@ -188,6 +190,11 @@ function WarningEntry({
             <button type="button" disabled={busy !== null} style={DETAIL_BUTTON} onClick={() => give(listing.saleCode!, "keep")}>
               It is one stamp, keep it
             </button>
+            {wholeSet && setLike && (
+              <button type="button" disabled={busy !== null} style={DETAIL_BUTTON} onClick={() => give(listing.saleCode!, "set")}>
+                It is this whole set
+              </button>
+            )}
           </div>
         ) : (
           <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginTop: "0.25rem" }}>
@@ -267,12 +274,14 @@ function WarningsBody({
   onVerdict,
   onRead,
   close,
+  wholeSet,
 }: {
   flagged: readonly ColnectWarningStamp[];
   currency: string;
   onVerdict: ColnectVerdictHandler | null;
   onRead: (() => void) | null;
   close: () => void;
+  wholeSet: boolean;
 }) {
   const { busy, error, give } = useVerdict(onVerdict, close);
   const anyCode = flagged.some((s) => s.row.lowestListing?.saleCode);
@@ -288,13 +297,16 @@ function WarningsBody({
           onVerdict={onVerdict}
           onRead={onRead}
           give={give}
+          wholeSet={wholeSet}
         />
       ))}
       {error && <div style={{ color: "var(--color-error)", marginTop: "0.25rem" }}>{error}</div>}
       {onVerdict && anyCode && (
         <div style={{ ...MUTED, marginTop: "0.375rem" }}>
-          Left out, it is in no Colnect figure of this offer — lowest, 2nd lowest and median are worked out without it. Your word
-          lasts as long as the listing does.
+          Left out, it is in no Colnect figure of this offer — lowest, 2nd lowest and median are worked out without it.
+          {wholeSet &&
+            " Named the whole set, it leaves the stamp's figures and counts as one more price of the whole offer, like a lot of exactly these stamps."}{" "}
+          Your word lasts as long as the listing does.
         </div>
       )}
     </>
@@ -336,6 +348,9 @@ function LeftOutBody({
                 <MarkedNote note={listing.note} matches={listing.setLike} />
               </span>
             )}
+            {listing.verdict === "set" && (
+              <span style={MUTED}>You named it the whole set: it counts as a price of the whole offer, not of this stamp.</span>
+            )}
             {onVerdict && listing.saleCode && (
               <div>
                 <button type="button" disabled={busy !== null} style={DETAIL_BUTTON} onClick={() => give(listing.saleCode!, null)}>
@@ -355,6 +370,8 @@ function LeftOutBody({
  * The chips of an offer's Colnect lowest (#3039, #3085) and the window each opens: *may be a set*,
  * *lowest is an outlier* — `short` draws the outlier one as *outlier* — and *N left out*. Nothing
  * when there is nothing to say. Without `onVerdict` the window names the listing but offers no buttons.
+ * `wholeSet` — the offer is one a lot can be (#3087) — adds **It is this whole set** for a listing
+ * that may be a set.
  */
 export function ColnectListingWarnings({
   stamps,
@@ -362,12 +379,14 @@ export function ColnectListingWarnings({
   onVerdict,
   onRead = null,
   short = false,
+  wholeSet = false,
 }: {
   stamps: readonly ColnectWarningStamp[];
   currency: string;
   onVerdict: ColnectVerdictHandler | null;
   onRead?: (() => void) | null;
   short?: boolean;
+  wholeSet?: boolean;
 }) {
   const flagged = stampsWithWarnings(stamps);
   const setLike = flagged.filter((s) => lowestMayBeSet(s.row));
@@ -386,7 +405,7 @@ export function ColnectListingWarnings({
           title={title}
           hint={`The seller's note on Colnect's lowest offer${of(setLike.length)} says it may be more than one stamp — click to look at it and leave it out or keep it`}
         >
-          {(close) => <WarningsBody flagged={flagged} currency={currency} onVerdict={onVerdict} onRead={onRead} close={close} />}
+          {(close) => <WarningsBody flagged={flagged} currency={currency} onVerdict={onVerdict} onRead={onRead} close={close} wholeSet={wholeSet} />}
         </ChipWindow>
       )}
       {outliers.length > 0 && (
@@ -396,7 +415,7 @@ export function ColnectListingWarnings({
           title={title}
           hint={`Colnect's lowest offer${of(outliers.length)} is below ${DEFAULT_OUTLIER_PERCENT}% of the median of the other offers — undercutting it would price this offer far too low. Click to leave it out or keep it`}
         >
-          {(close) => <WarningsBody flagged={flagged} currency={currency} onVerdict={onVerdict} onRead={onRead} close={close} />}
+          {(close) => <WarningsBody flagged={flagged} currency={currency} onVerdict={onVerdict} onRead={onRead} close={close} wholeSet={wholeSet} />}
         </ChipWindow>
       )}
       {leftOut > 0 && (
