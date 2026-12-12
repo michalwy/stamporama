@@ -82,66 +82,54 @@ const PROMINENT_AMOUNT: React.CSSProperties = {
   fontWeight: 700,
 };
 
-/** The recommended figure's own box (#576, #1515): right-aligned in a fixed width, so the figures
- * line up down the list and *Bid this* beside them stands in one column whatever the amount. The
- * caret that marks the figure as a way in hangs in a slot of its own past the right edge, reserved
- * on the box rather than inside the trigger, so a row that draws no caret lines up all the same. */
+/** The recommended figure's own box (#576, #1515). The caret that marks the figure as a way in
+ * hangs in a slot of its own past the right edge, reserved on the box rather than inside the
+ * trigger, so a row that draws no caret lines up all the same. */
 const RECOMMENDATION_CELL: React.CSSProperties = {
   display: "inline-block",
-  minWidth: "6.5rem",
-  textAlign: "right",
   paddingRight: RECOMMENDATION_CARET_SLOT,
 };
 
-/** Column heading and row label in the amounts grid — small, muted, and never competing with the
- * figures they organise. */
-const GRID_HEAD: React.CSSProperties = {
+/** One block of the figures (#3064): its heading, the figure, and its secondary lines, stacked and
+ * left-aligned under the heading so the heading names exactly the figures below it. */
+const FIGURE_BLOCK: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-start",
+  gap: "0.0625rem",
+  minWidth: 0,
+};
+
+/** A block's heading — small, muted, and never competing with the figures it names. */
+const BLOCK_HEAD: React.CSSProperties = {
   fontSize: "0.6875rem",
   fontWeight: 600,
   textTransform: "uppercase",
   letterSpacing: "0.04em",
   color: "var(--color-text-muted)",
+  whiteSpace: "nowrap",
+  marginBottom: "0.0625rem",
 };
 
-const GRID_LABEL: React.CSSProperties = {
-  fontSize: "0.6875rem",
+/** The sale's currency, said once on the *Auction* heading rather than as a column of its own. */
+const BLOCK_CURRENCY: React.CSSProperties = {
+  fontWeight: 500,
+  letterSpacing: 0,
+};
+
+/** The all-in line under a bid: the same money with the seller's premium on it, so muted and small. */
+const ALL_IN_LINE: React.CSSProperties = {
+  fontSize: "0.75rem",
+  fontVariantNumeric: "tabular-nums",
   color: "var(--color-text-muted)",
-  justifySelf: "start",
-  // `headroom` is the longest of them and must not wrap onto a second line: the grid's rows are
-  // what line one lot's figures up with the next lot's.
   whiteSpace: "nowrap",
 };
 
-/**
- * The rule between what the lot **costs** and what it is **worth** (#1515): the *Auction* and *My
- * bid* blocks on its left, the *Recommended* block on its right.
- *
- * The two sides do not share a vocabulary — on the cost side a row is one figure expressed two ways
- * (a hammer price and what it comes to all-in), while the recommendation is a valuation with its
- * own secondary line — so the rule says where one reading stops and the other starts.
- *
- * Spans every row the grid draws, explicitly, so the cells around it keep auto-placing in order.
- */
-function gridRule(rows: number): React.CSSProperties {
-  return {
-    gridColumn: 4,
-    gridRow: `1 / span ${rows}`,
-    justifySelf: "center",
-    alignSelf: "stretch",
-    width: "1px",
-    background: "var(--color-border)",
-  };
+/** An empty line that is only a way of typing a figure (#3064): it keeps its place, so the row does
+ * not change height on hover, but is drawn only while it is wanted. */
+function hiddenUnless(show: boolean): React.CSSProperties {
+  return { visibility: show ? "visible" : "hidden" };
 }
-
-/** The recommendation block's cells are laid out by hand, left to right — a figure, its button, and
- * the line under them — so the block reads as one answer rather than as a column of amounts. */
-const RECOMMENDED_CELL: React.CSSProperties = {
-  justifySelf: "start",
-  display: "inline-flex",
-  alignItems: "baseline",
-  gap: "0.5rem",
-  whiteSpace: "nowrap",
-};
 
 /** The secondary line under the recommendation: what is left of it, and the catalogue value. */
 const RECOMMENDED_NOTE: React.CSSProperties = {
@@ -667,6 +655,9 @@ export function AuctionLotRow({
     } = {}
   ) {
     if (baseAmounts !== "full" && !opts.headline) return node;
+    // Nothing to convert, nothing drawn (#3064): an empty figure printed `≈ — PLN` under every dash
+    // on the row. The reading — and typing in the base currency — appears with the first figure.
+    if (amount === null) return node;
     return (
       <AmountWithBase
         amount={amount}
@@ -1013,10 +1004,12 @@ export function AuctionLotRow({
           opacity: terminal || urgency === "past" ? 0.6 : 1,
         }}
       >
-        {/* One row, three parts: what the lot is (two stacked lines), the figures, then when
-            it closes and its actions. The figures sit **before** the closing time rather than
-            pushed to the far edge — a two-line grid held out at arm's length stretched the row
-            across the screen and put the numbers furthest from everything they describe. */}
+        {/* One row, three parts (#3064): what the lot is (its name, then when it closes and its
+            chips), the figures **right after it** at a fixed distance, then the actions at the far
+            edge. The name's box has a set basis rather than taking all the free space, so on a wide
+            screen the gap falls between the figures and the actions — where nothing is read —
+            instead of between the name and the numbers that describe it, and the figures still
+            line up from one row to the next. */}
         <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
           {/* The caret leads both lines, in a cell running the row's full height and reaching its
               left edge (#1589) — a click there expands and never opens the sale. */}
@@ -1035,9 +1028,9 @@ export function AuctionLotRow({
               style={{ marginRight: "-0.75rem" }}
             />
           )}
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ flex: "0 1 54rem", minWidth: 0 }}>
             {/* Line 1: what the lot is and where to see it */}
-            <div style={{ display: "flex", alignItems: "baseline", gap: "0.5rem" }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: "0.5rem", minWidth: 0 }}>
               <span
                 style={{
                   fontSize: "0.9375rem",
@@ -1046,7 +1039,7 @@ export function AuctionLotRow({
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
-                  maxWidth: "60%",
+                  minWidth: 0,
                 }}
                 // The visible string, ellipsized — the browser's own overflow affordance, which is one
                 // of the two places a native `title` still belongs (#291).
@@ -1078,7 +1071,8 @@ export function AuctionLotRow({
               )}
             </div>
 
-            {/* Line 2: parties + status */}
+            {/* Line 2: when it closes, then parties + status (#3064). The closing time leads: it is
+                the one fact every row is scanned for, and it sat at the far edge before. */}
             <div
               style={{
                 display: "flex",
@@ -1087,7 +1081,30 @@ export function AuctionLotRow({
                 marginTop: "0.5rem",
                 flexWrap: "wrap",
               }}
-              >
+            >
+              <Tooltip content={`Closes ${formatInstant(lot.endsAt)}`}>
+                <span
+                  style={{
+                    fontSize: "0.8125rem",
+                    whiteSpace: "nowrap",
+                    marginRight: "0.25rem",
+                    ...CLOSING_STYLE[urgency],
+                  }}
+                >
+                  {hasClosed ? "closed " : "closes "}
+                  {formatRelative(lot.endsAt, now)}
+                </span>
+              </Tooltip>
+              {/* The menu's own entry, by the same door — the entry stays in the ⋮ as well. */}
+              {editable && closesFromRow({ status: lot.status, endsAt: new Date(lot.endsAt) }, now) && (
+                <button
+                  type="button"
+                  onClick={outcome.openClose}
+                  style={CLOSE_THIS}
+                >
+                  Close the lot
+                </button>
+              )}
               {showSale && (
                 <Tooltip content="Settlement this lot belongs to">
                   <a
@@ -1108,18 +1125,16 @@ export function AuctionLotRow({
                   <span style={CHIP}>{lot.platformName}</span>
                 </Tooltip>
               )}
-              <LotOutcomeChip outcome={lot.outcome} />
+              {/* *Open* (pending) says nothing the closing time beside it does not (#3064); every
+                  other outcome is news and keeps its chip. */}
+              {lot.outcome !== "pending" && <LotOutcomeChip outcome={lot.outcome} />}
               <BidFreshnessChip
                 status={lot.status}
                 endsAt={lot.endsAt}
                 checkedAt={lot.checkedAt}
                 now={now}
               />
-              <BidStandingChip
-              standing={lot.standing}
-              closed={urgency === "past"}
-              settled={terminal}
-            />
+              <BidStandingChip standing={lot.standing} closed={urgency === "past"} settled={terminal} />
               {lot.overCeiling && <OverCeilingChip />}
               {/* Stamps you already have (#2543) — each line says so on its own chip, so the mark is
                   only for a lot whose lines are not on screen: a collapsed card, or a lots-list row. */}
@@ -1135,326 +1150,180 @@ export function AuctionLotRow({
               {/* The collector's own labels (#1625), after everything the app says about the lot —
                   the order the Copies row reads its chips in. Nothing at all when it has none. */}
               <TagChips tags={lot.tags} size="row" />
-
             </div>
-            </div>
+          </div>
 
-          {/* The figures (#1515): three blocks — **Auction** and **My bid** on the cost side of a
-              rule, **Recommended** on the worth side.
+          {/* The figures (#1515, #3064): four labelled blocks — **Auction**, **My bid**, **Ceiling**
+              and **Recommended** — each a figure with its secondary lines stacked under it.
 
-              On the cost side each figure exists **twice**, as the hammer price and as what it costs
-              all-in, and reading them in columns is what makes them comparable. Exactly one of each
-              pair is **stored** (both bids are hammer prices) and the other is computed from it and
-              shown muted. *My bid* is typed from **either** half — the two cells are one fact
-              stated two ways. The **Auction** block stays one-way: its bid is an *observation*.
+              A block draws **only what exists**. The base-currency reading and the all-in line are
+              there under a real figure and absent under an empty one, so a lot with nothing bid is
+              four short blocks rather than a grid of dashes. An empty line that is a **way of typing**
+              a figure — *My bid* in the base currency, or as a total — is kept in its place but only
+              shown while the row is hovered, so every route in stays one click away without
+              printing `≈ — PLN` on every row at rest.
 
-              There is **no Ceiling column**. The ceiling follows the bid unless it is set apart, and
-              only a ceiling set apart (from the ⋮ menu) earns a line of its own, under the bid.
+              Of each bid pair exactly one figure is **stored** (the hammer price) and the all-in is
+              computed from it and drawn muted. *My bid* is typed from **either** half; the
+              **Auction** figure is an observation and stays one-way.
 
-              The **Recommended** block is the prominent worth figure, with *Bid this* beside it —
-              the one action taken on nearly every lot — and a secondary line under it: what is left
-              of the recommendation at the current price, and the catalogue value, which matters far
-              less and is no longer a column. */}
+              **Ceiling** is a block of its own: the ceiling set apart, editable in place, or a
+              muted *= my bid* when it follows the bid. The **Recommended** block is the prominent
+              worth figure with its secondary line and *Bid this* under it. */}
           <div
             style={{
-              marginLeft: "auto",
               display: "grid",
-              // Fixed tracks, not `auto`: every row must line its columns up with the rows above
-              // and below it, and content-sized ones make each row its own private table. Track 4
-              // is the rule. The last track is the recommendation block, laid out left to right
-              // inside itself; it is wide enough for its secondary line and *Bid this*.
-              gridTemplateColumns: "3.5rem 5.5rem 5.5rem 1px 15rem",
-              columnGap: "0.5rem",
-              rowGap: "0.125rem",
-              justifyItems: "end",
-              // **Baselines, not centres** (#498). A cell carrying a base-currency line under its
-              // figure is two lines tall while its neighbours are one, and centring made a row's
-              // label — and every unconverted cell in it — float half a line above the amounts it
-              // belongs to.
-              alignItems: "baseline",
+              // Fixed tracks: every row must line its blocks up with the rows above and below it.
+              gridTemplateColumns: "7.5rem 7.5rem 7rem 14rem",
+              columnGap: "1.25rem",
+              alignItems: "start",
+              flexShrink: 0,
             }}
           >
-            <span style={gridRule(maxBid !== null ? 4 : 3)} aria-hidden />
-
-            <span style={GRID_LABEL}>{lot.currency}</span>
-            <span style={GRID_HEAD}>Auction</span>
-            <span style={GRID_HEAD}>My bid</span>
-            <span style={{ ...GRID_HEAD, justifySelf: "start" }}>Recommended</span>
-
-            <span style={GRID_LABEL}>bid</span>
-            {/* What the lot stands at — the one field the daily loop writes. Once a result has been
-                recorded (#354) that figure takes the cell instead: it is what the lot actually went
-                for, and it is already what the all-in below is computed from, so showing the last
-                bid anyone happened to see would put two different prices on one row. */}
-            {withBase(
-              shownBid,
-              <Tooltip
-                content={
-                  lot.finalPrice !== null
-                    ? lot.outcome === "won"
-                      ? `What you paid for this lot, ${formatInstant(lot.endsAt)}`
-                      : `What this lot went for, ${formatInstant(lot.endsAt)}`
-                    : lot.checkedAt
-                      ? `Checked ${formatInstant(lot.checkedAt)}`
-                      : "What the lot stands at now"
-                }
-              >
-                <span>
-                  <InlineText
-                    value={currentBid ?? ""}
-                    placeholder="0.00"
-                    inputType="amount"
-                    selectOnEdit
-                    editable={editable && !terminal}
-                    isPending={isPending}
-                    onSave={(next) => {
-                      setPendingBid({ value: formatAmountInput(next) || null, was: lot.currentBid });
-                      onSetBid(lot, next);
-                    }}
-                    display={
-                      lot.finalPrice !== null ? (
-                        // The result, uncoloured: leading and outbid are positions in a race that is
-                        // over, and tinting a settled figure would keep asking a question nobody can
-                        // answer any more.
-                        <span style={AMOUNT}>{lot.finalPrice}</span>
-                      ) : currentBid === null ? (
-                        // Nothing bid yet: show what the lot opens at, muted. It is not a bid —
-                        // nobody is committed to it — so it never takes the amount's own weight.
-                        <span style={MUTED_AMOUNT}>
-                          {lot.startingPrice === null ? "—" : `from ${lot.startingPrice}`}
-                        </span>
-                      ) : (
-                        <span style={{ ...AMOUNT, color: auctionColor }}>{currentBid}</span>
-                      )
-                    }
-                  />
-                </span>
-              </Tooltip>,
-              { headline: true }
-            )}
-            {/* What you have placed at the platform. */}
-            {withBase(
-              myBid,
-              <Tooltip
-                content={
-                  lot.myBidOverCeiling
-                    ? "All-in, the bid you placed costs more than the ceiling you set apart"
-                    : lot.standing === "leading"
-                      ? "Your bid still covers the current price"
-                      : lot.standing === "outbid"
-                        ? "The price has passed the bid you placed"
-                        : "What you have placed at the platform. Your ceiling follows it unless you set one apart."
-                }
-              >
-                <span>
-                  <InlineText
-                    value={myBid ?? ""}
-                    placeholder="0.00"
-                    inputType="amount"
-                    selectOnEdit
-                    editable={editable && !terminal}
-                    isPending={isPending}
-                    onSave={applyMyBid}
-                    display={
-                      myBid === null ? (
-                        <span style={MUTED_AMOUNT}>—</span>
-                      ) : (
-                        <span style={{ ...AMOUNT, color: mineColor }}>{myBid}</span>
-                      )
-                    }
-                  />
-                </span>
-              </Tooltip>,
-              { onSaveBase: applyMyBid, editable: editable && !terminal }
-            )}
-            {/* What the lot is worth **bidding** — the `fair` figure, all-in, from recorded results
-                where there are any and catalogue × the learned ratio where there are not (#511).
-                The figure is the way in to the evidence: the one a collector wants to interrogate
-                is the one they are looking at, so it is the thing they click. A lot with nothing
-                described has no figure and no panel — a bare dash that says why, and no *Bid this*.
-                *Bid this* is always drawn where it can act, never only on hover (#1515). */}
-            <span style={RECOMMENDED_CELL}>
-              <span style={RECOMMENDATION_CELL}>
-                {withBase(
-                  recommendedFair,
-                  lot.recommendation === null ? (
-                    <Tooltip content="Nothing described yet. Say what the lot holds and a recommendation follows.">
-                      <span style={MUTED_AMOUNT}>—</span>
-                    </Tooltip>
-                  ) : (
-                    // Opens even with no figure behind it: a described lot nothing could price is
-                    // precisely the one whose empty cell needs explaining, and the panel is where
-                    // the unanchored lines are counted.
-                    <BidRecommendationPopover
-                      collectionId={collectionId}
-                      lotId={lot.id}
-                      currency={lot.currency}
-                      onPickLevel={editable && !terminal ? bidLevel : undefined}
-                    >
-                      {recommendedFair === null ? (
-                        <span style={MUTED_AMOUNT}>—</span>
-                      ) : (
-                        <span style={PROMINENT_AMOUNT}>
-                          {recommendedFair}
-                          {/* The top of the range while a line's condition is not settled (#1623):
-                              shown, never bid — *Bid this* takes the low end. */}
-                          {recommendedFairHigh !== null && (
-                            <span style={{ ...MUTED_AMOUNT, fontSize: "0.8125rem" }}>–{recommendedFairHigh}</span>
-                          )}
-                        </span>
-                      )}
-                    </BidRecommendationPopover>
-                  )
-                )}
+            {/* Auction */}
+            <div style={FIGURE_BLOCK}>
+              <span style={BLOCK_HEAD}>
+                Auction <span style={BLOCK_CURRENCY}>{lot.currency}</span>
               </span>
-              {bidThis.level !== null && (
+              {/* What the lot stands at — the one field the daily loop writes. Once a result has
+                  been recorded (#354) that figure takes the cell instead: it is what the lot
+                  actually went for, and it is already what the all-in below is computed from. */}
+              {withBase(
+                shownBid,
                 <Tooltip
                   content={
-                    bidThisDone ? "Your bid is already the recommended one" : bidThis.hint
+                    lot.finalPrice !== null
+                      ? lot.outcome === "won"
+                        ? `What you paid for this lot, ${formatInstant(lot.endsAt)}`
+                        : `What this lot went for, ${formatInstant(lot.endsAt)}`
+                      : lot.checkedAt
+                        ? `Checked ${formatInstant(lot.checkedAt)}`
+                        : "What the lot stands at now"
                   }
                 >
-                  <button
-                    type="button"
-                    // `aria-disabled`, not `disabled`: a disabled button receives no hover, and the
-                    // hint saying why it has nothing to do is the whole point of keeping it drawn.
-                    aria-disabled={bidThisDone}
-                    onClick={() => {
-                      if (!bidThisDone) bidLevel("fair", bidThis.level!);
-                    }}
-                    style={{
-                      ...BID_THIS,
-                      ...(bidThisDone
-                        ? {
-                            cursor: "default",
-                            color: "var(--color-text-muted)",
-                            borderColor: "var(--color-border)",
-                          }
-                        : null),
-                    }}
-                  >
-                    Bid this
-                  </button>
-                </Tooltip>
-              )}
-            </span>
-
-            <span style={GRID_LABEL}>all-in</span>
-            {withBase(
-              lot.allIn,
-              <Tooltip content="The current bid plus the seller's premium. Shipping is added once, on the sale.">
-                <span
-                  // The bid line's own colour, muted weight — one block, one verdict.
-                  style={{ ...MUTED_AMOUNT, color: auctionColor ?? "var(--color-text-muted)" }}
-                >
-                  {lot.allIn ?? "—"}
-                </span>
-              </Tooltip>
-            )}
-            {/* *My bid*'s **all-in** side, editable for the same reason: naming what you are
-                willing to have the lot cost is another way of naming the bid. What is stored is
-                still the hammer price. */}
-            {withBase(
-              myAllIn,
-              <Tooltip content="What the bid you placed would cost you. Type a total here to set the bid from it instead.">
-                <span>
-                  <InlineText
-                    value={myAllIn ?? ""}
-                    placeholder="0.00"
-                    inputType="amount"
-                    selectOnEdit
-                    editable={editable && !terminal}
-                    isPending={isPending}
-                    onSave={applyMyAllIn}
-                    display={
-                      <span style={{ ...MUTED_AMOUNT, color: mineColor ?? "var(--color-text-muted)" }}>
-                        {myAllIn ?? "—"}
-                      </span>
-                    }
-                  />
-                </span>
-              </Tooltip>,
-              { onSaveBase: applyMyAllIn, editable: editable && !terminal }
-            )}
-            {/* The secondary line (#1515): what is left of the recommendation at the current price,
-                then the catalogue value — which matters far less than the recommendation and so is
-                a note, not a column. The catalogue headroom is in its hover hint, and the catalogue
-                is still the way in to the composition editor, one click from the row. */}
-            <span style={{ ...RECOMMENDED_NOTE, justifySelf: "start" }}>
-              {recommendedHeadroom !== null && (
-                <>
-                  <Tooltip content="The recommended figure less what this lot costs at the current bid, the seller's premium included. Shipping is added once, on the sale.">
-                    <span
-                      style={{
-                        color:
-                          Number(recommendedHeadroom) < 0
-                            ? "var(--color-error)"
-                            : "var(--color-success)",
+                  <span>
+                    <InlineText
+                      value={currentBid ?? ""}
+                      placeholder="0.00"
+                      inputType="amount"
+                      selectOnEdit
+                      editable={editable && !terminal}
+                      isPending={isPending}
+                      onSave={(next) => {
+                        setPendingBid({ value: formatAmountInput(next) || null, was: lot.currentBid });
+                        onSetBid(lot, next);
                       }}
+                      display={
+                        lot.finalPrice !== null ? (
+                          // The result, uncoloured: leading and outbid are positions in a race that
+                          // is over.
+                          <span style={AMOUNT}>{lot.finalPrice}</span>
+                        ) : currentBid === null ? (
+                          // Nothing bid yet: what the lot opens at, muted — nobody is committed to it.
+                          <span style={MUTED_AMOUNT}>
+                            {lot.startingPrice === null ? "—" : `from ${lot.startingPrice}`}
+                          </span>
+                        ) : (
+                          <span style={{ ...AMOUNT, color: auctionColor }}>{currentBid}</span>
+                        )
+                      }
+                    />
+                  </span>
+                </Tooltip>,
+                { headline: true }
+              )}
+              {lot.allIn !== null &&
+                withBase(
+                  lot.allIn,
+                  <Tooltip content="The current bid plus the seller's premium. Shipping is added once, on the sale.">
+                    <span
+                      // The bid line's own colour, muted weight — one block, one verdict.
+                      style={{ ...ALL_IN_LINE, color: auctionColor ?? "var(--color-text-muted)" }}
                     >
-                      {Number(recommendedHeadroom) < 0
-                        ? `${recommendedHeadroom.replace(/^-/, "")} over`
-                        : `${recommendedHeadroom}${recommendedHeadroomHigh !== null ? `–${recommendedHeadroomHigh}` : ""} left`}
+                      all-in {lot.allIn}
                     </span>
                   </Tooltip>
-                  {" · "}
-                </>
-              )}
-              {/* A lot marked not stamps (#1624) has no contents to describe and no catalogue
-                  value, so the way in to the composition editor gives way to saying so. */}
-              {lot.notStamps ? (
-                <span>no catalogue value</span>
-              ) : (
-                <Tooltip
-                  content={catalogHint(
-                    lot,
-                    baseAmounts === "full"
-                      ? formatBase(lot.catalogValue, lot.baseRate, lot.baseCurrency)
-                      : null
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onEditComposition(lot)}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      padding: 0,
-                      cursor: "pointer",
-                      font: "inherit",
-                      color: "inherit",
-                    }}
-                  >
-                    {lot.catalogValue === null ? (
-                      <span style={{ color: "var(--color-accent)", textDecoration: "underline" }}>
-                        {lot.lineCount === 0 ? "+ contents" : "+ catalog value"}
-                      </span>
-                    ) : (
-                      <>
-                        catalogue{" "}
-                        <span
-                          // The one vocabulary for *inferred, not recorded* (#238): a `~` and italics.
-                          style={lot.catalogUncertain ? { fontStyle: "italic" } : undefined}
-                        >
-                          {lot.catalogUncertain ? "~" : ""}
-                          {lot.catalogValue}
-                          {lot.catalogValueHigh !== null ? `–${lot.catalogValueHigh}` : ""}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                </Tooltip>
-              )}
-            </span>
+                )}
+            </div>
 
-            {/* A ceiling **set apart** from the bid (#1515), under it — the only ceiling the row
-                shows, because one that follows the bid is the bid's own all-in, already on screen.
-                Amber with *My bid* when the bid costs more than it; editable in place, and cleared
-                — blank, or *Clear ceiling* — it follows the bid again. */}
-            {maxBid !== null && (
-              <>
-                <span style={GRID_LABEL}>ceiling</span>
-                <span />
-                {withBase(
+            {/* My bid — what you have placed at the platform. */}
+            <div style={FIGURE_BLOCK}>
+              <span style={BLOCK_HEAD}>My bid</span>
+              {withBase(
+                myBid,
+                <Tooltip
+                  content={
+                    lot.myBidOverCeiling
+                      ? "All-in, the bid you placed costs more than the ceiling you set apart"
+                      : lot.standing === "leading"
+                        ? "Your bid still covers the current price"
+                        : lot.standing === "outbid"
+                          ? "The price has passed the bid you placed"
+                          : "What you have placed at the platform. Your ceiling follows it unless you set one apart."
+                  }
+                >
+                  <span>
+                    <InlineText
+                      value={myBid ?? ""}
+                      placeholder="0.00"
+                      inputType="amount"
+                      selectOnEdit
+                      editable={editable && !terminal}
+                      isPending={isPending}
+                      onSave={applyMyBid}
+                      display={
+                        myBid === null ? (
+                          <span style={MUTED_AMOUNT}>—</span>
+                        ) : (
+                          <span style={{ ...AMOUNT, color: mineColor }}>{myBid}</span>
+                        )
+                      }
+                    />
+                  </span>
+                </Tooltip>,
+                { onSaveBase: applyMyBid, editable: editable && !terminal }
+              )}
+              {/* *My bid*'s **all-in** side, editable for the same reason: naming what you are
+                  willing to have the lot cost is another way of naming the bid. With no bid it is
+                  a way in only, so it shows while the row is hovered. */}
+              {(myAllIn !== null || (editable && !terminal)) && (
+                <span style={hiddenUnless(myAllIn !== null || hovered)}>
+                  {withBase(
+                    myAllIn,
+                    <Tooltip content="What the bid you placed would cost you. Type a total here to set the bid from it instead.">
+                      <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.25rem" }}>
+                        <span style={{ ...ALL_IN_LINE, color: mineColor ?? "var(--color-text-muted)" }}>
+                          all-in
+                        </span>
+                        <InlineText
+                          value={myAllIn ?? ""}
+                          placeholder="0.00"
+                          inputType="amount"
+                          selectOnEdit
+                          editable={editable && !terminal}
+                          isPending={isPending}
+                          onSave={applyMyAllIn}
+                          display={
+                            <span style={{ ...ALL_IN_LINE, color: mineColor ?? "var(--color-text-muted)" }}>
+                              {myAllIn ?? "—"}
+                            </span>
+                          }
+                        />
+                      </span>
+                    </Tooltip>,
+                    { onSaveBase: applyMyAllIn, editable: editable && !terminal }
+                  )}
+                </span>
+              )}
+            </div>
+
+            {/* Ceiling — one set apart from the bid (#1515), editable in place and amber with
+                *My bid* when the bid costs more than it; cleared — blank, or *Clear ceiling* — it
+                follows the bid again, which is what the muted line says. */}
+            <div style={FIGURE_BLOCK}>
+              <span style={BLOCK_HEAD}>Ceiling</span>
+              {maxBid !== null ? (
+                withBase(
                   maxBid,
                   <Tooltip
                     content={
@@ -1477,10 +1346,8 @@ export function AuctionLotRow({
                         display={
                           <span
                             style={{
-                              ...MUTED_AMOUNT,
-                              color: lot.myBidOverCeiling
-                                ? "var(--color-warning)"
-                                : "var(--color-text-secondary)",
+                              ...AMOUNT,
+                              color: lot.myBidOverCeiling ? "var(--color-warning)" : undefined,
                             }}
                           >
                             {maxBid}
@@ -1490,45 +1357,154 @@ export function AuctionLotRow({
                     </span>
                   </Tooltip>,
                   { onSaveBase: applyMaxBid, editable }
+                )
+              ) : (
+                <Tooltip content="Your ceiling follows your bid: its all-in is the most this lot may cost you. Set one apart from the ⋮ menu.">
+                  <span style={MUTED_AMOUNT}>{myBid === null ? "—" : "= my bid"}</span>
+                </Tooltip>
+              )}
+            </div>
+
+            {/* Recommended — what the lot is worth **bidding**: the `fair` figure, all-in, from
+                recorded results where there are any and catalogue × the learned ratio where there
+                are not (#511). The figure is the way in to the evidence. A lot with nothing
+                described has no figure and no panel — a bare dash that says why, and no *Bid this*.
+                *Bid this* is always drawn where it can act, never only on hover (#1515). */}
+            <div style={FIGURE_BLOCK}>
+              <span style={BLOCK_HEAD}>Recommended</span>
+              <span style={RECOMMENDATION_CELL}>
+                {withBase(
+                  recommendedFair,
+                  lot.recommendation === null ? (
+                    <Tooltip content="Nothing described yet. Say what the lot holds and a recommendation follows.">
+                      <span style={MUTED_AMOUNT}>—</span>
+                    </Tooltip>
+                  ) : (
+                    // Opens even with no figure behind it: a described lot nothing could price is
+                    // precisely the one whose empty cell needs explaining.
+                    <BidRecommendationPopover
+                      collectionId={collectionId}
+                      lotId={lot.id}
+                      currency={lot.currency}
+                      onPickLevel={editable && !terminal ? bidLevel : undefined}
+                    >
+                      {recommendedFair === null ? (
+                        <span style={MUTED_AMOUNT}>—</span>
+                      ) : (
+                        <span style={PROMINENT_AMOUNT}>
+                          {recommendedFair}
+                          {/* The top of the range while a line's condition is not settled (#1623):
+                              shown, never bid — *Bid this* takes the low end. */}
+                          {recommendedFairHigh !== null && (
+                            <span style={{ ...MUTED_AMOUNT, fontSize: "0.8125rem" }}>–{recommendedFairHigh}</span>
+                          )}
+                        </span>
+                      )}
+                    </BidRecommendationPopover>
+                  )
                 )}
-                <span />
-              </>
-            )}
+              </span>
+              {/* The secondary line (#1515): what is left of the recommendation at the current
+                  price, then the catalogue value — the way in to the composition editor. */}
+              <span style={RECOMMENDED_NOTE}>
+                {recommendedHeadroom !== null && (
+                  <>
+                    <Tooltip content="The recommended figure less what this lot costs at the current bid, the seller's premium included. Shipping is added once, on the sale.">
+                      <span
+                        style={{
+                          color:
+                            Number(recommendedHeadroom) < 0
+                              ? "var(--color-error)"
+                              : "var(--color-success)",
+                        }}
+                      >
+                        {Number(recommendedHeadroom) < 0
+                          ? `${recommendedHeadroom.replace(/^-/, "")} over`
+                          : `${recommendedHeadroom}${recommendedHeadroomHigh !== null ? `–${recommendedHeadroomHigh}` : ""} left`}
+                      </span>
+                    </Tooltip>
+                    {" · "}
+                  </>
+                )}
+                {/* A lot marked not stamps (#1624) has no contents to describe and no catalogue
+                    value, so the way in to the composition editor gives way to saying so. */}
+                {lot.notStamps ? (
+                  <span>no catalogue value</span>
+                ) : (
+                  <Tooltip
+                    content={catalogHint(
+                      lot,
+                      baseAmounts === "full"
+                        ? formatBase(lot.catalogValue, lot.baseRate, lot.baseCurrency)
+                        : null
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onEditComposition(lot)}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        cursor: "pointer",
+                        font: "inherit",
+                        color: "inherit",
+                      }}
+                    >
+                      {lot.catalogValue === null ? (
+                        <span style={{ color: "var(--color-accent)", textDecoration: "underline" }}>
+                          {lot.lineCount === 0 ? "+ contents" : "+ catalog value"}
+                        </span>
+                      ) : (
+                        <>
+                          catalogue{" "}
+                          <span
+                            // The one vocabulary for *inferred, not recorded* (#238): a `~` and italics.
+                            style={lot.catalogUncertain ? { fontStyle: "italic" } : undefined}
+                          >
+                            {lot.catalogUncertain ? "~" : ""}
+                            {lot.catalogValue}
+                            {lot.catalogValueHigh !== null ? `–${lot.catalogValueHigh}` : ""}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </Tooltip>
+                )}
+              </span>
+              {bidThis.level !== null && (
+                <Tooltip
+                  content={bidThisDone ? "Your bid is already the recommended one" : bidThis.hint}
+                >
+                  <button
+                    type="button"
+                    // `aria-disabled`, not `disabled`: a disabled button receives no hover, and the
+                    // hint saying why it has nothing to do is the whole point of keeping it drawn.
+                    aria-disabled={bidThisDone}
+                    onClick={() => {
+                      if (!bidThisDone) bidLevel("fair", bidThis.level!);
+                    }}
+                    style={{
+                      ...BID_THIS,
+                      marginTop: "0.25rem",
+                      ...(bidThisDone
+                        ? {
+                            cursor: "default",
+                            color: "var(--color-text-muted)",
+                            borderColor: "var(--color-border)",
+                          }
+                        : null),
+                    }}
+                  >
+                    Bid this
+                  </button>
+                </Tooltip>
+              )}
+            </div>
           </div>
 
-          {/* Fixed width for the same reason: "in 3 days" and "in 368 days" must not shunt the
-              actions button left and right from row to row. *Close the lot* (#2677) stacks **under**
-              the time rather than beside it, inside the same width, so a row carrying it lines its
-              figures up with one that does not. */}
-          <div
-            style={{
-              width: "8.5rem",
-              flexShrink: 0,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-end",
-              gap: "0.25rem",
-            }}
-          >
-            <Tooltip content={`Closes ${formatInstant(lot.endsAt)}`}>
-              <span
-                style={{
-                  fontSize: "0.8125rem",
-                  whiteSpace: "nowrap",
-                  ...CLOSING_STYLE[urgency],
-                }}
-              >
-                {hasClosed ? "closed " : "closes "}
-                {formatRelative(lot.endsAt, now)}
-              </span>
-            </Tooltip>
-            {/* The menu's own entry, by the same door — the entry stays in the ⋮ as well. */}
-            {editable && closesFromRow({ status: lot.status, endsAt: new Date(lot.endsAt) }, now) && (
-              <button type="button" onClick={outcome.openClose} style={CLOSE_THIS}>
-                Close the lot
-              </button>
-            )}
-          </div>
+          {/* The actions keep the far edge. */}
+          <div style={{ marginLeft: "auto" }} />
           {/* The busiest menu of the set on the densest row, so the promotion is **two** icons and
               they are the watchlist pass itself: check the listing, then either type the new figure
               into the row — already inline, which is why no bid-fill entry is promoted — or say the
