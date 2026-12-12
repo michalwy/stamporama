@@ -238,6 +238,9 @@ import {
   needsConditionNames,
 } from "./colnect-market";
 import type { OfferColnectMarket } from "./colnect-market-rules";
+import { colnectPricingFacts } from "./pricing-facts";
+import type { ColnectPricingState } from "./pricing-strategy";
+import { offersInColnectState, type ListingColnectFilter } from "./listing-colnect-filter";
 
 // Server-side domain logic for **offer-owned composition** (ADR-0013, supersedes ADR-0012 §1–§2).
 // An `Offer` is a listing on one platform that **owns its composition directly**: it holds N
@@ -4498,6 +4501,9 @@ export interface PrepareOfferFilters {
    *  still without one (`missing`) — the ready gate's `missing-catalog-id`, the row's *N unlinked*
    *  chip (#2810). */
   links?: "linked" | "missing";
+  /** Only offers on Colnect whose Colnect price is in this state (#3041) — the state a pricing
+   *  strategy reads (`colnectPricingFacts`), asked of every offer the other filters hold. */
+  colnect?: ListingColnectFilter;
   /** Which states the page holds (#2811): the Listing screen's Preparing / Ready / Both tabs.
    *  `preparing` alone when not given — the Prepare screen's own question. */
   states?: PrepareListState[];
@@ -4664,6 +4670,12 @@ export async function listPreparingOffers(
     const missing = await offersMissingCatalogIds(collectionId, noYear);
     links = { id: filters.links === "missing" ? { in: [...missing] } : { notIn: [...missing] } };
   }
+  // The Colnect price state (#3041), like the links: not a column, so asked of every offer the other
+  // filters hold, and narrowed to by id.
+  if (filters.colnect) {
+    const states = await offersColnectStates(collectionId, { AND: [noYear, links] });
+    links = { AND: [links, { id: { in: offersInColnectState(states, filters.colnect) } }] };
+  }
   const anyState: Prisma.OfferWhereInput = {
     AND: [prepareOfferWhere(collectionId, { ...filters, states: allStates }), links],
   };
@@ -4773,6 +4785,60 @@ async function offersMissingCatalogIds(collectionId: string, where: Prisma.Offer
     }
   }
   return missing;
+}
+
+/**
+ * The Colnect state of each of these offers that is on Colnect (#3041), keyed by id — what its
+ * Listing row's Colnect column says and what a pricing strategy reads (`colnectPricingFacts`), from
+ * the same parts the row is built from: the items each stamp is listed under, the ready gate's two
+ * link reasons and the stored read. Only the sets and the read are loaded, never a valuation, as
+ * {@link offersMissingCatalogIds} does.
+ */
+async function offersColnectStates(
+  collectionId: string,
+  where: Prisma.OfferWhereInput
+): Promise<Map<string, ColnectPricingState>> {
+  const offers = await prisma.offer.findMany({
+    where: { AND: [where, { platform: { platformModule: COLNECT_PLATFORM_MODULE } }] },
+    select: {
+      id: true,
+      currency: true,
+      colnectMarketRead: true,
+      colnectMarketReadAt: true,
+      platform: { select: { marketPriceStep: true } },
+      sets: { select: LISTING_SETS_SELECT, orderBy: OFFER_SETS_ORDER_BY },
+    },
+  });
+  const states = new Map<string, ColnectPricingState>();
+  if (offers.length === 0) return states;
+  const [labeller, conditionMap] = await Promise.all([
+    makeOfferLabeller(collectionId),
+    loadColnectConditionMap(collectionId),
+  ]);
+  const catalogIds = await resolveSetCatalogItemIds(
+    collectionId,
+    offers.flatMap((o) => o.sets),
+    COLNECT_PLATFORM_MODULE,
+    labeller
+  );
+  const inputs = offers.map((offer) => ({
+    offer,
+    input: {
+      platformItems: platformItemsFor(offer.sets, labeller, conditionMap, catalogIds),
+      read: offer.colnectMarketRead,
+      readAt: offer.colnectMarketReadAt,
+      step: offer.platform.marketPriceStep?.toFixed(2) ?? null,
+      currency: offer.currency,
+    },
+  }));
+  const names = inputs.some(({ input }) => needsConditionNames(input))
+    ? await loadConditionNamesByGrade(collectionId)
+    : new Map<string, string[]>();
+  for (const { offer, input } of inputs) {
+    const blockers = listingBlockersFor(offer.sets, COLNECT_PLATFORM_MODULE, labeller, conditionMap, catalogIds, "ready");
+    states.set(offer.id, colnectPricingFacts(buildOfferColnectMarket(input, names), blockers).state);
+  }
+  return states;
 }
 
 /** A Prepare row's ready gate (#311/#636/#1665/#1805), from its parts — one assembly for the row
@@ -5196,6 +5262,53 @@ export async function applyFigurePrices(
     }
   }
   return { succeeded, skipped, raised };
+}
+
+/**
+ * *Clear prices* on the Listing screen (#3041, the owner 2026-12-12): each of these offers being
+ * prepared loses its stated price — the asking price of a quick buy, the starting price of an auction
+ * (#449) — through {@link patchOffer}, as emptying the row's price field does, so a batch can be priced
+ * again from nothing. Only the app's figure changes; nothing is sent anywhere. A Ready offer keeps its
+ * price (a ready offer must have one, #336) and is named, as is one with no price to clear; refusals
+ * are collected per offer (#323), never thrown for the batch.
+ */
+export async function clearOfferPrices(
+  ownerId: string,
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<{ succeeded: string[]; skipped: { offerId: string; message: string }[] }> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const offers = await prisma.offer.findMany({
+    where: { id: { in: [...offerIds] }, collectionId },
+    select: { id: true, state: true, listingType: true, price: true, startingPrice: true },
+  });
+  const found = new Map(offers.map((o) => [o.id, o]));
+  const succeeded: string[] = [];
+  const skipped: { offerId: string; message: string }[] = [];
+  for (const offerId of offerIds) {
+    const offer = found.get(offerId);
+    if (!offer || (offer.state !== "preparing" && offer.state !== "ready")) {
+      skipped.push({ offerId, message: "Not being prepared any more." });
+      continue;
+    }
+    const listingType = offer.listingType as OfferListingType;
+    const auction = isAuctionListing(listingType);
+    if (!pricingReadyFor(listingType, "ready", offer.price.toFixed(2), offer.startingPrice?.toFixed(2) ?? null)) {
+      skipped.push({ offerId, message: `Has no ${auction ? "starting price" : "price"} to clear.` });
+      continue;
+    }
+    if (offer.state === "ready") {
+      skipped.push({ offerId, message: "Ready offers keep their price — send it back to Preparing to clear it." });
+      continue;
+    }
+    try {
+      await patchOffer(ownerId, offerId, auction ? { startingPrice: null } : { price: "0.00" });
+      succeeded.push(offerId);
+    } catch (e) {
+      skipped.push({ offerId, message: e instanceof Error ? e.message : "Failed to clear the price." });
+    }
+  }
+  return { succeeded, skipped };
 }
 
 /** {@link applyFigurePrices} at the Estimated value — *Use estimated price* everywhere it is offered. */

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ListingColnectFilter } from "@/lib/listing-colnect-filter";
 import {
   useInfiniteQuery,
   useQuery,
@@ -204,6 +205,8 @@ export interface PrepareFilters {
   noPrice?: boolean;
   /** Only the fully linked offers, or only those with an unlinked stamp (#2810). */
   links?: "linked" | "missing";
+  /** Only the offers on Colnect whose Colnect price is in this state (#3041). */
+  colnect?: ListingColnectFilter;
   /** The Listing screen's tab (#2811); Preparing when not given. */
   tab?: ListingTab;
   /** The rail's year value — one year, `none` or a span (#2811). */
@@ -237,6 +240,7 @@ export async function fetchPrepareOffersPage(
   if (filters.areaIds?.length) params.set("areaIds", filters.areaIds.join(","));
   if (filters.noPrice) params.set("noPrice", "1");
   if (filters.links) params.set("links", filters.links);
+  if (filters.colnect) params.set("colnect", filters.colnect);
   if (filters.tab && filters.tab !== "preparing") params.set("state", filters.tab);
   if (filters.year) params.set("year", filters.year);
   const res = await fetch(`/api/collections/${collectionId}/offers/prepare?${params.toString()}`);

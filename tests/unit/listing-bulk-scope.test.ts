@@ -123,3 +123,26 @@ describe("what the collector is asked (#3029)", () => {
     );
   });
 });
+
+describe("Clear prices (#3041)", () => {
+  it("reaches only offers being prepared that have a price", () => {
+    const offers = [
+      offer("o1", { price: "2.00" }),
+      offer("o2", { price: "2.00", state: "ready" }),
+      offer("o3"),
+      offer("o4", { listingType: "auction", startingPrice: "1.00" } as Partial<Offer>),
+    ];
+    assert.deepEqual(
+      listingBulkTargets("clear", offers).map((o) => o.id),
+      ["o1", "o4"]
+    );
+  });
+
+  it("asks first over ticked rows too, saying how many of them it reaches", () => {
+    const c = listingBulkConfirm("clear", 3, 5, "ticked");
+    assert.equal(c.title, "Clear prices for 3 offers?");
+    assert.match(c.message, /^3 of the 5 offers ticked are being prepared and have a price\./);
+    assert.match(c.message, /nothing is sent to Colnect/);
+    assert.doesNotMatch(c.message, /Nothing is ticked/);
+  });
+});
