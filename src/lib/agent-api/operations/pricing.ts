@@ -139,7 +139,7 @@ export const createPricingStrategyOperation: Operation = {
   method: "POST",
   path: "/pricing-strategies",
   description:
-    "Save a new pricing strategy under a name — the rules by which offers are priced from their figures (catalogue, estimated, market, cost, Colnect lowest and median). The collection's first strategy becomes its default. Try it with `preview_offer_pricing` before applying it.",
+    "Save a new pricing strategy under a name — the rules by which offers are priced from their figures (catalogue, estimated, market, cost, Colnect lowest, 2nd lowest and median). The collection's first strategy becomes its default. Try it with `preview_offer_pricing` before applying it.",
   writes: true,
   parameters: [
     {

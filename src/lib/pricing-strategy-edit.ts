@@ -7,8 +7,11 @@
 // the document it was given, so a stale click changes nothing rather than throwing at the screen.
 
 import {
+  COLNECT_QUESTIONS,
+  COLNECT_QUESTION_LABEL,
   COMPARE_OPS,
   COMPARE_OP_LABEL,
+  DEFAULT_OUTLIER_PERCENT,
   minimumFloorStep,
   newPricingNodeId,
   parsePricingStrategy,
@@ -16,6 +19,7 @@ import {
   PRICING_FIGURE_LABEL,
   PRICING_LIMITS,
   pricingNodes,
+  type ColnectQuestion,
   type CompareOp,
   type CompareOperand,
   type PriceChange,
@@ -156,6 +160,7 @@ export type PricingBranch = "yes" | "no";
  *  kinds of question, so a block is picked by what it is about and refined once it stands. */
 export const QUESTION_BLOCKS: readonly { key: string; label: string; test: PricingTest }[] = [
   { key: "colnect", label: "Colnect market is…", test: { kind: "colnect", is: "no-offers" } },
+  { key: "outlier", label: "Colnect lowest is an outlier", test: { kind: "outlier", percent: DEFAULT_OUTLIER_PERCENT } },
   {
     key: "compare",
     label: "Compare two figures",
@@ -259,9 +264,39 @@ export const QUESTION_SUBJECT_LABEL: Record<QuestionSubject, string> = {
 };
 
 export function questionSubject(test: PricingTest): QuestionSubject {
-  if (test.kind === "colnect") return "colnect";
+  if (test.kind === "colnect" || test.kind === "outlier") return "colnect";
   if (test.kind === "offer") return "offer";
   return test.kind === "compare" ? test.left : test.figure;
+}
+
+/** What can be asked of the Colnect market: one of its states, or whether its lowest is an outlier
+ *  (#3039). */
+export type ColnectAsked = ColnectQuestion | "outlier";
+
+export const COLNECT_ASKED: readonly ColnectAsked[] = [...COLNECT_QUESTIONS, "outlier"];
+
+export const COLNECT_ASKED_LABEL: Record<ColnectAsked, string> = {
+  ...COLNECT_QUESTION_LABEL,
+  outlier: "has an outlying lowest",
+};
+
+/** Which of the Colnect market's questions this one is; null for a question about something else. */
+export function colnectAsked(test: PricingTest): ColnectAsked | null {
+  if (test.kind === "colnect") return test.is;
+  return test.kind === "outlier" ? "outlier" : null;
+}
+
+/** A Colnect question after what is asked of the market was changed. An outlier question starts at
+ *  the owner's default, half of the other offers' median. */
+export function withColnectAsked(test: PricingTest, asked: ColnectAsked): PricingTest {
+  if (asked === "outlier") return test.kind === "outlier" ? test : { kind: "outlier", percent: DEFAULT_OUTLIER_PERCENT };
+  return { kind: "colnect", is: asked };
+}
+
+/** A typed outlier threshold: a percentage above 0 and at most 100, or null. */
+export function typedOutlierPercent(text: string): string | null {
+  const value = typedDecimal(text);
+  return value !== null && Number(value) <= 100 ? value : null;
 }
 
 /** What can be asked of a figure: the four comparisons, and whether it is there at all. */

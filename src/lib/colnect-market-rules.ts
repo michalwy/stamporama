@@ -273,6 +273,12 @@ export interface MarketRow {
   groups: MarketDotGroup[];
   lowest: string | null;
   median: string | null;
+  /** The second-cheapest listing (#3039) — the next offer up, which may ask what the lowest does;
+   *  null with fewer than two listings. */
+  secondLowest: string | null;
+  /** The median of every listing but the cheapest (#3039) — what an outlying lowest is measured
+   *  against; null with fewer than two such listings, when no lowest is an outlier. */
+  othersMedian: string | null;
   /** Where the two marks sit on the axis, null with no listings. */
   lowestPosition: number | null;
   medianPosition: number | null;
@@ -506,6 +512,7 @@ export function colnectMarketView(
       const mine = (grade !== null && conditionNames.get(grade)) || [];
       const lowest = sorted.length ? fromCents(sorted[0]) : null;
       const median = sorted.length ? fromCents(medianCents(sorted)) : null;
+      const others = sorted.slice(1);
       return {
         key,
         name: mine.length > 0 ? mine.join(" / ") : (label ?? key),
@@ -522,6 +529,8 @@ export function colnectMarketView(
         groups: groupByPrice(listed, at),
         lowest,
         median,
+        secondLowest: others.length > 0 ? fromCents(others[0]) : null,
+        othersMedian: others.length >= 2 ? fromCents(medianCents(others)) : null,
         lowestPosition: lowest === null ? null : at(lowest),
         medianPosition: median === null ? null : at(median),
         count: listed.length,
@@ -665,6 +674,9 @@ export interface MarketHeadlineRow {
   colnectGrade: string | null;
   lowest: string | null;
   median: string | null;
+  /** {@link MarketRow.secondLowest} and {@link MarketRow.othersMedian} (#3039). */
+  secondLowest: string | null;
+  othersMedian: string | null;
   count: number;
   ownCount: number;
 }
@@ -699,6 +711,8 @@ export function colnectMarketHeadline(view: ColnectMarketView): MarketHeadlineIt
         colnectGrade: row.colnectGrade,
         lowest: row.lowest,
         median: row.median,
+        secondLowest: row.secondLowest,
+        othersMedian: row.othersMedian,
         count: row.count,
         ownCount: row.ownCount,
       })),
@@ -711,6 +725,9 @@ export interface MarketHeadlineTotal {
   lowest: string;
   /** The items' medians added up, 2-dp. */
   median: string;
+  /** The same items' second-lowest prices added up (#3039), 2-dp — null when one of them has a single
+   *  listing, since a sum missing a stamp would read lower than the lowest one. */
+  secondLowest: string | null;
   /** How many items the sums hold. */
   priced: number;
   /** How many items the offer has on Colnect. */
@@ -728,6 +745,7 @@ export function colnectMarketHeadlineTotal(items: readonly MarketHeadlineItem[])
   if (items.length < 2) return null;
   let lowest = 0;
   let median = 0;
+  let secondLowest: number | null = 0;
   let priced = 0;
   for (const item of items) {
     if (item.unread || item.rows.length !== 1) continue;
@@ -736,10 +754,17 @@ export function colnectMarketHeadlineTotal(items: readonly MarketHeadlineItem[])
     // In cents, so twenty prices add up to what they say.
     lowest += Math.round(Number(row.lowest) * 100);
     median += Math.round(Number(row.median) * 100);
+    secondLowest = secondLowest === null || row.secondLowest === null ? null : secondLowest + Math.round(Number(row.secondLowest) * 100);
     priced += 1;
   }
   if (priced === 0) return null;
-  return { lowest: (lowest / 100).toFixed(2), median: (median / 100).toFixed(2), priced, of: items.length };
+  return {
+    lowest: (lowest / 100).toFixed(2),
+    median: (median / 100).toFixed(2),
+    secondLowest: secondLowest === null ? null : (secondLowest / 100).toFixed(2),
+    priced,
+    of: items.length,
+  };
 }
 
 /**

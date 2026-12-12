@@ -21,6 +21,7 @@ const FIGURES = {
   estimated: "4.00",
   market: null,
   colnectLowest: "1.20",
+  colnectSecondLowest: null,
   colnectMedian: "1.50",
   cost: null,
   current: null,
@@ -141,6 +142,19 @@ describe("agentColnectMarket (#2984)", () => {
     });
   });
 
+  it("states the 2nd lowest and an outlying lowest (#3039)", () => {
+    const one = row({
+      facts: {
+        ...facts({ colnect: "every-stamp", figures: { ...FIGURES, colnectLowest: "0.06", colnectSecondLowest: "0.25" } }),
+        colnectStamps: [{ lowest: "0.06", othersMedian: "0.30" }],
+      },
+      colnectCoverage: { priced: 1, of: 1 },
+    });
+    const market = agentColnectMarket(one);
+    assert.deepEqual([market.lowest, market.secondLowest, market.lowestIsOutlier], ["0.06", "0.25", true]);
+    assert.equal(agentColnectMarket(row()).lowestIsOutlier, undefined);
+  });
+
   it("says no figure it does not have, and the per-item read only when asked", () => {
     const unread = row({
       facts: facts({ colnect: "not-read", figures: { ...FIGURES, colnectLowest: null, colnectMedian: null } }),
@@ -156,7 +170,7 @@ describe("agentColnectMarket (#2984)", () => {
         colnectId: "101",
         label: "Mi 1",
         unread: false,
-        rows: [{ name: "Used", colnectGrade: null, lowest: null, median: null, count: 0, ownCount: 0 }],
+        rows: [{ name: "Used", colnectGrade: null, lowest: null, median: null, secondLowest: null, count: 0, ownCount: 0 }],
       },
     ]).items;
     assert.deepEqual(items, [{ colnectId: "101", label: "Mi 1", conditions: [{ condition: "Used", offers: 0 }] }]);

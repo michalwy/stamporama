@@ -58,7 +58,14 @@ function market(
 
 describe("colnectPricingFacts", () => {
   it("is not-colnect for an offer on another platform", () => {
-    assert.deepEqual(colnectPricingFacts(null, []), { state: "not-colnect", lowest: null, median: null, coverage: null });
+    assert.deepEqual(colnectPricingFacts(null, []), {
+      state: "not-colnect",
+      lowest: null,
+      secondLowest: null,
+      median: null,
+      stamps: [],
+      coverage: null,
+    });
   });
 
   it("is not-linked while a stamp has no Colnect item, whatever was read for the others", () => {
@@ -88,7 +95,14 @@ describe("colnectPricingFacts", () => {
 
   it("is no-offers when a read stamp has none in the offer's condition", () => {
     const empty = colnectPricingFacts(market([target("1")], { "1": [] }), []);
-    assert.deepEqual(empty, { state: "no-offers", lowest: null, median: null, coverage: { priced: 0, of: 1 } });
+    assert.deepEqual(empty, {
+      state: "no-offers",
+      lowest: null,
+      secondLowest: null,
+      median: null,
+      stamps: [],
+      coverage: { priced: 0, of: 1 },
+    });
     // Offers in another condition are not offers for this one.
     const other = colnectPricingFacts(market([target("1")], { "1": [listing("9.00", { grade: MNH })] }), []);
     assert.equal(other.state, "no-offers");
@@ -99,7 +113,27 @@ describe("colnectPricingFacts", () => {
       market([target("1")], { "1": [listing("0.80"), listing("0.54"), listing("1.10"), listing("9.00", { grade: MNH })] }),
       []
     );
-    assert.deepEqual(out, { state: "every-stamp", lowest: "0.54", median: "0.80", coverage: { priced: 1, of: 1 } });
+    assert.deepEqual(out, {
+      state: "every-stamp",
+      lowest: "0.54",
+      secondLowest: "0.80",
+      median: "0.80",
+      stamps: [{ lowest: "0.54", othersMedian: "0.95" }],
+      coverage: { priced: 1, of: 1 },
+    });
+  });
+
+  it("gives the owner's example of an outlying lowest its 2nd lowest and the others' median (#3039)", () => {
+    const out = colnectPricingFacts(
+      market([target("1")], { "1": [listing("0.50"), listing("0.06"), listing("0.30"), listing("0.25"), listing("0.01", { own: true })] }),
+      []
+    );
+    assert.deepEqual([out.lowest, out.secondLowest, out.stamps], ["0.06", "0.25", [{ lowest: "0.06", othersMedian: "0.30" }]]);
+    // One offer has no second; two have a second but no median of others to measure against.
+    const one = colnectPricingFacts(market([target("1")], { "1": [listing("0.06")] }), []);
+    assert.deepEqual([one.secondLowest, one.stamps], [null, [{ lowest: "0.06", othersMedian: null }]]);
+    const two = colnectPricingFacts(market([target("1")], { "1": [listing("0.06"), listing("0.50")] }), []);
+    assert.deepEqual([two.secondLowest, two.stamps], ["0.50", [{ lowest: "0.06", othersMedian: null }]]);
   });
 
   it("leaves the collector's own listings out of the lowest", () => {
@@ -114,7 +148,18 @@ describe("colnectPricingFacts", () => {
       market([target("1"), target("2")], { "1": [listing("0.54"), listing("0.60")], "2": [listing("1.20")] }),
       []
     );
-    assert.deepEqual(out, { state: "every-stamp", lowest: "1.74", median: "1.77", coverage: { priced: 2, of: 2 } });
+    // Stamp 2 has a single offer, so the set has no 2nd lowest (#3039).
+    assert.deepEqual(out, {
+      state: "every-stamp",
+      lowest: "1.74",
+      secondLowest: null,
+      median: "1.77",
+      stamps: [
+        { lowest: "0.54", othersMedian: null },
+        { lowest: "1.20", othersMedian: null },
+      ],
+      coverage: { priced: 2, of: 2 },
+    });
   });
 
   it("is some-stamps when only part of a set has offers, with the part's sum", () => {
@@ -122,12 +167,29 @@ describe("colnectPricingFacts", () => {
       market([target("1"), target("2"), target("3")], { "1": [listing("0.54")], "2": [], "3": [listing("0.06")] }),
       []
     );
-    assert.deepEqual(out, { state: "some-stamps", lowest: "0.60", median: "0.60", coverage: { priced: 2, of: 3 } });
+    assert.deepEqual(out, {
+      state: "some-stamps",
+      lowest: "0.60",
+      secondLowest: null,
+      median: "0.60",
+      stamps: [
+        { lowest: "0.54", othersMedian: null },
+        { lowest: "0.06", othersMedian: null },
+      ],
+      coverage: { priced: 2, of: 3 },
+    });
   });
 
   it("is no-offers when no stamp of a set has any", () => {
     const out = colnectPricingFacts(market([target("1"), target("2")], { "1": [], "2": [] }), []);
-    assert.deepEqual(out, { state: "no-offers", lowest: null, median: null, coverage: { priced: 0, of: 2 } });
+    assert.deepEqual(out, {
+      state: "no-offers",
+      lowest: null,
+      secondLowest: null,
+      median: null,
+      stamps: [],
+      coverage: { priced: 0, of: 2 },
+    });
   });
 });
 
@@ -182,12 +244,14 @@ describe("pricingFactsOf", () => {
         estimated: "0.80",
         market: "0.95",
         colnectLowest: "0.54",
+        colnectSecondLowest: "0.70",
         colnectMedian: "0.62",
         cost: "0.00",
         current: "1.20",
       },
       colnect: "every-stamp",
       isSet: false,
+      colnectStamps: [{ lowest: "0.54", othersMedian: null }],
       colnectCoverage: { priced: 1, of: 1 },
     });
   });
@@ -200,6 +264,7 @@ describe("pricingFactsOf", () => {
       estimated: null,
       market: null,
       colnectLowest: null,
+      colnectSecondLowest: null,
       colnectMedian: null,
       cost: null,
       current: null,

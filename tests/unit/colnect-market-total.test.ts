@@ -14,7 +14,7 @@ function item(id: string, lowest: string | null, median: string | null, count = 
     colnectId: id,
     label: `Mi ${id}`,
     unread: false,
-    rows: [{ key: "u", name: "Used", colnectGrade: "U", lowest, median, count, ownCount: 0 }],
+    rows: [{ key: "u", name: "Used", colnectGrade: "U", lowest, median, secondLowest: null, othersMedian: null, count, ownCount: 0 }],
   };
 }
 
@@ -25,7 +25,8 @@ describe("colnectMarketHeadlineTotal (#2848)", () => {
       item("2", "0.01", "0.03"),
       item("3", "0.10", "0.20"),
     ]);
-    assert.deepEqual(total, { lowest: "0.12", median: "0.27", priced: 3, of: 3 });
+    // A stamp's 2nd lowest is not known here, so the sum of them is not either (#3039).
+    assert.deepEqual(total, { lowest: "0.12", median: "0.27", secondLowest: null, priced: 3, of: 3 });
   });
 
   it("leaves out a stamp with no offers, unread or in several conditions, and says how many count", () => {
@@ -39,7 +40,18 @@ describe("colnectMarketHeadlineTotal (#2848)", () => {
       { ...item("3", "5.00", "5.00"), unread: true },
       several,
     ]);
-    assert.deepEqual(total, { lowest: "0.25", median: "0.30", priced: 1, of: 4 });
+    assert.deepEqual(total, { lowest: "0.25", median: "0.30", secondLowest: null, priced: 1, of: 4 });
+  });
+
+  it("adds up the stamps' 2nd lowest, and has none when a stamp the sum holds has a single offer (#3039)", () => {
+    const withSecond = (id: string, lowest: string, second: string | null): MarketHeadlineItem => {
+      const base = item(id, lowest, lowest);
+      return { ...base, rows: [{ ...base.rows[0], secondLowest: second }] };
+    };
+    assert.equal(colnectMarketHeadlineTotal([withSecond("1", "0.06", "0.25"), withSecond("2", "0.10", "0.15")])?.secondLowest, "0.40");
+    assert.equal(colnectMarketHeadlineTotal([withSecond("1", "0.06", "0.25"), withSecond("2", "0.10", null)])?.secondLowest, null);
+    // A stamp with no offers is no part of the sums, so it does not take the 2nd lowest away.
+    assert.equal(colnectMarketHeadlineTotal([withSecond("1", "0.06", "0.25"), item("2", null, null, 0)])?.secondLowest, "0.25");
   });
 
   it("is nothing for one stamp, or when no stamp has a figure", () => {
@@ -50,8 +62,8 @@ describe("colnectMarketHeadlineTotal (#2848)", () => {
 
 describe("isPartialHeadlineTotal (#2885)", () => {
   it("is true only when the sum covers fewer stamps than the offer has", () => {
-    assert.equal(isPartialHeadlineTotal({ lowest: "0.60", median: "0.60", priced: 1, of: 4 }), true);
-    assert.equal(isPartialHeadlineTotal({ lowest: "0.30", median: "0.30", priced: 2, of: 2 }), false);
+    assert.equal(isPartialHeadlineTotal({ lowest: "0.60", median: "0.60", secondLowest: null, priced: 1, of: 4 }), true);
+    assert.equal(isPartialHeadlineTotal({ lowest: "0.30", median: "0.30", secondLowest: null, priced: 2, of: 2 }), false);
     assert.equal(isPartialHeadlineTotal(null), false);
   });
 });

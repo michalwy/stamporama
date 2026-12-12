@@ -1,8 +1,6 @@
 "use client";
 
 import {
-  COLNECT_QUESTIONS,
-  COLNECT_QUESTION_LABEL,
   OFFER_QUESTIONS,
   OFFER_QUESTION_LABEL,
   PRICING_FIGURES,
@@ -11,6 +9,9 @@ import {
   type PricingTest,
 } from "@/lib/pricing-strategy";
 import {
+  COLNECT_ASKED,
+  COLNECT_ASKED_LABEL,
+  colnectAsked,
   compareRightFigures,
   figureQuestion,
   FIGURE_QUESTIONS,
@@ -18,8 +19,11 @@ import {
   QUESTION_SUBJECT_LABEL,
   questionSubject,
   typedDecimal,
+  typedOutlierPercent,
+  withColnectAsked,
   withFigureQuestion,
   withQuestionSubject,
+  type ColnectAsked,
   type FigureQuestion,
   type QuestionSubject,
 } from "@/lib/pricing-strategy-edit";
@@ -61,13 +65,27 @@ export function PricingQuestionEditor({
         groups={SUBJECT_GROUPS}
         figure={subject !== "colnect" && subject !== "offer"}
       />
-      {test.kind === "colnect" && (
-        <TokenSelect
+      {(test.kind === "colnect" || test.kind === "outlier") && (
+        <TokenSelect<ColnectAsked>
           label="What is asked of the Colnect market"
-          value={test.is}
-          onChange={(is) => onChange({ kind: "colnect", is })}
-          choices={COLNECT_QUESTIONS.map((q) => ({ value: q, label: COLNECT_QUESTION_LABEL[q] }))}
+          value={colnectAsked(test) ?? "no-offers"}
+          onChange={(asked) => onChange(withColnectAsked(test, asked))}
+          choices={COLNECT_ASKED.map((q) => ({ value: q, label: COLNECT_ASKED_LABEL[q] }))}
         />
+      )}
+      {test.kind === "outlier" && (
+        // The lowest is an outlier below this share of the median of the other offers (#3039).
+        <>
+          <span style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>below</span>
+          <DecimalField
+            label="The share of the other offers' median the lowest is an outlier below"
+            kind="number"
+            value={test.percent}
+            parse={(text) => typedOutlierPercent(text) ?? undefined}
+            onCommit={(percent) => onChange({ kind: "outlier", percent })}
+          />
+          <span style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>% of the others’ median</span>
+        </>
       )}
       {test.kind === "offer" && (
         <TokenSelect

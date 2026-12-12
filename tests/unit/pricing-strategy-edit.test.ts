@@ -49,6 +49,10 @@ import {
   withPriceBase,
   withPriceChange,
   withQuestionSubject,
+  COLNECT_ASKED,
+  colnectAsked,
+  typedOutlierPercent,
+  withColnectAsked,
 } from "../../src/lib/pricing-strategy-edit";
 
 // The editor's changes (#2952): each one a pure change of the strategy's document. Every result must
@@ -294,7 +298,27 @@ describe("what a question is about", () => {
   it("offers every figure but the left one on a comparison's right side", () => {
     const figures = compareRightFigures("estimated");
     assert.equal(figures.includes("estimated"), false);
-    assert.equal(figures.length, 7);
+    assert.equal(figures.length, 8);
+  });
+
+  it("asks the Colnect market whether its lowest is an outlier, at 50% until told otherwise (#3039)", () => {
+    const outlier = withColnectAsked({ kind: "colnect", is: "no-offers" }, "outlier");
+    assert.deepEqual(outlier, { kind: "outlier", percent: "50" });
+    assert.equal(questionSubject(outlier), "colnect");
+    assert.equal(colnectAsked(outlier), "outlier");
+    assert.equal(COLNECT_ASKED.includes("outlier"), true);
+    // Its threshold is kept while it stays an outlier question, and dropped when it turns into another.
+    const at40: PricingTest = { kind: "outlier", percent: "40" };
+    assert.equal(withColnectAsked(at40, "outlier"), at40);
+    assert.deepEqual(withColnectAsked(at40, "not-read"), { kind: "colnect", is: "not-read" });
+    assert.equal(withQuestionSubject(at40, "colnect"), at40);
+    assert.equal(withQuestionSubject(at40, "estimated").kind, "compare");
+    assert.equal(colnectAsked({ kind: "offer", is: "set" }), null);
+    assert.deepEqual(
+      ["50", "12,5", "100", "100.5", "0", "abc"].map(typedOutlierPercent),
+      ["50", "12.5", "100", null, null, null]
+    );
+    assert.ok(reads(setPricingQuestion(starter, starter.root.id, 0, outlier)));
   });
 });
 
@@ -349,7 +373,7 @@ describe("what a leaf does", () => {
   });
 
   it("offers for a limit the figures it may still name, and none once the side is full", () => {
-    assert.deepEqual(priceLimitChoices(price, "notAbove"), ["minimum", "catalogue", "colnectMedian", "cost", "current"]);
+    assert.deepEqual(priceLimitChoices(price, "notAbove"), ["minimum", "catalogue", "colnectSecondLowest", "colnectMedian", "cost", "current"]);
     let full: PriceRecipe = { base: "estimated" };
     for (const figure of ["cost", "market", "catalogue", "current", "minimum"] as const) {
       full = addPriceLimit(full, "notAbove", figure);
@@ -447,10 +471,10 @@ describe("the tree's own changes (#2954)", () => {
     assert.ok(reads(next));
   });
 
-  it("offers the four kinds of question as blocks, each one a question the parser reads", () => {
+  it("offers the kinds of question as blocks, each one a question the parser reads", () => {
     assert.deepEqual(
       QUESTION_BLOCKS.map((block) => block.test.kind),
-      ["colnect", "compare", "known", "offer"]
+      ["colnect", "outlier", "compare", "known", "offer"]
     );
     for (const block of QUESTION_BLOCKS) assert.ok(reads(insertPricingQuestion(starter, "n2", block.test)), block.label);
   });

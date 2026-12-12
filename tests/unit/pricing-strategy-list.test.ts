@@ -86,6 +86,7 @@ describe("pricingStrategyOfRules", () => {
         estimated: "2.00",
         market: null,
         colnectLowest: "3.00",
+        colnectSecondLowest: null,
         colnectMedian: "3.50",
         cost: null,
         current: null,

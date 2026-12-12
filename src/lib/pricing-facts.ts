@@ -9,10 +9,11 @@ import {
   colnectMarketHeadlineTotal,
   isNoOffersHeadline,
   isPartialHeadlineTotal,
+  type MarketHeadlineItem,
   type OfferColnectMarket,
 } from "./colnect-market-rules";
 import { hasPrice, isAuctionListing, type OfferListingType } from "./offer-rules";
-import type { ColnectPricingState, PricingFacts } from "./pricing-strategy";
+import type { ColnectPricingState, ColnectStampSpread, PricingFacts } from "./pricing-strategy";
 
 /** The part of a Listing row (`PrepareOffer`) the facts are read from. */
 export interface PricingFactsSource {
@@ -34,22 +35,36 @@ export interface PricingFactsSource {
   itemCount: number;
 }
 
-/** The Colnect half of the facts: the state, the two figures where it has them, and how many of the
+/** The Colnect half of the facts: the state, the figures where it has them, and how many of the
  *  offer's stamps the figures stand for. */
 export interface ColnectPricingFacts {
   state: ColnectPricingState;
   lowest: string | null;
+  /** The stamps' second-lowest offers (#3039) — null where one of them has a single offer. */
+  secondLowest: string | null;
   median: string | null;
+  /** Each stamp with offers, what an outlying lowest is told from (#3039); empty without figures. */
+  stamps: readonly ColnectStampSpread[];
   /** `priced` of `of` stamps have a Colnect price in the offer's condition; null before a clear read. */
   coverage: { priced: number; of: number } | null;
 }
 
-const NOTHING = { lowest: null, median: null, coverage: null } as const;
+/** The stamps of a read that have Colnect offers in the offer's one condition — the ones a set's sums
+ *  hold — each with what an outlying lowest is told from (#3039). */
+export function colnectStampSpreads(items: readonly MarketHeadlineItem[]): ColnectStampSpread[] {
+  return items.flatMap((item) => {
+    const row = !item.unread && item.rows.length === 1 ? item.rows[0] : null;
+    return row && row.count > 0 && row.lowest !== null ? [{ lowest: row.lowest, othersMedian: row.othersMedian }] : [];
+  });
+}
+
+const NOTHING = { lowest: null, secondLowest: null, median: null, stamps: [], coverage: null } as const;
 
 /**
  * What the offer's Colnect column says, as a state a strategy can ask about.
  *
- * The figures are the row's own (#2848): one stamp's lowest and median in the offer's condition, or
+ * The figures are the row's own (#2848): one stamp's lowest, second lowest (#3039) and median in the
+ * offer's condition, or
  * a set's stamps added up — the collector's own Colnect offers already left out of both
  * (`StoredMarketOffer.own`). They are given only once the market is *known* for every stamp: a stamp
  * with no link, an unpriced-variant umbrella, a stamp the last read does not hold or a condition
@@ -77,18 +92,28 @@ export function colnectPricingFacts(
   if (items.length === 1) {
     const row = items[0].rows[0];
     if (row.count === 0 || row.lowest === null || row.median === null) {
-      return { state: "no-offers", lowest: null, median: null, coverage: { priced: 0, of: 1 } };
+      return { ...NOTHING, state: "no-offers", coverage: { priced: 0, of: 1 } };
     }
-    return { state: "every-stamp", lowest: row.lowest, median: row.median, coverage: { priced: 1, of: 1 } };
+    return {
+      state: "every-stamp",
+      lowest: row.lowest,
+      secondLowest: row.secondLowest,
+      median: row.median,
+      stamps: colnectStampSpreads(items),
+      coverage: { priced: 1, of: 1 },
+    };
   }
   const total = colnectMarketHeadlineTotal(items);
   if (isNoOffersHeadline(items) || total === null) {
-    return { state: "no-offers", lowest: null, median: null, coverage: { priced: 0, of: items.length } };
+    return { ...NOTHING, state: "no-offers", coverage: { priced: 0, of: items.length } };
   }
   return {
     state: isPartialHeadlineTotal(total) ? "some-stamps" : "every-stamp",
     lowest: total.lowest,
+    secondLowest: total.secondLowest,
     median: total.median,
+    // The stamps the sums hold, each measured on its own.
+    stamps: colnectStampSpreads(items),
     coverage: { priced: total.priced, of: total.of },
   };
 }
@@ -119,12 +144,14 @@ export function pricingFactsOf(offer: PricingFactsSource): PricingFacts & { coln
       estimated: figure(offer.suggestedPrice),
       market: figure(offer.marketPrice?.amount),
       colnectLowest: colnect.lowest,
+      colnectSecondLowest: colnect.secondLowest,
       colnectMedian: colnect.median,
       cost: figure(offer.costPrice),
       current: statedPrice(offer),
     },
     colnect: colnect.state,
     isSet: stamps > 1,
+    colnectStamps: colnect.stamps,
     colnectCoverage: colnect.coverage,
   };
 }

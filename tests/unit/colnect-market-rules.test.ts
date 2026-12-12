@@ -398,7 +398,20 @@ describe("colnectMarketHeadline (#2808)", () => {
         colnectId: "60512",
         label: "Mi·PT 789",
         unread: false,
-        rows: [{ key: "4", name: "Used", colnectGrade: "U", lowest: "0.40", median: "0.55", count: 3, ownCount: 1 }],
+        // The 2nd lowest and the others' median (#3039) leave the collector's own 0.30 out too.
+        rows: [
+          {
+            key: "4",
+            name: "Used",
+            colnectGrade: "U",
+            lowest: "0.40",
+            median: "0.55",
+            secondLowest: "0.55",
+            othersMedian: "0.73",
+            count: 3,
+            ownCount: 1,
+          },
+        ],
       },
     ]);
   });

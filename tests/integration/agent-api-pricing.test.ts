@@ -250,6 +250,7 @@ describe("pricing strategies on the agent API (#2984)", () => {
     const detail = await ok<AgentOfferDetail>(token, "GET", `/offers/${onColnect}`);
     assert.equal(detail.colnect?.state, "every-stamp");
     assert.deepEqual([detail.colnect?.lowest, detail.colnect?.median], ["0.90", "1.15"]);
+    assert.deepEqual([detail.colnect?.secondLowest, detail.colnect?.lowestIsOutlier], ["1.40", undefined]);
     assert.deepEqual([detail.colnect?.pricedStamps, detail.colnect?.stamps], [1, 1]);
     assert.ok(detail.colnect?.readAt);
     assert.deepEqual(detail.colnect?.items?.[0].conditions?.[0], {
@@ -257,6 +258,7 @@ describe("pricing strategies on the agent API (#2984)", () => {
       colnectGrade: "U",
       lowest: "0.90",
       median: "1.15",
+      secondLowest: "1.40",
       offers: 2,
       ownOffers: 1,
     });

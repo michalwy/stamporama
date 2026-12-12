@@ -32,6 +32,7 @@ export const PRICING_FIGURES = [
   "estimated",
   "market",
   "colnectLowest",
+  "colnectSecondLowest",
   "colnectMedian",
   "cost",
   "current",
@@ -45,6 +46,7 @@ export const PRICING_FIGURE_LABEL: Record<PricingFigure, string> = {
   estimated: "Estimated",
   market: "Market",
   colnectLowest: "Colnect lowest",
+  colnectSecondLowest: "Colnect 2nd lowest",
   colnectMedian: "Colnect median",
   cost: "Cost",
   current: "Current price",
@@ -81,14 +83,29 @@ function isColnectGap(state: ColnectPricingState): state is ColnectGapState {
   return !COLNECT_KNOWLEDGE.includes(state);
 }
 
+/** The Colnect figures a set offer sums (#2848, #3039). */
+export const COLNECT_FIGURES: readonly PricingFigure[] = ["colnectLowest", "colnectSecondLowest", "colnectMedian"];
+
+/** One stamp's Colnect offers in the offer's condition, as far as an outlying lowest is told from
+ *  them (#3039): its lowest, and the median of the rest. */
+export interface ColnectStampSpread {
+  lowest: string;
+  /** The median of every offer but the lowest; null with fewer than two of them — the lowest is then
+   *  never an outlier (the owner, 2026-12-12). */
+  othersMedian: string | null;
+}
+
 /** What a strategy is evaluated on: one offer, as its Listing row shows it. */
 export interface PricingFacts {
-  /** Two-decimal strings in the offer's currency; null for a figure the offer does not have. The two
+  /** Two-decimal strings in the offer's currency; null for a figure the offer does not have. The
    *  Colnect figures are set only while {@link colnect} is `some-stamps` or `every-stamp`. */
   figures: Record<PricingFigure, string | null>;
   colnect: ColnectPricingState;
   /** The offer holds more than one stamp. */
   isSet: boolean;
+  /** Each stamp with Colnect offers, in `some-stamps` and `every-stamp` (#3039) — what *Colnect lowest
+   *  is an outlier* asks of. Left out, as on a made-up offer, no lowest is known to be one. */
+  colnectStamps?: readonly ColnectStampSpread[];
 }
 
 // ── The document ───────────────────────────────────────────────────────────────────────────────────
@@ -106,9 +123,15 @@ export type OfferQuestion = (typeof OFFER_QUESTIONS)[number];
 /** The right side of a comparison: another figure, or an amount typed into the rule. */
 export type CompareOperand = { figure: PricingFigure } | { amount: string };
 
-/** One question of a rule. */
+/** What *Colnect lowest is an outlier* measures against until the collector says otherwise: half of
+ *  the other offers' median (the owner, 2026-12-12). */
+export const DEFAULT_OUTLIER_PERCENT = "50";
+
+/** One question of a rule. `outlier` asks whether a stamp's Colnect lowest is below `percent`% of
+ *  the median of its other offers (#3039). */
 export type PricingTest =
   | { kind: "colnect"; is: ColnectQuestion }
+  | { kind: "outlier"; percent: string }
   | { kind: "compare"; left: PricingFigure; op: CompareOp; right: CompareOperand }
   | { kind: "known"; figure: PricingFigure; known: boolean }
   | { kind: "offer"; is: OfferQuestion };
@@ -220,6 +243,11 @@ function parseTest(raw: unknown): PricingTest | string {
         return "A Colnect question asks something unknown.";
       }
       return { kind: "colnect", is: raw.is as ColnectQuestion };
+    case "outlier":
+      if (!hasOnly(raw, ["kind", "percent"]) || !isPositiveDecimal(raw.percent) || Number(raw.percent) > 100) {
+        return "An outlier question needs a percentage above 0 and at most 100.";
+      }
+      return { kind: "outlier", percent: raw.percent };
     case "compare": {
       if (!hasOnly(raw, ["kind", "left", "op", "right"]) || !isFigure(raw.left)) {
         return "A comparison names an unknown figure.";
@@ -500,7 +528,7 @@ function shareOf(amountCents: number, percent: string): number {
 function missing(figure: PricingFigure, facts: PricingFacts): PricingSkipReason {
   // A Colnect figure is missing *because* of the market's state, and that is the reason worth
   // giving: "the market was not read" says what to do, "no Colnect lowest" does not.
-  if ((figure === "colnectLowest" || figure === "colnectMedian") && isColnectGap(facts.colnect)) {
+  if (COLNECT_FIGURES.includes(figure) && isColnectGap(facts.colnect)) {
     return { code: "colnect", state: facts.colnect };
   }
   return { code: "no-figure", figure, colnect: facts.colnect };
@@ -508,6 +536,36 @@ function missing(figure: PricingFigure, facts: PricingFacts): PricingSkipReason 
 
 function answer(value: boolean): PricingTestResult {
   return { answer: value ? "yes" : "no", detail: null, reason: null };
+}
+
+/** Whether a stamp's lowest is below `percent`% of the median of its other offers (#3039) — never
+ *  with fewer than two others. Compared in hundredths of a cent, so nothing is rounded first. */
+export function isOutlyingLowest(stamp: ColnectStampSpread, percent: string = DEFAULT_OUTLIER_PERCENT): boolean {
+  if (stamp.othersMedian === null) return false;
+  return cents(stamp.lowest) * 10000 < cents(stamp.othersMedian) * basisPoints(percent);
+}
+
+/** The stamps of an offer whose Colnect lowest is an outlier at `percent`. */
+export function outlyingStamps(facts: Pick<PricingFacts, "colnectStamps">, percent: string = DEFAULT_OUTLIER_PERCENT): ColnectStampSpread[] {
+  return (facts.colnectStamps ?? []).filter((stamp) => isOutlyingLowest(stamp, percent));
+}
+
+/** *Colnect lowest is an outlier*: for a set, of any of its stamps — each stamp's lowest is measured
+ *  against its own offers, since a sum of lowest prices hides which one is out of line. */
+function runOutlierTest(percent: string, facts: PricingFacts): PricingTestResult {
+  if (isColnectGap(facts.colnect)) {
+    return { answer: "unknown", detail: null, reason: { code: "colnect", state: facts.colnect } };
+  }
+  const stamps = facts.colnectStamps ?? [];
+  const outliers = outlyingStamps(facts, percent);
+  const only = stamps.length === 1 ? stamps[0] : null;
+  const detail =
+    only && only.othersMedian !== null
+      ? `${only.lowest} vs ${percentText(percent)}% of ${only.othersMedian} = ${fromCents(shareOf(cents(only.othersMedian), percent))}`
+      : stamps.length > 1
+        ? `${outliers.length} of ${stamps.length} stamps`
+        : null;
+  return { answer: outliers.length > 0 ? "yes" : "no", detail, reason: null };
 }
 
 function runTest(test: PricingTest, facts: PricingFacts): PricingTestResult {
@@ -520,6 +578,8 @@ function runTest(test: PricingTest, facts: PricingFacts): PricingTestResult {
       }
       return answer(facts.colnect === test.is);
     }
+    case "outlier":
+      return runOutlierTest(test.percent, facts);
     case "known":
       return answer((facts.figures[test.figure] !== null) === test.known);
     case "offer":
@@ -711,6 +771,8 @@ export function describePricingTest(test: PricingTest, negated = false): string 
   switch (test.kind) {
     case "colnect":
       return COLNECT_SENTENCE[test.is][negated ? 1 : 0];
+    case "outlier":
+      return `Colnect lowest is ${negated ? "not " : ""}an outlier (below ${percentText(test.percent)}% of the other offers' median)`;
     case "compare": {
       const op = negated ? COMPARE_OP_OPPOSITE[test.op] : test.op;
       return `${PRICING_FIGURE_LABEL[test.left]} ${COMPARE_OP_LABEL[op]} ${operandText(test.right)}`;
@@ -811,8 +873,13 @@ const COLNECT_SKIP_TEXT: Record<ColnectGapState, string> = {
 export function describePricingSkip(reason: PricingSkipReason): string {
   if (reason.code === "colnect") return COLNECT_SKIP_TEXT[reason.state];
   if (reason.code === "zero") return `${PRICING_FIGURE_LABEL[reason.figure]} is zero, which is no price`;
-  if ((reason.figure === "colnectLowest" || reason.figure === "colnectMedian") && reason.colnect === "no-offers") {
+  if (COLNECT_FIGURES.includes(reason.figure) && reason.colnect === "no-offers") {
     return `Colnect has no offers, so there is no ${PRICING_FIGURE_LABEL[reason.figure]}`;
+  }
+  if (reason.figure === "colnectSecondLowest") {
+    return reason.colnect === "some-stamps" || reason.colnect === "every-stamp"
+      ? "A stamp has only one Colnect offer, so there is no Colnect 2nd lowest"
+      : `No ${PRICING_FIGURE_LABEL[reason.figure]} figure`;
   }
   if (reason.figure === "estimated") return "No Estimated value";
   if (reason.figure === "minimum") return "The platform has no Minimum price";

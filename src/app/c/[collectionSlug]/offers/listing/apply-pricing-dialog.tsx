@@ -663,11 +663,17 @@ function PreviewRow({
         {refusal && <span style={{ color: "var(--color-error)", fontWeight: 500 }}>{refusal}</span>}
         {row.status === "skip" && row.reason && <span style={NOTE_CHIP}>{row.reason}</span>}
         {(row.status === "kept" || row.status === "priced") && row.reason && <span style={MUTED}>{row.reason}</span>}
-        {row.notes.map((note) => (
-          <span key={note.kind} style={note.kind === "part" ? MUTED : NOTE_CHIP}>
-            {note.text}
-          </span>
-        ))}
+        {row.notes.map((note) =>
+          note.hint ? (
+            <Tooltip key={note.kind} content={note.hint}>
+              <span style={note.kind === "part" ? MUTED : NOTE_CHIP}>{note.text}</span>
+            </Tooltip>
+          ) : (
+            <span key={note.kind} style={note.kind === "part" ? MUTED : NOTE_CHIP}>
+              {note.text}
+            </span>
+          )
+        )}
       </span>
     </div>
   );
