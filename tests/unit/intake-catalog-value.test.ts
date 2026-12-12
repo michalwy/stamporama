@@ -3,8 +3,11 @@ import { describe, it } from "node:test";
 
 import {
   EMPTY_INTAKE_CATALOG_VALUE,
+  type CatalogValueOnFile,
+  canUseValueOnFile,
   catalogValueEntry,
   catalogValueSubjectKey,
+  splitValuesOnFile,
   variantGridRestriction,
 } from "../../src/lib/intake-catalog-value";
 
@@ -105,5 +108,72 @@ describe("variantGridRestriction", () => {
       certificateStatusId: "cert-bpp",
       formatId: "fmt-pair",
     });
+  });
+});
+
+// The values already on file listed under the field (#3115).
+describe("splitValuesOnFile", () => {
+  const row = (over: Partial<CatalogValueOnFile>): CatalogValueOnFile => ({
+    catalogNameId: "kpzp",
+    editionYear: 2027,
+    price: "10.00",
+    mark: null,
+    currency: "PLN",
+    isTarget: false,
+    sameAxes: false,
+    ...over,
+  });
+
+  it("leaves out the primary's own row — the figure already in the field", () => {
+    const { same, other } = splitValuesOnFile(
+      [row({ isTarget: true, sameAxes: true }), row({ editionYear: 2025, sameAxes: true })],
+      "kpzp"
+    );
+    assert.deepEqual(
+      same.map((r) => r.editionYear),
+      [2025]
+    );
+    assert.equal(other.length, 0);
+  });
+
+  it("keeps another catalogue's latest edition on the same axes, among the same-condition rows", () => {
+    const { same } = splitValuesOnFile(
+      [row({ catalogNameId: "fischer", isTarget: true, sameAxes: true })],
+      "kpzp"
+    );
+    assert.equal(same.length, 1);
+  });
+
+  it("puts other conditions, certificates and formats after, in the order given", () => {
+    const { same, other } = splitValuesOnFile(
+      [row({ editionYear: 2027, price: "40.00" }), row({ editionYear: 2025, sameAxes: true }), row({ editionYear: 2025, price: "35.00" })],
+      "kpzp"
+    );
+    assert.equal(same.length, 1);
+    assert.deepEqual(
+      other.map((r) => r.price),
+      ["40.00", "35.00"]
+    );
+  });
+});
+
+describe("canUseValueOnFile", () => {
+  const base: CatalogValueOnFile = {
+    catalogNameId: "michel",
+    editionYear: 2023,
+    price: "12.00",
+    mark: null,
+    currency: "EUR",
+    isTarget: false,
+    sameAxes: true,
+  };
+
+  it("refuses a figure in another currency than the field's", () => {
+    assert.equal(canUseValueOnFile(base, "PLN"), false);
+    assert.equal(canUseValueOnFile(base, "EUR"), true);
+  });
+
+  it("takes a mark whatever its catalogue's currency — it carries no amount", () => {
+    assert.equal(canUseValueOnFile({ ...base, mark: "nonexistent" }, "PLN"), true);
   });
 });

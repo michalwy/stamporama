@@ -5,6 +5,11 @@ import { LabelWithError } from "@/app/dialog-shell";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
 import { catalogValueSubjectKey, type IntakeCatalogValue } from "@/lib/intake-catalog-value";
 import { IntakeVariantPricesSection, type IntakeVariantPricesHandle } from "./intake-variant-prices";
+import {
+  IntakeCatalogValuesOnFile,
+  type PreviousEditionValue,
+  type ValueOnFile,
+} from "./intake-catalog-values-on-file";
 import { formControl } from "@/app/control-style";
 
 /**
@@ -69,6 +74,14 @@ import { formControl } from "@/app/control-style";
  * The section writes field by field, so its prices are saved **independently of the
  * identification**: they are facts about the stamps, and cancelling the tile afterwards takes none of
  * them back. The step itself then writes nothing — the field reports itself blank.
+ *
+ * ## What is already on file, one press from the field
+ *
+ * Under the field the step shows the values already recorded for the stamp (#3115): the primary
+ * catalogue's previous edition for the same condition as a one-press shortcut, and every value on
+ * file — other conditions, other catalogues, older editions — in a popover. *Use* types a figure
+ * into the field and nothing more; see `intake-catalog-values-on-file.tsx`. Off the same read as the
+ * field, so it follows a change of condition with it.
  */
 
 interface Target {
@@ -121,6 +134,10 @@ export function IntakeCatalogValueField({
   const sectionRef = useRef<IntakeVariantPricesHandle>(null);
   const [amount, setAmount] = useState("");
   const [recorded, setRecorded] = useState<string | null>(null);
+  /** Every value on file for the stamp and the primary's previous edition on these axes (#3115),
+   * off the same read as `recorded`. */
+  const [onFile, setOnFile] = useState<ValueOnFile[]>([]);
+  const [previous, setPrevious] = useState<PreviousEditionValue | null>(null);
   const [loading, setLoading] = useState(true);
   /** The subject a typed-but-unwritten figure belonged to, once a change of condition has stranded
    * it. Cleared as soon as anything is typed again. */
@@ -169,6 +186,8 @@ export function IntakeCatalogValueField({
       setUmbrella(r.status === "success" && r.context.isUmbrella);
       setRecorded(primary?.amount ?? null);
       setAmount(primary?.amount ?? "");
+      setOnFile(r.status === "success" ? r.context.otherPrices : []);
+      setPrevious(primary?.previousEdition ?? null);
       setLoading(false);
     })();
     return () => {
@@ -193,6 +212,10 @@ export function IntakeCatalogValueField({
     setStranded(dirty ? seen.subject : null);
     setAmount("");
     setRecorded(null);
+    // The values on file are read for the outgoing subject too — which of them are "for this
+    // condition" changes with it — so they go with the figure and come back with the new read.
+    setOnFile([]);
+    setPrevious(null);
     setLoading(true);
     setSeen({ key, subject });
   }
@@ -336,6 +359,22 @@ export function IntakeCatalogValueField({
           )}
         </span>
       </div>
+      {!loading && (
+        <IntakeCatalogValuesOnFile
+          values={onFile}
+          previous={previous}
+          primaryCatalogNameId={target.catalogNameId}
+          currency={target.currency}
+          subject={subject}
+          conditionChosen={conditionId !== ""}
+          disabled={disabled}
+          onUse={(price) => {
+            setAmount(price);
+            setStranded(null);
+            inputRef.current?.focus();
+          }}
+        />
+      )}
       {stranded && (
         // Said rather than swallowed: the figure was typed for a condition that is no longer
         // chosen, so it cannot follow — but a field that empties itself without a word reads as a

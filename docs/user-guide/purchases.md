@@ -2520,6 +2520,21 @@ long after identification.
   is filed under.
 - The field waits for a condition to be chosen, since the value is recorded against the pair.
 - Collections whose area has no catalogue with an edition never see the field.
+- **What is already on file is one press away**, on a line under the field. When your primary
+  catalogue has a value for the same condition in an **older edition**, the line shows it — the year,
+  the older-edition marker and the figure — with **Use**, which types it into the field. Beside it,
+  **All values on file · N** opens a list of every catalogue value recorded for the stamp: those for
+  the condition you picked first, then other conditions, certificates and formats, from every
+  catalogue and edition, older editions marked. Each has **Use** too. The list keeps one size and
+  scrolls inside; Escape or a click elsewhere closes it.
+  - **Use** only fills the field — you can still change the figure, and nothing is saved until you
+    confirm the step. It always lands in your primary catalogue's latest edition, for the condition
+    and certificate you picked, like anything typed there.
+  - A value in **another currency** than your primary catalogue's is shown for reference, without
+    **Use**: copying 12 EUR in as 12 PLN would give a wrong number that looks right. A `—` or `?`
+    mark can always be used.
+  - Change the condition and the line and the list follow it. A stamp with nothing on file shows no
+    line at all.
 
 The value is saved when you confirm the step. If saving it fails, nothing else happens either and
 the message says why — a figure you read off the catalogue is not dropped quietly.
