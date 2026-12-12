@@ -133,7 +133,7 @@ describe("the Listing screen's Colnect price filter and Clear prices (#3041)", (
     assert.ok([notRead, every, none, some, notLinked, elsewhere].every((id) => all.includes(id)));
     // The first page's tab counts follow the filter.
     const page = await listPreparingOffers(userId, collectionId, { colnect: "no-offers", states: ["preparing", "ready"] });
-    assert.deepEqual(page.counts, { preparing: 0, ready: 1 });
+    assert.deepEqual(page.counts, { preparing: 0, ready: 1, review: 0 });
   });
 
   it("clears the price of the offers being prepared, and names the Ready and the unpriced ones", async () => {

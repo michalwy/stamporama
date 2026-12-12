@@ -24,7 +24,11 @@ export type ListingBulkAction =
   | "link"
   | "market"
   | "ready"
-  | "regenerate";
+  | "regenerate"
+  // The Price review tab's own (#3046): read the offers whose Colnect read predates their due date,
+  // and record a review of the price as it stands.
+  | "review-market"
+  | "reviewed";
 
 type BulkOffer = Pick<
   PrepareOffer,
@@ -33,7 +37,16 @@ type BulkOffer = Pick<
   /** No Estimated because only some stamps have one (#3047). Absent reads as none. */
   estimatePartial?: unknown;
   colnectMarket: { targets: readonly unknown[]; readAt: Date | string | null } | null;
+  /** The price review's state (#3046); only the Price review tab's actions read it. */
+  pricing?: { review: { due: boolean; readFresh: boolean } | null };
 };
+
+/** Due for a price review and its Colnect read is older than its due date (#3046) — what *Check
+ *  Colnect market* reaches on the Price review tab: the read a review needs first. */
+export function colnectMarketStaleForReview(offer: Pick<BulkOffer, "colnectMarket" | "pricing">): boolean {
+  const review = offer.pricing?.review;
+  return colnectReadable(offer) && !!review?.due && !review.readFresh;
+}
 
 /** The offer has no stated price yet — the figure *Use estimated price* fills. */
 export function unpricedOffer(offer: Pick<BulkOffer, "listingType" | "price" | "startingPrice">): boolean {
@@ -88,6 +101,10 @@ export function listingBulkTargets<T extends BulkOffer>(action: ListingBulkActio
       return offers.filter((o) => o.state === "preparing");
     case "regenerate":
       return [...offers];
+    case "review-market":
+      return offers.filter(colnectMarketStaleForReview);
+    case "reviewed":
+      return offers.filter((o) => !!o.pricing?.review?.due);
   }
 }
 
@@ -136,6 +153,18 @@ const WHAT: Record<ListingBulkAction, { title: string; label: string; reach: str
     label: "Mark ready",
     reach: "are still being prepared",
     then: "Missing or out-of-date photos are generated first and the offer turns ready once they are done; an offer that cannot be readied is named below the bar.",
+  },
+  "review-market": {
+    title: "Check Colnect market",
+    label: "Check Colnect market",
+    reach: "are linked to Colnect and were last read before they became due for review",
+    then: "Colnect's market is read for each, one after another in your own Colnect session, a few seconds apart — a failed read stops the rest, and Stop reading ends it at any time. Then Review prices judges them on the fresh read. Nothing is sent to Colnect.",
+  },
+  reviewed: {
+    title: "Mark reviewed, price kept",
+    label: "Mark reviewed",
+    reach: "are due for a price review",
+    then: "Each keeps its price and counts as reviewed today, so it leaves this tab until its period runs out again. Nothing is read or sent.",
   },
   regenerate: {
     title: "Regenerate photos",

@@ -33,6 +33,7 @@ import {
 import { MAX_LISTING_TEXT_LENGTH_LIMIT } from "@/lib/listing-text-limits";
 import { OFFER_LISTING_TYPES, OFFER_LISTING_TYPE_LABEL } from "@/lib/offer-rules";
 import { REFRESH_QUICK_BUYS_DAYS_MAX } from "@/lib/offer-refresh-rules";
+import { PRICE_REVIEW_DAYS_MAX } from "@/lib/price-review";
 import { BUYER_LINK_EXPIRY_HOURS_MAX } from "@/lib/sale-share-rules";
 import {
   COLNECT_PLATFORM_MODULE,
@@ -482,6 +483,54 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
                 name="marketPriceStep"
                 defaultValue={platform?.marketPriceStep ?? ""}
                 placeholder="0.01"
+                style={INPUT_STYLE}
+              />
+            </div>
+          )}
+
+          {/* When a live Colnect price is due for a fresh look, and how far it must move (#3046). */}
+          {isColnect && (
+            <div>
+              <LabelWithError htmlFor="platform-price-review-days">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+                  Review prices after (days)
+                  <InfoHint>
+                    An active or paused offer here whose price was set or last reviewed this many days ago
+                    shows on Listing &rarr; Price review. Blank: prices are never due for review.
+                  </InfoHint>
+                </span>
+              </LabelWithError>
+              <input
+                id="platform-price-review-days"
+                name="priceReviewDays"
+                type="number"
+                step={1}
+                min={1}
+                max={PRICE_REVIEW_DAYS_MAX}
+                defaultValue={platform?.priceReviewDays ?? ""}
+                placeholder="never"
+                style={INPUT_STYLE}
+              />
+            </div>
+          )}
+
+          {isColnect && (
+            <div>
+              <LabelWithError htmlFor="platform-price-review-threshold">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+                  Update a reviewed price when it moves by (%)
+                  <InfoHint>
+                    A reviewed price that moves less than this is kept and only marked reviewed. Moving
+                    into or out of first place on Colnect always updates. Blank: every move updates.
+                  </InfoHint>
+                </span>
+              </LabelWithError>
+              <NumericInput
+                kind="amount"
+                id="platform-price-review-threshold"
+                name="priceReviewThresholdPct"
+                defaultValue={platform?.priceReviewThresholdPct ?? ""}
+                placeholder="0"
                 style={INPUT_STYLE}
               />
             </div>

@@ -146,6 +146,11 @@ The **Colnect** platform also has a **Market price step**: how far under a Colne
 the offer's [Colnect market card](offers.md#checking-the-colnect-market) puts the offer's price, in
 the platform's currency. Left blank it is 0.01.
 
+It also has the two [price review](pricing-strategies.md#reviewing-live-prices) settings: **Review
+prices after (days)** — how long a live offer's price stands before it is due for a fresh look; blank
+switches the review off — and **Update a reviewed price when it moves by (%)** — a smaller move only
+marks the offer reviewed.
+
 A platform's **Free extras** say when a sale here is due a few stamps for nothing on top of the order,
 and how generous they are — all three optional:
 

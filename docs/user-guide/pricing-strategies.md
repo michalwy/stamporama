@@ -252,6 +252,33 @@ not at all.
 Only prices in the app change. Nothing is sent to Colnect, and applying a strategy does not mark an
 offer ready or list it.
 
+## Reviewing live prices
+
+Prices on Colnect age: other sellers come and go. On the **Colnect** platform
+([Settings → Partners](platforms.md)) set **Review prices after (days)** and **Update a reviewed price
+when it moves by (%)**. Then every **active or paused** Colnect offer whose price was set — or last
+reviewed — that many days ago shows on **Listing → Price review**, and so does every offer priced by
+a strategy you have edited since. The Dashboard counts them under *Colnect prices to review*.
+
+1. Press **Check Colnect market** on the Price review tab. It reads only the due offers whose last
+   read is older than their due date, one after another, as everywhere else.
+2. Press **Review prices**. Each offer is priced again by the strategy that priced it (the default
+   strategy for offers priced by hand), or by the one you pick.
+
+The window sorts the offers into three groups:
+
+- **Update** — the new price differs from the current one by at least the percentage you set, or the
+  offer moves into or out of **first place** on Colnect (cheaper than every other seller). First place
+  always counts, however small the move.
+- **Keep (reviewed, OK)** — the move is smaller: the price stays and the offer is marked reviewed, so
+  the period starts again.
+- **Skipped** — the offer cannot be reviewed yet; the line says why, usually that its Colnect read is
+  older than its due date.
+
+**Update N prices · mark M reviewed** writes them. An updated price is not sent to Colnect: the offer
+shows under **Needs action** and you update the listing with **Update via Assistant**. **Mark
+reviewed, price kept** in the bar's **More** menu marks offers reviewed without pricing them.
+
 ## With an AI assistant
 
 An [AI assistant connected to Stamporama](agent-api.md) can do the same with a read-and-write

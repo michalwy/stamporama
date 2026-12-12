@@ -42,6 +42,7 @@ import {
   offersWithEndedAuction,
   type OfferNeedsActionReason,
   type WaitingOffer,
+  offersDueForPriceReviewForDashboard,
 } from "./offers";
 import { formatEntityNo } from "./quick-jump";
 
@@ -257,7 +258,7 @@ async function waitingGroup(
  */
 const offersToHandleProvider: DashboardProvider = async (ctx) => {
   const { ownerId, collectionId } = ctx;
-  const [ready, pending, flagged, refresh, ended] = await Promise.all([
+  const [ready, pending, flagged, refresh, ended, review] = await Promise.all([
     waitingGroup(ctx, {
       id: "offers-ready",
       title: "Ready to publish",
@@ -281,6 +282,7 @@ const offersToHandleProvider: DashboardProvider = async (ctx) => {
       href: "offers?needsRefresh=1",
     }),
     offersWithEndedAuction(ownerId, collectionId, DASHBOARD_ROW_LIMIT),
+    offersDueForPriceReviewForDashboard(ownerId, collectionId, DASHBOARD_ROW_LIMIT),
   ]);
   return [
     ready,
@@ -304,6 +306,21 @@ const offersToHandleProvider: DashboardProvider = async (ctx) => {
       ),
       href: "offers?endedAuction=1",
     },
+    // Colnect prices due for a fresh look (#3046) — the Listing tab's own set, worked there. Not
+    // shown at all while no Colnect platform states a review period: the review is off, not empty.
+    ...(review
+      ? [
+          {
+            id: "offers-price-review",
+            title: "Colnect prices to review",
+            count: review.total,
+            items: review.offers.map((o) =>
+              offerRow(o, `${o.platformName} · ${o.reason === "strategy" ? "strategy edited" : "review period passed"}`)
+            ),
+            href: "offers/listing?tab=review",
+          },
+        ]
+      : []),
   ];
 };
 

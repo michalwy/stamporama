@@ -310,7 +310,7 @@ describe("the Prepare screen (#1894)", () => {
       _count: { _all: true },
     });
     const count = (state: string) => total.find((g) => g.state === state)?._count._all ?? 0;
-    assert.deepEqual(page.counts, { preparing: count("preparing"), ready: count("ready") });
+    assert.deepEqual(page.counts, { preparing: count("preparing"), ready: count("ready"), review: 0 });
 
     const readyIds = (await rows({ platformId: otherPlatformId, states: ["ready"] })).map((r) => r.id);
     assert.ok(readyIds.includes(ready) && !readyIds.includes(preparing));

@@ -6017,6 +6017,16 @@ model Offer {
   // price observation and counted towards nothing: Market stays the realised-price figure (#1633).
   colnectMarketRead    Json?
   colnectMarketReadAt  DateTime?
+  // Price review (#3046, the owner 2026-12-12). `priceSetAt`: when the figure the listing states
+  // (a quick buy's price, an auction's starting price) last changed, whoever changed it — stamped
+  // by `patchOffer`; null on offers that predate it and were never given a date (the migration
+  // backfilled the listing date, else the creation date). `priceReviewedAt`: when a review last kept
+  // the price as it is. The review period runs from the later of the two. `pricingStrategyId`: the
+  // strategy that wrote the current figure, cleared by any other write of it and by the strategy's
+  // deletion; editing that strategy's rules makes the offer due (`price-review.ts`).
+  priceSetAt           DateTime?
+  priceReviewedAt      DateTime?
+  pricingStrategyId    String?
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   platform   Platform   @relation("OfferPlatform", fields: [platformId], references: [id], onDelete: Restrict)
@@ -6025,6 +6035,7 @@ model Offer {
   facebookGroup FacebookGroup? @relation("OfferFacebookGroup", fields: [facebookGroupId], references: [id], onDelete: Restrict)
   facebookPost  FacebookPost?  @relation("OfferFacebookPost", fields: [facebookPostId], references: [id], onDelete: SetNull)
   proposal      Proposal?      @relation("OfferProposal", fields: [proposalId], references: [id], onDelete: SetNull)
+  pricingStrategy PricingStrategy? @relation(fields: [pricingStrategyId], references: [id], onDelete: SetNull)
   sets       OfferSet[]
   saleLines  SaleLine[]
   // The lines of cancelled sales this offer was on (#2500) — a record only; nothing is sold by them.
@@ -6065,6 +6076,7 @@ model Offer {
   @@index([facebookGroupId])
   @@index([facebookPostId])
   @@index([proposalId])
+  @@index([pricingStrategyId])
   // One lot number per post; offers outside a post carry nulls, which never collide.
   @@unique([facebookPostId, facebookLotNo])
   // And one per proposal (#2288), the same way.
@@ -7893,6 +7905,15 @@ model Platform {
   // `platformCurrency`. Read on the Colnect platform only; null is the default step, 0.01. Positive
   // when set (CHECK `platform_market_price_step_positive`).
   marketPriceStep Decimal? @db.Decimal(10, 2)
+  // Price review of live listings (#3046, the owner 2026-12-12), read on the Colnect platform only.
+  // `priceReviewDays`: how long after its price was last set or reviewed a live offer is due for a
+  // re-check against the market and its strategy; null is review off, so nothing is ever due.
+  // `priceReviewThresholdPct`: how far (in %) a re-priced figure must move from the stated one to be
+  // worth an update on the marketplace — relative, never an amount; null counts every move. A move
+  // into or out of first place is significant whatever this says. CHECKs
+  // `platform_price_review_days_positive` and `platform_price_review_threshold_range` (0–100).
+  priceReviewDays         Int?
+  priceReviewThresholdPct Decimal? @db.Decimal(5, 2)
   // How a new offer on this platform is sold by default (#449): `fixed` | `auction`. Read at
   // creation exactly as `defaultOfferPrice` is and then owned by the offer, which is what makes a
   // platform one only ever auctions on cost nothing per listing. Nullable — null is "no preference",
@@ -8851,8 +8872,12 @@ model PricingStrategy {
   isDefault    Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  // When `definition` last changed (#3046) — not a rename, not becoming the default. An offer this
+  // strategy priced before it is due for a price review.
+  definitionChangedAt DateTime @default(now())
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  offers     Offer[]
 
   @@unique([collectionId, name])
   @@map("pricing_strategy")

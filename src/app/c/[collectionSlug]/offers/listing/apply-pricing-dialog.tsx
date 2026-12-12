@@ -56,7 +56,7 @@ const WRITE_CHUNK = 5;
 
 const previewKey = (collectionId: string) => ["pricing-preview", collectionId] as const;
 
-function chunksOf<T>(items: readonly T[], size: number): T[][] {
+export function chunksOf<T>(items: readonly T[], size: number): T[][] {
   const chunks: T[][] = [];
   for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
   return chunks;
@@ -64,7 +64,7 @@ function chunksOf<T>(items: readonly T[], size: number): T[][] {
 
 /** Every chunk's read as one answer. Outside the component, so its identity is stable and the
  *  combined result is rebuilt only when a chunk's own result changes. */
-function combineFacts(results: UseQueryResult<OfferPricingFacts[]>[]) {
+export function combineFacts(results: UseQueryResult<OfferPricingFacts[]>[]) {
   return {
     facts: new Map(results.flatMap((r) => r.data ?? []).map((f) => [f.offerId, f] as const)),
     loaded: results.filter((r) => r.data !== undefined).length,
@@ -97,7 +97,7 @@ const ROW: React.CSSProperties = {
 /** Pinned to the top of the dialog's scrolling body, over its padding, so no row shows above it. The
  *  offset matches the pull into the padding: a sticky box keeps clear of its scroller's padding, so at
  *  `top: 0` it was pushed a padding's height down over the first row (#3033). */
-const STICKY_HEAD: React.CSSProperties = {
+export const STICKY_HEAD: React.CSSProperties = {
   position: "sticky",
   top: "-1.5rem",
   zIndex: 1,
@@ -106,7 +106,7 @@ const STICKY_HEAD: React.CSSProperties = {
   background: "var(--color-bg-elevated)",
 };
 
-const STRATEGY_LABEL: React.CSSProperties = {
+export const STRATEGY_LABEL: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: "0.5rem",
@@ -114,7 +114,7 @@ const STRATEGY_LABEL: React.CSSProperties = {
   color: "var(--color-text-secondary)",
 };
 
-const RETRY_LINK: React.CSSProperties = {
+export const RETRY_LINK: React.CSSProperties = {
   background: "none",
   border: "none",
   padding: 0,
@@ -124,7 +124,7 @@ const RETRY_LINK: React.CSSProperties = {
   textDecoration: "underline",
 };
 
-const HEAD_CELL: React.CSSProperties = {
+export const HEAD_CELL: React.CSSProperties = {
   fontSize: "0.6875rem",
   fontWeight: 700,
   letterSpacing: "0.05em",
@@ -132,19 +132,19 @@ const HEAD_CELL: React.CSSProperties = {
   color: "var(--color-text-muted)",
 };
 
-const NUMBER_CELL: React.CSSProperties = {
+export const NUMBER_CELL: React.CSSProperties = {
   textAlign: "right",
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
 };
 
-const MUTED: React.CSSProperties = { color: "var(--color-text-muted)" };
+export const MUTED: React.CSSProperties = { color: "var(--color-text-muted)" };
 
-const CURRENCY: React.CSSProperties = { ...MUTED, fontSize: "0.6875rem", fontWeight: 400 };
+export const CURRENCY: React.CSSProperties = { ...MUTED, fontSize: "0.6875rem", fontWeight: 400 };
 
 /** The number of the rule that decided, as the editor's rule list numbers it — filled with the
  *  rule's colour (#3038). */
-const RULE_NUMBER: React.CSSProperties = {
+export const RULE_NUMBER: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -161,7 +161,7 @@ const RULE_NUMBER: React.CSSProperties = {
 };
 
 /** A rule as a chip in its own colour (#3038): the eye finds a rule's rows by colour before reading. */
-function ruleChipStyle(number: number | null): React.CSSProperties {
+export function ruleChipStyle(number: number | null): React.CSSProperties {
   const tone = pricingRuleTone(number);
   return {
     display: "inline-flex",
@@ -179,10 +179,10 @@ function ruleChipStyle(number: number | null): React.CSSProperties {
   };
 }
 
-const ONE_LINE: React.CSSProperties = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+export const ONE_LINE: React.CSSProperties = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
 
 /** The rule that decided a row, as a chip: its number in its colour, its words on one line. */
-function RuleChip({ decision }: { decision: PricingDecision }) {
+export function RuleChip({ decision }: { decision: PricingDecision }) {
   const tone = pricingRuleTone(decision.number);
   return (
     <span title={decision.text} style={ruleChipStyle(decision.number)}>
@@ -202,7 +202,7 @@ const NOTE_CELL: React.CSSProperties = {
   alignItems: "center",
 };
 
-const NOTE_CHIP: React.CSSProperties = {
+export const NOTE_CHIP: React.CSSProperties = {
   display: "inline-block",
   padding: "0.0625rem 0.5rem",
   borderRadius: "999px",
@@ -582,7 +582,7 @@ export function ApplyPricingDialog({
 }
 
 /** A Colnect market read that failed, said against its row. */
-function failedRead(status: MarketReadStatus): string | null {
+export function failedRead(status: MarketReadStatus): string | null {
   return status.kind === "failed" ? status.message : null;
 }
 

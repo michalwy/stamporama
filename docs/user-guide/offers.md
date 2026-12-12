@@ -2231,6 +2231,10 @@ ready** first. Its count shows while the tab is open, and every row names its st
 and the links filter are not offered on this tab, since its offers are all priced and linked; they
 come back as you left them on the other tabs.
 
+**Price review** (with a Colnect platform) lists the **active and paused** Colnect offers whose price
+is due for a fresh look; see [Reviewing live prices](pricing-strategies.md#reviewing-live-prices). Its
+**Due because** and **Colnect read** filters narrow it, and **Review prices** replaces Apply pricing.
+
 **The filters are remembered** per collection in this browser: the tab, **No price yet**, the links
 filter and the Facebook group, together with the area, year and platform, so coming back to Listing
 picks up where you left it. A link that names a filter still wins over the remembered one.

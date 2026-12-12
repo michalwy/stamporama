@@ -51,6 +51,10 @@ operational dashboard*; read the ADR before changing what the screen is.
     from `listingToCloseAt`; it never overlaps the others, which read live or listed offers only.
   - *Auctions ended, no result* is the bell's `offer-auction-ended`, read through
     `offersWithEndedAuction` itself.
+  - *Colnect prices to review* (#3046, the owner 2026-12-12) is a sixth group, read through
+    `offersDueForPriceReviewForDashboard` → `offersDueForPriceReview`, the Listing *Price review*
+    tab's own derivation; it links to `offers/listing?tab=review`, longest due first. **Absent**, not
+    empty, while no Colnect platform states a review period — the review is off.
   - Ages: Ready and Pending from **`Offer.stateChangedAt`** (added for this — the collector chose a
     column over aging from creation); refresh from `lastPostedOn`; needs action from
     `listingContentChangedAt`; ended from `endsAt`.
