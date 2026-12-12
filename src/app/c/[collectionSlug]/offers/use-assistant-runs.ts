@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  assistantRunsToPrefetch,
   cancelQueued,
   enqueueRuns,
   liveRun,
@@ -11,7 +12,7 @@ import {
   type AssistantRun,
   type HandoffView,
 } from "@/lib/offer-assistant-runs";
-import { useAssistantHandoff } from "./assistant-handoff";
+import { prefetchListingPhotos, useAssistantHandoff } from "./assistant-handoff";
 import { useAssistantClose } from "./assistant-close-handoff";
 
 // The offers list's queue of **Update via Assistant** and **Close via Assistant** runs (#1969).
@@ -133,6 +134,25 @@ export function useAssistantRuns(collectionId: string) {
     })();
   }, [next, live, collectionId, dismissClose, dismissHandoff, startClose, startHandoff, say, settle]);
 
+  // ── The next updates' photos, made ahead (#3080) ─────────────────────────
+  // As the Listing queue does (#2832): while the collector fills and saves one form, the photos of
+  // the next updates are made, so the next form does not wait on its own photo run. Asked once per
+  // offer per queue; the update's photo step then finds them made, or waits on the run started here.
+  const asked = useRef(new Set<string>());
+  const ahead = assistantRunsToPrefetch(runs, new Set()).join(",");
+  useEffect(() => {
+    if (!ahead) return;
+    for (const offerId of ahead.split(",")) {
+      if (asked.current.has(offerId)) continue;
+      asked.current.add(offerId);
+      void prefetchListingPhotos(collectionId, offerId);
+    }
+  }, [ahead, collectionId]);
+  const busy = queueBusy(runs);
+  useEffect(() => {
+    if (!busy) asked.current.clear();
+  }, [busy]);
+
   // ── A close Colnect confirmed: withdraw the offer here ────────────────────
   // The transition the offer screen's close ends in. Once per close, so a re-render cannot
   // withdraw twice.
@@ -182,7 +202,7 @@ export function useAssistantRuns(collectionId: string) {
   return {
     runs,
     running,
-    busy: queueBusy(runs),
+    busy,
     /** Whether the running update is waiting on the collector's Save. */
     awaitingSave: running?.act === "update" && handoff?.state === "filled",
     enqueue,

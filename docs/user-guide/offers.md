@@ -2929,6 +2929,10 @@ a line above the rows follows the queue as a whole:
 - **Updates wait for you.** Each update opens the listing's edit form on Colnect, filled in, and the
   next one opens only once you have saved that one. If you decide not to save a form, **Stop waiting**
   moves the queue on without it.
+- **The next updates' photos are made ahead.** While you fill in and save one form, the listing
+  photos of the next five updates in the queue are generated where they are missing or out of date,
+  as **List on** does on the Listing screen, so the next form does not wait on its own photo run. An
+  offer whose sets sold elsewhere are removed first gets its photos at its turn, after the removal.
 - **Closes run by themselves**, a few seconds apart, so Colnect is never asked too quickly.
 - **A failure stops nothing else.** The failed offer stays on Needs action with the reason on its row,
   and the rest of the queue carries on. Run its action again from the row to retry.
