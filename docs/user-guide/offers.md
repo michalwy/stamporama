@@ -1367,13 +1367,16 @@ also how its [catalog numbers](assistant.md#when-colnects-number-disagrees-with-
 [date of issue](assistant.md#when-colnect-knows-the-date-and-you-dont) get filled in, which is about
 the stamp itself and not about where it is being sold.
 
-The card lists the offer's stamps — one row per **stamp and condition**,
+The card lists the offer's stamps as a table — one line per **stamp and condition**,
 since that is what the marketplace pages are keyed on, with a `×3` where several copies of the offer
-share a row. A row names the stamp, says which condition it is in — the same coloured
+share a row. The columns are **Stamp**, **Cond.** — the same coloured
 [condition chip](collections.md#condition-and-certificate-colours) the copies list draws, saying the condition's
-abbreviation with its full name on hover — then carries two links and the
-stamp's catalog value — each lined up in a column of its own, so a batch of them is worked straight
-down the card. The two links open in a new tab:
+abbreviation with its full name on hover — **Colnect**, and a last column with the row's catalog-value
+gap and its **⋯** menu. Each column lines up down the list, so a batch of rows is worked straight down
+it, and the stamps **not matched** on Colnect yet come first.
+
+In the **Colnect** column, a matched stamp shows **✓** and its item-ID, then two links that open in a
+new tab:
 
 - **Catalog** — that stamp's own page in the platform's catalogue.
 - **Market** — what copies *in that condition* are being asked for right now, **cheapest first**:
@@ -1407,14 +1410,23 @@ roll-up and take the listing off the variants entirely. Where it is matched, **+
 it — pricing the umbrella directly is a legitimate answer, marked `≈` for an estimate — and which of
 the two this stamp wants is yours to pick.
 
-Beside it, every row carries **Edit stamp**. This card is where you read your own numbers against
+A stamp that is not matched says **not matched** in amber there instead, followed by the ways to
+match it: **Search**, **⚡ Link** and **Enter ID** (below).
+
+The row's **⋯** menu holds the corrections, which are not work left in the offer: **Edit stamp…**,
+**Details**, and — on a stamp listed under a variant — **Listed as… (choose variant)**. This card is
+where you read your own numbers against
 somebody else's catalogue, so it is where a number typed wrong or a name never filled in gets
 noticed — and it opens the same stamp editor the Copies list and the Issues list open, so the
 correction is made on the spot instead of two screens away. It edits the stamp on **that row**; where
 the row is listed under a variant, that variant is a separate entry with its own catalog page. The
 editor includes the stamp's **Colnect item-ID** (and, on a variant, *On Colnect as its parent item*),
-so an ID you already know can be fixed here too. **Details ↗** next to it opens the stamp's own screen
-in a new tab, leaving the offer or the Listing screen where it was.
+so an ID you already know can be fixed here too. **Details** opens the stamp's own screen in a new
+tab, leaving the offer or the Listing screen where it was.
+
+In the Listing screen's **Items** window the window keeps one size: the heading (the count, *not
+matched*, **Link all**, **Catalog values**, **↻**) stays put, and the list scrolls inside it under its
+column header.
 
 The heading carries a **↻** beside *Link all*. The card is a picture of what Colnect knows about
 these stamps, and that changes from things this screen does not see — a match you made in another
@@ -1520,22 +1532,20 @@ So a copy filed under a base stamp that has variants is listed under whichever v
 **in that copy's condition** — the same variant its catalog value already comes from, so the price
 you are judging and the entry you are selling under are never two different stamps.
 
-The card says so outright: such a row gets a **line of its own underneath**, reading
-`↳ listed as ~ Mi·PL 900b`, and the row's links move down onto it. The `~` and the italics are the
-same "worked out, not recorded" marker you see on a rolled-up catalog value. The buttons on that line
-are the ordinary ones — **Catalog**, **Market**, and where the variant is not matched yet **Search**
-and **⚡ Link** — and they all act on the *variant*, because that is the entry the sale attaches to.
-The stamp's own row keeps its numbers, its name and its condition, and carries no links: a row headed
-`Mi·PL 900` whose **Catalog** button opened `Mi·PL 900b` was one line quietly standing for two stamps.
+The card says so outright: the row reads `Mi·PL 900  listed as ~ Mi·PL 900b` in its Stamp column.
+The `~` and the italics are the same "worked out, not recorded" marker you see on a rolled-up catalog
+value. The row's Colnect column — **Catalog**, **Market**, and where the variant is not matched yet
+**Search** and **⚡ Link** — then acts on the *variant*, because that is the entry the sale attaches
+to; *listed as* beside the number is what tells you so.
 
-Hovering the line says which variant it is and why, and — while it is the reason the offer is
+Hovering *listed as* says which variant it is and why, and — while it is the reason the offer is
 blocked — that matching it here is what unblocks the offer.
 
 #### Saying which variant it should be
 
 The cheapest variant is a **default**, not the last word. You may be able to rule a variant out from
 the piece in front of you, you may prefer to sell under the variant that is actually being traded,
-and you may not want to price a whole tree just to post one offer. So the variant's name on that line
+and you may not want to price a whole tree just to post one offer. So *listed as ~ …* on the row
 is a **button**: press it and pick from the umbrella's whole tree.
 
 The picker lists every variant, indented as the price grid draws them, each with its catalog number,
@@ -1555,15 +1565,15 @@ Three things are worth knowing about a choice:
   listing. They agree while the app works both out for you, and choosing by hand is choosing to part
   them — deliberately, and only on this offer.
 - **You can pick a variant that isn't matched yet.** The offer stays blocked until it has an item-ID,
-  but it is now blocked on the variant *you* named, and the `⚡ Link` on its line matches exactly
+  but it is now blocked on the variant *you* named, and the row's `⚡ Link` matches exactly
   that one. Being unable to say what you want to sell until you had already gone and matched it would
   be the worse constraint.
 
 Where the app can name no variant at all — a tree that isn't fully priced, or a base stamp whose own
-catalog price won the valuation — there is no line to press, so the row carries a **Listed as…**
-button in its last column instead. On an unpriced tree it sits beside **Price variants**: pricing the
-tree is what makes the automatic answer possible, and naming a variant is the shortcut for when you
-already know the answer.
+catalog price won the valuation — there is no *listed as* to press, so use **Listed as… (choose
+variant)** in the row's **⋯** menu instead (it is there on every such row). On an unpriced tree the
+row also carries **Price variants**: pricing the tree is what makes the automatic answer possible,
+and naming a variant is the shortcut for when you already know the answer.
 
 Nothing is written to your collection: the base stamp stays unmatched, because "this listing goes
 under the cheapest variant" is a fact about one listing, not a claim about which variant the stamp
@@ -1579,12 +1589,12 @@ different screens:
   blocked and the **unpriced variants** are named, each as a link to its own screen. Record their
   prices and the listing resolves itself. This covers a stamp none of whose variants is priced as much
   as one where a single price is missing — the answer is equally unknown either way. If you already
-  know which variant you are selling, **Listed as…** on that row
+  know which variant you are selling, **Listed as…** in that row's ⋯ menu
   ([saying which variant it should be](#saying-which-variant-it-should-be)) skips the whole question.
 - **The cheapest variant has no item-ID of its own.** Every variant being priced, the cheapest one is
   known and simply is not matched on the platform. The offer is blocked, and what is named is *that
   variant* — it is the stamp to go and match, and matching it lists the copy straight away. The
-  Items card names it on the row's own line and puts **Search** and **⚡ Link** right there, so
+  Items card names it on the row (*listed as ~ …*) and puts **Search** and **⚡ Link** right there, so
   it is matched from the offer rather than hunted down through the base stamp; the search runs on the
   **variant's** number, since that is the entry the item-ID belongs on. The next-cheapest variant is
   not quietly used instead, since that would be selling under a different claim — though you may
@@ -2409,7 +2419,8 @@ window to go back to the list where you were.
 On a platform with its own catalogue (Colnect), **Items (N)…** on a row opens the offer's
 [Items card](#filling-the-missing-item-ids-without-leaving-the-offer) in a window — the same card as
 on the offer's own screen: each stamp with its item-ID, links to the item in the platform's
-**Catalog** and **Market**, **Search**, **Link**, **Enter ID**, **Listed as…** and **Edit stamp**, and
+**Catalog** and **Market**, **Search**, **Link**, **Enter ID**, and **Edit stamp…** and **Listed as…** in
+each row's ⋯ menu, and
 **⚡ Link all** in its heading.
 
 **⚡ Link all** beside a row's **N unlinked** chip links that offer's stamps without opening any window,

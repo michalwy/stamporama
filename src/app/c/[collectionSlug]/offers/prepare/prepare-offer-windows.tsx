@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { PrepareOffer } from "@/lib/offers";
 import { formatEntityNo } from "@/lib/quick-jump";
@@ -54,14 +55,24 @@ export function PrepareItemsWindow({
 }) {
   const { data: detail, isLoading } = useOfferDetail(collectionId, offer.id);
   const { data: copies = [] } = useOfferCopies(collectionId, offer.id, true);
+  // A row's ⋯ menu takes Escape for itself; while one is open the window must not close on it too.
+  const [menuOpen, setMenuOpen] = useState(false);
   // An item-ID or a parent flag entered in here can send this offer to an entry other offers also
   // head for (#3055/#3073); the offer is re-read on every such write, so the chip shows here at once.
   const shared = detail
     ? [...detail.readyBlockers, ...detail.listingBlockers].find((b) => b.code === "colnect-id-shared")
     : undefined;
   return (
-    <DialogShell title={windowTitle(offer, "Items")} onClose={onClose} maxWidth="60rem">
-      <div style={BODY}>
+    // One size whatever the offer holds (#3076): a window that grew and shrank with every match and
+    // every re-read moved the rows under the pointer. The list scrolls inside it instead.
+    <DialogShell
+      title={windowTitle(offer, "Items")}
+      onClose={onClose}
+      maxWidth="60rem"
+      height="40rem"
+      dismissable={!menuOpen}
+    >
+      <div style={{ ...BODY, display: "flex", flexDirection: "column", overflowY: "hidden" }}>
         {shared && (
           <div style={SHARED_BANNER}>
             <span style={SHARED_CHIP}>{shared.title}</span>
@@ -93,6 +104,7 @@ export function PrepareItemsWindow({
             areas={areas}
             inWindow
             autoLinkAll={autoLinkAll}
+            onMenuOpenChange={setMenuOpen}
           />
         )}
       </div>
