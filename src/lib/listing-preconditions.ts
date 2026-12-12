@@ -51,7 +51,7 @@ export type ListingBlockerCode =
   | "no-update-support"
   // #3055: another Colnect offer already holds the same item in the same condition. Read across
   // offers, so it is added by the callers that load them (`colnect-offer-collisions.ts`), never here.
-  | "colnect-id-taken";
+  | "colnect-id-shared";
 
 /**
  * Why a copy's catalogue item-ID could not be **derived from its variants** (#617) — asked only of an
@@ -107,26 +107,28 @@ export interface ListingBlocker {
    *  different things — a name a collector reads, and an identity — so positions cannot be paired
    *  without eventually naming the wrong stamp. Absent wherever `stampIds` is empty. */
   stampSubjects?: StampSubject[];
-  /** The offer that already holds this offer's Colnect entry (`colnect-id-taken`, #3055) — what the
-   *  blocker's *Join #N* moves this offer's sets into. Absent on every other blocker. */
-  takenBy?: { offerId: string; offerNo: number };
+  /** The other offers heading for this offer's Colnect entry (`colnect-id-shared`, #3055/#3073), by
+   *  number — what the blocker's *Merge…* lists beside this one. Absent on every other blocker. */
+  sharedWith?: { offerId: string; offerNo: number; state: string }[];
 }
 
 /**
- * **Colnect ID taken by #N** (#3055, the owner's decision of 2026-12-12): another Colnect offer —
- * preparing, ready or already listed — heads for the same Colnect item in the same condition, and
- * Colnect takes one offer per item and condition. The collector joins this offer into that one with
- * *Join #N*, or changes it; nothing is merged on its own.
+ * **Same Colnect ID · N offers** (#3073, the owner's decision of 2026-12-12, revising #3055's "taken
+ * by #N"): other Colnect offers — preparing, ready or already listed — head for the same Colnect
+ * item in the same condition, and Colnect takes one offer per item and condition. No offer of the
+ * group is singled out: each says how many there are (the count only — the numbers are in the hover
+ * and the Merge window), and the collector merges them into the one he picks.
  */
-export function colnectIdTakenBlocker(holder: { offerId: string; offerNo: number }): ListingBlocker {
-  const offerNoLabel = formatEntityNo(holder.offerNo);
+export function colnectIdSharedBlocker(peers: readonly { offerId: string; offerNo: number; state: string }[]): ListingBlocker {
+  const n = peers.length + 1;
+  const others = peers.map((p) => formatEntityNo(p.offerNo));
   return {
-    code: "colnect-id-taken",
-    title: `Colnect ID taken by ${offerNoLabel}`,
-    message: `Offer ${offerNoLabel} already holds the same Colnect item in the same condition, and Colnect takes one offer per item and condition. Join this offer into ${offerNoLabel}, or change what it holds.`,
-    subjects: [offerNoLabel],
+    code: "colnect-id-shared",
+    title: `Same Colnect ID · ${n} offers`,
+    message: `${n} offers head for the same Colnect item in the same condition (this one and ${others.join(", ")}), and Colnect takes one offer per item and condition. Merge them into the one you want to keep.`,
+    subjects: others,
     stampIds: [],
-    takenBy: { offerId: holder.offerId, offerNo: holder.offerNo },
+    sharedWith: peers.map((p) => ({ offerId: p.offerId, offerNo: p.offerNo, state: p.state })),
   };
 }
 

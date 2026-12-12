@@ -7,22 +7,24 @@ import {
   createOffer,
   getOfferDetail,
   joinOfferInto,
-  loadColnectEntryHolderOf,
-  loadColnectEntryHolders,
+  listColnectMergeGroup,
+  loadColnectEntryPeers,
+  loadColnectEntryPeersOf,
+  mergeOffersInto,
 } from "../../src/lib/offers";
 
-// **Colnect ID taken by #N** (#3055; the owner's decision of 2026-12-12). Two variants listed on
-// Colnect as their parent item (#3053) head for the same Colnect entry; Colnect takes one offer per
-// item and grade, so the later offer is blocked, naming the one that holds the entry, and *Join #N*
-// moves its sets into that offer. Nothing joins by itself.
+// **Same Colnect ID · N offers** (#3055, revised by #3073; the owner's decisions of 2026-12-12). Two
+// variants listed on Colnect as their parent item (#3053) head for the same Colnect entry; Colnect
+// takes one offer per item and grade, so every offer of the group says how many there are, none is
+// singled out, and the owner merges them into the one he picks. Nothing merges by itself.
 //
 //   Mi 700 (Colnect 7000)
 //   ├─ 700a  flagged
 //   └─ 700b  flagged
 
-describe("Colnect ID taken by #N (#3055)", () => {
+describe("Same Colnect ID · N offers (#3055/#3073)", () => {
   const ts = Date.now();
-  const userId = `test-user-colnect-taken-${ts}`;
+  const userId = `test-user-colnect-shared-${ts}`;
   let collectionId: string;
   let mnhId: string;
   let colnectId: string;
@@ -33,8 +35,8 @@ describe("Colnect ID taken by #N (#3055)", () => {
     await prisma.user.create({
       data: {
         id: userId,
-        name: `Test User colnect-taken-${ts}`,
-        email: `test-colnect-taken-${ts}@example.com`,
+        name: `Test User colnect-shared-${ts}`,
+        email: `test-colnect-shared-${ts}@example.com`,
         emailVerified: true,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -43,8 +45,8 @@ describe("Colnect ID taken by #N (#3055)", () => {
     collectionId = (
       await prisma.collection.create({
         data: {
-          slug: `col-colnect-taken-${ts}`,
-          name: `Collection colnect-taken-${ts}`,
+          slug: `col-colnect-shared-${ts}`,
+          name: `Collection colnect-shared-${ts}`,
           baseCurrency: "EUR",
           ownerId: userId,
           defaultLanguage: "en",
@@ -103,58 +105,74 @@ describe("Colnect ID taken by #N (#3055)", () => {
     return { offerId, itemId };
   }
 
-  async function takenOn(offerId: string) {
+  async function sharedOn(offerId: string) {
     const detail = await getOfferDetail(userId, offerId);
     assert.ok(detail);
-    return [...detail.readyBlockers, ...detail.listingBlockers].find((b) => b.code === "colnect-id-taken");
+    return [...detail.readyBlockers, ...detail.listingBlockers].find((b) => b.code === "colnect-id-shared");
   }
 
-  it("blocks the later offer on the same parent item and grade, naming the earlier one", async () => {
+  const peerIds = (peers: { offerId: string }[] | undefined) => (peers ?? []).map((p) => p.offerId).sort();
+
+  it("tells every offer of the group, singling none out, and merges into the one kept", async () => {
     const first = await offerOf("a");
     const second = await offerOf("b");
-    const firstNo = (await prisma.offer.findUniqueOrThrow({ where: { id: first.offerId } })).offerNo;
+    const third = await offerOf("b");
 
-    const holders = await loadColnectEntryHolders(collectionId);
-    assert.deepEqual(holders.get(second.offerId), { offerId: first.offerId, offerNo: firstNo });
-    assert.equal(holders.has(first.offerId), false);
+    const peers = await loadColnectEntryPeers(collectionId);
+    assert.deepEqual(peerIds(peers.get(first.offerId)), [second.offerId, third.offerId].sort());
+    assert.deepEqual(peerIds(peers.get(second.offerId)), [first.offerId, third.offerId].sort());
     // The one offer's narrowed read (only offers in the same stamp tree) gives the same answer.
-    assert.deepEqual(await loadColnectEntryHolderOf(collectionId, second.offerId), { offerId: first.offerId, offerNo: firstNo });
-    assert.equal(await loadColnectEntryHolderOf(collectionId, first.offerId), undefined);
+    assert.deepEqual(peerIds(await loadColnectEntryPeersOf(collectionId, third.offerId)), [first.offerId, second.offerId].sort());
 
-    const blocker = await takenOn(second.offerId);
-    assert.ok(blocker, "the later offer carries the blocker");
-    assert.match(blocker.title, new RegExp(`Colnect ID taken by #${firstNo}`));
-    assert.deepEqual("takenBy" in blocker ? blocker.takenBy : null, { offerId: first.offerId, offerNo: firstNo });
-    assert.equal(await takenOn(first.offerId), undefined, "the earlier one is not blocked");
+    for (const o of [first, second, third]) {
+      const blocker = await sharedOn(o.offerId);
+      assert.ok(blocker, "every offer of the group carries the chip");
+      assert.equal(blocker.title, "Same Colnect ID · 3 offers");
+    }
 
-    // Join #N: the sets move, the emptied offer goes, and nothing is blocked any more.
-    const { movedSets } = await joinOfferInto(userId, second.offerId, first.offerId);
-    assert.equal(movedSets, 1);
-    assert.equal(await prisma.offer.findUnique({ where: { id: second.offerId } }), null);
+    const group = await listColnectMergeGroup(userId, second.offerId);
+    assert.deepEqual(group.map((g) => g.offerId).sort(), [first.offerId, second.offerId, third.offerId].sort());
+    assert.ok(group.every((g) => g.copyCount === 1 && g.conditions[0] === "MNH" && !g.posted));
+
+    // Keep the second: the others' sets move into it, the emptied offers go, nothing is shared any more.
+    const r = await mergeOffersInto(userId, second.offerId, [first.offerId, third.offerId]);
+    assert.deepEqual(r, { merged: 2, skippedPosted: [] });
+    assert.equal(await prisma.offer.findUnique({ where: { id: first.offerId } }), null);
+    assert.equal(await prisma.offer.findUnique({ where: { id: third.offerId } }), null);
     const sets = await prisma.offerSet.findMany({
-      where: { offerId: first.offerId },
+      where: { offerId: second.offerId },
       select: { items: { select: { itemId: true } } },
     });
     assert.deepEqual(
       sets.flatMap((x) => x.items.map((i) => i.itemId)).sort(),
-      [first.itemId, second.itemId].sort()
+      [first.itemId, second.itemId, third.itemId].sort()
     );
-    assert.equal((await loadColnectEntryHolders(collectionId)).has(first.offerId), false);
-    assert.equal(await takenOn(first.offerId), undefined);
+    assert.equal(await sharedOn(second.offerId), undefined);
   });
 
   it("does not look at offers on another platform", async () => {
     const hand = await offerOf("a", handId);
-    assert.equal(await takenOn(hand.offerId), undefined);
+    assert.equal(await sharedOn(hand.offerId), undefined);
   });
 
-  it("an offer already on Colnect holds the entry and is never blocked itself", async () => {
+  it("counts an offer already on Colnect in the group, and never merges it into another", async () => {
     const preparing = await offerOf("a");
     const live = await offerOf("b");
     await prisma.offer.update({ where: { id: live.offerId }, data: { state: "active" } });
-    const holders = await loadColnectEntryHolders(collectionId);
-    assert.equal(holders.get(preparing.offerId)?.offerId, live.offerId);
-    assert.equal(holders.has(live.offerId), false);
+    // (The offer kept in the first test is still in this group too.)
+    assert.ok(peerIds(await loadColnectEntryPeersOf(collectionId, preparing.offerId)).includes(live.offerId));
+    assert.ok(await sharedOn(preparing.offerId), "the one not yet listed is blocked");
+    const group = await listColnectMergeGroup(userId, preparing.offerId);
+    assert.equal(group.find((g) => g.offerId === live.offerId)?.posted, true);
+
+    const liveNo = (await prisma.offer.findUniqueOrThrow({ where: { id: live.offerId } })).offerNo;
+    const r = await mergeOffersInto(userId, preparing.offerId, [live.offerId]);
+    assert.deepEqual(r, { merged: 0, skippedPosted: [liveNo] });
+    assert.ok(await prisma.offer.findUnique({ where: { id: live.offerId } }));
+
+    // Kept, the live one takes the other in.
+    assert.deepEqual(await mergeOffersInto(userId, live.offerId, [preparing.offerId]), { merged: 1, skippedPosted: [] });
+    assert.equal(await prisma.offer.findUnique({ where: { id: preparing.offerId } }), null);
   });
 
   it("refuses to join an offer already on Colnect, or across platforms", async () => {

@@ -1621,20 +1621,25 @@ Three things hold:
 A copy you haven't identified down to the variant is not affected: it is still listed under its
 cheapest variant, as above.
 
-#### Colnect ID taken by #N
+#### Same Colnect ID on several offers
 
-Colnect takes **one offer per item and condition**, but offers here are made per stamp. So two of
-them can end up heading for the same Colnect entry — two flagged variants of one stamp, or an
-unidentified copy listed under its cheapest variant beside an offer of that very variant. The second
-one could never be posted.
+Colnect takes **one offer per item and condition**, but offers here are made per stamp. So several of
+them can end up heading for the same Colnect entry — flagged variants of one stamp, or an
+unidentified copy listed under its cheapest variant beside an offer of that very variant. Only one of
+them could ever be posted.
 
-Such an offer is **blocked**: its row on the Listing screen and its own screen show **Colnect ID taken
-by #N**, where #N is the offer that already holds the entry — the one already on Colnect, or else the
-older one. It cannot be marked ready or listed. Beside the blocker, **Join #N** moves its sets into
-offer #N (press it twice: the second press confirms) and removes the emptied offer; you then price
-#N for everything it now holds. A copy #N already had is not added twice. Nothing is ever joined
-without your click: if the two should stay apart, change one of them instead — a different condition,
-or the variant's own item-ID.
+Every one of those offers says so with the same chip, **Same Colnect ID · N offers** — the count
+only; hover it for the offer numbers. None of them is treated as the main one. The ones not yet on
+Colnect cannot be marked ready or listed until they are merged.
+
+**Merge…** beside the chip opens a window listing all of them — photo, number and title, items,
+copies, price and status. Pick the offer to **keep**; **Merge into #N** moves the others' sets into it
+and removes the emptied offers. A copy the kept offer already holds is not added twice, and its title
+and price stay — price it again for what it now holds. If one of them is already on Colnect it is
+preselected, since keeping it avoids a second listing; you can still pick another, but an offer that is
+already on Colnect is never merged into a different one. Nothing is merged without your click: if the
+offers should stay apart, change one of them instead — a different condition, or the variant's own
+item-ID.
 
 Two offers collide only when one set of each is the same thing on Colnect: a series and a single
 stamp from it are different entries, and so are two conditions.
@@ -1689,9 +1694,9 @@ item-ID on that line (or Search for it), and tick **is on Colnect as the parent 
 own line — all without leaving the window, which stays open. The tick turns at once and says
 *Saving…*, then *Saved ✓*. The line is there only while the stamp has no item-ID of its own.
 
-The offer is read again after every such change, so if it now heads for a Colnect entry another offer
-already holds, [Colnect ID taken by #N](#colnect-id-taken-by-n) shows at once — at the top of the
-Items window too, with **Join #N** and **Open #N**.
+The offer is read again after every such change, so if it now heads for a Colnect entry other offers
+also head for, [Same Colnect ID · N offers](#same-colnect-id-on-several-offers) shows at once — at the
+top of the Items window too, with **Merge…**.
 
 An unmatched row carries **no Market chip** at all: without an item-ID there is no market search to
 be had, and the missing ID is already what Search and Link are there for. A greyed-out link means the

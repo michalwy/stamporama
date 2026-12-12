@@ -8,7 +8,7 @@ import { setStampColnectAsParent } from "../../src/lib/stamps";
 // The Items window's **parent line** (#3058; the owner approved the mockup on 2026-12-12): a stamp
 // with no Colnect item-ID of its own shows its parent, whose item-ID can be entered there, and the
 // flag that lists the stamp as that parent item (#3053). A flag set there is read back at once, and
-// with it a "Colnect ID taken by #N" (#3055) where it joins two offers' entries.
+// with it a "Same Colnect ID · N offers" (#3055/#3073) where it joins two offers' entries.
 //
 //   Mi 800 (no Colnect item yet)      Mi 900 (top level)
 //   ├─ 800a
@@ -108,7 +108,7 @@ describe("the Items window's parent line (#3058)", () => {
   async function taken(offerId: string) {
     const detail = await getOfferDetail(userId, offerId);
     assert.ok(detail);
-    return [...detail.readyBlockers, ...detail.listingBlockers].find((b) => b.code === "colnect-id-taken");
+    return [...detail.readyBlockers, ...detail.listingBlockers].find((b) => b.code === "colnect-id-shared");
   }
 
   it("names the parent of a stamp with no item-ID, with a search while the parent has none", async () => {
@@ -130,7 +130,7 @@ describe("the Items window's parent line (#3058)", () => {
     await assert.rejects(() => setStampColnectAsParent(userId, s.top, true), /no parent/);
   });
 
-  it("reads the flag and the parent's item-ID back at once, and the taken blocker with them", async () => {
+  it("reads the flag and the parent's item-ID back at once, and the shared-entry chip with them", async () => {
     await prisma.stamp.update({ where: { id: s.p }, data: { colnectId: "8000" } });
     const first = await offerOf("a");
     const second = await offerOf("b");
@@ -143,10 +143,10 @@ describe("the Items window's parent line (#3058)", () => {
     assert.equal(parent.flagged, true);
     assert.equal(parent.colnectId, "8000");
     assert.match(parent.catalogUrl ?? "", /8000/);
-    // Every Colnect offer of 800a or 800b now heads for item 8000 in MNH; the earliest holds it.
+    // Every Colnect offer of 800a or 800b now heads for item 8000 in MNH: all of them say so.
     const blocker = await taken(second);
-    assert.ok(blocker, "the later offer is blocked once both are listed as the parent item");
-    assert.notEqual("takenBy" in blocker ? blocker.takenBy?.offerId : null, second);
+    assert.ok(blocker, "blocked once both are listed as the parent item");
+    assert.ok("sharedWith" in blocker && blocker.sharedWith?.length, "it names the others for Merge…");
     void first;
 
     await setStampColnectAsParent(userId, s.b, false);

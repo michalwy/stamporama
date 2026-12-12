@@ -4,11 +4,10 @@ import type { CollectionAreaData } from "@/lib/areas";
 import type { PrepareOffer } from "@/lib/offers";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { DialogShell } from "@/app/dialog-shell";
-import { useInvalidateOffers, useOfferCopies, useOfferDetail } from "../use-offers-query";
+import { useOfferCopies, useOfferDetail } from "../use-offers-query";
 import { OfferPlatformItemsCard } from "../[offerId]/offer-platform-items-card";
 import { PrepareOfferCopies } from "./prepare-offer-copies";
-import { JoinOfferButton } from "./prepare-offer-parts";
-import { useParams } from "next/navigation";
+import { MergeOffersButton, SHARED_CHIP } from "../colnect-merge-dialog";
 
 // A Prepare row's two windows (#2810). The owner found a row unfolding under itself hard to read and
 // chose windows over it (2026-12-06): **Items** — the offer page's own Items card, so a stamp is
@@ -23,7 +22,7 @@ const BODY: React.CSSProperties = {
   flex: 1,
 };
 
-const TAKEN_BANNER: React.CSSProperties = {
+const SHARED_BANNER: React.CSSProperties = {
   display: "flex",
   flexWrap: "wrap",
   alignItems: "center",
@@ -31,9 +30,7 @@ const TAKEN_BANNER: React.CSSProperties = {
   marginBottom: "0.75rem",
   padding: "0.5rem 0.75rem",
   borderRadius: "0.5rem",
-  border: "1px solid var(--color-error)",
-  background: "var(--color-error-soft, transparent)",
-  color: "var(--color-error)",
+  border: "1px solid var(--color-info-border)",
   fontSize: "0.8125rem",
 };
 
@@ -57,37 +54,26 @@ export function PrepareItemsWindow({
 }) {
   const { data: detail, isLoading } = useOfferDetail(collectionId, offer.id);
   const { data: copies = [] } = useOfferCopies(collectionId, offer.id, true);
-  const { collectionSlug } = useParams<{ collectionSlug: string }>();
-  const { invalidateAll } = useInvalidateOffers();
-  // An item-ID or a parent flag entered in here can send this offer to an entry another offer already
-  // holds (#3055); the offer is re-read on every such write, so the blocker shows here at once (#3058).
-  const taken = detail
-    ? [...detail.readyBlockers, ...detail.listingBlockers].find((b) => "takenBy" in b && b.takenBy)
+  // An item-ID or a parent flag entered in here can send this offer to an entry other offers also
+  // head for (#3055/#3073); the offer is re-read on every such write, so the chip shows here at once.
+  const shared = detail
+    ? [...detail.readyBlockers, ...detail.listingBlockers].find((b) => b.code === "colnect-id-shared")
     : undefined;
-  const takenBy = taken && "takenBy" in taken ? taken.takenBy : undefined;
   return (
     <DialogShell title={windowTitle(offer, "Items")} onClose={onClose} maxWidth="60rem">
       <div style={BODY}>
-        {taken && takenBy && (
-          <div style={TAKEN_BANNER}>
-            <span style={{ fontWeight: 600 }}>{taken.title}</span>
-            <span style={{ color: "var(--color-text-secondary)", flex: "1 1 16rem" }}>{taken.message}</span>
-            <JoinOfferButton
+        {shared && (
+          <div style={SHARED_BANNER}>
+            <span style={SHARED_CHIP}>{shared.title}</span>
+            <span style={{ color: "var(--color-text-secondary)", flex: "1 1 16rem" }}>{shared.message}</span>
+            <MergeOffersButton
+              collectionId={collectionId}
               offerId={offer.id}
-              into={takenBy}
-              onJoined={() => {
-                void invalidateAll(collectionId);
-                onClose();
+              onMerged={(kept) => {
+                // This offer was merged away: nothing left to show in its window.
+                if (kept !== offer.id) onClose();
               }}
             />
-            <a
-              href={`/c/${collectionSlug}/offers/${takenBy.offerId}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: "var(--color-accent)", whiteSpace: "nowrap" }}
-            >
-              Open {formatEntityNo(takenBy.offerNo)} ↗
-            </a>
           </div>
         )}
         {isLoading || !detail ? (

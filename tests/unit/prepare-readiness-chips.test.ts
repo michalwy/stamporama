@@ -75,19 +75,22 @@ describe("prepareReadinessChips (#2810)", () => {
     assert.deepEqual(chips({ ready: true, readyBlockers: [photos] }).map((c) => c.label), ["Photos on listing", "Ready to list"]);
   });
 
-  it("draws Colnect ID taken by #N as its own kind, carrying the offer to join (#3055)", () => {
-    const taken = {
-      code: "colnect-id-taken",
-      title: "Colnect ID taken by #5120",
-      message: "Offer #5120 already holds…",
-      subjects: ["#5120"],
+  it("draws Same Colnect ID · N offers as its own kind, carrying the others for Merge (#3073)", () => {
+    const shared = {
+      code: "colnect-id-shared",
+      title: "Same Colnect ID · 3 offers",
+      message: "3 offers head for the same Colnect item…",
+      subjects: ["#5120", "#5121"],
       stampIds: [],
-      takenBy: { offerId: "o5120", offerNo: 5120 },
+      sharedWith: [
+        { offerId: "o5120", offerNo: 5120, state: "preparing" },
+        { offerId: "o5121", offerNo: 5121, state: "ready" },
+      ],
     } as unknown as ReadyBlocker;
-    const chip = chips({ readyBlockers: [taken] }).find((c) => c.kind === "taken");
+    const chip = chips({ readyBlockers: [shared] }).find((c) => c.kind === "shared");
     assert.ok(chip);
-    assert.equal(chip.label, "Colnect ID taken by #5120");
-    assert.deepEqual(chip.takenBy, { offerId: "o5120", offerNo: 5120 });
-    assert.ok(!chips({ readyBlockers: [taken] }).some((c) => c.kind === "ready"));
+    assert.equal(chip.label, "Same Colnect ID · 3 offers");
+    assert.equal(chip.sharedWith?.length, 2);
+    assert.ok(!chips({ readyBlockers: [shared] }).some((c) => c.kind === "ready"));
   });
 });

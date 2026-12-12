@@ -9,15 +9,15 @@ export type PrepareChipTone = "warning" | "success" | "muted";
 
 export interface PrepareChip {
   key: string;
-  kind: "no-price" | "unlinked" | "covers" | "blocker" | "taken" | "photos" | "ready";
+  kind: "no-price" | "unlinked" | "covers" | "blocker" | "shared" | "photos" | "ready";
   label: string;
   /** The full sentence, for the chip's hover. */
   hint: string;
   tone: PrepareChipTone;
   /** How many stamps are unlinked or photos unchecked — what *Link all* and the cover walk act on. */
   count?: number;
-  /** The offer that already holds this offer's Colnect entry (`taken`, #3055) — *Join #N* joins into it. */
-  takenBy?: { offerId: string; offerNo: number };
+  /** The other offers on this offer's Colnect entry (`shared`, #3073) — *Merge…* lists them. */
+  sharedWith?: { offerId: string; offerNo: number; state: string }[];
 }
 
 /** The chip of a missing catalogue price (#3052): `No catalogue price`, or how many stamps lack one. */
@@ -72,16 +72,16 @@ export function prepareReadinessChips(input: {
   reasons
     .filter((b) => b !== unlinked && !isCoverReadinessBlocker(b))
     .forEach((b, i) => {
-      // Colnect ID taken by #N (#3055): its own kind, so the row can put *Join #N* beside it.
-      const takenBy = "takenBy" in b ? b.takenBy : undefined;
+      // Same Colnect ID · N offers (#3073): its own kind, so the row can put *Merge…* beside it.
+      const sharedWith = "sharedWith" in b ? b.sharedWith : undefined;
       chips.push({
         key: `${b.code}-${i}`,
-        kind: takenBy ? "taken" : "blocker",
+        kind: sharedWith ? "shared" : "blocker",
         // The owner's own words for it (#3052), short like *unlinked*; the stamps are in the hover.
         label: b.code === "missing-catalogue-price" ? catalogueChipLabel(b.subjects.length) : b.title,
         hint: b.message,
         tone: "warning",
-        ...(takenBy ? { takenBy } : {}),
+        ...(sharedWith ? { sharedWith } : {}),
       });
     });
   if (input.readyBlockers.some(isPhotoReadinessBlocker) && !input.readyAfterPhotos) {
