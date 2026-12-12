@@ -66,6 +66,17 @@ import { OfferPricingPanel } from "./offer-pricing-panel";
 import { useTitleLanguages } from "@/app/c/[collectionSlug]/shared/use-title-languages";
 import { OfferListingText, EditedChip } from "./offer-listing-text";
 import { CopyButton } from "@/app/c/[collectionSlug]/shared/copy-button";
+import { JoinOfferButton } from "../prepare/prepare-offer-parts";
+
+/** The *Colnect ID taken by #N* chip (#3055), in the warning colours the Listing row draws it in. */
+const TAKEN_CHIP: React.CSSProperties = {
+  padding: "0.0625rem 0.5rem",
+  borderRadius: "0.375rem",
+  border: "1px solid var(--color-warning-border)",
+  background: "var(--color-warning-soft)",
+  color: "var(--color-warning)",
+  fontWeight: 600,
+};
 import { EntityNoChip } from "@/app/c/[collectionSlug]/shared/entity-no-chip";
 import { TextLengthCounter } from "@/app/c/[collectionSlug]/shared/text-length-counter";
 import { formatInstant } from "@/app/c/[collectionSlug]/auctions/auction-format";
@@ -992,6 +1003,27 @@ export function OfferDetailPanel({
               label={`Offer ${formatEntityNo(offer.offerNo)} · ${offer.name ?? offer.label}`}
             />
             <OfferStateChip state={offer.state} />
+            {/* Colnect ID taken by #N (#3055): the chip and its Join, as on the offer's Listing row.
+                Joined, this offer is gone, so the screen moves to the one it was joined into. */}
+            {(() => {
+              const taken = [...offer.readyBlockers, ...offer.listingBlockers].find(
+                (b): b is typeof b & { takenBy: { offerId: string; offerNo: number } } =>
+                  "takenBy" in b && !!b.takenBy
+              );
+              if (!taken) return null;
+              return (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem", fontSize: "0.75rem" }}>
+                  <Tooltip content={taken.message}>
+                    <span style={TAKEN_CHIP}>{taken.title}</span>
+                  </Tooltip>
+                  <JoinOfferButton
+                    offerId={offer.id}
+                    into={taken.takenBy}
+                    onJoined={() => router.push(`/c/${collectionSlug}/offers/${taken.takenBy.offerId}`)}
+                  />
+                </span>
+              );
+            })()}
             {/* Mark ready was pressed while the photos were all that stood in the way (#1893): the
                 chip stands where the button was, as it does on the offer's row. */}
             {offer.readyAfterPhotos && <ReadyWhenPhotosDoneChip />}

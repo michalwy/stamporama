@@ -1621,6 +1621,24 @@ Three things hold:
 A copy you haven't identified down to the variant is not affected: it is still listed under its
 cheapest variant, as above.
 
+#### Colnect ID taken by #N
+
+Colnect takes **one offer per item and condition**, but offers here are made per stamp. So two of
+them can end up heading for the same Colnect entry — two flagged variants of one stamp, or an
+unidentified copy listed under its cheapest variant beside an offer of that very variant. The second
+one could never be posted.
+
+Such an offer is **blocked**: its row on the Listing screen and its own screen show **Colnect ID taken
+by #N**, where #N is the offer that already holds the entry — the one already on Colnect, or else the
+older one. It cannot be marked ready or listed. Beside the blocker, **Join #N** moves its sets into
+offer #N (press it twice: the second press confirms) and removes the emptied offer; you then price
+#N for everything it now holds. A copy #N already had is not added twice. Nothing is ever joined
+without your click: if the two should stay apart, change one of them instead — a different condition,
+or the variant's own item-ID.
+
+Two offers collide only when one set of each is the same thing on Colnect: a series and a single
+stamp from it are different entries, and so are two conditions.
+
 ### Filling the missing item-IDs without leaving the offer
 
 An offer cannot be posted on Colnect until **every** stamp in it has an item-ID — its own, or its

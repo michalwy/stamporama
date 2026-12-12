@@ -74,4 +74,20 @@ describe("prepareReadinessChips (#2810)", () => {
     assert.deepEqual(chips({ ready: true }).map((c) => c.label), ["Ready to list"]);
     assert.deepEqual(chips({ ready: true, readyBlockers: [photos] }).map((c) => c.label), ["Photos on listing", "Ready to list"]);
   });
+
+  it("draws Colnect ID taken by #N as its own kind, carrying the offer to join (#3055)", () => {
+    const taken = {
+      code: "colnect-id-taken",
+      title: "Colnect ID taken by #5120",
+      message: "Offer #5120 already holds…",
+      subjects: ["#5120"],
+      stampIds: [],
+      takenBy: { offerId: "o5120", offerNo: 5120 },
+    } as unknown as ReadyBlocker;
+    const chip = chips({ readyBlockers: [taken] }).find((c) => c.kind === "taken");
+    assert.ok(chip);
+    assert.equal(chip.label, "Colnect ID taken by #5120");
+    assert.deepEqual(chip.takenBy, { offerId: "o5120", offerNo: 5120 });
+    assert.ok(!chips({ readyBlockers: [taken] }).some((c) => c.kind === "ready"));
+  });
 });

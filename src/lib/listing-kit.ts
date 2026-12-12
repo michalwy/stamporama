@@ -1,4 +1,5 @@
 import "server-only";
+import { loadColnectEntryHolders } from "./offers";
 import { prisma } from "./db";
 import { candidateIdsOf } from "./candidate-set-rules";
 import { makeOfferLabeller, orderedLabelItems, STAMP_LABEL_SELECT } from "./offer-labels";
@@ -11,12 +12,14 @@ import {
   type OfferPhotoGenerationStatus,
 } from "./offer-photo-generation";
 import {
+  colnectIdTakenBlocker,
   evaluateListingPreconditions,
   type ListingBlocker,
   type ListingMode,
 } from "./listing-preconditions";
 import {
   ALLEGRO_PLATFORM_MODULE,
+  COLNECT_PLATFORM_MODULE,
   usesPlatformCatalogue,
   usesPlatformConditions,
 } from "./platform-modules";
@@ -357,6 +360,12 @@ export async function getOfferListingKit(
   });
 
   const quantity = sets.filter((s) => s.copies.length > 0).length;
+  // Colnect ID taken by #N (#3055): posting a second offer for an item and condition another Colnect
+  // offer already holds is refused, as the ready gate refuses it.
+  const holder =
+    mode === "create" && platformModule === COLNECT_PLATFORM_MODULE
+      ? (await loadColnectEntryHolders(collectionId)).get(offerId)
+      : undefined;
   const blockers = evaluateListingPreconditions({
     platformModule,
     state: offer.state as OfferState,
@@ -382,6 +391,7 @@ export async function getOfferListingKit(
       })),
     })),
   });
+  if (holder) blockers.push(colnectIdTakenBlocker(holder));
 
   // Off what is still listed, for the reason above — falling back to the whole offer where nothing
   // is left, so a sold offer's kit is still called something.
