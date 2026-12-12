@@ -299,6 +299,9 @@ describe("the middleware that renews the lease", () => {
     }
     assert.equal(runs("/api/v1/sales/abc/attachments", { "content-type": "application/json" }), false);
     assert.equal(runs("/api/mcp", { "content-type": "application/json" }), false);
+    // A one-time file link (#3107): the key is the only credential there, and a file may be large.
+    assert.equal(runs(`/api/files/${"A".repeat(43)}`), false);
+    assert.equal(runs(`/api/files/${"A".repeat(43)}`, { "content-type": "application/x-ndjson" }), false);
 
     // A screen, and the reads and JSON writes a screen makes, still renew.
     assert.equal(runs("/c/main/inventory"), true);

@@ -1,0 +1,105 @@
+import "server-only";
+import { createHash, randomBytes } from "node:crypto";
+import { prisma } from "./db";
+import {
+  AGENT_FILE_LINK_KEY_BYTES,
+  agentFileLinkExpiry,
+  agentFileLinkRefusal,
+  isAgentFileLinkKey,
+  isAgentFileLinkPurpose,
+  type AgentFileLinkPurpose,
+  type AgentFileLinkRefusal,
+} from "./agent-file-link-rules";
+
+// One-time file links, written and claimed (#3107). The rules — purposes, lifetime, the key's
+// shape — are the pure `agent-file-link-rules.ts`; this module is the rows.
+//
+// **Only the key's SHA-256 is stored**, the Assistant token's own rule (`api-tokens.ts`): the raw
+// key is in the answer that minted it and nowhere else, so nothing read out of the database opens
+// a file.
+//
+// **A link is claimed in one statement** — `usedAt` is set only where it is still null and the
+// link has not expired — so two requests following one address cannot both be served: the
+// database lets exactly one of them change the row.
+//
+// **A link is not tied to the credential that asked for it.** It is the collection's, for a
+// quarter of an hour: a token revoked in that time takes its links' minting away and not the links
+// already made. Tying them would mean carrying a credential's identity into every operation, for a
+// window this short on a link that works once.
+
+/** SHA-256 hex of a raw key — the only form persisted. */
+function hashKey(rawKey: string): string {
+  return createHash("sha256").update(rawKey, "utf8").digest("hex");
+}
+
+export interface MintedAgentFileLink {
+  /** The raw key — returned here once and never readable again. */
+  readonly key: string;
+  readonly expiresAt: Date;
+}
+
+/**
+ * Make a link for one collection and one purpose. `spec` is what following it serves, and is
+ * stored as JSON text read back by the purpose's own reader.
+ *
+ * Links past their time are deleted on the way, as expired authorization codes are
+ * (`oauth-server.ts`): a link is dead after a quarter of an hour whether or not it was followed,
+ * so the table holds what was asked for lately and nothing else, with no job to run.
+ */
+export async function mintAgentFileLink(
+  input: { readonly collectionId: string; readonly purpose: AgentFileLinkPurpose; readonly spec: unknown },
+  now: Date = new Date()
+): Promise<MintedAgentFileLink> {
+  const key = randomBytes(AGENT_FILE_LINK_KEY_BYTES).toString("base64url");
+  const expiresAt = agentFileLinkExpiry(now);
+  await prisma.agentFileLink.deleteMany({ where: { expiresAt: { lt: now } } });
+  await prisma.agentFileLink.create({
+    data: {
+      collectionId: input.collectionId,
+      keyHash: hashKey(key),
+      purpose: input.purpose,
+      spec: JSON.stringify(input.spec),
+      expiresAt,
+    },
+  });
+  return { key, expiresAt };
+}
+
+export type ClaimedAgentFileLink =
+  | {
+      readonly ok: true;
+      readonly collectionId: string;
+      readonly purpose: AgentFileLinkPurpose;
+      /** The stored spec, parsed; the purpose's reader checks its shape. */
+      readonly spec: unknown;
+    }
+  | { readonly ok: false; readonly reason: AgentFileLinkRefusal };
+
+/**
+ * Follow a link: mark it used and say what it serves — or say why it serves nothing.
+ *
+ * The claim is the `updateMany`: it changes the row only while the link is unused and unexpired,
+ * and the count it returns is the answer. Everything after it is reading what was claimed.
+ */
+export async function claimAgentFileLink(rawKey: string, now: Date = new Date()): Promise<ClaimedAgentFileLink> {
+  if (!isAgentFileLinkKey(rawKey)) return { ok: false, reason: "unknown" };
+  const keyHash = hashKey(rawKey);
+  const claimed = await prisma.agentFileLink.updateMany({
+    where: { keyHash, usedAt: null, expiresAt: { gt: now } },
+    data: { usedAt: now },
+  });
+  const link = await prisma.agentFileLink.findUnique({
+    where: { keyHash },
+    select: { collectionId: true, purpose: true, spec: true, usedAt: true, expiresAt: true },
+  });
+  if (claimed.count !== 1 || !link) return { ok: false, reason: agentFileLinkRefusal(link) };
+  // A purpose this build does not know is a row written by another build: nothing here can serve it.
+  if (!isAgentFileLinkPurpose(link.purpose)) return { ok: false, reason: "unknown" };
+  let spec: unknown;
+  try {
+    spec = JSON.parse(link.spec);
+  } catch {
+    return { ok: false, reason: "unknown" };
+  }
+  return { ok: true, collectionId: link.collectionId, purpose: link.purpose, spec };
+}

@@ -4227,3 +4227,67 @@ in `trailingChips`); the list's *To review · API* filter finds the copies and t
 *Confirm reviewed* takes the marker off the ticked ones that carry it; the copy page's *Confirm review*
 does one. All three are `confirmCopyApiReviews`, still on `REVIEW_CLEARERS`.
 
+## A part of the catalogue as a file (#3107)
+
+**Asked for by the owner on 2026-12-12**, in a note on what the MCP server still lacked for linking
+whole areas to Colnect: *read whole areas to a file* — an area, issues or a checklist, optionally a
+span of years, with `stamps`, `issues`, `checklists`, `prices` and `copies` (counts only) to choose
+from, as JSONL or CSV; the answer an address, an expiry and the number of rows of each kind,
+**never the data**; the link one-time, good for about fifteen minutes, with its own key in the
+address and no `Authorization` header, for one collection and one operation; `read` enough for it.
+The link mechanism and why it is shaped as it is are [ADR-0086](../decisions/0086-one-time-file-links-for-the-agent-api.md);
+this section is the export.
+
+**The readings taken where the note did not say** (each recorded under *Decisions taken without the
+owner* in the pull request):
+
+- **Exactly one of `area`, `issue_ids`, `checklist_id`, and none is refused.** *Everything* is never
+  the default: a whole collection is asked for by naming its top areas, so the largest file is one
+  somebody meant.
+- **Each kind is narrowed as its own list narrows it.** A stamp is in by the areas it is filed under
+  and its year of issue, which is `list_stamps`; an issue by its own area and year, which is
+  `list_issues`. The two nearly always agree; forcing them to would mean inventing a third reading of
+  *the stamps of an area* that neither list has. So a stamp's row can name an issue whose row is not
+  in the file — rare (a stamp filed under one area in another area's issue), and stated.
+- **A checklist as the scope is its own stamps, not their variants.** A checklist is a list; the
+  stamps on it are what was asked for. The variant trees are one `issue_ids` call away.
+- **Checklists in an area's file** are those anchored to an issue the file covers, and those spanning
+  issues that hold a stamp it covers — standard ones unless `include_specialised`, the rule every
+  checklist read has (#1617); a checklist named by id is exported whatever its type, as
+  `list_checklist_stamps` answers whatever its type. A checklist's row carries **every** stamp id on
+  it, in its order, including stamps outside the file: half a checklist is not a checklist.
+- **Prices are the recorded rows and nothing computed.** `get_catalog_prices` also answers an
+  umbrella's lowest-variant figure and a format's derived one, marked; a file meant for a program to
+  compare against a printed catalogue, or to write back, wants what was typed. The unsettled prices
+  of an umbrella that is also a main type (#2873) are rows too, marked `unsettled`. A mark stands in
+  place of `amount` and `currency`, as the note had it.
+- **`copies` is a row per stamp and condition** — `countCopiesByStampAndCondition`, the count a bid
+  recommendation shows — and not a figure on the stamp's row, because the note counts rows *of each
+  kind* and because a held count without its condition answers nothing a pricing or wants job asks.
+- **`hasVariants` is `isUnknownVariantStamp`**, what `list_stamps` means by the word (#3103): one of
+  the stamp's direct children acts as a variant. `issueId` is the stamp's first issue by the Stamps
+  list's rule (earliest year, year-less last).
+- **CSV is one kind per call.** A CSV with five headers is five files pretending to be one; JSONL
+  carries a `kind` on every line and is the default. In a CSV a list is one cell joined with `; `
+  and `translatedNames` is a JSON object in its cell — the one field that is a map.
+- **The order of the file is the order of reference**: issues, stamps, checklists, prices, copies,
+  whatever order `include` named them in, each kind in its list's own order.
+
+**Why the file is written at download and not at minting.** Storing it would be a copy of the
+catalogue at rest with a lifetime to enforce, and a file nobody followed to clean up; the database
+writes it in seconds. The cost is that `rows` is a count of the moment the link was made — which is
+what the result description says, and why a program compares it with what it read rather than
+trusting either alone.
+
+**Why a plan of ids first.** `planCatalogueExport` reads the ids a selection covers in the file's
+order and nothing else, and both the counts and the file go through it: the stamps, issues and
+checklists are counted as the lengths of those lists, prices and copies by the very queries that
+later write their rows, a batch of five hundred stamps at a time. Twenty thousand stamps are twenty
+thousand ids and one batch of rows in memory, on a Raspberry Pi.
+
+**Why a POST that declares `writes: false`.** Until this operation every read was a GET and every
+other method wrote, though nothing required it: `writes` is what the scope check reads (#707), not
+the method. A GET that mints a credential is one a retry or a cache may repeat; and declaring
+`writes: true` to match the method would have refused the `read` token the owner said is enough.
+What it writes is the link's own row, which is no part of the collection.
+

@@ -584,6 +584,15 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
   issue format, including the ones with **none**: *which of my Polish stamps have no issue format
   yet?* is one question. Your copies and your issues can be narrowed by issue format the same way,
   and everything it reads about a stamp or a copy says the stamp's issue format;
+- **write a whole part of your catalogue to a file** — an area with or without the areas under it,
+  a handful of issues, or one checklist, narrowed by years if you like — for work that goes over
+  hundreds or thousands of stamps at once, such as matching an area against Colnect. You say what
+  the file should hold: the issues, the stamps, the checklists, the catalogue prices you recorded
+  (every edition, or one), and how many copies you hold of each stamp per condition — numbers only,
+  never the copies themselves. The assistant is told only **where the file is and how many rows it
+  has**; the rows go straight to the program it runs and never through the conversation, which is
+  what keeps a job over three thousand stamps from filling it up. This changes nothing, so a
+  **read only** token is enough;
 - **add an issue format, and rename, recolour and reorder them, or say whether its stamps
   [count towards the series](collections.md#entries-that-are-not-part-of-the-series)**, as *Settings → Issue formats* does,
   and translate their names with the other translations. A name or abbreviation one of your issue
@@ -592,6 +601,12 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
 
 Only what it is told to change changes; a stamp's other catalogue numbers and fields stay as they
 are. A name in another language is accepted only in a language you list or print in.
+
+**The file's address is a key, and a short-lived one.** It opens that one file of this one
+collection, **once**, within **15 minutes** of being made, with no token — whoever has the address
+has the file, which is why it stops working so quickly and cannot be used twice. A download that
+breaks off half-way spends it too: the assistant simply asks for a new one. Nothing is kept on the
+server in between — the file is written from your catalogue at the moment it is fetched.
 
 **It never creates a stamp you already have.** A catalogue number that is already in your collection
 — the same catalogue and the same prefix, so `Mi·SP 1` and `Mi·PL 1` still count as two — is refused,
