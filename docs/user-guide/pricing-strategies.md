@@ -332,7 +332,8 @@ The window sorts the offers into three groups:
 - **Skipped** — the offer cannot be reviewed yet; the line says why, usually that its Colnect read is
   older than its due date.
 
-Each line has the same **Open** links as Apply pricing's. Besides the groups and the **Rules** line,
+Each line has the same **Open** links as Apply pricing's, and its **Change** is the move in whole
+percents (*<1%* for a smaller one). Besides the groups and the **Rules** line,
 two filters narrow the list: **Every result** picks one *Result* line (*Skipped — Colnect read before
 due date…*, *Keep — within 10%*, *Update — first place changes*, each with its count), and **Any
 change** shows only the offers whose price **goes down** or **goes up**.
