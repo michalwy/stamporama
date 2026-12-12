@@ -6,6 +6,8 @@
 // loading or scrolling (the owner, 2026-12-06: Colnect is not to be flooded with requests). Reads run
 // one at a time, and a failed read stops the rest of the run — the next read of the same run would meet
 // the same closed tab, signed-out session or anti-bot page (#419), and asking again is a request more.
+// The offers it did not reach are kept as a **stopped run** (#3101) rather than dropped, so the screen
+// can say where and why it stopped and the collector can resume it — never resumed on its own.
 //
 // A run has no cap (#2867, the owner on 2026-12-07: every ticked offer is read, where #2808 took at
 // most 25); the reads are paced instead.
@@ -41,9 +43,30 @@ export interface MarketReadQueue {
   /** Offers this run has finished with — read, or skipped for having left the screen. Starts again at 0
    *  when a press finds nothing waiting or being read; with `waiting` and `current` it is the progress. */
   done: number;
+  /** A run a failed read stopped with offers still to read (#3101), until it is resumed or dismissed. */
+  stopped: StoppedMarketRun | null;
 }
 
-export const EMPTY_MARKET_READ_QUEUE: MarketReadQueue = { waiting: [], current: null, failed: {}, done: 0 };
+/** What a failed read left behind (#3101): the offer it failed on, why, and the offers not read. */
+export interface StoppedMarketRun {
+  /** The offer whose read failed. */
+  offerId: string;
+  /** The Assistant's or the instance's own words, as the offer's row shows them. */
+  message: string;
+  /** The offers not read, in the order a resume reads them: the failed one first while it is still
+   *  unread, then the ones the run had not reached. An offer asked for again in the meantime leaves it. */
+  unread: string[];
+  /** Offers the run had finished with when it stopped — where a resume's progress counts on from. */
+  done: number;
+}
+
+export const EMPTY_MARKET_READ_QUEUE: MarketReadQueue = {
+  waiting: [],
+  current: null,
+  failed: {},
+  done: 0,
+  stopped: null,
+};
 
 export type MarketReadStatus =
   | { kind: "idle" }
@@ -67,7 +90,14 @@ export function enqueueMarketReads(queue: MarketReadQueue, offerIds: readonly st
     queued.add(id);
     delete failed[id];
   }
-  return { ...queue, waiting, failed, done: idle ? 0 : queue.done };
+  // An offer of a stopped run asked for again is read now, so a resume does not read it twice (#3101).
+  let stopped = queue.stopped;
+  if (stopped) {
+    const asked = new Set(offerIds);
+    const unread = stopped.unread.filter((id) => !asked.has(id));
+    stopped = unread.length === 0 ? null : unread.length === stopped.unread.length ? stopped : { ...stopped, unread };
+  }
+  return { ...queue, waiting, failed, done: idle ? 0 : queue.done, stopped };
 }
 
 /** The run's progress: offers finished with, and the run's size so far. */
@@ -82,19 +112,47 @@ export function takeNextMarketRead(queue: MarketReadQueue): MarketReadQueue {
   return { ...queue, current, waiting };
 }
 
-/** The running read ended. A failure is kept against its offer and ends the run: the rest stop waiting. */
+/**
+ * The running read ended. A failure is kept against its offer and ends the run: the rest stop waiting.
+ * Where offers were still to be read they are kept as the stopped run (#3101) — together with any an
+ * earlier stopped run still held — for the collector to resume.
+ */
 export function finishMarketRead(
   queue: MarketReadQueue,
   outcome: { ok: true } | { ok: false; message: string }
 ): MarketReadQueue {
   if (queue.current === null) return queue;
   if (outcome.ok) return { ...queue, current: null, done: queue.done + 1 };
+  const failedId = queue.current;
+  const left = [...new Set([...queue.waiting, ...(queue.stopped?.unread ?? [])])].filter((id) => id !== failedId);
   return {
     waiting: [],
     current: null,
-    failed: { ...queue.failed, [queue.current]: outcome.message },
+    failed: { ...queue.failed, [failedId]: outcome.message },
     done: queue.done,
+    stopped:
+      left.length > 0
+        ? { offerId: failedId, message: outcome.message, unread: [failedId, ...left], done: queue.done }
+        : null,
   };
+}
+
+/**
+ * Read the stopped run's offers again (#3101) — the one it failed on first, then the rest in order — at
+ * the run's usual pace; the collector's press, never the screen's own. On an idle queue the run's
+ * progress counts on from where it stopped; with a run going they join it, as any press does.
+ */
+export function resumeMarketReads(queue: MarketReadQueue): MarketReadQueue {
+  const stopped = queue.stopped;
+  if (!stopped) return queue;
+  const idle = queue.current === null && queue.waiting.length === 0;
+  const next = enqueueMarketReads({ ...queue, stopped: null }, stopped.unread);
+  return idle ? { ...next, done: stopped.done } : next;
+}
+
+/** Forget the stopped run: its offers stay unread until asked for again. */
+export function dismissStoppedMarketRun(queue: MarketReadQueue): MarketReadQueue {
+  return queue.stopped ? { ...queue, stopped: null } : queue;
 }
 
 /** The offer taken has left the screen or lost its Colnect link since it was queued: passed over unread. */

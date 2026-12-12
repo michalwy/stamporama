@@ -1784,6 +1784,51 @@ export function ListingPanel({
                 </div>
               )}
 
+              {/* A Colnect market run a failed read stopped (#3101): where, why, and the rest to resume. */}
+              {marketReads.stopped && (
+                <div
+                  role="status"
+                  style={{
+                    display: "flex",
+                    alignItems: "baseline",
+                    flexWrap: "wrap",
+                    gap: "0.25rem 0.75rem",
+                    padding: "0.5rem 1.25rem 0.5rem 2.5rem",
+                    borderTop: "1px solid var(--color-border)",
+                    background: "var(--color-bg-page)",
+                    fontSize: "0.8125rem",
+                  }}
+                >
+                  <span style={{ color: "var(--color-warning)" }}>
+                    Reading Colnect market stopped
+                    {marketReads.stopped.offerNo !== null && (
+                      <>
+                        {" at "}
+                        <strong style={{ fontWeight: 600 }}>{formatEntityNo(marketReads.stopped.offerNo)}</strong>
+                      </>
+                    )}
+                    : {/[.!?]$/.test(marketReads.stopped.message.trim())
+                      ? marketReads.stopped.message.trim()
+                      : `${marketReads.stopped.message.trim()}.`}{" "}
+                    {marketReads.stopped.unread}{" "}
+                    {marketReads.stopped.unread === 1 ? "offer was" : "offers were"} not read.
+                  </span>
+                  <Tooltip content="Read them now, the one that failed first, a few seconds apart as before. Fix what the message names first.">
+                    <button
+                      type="button"
+                      onClick={marketReads.resume}
+                      disabled={!assistantPresent}
+                      style={{ ...LINK_BTN, color: "var(--color-text-primary)" }}
+                    >
+                      Resume ({marketReads.stopped.unread})
+                    </button>
+                  </Tooltip>
+                  <button type="button" onClick={marketReads.dismissStopped} style={LINK_BTN}>
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
               {walk.shown && (
                 <div
                   role="status"
