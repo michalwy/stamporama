@@ -32,7 +32,7 @@ describe("the Listing screen's Colnect price filter and Clear prices (#3041)", (
     currency: "EUR",
     originalPrice: null,
     seller: "someone",
-    note: null,
+    note: null as string | null,
   });
   const read = (items: Record<string, ReturnType<typeof listing>[]>) => ({
     signedInAs: "me",

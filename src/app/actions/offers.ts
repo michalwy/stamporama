@@ -1429,8 +1429,8 @@ export async function setColnectMarketVerdictAction(
   const session = await getSession();
   try {
     await setColnectMarketVerdict(session.user.id, offerId, saleCode, verdict);
-    const [row] = await readPrepareOffers(session.user.id, collectionId, [offerId]);
-    return { status: "success", colnectMarket: row?.colnectMarket ?? null };
+    // Any open offer's row (a Ready, Active or Paused row too), as the read's own refresh does.
+    return { status: "success", colnectMarket: await readListingRowColnectMarket(session.user.id, collectionId, offerId) };
   } catch (e) {
     return fail(e, "Failed to keep your word on that Colnect listing.");
   }
