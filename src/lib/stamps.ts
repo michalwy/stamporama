@@ -1853,6 +1853,9 @@ export interface QuickCatalogPriceReference {
   /** Filed under the same condition × certificate as the dialog's subject, at the single — the only
    * rows whose figure can be copied into one of its inputs, which write exactly those axes (#3068). */
   sameAxes: boolean;
+  /** On an older edition than the newest of its catalogue in the collection (#3070) — marked
+   *  *Older-edition price*, as the stamps list marks a stamp's. */
+  olderEdition: boolean;
 }
 
 /** One catalog the quick-price editor can write to: the latest edition of a catalog active
@@ -2011,7 +2014,10 @@ export async function getQuickCatalogPriceContext(
   const collectionId = await resolveStampCollection(stampId);
   await assertCollectionOwner(ownerId, collectionId);
   const certId = certificateStatusId ?? null;
-  const targets = await resolveAreaCatalogTargets(collectionId, stampId);
+  const [targets, latestYearByName] = await Promise.all([
+    resolveAreaCatalogTargets(collectionId, stampId),
+    getLatestEditionYearByName(collectionId),
+  ]);
 
   const prices = await prisma.stampCatalogPrice.findMany({
     where: { stampId },
@@ -2109,6 +2115,8 @@ export async function getQuickCatalogPriceContext(
         p.certificateStatusId === certId &&
         p.formatId === null,
       sameAxes: p.conditionId === conditionId && p.certificateStatusId === certId && p.formatId === null,
+      olderEdition:
+        (latestYearByName.get(p.catalogEdition.catalogNameId) ?? p.catalogEdition.year) > p.catalogEdition.year,
     })),
     displayFormat: await resolveDisplayFormat(collectionId, stampId, conditionId, displayFormatId),
   };
