@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "./stale-price-icon";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -614,7 +615,16 @@ export function QuickPriceDialog({
                         }}
                       >
                         <td style={LIST_TD}>{p.catalogLabel}</td>
-                        <td style={{ ...LIST_TD, whiteSpace: "nowrap" }}>{p.editionYear}</td>
+                        <td style={{ ...LIST_TD, whiteSpace: "nowrap" }}>
+                          {p.editionYear}
+                          {/* An older edition than its catalogue's newest (#3070). */}
+                          {p.olderEdition && (
+                            <>
+                              {" "}
+                              <StalePriceIcon />
+                            </>
+                          )}
+                        </td>
                         <td style={{ ...LIST_TD, whiteSpace: "nowrap" }}>
                           {p.conditionAbbreviation}
                           {p.certificateStatusName ? ` · ${p.certificateStatusName}` : ""}

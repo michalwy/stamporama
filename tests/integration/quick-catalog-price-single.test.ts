@@ -186,5 +186,8 @@ describe("quick catalog price always lands on the single (#343)", () => {
         [catalogNameId, null, true],
       ].sort()
     );
+    // #3070: every price on an edition older than the catalogue's newest (2024) is marked.
+    assert.ok(context.otherPrices.length > 0);
+    for (const p of context.otherPrices) assert.equal(p.olderEdition, p.editionYear < 2024);
   });
 });
