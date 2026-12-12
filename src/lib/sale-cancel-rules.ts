@@ -9,7 +9,10 @@
 /** What the cancel does to one offer the sale closed: back on sale, or withdrawn. */
 export type CancelOfferOutcome = "active" | "withdrawn";
 
-export const CANCEL_OFFER_OUTCOMES: readonly CancelOfferOutcome[] = ["active", "withdrawn"];
+export const CANCEL_OFFER_OUTCOMES: readonly CancelOfferOutcome[] = [
+  "active",
+  "withdrawn",
+];
 
 /** The outcome each offer starts at in the dialog — the listing is usually still up. */
 export const DEFAULT_CANCEL_OFFER_OUTCOME: CancelOfferOutcome = "active";
@@ -17,7 +20,9 @@ export const DEFAULT_CANCEL_OFFER_OUTCOME: CancelOfferOutcome = "active";
 /** The reason the dialog starts with: what a cancellation almost always is. Editable, and optional. */
 export const DEFAULT_CANCEL_REASON = "Not paid";
 
-export function isCancelOfferOutcome(value: unknown): value is CancelOfferOutcome {
+export function isCancelOfferOutcome(
+  value: unknown,
+): value is CancelOfferOutcome {
   return value === "active" || value === "withdrawn";
 }
 
@@ -28,12 +33,15 @@ export function isCancelOfferOutcome(value: unknown): value is CancelOfferOutcom
  */
 export function resolveCancelOutcomes(
   closedOfferIds: readonly string[],
-  chosen: Readonly<Record<string, CancelOfferOutcome>>
+  chosen: Readonly<Record<string, CancelOfferOutcome>>,
 ): Map<string, CancelOfferOutcome> {
   const result = new Map<string, CancelOfferOutcome>();
   for (const id of closedOfferIds) {
     const choice = chosen[id];
-    result.set(id, isCancelOfferOutcome(choice) ? choice : DEFAULT_CANCEL_OFFER_OUTCOME);
+    result.set(
+      id,
+      isCancelOfferOutcome(choice) ? choice : DEFAULT_CANCEL_OFFER_OUTCOME,
+    );
   }
   return result;
 }
@@ -44,7 +52,7 @@ export function resolveCancelOutcomes(
  */
 export function sharedCancelOutcome(
   offerIds: readonly string[],
-  outcomes: Readonly<Record<string, CancelOfferOutcome>>
+  outcomes: Readonly<Record<string, CancelOfferOutcome>>,
 ): CancelOfferOutcome | null {
   if (offerIds.length === 0) return null;
   const first = outcomes[offerIds[0]];
@@ -55,13 +63,15 @@ export function sharedCancelOutcome(
 /** Every listed offer set to one outcome — the all-offers choice (#2515); a row can change after. */
 export function setAllCancelOutcomes(
   offerIds: readonly string[],
-  outcome: CancelOfferOutcome
+  outcome: CancelOfferOutcome,
 ): Record<string, CancelOfferOutcome> {
   return Object.fromEntries(offerIds.map((id) => [id, outcome]));
 }
 
 /** The reason as stored: trimmed, and a blank one is none. */
-export function normalizeCancelReason(reason: string | null | undefined): string | null {
+export function normalizeCancelReason(
+  reason: string | null | undefined,
+): string | null {
   const trimmed = (reason ?? "").trim();
   return trimmed === "" ? null : trimmed;
 }
@@ -77,6 +87,25 @@ export function cancelledSalesWarning(count: number): string | null {
   return count === 1
     ? "This buyer has 1 cancelled sale."
     : `This buyer has ${count} cancelled sales.`;
+}
+
+/**
+ * What the Cancel sale dialog's footer says it will do (#3062): how many listed offers go back to
+ * active and how many are withdrawn — an offer with no choice yet counts at the default. A side with
+ * none is left out, so a dialog where nothing was changed reads *25 back to active*.
+ */
+export function cancelOutcomeSummary(
+  offerIds: readonly string[],
+  outcomes: Readonly<Record<string, CancelOfferOutcome>>,
+): { active: number; withdrawn: number; label: string } {
+  let withdrawn = 0;
+  for (const id of offerIds) if (outcomes[id] === "withdrawn") withdrawn++;
+  const active = offerIds.length - withdrawn;
+  const parts = [
+    ...(active > 0 ? [`${active} back to active`] : []),
+    ...(withdrawn > 0 ? [`${withdrawn} withdrawn`] : []),
+  ];
+  return { active, withdrawn, label: parts.join(" · ") };
 }
 
 /** How an outcome reads on the cancelled sale's screen, beside the line it was chosen for. */
