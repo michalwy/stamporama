@@ -317,7 +317,7 @@ export const PrepareOfferRow = forwardRef<
                 offer={offer}
                 onCheckCovers={() => setCheckingCovers(true)}
                 onLinkAll={market.assistantPresent ? (onLinkAll ?? (() => setItemsOpen({ linkAll: true }))) : undefined}
-                onJoined={onChanged}
+                collectionId={collectionId}
               />
             )}
           </div>

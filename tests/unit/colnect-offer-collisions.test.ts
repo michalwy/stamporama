@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  colnectEntryHolders,
+  colnectEntryPeers,
   offerCompositions,
   type CollisionListingOffer,
 } from "../../src/lib/colnect-offer-collisions";
@@ -47,53 +47,45 @@ describe("offerCompositions (#3055)", () => {
   });
 });
 
-describe("colnectEntryHolders (#3055)", () => {
-  it("blocks the later of two preparing offers on the same item and grade", () => {
-    const a = offer(10, [[copy("119781")]]);
-    const b = offer(11, [[copy("119781")]]);
-    const holders = colnectEntryHolders([b, a]);
-    assert.deepEqual(holders.get("o11"), { offerId: "o10", offerNo: 10 });
-    assert.equal(holders.has("o10"), false);
+const ids = (peers: { offerId: string }[] | undefined) => (peers ?? []).map((p) => p.offerId);
+
+describe("colnectEntryPeers (#3073)", () => {
+  it("tells every offer on the same item and grade about all the others, by number", () => {
+    const a = offer(12, [[copy("119781")]]);
+    const b = offer(10, [[copy("119781")]]);
+    const c = offer(11, [[copy("119781")]]);
+    const peers = colnectEntryPeers([a, b, c]);
+    assert.deepEqual(ids(peers.get("o12")), ["o10", "o11"]);
+    assert.deepEqual(ids(peers.get("o10")), ["o11", "o12"]);
+    assert.deepEqual(ids(peers.get("o11")), ["o10", "o12"]);
   });
 
-  it("does not block a different grade or a different composition (#732)", () => {
+  it("does not group a different grade or a different composition (#732)", () => {
     const a = offer(10, [[copy("1")]]);
     const otherGrade = offer(11, [[copy("1", "MH")]]);
     const series = offer(12, [[copy("1"), copy("2")]]);
-    assert.equal(colnectEntryHolders([a, otherGrade, series]).size, 0);
+    assert.equal(colnectEntryPeers([a, otherGrade, series]).size, 0);
   });
 
-  it("lets an offer already on Colnect hold the entry, whatever its age, and never blocks it", () => {
-    const older = offer(10, [[copy("1")]]);
+  it("counts an offer already on Colnect as one of the group, and states its state", () => {
+    const preparing = offer(10, [[copy("1")]]);
     const active = offer(20, [[copy("1")]], { state: "active" });
-    const holders = colnectEntryHolders([older, active]);
-    assert.deepEqual(holders.get("o10"), { offerId: "o20", offerNo: 20 });
-    assert.equal(holders.has("o20"), false);
+    const peers = colnectEntryPeers([preparing, active]);
+    assert.deepEqual(peers.get("o10"), [{ offerId: "o20", offerNo: 20, state: "active" }]);
+    assert.deepEqual(ids(peers.get("o20")), ["o10"]);
   });
 
-  it("counts pending approval as on Colnect", () => {
-    const ready = offer(10, [[copy("1")]], { state: "ready" });
-    const pending = offer(20, [[copy("1")]], { state: "pending" });
-    assert.deepEqual(colnectEntryHolders([ready, pending]).get("o10"), { offerId: "o20", offerNo: 20 });
-  });
-
-  it("orders same-time offers by number", () => {
-    const at = new Date(Date.UTC(2026, 11, 1));
-    const a = offer(31, [[copy("1")]], { createdAt: at });
-    const b = offer(30, [[copy("1")]], { createdAt: at });
-    assert.deepEqual(colnectEntryHolders([a, b]).get("o31"), { offerId: "o30", offerNo: 30 });
-  });
-
-  it("names the earliest holder when an offer collides with several", () => {
+  it("joins the groups of an offer that shares two entries", () => {
     const a = offer(1, [[copy("1")]]);
     const b = offer(2, [[copy("2")]]);
     const c = offer(3, [[copy("2")], [copy("1")]]);
-    assert.deepEqual(colnectEntryHolders([c, b, a]).get("o3"), { offerId: "o1", offerNo: 1 });
+    assert.deepEqual(ids(colnectEntryPeers([a, b, c]).get("o3")), ["o1", "o2"]);
+    assert.deepEqual(ids(colnectEntryPeers([a, b, c]).get("o1")), ["o3"]);
   });
 
   it("does not compare sets with an unlinked copy", () => {
     const a = offer(1, [[copy("1"), copy(null)]]);
     const b = offer(2, [[copy("1"), copy(null)]]);
-    assert.equal(colnectEntryHolders([a, b]).size, 0);
+    assert.equal(colnectEntryPeers([a, b]).size, 0);
   });
 });

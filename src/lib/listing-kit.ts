@@ -1,5 +1,5 @@
 import "server-only";
-import { loadColnectEntryHolderOf } from "./offers";
+import { loadColnectEntryPeersOf } from "./offers";
 import { prisma } from "./db";
 import { candidateIdsOf } from "./candidate-set-rules";
 import { makeOfferLabeller, orderedLabelItems, STAMP_LABEL_SELECT } from "./offer-labels";
@@ -12,7 +12,7 @@ import {
   type OfferPhotoGenerationStatus,
 } from "./offer-photo-generation";
 import {
-  colnectIdTakenBlocker,
+  colnectIdSharedBlocker,
   evaluateListingPreconditions,
   type ListingBlocker,
   type ListingMode,
@@ -360,12 +360,12 @@ export async function getOfferListingKit(
   });
 
   const quantity = sets.filter((s) => s.copies.length > 0).length;
-  // Colnect ID taken by #N (#3055): posting a second offer for an item and condition another Colnect
-  // offer already holds is refused, as the ready gate refuses it.
-  const holder =
+  // Same Colnect ID · N offers (#3055/#3073): posting one of several offers on the same Colnect item
+  // and condition is refused until they are merged, as the ready gate refuses it.
+  const peers =
     mode === "create" && platformModule === COLNECT_PLATFORM_MODULE
-      ? await loadColnectEntryHolderOf(collectionId, offerId)
-      : undefined;
+      ? await loadColnectEntryPeersOf(collectionId, offerId)
+      : [];
   const blockers = evaluateListingPreconditions({
     platformModule,
     state: offer.state as OfferState,
@@ -391,7 +391,7 @@ export async function getOfferListingKit(
       })),
     })),
   });
-  if (holder) blockers.push(colnectIdTakenBlocker(holder));
+  if (peers.length > 0) blockers.push(colnectIdSharedBlocker(peers));
 
   // Off what is still listed, for the reason above — falling back to the whole offer where nothing
   // is left, so a sold offer's kit is still called something.

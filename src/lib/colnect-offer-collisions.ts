@@ -5,7 +5,7 @@
 // (#3053) beside another variant of that parent, or an umbrella's copy listed under its cheapest
 // variant beside an offer of that very variant (#616). The second one cannot be posted, and the
 // owner decided (2026-12-12) that it is **blocked**, naming the offer that already holds the entry,
-// with a *Join #N* beside the blocker — and that nothing is ever merged without his click.
+// and that nothing is ever merged without his click.
 //
 // An entry on the marketplace is a **composition** (#732): a series 1–3 and the single 2 are two
 // entries, not one. So, as the copy collision warnings do, a set is compared as the set of
@@ -13,10 +13,10 @@
 // same composition. A set with a copy that resolves to no item-ID is not compared at all: the missing
 // item-ID is its own blocker, and a guess here would name the wrong offer.
 //
-// Which of two colliding offers is blocked: the one that came **second**. A listing already on
-// Colnect (`active`, or `pending` approval) came first whatever its age and is never blocked itself;
-// among the rest the older offer holds the entry — by creation, then by number — so of two offers
-// in preparation exactly one carries the blocker, and joining it into the other clears both.
+// No offer of a group is singled out (the owner, 2026-12-12, #3073, revising #3055's "taken by #N"):
+// every offer heading for the same entry is told how many offers do, and the owner merges them into
+// the one he picks. Those not yet on Colnect are blocked until then; one already on Colnect (`active`,
+// or `pending` approval) is never blocked — it is up — but it is still one of the group.
 
 /** One copy as the rule reads it. */
 export interface CollisionListingCopy {
@@ -38,15 +38,6 @@ export interface CollisionListingOffer {
   sets: readonly { copies: readonly CollisionListingCopy[] }[];
 }
 
-/** The offer that already holds an entry this one heads for. */
-export interface ColnectEntryHolder {
-  offerId: string;
-  offerNo: number;
-}
-
-/** States in which an offer is already on Colnect, and so always holds its entries. */
-const POSTED = new Set(["active", "pending"]);
-
 /** The compositions an offer's sets resolve to, one key per set, sets that cannot be keyed left out. */
 export function offerCompositions(offer: Pick<CollisionListingOffer, "sets">): Set<string> {
   const out = new Set<string>();
@@ -63,38 +54,43 @@ export function offerCompositions(offer: Pick<CollisionListingOffer, "sets">): S
   return out;
 }
 
-/** Whether `a` came first — the order the entry is held in. */
-function before(a: CollisionListingOffer, b: CollisionListingOffer): boolean {
-  const ap = POSTED.has(a.state);
-  const bp = POSTED.has(b.state);
-  if (ap !== bp) return ap;
-  const at = a.createdAt.getTime();
-  const bt = b.createdAt.getTime();
-  if (at !== bt) return at < bt;
-  return a.offerNo < b.offerNo;
+/** Another offer heading for the same Colnect entry. */
+export interface ColnectEntryPeer {
+  offerId: string;
+  offerNo: number;
+  state: string;
 }
 
+/** States in which an offer is already on Colnect: never blocked, still one of its group. */
+export const POSTED_STATES: ReadonlySet<string> = new Set(["active", "pending"]);
+
 /**
- * For each offer not yet on Colnect, the offer that already holds one of its entries — the earliest
- * such holder — or nothing. An offer already on Colnect is never in the answer.
+ * For each offer that shares a Colnect entry with others, those others — by offer number. An offer
+ * whose every entry is its own is not in the answer.
  */
-export function colnectEntryHolders(offers: readonly CollisionListingOffer[]): Map<string, ColnectEntryHolder> {
-  const ordered = [...offers].sort((a, b) => (before(a, b) ? -1 : before(b, a) ? 1 : 0));
-  const holderOf = new Map<string, CollisionListingOffer>();
-  const out = new Map<string, ColnectEntryHolder>();
-  for (const offer of ordered) {
-    const keys = offerCompositions(offer);
-    let holder: CollisionListingOffer | undefined;
-    for (const key of keys) {
-      const h = holderOf.get(key);
-      if (h && h.offerId !== offer.offerId && (!holder || before(h, holder))) holder = h;
+export function colnectEntryPeers(offers: readonly CollisionListingOffer[]): Map<string, ColnectEntryPeer[]> {
+  const byKey = new Map<string, CollisionListingOffer[]>();
+  for (const offer of offers) {
+    for (const key of offerCompositions(offer)) {
+      const group = byKey.get(key);
+      if (group) group.push(offer);
+      else byKey.set(key, [offer]);
     }
-    if (holder && !POSTED.has(offer.state)) {
-      out.set(offer.offerId, { offerId: holder.offerId, offerNo: holder.offerNo });
-    }
-    // An entry stays with whoever took it first — a blocked offer included, for its other entries:
-    // it still came before the offers after it.
-    for (const key of keys) if (!holderOf.has(key)) holderOf.set(key, offer);
   }
-  return out;
+  const peers = new Map<string, Map<string, ColnectEntryPeer>>();
+  for (const group of byKey.values()) {
+    if (group.length < 2) continue;
+    for (const offer of group) {
+      const mine = peers.get(offer.offerId) ?? new Map<string, ColnectEntryPeer>();
+      for (const other of group) {
+        if (other.offerId !== offer.offerId) {
+          mine.set(other.offerId, { offerId: other.offerId, offerNo: other.offerNo, state: other.state });
+        }
+      }
+      peers.set(offer.offerId, mine);
+    }
+  }
+  return new Map(
+    [...peers].map(([id, m]) => [id, [...m.values()].sort((a, b) => a.offerNo - b.offerNo)])
+  );
 }

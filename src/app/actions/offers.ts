@@ -28,7 +28,9 @@ import {
   addItemsToOfferSet,
   updateOfferSet,
   removeOfferSet,
-  joinOfferInto,
+  listColnectMergeGroup,
+  mergeOffersInto,
+  type ColnectMergeCandidate,
   removeOfferSetsSoldElsewhere,
   reorderOfferSets,
   reorderOfferSetItems,
@@ -753,14 +755,28 @@ export async function resetOfferSetItemOrderAction(setId: string): Promise<Offer
   }
 }
 
-/** Join #N (#3055): move this offer's sets into the offer that already holds its Colnect entry. */
-export async function joinOfferIntoAction(fromOfferId: string, intoOfferId: string): Promise<OfferActionState> {
+/** The offers on the same Colnect entry as this one, for the Merge window (#3073). */
+export async function getColnectMergeGroupAction(
+  offerId: string
+): Promise<{ status: "success"; offers: ColnectMergeCandidate[] } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    await joinOfferInto(session.user.id, fromOfferId, intoOfferId);
-    return { status: "success" };
+    return { status: "success", offers: await listColnectMergeGroup(session.user.id, offerId) };
   } catch (e) {
-    return fail(e, "Failed to join the offers.");
+    return { status: "error", message: e instanceof Error ? e.message : "Could not read the offers." };
+  }
+}
+
+/** Merge (#3073): move the other offers' sets into the one the owner kept; the emptied ones go. */
+export async function mergeOffersIntoAction(
+  keepId: string,
+  otherIds: string[]
+): Promise<{ status: "success"; merged: number; skippedPosted: number[] } | { status: "error"; message: string }> {
+  const session = await getSession();
+  try {
+    return { status: "success", ...(await mergeOffersInto(session.user.id, keepId, otherIds)) };
+  } catch (e) {
+    return { status: "error", message: e instanceof Error ? e.message : "Failed to merge the offers." };
   }
 }
 
