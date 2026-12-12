@@ -867,11 +867,17 @@ there, since one skipped scan puts every pair after it one file off:
 
 - **No back** on a front says that card has no back scan; every pair after it moves up by one file.
 - **Swap** exchanges a pair's front and back, for a card scanned back first.
+- **Remove card** takes the card — its front and its back — off the list; it is not uploaded.
+- The **×** on a picture (rest the pointer on it) takes just that one file off the list, for a stray
+  scan; every pair after it moves up by one file, as with **No back**.
 - With an odd number of files, the last front has no back.
 
-Each front and back has a **small picture of the scan** beside its file name, so a wrong pair, a
-missing back or a card scanned back first shows at a glance. Rest the pointer on a picture to see the
-scan enlarged, with its file name and *front* or *back* under it. **Backs are shown turned the way
+The list fills most of the window and keeps its size: the cards scroll inside it, while the
+explanation, **How the backs are scanned** and the buttons stay in place. Each card is a tile with its
+**front and back side by side, as large pictures**, the file names small underneath, so a wrong pair,
+a missing back or a card scanned back first shows at a glance. **Click a picture** to see that card's
+front and back enlarged together; the arrow keys step to the next or previous card and Esc closes.
+**Backs are shown turned the way
 they will sit on the card**, as **How the backs are scanned** says — a card turned top to bottom shows
 its backs upside down from the scan — and changing that answer turns them at once. **No back** and
 **Swap** move the pictures with the files. The pictures are made on your computer, before anything

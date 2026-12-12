@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   pairAlternating,
+  removeFiles,
   sortByFileName,
   swapPair,
   toggleNoBack,
@@ -70,5 +71,30 @@ describe("toggleNoBack (#2163)", () => {
     const marked = toggleNoBack(new Set<string>(), "f2");
     assert.ok(marked.has("f2"));
     assert.equal(toggleNoBack(marked, "f2").size, 0);
+  });
+});
+
+describe("removeFiles (#3059)", () => {
+  it("takes a whole card off and leaves the other pairs as they were", () => {
+    const order = ["f1", "b1", "f2", "b2", "f3", "b3"];
+    const removed = removeFiles(order, new Set<string>(), ["f2", "b2"]);
+    assert.deepEqual(names(pairAlternating(removed.order, removed.noBack)), ["f1/b1", "f3/b3"]);
+  });
+
+  it("re-pairs everything after a single removed file", () => {
+    const order = ["f1", "b1", "stray", "f2", "b2"];
+    const removed = removeFiles(order, new Set<string>(), ["stray"]);
+    assert.deepEqual(names(pairAlternating(removed.order, removed.noBack)), ["f1/b1", "f2/b2"]);
+  });
+
+  it("drops the no-back mark of a removed front and keeps the others", () => {
+    const removed = removeFiles(["f1", "f2", "f3"], new Set(["f1", "f2"]), ["f1"]);
+    assert.deepEqual([...removed.noBack], ["f2"]);
+    assert.deepEqual(names(pairAlternating(removed.order, removed.noBack)), ["f2/-", "f3/-"]);
+  });
+
+  it("takes a lone front with no back off", () => {
+    const removed = removeFiles(["f1", "b1", "f2"], new Set<string>(), ["f2"]);
+    assert.deepEqual(removed.order, ["f1", "b1"]);
   });
 });
