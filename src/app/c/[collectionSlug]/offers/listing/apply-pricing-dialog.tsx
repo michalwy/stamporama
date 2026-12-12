@@ -21,6 +21,7 @@ import type { PrepareOffer } from "@/lib/offers";
 import { formatEntityNo } from "@/lib/quick-jump";
 import {
   filterPricingPreview,
+  filterPricingPreviewByRule,
   PRICING_PREVIEW_FILTERS,
   PRICING_PREVIEW_FILTER_LABEL,
   pricingPreviewCounts,
@@ -28,9 +29,12 @@ import {
   pricingPreviewNeedingColnect,
   pricingPreviewRequests,
   pricingPreviewRows,
+  pricingRuleCounts,
+  pricingRuleTone,
   type PricingPreviewFilter,
   type PricingPreviewRow,
 } from "@/lib/pricing-preview";
+import type { PricingDecision } from "@/lib/pricing-strategy-trace";
 import type { OfferPricingFacts, PricingStrategyData } from "@/lib/pricing-strategies";
 
 // *Apply pricing* (#2953; ADR-0085): what a saved strategy would do to each ticked offer, shown
@@ -77,7 +81,7 @@ export interface PreviewMarketReads {
   progress: { done: number; total: number };
 }
 
-const COLUMNS = "1.75rem minmax(14rem, 2.2fr) 5.75rem 5.75rem 4.5rem minmax(13rem, 2fr) minmax(10rem, 1.4fr)";
+const COLUMNS = "1.75rem minmax(14rem, 2.4fr) 5.75rem 5.75rem 4.5rem minmax(16rem, 2.2fr) minmax(10rem, 1.2fr)";
 
 /** A line of the list — the column heads' and an offer's alike. */
 const ROW: React.CSSProperties = {
@@ -138,20 +142,57 @@ const MUTED: React.CSSProperties = { color: "var(--color-text-muted)" };
 
 const CURRENCY: React.CSSProperties = { ...MUTED, fontSize: "0.6875rem", fontWeight: 400 };
 
-/** The number of the rule that decided, as the editor's rule list numbers it. */
+/** The number of the rule that decided, as the editor's rule list numbers it — filled with the
+ *  rule's colour (#3038). */
 const RULE_NUMBER: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
+  flexShrink: 0,
   minWidth: "1.25rem",
   height: "1.25rem",
-  marginRight: "0.375rem",
+  padding: "0 0.25rem",
+  boxSizing: "border-box",
   borderRadius: "999px",
-  background: "var(--color-bg-muted)",
-  color: "var(--color-text-secondary)",
+  color: "var(--color-bg-elevated)",
   fontSize: "0.6875rem",
   fontWeight: 700,
+  fontVariantNumeric: "tabular-nums",
 };
+
+/** A rule as a chip in its own colour (#3038): the eye finds a rule's rows by colour before reading. */
+function ruleChipStyle(number: number | null): React.CSSProperties {
+  const tone = pricingRuleTone(number);
+  return {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "0.4375rem",
+    maxWidth: "100%",
+    boxSizing: "border-box",
+    padding: "0.125rem 0.625rem 0.125rem 0.1875rem",
+    borderRadius: "999px",
+    border: `1px solid var(--color-tag-${tone}-border)`,
+    background: `var(--color-tag-${tone}-soft)`,
+    color: `var(--color-tag-${tone})`,
+    fontSize: "0.8125rem",
+    fontWeight: 500,
+  };
+}
+
+const ONE_LINE: React.CSSProperties = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+
+/** The rule that decided a row, as a chip: its number in its colour, its words on one line. */
+function RuleChip({ decision }: { decision: PricingDecision }) {
+  const tone = pricingRuleTone(decision.number);
+  return (
+    <span title={decision.text} style={ruleChipStyle(decision.number)}>
+      {decision.number !== null && (
+        <span style={{ ...RULE_NUMBER, background: `var(--color-tag-${tone})` }}>{decision.number}</span>
+      )}
+      <span style={{ ...ONE_LINE, ...(decision.number === null ? { paddingLeft: "0.4375rem" } : {}) }}>{decision.text}</span>
+    </span>
+  );
+}
 
 const NOTE_CELL: React.CSSProperties = {
   minWidth: 0,
@@ -203,6 +244,8 @@ export function ApplyPricingDialog({
   const [asked] = useState(() => offers.map((o) => ({ offerId: o.id, offerNo: o.offerNo, title: o.name ?? o.label })));
   const [strategyId, setStrategyId] = useState(initialStrategyId);
   const [filter, setFilter] = useState<PricingPreviewFilter>("all");
+  /** The rule whose offers alone are shown (#3038); null for every rule. */
+  const [ruleFilter, setRuleFilter] = useState<number | null>(null);
   const [onlyUnpriced, setOnlyUnpriced] = useState(false);
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(() => new Set());
   const [writing, setWriting] = useState<{ done: number; total: number } | null>(null);
@@ -249,7 +292,8 @@ export function ApplyPricingDialog({
     [doc, ready, asked, facts, onlyUnpriced]
   );
   const counts = pricingPreviewCounts(rows);
-  const shown = filterPricingPreview(rows, filter);
+  const ruleCounts = useMemo(() => (doc ? pricingRuleCounts(doc, rows) : null), [doc, rows]);
+  const shown = filterPricingPreviewByRule(filterPricingPreview(rows, filter), ruleFilter);
   const requests = pricingPreviewRequests(rows, unticked);
   const changing = rows.filter((row) => pricingPreviewGroup(row) === "change");
   const allTicked = changing.length > 0 && changing.every((row) => !unticked.has(row.offerId));
@@ -323,6 +367,7 @@ export function ApplyPricingDialog({
       // said against its row.
       setRefusals(refused);
       setFilter("all");
+      setRuleFilter(null);
       await reread(batch.map((r) => r.offerId));
       setWriting(null);
     })();
@@ -338,8 +383,8 @@ export function ApplyPricingDialog({
     <DialogShell
       title="Apply pricing"
       onClose={close}
-      maxWidth="78rem"
-      height="min(92vh, 48rem)"
+      maxWidth="min(96vw, 120rem)"
+      height="92vh"
       dismissable={!busy}
     >
       <DialogBody>
@@ -354,6 +399,7 @@ export function ApplyPricingDialog({
                 onChange={(e) => {
                   setStrategyId(e.currentTarget.value);
                   setRefusals(new Map());
+                  setRuleFilter(null);
                 }}
                 style={{ ...FILTER_CONTROL_STYLE, fontWeight: 600 }}
               >
@@ -381,6 +427,47 @@ export function ApplyPricingDialog({
               Prices change in the app only. Nothing is sent to Colnect.
             </span>
           </div>
+          {ready && !failed && ruleCounts && (
+            // Every rule of the strategy with how many offers it decides; one clicked shows only those.
+            <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.875rem" }}>
+              <span style={{ fontSize: "0.75rem", ...MUTED }}>Rules</span>
+              {ruleCounts.map((rule) => {
+                const tone = pricingRuleTone(rule.number);
+                const on = ruleFilter === rule.number;
+                return (
+                  <button
+                    key={rule.number}
+                    type="button"
+                    aria-pressed={on}
+                    title={on ? "Show the offers of every rule" : "Show only the offers this rule decides"}
+                    onClick={() => setRuleFilter(on ? null : rule.number)}
+                    style={{
+                      ...ruleChipStyle(rule.number),
+                      cursor: "pointer",
+                      font: "inherit",
+                      fontSize: "0.8125rem",
+                      fontWeight: 500,
+                      opacity: ruleFilter === null || on ? 1 : 0.55,
+                      boxShadow: on ? `0 0 0 2px var(--color-tag-${tone})` : undefined,
+                    }}
+                  >
+                    <span style={{ ...RULE_NUMBER, background: `var(--color-tag-${tone})` }}>{rule.number}</span>
+                    <span style={ONE_LINE}>{rule.text}</span>
+                    <span
+                      style={{
+                        paddingLeft: "0.375rem",
+                        borderLeft: `1px solid var(--color-tag-${tone}-border)`,
+                        fontWeight: 700,
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {rule.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {ready && !failed && (
             <div style={{ ...ROW, padding: "0.375rem 0.5rem", marginTop: "0.875rem", borderBottomColor: "var(--color-border-strong)" }}>
               <span>
@@ -567,10 +654,7 @@ function PreviewRow({
         {row.status === "skip" ? (
           <span style={{ color: "var(--color-warning)", fontWeight: 600 }}>Skipped</span>
         ) : row.decision ? (
-          <>
-            {row.decision.number !== null && <span style={RULE_NUMBER}>{row.decision.number}</span>}
-            {row.decision.text}
-          </>
+          <RuleChip decision={row.decision} />
         ) : (
           <span style={MUTED}>—</span>
         )}

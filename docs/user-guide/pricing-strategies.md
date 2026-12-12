@@ -188,7 +188,9 @@ One line per ticked offer:
 
 - **Now** — the price the offer has; **New** — the price the strategy gives; **Change** — how far it
   moves (*new* for an offer that had no price).
-- **Decided by** — the rule that set it, with its number in the rule list.
+- **Decided by** — the rule that set it, as a chip with its number in the rule list. Each rule keeps
+  one colour, so the rows a rule decided are found by colour before anything is read; a strategy
+  built in the Tree view, which has no rule numbers, shows grey chips.
 - **Note** — *raised to Minimum* when the rule's figure was under the platform's minimum price and
   was raised to it; *Below Minimum 0.05* when a strategy without that floor leaves the price under it;
   *Colnect: 2 of 3 stamps* when a set's Colnect figure stands for only some of its
@@ -198,6 +200,11 @@ The filter above the list narrows it: **Will change**, **No change** (the strate
 offer already has, or a rule leaves it as it is) and **Skipped** (the strategy cannot price the offer —
 the line says why: the Colnect market was never read, a stamp is not linked, there is no estimate).
 A skipped offer is never priced by guessing.
+
+The **Rules** line under the strategy lists every rule with how many of the offers it decides. Click
+a rule to show only its offers — to check them, or untick them together — and click it again to show
+all. The window takes most of the screen, and the strategy, the filters, the rules and the column
+heads stay where they are while the list scrolls.
 
 - **Untick** a line to leave that offer out. The box above the list ticks or unticks them all.
 - Choose **another strategy** at the top to see what that one would do instead.

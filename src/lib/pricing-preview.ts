@@ -4,6 +4,8 @@
 // what was shown is what is set or nothing is.
 
 import {
+  describePricingLeaf,
+  describePricingQuestions,
   evaluatePricingStrategy,
   describePricingSkip,
   PRICING_FIGURE_LABEL,
@@ -11,6 +13,7 @@ import {
   type PricingFacts,
   type PricingStrategyDoc,
 } from "./pricing-strategy";
+import { pricingRuleList } from "./pricing-strategy-list";
 import { pricingDecision, type PricingDecision } from "./pricing-strategy-trace";
 
 /** An offer asked to be priced: what names it on the preview even when it can no longer be read. */
@@ -189,4 +192,54 @@ export function pricingPreviewRequests(
 /** The skipped offers a Colnect market read could unblock — what the dialog offers to read. */
 export function pricingPreviewNeedingColnect(rows: readonly PricingPreviewRow[]): string[] {
   return rows.filter((row) => row.status === "skip" && row.needsColnectRead).map((row) => row.offerId);
+}
+
+// ── The deciding rule at a glance (#3038) ────────────────────────────────────────────────────────
+
+/** The colours a rule's chip takes — the app's tag colours, by name (`--color-tag-<tone>`). */
+export type PricingRuleTone = "blue" | "violet" | "teal" | "pink" | "indigo" | "green" | "orange" | "amber" | "slate";
+
+/** Told apart at a glance, and none of them the warning amber of a note — amber comes last. */
+const RULE_TONES: readonly PricingRuleTone[] = ["blue", "violet", "teal", "pink", "indigo", "green", "orange", "amber"];
+
+/** A rule's colour, by its number in the list — the same rule the same colour on every row. A way
+ *  through a branched strategy has no number, and is grey. */
+export function pricingRuleTone(number: number | null): PricingRuleTone {
+  if (number === null || number < 1) return "slate";
+  return RULE_TONES[(number - 1) % RULE_TONES.length];
+}
+
+/** One rule of the strategy, with how many of the previewed offers it decides. */
+export interface PricingRuleCount {
+  number: number;
+  /** The rule as the *Decided by* column says it. */
+  text: string;
+  count: number;
+}
+
+/**
+ * Every rule of a strategy that reads as a list — the *otherwise* rule last — with the number of
+ * rows it decides, in the list's order; rules that decide none are kept, so the line reads as the
+ * strategy does. Null for a branched strategy, which has no rule numbers.
+ */
+export function pricingRuleCounts(doc: PricingStrategyDoc, rows: readonly PricingPreviewRow[]): PricingRuleCount[] | null {
+  const list = pricingRuleList(doc);
+  if (!list) return null;
+  const counts = new Map<number, number>();
+  for (const row of rows) {
+    const number = row.decision?.number;
+    if (number !== undefined && number !== null) counts.set(number, (counts.get(number) ?? 0) + 1);
+  }
+  const rules = list.rules.map((rule, index) => ({
+    number: index + 1,
+    text: `${describePricingQuestions(rule.all)} → ${describePricingLeaf(rule.then)}`,
+  }));
+  const otherwise = describePricingLeaf(list.otherwise);
+  rules.push({ number: rules.length + 1, text: rules.length > 0 ? `Otherwise → ${otherwise}` : otherwise });
+  return rules.map((rule) => ({ ...rule, count: counts.get(rule.number) ?? 0 }));
+}
+
+/** The rows one rule decided, or all of them for `null`. */
+export function filterPricingPreviewByRule(rows: readonly PricingPreviewRow[], number: number | null): PricingPreviewRow[] {
+  return number === null ? [...rows] : rows.filter((row) => row.decision?.number === number);
 }

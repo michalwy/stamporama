@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { starterPricingStrategy, type PricingFacts, type PricingStrategyDoc } from "../../src/lib/pricing-strategy";
 import {
   filterPricingPreview,
+  filterPricingPreviewByRule,
+  pricingRuleCounts,
+  pricingRuleTone,
   pricingPreviewCounts,
   pricingPreviewGroup,
   pricingPreviewNeedingColnect,
@@ -211,5 +214,50 @@ describe("a price under the platform's minimum (#3033)", () => {
     assert.deepEqual([below.price, below.notes], ["0.53", [{ kind: "below", text: "Below Minimum 0.60" }]]);
     const [raised] = pricingPreviewRows(starter(), [offer(1)], facts, { onlyUnpriced: false });
     assert.deepEqual([raised.price, raised.notes], ["0.60", [{ kind: "raised", text: "0.53 raised to Minimum" }]]);
+  });
+});
+
+describe("the deciding rule at a glance (#3038)", () => {
+  it("gives each rule number its own colour, the same on every row, and a way without a number grey", () => {
+    assert.deepEqual([1, 2, 3, 4].map(pricingRuleTone), ["blue", "violet", "teal", "pink"]);
+    assert.equal(pricingRuleTone(9), pricingRuleTone(1));
+    assert.equal(pricingRuleTone(null), "slate");
+  });
+
+  it("counts the rows each rule decides, every rule listed in order, and filters by one", () => {
+    const doc = starter();
+    const facts = new Map<string, PreviewFacts>([
+      ["o1", read()],
+      ["o2", read({ colnectLowest: "0.90", colnectMedian: "1.00" })],
+      ["o3", read({ current: "0.53" })],
+      ["o4", read({}, { colnect: "not-read" })],
+    ]);
+    const rows = pricingPreviewRows(doc, [1, 2, 3, 4].map(offer), facts, { onlyUnpriced: false });
+    assert.deepEqual(
+      pricingRuleCounts(doc, rows)?.map((rule) => [rule.number, rule.text, rule.count]),
+      [
+        [1, "Colnect has no offers → Estimated", 0],
+        [2, "Colnect lowest is above Estimated → Estimated", 1],
+        [3, "Colnect has offers for some stamps only → Estimated", 0],
+        [4, "Otherwise → Colnect lowest − 0.01", 2],
+      ]
+    );
+    assert.deepEqual(filterPricingPreviewByRule(rows, 4).map((row) => row.offerId), ["o1", "o3"]);
+    assert.equal(filterPricingPreviewByRule(rows, null).length, 4);
+  });
+
+  it("has no rule line for a branched strategy", () => {
+    const doc: PricingStrategyDoc = {
+      v: 2,
+      final: [],
+      root: {
+        type: "if",
+        id: "a",
+        all: [{ kind: "offer", is: "set" }],
+        yes: { type: "if", id: "b", all: [{ kind: "offer", is: "priced" }], yes: { type: "keep", id: "c" }, no: { type: "keep", id: "d" } },
+        no: { type: "price", id: "e", price: { base: "estimated" } },
+      },
+    };
+    assert.equal(pricingRuleCounts(doc, []), null);
   });
 });
