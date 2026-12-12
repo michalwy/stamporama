@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import type { NextRequest } from "next/server";
 import { auth } from "./auth";
 import { prisma } from "./db";
-import { verifyAssistantToken } from "./api-tokens";
+import { recordAssistantTokenUse, verifyAssistantToken } from "./api-tokens";
 import { findReachableCollection, verifyOAuthAccessToken } from "./oauth-server";
 import { pinnedReach, type McpReach } from "./agent-api/mcp";
 import { assertOperationScope, type ScopedOperation } from "./agent-api/scope";
@@ -17,8 +17,9 @@ import { scopeAllowsWrite, type AssistantTokenScope } from "./assistant-token-sc
 /**
  * Resolve the owner id authorized to act on `collectionId` for this request, or `null` when
  * unauthorized. A Better Auth session wins when present, and is accepted **only** when its account
- * owns `collectionId`; otherwise a valid Assistant bearer token is accepted **only** when it was
- * issued for this exact collection.
+ * owns `collectionId` (a bearer token beside it decides nothing, though its use is recorded, #3104);
+ * otherwise a valid Assistant bearer token is accepted **only** when it was issued for this exact
+ * collection.
  *
  * **Ownership is decided here, for both kinds of caller, so that no route can forget it** (#2742).
  * The domain layer still takes the owner id first and scopes by it, but a route that reads by
@@ -73,20 +74,35 @@ export async function authorizeCollectionCaller(
   authorization: string | null,
   collectionId: string
 ): Promise<CollectionCaller | null> {
+  const match = (authorization ?? "").match(/^Bearer\s+(.+)$/i);
+
   if (sessionUserId) {
     const owned = await prisma.collection.findFirst({
       where: { id: collectionId, ownerId: sessionUserId },
       select: { id: true },
     });
-    return owned ? { ownerId: sessionUserId, canWrite: true } : null;
+    if (!owned) return null;
+    // The session decided; a bearer beside it is not consulted for that. But it is the extension's,
+    // sent with the cookie of a collector signed in in the same browser, and Settings' "Last used"
+    // is the only way to tell its live token from stale ones — so its use is still recorded (#3104).
+    if (match) await recordTokenUseQuietly(match[1], collectionId);
+    return { ownerId: sessionUserId, canWrite: true };
   }
 
-  const match = (authorization ?? "").match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
 
   const verified = await verifyAssistantToken(match[1]);
   if (!verified || verified.collectionId !== collectionId) return null;
   return { ownerId: verified.ownerId, canWrite: scopeAllowsWrite(verified.scope) };
+}
+
+/** Bookkeeping must not fail a request the session already authorized. */
+async function recordTokenUseQuietly(rawToken: string, collectionId: string): Promise<void> {
+  try {
+    await recordAssistantTokenUse(rawToken, collectionId);
+  } catch (error) {
+    console.error("route-auth: could not record an Assistant token's use", error);
+  }
 }
 
 /** Who a `/api/v1` call is acting as, on which collection, and how far its token reaches. */

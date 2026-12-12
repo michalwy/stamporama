@@ -57,6 +57,13 @@ Each row carries two chips, and they answer different questions. Select the row 
 beside the list, say each one in a sentence — with when the token was made, when it was last used,
 and **Revoke**.
 
+Connecting the Assistant again — from another browser, or to replace a token — makes a **new**
+token and leaves the old one in the list, working, until you revoke it; all of them are called
+*Stamporama Assistant (registered)*. **Last used** is how to tell them apart: it moves whenever the
+Assistant talks to Stamporama with that token, whether or not you are also signed in to Stamporama
+in that browser. A token whose Last used stays old, or *Never*, is no longer used by anything and
+can be revoked.
+
 **What it is for** — *Extension* or *Agent*. This is a label, so you can tell one line of the list
 from another; it does not change what the token may do.
 

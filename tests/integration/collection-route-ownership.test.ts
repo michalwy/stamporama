@@ -93,6 +93,41 @@ describe("collection ownership and token scope on collection API routes (#2742, 
       assert.equal(await authorizeCollectionCaller(otherId, `Bearer ${token}`, collectionId), null);
     });
 
+    it("records a token's use when the session decided, and nothing else (#3104)", async () => {
+      const lastUsed = async (label: string) =>
+        (await prisma.assistantToken.findFirstOrThrow({ where: { collectionId, label }, select: { lastUsedAt: true } }))
+          .lastUsedAt;
+      const used = (await createAssistantToken(ownerId, collectionId, { label: "beside session", scope: "read", kind: "extension" }))
+        .token;
+      const foreign = (
+        await createAssistantToken(otherId, otherCollectionId, { label: "foreign", scope: "read_write", kind: "extension" })
+      ).token;
+
+      // The session decides exactly as before: a read token beside it does not take writing away.
+      assert.deepEqual(await authorizeCollectionCaller(ownerId, `Bearer ${used}`, collectionId), { ownerId, canWrite: true });
+      const first = await lastUsed("beside session");
+      assert.ok(first, "the token beside the session is marked used");
+
+      // Throttled: a second request inside the interval does not rewrite it.
+      await authorizeCollectionCaller(ownerId, `Bearer ${used}`, collectionId);
+      assert.equal((await lastUsed("beside session"))?.getTime(), first.getTime());
+
+      // A token of another collection is not used here, and a session refused records nothing.
+      assert.deepEqual(await authorizeCollectionCaller(ownerId, `Bearer ${foreign}`, collectionId), { ownerId, canWrite: true });
+      assert.equal(
+        (await prisma.assistantToken.findFirstOrThrow({ where: { collectionId: otherCollectionId, label: "foreign" } }))
+          .lastUsedAt,
+        null
+      );
+      const fresh = (await createAssistantToken(ownerId, collectionId, { label: "refused", scope: "read_write", kind: "extension" }))
+        .token;
+      assert.equal(await authorizeCollectionCaller(otherId, `Bearer ${fresh}`, collectionId), null);
+      assert.equal(await lastUsed("refused"), null);
+
+      // An unknown token beside a session changes nothing either.
+      assert.deepEqual(await authorizeCollectionCaller(ownerId, "Bearer stmpa_unknown", collectionId), { ownerId, canWrite: true });
+    });
+
     it("accepts a token only on the collection it was issued for", async () => {
       assert.deepEqual(await authorizeCollectionCaller(null, `Bearer ${token}`, collectionId), { ownerId, canWrite: true });
       assert.equal(await authorizeCollectionCaller(null, `Bearer ${token}`, otherCollectionId), null);
