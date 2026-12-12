@@ -61,7 +61,7 @@
 // already records, the figures, and the clear that undoes one — then
 // checklists (#1512), in the order a set is put together: the checklists already kept, one's stamps
 // in order, a new one, its name, its stamps added, taken off and put in order, the checklists
-// themselves put in order (#2679), and last deleting one — then stamp sizes (#1415), in the order a
+// themselves put in order (#2679), many of them changed in one call (#3106), and last deleting one — then stamp sizes (#1415), in the order a
 // size read off a catalogue is put on a series: the presets already kept, one stamp's size and where it comes from, a new or corrected preset, one stamp, and the
 // apply, previewed before it is run — then translations (#1452), what a language is missing before
 // what fills it. **`recommend_bid` is last because it is the
@@ -258,6 +258,7 @@ import {
   removeChecklistStampsOperation,
   setChecklistOrderOperation,
   updateChecklistOperation,
+  updateChecklistsOperation,
 } from "./operations/checklists";
 import {
   applyStampSizeOperation,
@@ -483,6 +484,7 @@ export const OPERATIONS: readonly Operation[] = [
   setChecklistOrderOperation,
   followIssueOrderOperation,
   orderChecklistsOperation,
+  updateChecklistsOperation,
   deleteChecklistOperation,
   listSizePresetsOperation,
   getStampSizeOperation,

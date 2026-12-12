@@ -3583,6 +3583,34 @@ and its name pattern learned `follow`; `reorderChecklists` joined
 `CATALOG_BOUNDARY`, and left it for `CHECKLIST_WRITES` with #2679. `tests/integration/agent-api-checklists.test.ts` pins the exact list of operations
 under `/checklists`.
 
+### Many checklists in one call (#3106)
+
+The owner asked on 2026-12-12 for `update_checklists`: reworking checklists over a large area cost one
+call per act (create, add, remove, rename), each through the model. Decisions taken in the thread:
+
+- **One transaction with a savepoint per entry, not a transaction per entry.** An entry is still
+  written whole or not at all, and a refusal rolls back only its savepoint; but the preview can then
+  be *the same writes rolled back at the end*, which answers exactly what `apply` would do —
+  including what a later entry sees of an earlier one and the warnings over the final state. A
+  transaction per entry would have needed a second, read-only rule for the preview, and the two would
+  drift. `admin.ts` already uses raw `SAVEPOINT`s inside an interactive transaction.
+- **The core takes stamp ids and answers in ids** (`runChecklistUpdates`), so a file import can feed it
+  rows it resolved its own way; the operation resolves the entries' references once over the call
+  (`resolveStampRefsEach`) and names stamps in the answer.
+- **`set` keeps the editor's order rule** (survivors keep their places, new ones are appended or take
+  the issue's order) — it is a statement about content, as ticking boxes is; `set_checklist_order`
+  sets an order.
+- **A new checklist spanning issues needs `spanning=true`**: an entry that forgot `issue_id` must not
+  quietly become a spanning checklist.
+- **"On two checklists of the same type" is read within one issue, or among spanning ones.** A
+  thematic checklist spanning issues repeats its stamps' issue checklists by design, and warning of
+  every such stamp would bury the warnings that matter. **"On no checklist" is literal**: none at all.
+- **Stamps are answered as `st 123 (Mi 12a)`**, not as `AgentNamedStamp` records: the call is for
+  reworks of hundreds of stamps, and the owner's point was the context they cost.
+- Making the domain writes transaction-taking (`…In(tx)`) also made `setChecklistStamps` append newly
+  ticked stamps in the order given, as its comment always said, rather than in the order the database
+  returned them.
+
 ## Organising the area tree
 
 **Six operations, five of which write** (#1539): the area tree read, an area created under a parent

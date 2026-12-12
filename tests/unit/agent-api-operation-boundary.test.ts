@@ -986,6 +986,28 @@ describe("the agent API's operation modules (#1512)", () => {
     assert.deepEqual(elsewhere, [], "checklist writes belong to operations/checklists.ts alone (#1512)");
   });
 
+  it("reach the many-checklists core (#3106) only from the checklist module", () => {
+    // `runChecklistUpdates` makes the same writes, many at once, on one transaction: it is the
+    // checklist module's, beside the single writes above, and no other operation module's.
+    const checklistModule = path.join(AGENT_API, "operations/checklists.ts");
+    assert.ok(
+      importedBindings(checklistModule).some(
+        (binding) => binding.name === "runChecklistUpdates" && binding.from === "../../checklist-updates"
+      ),
+      "operations/checklists.ts makes `update_checklists`' writes through `runChecklistUpdates`"
+    );
+    const elsewhere: string[] = [];
+    for (const file of operationModules()) {
+      if (file === checklistModule) continue;
+      for (const { name, from } of importedBindings(file)) {
+        if (name === "runChecklistUpdates" || from.endsWith("/checklist-updates")) {
+          elsewhere.push(`${path.relative(ROOT, file)} imports \`${name}\` from "${from}"`);
+        }
+      }
+    }
+    assert.deepEqual(elsewhere, [], "the many-checklists core belongs to operations/checklists.ts alone (#3106)");
+  });
+
   it("names only real exports of src/lib/checklists.ts", () => {
     const domain = readFileSync(path.join(ROOT, "src/lib/checklists.ts"), "utf8");
     for (const name of CHECKLIST_WRITES) {
