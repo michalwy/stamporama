@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { CatalogPriceMarkText } from "@/app/c/[collectionSlug]/shared/catalog-price-mark-text";
 import { useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
@@ -71,12 +72,16 @@ function Money({
   high = null,
   uncertain,
   hint,
+  older,
 }: {
   amount: string | null;
   /** The top of a range (#1623), printed as *from–to* when it differs from {@link amount}. */
   high?: string | null;
   uncertain: boolean;
   hint?: string;
+  /** Read from an older catalogue edition (#3070): `true` for one figure, or how many of a total's
+   *  lines are, out of how many. */
+  older?: boolean | { count: number; of: number };
 }) {
   if (amount === null) return <span style={{ ...AMOUNT, color: "var(--color-text-muted)" }}>—</span>;
   const value = (
@@ -92,7 +97,14 @@ function Money({
       {high !== null && high !== amount ? `–${high}` : ""}
     </span>
   );
-  return hint ? <Tooltip content={hint}>{value}</Tooltip> : value;
+  const shown = hint ? <Tooltip content={hint}>{value}</Tooltip> : value;
+  if (!older || (typeof older === "object" && older.count === 0)) return shown;
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+      {shown}
+      {older === true ? <StalePriceIcon /> : <StalePriceIcon count={older.count} of={older.of} unit={["line", "lines"]} />}
+    </span>
+  );
 }
 
 interface AuctionLotLinesDialogProps {
@@ -409,6 +421,7 @@ export function AuctionLotLinesDialog({
                             ? "Cheapest of this stamp's variants — inferred, not recorded"
                             : undefined
                         }
+                        older={line.olderEdition}
                       />
                     )}
                   </div>
@@ -606,6 +619,7 @@ function CompositionTotals({
     unconvertibleLines: number;
     unsettledLines: number;
     uncertain: boolean;
+    olderEditionLines: number;
     allIn: string | null;
     headroom: string | null;
     headroomHigh: string | null;
@@ -630,7 +644,15 @@ function CompositionTotals({
         <span style={{ marginLeft: "auto", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
           Catalogue
         </span>
-        <Money amount={data.catalogValue} high={data.catalogValueHigh} uncertain={data.uncertain} />
+        <Money
+          amount={data.catalogValue}
+          high={data.catalogValueHigh}
+          uncertain={data.uncertain}
+          older={{
+            count: data.olderEditionLines,
+            of: data.lineCount - data.unpricedLines - data.markedLines - data.unconvertibleLines,
+          }}
+        />
         <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>All-in</span>
         <Money amount={data.allIn} uncertain={false} />
         <Tooltip content="Catalogue value less what the lot costs at the price it stands at — the seller's premium included, shipping added once on the sale.">

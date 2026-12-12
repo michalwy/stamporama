@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { useState, useTransition, type FormEvent } from "react";
 import { DialogShell, DialogBody, DialogActions, LabelWithError } from "@/app/dialog-shell";
 import type { TradeLineValueRead } from "@/lib/trade-valuation";
@@ -68,6 +69,7 @@ function CurrentFigure({
   manual,
   absentNote,
   faultReductionPercent = null,
+  olderEdition = false,
 }: {
   label: string;
   value: number | null;
@@ -81,6 +83,8 @@ function CurrentFigure({
   absentNote: string;
   /** The copy's fault reduction (#1560), already applied to the figure — said under it. */
   faultReductionPercent?: number | null;
+  /** Read from an older catalogue edition (#3070). */
+  olderEdition?: boolean;
 }) {
   const source = manual
     ? "your own figure, not a catalogue's"
@@ -104,6 +108,12 @@ function CurrentFigure({
                 rollup is an estimate and says so wherever it is printed. */}
             {uncertain ? "~" : ""}
             {value.toFixed(2)} {currency}
+            {olderEdition && (
+              <>
+                {" "}
+                <StalePriceIcon />
+              </>
+            )}
           </>
         )}
       </div>
@@ -195,6 +205,7 @@ export function TradeLineValueDialog({
                 amount={line.ownAmount}
                 amountCurrency={line.ownCurrency}
                 uncertain={line.ownUncertain}
+                olderEdition={line.ownOlderEdition}
                 manual={line.ownManual}
                 faultReductionPercent={line.ownFaultReductionPercent}
                 absentNote="No catalogue price at this stamp's condition, certificate and format."
@@ -209,6 +220,7 @@ export function TradeLineValueDialog({
                   amount={line.agreedAmount}
                   amountCurrency={line.agreedCurrency}
                   uncertain={line.agreedUncertain}
+                  olderEdition={line.agreedOlderEdition}
                   manual={line.agreedManual}
                   absentNote="That publisher prices nothing at this key for this stamp's area."
                 />

@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { conditioned } from "@/lib/piece-condition";
 import { markedCopiesNote } from "@/lib/catalog-price-mark";
 import { isMissingCatalogPrice } from "@/lib/valuation";
@@ -534,13 +535,19 @@ function SetFigures({ set }: { set: OfferDetailSet }) {
       }}
       onClick={(e) => e.stopPropagation()}
     >
-      <Tooltip content={`Catalog value of this set — ${valueNotes.join(" · ")}`}>
-        <span
-          style={reducedHint ? { ...FIGURE_LABEL, color: "var(--color-warning)" } : FIGURE_LABEL}
-        >
-          cat
-        </span>
-      </Tooltip>
+      <span style={{ display: "inline-flex", alignItems: "baseline", gap: "0.25rem" }}>
+        <Tooltip content={`Catalog value of this set — ${valueNotes.join(" · ")}`}>
+          <span
+            style={reducedHint ? { ...FIGURE_LABEL, color: "var(--color-warning)" } : FIGURE_LABEL}
+          >
+            cat
+          </span>
+        </Tooltip>
+        {/* Some of it read from an older catalogue edition (#3070). */}
+        {holdings.olderEditionCount > 0 && (
+          <StalePriceIcon count={holdings.olderEditionCount} of={holdings.pricedCount} />
+        )}
+      </span>
       <MoneyPair
         baseAmount={holdings.pricedCount === 0 ? null : holdings.totalBaseAmount}
         baseCurrency={holdings.baseCurrency}
@@ -620,6 +627,10 @@ function SetsTotalsBar({ totals, baseCurrency }: { totals: OfferSetsTotals; base
       convertedTotal: converted?.catalogTotal ?? null,
       convertedAverage: converted?.catalogAverage ?? null,
       estimated: false,
+      olderEdition:
+        totals.catalogTotal !== null && totals.catalogOlderEditionCount > 0
+          ? { count: totals.catalogOlderEditionCount, of: totals.catalogPricedCopies }
+          : null,
     },
     {
       key: "cost",
@@ -636,6 +647,7 @@ function SetsTotalsBar({ totals, baseCurrency }: { totals: OfferSetsTotals; base
       convertedTotal: converted?.costTotal ?? null,
       convertedAverage: converted?.costAverage ?? null,
       estimated: totals.costEstimated,
+      olderEdition: null,
     },
   ];
   return (
@@ -674,7 +686,15 @@ function SetsTotalsBar({ totals, baseCurrency }: { totals: OfferSetsTotals; base
                 : `${r.hint} · averaged over the ${r.counted} of ${sets} that carry one`
             }
           >
-            <span style={FIGURE_LABEL}>{r.label}</span>
+            <span style={FIGURE_LABEL}>
+              {r.label}
+              {r.olderEdition && (
+                <>
+                  {" "}
+                  <StalePriceIcon count={r.olderEdition.count} of={r.olderEdition.of} />
+                </>
+              )}
+            </span>
           </Tooltip>
           <MoneyPair
             baseAmount={r.total}

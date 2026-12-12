@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LotHoldsCopiesMark } from "./line-holdings-chip";
@@ -1470,6 +1471,14 @@ export function AuctionLotRow({
                       )}
                     </button>
                   </Tooltip>
+                )}
+                {/* Some of it read from an older catalogue edition (#3070). */}
+                {lot.catalogValue !== null && lot.catalogOlderEditionLines > 0 && (
+                  <StalePriceIcon
+                    count={lot.catalogOlderEditionLines}
+                    of={lot.catalogPricedLines}
+                    unit={["line", "lines"]}
+                  />
                 )}
               </span>
               {bidThis.level !== null && (

@@ -49,7 +49,7 @@ export interface NewOfferCopy extends Omit<CopyCostInput, "label"> {
     catalogNumbers: readonly { catalogVendorId: string; number: string }[];
     issueFormatId: string | null;
   }[];
-  value: { baseAmountDisplay: string | null; uncertain: boolean };
+  value: { baseAmountDisplay: string | null; uncertain: boolean; olderEdition?: boolean };
 }
 
 /** The identity two copies share when they are the same stamp — see the module header. */
@@ -101,6 +101,8 @@ export interface NewOfferCopiesSummary {
     /** A copy counted in {@link amount} has an unknown variant, so its figure is the lowest
      *  variant's — the total is then a floor rather than a figure. */
     uncertain: boolean;
+    /** Copies counted in {@link amount} whose figure is read from an older catalogue edition (#3070). */
+    olderEditionCount: number;
   };
   cost: OfferSetCost;
 }
@@ -111,11 +113,13 @@ export function newOfferCopiesSummary(copies: readonly NewOfferCopy[]): NewOffer
   let total = 0;
   let priced = 0;
   let uncertain = false;
+  let olderEditionCount = 0;
   for (const copy of copies) {
     if (copy.value.baseAmountDisplay == null) continue;
     total += cents(copy.value.baseAmountDisplay);
     priced++;
     if (copy.value.uncertain) uncertain = true;
+    if (copy.value.olderEdition) olderEditionCount++;
   }
   return {
     count: copies.length,
@@ -123,6 +127,7 @@ export function newOfferCopiesSummary(copies: readonly NewOfferCopy[]): NewOffer
       amount: priced === 0 ? null : (total / 100).toFixed(2),
       unpricedCount: copies.length - priced,
       uncertain,
+      olderEditionCount,
     },
     // Named as the Lot builder names a copy with no figure yet (#1743): its number and stamp.
     cost: copiesCost(

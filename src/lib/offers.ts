@@ -4495,6 +4495,9 @@ export interface PrepareOffer {
   catalogPrice: string | null;
   catalogUnpricedSets: number;
   catalogFaultReducedCount: number;
+  /** Copies behind the catalogue figure read from an older catalogue edition (#3070), of how many. */
+  catalogOlderEditionCount: number;
+  catalogPricedCopies: number;
   catalogFullPrice: string | null;
   marketPrice: { amount: string; valuedSets: number; copies: number; noEvidenceCopies: number } | null;
   marketUnconvertible: boolean;
@@ -5341,6 +5344,8 @@ async function buildPrepareOffers(
       catalogPrice: figures.catalogPrice,
       catalogUnpricedSets: figures.catalogUnpricedSets,
       catalogFaultReducedCount: figures.catalogFaultReducedCount,
+      catalogOlderEditionCount: figures.catalogOlderEditionCount,
+      catalogPricedCopies: figures.catalogPricedCopies,
       catalogFullPrice: figures.catalogFullPrice,
       marketPrice: figures.marketPrice,
       marketUnconvertible: figures.marketUnconvertible,
@@ -6234,6 +6239,9 @@ export interface OfferSetsTotals {
    *  {@link catalogTotal} in base currency, 2-dp. */
   catalogFaultReducedCount: number;
   catalogFaultReduction: string;
+  /** Priced copies read from an older catalogue edition (#3070), and how many copies are priced. */
+  catalogOlderEditionCount: number;
+  catalogPricedCopies: number;
   /** Summed from each set's {@link OfferDetailSet.cost}, estimates included (#1736). */
   costTotal: string | null;
   costAverage: string | null;
@@ -6376,6 +6384,9 @@ export interface OfferDetail {
    *  nothing was lowered. */
   catalogFaultReducedCount: number;
   catalogFullPrice: string | null;
+  /** Copies behind {@link catalogPrice} read from an older catalogue edition (#3070), of how many. */
+  catalogOlderEditionCount: number;
+  catalogPricedCopies: number;
   /** What the market paid per set (#458), in the offer's currency, averaged over the sets with any
    * copy that has recorded results; `copies` is how many copies those results cover, and
    * `noEvidenceCopies` how many held copies they say nothing about. Null when no copy has any. */
@@ -6996,6 +7007,8 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
     catalogValuedSets: valuedSets,
     catalogFaultReducedCount: faultReducedCount,
     catalogFaultReduction: sumSetReduction.toFixed(2),
+    catalogOlderEditionCount: figures.catalogOlderEditionCount,
+    catalogPricedCopies: figures.catalogPricedCopies,
     costTotal: money(costTotalNum),
     costAverage: money(costAverageNum),
     costKnownSets: costTotals.countedSets,
@@ -7134,6 +7147,8 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
     catalogPrice: figures.catalogPrice,
     catalogUnpricedSets: figures.catalogUnpricedSets,
     catalogFaultReducedCount: figures.catalogFaultReducedCount,
+    catalogOlderEditionCount: figures.catalogOlderEditionCount,
+    catalogPricedCopies: figures.catalogPricedCopies,
     catalogFullPrice: figures.catalogFullPrice,
     marketPrice: figures.marketPrice,
     marketUnconvertible: figures.marketUnconvertible,

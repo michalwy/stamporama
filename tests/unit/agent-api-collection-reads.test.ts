@@ -14,6 +14,7 @@ import {
   stampDetail,
   stampListRow,
   valuationSummary,
+  copyValue,
 } from "../../src/lib/agent-api/collection-reads";
 import type {
   CopyRow,
@@ -639,6 +640,7 @@ const SUMMARY: HoldingsSummaryRow = {
   uncertainBaseAmount: "300.00",
   faultReducedCount: 2,
   faultReductionBaseAmount: "45.00",
+  olderEditionCount: 3,
   market: {
     totalBaseAmount: "210.00",
     valuedCount: 5,
@@ -692,6 +694,11 @@ describe("the valuation summary", () => {
   it("keeps the opening value out of the cost, with its own counts", () => {
     assert.equal(row.cost.total, "640.00");
     assert.deepEqual(row.openingValue, { total: "75.00", knownCount: 6, pendingCount: 0, noneCount: 2 });
+  });
+
+  // #3070: how many priced copies are read from an older catalogue edition.
+  it("states the older-edition copies beside the catalogue total", () => {
+    assert.equal(row.catalogue.olderEditionCount, 3);
   });
 
   it("carries the uncertain share beside the catalogue total", () => {
@@ -804,5 +811,15 @@ describe("a stamp's issue format on every read that names the stamp (#2445)", ()
       variantCopies: 0,
       path: "/c/pl/stamps/s2",
     });
+  });
+});
+
+// #3070: a copy's figure read from an older catalogue edition says so; a current one says nothing.
+describe("copyValue's older-edition flag", () => {
+  const base = { amount: "10.00", currency: "EUR", baseAmountDisplay: "10.00", unpriced: false, uncertain: false };
+  it("is set only on an older-edition figure", () => {
+    assert.equal(copyValue({ ...base, olderEdition: true }).catalogPriceStale, true);
+    assert.equal("catalogPriceStale" in copyValue({ ...base, olderEdition: false }), false);
+    assert.equal("catalogPriceStale" in copyValue(base), false);
   });
 });

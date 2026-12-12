@@ -199,6 +199,8 @@ export interface AuctionLotLineItem extends AnchorableLine {
   lineValueHigh: string | null;
   /** The figure is a lowest-variant estimate (#238) — *inferred, not recorded*. */
   uncertain: boolean;
+  /** The figure is read from an older edition of its catalogue (#3070). */
+  olderEdition: boolean;
   /** The multiplier that derives the line's format from the single at its condition (ADR-0020),
    *  or null for the single, for an unsettled condition and where no factor applies. What
    *  *Fill catalogue values* (#2094) shows a typed single's value coming to on a multiple. */
@@ -581,6 +583,7 @@ export async function valuateAuctionLotLines(
       mark: value.mark,
       unconvertible,
       uncertain: value.uncertain,
+      olderEdition: value.olderEdition ?? false,
       formatFactor:
         row.conditionId === null
           ? null

@@ -22,6 +22,7 @@ import {
 } from "./use-overview-query";
 import { ValueHistoryChart } from "./value-history-chart";
 import { FaultReducedNote } from "@/app/c/[collectionSlug]/shared/fault-reduction-mark";
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 
 /**
  * The Overview screen (#649–#651, #653; decided in #397): a financial and progress picture of the
@@ -319,6 +320,13 @@ function ValueTiles({ data, base }: { data: OverviewValue; base: string }) {
           <>
             <div style={HEADLINE_STYLE}>
               {holdings.totalBaseAmount} {ccy}
+              {/* Some of it read from an older catalogue edition (#3070). */}
+              {holdings.olderEditionCount > 0 && (
+                <>
+                  {" "}
+                  <StalePriceIcon count={holdings.olderEditionCount} of={holdings.pricedCount} />
+                </>
+              )}
             </div>
             <div style={LINE_STYLE}>
               Cost {holdings.cost.totalCostBasis} {ccy}

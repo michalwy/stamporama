@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { CatalogPriceMarkText } from "@/app/c/[collectionSlug]/shared/catalog-price-mark-text";
 import { CopyApiReviewChip } from "@/app/c/[collectionSlug]/shared/copy-api-review-chip";
 import Link from "next/link";
@@ -479,6 +480,13 @@ export function CopyDetailPanel({
                       </Tooltip>
                     ) : (
                       copyValueText(value, baseCurrency)
+                    )}
+                    {/* Read from an older catalogue edition (#3070). */}
+                    {value.olderEdition && (
+                      <>
+                        {" "}
+                        <StalePriceIcon />
+                      </>
                     )}
                   </Field>
                   {/* What the faults take off the copy's value (#1560). */}

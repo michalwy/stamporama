@@ -129,6 +129,11 @@ export interface CopyValuation {
    *  never be checked against. Every other reader ignores it. */
   catalogNameId: string | null;
   editionYear: number | null;
+  /** True when {@link editionYear} is older than the newest edition of the same catalogue in the
+   *  collection (#3070) — the copy's figure is an *Older-edition price*, the same test the stamps
+   *  list makes for a stamp's main price (`latestYearByName`). Set by `valuateItemRows`, which knows
+   *  the collection's editions; false for every unpriced valuation and every piece. */
+  olderEdition: boolean;
   /** True when the copy's variant is unknown → value is a lowest-variant estimate. */
   uncertain: boolean;
   /** True when there is no figure — no catalog price matched (condition/cert/catalog), or the
@@ -407,6 +412,7 @@ export function valuatePiece(
     baseAmountDisplay: amount === null ? null : amount.toFixed(2),
     catalogNameId: null,
     editionYear: null,
+    olderEdition: false,
     uncertain,
     unpriced: amount === null,
     sourceStampId: null,
@@ -586,6 +592,7 @@ function toValuation(
       baseAmountDisplay: null,
       catalogNameId: null,
       editionYear: null,
+      olderEdition: false,
       uncertain,
       unpriced: true,
       sourceStampId: null,
@@ -604,6 +611,7 @@ function toValuation(
     baseAmountDisplay: baseAmount === null ? null : baseAmount.toFixed(2),
     catalogNameId: picked.catalogNameId,
     editionYear: picked.editionYear,
+    olderEdition: false,
     uncertain,
     unpriced: false,
     sourceStampId,
@@ -613,6 +621,22 @@ function toValuation(
     valueModifier: null,
     mark: null,
   };
+}
+
+/**
+ * Flags a valuation read from an **older edition** of its catalogue (#3070): its `editionYear` is
+ * below the newest edition of the same catalogue in the collection. The stamps list's test for a
+ * stamp's main price (`mainCatalogPriceStale`), applied to a copy's figure. Pure.
+ */
+export function markOlderEdition(
+  valuation: CopyValuation,
+  latestYearByName: ReadonlyMap<string, number>
+): CopyValuation {
+  const { catalogNameId, editionYear } = valuation;
+  if (valuation.unpriced || catalogNameId === null || editionYear === null) return valuation;
+  const latest = latestYearByName.get(catalogNameId);
+  const olderEdition = latest !== undefined && latest > editionYear;
+  return olderEdition === valuation.olderEdition ? valuation : { ...valuation, olderEdition };
 }
 
 export interface HoldingsTotal {
@@ -634,6 +658,9 @@ export interface HoldingsTotal {
   uncertainBaseAmount: string;
   /** Priced copies whose figure was lowered for their faults (#1560). */
   faultReducedCount: number;
+  /** Priced copies whose figure is read from an **older edition** of its catalogue (#3070) — a
+   *  total over any of them is marked *Older-edition price*, saying how many. */
+  olderEditionCount: number;
   /** What those reductions took off the total, 2-dp string — the total plus this is what the same
    *  copies are worth before it, which is the figure a reduced total names in its hint. */
   faultReductionBaseAmount: string;
@@ -726,6 +753,7 @@ export function aggregateHoldings(
   let uncertainCount = 0;
   let faultReducedCount = 0;
   let faultReductionTotal = 0;
+  let olderEditionCount = 0;
   for (const v of valuations) {
     if (v.unpriced) {
       if (v.mark) markedCount++;
@@ -738,6 +766,7 @@ export function aggregateHoldings(
     }
     pricedCount++;
     total += v.baseAmount;
+    if (v.olderEdition) olderEditionCount++;
     if (v.faultReduction && v.faultReduction.fullBaseAmount !== null) {
       faultReducedCount++;
       faultReductionTotal += v.faultReduction.fullBaseAmount - v.baseAmount;
@@ -757,6 +786,7 @@ export function aggregateHoldings(
     uncertainCount,
     uncertainBaseAmount: uncertainTotal.toFixed(2),
     faultReducedCount,
+    olderEditionCount,
     faultReductionBaseAmount: faultReductionTotal.toFixed(2),
   };
 }

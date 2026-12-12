@@ -294,6 +294,7 @@ describe("the values beside each count (#1402)", () => {
     uncertainCount: 0,
     uncertainBaseAmount: "0.00",
     faultReducedCount: 3,
+    olderEditionCount: 0,
     faultReductionBaseAmount: "12.00",
     cost: {
       baseCurrency: "PLN",

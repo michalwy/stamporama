@@ -5,6 +5,7 @@ import {
   buildDescendantMap,
   buildEffectivePrimaryCatalogMap,
   getCollectionBaseCurrency,
+  getLatestEditionYearByName,
   safeRateMap,
 } from "./pricing";
 import type { RawCatalogPrice } from "./catalog-price";
@@ -38,6 +39,7 @@ import {
 import {
   applyFaultReduction,
   applyValueModifier,
+  markOlderEdition,
   valuateCandidateCopy,
   valuateCopy,
   valuatePiece,
@@ -226,11 +228,12 @@ export async function valuateItemRows(
   if (inputRows.length === 0) return new Map();
   let rows = inputRows;
 
-  const [primaryCatalogByArea, baseCurrency] = await Promise.all([
+  const [primaryCatalogByArea, baseCurrency, latestYearByName] = await Promise.all([
     override
       ? Promise.resolve(override.catalogNameByArea)
       : buildEffectivePrimaryCatalogMap(collectionId),
     getCollectionBaseCurrency(collectionId),
+    getLatestEditionYearByName(collectionId),
   ]);
 
   // The format dictionary's kinds (#2359): which formats make a copy a piece.
@@ -409,7 +412,7 @@ export async function valuateItemRows(
     // A copy's modifier adjusts whichever figure it has (#2357), and then its faults lower it
     // (#1560) — in that order, applied here and nowhere else so that no reader can skip either.
     const modified = applyValueModifier(valuateRow(r), r.valueModifier, baseCurrency, rates);
-    result.set(r.id, applyFaultReduction(modified, r.faultReductionPercent));
+    result.set(r.id, markOlderEdition(applyFaultReduction(modified, r.faultReductionPercent), latestYearByName));
   }
   return result;
 

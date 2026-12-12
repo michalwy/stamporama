@@ -1,5 +1,6 @@
 "use client";
 
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { createContext, Fragment, useContext } from "react";
 import { ColnectPriceCellsEmpty } from "../prepare/prepare-colnect-market";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
@@ -49,6 +50,10 @@ export interface OfferPriceTableOffer {
   catalogNames: string[];
   catalogUnpricedSets: number;
   catalogFaultReducedCount: number;
+  /** Copies behind the catalogue figure read from an older catalogue edition (#3070), of how many.
+   *  Absent reads as none. */
+  catalogOlderEditionCount?: number;
+  catalogPricedCopies?: number;
   catalogFullPrice: string | null;
   marketPrice: { amount: string; valuedSets: number; copies: number; noEvidenceCopies: number } | null;
   marketUnconvertible: boolean;
@@ -62,6 +67,18 @@ export interface OfferPriceTableOffer {
 }
 
 const MUTED: React.CSSProperties = { color: "var(--color-text-muted)" };
+
+/** The Catalogue figure's older-edition marker (#3070): drawn when any copy behind it is read from an
+ *  older catalogue edition, its hover saying how many. */
+function CatalogueOlderEdition({ offer }: { offer: OfferPriceTableOffer }) {
+  const count = offer.catalogOlderEditionCount ?? 0;
+  if (count === 0 || offer.catalogPrice === null) return null;
+  return (
+    <span style={{ marginLeft: "0.3rem" }}>
+      <StalePriceIcon count={count} of={offer.catalogPricedCopies} />
+    </span>
+  );
+}
 /** A missing catalogue value that can be typed from here (#2220): the gap's amber, as a link. */
 const FILL_LINK: React.CSSProperties = {
   padding: 0,
@@ -408,6 +425,7 @@ export function OfferPriceTable({
                   ({rowNote.text})
                 </span>
               )}
+              {row.key === "catalogue" && <CatalogueOlderEdition offer={offer} />}
             </span>
             <span style={{ justifySelf: "end", fontWeight: own ? 600 : undefined, fontSize: own ? "0.875rem" : undefined }}>
               {own ? (
@@ -770,6 +788,7 @@ export function OfferPriceStrip({
                 <Tooltip content={hint} align="end">
                   <span>{own ? ownLabel : NAME[row.key as Exclude<OfferPriceRowKey, "own">]}</span>
                 </Tooltip>
+                {row.key === "catalogue" && <CatalogueOlderEdition offer={offer} />}
               </span>
               <span style={{ justifySelf: "end", whiteSpace: "nowrap" }}>
                 {own ? (

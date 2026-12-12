@@ -2198,6 +2198,7 @@ Because prices are edition-specific, a recorded price becomes **stale** when a n
   - **all required stamps priced on the current edition** — the total uses those prices, no warning;
   - **none priced on the current edition** — the total falls back to older-edition prices and shows a **⚠** (hover: "Older-edition prices");
   - **some on the current edition, some not** — the total counts **only** current-edition prices, and a **⚠** flags that it is partial (hover shows how many stamps are priced on the current edition, priced only on an older edition, or unpriced).
+- **Wherever a copy's catalogue value is shown** — the Copies list and a copy's page, the holdings summary and the Overview, a new offer's copies, an offer's price table and its sets, the Listing screen's Catalogue column, auction lots and their lines, and a trade's lines and balance — the same **⚠** marks a figure read from an older edition. On a total (a set, an offer, a lot, the holdings) it shows when **any** copy behind the total is read from an older edition, and its hover says how many.
 - **In the Prices tab**, a price cell on an older edition is highlighted with a small **⚠** button when the same condition/certificate cell on the newest edition is still empty. Clicking it copies the price into the newest edition's matching cell as a starting point — adjust the value if needed and save. The older edition's price is kept as history; nothing is deleted.
 
 The warning clears once the newest edition has its own price.

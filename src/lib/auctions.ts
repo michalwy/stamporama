@@ -405,6 +405,10 @@ export interface AuctionLotListItem {
   /** The value leans on a lowest-variant estimate (#238) — *inferred, not recorded*, and rendered
    * with the same `~` + italics vocabulary the issue list uses. */
   catalogUncertain: boolean;
+  /** Priced lines whose figure is read from an older catalogue edition (#3070), and how many lines
+   *  are priced at all — the marker's count and what it is out of. */
+  catalogOlderEditionLines: number;
+  catalogPricedLines: number;
   /** Lines whose condition is unknown or one of several (#1623). */
   unsettledLineCount: number;
   /** The lot is **condition to settle** (#1623): some line's condition is unknown or one of several,
@@ -608,6 +612,10 @@ function toLotListItem(
     catalogValue: composition?.catalogValue ?? null,
     catalogValueHigh: composition?.catalogValueHigh ?? null,
     catalogUncertain: composition?.uncertain ?? false,
+    catalogOlderEditionLines: composition?.olderEditionLines ?? 0,
+    catalogPricedLines: composition
+      ? composition.lineCount - composition.unpricedLines - composition.markedLines - composition.unconvertibleLines
+      : 0,
     unsettledLineCount: composition?.unsettledLines ?? 0,
     conditionToSettle: (composition?.unsettledLines ?? 0) > 0,
     unsettledLines: (composition?.lines ?? [])
