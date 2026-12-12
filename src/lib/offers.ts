@@ -5130,6 +5130,20 @@ export async function readPrepareOffers(
 }
 
 /**
+ * A Listing row's Colnect market as it stands, read after a kept read (#3088) — in **any open state**,
+ * since the Listing screen reads Colnect for Ready rows and for the Price review tab's live ones, not
+ * only Preparing ones. Null only for an offer that is not open or not on Colnect.
+ */
+export async function readListingRowColnectMarket(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<OfferColnectMarket | null> {
+  const [row] = await readPrepareOffers(ownerId, collectionId, [offerId], OPEN_OFFER_STATES);
+  return row?.colnectMarket ?? null;
+}
+
+/**
  * Prepare rows over a page of offers, every lookup asked **once for the page** — the holdings,
  * estimates and COST estimates keyed by set across every offer, the item-ID derivation per platform
  * module, the condition map, the rates per currency, and the photo plans (#2222).

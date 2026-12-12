@@ -1049,6 +1049,12 @@ export function useInvalidateOffers() {
     /** A Colnect market read kept from a Prepare row (#2808): that row's market line written in place,
      *  and no other Prepare row read again — a read is not a price. */
     settlePrepareMarket: (collectionId: string, offerId: string, colnectMarket: PrepareOffer["colnectMarket"]) => {
+      // A kept read always has a market to draw; no answer means the row could not be read back, and
+      // writing it in would drop the row's Colnect items and read until a reload (#3088) — the list
+      // is read again instead.
+      if (colnectMarket === null) {
+        return queryClient.invalidateQueries({ queryKey: ["offers", collectionId, "prepare"] });
+      }
       queryClient.setQueriesData<InfiniteData<{ items: PrepareOffer[]; nextCursor: string | null }>>(
         { queryKey: ["offers", collectionId, "prepare"] },
         (data) =>

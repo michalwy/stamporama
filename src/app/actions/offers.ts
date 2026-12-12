@@ -7,7 +7,7 @@ import { auth } from "@/lib/auth";
 import { recordColnectMarketRead } from "@/lib/colnect-market";
 import type { OfferColnectMarket } from "@/lib/colnect-market-rules";
 import {
-  readPrepareOffers,
+  readListingRowColnectMarket,
   createOffer,
   duplicateOffer,
   updateOffer,
@@ -1409,8 +1409,7 @@ export async function recordPrepareColnectMarketReadAction(
   const session = await getSession();
   try {
     await recordColnectMarketRead(session.user.id, offerId, read);
-    const [row] = await readPrepareOffers(session.user.id, collectionId, [offerId]);
-    return { status: "success", colnectMarket: row?.colnectMarket ?? null };
+    return { status: "success", colnectMarket: await readListingRowColnectMarket(session.user.id, collectionId, offerId) };
   } catch (e) {
     return fail(e, "Failed to keep the Colnect market read.");
   }
