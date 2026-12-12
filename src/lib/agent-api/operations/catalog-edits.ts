@@ -1234,12 +1234,20 @@ export async function updateStampFromParams(
     }
   }
 
+  // On Colnect as its parent item (#3053) — the stamp form's checkbox, offered only on a variant.
+  const colnectAsParent = optionalBoolean(params, "colnect_as_parent");
+  if (colnectAsParent === true && stamp.parentId === null) {
+    throw invalidRequest(
+      '"colnect_as_parent" is a variant\'s option, and this stamp stands under no other stamp, so it has no parent item to be listed as on Colnect. Nothing was changed.'
+    );
+  }
+
   const translations = await translationWrites(context, params);
   const entries = stringList(params, "catalog_numbers");
   const changesDate = Object.values(date).some((value) => value !== null);
-  if (name === null && !changesDate && cleared.size === 0 && !translations && entries.length === 0 && Object.keys(attributes).length === 0 && !managesSubtype && canBeMainType === null) {
+  if (name === null && !changesDate && cleared.size === 0 && !translations && entries.length === 0 && Object.keys(attributes).length === 0 && !managesSubtype && canBeMainType === null && colnectAsParent === null) {
     throw invalidRequest(
-      'Nothing to change: send a field to set — "name", "names", "issued_year", "catalog_numbers", "denomination", "color", "issue_format", "subtype", "can_be_main_type" and the rest — or "clear" / "clear_names".'
+      'Nothing to change: send a field to set — "name", "names", "issued_year", "catalog_numbers", "denomination", "color", "issue_format", "subtype", "can_be_main_type", "colnect_as_parent" and the rest — or "clear" / "clear_names".'
     );
   }
 
@@ -1265,6 +1273,7 @@ export async function updateStampFromParams(
     ...attributes,
     ...(managesSubtype ? { subtypeId, umbrellaPrices: "keep" as const } : {}),
     ...(canBeMainType !== null ? { canBeMainType } : {}),
+    ...(colnectAsParent !== null ? { colnectAsParent } : {}),
   });
   return {
     ...(await readStamp(context, Object.freeze({ stamp_id: stamp.id }))),
@@ -1319,6 +1328,14 @@ export const updateStampOperation: Operation = {
       required: false,
       description:
         "An umbrella's option — only on a stamp with variants: true when the catalogue prices it as a stamp of its own beside its variants (Fischer 768 and 768a), so its own catalogue prices are the **main type's** and each copy filed under it is either the main type or unsettled (`set_copy_stamp`'s `main_type`). Its unsettled price is `set_catalog_prices` with `unsettled`. Off by default; turning it on or off changes no copy already filed — those stay unsettled.",
+    },
+    {
+      name: "colnect_as_parent",
+      in: "body",
+      type: "boolean",
+      required: false,
+      description:
+        "A variant's option — only on a stamp under another: true when Colnect has no item for this variant, only the stamp above it. While the variant has no Colnect item-ID of its own, listing on Colnect, the Colnect market read and pricing strategies then use its parent's item (and, where the parent is flagged too, the nearest ancestor's that has one). Its own item-ID always wins. Set by hand, never inferred: an unflagged variant without an item-ID stays unlinked. Off by default.",
     },
     {
       name: "clear",

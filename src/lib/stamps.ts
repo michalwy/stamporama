@@ -42,6 +42,7 @@ import {
   resolveDisplayConditionId,
 } from "./pricing";
 import {
+  childIsVariant,
   isUnknownVariantStamp,
   subtypeLabel,
   VARIANT_FLAG_SELECT,
@@ -370,6 +371,8 @@ export interface StampSubtypeAssignment {
   parentId: string | null;
   subtypeId: string | null;
   actsAsVariantOverride: boolean | null;
+  /** On Colnect as its parent item (#3053) — prefilled on a child's edit form. */
+  colnectAsParent: boolean;
 }
 
 /** The subtype classification of a single stamp, for prefilling the edit form. */
@@ -381,7 +384,7 @@ export async function getStampSubtypeAssignment(
   await assertCollectionOwner(ownerId, collectionId);
   return prisma.stamp.findUniqueOrThrow({
     where: { id: stampId },
-    select: { parentId: true, subtypeId: true, actsAsVariantOverride: true },
+    select: { parentId: true, subtypeId: true, actsAsVariantOverride: true, colnectAsParent: true },
   });
 }
 
@@ -464,6 +467,8 @@ export interface StampListItem {
   catalogNumbers: StampCatalogNumberData[];
   /** Colnect Marketplace item-ID (#247), or null when unset. */
   colnectId: string | null;
+  /** On Colnect as its parent item (#3053). */
+  colnectAsParent: boolean;
   areaId: string | null;
   issues: StampIssueMembership[];
   mainCatalogPrice: MoneyDisplay | null;
@@ -529,6 +534,7 @@ const STAMP_LIST_SELECT = {
   issuedYear: true,
   createdAt: true,
   colnectId: true,
+  colnectAsParent: true,
   catalogNumbers: { select: { catalogVendorId: true, number: true } },
   catalogPrices: {
     select: {
@@ -585,6 +591,7 @@ function toStampListItem(
     issuedYear: number | null;
     createdAt: Date;
     colnectId: string | null;
+    colnectAsParent: boolean;
     catalogNumbers: { catalogVendorId: string; number: string }[];
     catalogPrices: RawCatalogPrice[];
     stampAreaLinks: { collectionAreaId: string; isPrimary: boolean }[];
@@ -650,6 +657,7 @@ function toStampListItem(
     issuedYear: stamp.issuedYear,
     createdAt: stamp.createdAt.toISOString(),
     colnectId: stamp.colnectId,
+    colnectAsParent: stamp.colnectAsParent,
     catalogNumbers: stamp.catalogNumbers,
     areaId,
     issues: stamp.issueMemberships
@@ -1567,6 +1575,41 @@ export interface CatalogPriceInput {
   currency: string;
 }
 
+/** Whether the stamp hangs under a parent — the only kind *on Colnect as its parent item* means
+ *  anything on (#3053). */
+async function hasParent(tx: DbTransaction, stampId: string): Promise<boolean> {
+  const row = await tx.stamp.findUniqueOrThrow({ where: { id: stampId }, select: { parentId: true } });
+  return row.parentId !== null;
+}
+
+/**
+ * Flag — or unflag — **every variant** of one umbrella as *on Colnect as its parent item* at once
+ * (#3053, the owner's decision of 2026-12-12): the catalogue splits the stamp where Colnect has only
+ * the one item. The direct children of `umbrellaId` that act as variants are written; a deeper
+ * variant is flagged on its own parent, and a child that is no variant (a plate flaw, a forgery) is
+ * left alone — it is not this stamp on Colnect. Answers how many were written.
+ */
+export async function setVariantsColnectAsParent(
+  ownerId: string,
+  umbrellaId: string,
+  value: boolean
+): Promise<{ updated: number }> {
+  const collectionId = await resolveStampCollection(umbrellaId);
+  await assertCollectionOwner(ownerId, collectionId);
+  const umbrella = await prisma.stamp.findUniqueOrThrow({
+    where: { id: umbrellaId },
+    select: { variants: { select: { id: true, ...VARIANT_FLAG_SELECT } } },
+  });
+  const ids = umbrella.variants.filter((v) => childIsVariant(v)).map((v) => v.id);
+  if (ids.length === 0) return { updated: 0 };
+  const result = await prisma.stamp.updateMany({
+    where: { id: { in: ids }, collectionId },
+    data: { colnectAsParent: value },
+  });
+  return { updated: result.count };
+}
+
+
 export async function updateStampWithCatalog(
   ownerId: string,
   stampId: string,
@@ -1600,6 +1643,9 @@ export async function updateStampWithCatalog(
     /** Whether the stamp, as an umbrella, can also be the main type (#2873). `undefined` leaves it
      *  untouched — callers whose form does not render it. */
     canBeMainType?: boolean;
+    /** On Colnect as its parent item (#3053). `undefined` leaves it untouched — callers whose form
+     *  does not render it. Stored as given on a child; a top-level stamp is always off. */
+    colnectAsParent?: boolean;
     /** What becomes of the parent's own catalogue prices when this edit makes the stamp its first
      *  variant (#1573) — see {@link settleUmbrellaPrices}. Omitted, they are kept, as before. */
     umbrellaPrices?: UmbrellaPricesPolicy;
@@ -1673,6 +1719,10 @@ export async function updateStampWithCatalog(
         // Turning it on or off changes no copy (#2873; the owner, 2026-12-07): the copies already
         // filed under the umbrella keep what they say, which for every one of them is *unsettled*.
         ...(data.canBeMainType !== undefined ? { canBeMainType: data.canBeMainType } : {}),
+        // Set by hand per variant (#3053, the owner's decision of 2026-12-12); never inferred.
+        ...(data.colnectAsParent !== undefined
+          ? { colnectAsParent: data.colnectAsParent && (await hasParent(tx, stampId)) }
+          : {}),
         // The six catalogue attributes (#736) and the issue format (#2439), on the same rule: a key
         // absent from `data` is a field the caller's form did not render, and its stored value is
         // not touched.

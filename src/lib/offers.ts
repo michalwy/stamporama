@@ -4528,6 +4528,9 @@ export interface PrepareOffer {
   /** How many rows the offer's Items card has (`stamp × condition`, #423) — 0 where the platform
    *  lists by category or the offer holds nothing, and the row then offers no Items window (#2810). */
   platformItemCount: number;
+  /** The ancestors whose Colnect item some of the offer's stamps are listed under **as their parent
+   *  item** (#3053), named once each — the row's chip *Colnect: parent item*. Empty on most offers. */
+  colnectParentItems: string[];
   /** The price review (#3046): which strategy set the current price (null: typed, or set before
    *  strategies were remembered), the two dates, and — on a live Colnect offer whose platform has a
    *  period — whether it is due and whether its Colnect read is fresh enough to review on. */
@@ -5359,6 +5362,11 @@ async function buildPrepareOffers(
           ? (platformItemsByRow.get(row.id)?.find((i) => i.marketUrl)?.marketUrl ?? null)
           : null,
       platformItemCount: platformItemsByRow.get(row.id)?.length ?? 0,
+      colnectParentItems: [
+        ...new Set(
+          (platformItemsByRow.get(row.id) ?? []).flatMap((i) => (i.colnectParentItem ? [i.colnectParentItem] : []))
+        ),
+      ],
       pricing: prepareOfferPricingRecord(row, now),
     };
   });
@@ -5577,7 +5585,9 @@ async function resolveSetCatalogItemIds(
           chosen.get(listedVariantKey(set.offerId, item.stampId, item.conditionId)) ?? null,
       }))
     ),
-    labeller
+    labeller,
+    // A parent item (#3053) is a Colnect entry, read where the platform lists against a catalogue.
+    { parentItems: catalogued }
   );
   for (const itemId of unpriced) {
     const entry = resolved.get(itemId);
@@ -6407,6 +6417,11 @@ export interface OfferPlatformItem {
    * vocabulary #238 reserves for an inference — the card marks the two apart, since one is a fact
    * about what the collector decided and the other about what the prices happened to say. */
   catalogItemVariantChosen: boolean;
+  /** The ancestor whose Colnect item this row is listed under **as its parent item** (#3053), named by
+   * its catalogue number — the row's stamp (or the variant above) is flagged `colnectAsParent` and
+   * carries no item-ID of its own. Drawn as the chip *Colnect: parent item*. Null wherever the flag
+   * played no part. */
+  colnectParentItem: string | null;
   /** The umbrella whose variant tree the picker opens over — this row's own stamp, set on **every**
    * row where a variant is the thing being listed and could therefore be chosen: an unknown-variant
    * umbrella carrying no item-ID of its own. Deliberately not gated on the derivation having
@@ -7093,15 +7108,23 @@ function platformItemsFor(
       // exists, which is the one moment the answer is worth having. The other empty answers name
       // nothing: an unpriced tree has no cheapest variant to speak of, and an umbrella matched by
       // hand stands under itself.
+      // A row listed *as its parent item* (#3053) names that parent on its chip, not as a variant: the
+      // gap of such a row names the unlinked ancestor, which is the search's target and not a variant
+      // the row stands under.
+      const parentItem = resolved?.parentItem ?? null;
       const variantLabel =
         resolved?.sourceLabel ??
-        (resolved?.gap?.kind === "unmatched-variant" ? resolved.gap.label : null);
+        (resolved?.gap?.kind === "unmatched-variant" && !parentItem ? resolved.gap.label : null);
       const grade = colnectGradeFor((item.conditionId && conditionMap.get(item.conditionId)) || "");
       const catalogNumbers = labeller.catalogNumbers(item.stamp);
       // A search is run on the number an item-ID would be **recorded against** — the variant's where
       // there is one. Searching the umbrella's number would take the collector to a page they must
       // not match it to: that would assert the umbrella *is* that variant (#616).
-      const searchLabel = variantLabel ?? catalogNumbers[0] ?? null;
+      const searchLabel =
+        (parentItem && resolved?.gap?.kind === "unmatched-variant" ? resolved.gap.label : null) ??
+        variantLabel ??
+        catalogNumbers[0] ??
+        null;
       rows.set(key, {
         stampId: item.stampId,
         conditionId: item.conditionId,
@@ -7121,13 +7144,16 @@ function platformItemsFor(
         marketUrl: colnectMarketUrl(colnectId, grade?.marketSlug ?? null),
         catalogItemVariant: variantLabel,
         catalogItemVariantChosen: resolved?.sourceChosen ?? false,
+        colnectParentItem: parentItem?.label ?? null,
         // Offered wherever there is a variant to stand under at all — which is decided by the stamp
         // being an unmatched umbrella, not by whether the rollup managed to pick one.
         // Never on a piece's row (#2383): it is no stamp in a condition, and its value is its stamps'.
         variantChoiceStampId:
           item.conditionId !== null &&
           isUnknownVariantCopy(item.stamp, item.asMainType) &&
-          !item.stamp.colnectId?.trim()
+          !item.stamp.colnectId?.trim() &&
+          // A stamp listed under its parent item (#3053) has its answer; no variant is chosen for it.
+          parentItem?.flaggedStampId !== item.stampId
             ? item.stampId
             : null,
         unpricedVariantStampId:

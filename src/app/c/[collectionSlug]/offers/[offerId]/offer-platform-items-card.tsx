@@ -1,5 +1,6 @@
 "use client";
 
+import { ColnectParentItemChip } from "@/app/c/[collectionSlug]/shared/colnect-chip";
 import { conditioned } from "@/lib/piece-condition";
 import { isMissingCatalogPrice } from "@/lib/valuation";
 import type { OfferPlatformItem } from "@/lib/offers";
@@ -988,6 +989,8 @@ export function OfferPlatformItemsCard({
                     collectionId={collectionId}
                     issueFormatId={copyByStamp.get(item.stampId)?.issueFormatId}
                   />
+                  {/* Listed on Colnect under its parent item (#3053). */}
+                  {item.colnectParentItem && <ColnectParentItemChip parents={[item.colnectParentItem]} />}
                 </span>
                 <span style={{ ...CELL, minWidth: 0 }}>
                   {item.stampName && (

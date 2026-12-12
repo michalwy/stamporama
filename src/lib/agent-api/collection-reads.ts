@@ -449,6 +449,10 @@ export interface AgentStampDetail {
   /** On an umbrella only — a stamp with variants — whether it can also be the main type (#2873):
    *  true or false. Absent on every other stamp, which has no such option. */
   readonly canBeMainType?: boolean;
+  /** True on a variant flagged **on Colnect as its parent item** (#3053): Colnect has no item for it,
+   *  so while it has no `colnectId` of its own it is listed, read and priced under its nearest
+   *  ancestor's. Absent on every stamp without the flag. */
+  readonly colnectAsParent?: true;
   readonly widthMm?: number;
   readonly heightMm?: number;
   readonly copies: AgentCopyCounts;
@@ -471,6 +475,8 @@ export interface StampDetailRow {
   readonly issuedMonth: number | null;
   readonly issuedYear: number | null;
   readonly colnectId: string | null;
+  /** On Colnect as its parent item (#3053); absent read as off. */
+  readonly colnectAsParent?: boolean;
   readonly subtype: { readonly name: string; readonly isDefault: boolean } | null;
   readonly issues: readonly {
     readonly issueId: string;
@@ -522,6 +528,7 @@ export function stampDetail(
     subtype: subtypeName(row.subtype) ?? undefined,
     catalogNumbers: catalogLabels(extra.catalogNumbers),
     colnectId: row.colnectId ?? undefined,
+    colnectAsParent: row.colnectAsParent ? (true as const) : undefined,
     area: extra.area ?? undefined,
     issues: row.issues.map((issue) =>
       compact({

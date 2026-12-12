@@ -3,6 +3,12 @@ import { prisma } from "./db";
 import { valuateItemRows, type ValuationRow } from "./item-valuation";
 import { makeOfferLabeller, STAMP_LABEL_SELECT, type OfferLabeller } from "./offer-labels";
 import type { CatalogRollupGap } from "./listing-preconditions";
+import {
+  colnectParentItemOf,
+  parentWalkFrontier,
+  type ColnectParentItem,
+  type ParentWalkStamp,
+} from "./colnect-parent-item";
 
 // Which catalogue entry a copy is **listed under** on the platform (#616, part of #155).
 //
@@ -149,6 +155,68 @@ export interface ResolvedCatalogItemId {
   /** The copy has no catalogue price at its key (#3052) — set by the offer readers that judge the
    *  ready gate; absent reads as priced. */
   noCataloguePrice?: boolean;
+  /** The ancestor whose Colnect item this copy is listed under **as its parent item** (#3053): the
+   *  copy's stamp — or the variant it was derived or chosen to stand under — carries no item-ID of its
+   *  own and is flagged `colnectAsParent`. Set whether or not that ancestor is itself linked; when it
+   *  is not, `catalogItemId` is null and `gap` names the ancestor as the stamp that wants linking.
+   *  Null wherever the flag played no part. */
+  parentItem: {
+    stampId: string;
+    label: string;
+    /** The flagged stamp the walk started from — the copy's own stamp, or its derived/chosen variant. */
+    flaggedStampId: string;
+  } | null;
+}
+
+/** Options for {@link resolveListingCatalogItemIds}. */
+export interface ResolveListingOptions {
+  /** Whether a stamp flagged *on Colnect as its parent item* (#3053) is resolved to its ancestor's
+   *  item-ID. On by default; off for a platform that lists against no catalogue of its own, where
+   *  the read would answer a question nobody asked. */
+  parentItems?: boolean;
+}
+
+/**
+ * Which ancestor's Colnect item each of these stamps is listed under as its parent item (#3053),
+ * for the flagged ones only — a stamp absent from the answer is not flagged, has an item-ID of its
+ * own, or has no parent.
+ *
+ * One query for the stamps themselves, which answers the common case — nothing flagged — at once, and
+ * then one per level of the variant tree that the walk actually climbs.
+ */
+export async function loadColnectParentItems(
+  collectionId: string,
+  stampIds: Iterable<string>
+): Promise<Map<string, ColnectParentItem>> {
+  const ids = [...new Set(stampIds)];
+  if (ids.length === 0) return new Map();
+  const select = { id: true, colnectId: true, colnectAsParent: true, parentId: true } as const;
+  const toWalk = (r: { id: string; colnectId: string | null; colnectAsParent: boolean; parentId: string | null }): ParentWalkStamp => ({
+    id: r.id,
+    colnectId: r.colnectId?.trim() || null,
+    colnectAsParent: r.colnectAsParent,
+    parentId: r.parentId,
+  });
+  const flagged = await prisma.stamp.findMany({
+    where: { id: { in: ids }, collectionId, colnectAsParent: true, parentId: { not: null } },
+    select,
+  });
+  const out = new Map<string, ColnectParentItem>();
+  if (flagged.length === 0) return out;
+  const byId = new Map<string, ParentWalkStamp>(flagged.map((r) => [r.id, toWalk(r)]));
+  // The variant tree is shallow; the bound only guards against a loop the tree never holds.
+  for (let depth = 0; depth < 32; depth++) {
+    const frontier = parentWalkFrontier(byId);
+    if (frontier.length === 0) break;
+    const rows = await prisma.stamp.findMany({ where: { id: { in: frontier }, collectionId }, select });
+    if (rows.length === 0) break;
+    for (const r of rows) byId.set(r.id, toWalk(r));
+  }
+  for (const stamp of flagged) {
+    const item = colnectParentItemOf(stamp.id, byId);
+    if (item) out.set(stamp.id, item);
+  }
+  return out;
 }
 
 /**
@@ -166,8 +234,10 @@ export interface ResolvedCatalogItemId {
 export async function resolveListingCatalogItemIds(
   collectionId: string,
   copies: readonly ListingCatalogCopy[],
-  labeller: OfferLabeller
+  labeller: OfferLabeller,
+  options: ResolveListingOptions = {}
 ): Promise<Map<string, ResolvedCatalogItemId>> {
+  const parentItems = options.parentItems ?? true;
   const resolved = new Map<string, ResolvedCatalogItemId>(
     copies.map((c) => [
       c.itemId,
@@ -177,20 +247,37 @@ export async function resolveListingCatalogItemIds(
         sourceLabel: null,
         sourceChosen: false,
         gap: null,
+        parentItem: null,
       },
     ])
   );
+
+  // A stamp flagged *on Colnect as its parent item* (#3053) with no item-ID of its own stands under
+  // its ancestor's — read before anything else, because such a stamp then has an item-ID in every
+  // sense that matters here: it is not an unmatched umbrella to derive a variant for, and an offer's
+  // choice made for it is not asked. The pointer of a candidate set (#1651) is not the copy's stamp
+  // and is never read for it.
+  const ownParent = parentItems
+    ? await loadColnectParentItems(
+        collectionId,
+        copies.filter((c) => c.candidateStampIds === null && !c.ownCatalogItemId).map((c) => c.stampId)
+      )
+    : new Map<string, ColnectParentItem>();
+  const viaParent = copies.filter((c) => c.candidateStampIds === null && ownParent.has(c.stampId));
+  const viaParentIds = new Set(viaParent.map((c) => c.itemId));
 
   // Only an unmatched umbrella has anything to resolve at all. A matched one keeps its own id: it is
   // a recorded fact about this stamp, which neither a rollup nor a listing choice overrules.
   // A copy with a candidate set (#1651) always has: its own stamp is only the set's pointer.
   const open = copies.filter(
-    (c) => c.candidateStampIds !== null || (!c.ownCatalogItemId && c.unknownVariant)
+    (c) =>
+      c.candidateStampIds !== null ||
+      (!c.ownCatalogItemId && c.unknownVariant && !viaParentIds.has(c.itemId))
   );
   for (const c of open) {
     if (c.candidateStampIds !== null) resolved.get(c.itemId)!.catalogItemId = null;
   }
-  if (open.length === 0) return resolved;
+  if (open.length === 0 && viaParent.length === 0) return resolved;
 
   // A copy the **offer** names a variant for takes it and asks the rollup nothing — which is what
   // makes a choice an answer where an unpriced tree (#617) had none. Split first, so the valuation
@@ -219,6 +306,7 @@ export async function resolveListingCatalogItemIds(
   // variants that left it unresolvable by carrying no price (#617), and the ones the offer named
   // itself. One read for all three — they are looked up in exactly the same way.
   const namedIds = new Set<string>();
+  for (const copy of viaParent) namedIds.add(ownParent.get(copy.stampId)!.stampId);
   for (const copy of chosen) namedIds.add(copy.listedAsStampId!);
   for (const copy of pending) {
     const valuation = valuations.get(copy.itemId);
@@ -244,6 +332,56 @@ export async function resolveListingCatalogItemIds(
   const nameOf = (stamp: (typeof named)[number]) =>
     labeller.catalogNumbers(stamp)[0] ?? labeller.copy(stamp);
 
+  // A variant derived or chosen to stand under may itself be flagged *on Colnect as its parent item*
+  // (#3053): with no item-ID of its own it stands under its ancestor's, exactly as a copy's own stamp
+  // does above. Read only for the sources that carry no item-ID, and their ancestors named in one more
+  // read where the first did not already name them.
+  const sourceIds = new Set<string>();
+  for (const copy of chosen) sourceIds.add(copy.listedAsStampId!);
+  for (const copy of pending) {
+    const id = valuations.get(copy.itemId)?.sourceStampId;
+    if (id) sourceIds.add(id);
+  }
+  const sourceParent = parentItems
+    ? await loadColnectParentItems(
+        collectionId,
+        [...sourceIds].filter((id) => namedById.has(id) && !namedById.get(id)!.colnectId?.trim())
+      )
+    : new Map<string, ColnectParentItem>();
+  const unnamedAncestors = [...new Set([...sourceParent.values()].map((p) => p.stampId))].filter(
+    (id) => !namedById.has(id)
+  );
+  if (unnamedAncestors.length > 0) {
+    const more = await prisma.stamp.findMany({
+      where: { id: { in: unnamedAncestors }, collectionId },
+      select: { id: true, colnectId: true, ...STAMP_LABEL_SELECT.stamp.select },
+    });
+    for (const stamp of more) namedById.set(stamp.id, stamp);
+  }
+  /** The parent item a stamp stands under, named — or null where the flag does not apply to it. */
+  const namedParent = (parent: ColnectParentItem | undefined) => {
+    if (!parent) return null;
+    const ancestor = namedById.get(parent.stampId);
+    return ancestor ? { ...parent, label: nameOf(ancestor) } : null;
+  };
+
+  for (const copy of viaParent) {
+    const parent = namedParent(ownParent.get(copy.stampId));
+    if (!parent) continue;
+    resolved.set(copy.itemId, {
+      catalogItemId: parent.catalogItemId,
+      sourceStampId: null,
+      sourceLabel: null,
+      sourceChosen: false,
+      // An unlinked ancestor is the stamp that wants matching: Link all and the match window take it,
+      // since the Colnect item is the ancestor's and not the variant's.
+      gap: parent.catalogItemId
+        ? null
+        : { kind: "unmatched-variant", stampId: parent.stampId, label: parent.label },
+      parentItem: { stampId: parent.stampId, label: parent.label, flaggedStampId: copy.stampId },
+    });
+  }
+
   // A variant named by the offer resolves exactly as a derived one does — off its own `colnectId`,
   // with the same refusal against the same stamp when it carries none. The only difference a caller
   // can see is `sourceChosen`, which is how a surface tells a decision from an inference.
@@ -253,7 +391,8 @@ export async function resolveListingCatalogItemIds(
     // falls back to the plain refusal against its own umbrella rather than to a name from nowhere.
     if (!source) continue;
     const sourceLabel = nameOf(source);
-    const catalogItemId = source.colnectId?.trim() || null;
+    const parent = namedParent(sourceParent.get(source.id));
+    const catalogItemId = source.colnectId?.trim() || parent?.catalogItemId || null;
     resolved.set(copy.itemId, {
       catalogItemId,
       // Named only where there is an id to attribute it to — the derived branch's rule exactly. A
@@ -263,7 +402,12 @@ export async function resolveListingCatalogItemIds(
       sourceChosen: catalogItemId !== null,
       gap: catalogItemId
         ? null
-        : { kind: "unmatched-variant", stampId: source.id, label: sourceLabel },
+        : parent
+          ? { kind: "unmatched-variant", stampId: parent.stampId, label: parent.label }
+          : { kind: "unmatched-variant", stampId: source.id, label: sourceLabel },
+      parentItem: parent
+        ? { stampId: parent.stampId, label: parent.label, flaggedStampId: source.id }
+        : null,
     });
   }
 
@@ -286,6 +430,7 @@ export async function resolveListingCatalogItemIds(
         sourceLabel: null,
         sourceChosen: false,
         gap: { kind: "unpriced-variants", variants: unpricedVariants },
+        parentItem: null,
       });
       continue;
     }
@@ -300,19 +445,27 @@ export async function resolveListingCatalogItemIds(
       continue;
     }
     const sourceLabel = nameOf(source);
-    const catalogItemId = source.colnectId?.trim() || null;
+    const parent = namedParent(sourceParent.get(source.id));
+    const catalogItemId = source.colnectId?.trim() || parent?.catalogItemId || null;
     if (!catalogItemId) {
       // A variant that is itself unmatched leaves the copy unlisted, and the fault is named against
       // **that variant** (#617) rather than against the umbrella — it is the stamp an item-ID would
       // be recorded on. Nothing is invented, and no *other* variant is tried: the cheapest one is
       // what the listing would stand under, and the second-cheapest is a different claim about the
       // goods. `sourceStampId` stays null, there being no derived id for a surface to mark inferred.
+      // A variant flagged *on Colnect as its parent item* (#3053) whose ancestor is unlinked names
+      // that ancestor instead: the item-ID would be recorded there.
       resolved.set(copy.itemId, {
         catalogItemId: null,
         sourceStampId: null,
         sourceLabel: null,
         sourceChosen: false,
-        gap: { kind: "unmatched-variant", stampId: source.id, label: sourceLabel },
+        gap: parent
+          ? { kind: "unmatched-variant", stampId: parent.stampId, label: parent.label }
+          : { kind: "unmatched-variant", stampId: source.id, label: sourceLabel },
+        parentItem: parent
+        ? { stampId: parent.stampId, label: parent.label, flaggedStampId: source.id }
+        : null,
       });
       continue;
     }
@@ -322,6 +475,9 @@ export async function resolveListingCatalogItemIds(
       sourceLabel,
       sourceChosen: false,
       gap: null,
+      parentItem: parent
+        ? { stampId: parent.stampId, label: parent.label, flaggedStampId: source.id }
+        : null,
     });
   }
   return resolved;
@@ -338,6 +494,9 @@ export async function resolveListingCatalogItemIds(
  * stamp it is recorded on.
  */
 export function listedStampIdOf(ownStampId: string, resolved: ResolvedCatalogItemId | undefined): string {
+  // On Colnect as its parent item (#3053): the Colnect entry is the ancestor's, so two variants
+  // flagged under one parent are one listing — the duplicate the collision reads exist to catch.
+  if (resolved?.parentItem) return resolved.parentItem.stampId;
   if (resolved?.sourceStampId) return resolved.sourceStampId;
   if (resolved?.gap?.kind === "unmatched-variant") return resolved.gap.stampId;
   return ownStampId;
@@ -356,7 +515,9 @@ export async function resolveListedStampIds(
   copies: readonly ListingCatalogCopy[]
 ): Promise<Map<string, string>> {
   const out = new Map(copies.map((c) => [c.itemId, c.stampId]));
-  if (!copies.some((c) => c.candidateStampIds !== null || (!c.ownCatalogItemId && c.unknownVariant))) {
+  // Any copy without an item-ID may be flagged *on Colnect as its parent item* (#3053), so only a
+  // selection whose stamps are all matched is answered without a read.
+  if (!copies.some((c) => c.candidateStampIds !== null || !c.ownCatalogItemId)) {
     return out;
   }
   const resolved = await resolveListingCatalogItemIds(

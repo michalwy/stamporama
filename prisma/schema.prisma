@@ -3755,6 +3755,11 @@ model Stamp {
   // external identifier, not a priced catalog number, and it must be settable on any stamp
   // regardless of area. No uniqueness constraint. A later browser agent (#155) will populate it.
   colnectId    String?
+  // On Colnect **as its parent item** (#3053, the owner's decision of 2026-12-12): Colnect has no item
+  // for this variant, only the higher-level stamp. Set by hand, never inferred. While the stamp has no
+  // `colnectId` of its own, listing, the market read, pricing and Link all use the nearest ancestor's
+  // (`src/lib/listing-catalog-ids.ts`); an own id always wins. Off on a stamp without a parent.
+  colnectAsParent Boolean @default(false)
 
   collection        Collection            @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   parent            Stamp?                @relation("StampVariants", fields: [parentId], references: [id])
