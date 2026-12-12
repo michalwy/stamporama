@@ -50,6 +50,7 @@ import {
   useOfferFilterCounts,
   useOffersSummary,
   useInvalidateOffers,
+  fetchAllFilteredOffers,
   type OfferFilters,
 } from "./use-offers-query";
 import { FilterChip, FILTER_CONTROL_STYLE } from "@/app/c/[collectionSlug]/shared/filter-chip";
@@ -101,8 +102,14 @@ type DialogState =
   | { kind: "assistantRun"; act: AssistantRunAct; offers: OfferListItem[]; skipped: number }
   /** The ticked offers' sets sold elsewhere removed (#2581) — those it suits, and those it leaves. */
   | { kind: "removeSoldElsewhere"; run: OfferListItem[]; leftAlone: LeftAlone<OfferListItem>[] }
-  /** Each ticked offer given its own fix (#2581). */
-  | { kind: "fixEverything"; fixes: PlannedFix<OfferListItem>[]; leftAlone: LeftAlone<OfferListItem>[] }
+  /** Each ticked offer given its own fix (#2581) — or, with nothing ticked, every offer the filters
+   *  match on every page (#3028), `allFiltered` being how many were gathered. */
+  | {
+      kind: "fixEverything";
+      fixes: PlannedFix<OfferListItem>[];
+      leftAlone: LeftAlone<OfferListItem>[];
+      allFiltered?: number;
+    }
   | { kind: "quickOffer" };
 
 /** What a bulk run refused, named against the row it belongs to. Kept as a list rather than a
@@ -438,6 +445,9 @@ export function OffersListPanel({
   // Why the last *Remove sets sold elsewhere* or *Fix everything* left a ticked offer alone (#2581),
   // by offer — drawn on the offer's own row, where it is still ticked. Cleared as the strip is.
   const [leftAloneNotes, setLeftAloneNotes] = useState<ReadonlyMap<string, string>>(new Map());
+  // Set by *Fix everything* over all filtered offers (#3028): nothing was ticked, so the offers it
+  // left alone carry their reason on their rows without a tick.
+  const [notesWithoutTicks, setNotesWithoutTicks] = useState(false);
   const [skipsSig, setSkipsSig] = useState(filterSignature);
   if (skipsSig !== filterSignature) {
     setSkipsSig(filterSignature);
@@ -711,9 +721,48 @@ export function OffersListPanel({
     [selectedInView, assistantUnavailable, queuedOfferIds]
   );
 
-  /** What a run left alone or refused, on each offer's row. */
-  function noteLeftAlone(notes: { offerId: string; reason: string }[]) {
+  /** What a run left alone or refused, on each offer's row — ticked or, after a run over all
+   *  filtered offers, not (#3028). */
+  function noteLeftAlone(notes: { offerId: string; reason: string }[], withoutTicks = false) {
     setLeftAloneNotes(new Map(notes.map((n) => [n.offerId, n.reason])));
+    setNotesWithoutTicks(withoutTicks);
+  }
+
+  /* ── Fix everything over all filtered offers (#3028) ──────────────────────────────────────────
+   * With nothing ticked, *Fix everything* reaches every offer the filters match — every page, not
+   * only the loaded ones (the owner, 2026-12-12). They are gathered fresh from the list endpoint
+   * with the screen's own filters, planned exactly as a selection is, and shown in the same
+   * confirmation before anything runs. A filter changed while gathering drops the answer: it would
+   * be a plan over a list no longer on screen. */
+  const [gatheringAll, setGatheringAll] = useState(false);
+  const filterSignatureRef = useRef(filterSignature);
+  useEffect(() => {
+    filterSignatureRef.current = filterSignature;
+  }, [filterSignature]);
+  async function askFixEverythingAll() {
+    const asked = filterSignature;
+    setActionError(undefined);
+    setBulkSkips([]);
+    setGatheringAll(true);
+    try {
+      const all = await fetchAllFilteredOffers(collectionId, filters);
+      if (filterSignatureRef.current !== asked) return;
+      const plan = planFixEverything(all, { assistantUnavailable, queued: queuedOfferIds });
+      if (plan.fixes.length === 0) {
+        toast({
+          message:
+            all.length === 0
+              ? "No offers match the filters"
+              : `Nothing to fix among the ${all.length} filtered ${all.length === 1 ? "offer" : "offers"}`,
+        });
+        return;
+      }
+      setDialog({ kind: "fixEverything", fixes: plan.fixes, leftAlone: plan.leftAlone, allFiltered: all.length });
+    } catch {
+      toast({ message: "Could not load the filtered offers — try again" });
+    } finally {
+      setGatheringAll(false);
+    }
   }
 
   /** Remove the sets sold elsewhere from each offer in `entries` at once (#1805's own action, over a
@@ -762,7 +811,11 @@ export function OffersListPanel({
 
   /** Every planned fix at once: the Assistant's closes and updates join its queue, the removals and
    *  withdrawals run here. A failure stops nothing else — it is named on its row and stays ticked. */
-  function runFixEverything(fixes: PlannedFix<OfferListItem>[], leftAlone: LeftAlone<OfferListItem>[]) {
+  function runFixEverything(
+    fixes: PlannedFix<OfferListItem>[],
+    leftAlone: LeftAlone<OfferListItem>[],
+    allFiltered = false
+  ) {
     const of = (fix: string) => fixes.filter((f) => f.fix === fix).map((f) => f.offer);
     const closes = of("close");
     const updates = of("update");
@@ -782,7 +835,10 @@ export function OffersListPanel({
     const queuedIds = [...closes, ...updates].map((o) => o.id);
     setSelection((prev) => keptAfterBulkRun(prev, queuedIds, []));
     setBulkSkips([]);
-    noteLeftAlone(leftAlone.map((l) => ({ offerId: l.offer.id, reason: l.reason })));
+    noteLeftAlone(
+      leftAlone.map((l) => ({ offerId: l.offer.id, reason: l.reason })),
+      allFiltered
+    );
     setDialog({ kind: "none" });
     if (removes.length === 0 && withdraws.length === 0) return;
     startTransition(async () => {
@@ -1471,9 +1527,29 @@ export function OffersListPanel({
                   )}
                 </>
               ) : (
-                <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
-                  Select offers to sell, mark ready, withdraw or delete them together
-                </span>
+                <>
+                  <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
+                    Select offers to sell, mark ready, withdraw or delete them together
+                  </span>
+                  {/* With nothing ticked, Fix everything reaches every offer the filters match, on
+                      every page (#3028). Offered while the list has rows; the confirmation says how
+                      many it gathered and what each gets before anything runs. */}
+                  {rows.length > 0 && (
+                    <div style={{ marginLeft: "auto" }}>
+                      <Tooltip content="Give every offer matching the filters — on all pages, not only those loaded — the fix its situation calls for: close, update, remove the sets sold elsewhere, or withdraw one never listed. You confirm first.">
+                        <button
+                          type="button"
+                          onClick={askFixEverythingAll}
+                          disabled={isPending || gatheringAll}
+                          style={BULK_BTN}
+                        >
+                          <Icon name="check" size="sm" />{" "}
+                          {gatheringAll ? "Gathering filtered offers…" : "Fix everything…"}
+                        </button>
+                      </Tooltip>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -1528,7 +1604,9 @@ export function OffersListPanel({
                 onNarrowToPost={post ? undefined : (postNo) => updateParams({ post: String(postNo) })}
                 onAssistantRun={askAssistantRun}
                 assistantRun={runByOffer.get(offer.id) ?? null}
-                leftAloneNote={selection.has(offer.id) ? (leftAloneNotes.get(offer.id) ?? null) : null}
+                leftAloneNote={
+                  notesWithoutTicks || selection.has(offer.id) ? (leftAloneNotes.get(offer.id) ?? null) : null
+                }
                 assistantUnavailable={assistantUnavailable}
                 selection={{
                   selected: selection.has(offer.id),
@@ -1782,7 +1860,8 @@ export function OffersListPanel({
           isPending={isPending}
           error={actionError}
           onClose={closeDialog}
-          onConfirm={() => runFixEverything(dialog.fixes, dialog.leftAlone)}
+          allFiltered={dialog.allFiltered}
+          onConfirm={() => runFixEverything(dialog.fixes, dialog.leftAlone, dialog.allFiltered !== undefined)}
         />
       )}
 

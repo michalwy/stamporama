@@ -204,10 +204,17 @@ function Group({
   );
 }
 
-function LeftAloneGroup({ leftAlone }: { leftAlone: LeftAlone<OfferListItem>[] }) {
+function LeftAloneGroup({
+  leftAlone,
+  ticked = true,
+}: {
+  leftAlone: LeftAlone<OfferListItem>[];
+  /** False over all filtered offers (#3028): nothing was ticked, so nothing stays ticked. */
+  ticked?: boolean;
+}) {
   if (leftAlone.length === 0) return null;
   return (
-    <Group look={GROUP_LOOK.left} title="Left alone, still ticked" count={leftAlone.length}>
+    <Group look={GROUP_LOOK.left} title={ticked ? "Left alone, still ticked" : "Left alone"} count={leftAlone.length}>
       {groupLeftAlone(leftAlone).map(({ reason, offers }) => (
         <div key={reason}>
           <div style={REASON}>
@@ -312,12 +319,16 @@ export function FixEverythingDialog({
   queueBusy,
   isPending,
   error,
+  allFiltered,
   onClose,
   onConfirm,
 }: {
   fixes: PlannedFix<OfferListItem>[];
   leftAlone: LeftAlone<OfferListItem>[];
   queueBusy: boolean;
+  /** Set when nothing was ticked and the plan covers every offer the filters match, on every page
+   *  (#3028): how many were gathered. */
+  allFiltered?: number;
   isPending: boolean;
   error?: string;
   onClose: () => void;
@@ -337,6 +348,15 @@ export function FixEverythingDialog({
   return (
     <DialogShell title={`Fix ${n} ${n === 1 ? "offer" : "offers"}`} maxWidth={DIALOG_WIDTH} onClose={onClose}>
       <DialogBody>
+        {allFiltered !== undefined && (
+          <p style={{ ...INTRO, color: "var(--color-text-primary)" }}>
+            <span>
+              {allFiltered === 1
+                ? "The 1 offer matching the filters."
+                : `All ${allFiltered} offers matching the filters, on every page — not only those loaded.`}
+            </span>
+          </p>
+        )}
         <p style={INTRO}>
           <span>{intro}</span>
           <InfoHint>
@@ -356,7 +376,7 @@ export function FixEverythingDialog({
             </Group>
           );
         })}
-        <LeftAloneGroup leftAlone={leftAlone} />
+        <LeftAloneGroup leftAlone={leftAlone} ticked={allFiltered === undefined} />
       </DialogBody>
       <DialogActions
         actionLabel={isPending ? "Fixing…" : fixActionLabel(groups, n)}
