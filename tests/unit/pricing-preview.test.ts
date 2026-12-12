@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { starterPricingStrategy, type PricingFacts, type PricingStrategyDoc } from "../../src/lib/pricing-strategy";
 import {
   colnectOutlierNote,
+  estimateFallbackNote,
   filterPricingPreview,
   filterPricingPreviewByRule,
   pricingRuleCounts,
@@ -300,5 +301,25 @@ describe("the outlying-lowest chip (#3039)", () => {
       ]).facts,
     });
     assert.equal(note?.hint, "On 1 of 2 stamps, Colnect's lowest offer is below 50% of the median of that stamp's other offers.");
+  });
+});
+
+describe("an Estimated resting on the fallback percentage (#3049)", () => {
+  it("is marked on the row whatever the strategy did", () => {
+    const fallback = read({}, {});
+    fallback.facts.estimatedFallback = true;
+    const rows = pricingPreviewRows(starter(), [offer(1), offer(2)], new Map([["o1", fallback], ["o2", read()]]), {
+      onlyUnpriced: false,
+    });
+    assert.deepEqual(
+      rows.map((row) => row.notes.map((note) => note.kind)),
+      [["fallback"], []]
+    );
+    assert.equal(rows[0].notes[0].text, "Estimated is a fallback");
+  });
+
+  it("says nothing where the offer has no Estimated", () => {
+    const facts = read({ estimated: null }).facts;
+    assert.equal(estimateFallbackNote({ ...facts, estimatedFallback: true }), null);
   });
 });

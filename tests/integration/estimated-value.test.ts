@@ -32,6 +32,8 @@ describe("estimated value (#602)", () => {
   let usedConditionId: string;
   let editionId: string;
   let catalogNameId: string;
+  /** The Michel vendor, whose factor its books inherit (#3049). */
+  let vendorId: string;
   let areaId: string;
   /** A second area priced from the same Michel book (#1828) — results here share the plain stamp's
    * catalogue but never its area. */
@@ -94,6 +96,11 @@ describe("estimated value (#602)", () => {
     for (let i = 0; i < 3; i++) await lot(saleId, stampId, "4.00");
   }
 
+  async function setVendorFactor(factor: string | null): Promise<void> {
+    await prisma.catalogVendor.update({ where: { id: vendorId }, data: { manualFactor: factor } });
+    forgetRealizationRatios();
+  }
+
   async function setManualFactor(factor: string | null): Promise<void> {
     await prisma.catalogName.update({ where: { id: catalogNameId }, data: { manualFactor: factor } });
     // Past `updateCatalogName`, which is what clears the learned ratios in the app (#2426).
@@ -152,6 +159,7 @@ describe("estimated value (#602)", () => {
   beforeEach(async () => {
     await prisma.auctionLot.deleteMany({ where: { auctionSale: { collectionId } } });
     await setManualFactor(null);
+    await setVendorFactor(null);
   });
 
   before(async () => {
@@ -183,6 +191,7 @@ describe("estimated value (#602)", () => {
     const vendor = await prisma.catalogVendor.create({
       data: { collectionId, name: "Michel", abbreviation: "Mi" },
     });
+    vendorId = vendor.id;
     const catalogName = await prisma.catalogName.create({
       data: { vendorId: vendor.id, name: "Michel Europa", currency: "EUR" },
     });
@@ -375,15 +384,38 @@ describe("estimated value (#602)", () => {
     it("puts the manual factor ahead of another catalogue's results", async () => {
       await learnFortyPercentOf(await stampElsewhere("Fischer-priced", fischerAreaId, fischerEditionId));
 
-      // Without a factor the collection bucket — all Fischer — still answers, as it did before.
+      // Without a factor the collection bucket — all Fischer — is never asked for a Michel stamp
+      // (#3049): the fallback answers instead.
       const before = await getStampEstimatedValue(userId, plainStampId);
-      assert.equal(before.rows.find((r) => r.conditionId === conditionId)?.level, "collection");
+      assert.equal(before.rows.find((r) => r.conditionId === conditionId)?.level, "fallback");
 
       await setManualFactor("10");
       const after = await getStampEstimatedValue(userId, plainStampId);
       const row = after.rows.find((r) => r.conditionId === conditionId);
       assert.equal(row?.level, "catalogue-factor");
       assert.equal(row?.ratio, 0.1);
+    });
+
+    it("inherits the vendor's factor where the book has none, over a collection of Fischer results (#3049)", async () => {
+      await learnFortyPercentOf(await stampElsewhere("Fischer-priced", fischerAreaId, fischerEditionId));
+      await setVendorFactor("10");
+
+      const value = await getStampEstimatedValue(userId, plainStampId);
+      const row = value.rows.find((r) => r.conditionId === conditionId);
+      assert.equal(row?.level, "catalogue-factor");
+      assert.equal(row?.ratio, 0.1);
+      assert.equal(row?.bucketLabel, "Michel / Michel Europa — your factor from Michel, catalogue ÷ 10");
+      assert.equal(value.cells.find((c) => c.conditionAbbreviation === "MNH")?.estimate, "5.00");
+    });
+
+    it("lets the book's own factor win over its vendor's (#3049)", async () => {
+      await setVendorFactor("10");
+      await setManualFactor("8");
+
+      const value = await getStampEstimatedValue(userId, plainStampId);
+      const row = value.rows.find((r) => r.conditionId === conditionId);
+      assert.equal(row?.ratio, 0.125);
+      assert.equal(row?.bucketLabel, "Michel / Michel Europa — your factor, catalogue ÷ 8");
     });
 
     it("reports each catalogue's learned factor with its n, for the settings", async () => {

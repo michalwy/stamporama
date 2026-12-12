@@ -1075,10 +1075,21 @@ pane has two lines about it:
   price, so `10` for "Michel runs ten times high", `2.5` for two and a half. Leave it blank for none.
   It is used only while this catalogue has **fewer than three results** of its own; until then it
   stands in for the single collection-wide *Catalogue fallback* percentage, which is what a
-  catalogue with no factor still uses.
+  catalogue with no factor still uses. Left blank, the catalogue uses its **vendor's** factor, if the
+  vendor has one; the field then shows it as a hint (*10 from Michel*).
 - **Learned factor** — what this catalogue's own recorded results say, in the same unit, with how
   many results stand behind it: *2.8 · n = 2 — too few to use yet*, or *8.4 · n = 6 — replaces the
   manual factor* once there are three. *No recorded results yet* when there are none.
+
+A **vendor** has a **Manual factor** too: set it once (`10` on Michel) and every catalogue of that
+vendor without a factor of its own uses it. A catalogue's own factor always wins over its vendor's.
+
+**Results from another catalogue are never used.** A stamp whose catalogue has too few results and no
+factor (its own or its vendor's) does not borrow the ratio learned from your other catalogues — your
+Fischer results say nothing about how far Michel overstates. It takes the *Catalogue fallback*
+percentage instead, and every Estimated value resting on it is marked in amber — on the offer, on the
+Listing row and in *Apply pricing*'s preview (*Estimated is a fallback*) — as the sign to set a factor
+here.
 
 A stamp's catalogue is the one its catalogue value is read in — its area's valuing volume.
 
@@ -2291,7 +2302,7 @@ Beside each condition, the row states the **bucket** the ratio was learned from,
 
 Between the stamp's own area and the whole collection, the ratio can come from **every result valued in the same catalogue** — *"Michel / Online results · 12% · n = 5"* — since catalogues overstate by very different amounts and are kept apart before they are mixed.
 
-When the catalogue has too few results of its own and you have given it a [manual factor](#how-far-a-catalogue-overstates), the row uses it and says so in amber: *"Michel / Online — your factor, catalogue ÷ 10 · 10% · your estimate, not evidence"*. With no factor and nothing learned, the row falls back to the **percentage of catalog value** set in the collection's bid settings, again in amber: *"No recorded results · policy, not evidence"*. Those are the cases where knowing which you are looking at matters most.
+When the catalogue has too few results of its own and you have given it a [manual factor](#how-far-a-catalogue-overstates), the row uses it and says so in amber: *"Michel / Online — your factor, catalogue ÷ 10 · 10% · your estimate, not evidence"* — or *"your factor from Michel"* when the factor is the vendor's. The whole collection's results are used only for a stamp read in no catalogue; a stamp in a catalogue never borrows another catalogue's ratio. With no factor and nothing learned, the row falls back to the **percentage of catalog value** set in the collection's bid settings, again in amber: *"No recorded results · policy, not evidence"*. Those are the cases where knowing which you are looking at matters most.
 
 ### What it will not do
 

@@ -77,6 +77,9 @@ export interface CatalogVendorData {
   id: string;
   name: string;
   abbreviation: string;
+  /** The factor every book of this vendor inherits while it has none of its own (#3049), as a 2-dp
+   * string; null for none. */
+  manualFactor: string | null;
   catalogNames: CatalogNameData[];
 }
 
@@ -116,6 +119,7 @@ export async function getCatalogTree(
       id: true,
       name: true,
       abbreviation: true,
+      manualFactor: true,
       catalogNames: {
         orderBy: { name: "asc" },
         select: {
@@ -133,6 +137,7 @@ export async function getCatalogTree(
   });
   return vendors.map((vendor) => ({
     ...vendor,
+    manualFactor: vendor.manualFactor === null ? null : vendor.manualFactor.toFixed(2),
     catalogNames: vendor.catalogNames.map((name) => ({
       ...name,
       manualFactor: name.manualFactor === null ? null : name.manualFactor.toFixed(2),
@@ -164,20 +169,33 @@ export async function getCatalogSettingsTree(
 export async function createCatalogVendor(
   ownerId: string,
   collectionId: string,
-  data: { name: string; abbreviation: string }
+  data: { name: string; abbreviation: string; manualFactor?: number | null }
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.catalogVendor.create({ data: { collectionId, ...data } });
+  await prisma.catalogVendor.create({
+    data: { collectionId, name: data.name, abbreviation: data.abbreviation, manualFactor: data.manualFactor ?? null },
+  });
+  if (data.manualFactor != null) forgetRealizationRatios();
 }
 
 export async function updateCatalogVendor(
   ownerId: string,
   vendorId: string,
-  data: { name: string; abbreviation: string }
+  data: { name: string; abbreviation: string; manualFactor?: number | null }
 ): Promise<void> {
   const collectionId = await resolveVendorCollection(vendorId);
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.catalogVendor.update({ where: { id: vendorId }, data });
+  await prisma.catalogVendor.update({
+    where: { id: vendorId },
+    data: {
+      name: data.name,
+      abbreviation: data.abbreviation,
+      // Omitted leaves the factor alone; null clears it.
+      ...(data.manualFactor !== undefined && { manualFactor: data.manualFactor }),
+    },
+  });
+  // The vendor's factor is every factor-less book's (#3049), so the ladder is read again.
+  forgetRealizationRatios();
 }
 
 export async function deleteCatalogVendor(

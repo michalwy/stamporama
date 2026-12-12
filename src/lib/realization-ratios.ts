@@ -10,6 +10,7 @@ import { valuateItemRows, type ValuationRow } from "./items";
 import { buildEffectivePrimaryCatalogMap, getCollectionBaseCurrency } from "./pricing";
 import {
   groupTrendLabel,
+  effectiveCatalogueFactor,
   learnedCatalogueRatio,
   ratioBucketLabel,
   resolveGroupTrend,
@@ -148,7 +149,9 @@ export type LadderSubject = Omit<RatioSubject, "catalogNameId">;
  * its manual factors. */
 interface CatalogueLadderContext {
   catalogueByArea: Map<string, string | null>;
-  catalogues: Map<string, { name: string; manualFactor: number | null }>;
+  /** Each book's name and the factor the ladder applies for it: its own, else its vendor's (#3049),
+   *  with the vendor named when inherited. */
+  catalogues: Map<string, { name: string; manualFactor: number | null; factorVendor: string | null }>;
 }
 
 async function loadCatalogueLadderContext(collectionId: string): Promise<CatalogueLadderContext> {
@@ -156,7 +159,12 @@ async function loadCatalogueLadderContext(collectionId: string): Promise<Catalog
     buildEffectivePrimaryCatalogMap(collectionId),
     prisma.catalogName.findMany({
       where: { vendor: { collectionId } },
-      select: { id: true, name: true, manualFactor: true, vendor: { select: { name: true } } },
+      select: {
+        id: true,
+        name: true,
+        manualFactor: true,
+        vendor: { select: { name: true, manualFactor: true } },
+      },
     }),
   ]);
   return {
@@ -167,11 +175,23 @@ async function loadCatalogueLadderContext(collectionId: string): Promise<Catalog
         {
           // The name the areas screen gives a valuing volume — `Michel / Online`.
           name: `${n.vendor.name} / ${n.name}`,
-          manualFactor: n.manualFactor === null ? null : Number(n.manualFactor),
+          ...ladderFactor(n),
         },
       ])
     ),
   };
+}
+
+/** A book's factor as the ladder applies it — its own, else its vendor's (#3049). */
+function ladderFactor(n: {
+  manualFactor: { toString(): string } | null;
+  vendor: { name: string; manualFactor: { toString(): string } | null };
+}): { manualFactor: number | null; factorVendor: string | null } {
+  const { factor, inheritedFrom } = effectiveCatalogueFactor(
+    n.manualFactor === null ? null : Number(n.manualFactor),
+    { name: n.vendor.name, factor: n.vendor.manualFactor === null ? null : Number(n.vendor.manualFactor) }
+  );
+  return { manualFactor: factor, factorVendor: inheritedFrom };
 }
 
 /** Resolve one subject against loaded evidence and name its bucket — the one spelling shared by the
@@ -189,7 +209,8 @@ function resolveSubject(
     { ...subject, catalogNameId },
     observations,
     fallbackPercent,
-    catalogue?.manualFactor ?? null
+    catalogue?.manualFactor ?? null,
+    catalogue?.factorVendor ?? null
   );
   return {
     ...resolved,

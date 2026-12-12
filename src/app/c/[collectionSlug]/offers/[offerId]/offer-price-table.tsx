@@ -10,6 +10,7 @@ import {
   describeEstimateNote,
   describeMarketTrendNote,
   describePartialEstimate,
+  FALLBACK_ESTIMATE_HINT,
   formatPriceMargin,
   isStatedSource,
   marginSign,
@@ -18,6 +19,7 @@ import {
   priceScale,
   priceVsOwn,
   priceZones,
+  restsOnFallback,
   type OfferPriceFigureSummary,
   type OfferPriceRow,
   type OfferPriceRowKey,
@@ -118,6 +120,7 @@ function about(row: OfferPriceRow, offer: OfferPriceTableOffer, ownLabel: string
         if (estimate.partialSets) {
           parts.push(`${sets(estimate.partialSets)} left out: some of their stamps have no catalogue value`);
         }
+        if (restsOnFallback(estimate.source)) parts.push(FALLBACK_ESTIMATE_HINT);
       } else if (row.amount === null && partial) {
         // A set some of whose stamps have no catalogue value has no Estimated (#3047); what the others
         // come to is said, and is not a price.
@@ -198,7 +201,10 @@ function note(row: OfferPriceRow, offer: OfferPriceTableOffer): { text: string; 
       }
       return offer.suggestedEstimate
         ? {
-            text: describeEstimateNote(offer.suggestedEstimate.ratio),
+            // A fallback-based estimate says so on the row (#3049), not only in its hover.
+            text: restsOnFallback(offer.suggestedEstimate.source)
+              ? `${describeEstimateNote(offer.suggestedEstimate.ratio)}, fallback`
+              : describeEstimateNote(offer.suggestedEstimate.ratio),
             // An estimate resting on a figure the collector typed must never read as learned (#1828).
             warn: isStatedSource(offer.suggestedEstimate.source),
           }
@@ -718,6 +724,7 @@ export function OfferPriceStrip({
   const trendColumn = useContext(PriceStripTrendColumn) || offer.marketTrendPrice !== null;
   const columns = (trendColumn ? STRIP_ORDER_WITH_TREND : STRIP_ORDER).map((key) => byKey.get(key) ?? { key, amount: null, margin: null });
   const listHasColnect = useContext(PriceStripColnectColumn);
+  const fallbackEstimate = offer.suggestedEstimate !== null && restsOnFallback(offer.suggestedEstimate.source);
   const colnectColumn = colnect ?? (listHasColnect ? <ColnectPriceCellsEmpty /> : null);
   return (
     <div
@@ -786,7 +793,14 @@ export function OfferPriceStrip({
                 ) : row.amount === null ? (
                   <span style={MUTED}>—</span>
                 ) : linked ? (
-                  <Tooltip content={`Use as the offer's ${target}`} align="end">
+                  <Tooltip
+                    content={
+                      fallbackEstimate && row.key === "estimated"
+                        ? `Use as the offer's ${target} — ${FALLBACK_ESTIMATE_HINT}`
+                        : `Use as the offer's ${target}`
+                    }
+                    align="end"
+                  >
                     <button
                       type="button"
                       tabIndex={-1}
@@ -797,7 +811,9 @@ export function OfferPriceStrip({
                         background: "none",
                         border: "none",
                         font: "inherit",
-                        color: "var(--color-accent)",
+                        // A fallback-based Estimated in the warning tone (#3049): policy, not evidence.
+                        color:
+                          fallbackEstimate && row.key === "estimated" ? "var(--color-warning)" : "var(--color-accent)",
                         textDecoration: "underline",
                         textUnderlineOffset: "2px",
                         cursor: "pointer",

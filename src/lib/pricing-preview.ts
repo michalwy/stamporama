@@ -15,8 +15,16 @@ import {
   type PricingFacts,
   type PricingStrategyDoc,
 } from "./pricing-strategy";
+import { FALLBACK_ESTIMATE_HINT } from "./offer-price-table";
 import { pricingRuleList } from "./pricing-strategy-list";
 import { pricingDecision, type PricingDecision } from "./pricing-strategy-trace";
+
+/** The chip an Estimated resting on the collection's fallback percentage gets (#3049): policy, not
+ *  evidence, said on every row it is true of, whatever the strategy did. Null otherwise. */
+export function estimateFallbackNote(facts: PricingFacts): PricingPreviewNote | null {
+  if (!facts.estimatedFallback || facts.figures.estimated === null) return null;
+  return { kind: "fallback", text: "Estimated is a fallback", hint: FALLBACK_ESTIMATE_HINT };
+}
 
 /** An offer asked to be priced: what names it on the preview even when it can no longer be read. */
 export interface PreviewOffer {
@@ -50,7 +58,7 @@ export type PricingPreviewStatus = "new" | "change" | "same" | "kept" | "priced"
  *  allows (#3033), its Colnect figure stands for only `part` of a set's stamps, or its Colnect lowest
  *  is an `outlier` (#3039) — said on every row it is true of, whatever the strategy did. */
 export interface PricingPreviewNote {
-  kind: "raised" | "below" | "part" | "outlier";
+  kind: "raised" | "below" | "part" | "outlier" | "fallback";
   text: string;
   /** The full sentence, for the note's hover; absent where the text says it all. */
   hint?: string;
@@ -112,6 +120,7 @@ export function pricingPreviewRows(
   return offers.map((offer): PricingPreviewRow => {
     const read = facts.get(offer.offerId);
     const outlier = read ? colnectOutlierNote(read.facts) : null;
+    const fallback = read ? estimateFallbackNote(read.facts) : null;
     const blank = {
       ...offer,
       currency: read?.currency ?? null,
@@ -120,7 +129,7 @@ export function pricingPreviewRows(
       price: null,
       diff: null,
       decision: null,
-      notes: outlier ? [outlier] : [],
+      notes: [outlier, fallback].filter((note) => note !== null),
       needsColnectRead: false,
     };
     if (!read) return { ...blank, status: "skip", reason: options.goneReason ?? "Not being prepared any more" };

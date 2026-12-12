@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  effectiveCatalogueFactor,
   isStatedRatio,
   learnedCatalogueRatio,
   MIN_RATIO_SAMPLE,
@@ -337,9 +338,49 @@ describe("resolveRealizationRatio — the catalogue rungs (#1828)", () => {
     assert.equal(resolved.ratio, 0.25);
   });
 
-  it("goes on to the collection bucket for a catalogue with no manual factor", () => {
+  it("never carries another catalogue's ratio: no factor goes to the fallback, not the collection (#3049)", () => {
+    // The collection holds enough results, all of them Fischer's.
+    const observations = [fischer(0.4), fischer(0.3), fischer(0.5), fischer(0.55)];
+    const resolved = resolveRealizationRatio(michel(), observations, FALLBACK, null);
+    assert.equal(resolved.level, "fallback");
+    assert.equal(resolved.ratio, 1);
+  });
+
+  it("still asks the collection bucket for a stamp read in no catalogue (#3049)", () => {
     const observations = [fischer(0.4), fischer(0.3), fischer(0.5)];
-    assert.equal(resolveRealizationRatio(michel(), observations, FALLBACK, null).level, "collection");
+    const resolved = resolveRealizationRatio(subject({ areaId: "germany" }), observations, FALLBACK, null);
+    assert.equal(resolved.level, "collection");
+    assert.equal(resolved.ratio, 0.4);
+  });
+
+  it("applies a factor inherited from the vendor and names the vendor (#3049)", () => {
+    const resolved = resolveRealizationRatio(michel(), [fischer(0.4), fischer(0.3), fischer(0.5)], FALLBACK, 10, "Michel");
+    assert.equal(resolved.level, "catalogue-factor");
+    assert.equal(resolved.ratio, 0.1);
+    assert.equal(resolved.factorVendor, "Michel");
+    assert.equal(
+      ratioBucketLabel(resolved, { areaName: null, conditionName: null, catalogueName: "Michel / Deutschland" }),
+      "Michel / Deutschland — your factor from Michel, catalogue ÷ 10"
+    );
+  });
+
+  it("lets a book's own factor win over its vendor's, and inherits the vendor's otherwise (#3049)", () => {
+    assert.deepEqual(effectiveCatalogueFactor(8, { name: "Michel", factor: 10 }), { factor: 8, inheritedFrom: null });
+    assert.deepEqual(effectiveCatalogueFactor(null, { name: "Michel", factor: 10 }), {
+      factor: 10,
+      inheritedFrom: "Michel",
+    });
+    assert.deepEqual(effectiveCatalogueFactor(null, { name: "Michel", factor: null }), {
+      factor: null,
+      inheritedFrom: null,
+    });
+  });
+
+  it("applies the book's own factor as given, with no vendor named (#3049)", () => {
+    // What the domain layer hands over when the book has 8 and its vendor 10: the book's.
+    const resolved = resolveRealizationRatio(michel(), [], FALLBACK, 8, null);
+    assert.equal(resolved.ratio, 0.125);
+    assert.equal("factorVendor" in resolved, false);
   });
 
   it("goes on to the collection-wide percentage, as before, with no factor and nothing learned", () => {
