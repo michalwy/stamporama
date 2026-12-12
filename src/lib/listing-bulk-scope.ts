@@ -16,7 +16,15 @@ import { isCoverReadinessBlocker } from "./offer-photo-readiness";
  * that request was not meant for), and *List on <platform>* (the Ready for listing tab's own
  * *List all* already covers it, #2907).
  */
-export type ListingBulkAction = "estimated" | "cost" | "covers" | "link" | "market" | "ready" | "regenerate";
+export type ListingBulkAction =
+  | "estimated"
+  | "cost"
+  | "clear"
+  | "covers"
+  | "link"
+  | "market"
+  | "ready"
+  | "regenerate";
 
 type BulkOffer = Pick<
   PrepareOffer,
@@ -54,6 +62,9 @@ export function listingBulkTargets<T extends BulkOffer>(action: ListingBulkActio
       return offers.filter((o) => unpricedOffer(o) && o.suggestedPrice !== null);
     case "cost":
       return offers.filter((o) => unpricedOffer(o) && o.costPrice !== null);
+    case "clear":
+      // A Ready offer must keep its price (#336), so only those still being prepared lose theirs.
+      return offers.filter((o) => o.state === "preparing" && !unpricedOffer(o));
     case "covers":
       return offers.filter((o) => uncheckedCovers(o) > 0);
     case "link":
@@ -82,6 +93,12 @@ const WHAT: Record<ListingBulkAction, { title: string; label: string; reach: str
     label: "Use cost as price",
     reach: "have no price yet and a known cost to take",
     then: "Each gets what its copies cost, never less than the platform's minimum price. Offers with a price keep it.",
+  },
+  clear: {
+    title: "Clear prices",
+    label: "Clear prices",
+    reach: "are being prepared and have a price",
+    then: "Each loses its asking price (an auction its starting price), as emptying the row's price field does — only in the app; nothing is sent to Colnect. Ready offers keep theirs.",
   },
   covers: {
     title: "Check covers",
@@ -120,16 +137,29 @@ const WHAT: Record<ListingBulkAction, { title: string; label: string; reach: str
 export function listingBulkConfirm(
   action: ListingBulkAction,
   targets: number,
-  matched: number
+  matched: number,
+  scope: "filtered" | "ticked" = "filtered"
 ): { title: string; message: string; actionLabel: string } {
   const what = WHAT[action];
+  const of = scope === "ticked" ? "ticked" : "the filters match on this tab, on every page,";
+  const which =
+    targets === matched
+      ? matched === 1
+        ? "The one offer"
+        : `All ${matched} offers`
+      : `${targets} of the ${plural(matched, "offer", "offers")}`;
   const reach =
     action === "regenerate"
       ? `All ${plural(matched, "offer", "offers")} the filters match on this tab, on every page.`
-      : `${targets === matched ? (matched === 1 ? "The one offer" : `All ${matched} offers`) : `${targets} of the ${plural(matched, "offer", "offers")}`} the filters match on this tab, on every page, ${what.reach}.`;
+      : scope === "ticked"
+        ? `${which} ticked ${what.reach}.`
+        : `${which} ${of} ${what.reach}.`;
   return {
     title: `${what.title} for ${plural(targets, "offer", "offers")}?`,
-    message: `Nothing is ticked, so this reaches the whole filtered list. ${reach} ${what.then}`,
+    message:
+      scope === "ticked"
+        ? `${reach} ${what.then}`
+        : `Nothing is ticked, so this reaches the whole filtered list. ${reach} ${what.then}`,
     actionLabel: `${what.label} (${targets})`,
   };
 }

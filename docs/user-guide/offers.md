@@ -2415,6 +2415,11 @@ while no strategy is saved); **Mark ready**, **Check covers**, **Regenerate phot
   says how many it will price.
 - **Use cost as price** does the same with what the offer's copies cost (the price table's **Cost**).
   An offer with no known cost is skipped and named under the bar.
+- **Clear prices** (in the same menu, below the two figures) empties the price of the ticked offers
+  still being prepared — the asking price, or an auction's starting price — so a batch can be priced
+  again from nothing. It asks first, naming how many it will clear. Only the price in the app changes;
+  nothing is sent to Colnect. **Ready** offers keep their price (send one back to Preparing first), and
+  they are named under the bar with the offers that had no price.
 - Neither ever sets a price **below the platform's minimum price**: a lower figure is raised to the
   minimum, and the message at the end says how many were raised. While either runs, its button counts
   the offers done (*Pricing 5/20…*); **Mark ready** likewise says *Marking … ready…* while it works.
@@ -2460,7 +2465,7 @@ and the actions only reach the rows you can see.
 #### With nothing ticked: every offer the filters match
 
 You do not have to tick anything. With no offer ticked the bar shows **Apply pricing**, **Use estimated
-price**, **Use cost as price**, **Check covers**, **Link all**, **Check Colnect market**, **Mark ready**
+price**, **Use cost as price**, **Clear prices**, **Check covers**, **Link all**, **Check Colnect market**, **Mark ready**
 and **↻ Regenerate photos**, and each then works on **every offer on the tab that the filters match**
 (platform, group, area, year, *No price yet*, the links filter) — on every page, not only the rows
 loaded so far. Pressing one reads the rest of the list first (the button says *Loading the list…*),
@@ -2491,6 +2496,13 @@ it does for ticked offers, with the same progress on its button.
   selection the Issues, Stamps and Inventory lists use, so they carry between them.
 - **No price yet** — only the offers still without a price.
 - **Colnect links** — see [Linking the stamps](#linking-the-stamps).
+- **Colnect price** (shown while the list can hold Colnect offers) — only the Colnect offers whose
+  Colnect market is in one state: **not read yet**, **no offers**, **offers for some stamps only** (a
+  set where Colnect has offers for part of it), **offers for every stamp**, or one of the reasons
+  nothing can be said yet — **a stamp not linked**, **variant not known yet**, **condition has no
+  single grade**. These are the same states a [pricing strategy](pricing-strategies.md) asks about,
+  so the filter shows exactly the offers a rule on that state would reach. Like the other filters it
+  reaches every offer, not only the rows loaded, and it is remembered.
 
 The list loads more rows as you scroll.
 

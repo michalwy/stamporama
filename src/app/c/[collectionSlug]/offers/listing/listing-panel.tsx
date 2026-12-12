@@ -14,6 +14,7 @@ import {
   unpricedOffer as unpriced,
   type ListingBulkAction,
 } from "@/lib/listing-bulk-scope";
+import { LISTING_COLNECT_FILTERS, readListingColnectFilter } from "@/lib/listing-colnect-filter";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { rowsInView, selectionInView } from "@/lib/rows-in-view";
 import { keptAfterBulkRun, toggleRowsInView } from "@/lib/offer-selection";
@@ -66,7 +67,12 @@ import { useVariantPriceGrid } from "@/app/c/[collectionSlug]/shared/use-variant
 import { MATCH_ELEMENT_ID } from "../assistant-match-handoff";
 import { linkWalkSummary } from "@/lib/link-all-walk";
 import { gatherRemainingPages, listingRunLabel, listingRunSummary } from "@/lib/listing-runs";
-import { DELCAMPE_PLATFORM_MODULE, hasListingModule, usesPlatformCatalogue } from "@/lib/platform-modules";
+import {
+  COLNECT_PLATFORM_MODULE,
+  DELCAMPE_PLATFORM_MODULE,
+  hasListingModule,
+  usesPlatformCatalogue,
+} from "@/lib/platform-modules";
 import { isPhotoReadinessBlocker } from "@/lib/offer-photo-readiness";
 import { priceListStep } from "@/lib/price-list-step";
 
@@ -142,7 +148,7 @@ const TABS: { key: ListingTab; label: string }[] = [
 
 /** The filters the screen keeps only in the address, remembered per collection (#2850) — area, year
  *  and platform have memories of their own, shared with the other lists. */
-const REMEMBERED_FILTER_KEYS = ["tab", "noPrice", "links", "group"] as const;
+const REMEMBERED_FILTER_KEYS = ["tab", "noPrice", "links", "group", "colnect"] as const;
 
 function readTab(value: string | null): ListingTab {
   return value === "preparing" || value === "ready" || value === "listable" ? value : "both";
@@ -222,6 +228,12 @@ export function ListingPanel({
   const linksParam = readParam("links");
   const links =
     linksApply && !listableTab && (linksParam === "linked" || linksParam === "missing") ? linksParam : undefined;
+  // The Colnect price state (#3041) — asked while the list can hold Colnect offers: the platform is
+  // Colnect, or no platform is picked and the collection lists on Colnect. Remembered like the others.
+  const colnectApplies = platformId
+    ? platformModule === COLNECT_PLATFORM_MODULE
+    : platforms.some((p) => p.platformModule === COLNECT_PLATFORM_MODULE);
+  const colnect = colnectApplies ? readListingColnectFilter(readParam("colnect")) : undefined;
 
   // The area and the year, the selection every list rail shares (#143, #844).
   const { filterAreaId, year } = useListAreaYearFilter(collectionId, areas);
@@ -232,8 +244,8 @@ export function ListingPanel({
   );
 
   const filters: PrepareFilters = useMemo(
-    () => ({ platformId, groupId, areaIds, noPrice, links, tab, year: year || undefined }),
-    [platformId, groupId, areaIds, noPrice, links, tab, year]
+    () => ({ platformId, groupId, areaIds, noPrice, links, colnect, tab, year: year || undefined }),
+    [platformId, groupId, areaIds, noPrice, links, colnect, tab, year]
   );
 
   const updateParams = useCallback(
@@ -300,7 +312,9 @@ export function ListingPanel({
 
   /** A bulk pricing run in flight (#2826): which figure, and how many of the batch are done — the
    *  button says so, since twenty offers take long enough to wonder whether the click took. */
-  const [pricing, setPricing] = useState<{ source: PriceFigureSource; done: number; total: number } | null>(null);
+  const [pricing, setPricing] = useState<{ source: PriceFigureSource | "clear"; done: number; total: number } | null>(
+    null
+  );
 
   /** *Use estimated price* / *Use cost as price*: the batch in chunks of {@link PRICING_CHUNK}, so the
    *  button can count them off, each chunk's refusals named against their rows. A figure under the
@@ -337,6 +351,40 @@ export function ListingPanel({
             ? `${priced} offer${priced === 1 ? "" : "s"} priced at ${priced === 1 ? "its" : "their"} ${what}`
             : `No offer was priced`,
           ...(raised > 0 ? [`${raised} raised to the platform's minimum price`] : []),
+          ...(skips.length > 0 ? [`${skips.length} skipped — see below`] : []),
+        ].join(" · "),
+      });
+    })();
+  }
+
+  /** *Clear prices* (#3041): the batch's stated prices emptied in chunks of {@link PRICING_CHUNK}, the
+   *  button counting them off as *Use … price* does; a Ready offer, or one with no price, is named
+   *  against its row. Only the app's price changes. */
+  function clearPrices(batch: readonly PrepareOffer[]) {
+    if (batch.length === 0 || pricing) return;
+    const noById = new Map(batch.map((o) => [o.id, o.offerNo] as const));
+    setPricing({ source: "clear", done: 0, total: batch.length });
+    setBulkSkips([]);
+    void (async () => {
+      const { clearOfferPricesAction } = await import("@/app/actions/offers");
+      let cleared = 0;
+      const skips: BulkSkip[] = [];
+      for (let i = 0; i < batch.length; i += PRICING_CHUNK) {
+        const chunk = batch.slice(i, i + PRICING_CHUNK);
+        const result = await clearOfferPricesAction(
+          collectionId,
+          chunk.map((o) => o.id)
+        );
+        cleared += result.succeeded.length;
+        skips.push(...result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
+        setPricing({ source: "clear", done: Math.min(i + chunk.length, batch.length), total: batch.length });
+        setBulkSkips([...skips]);
+        void invalidateAll(collectionId);
+      }
+      setPricing(null);
+      toast({
+        message: [
+          cleared > 0 ? `${cleared} price${cleared === 1 ? "" : "s"} cleared` : "No price was cleared",
           ...(skips.length > 0 ? [`${skips.length} skipped — see below`] : []),
         ].join(" · "),
       });
@@ -734,9 +782,13 @@ export function ListingPanel({
   /** Which button is gathering the rest of the list — it says so while the pages come in. */
   const [gathering, setGathering] = useState<ListingBulkAction | "pricing" | null>(null);
   /** The action waiting for its confirmation: the offers it reaches, of how many the filters match. */
-  const [allRun, setAllRun] = useState<{ action: ListingBulkAction; offers: PrepareOffer[]; matched: number } | null>(
-    null
-  );
+  const [allRun, setAllRun] = useState<{
+    action: ListingBulkAction;
+    offers: PrepareOffer[];
+    matched: number;
+    /** Over the ticked rows — only *Clear prices* asks first there — or the whole filtered list. */
+    scope?: "ticked" | "filtered";
+  } | null>(null);
   /** *Apply pricing* opened over the whole filtered list rather than the ticked rows. */
   const [pricingOffers, setPricingOffers] = useState<PrepareOffer[] | null>(null);
 
@@ -808,6 +860,9 @@ export function ListingPanel({
       case "cost":
         applyPrices(run.action, run.offers);
         return;
+      case "clear":
+        clearPrices(run.offers);
+        return;
       case "covers":
         setWalking(run.offers.map((o) => ({ id: o.id, offerNo: o.offerNo })));
         return;
@@ -849,7 +904,7 @@ export function ListingPanel({
     [rows, hasNextPage, isFetchingNextPage, fetchNextPage]
   );
 
-  const hasFilters = !!platformId || !!filterAreaId || !!year || noPrice || !!links;
+  const hasFilters = !!platformId || !!filterAreaId || !!year || noPrice || !!links || !!colnect;
   const tabNoun =
     tab === "preparing"
       ? "being prepared"
@@ -886,6 +941,8 @@ export function ListingPanel({
 
     const nEstimated = countOf("estimated", estimable.length);
     const nCost = countOf("cost", costable.length);
+    const clearable = listingBulkTargets("clear", selectedInView);
+    const nClear = countOf("clear", clearable.length);
     // Covers count photos, as the walk does.
     const nCovers = ticked
       ? coverCount
@@ -899,8 +956,8 @@ export function ListingPanel({
     /* ── Pricing: the strategy, Apply pricing, and the fixed figures in the strategy's menu ── */
     const pricingBusy = isPending || pricing !== null || gathering !== null;
     const pricingLabel = pricing
-      ? `Pricing ${pricing.done}/${pricing.total}…`
-      : gathering === "pricing" || gathering === "estimated" || gathering === "cost"
+      ? `${pricing.source === "clear" ? "Clearing" : "Pricing"} ${pricing.done}/${pricing.total}…`
+      : gathering === "pricing" || gathering === "estimated" || gathering === "cost" || gathering === "clear"
         ? "Loading the list…"
         : null;
     const fixedEntries: RowAction[] = [
@@ -927,6 +984,21 @@ export function ListingPanel({
             : undefined,
         onSelect: () => run("cost", () => applyPrices("cost")),
       },
+      {
+        key: "clear",
+        label: labelWith("Clear prices", nClear),
+        icon: "clear",
+        separatorBefore: true,
+        disabled: pricingBusy || nClear === 0,
+        hint:
+          nClear === 0
+            ? none("clear", "None of the ticked offers is being prepared with a price to clear.")
+            : "Only in the app — nothing is sent to Colnect",
+        onSelect: () =>
+          run("clear", () =>
+            setAllRun({ action: "clear", offers: clearable, matched: selectedInView.length, scope: "ticked" })
+          ),
+      },
     ];
     const pricingControl = strategy ? (
       // One control in two halves (#2953): which strategy — and the fixed figures — and run it.
@@ -946,7 +1018,7 @@ export function ListingPanel({
               })
             ),
             { ...fixedEntries[0], separatorBefore: true },
-            fixedEntries[1],
+            ...fixedEntries.slice(1),
             { key: "edit", label: "Edit strategies…", icon: "edit", href: pricingScreen, separatorBefore: true },
           ]}
           trigger={{
@@ -1297,6 +1369,26 @@ export function ListingPanel({
               onClick={() => updateParams({ links: links === "missing" ? "" : "missing" })}
             />
           </>
+        )}
+        {colnectApplies && (
+          <select
+            aria-label="Filter by Colnect price"
+            value={colnect ?? ""}
+            onChange={(e) => updateParams({ colnect: e.target.value })}
+            style={{
+              ...FILTER_CONTROL_STYLE,
+              cursor: "pointer",
+              marginLeft: "0.5rem",
+              ...(colnect ? { borderColor: "var(--color-accent)", color: "var(--color-accent)" } : {}),
+            }}
+          >
+            <option value="">Colnect price: any</option>
+            {LISTING_COLNECT_FILTERS.map((f) => (
+              <option key={f.value} value={f.value}>
+                Colnect price: {f.label.toLowerCase()}
+              </option>
+            ))}
+          </select>
         )}
       </div>
 
@@ -1725,7 +1817,7 @@ export function ListingPanel({
       )}
       {allRun && (
         <ConfirmDialog
-          {...listingBulkConfirm(allRun.action, allRun.offers.length, allRun.matched)}
+          {...listingBulkConfirm(allRun.action, allRun.offers.length, allRun.matched, allRun.scope)}
           variant="primary"
           onConfirm={runOnFiltered}
           onClose={() => setAllRun(null)}

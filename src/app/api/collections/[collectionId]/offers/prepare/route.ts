@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listPreparingOffers, type PrepareListState } from "@/lib/offers";
+import { readListingColnectFilter } from "@/lib/listing-colnect-filter";
 
 // The Listing screen's offers (#1894, #2811), a page at a time: what each holds, its price table's
 // figures and what still blocks Ready. `state` is the tab — `preparing` (the default), `ready`,
@@ -39,6 +40,7 @@ export async function GET(
       listable: stateParam === "listable",
       year: sp.get("year") || undefined,
       links: sp.get("links") === "linked" || sp.get("links") === "missing" ? (sp.get("links") as "linked" | "missing") : undefined,
+      colnect: readListingColnectFilter(sp.get("colnect")),
     });
     return NextResponse.json(result);
   } catch {

@@ -44,6 +44,7 @@ import {
   repostOffer,
   applyEstimatedPrices,
   applyFigurePrices,
+  clearOfferPrices,
 } from "@/lib/offers";
 import type { TitleFallback } from "@/lib/offer-title-template";
 import type { PlanChecklistSlot } from "@/lib/offer-photo-plan";
@@ -1198,6 +1199,18 @@ export async function applyCostPricesAction(
   } catch (e) {
     const message = fail(e, "Failed to set the prices.").message;
     return { succeeded: [], skipped: offerIds.map((offerId) => ({ offerId, message })), raised: [] };
+  }
+}
+
+/** *Clear prices* on the Listing screen (#3041): each offer being prepared loses its stated price;
+ *  Ready offers, and offers with no price, are named and left alone. */
+export async function clearOfferPricesAction(collectionId: string, offerIds: string[]): Promise<BulkOfferActionState> {
+  const session = await getSession();
+  try {
+    return await clearOfferPrices(session.user.id, collectionId, offerIds);
+  } catch (e) {
+    const message = fail(e, "Failed to clear the prices.").message;
+    return { succeeded: [], skipped: offerIds.map((offerId) => ({ offerId, message })) };
   }
 }
 
