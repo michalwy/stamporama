@@ -161,6 +161,7 @@ export type PricingBranch = "yes" | "no";
 export const QUESTION_BLOCKS: readonly { key: string; label: string; test: PricingTest }[] = [
   { key: "colnect", label: "Colnect market is…", test: { kind: "colnect", is: "no-offers" } },
   { key: "outlier", label: "Colnect lowest is an outlier", test: { kind: "outlier", percent: DEFAULT_OUTLIER_PERCENT } },
+  { key: "set-like", label: "Colnect lowest may be a set", test: { kind: "set-like" } },
   {
     key: "compare",
     label: "Compare two figures",
@@ -264,25 +265,27 @@ export const QUESTION_SUBJECT_LABEL: Record<QuestionSubject, string> = {
 };
 
 export function questionSubject(test: PricingTest): QuestionSubject {
-  if (test.kind === "colnect" || test.kind === "outlier") return "colnect";
+  if (test.kind === "colnect" || test.kind === "outlier" || test.kind === "set-like") return "colnect";
   if (test.kind === "offer") return "offer";
   return test.kind === "compare" ? test.left : test.figure;
 }
 
-/** What can be asked of the Colnect market: one of its states, or whether its lowest is an outlier
- *  (#3039). */
-export type ColnectAsked = ColnectQuestion | "outlier";
+/** What can be asked of the Colnect market: one of its states, whether its lowest is an outlier
+ *  (#3039), or whether its lowest may be a whole set listed as one stamp (#3085). */
+export type ColnectAsked = ColnectQuestion | "outlier" | "set-like";
 
-export const COLNECT_ASKED: readonly ColnectAsked[] = [...COLNECT_QUESTIONS, "outlier"];
+export const COLNECT_ASKED: readonly ColnectAsked[] = [...COLNECT_QUESTIONS, "outlier", "set-like"];
 
 export const COLNECT_ASKED_LABEL: Record<ColnectAsked, string> = {
   ...COLNECT_QUESTION_LABEL,
   outlier: "has an outlying lowest",
+  "set-like": "has a lowest that may be a set",
 };
 
 /** Which of the Colnect market's questions this one is; null for a question about something else. */
 export function colnectAsked(test: PricingTest): ColnectAsked | null {
   if (test.kind === "colnect") return test.is;
+  if (test.kind === "set-like") return "set-like";
   return test.kind === "outlier" ? "outlier" : null;
 }
 
@@ -290,6 +293,7 @@ export function colnectAsked(test: PricingTest): ColnectAsked | null {
  *  the owner's default, half of the other offers' median. */
 export function withColnectAsked(test: PricingTest, asked: ColnectAsked): PricingTest {
   if (asked === "outlier") return test.kind === "outlier" ? test : { kind: "outlier", percent: DEFAULT_OUTLIER_PERCENT };
+  if (asked === "set-like") return { kind: "set-like" };
   return { kind: "colnect", is: asked };
 }
 

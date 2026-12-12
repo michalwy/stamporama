@@ -869,3 +869,56 @@ describe("an outlying Colnect lowest and the 2nd lowest (#3039)", () => {
     assert.equal(describePriceRecipe({ base: "colnectSecondLowest" }), "Colnect 2nd lowest");
   });
 });
+
+describe("a Colnect lowest that may be a whole set (#3085)", () => {
+  const setLike: PricingTest = { kind: "set-like" };
+  const strategy: PricingStrategyDoc = {
+    v: 2,
+    final: [],
+    root: {
+      type: "if",
+      id: "q",
+      all: [setLike],
+      yes: { type: "price", id: "second", price: { base: "colnectSecondLowest" } },
+      no: { type: "price", id: "lowest", price: { base: "colnectLowest" } },
+    },
+  };
+  const withStamps = (stamps: PricingFacts["colnectStamps"]): PricingFacts => ({
+    ...facts("every-stamp", { colnectLowest: "1.10", colnectSecondLowest: "2.00", colnectMedian: "2.50" }),
+    colnectStamps: stamps,
+  });
+
+  it("says yes when a stamp's lowest listing looks like a set, and prices from the 2nd lowest", () => {
+    const out = evaluatePricingStrategy(strategy, withStamps([{ lowest: "1.10", othersMedian: "2.50", setLike: true }]));
+    assert.ok(out.kind === "price" && out.leafId === "second" && out.price === "2.00");
+  });
+
+  it("says no once the collector kept it, or when nothing looks like a set", () => {
+    for (const stamp of [{ lowest: "1.10", othersMedian: "2.50" }, { lowest: "1.10", othersMedian: "2.50", kept: true }]) {
+      const out = evaluatePricingStrategy(strategy, withStamps([stamp]));
+      assert.ok(out.kind === "price" && out.leafId === "lowest");
+    }
+  });
+
+  it("asks a set stamp by stamp, and cannot tell while the market is not known", () => {
+    const set = { ...withStamps([{ lowest: "1.00", othersMedian: null }, { lowest: "0.10", othersMedian: null, setLike: true }]), isSet: true };
+    const out = evaluatePricingStrategy(strategy, set);
+    assert.ok(out.kind === "price" && out.path[0].tests[0].detail === "1 of 2 stamps");
+    const unread = evaluatePricingStrategy(strategy, facts("not-read"));
+    assert.deepEqual(unread.kind === "skip" && unread.reason, { code: "colnect", state: "not-read" });
+  });
+
+  it("settles the outlier warning too when the collector kept the lowest", () => {
+    assert.equal(isOutlyingLowest({ lowest: "0.06", othersMedian: "0.30" }), true);
+    assert.equal(isOutlyingLowest({ lowest: "0.06", othersMedian: "0.30", kept: true }), false);
+  });
+
+  it("reads and words the question", () => {
+    const parsed = parsePricingStrategy(JSON.parse(JSON.stringify(strategy)));
+    assert.ok(parsed.ok);
+    assert.equal(describePricingTest(setLike), "Colnect lowest may be a set");
+    assert.equal(describePricingTest(setLike, true), "Colnect lowest does not look like a set");
+    const extra = parsePricingStrategy({ ...strategy, root: { ...strategy.root, all: [{ kind: "set-like", x: 1 }] } });
+    assert.equal(extra.ok, false);
+  });
+});

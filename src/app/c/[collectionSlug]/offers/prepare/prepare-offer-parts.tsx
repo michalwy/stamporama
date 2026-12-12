@@ -15,6 +15,7 @@ import { OfferPriceStrip } from "../[offerId]/offer-price-table";
 import { NotMarkedReadyChip, ReadyWhenPhotosDoneChip } from "../offer-badges";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
 import { ColnectPriceCells } from "./prepare-colnect-market";
+import type { ColnectVerdictHandler } from "../colnect-listing-warnings";
 import { MergeOffersButton, SHARED_CHIP } from "../colnect-merge-dialog";
 
 // The parts of a Prepare row (#1894, #1941, #1942) that a Facebook post's screen draws on each of its
@@ -243,7 +244,13 @@ export const PreparePriceField = forwardRef<
     onFillCatalogue?: () => void;
     /** The Colnect column of the price strip (#2808, #2859), on an offer on Colnect, where the screen
      *  reads markets. */
-    market?: { status: MarketReadStatus; assistantPresent: string | null; onRead: () => void };
+    market?: {
+      status: MarketReadStatus;
+      assistantPresent: string | null;
+      onRead: () => void;
+      /** The collector's word on one Colnect listing (#3085); an error message, or null once kept. */
+      onVerdict?: ColnectVerdictHandler;
+    };
   }
 >(function PreparePriceField({ offer, onStep, onSaved, onDraft, onFillCatalogue, market }, ref) {
   const auction = isAuctionListing(offer.listingType);
@@ -307,6 +314,7 @@ export const PreparePriceField = forwardRef<
               disabled={isPending}
               onRead={market.onRead}
               onApply={apply}
+              onVerdict={market.onVerdict ?? null}
             />
           ) : undefined
         }

@@ -101,6 +101,34 @@ On the Listing screen such an offer's Colnect column shows a yellow **lowest is 
 (at 50%), and the stamp's lowest in the per-stamp list of a set a smaller **outlier** one; the
 **Apply pricing** preview shows the same chip on the row, whatever the strategy did with it.
 
+### A whole set listed as one stamp
+
+Some sellers list a whole set under one stamp's Colnect item — the note under the listing then says
+so, for example *Set of 8 stamps Mi:PL 1338A-45A* — and its price becomes that stamp's lowest.
+Stamporama reads the seller's note of the offer that sets the lowest and looks for set words in the
+usual languages (*set, series, complete, Satz, Serie, komplett, seria, komplet, kpl, série,
+completa…*), a number of stamps (*8 stamps, 8 Marken, 8 Werte, 8 znaczków, 8 timbres…*), multi-stamp
+formats (*pair, strip, block, sheet, Paar, Streifen, Bogen, bloczek, arkusz…*) and a range of
+catalogue numbers (*1338A-45A, 1338-1345, 1338/45*). A hit gives the Listing row a yellow **may be a
+set** chip, and the **Apply pricing** preview the same one.
+
+A click on that chip — or on **lowest is an outlier** — opens the listing: its price, the seller's
+note with the words that tripped it marked, and a link to it on Colnect. Then choose:
+
+- **Leave this offer out** — it counts in no Colnect figure of this offer any more: lowest, 2nd
+  lowest and median are worked out without it (an offer left with none then has *no offers*). A grey
+  **N left out** mark stays on the row; a click on it shows them, each with **Put it back**.
+- **It is one stamp, keep it** — the listing stays in the figures and its chips go away.
+
+Your word is kept for that Colnect listing on this offer, through every later read, until the
+listing is gone from Colnect. A market read before this was added holds no listing codes: its chip
+offers **Read again** instead. On the offer's own screen the same chips sit on the offer's condition,
+and a listing left out is drawn on the strip as a dashed, struck dot.
+
+**Colnect market has a lowest that may be a set** asks the same in a strategy (for a set, of any of
+its stamps), so a rule can, for example, price such offers from the **Colnect 2nd lowest**. A
+listing you kept answers *no*, and so does the outlier question for a lowest you kept.
+
 ### What a rule does
 
 - **Price** builds a price from **one figure**, optionally **changed** — minus or plus an amount,

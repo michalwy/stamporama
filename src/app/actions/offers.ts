@@ -4,8 +4,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { recordColnectMarketRead } from "@/lib/colnect-market";
-import type { OfferColnectMarket } from "@/lib/colnect-market-rules";
+import { recordColnectMarketRead, setColnectMarketVerdict } from "@/lib/colnect-market";
+import type { MarketVerdict, OfferColnectMarket } from "@/lib/colnect-market-rules";
 import {
   readListingRowColnectMarket,
   createOffer,
@@ -1412,6 +1412,27 @@ export async function recordPrepareColnectMarketReadAction(
     return { status: "success", colnectMarket: await readListingRowColnectMarket(session.user.id, collectionId, offerId) };
   } catch (e) {
     return fail(e, "Failed to keep the Colnect market read.");
+  }
+}
+
+/**
+ * The collector's verdict on one Colnect listing of an offer's last read (#3085): leave it out of the
+ * figures, keep it, or clear the verdict. Hands back the offer's market as a Listing row draws it, so
+ * the screen redraws that row alone — the offer's own screen refreshes instead.
+ */
+export async function setColnectMarketVerdictAction(
+  collectionId: string,
+  offerId: string,
+  saleCode: string,
+  verdict: MarketVerdict | null
+): Promise<{ status: "success"; colnectMarket: OfferColnectMarket | null } | { status: "error"; message: string }> {
+  const session = await getSession();
+  try {
+    await setColnectMarketVerdict(session.user.id, offerId, saleCode, verdict);
+    const [row] = await readPrepareOffers(session.user.id, collectionId, [offerId]);
+    return { status: "success", colnectMarket: row?.colnectMarket ?? null };
+  } catch (e) {
+    return fail(e, "Failed to keep your word on that Colnect listing.");
   }
 }
 

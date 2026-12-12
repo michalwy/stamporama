@@ -11,7 +11,7 @@ import {
   readPrepareOffers,
 } from "../../src/lib/offers";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
-import { ColnectMarketReadError, recordColnectMarketRead } from "../../src/lib/colnect-market";
+import { ColnectMarketReadError, recordColnectMarketRead, setColnectMarketVerdict } from "../../src/lib/colnect-market";
 import { PlatformFieldError, updatePlatform } from "../../src/lib/platforms";
 
 // Check Colnect market (#2454) against a real database: a read the Assistant took is kept on the
@@ -196,6 +196,41 @@ describe("Check Colnect market (#2454)", () => {
     );
     const market = (await getOfferDetail(userId, offerId))!.colnectMarket!;
     assert.equal(market.view.items[0].rows!.find((r) => r.key === "4")!.count, 1);
+  });
+
+  it("keeps the collector's word on a listing through the next read, and drops it with the listing (#3085)", async () => {
+    const setRead = () =>
+      read([
+        offerRead({ saleCode: "set", amount: "0.25", note: "Set of 8 stamps Mi:PL 1338A-45A" }),
+        offerRead({ saleCode: "s2", amount: "1.00" }),
+        offerRead({ saleCode: "s5", amount: "1.50" }),
+      ]);
+    const used = async () => (await getOfferDetail(userId, offerId))!.colnectMarket!.view.items[0].rows!.find((r) => r.key === "4")!;
+
+    await recordColnectMarketRead(userId, offerId, setRead());
+    let row = await used();
+    assert.equal(row.lowestListing?.saleCode, "set");
+    assert.deepEqual(row.lowestListing?.setLike.map((m) => m.text), ["Set", "8 stamps", "1338A-45A"]);
+
+    await setColnectMarketVerdict(userId, offerId, "set", "out");
+    row = await used();
+    // 1.00 € and 1.50 € at 4 PLN/€; the set left out of every figure.
+    assert.deepEqual([row.lowest, row.count, row.leftOut.map((l) => l.saleCode)], ["4.00", 2, ["set"]]);
+
+    await recordColnectMarketRead(userId, offerId, setRead());
+    row = await used();
+    assert.deepEqual([row.lowest, row.leftOut.length], ["4.00", 1]);
+
+    await setColnectMarketVerdict(userId, offerId, "set", null);
+    assert.equal((await used()).lowest, "1.00");
+
+    await setColnectMarketVerdict(userId, offerId, "set", "out");
+    await recordColnectMarketRead(userId, offerId, read([offerRead({ saleCode: "s2", amount: "1.00" })]));
+    const stored = await prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { colnectMarketRead: true } });
+    assert.equal((stored.colnectMarketRead as { verdicts?: unknown }).verdicts, undefined);
+
+    await assert.rejects(setColnectMarketVerdict(userId, offerId, "gone", "out"), ColnectMarketReadError);
+    await assert.rejects(setColnectMarketVerdict("someone-else", offerId, "s2", "out"), ColnectMarketReadError);
   });
 
   it("takes the step from the Colnect platform's settings, and only there", async () => {

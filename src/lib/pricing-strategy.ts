@@ -93,6 +93,11 @@ export interface ColnectStampSpread {
   /** The median of every offer but the lowest; null with fewer than two of them — the lowest is then
    *  never an outlier (the owner, 2026-12-12). */
   othersMedian: string | null;
+  /** Its lowest listing's note says it may be more than one stamp, and the collector has not settled
+   *  it (#3085). */
+  setLike?: boolean;
+  /** The collector said its lowest listing is one stamp (#3085): neither warning holds for it. */
+  kept?: boolean;
 }
 
 /** What a strategy is evaluated on: one offer, as its Listing row shows it. */
@@ -137,10 +142,12 @@ export type CompareOperand = { figure: PricingFigure } | { amount: string };
 export const DEFAULT_OUTLIER_PERCENT = "50";
 
 /** One question of a rule. `outlier` asks whether a stamp's Colnect lowest is below `percent`% of
- *  the median of its other offers (#3039). */
+ *  the median of its other offers (#3039); `set-like` whether a stamp's lowest listing may be a whole
+ *  set listed as one stamp (#3085). */
 export type PricingTest =
   | { kind: "colnect"; is: ColnectQuestion }
   | { kind: "outlier"; percent: string }
+  | { kind: "set-like" }
   | { kind: "compare"; left: PricingFigure; op: CompareOp; right: CompareOperand }
   | { kind: "known"; figure: PricingFigure; known: boolean }
   | { kind: "offer"; is: OfferQuestion };
@@ -257,6 +264,9 @@ function parseTest(raw: unknown): PricingTest | string {
         return "An outlier question needs a percentage above 0 and at most 100.";
       }
       return { kind: "outlier", percent: raw.percent };
+    case "set-like":
+      if (!hasOnly(raw, ["kind"])) return "A set-like question takes nothing but its kind.";
+      return { kind: "set-like" };
     case "compare": {
       if (!hasOnly(raw, ["kind", "left", "op", "right"]) || !isFigure(raw.left)) {
         return "A comparison names an unknown figure.";
@@ -564,7 +574,8 @@ function answer(value: boolean): PricingTestResult {
 /** Whether a stamp's lowest is below `percent`% of the median of its other offers (#3039) — never
  *  with fewer than two others. Compared in hundredths of a cent, so nothing is rounded first. */
 export function isOutlyingLowest(stamp: ColnectStampSpread, percent: string = DEFAULT_OUTLIER_PERCENT): boolean {
-  if (stamp.othersMedian === null) return false;
+  // The collector looked and said it is one stamp (#3085): the warning is settled.
+  if (stamp.othersMedian === null || stamp.kept) return false;
   return cents(stamp.lowest) * 10000 < cents(stamp.othersMedian) * basisPoints(percent);
 }
 
@@ -591,6 +602,25 @@ function runOutlierTest(percent: string, facts: PricingFacts): PricingTestResult
   return { answer: outliers.length > 0 ? "yes" : "no", detail, reason: null };
 }
 
+/** The stamps of an offer whose lowest listing may be a whole set listed as one stamp (#3085). */
+export function setLikeStamps(facts: Pick<PricingFacts, "colnectStamps">): ColnectStampSpread[] {
+  return (facts.colnectStamps ?? []).filter((stamp) => stamp.setLike === true);
+}
+
+/** *Colnect lowest may be a set*: for a set, of any of its stamps (#3085). */
+function runSetLikeTest(facts: PricingFacts): PricingTestResult {
+  if (isColnectGap(facts.colnect)) {
+    return { answer: "unknown", detail: null, reason: { code: "colnect", state: facts.colnect } };
+  }
+  const stamps = facts.colnectStamps ?? [];
+  const setLike = setLikeStamps(facts);
+  return {
+    answer: setLike.length > 0 ? "yes" : "no",
+    detail: stamps.length > 1 ? `${setLike.length} of ${stamps.length} stamps` : null,
+    reason: null,
+  };
+}
+
 function runTest(test: PricingTest, facts: PricingFacts): PricingTestResult {
   switch (test.kind) {
     case "colnect": {
@@ -603,6 +633,8 @@ function runTest(test: PricingTest, facts: PricingFacts): PricingTestResult {
     }
     case "outlier":
       return runOutlierTest(test.percent, facts);
+    case "set-like":
+      return runSetLikeTest(facts);
     case "known":
       return answer((facts.figures[test.figure] !== null) === test.known);
     case "offer":
@@ -799,6 +831,8 @@ export function describePricingTest(test: PricingTest, negated = false): string 
       return COLNECT_SENTENCE[test.is][negated ? 1 : 0];
     case "outlier":
       return `Colnect lowest is ${negated ? "not " : ""}an outlier (below ${percentText(test.percent)}% of the other offers' median)`;
+    case "set-like":
+      return negated ? "Colnect lowest does not look like a set" : "Colnect lowest may be a set";
     case "compare": {
       const op = negated ? COMPARE_OP_OPPOSITE[test.op] : test.op;
       return `${PRICING_FIGURE_LABEL[test.left]} ${COMPARE_OP_LABEL[op]} ${operandText(test.right)}`;

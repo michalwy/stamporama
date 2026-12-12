@@ -2499,6 +2499,12 @@ you ask, so opening or scrolling the screen sends no request to Colnect:
 - Click the lowest or the median to price the offer one step under it — the same step as on the
   offer's screen (the Colnect platform's **market price step**, 0.01 when none is set).
 - The ↻ beside the column's name reads the offer again; hover it for when it was last read.
+- A yellow chip under the figure says the lowest needs a look: **lowest is an outlier** (far below
+  the other offers) or **may be a set** (the seller's note on that listing says it is more than one
+  stamp — a whole set listed under one stamp). Click it to see the listing and either **leave this
+  offer out** of the figures or **keep it**; a grey **N left out** shows the ones you left out, each
+  with **Put it back**. See [A whole set listed as one
+  stamp](pricing-strategies.md#a-whole-set-listed-as-one-stamp).
 
 A row whose stamps are not linked to Colnect yet says *not linked* there: link them first. A row whose
 only stamp is of unknown variant, with its variants not all priced, says *variant unknown*: which

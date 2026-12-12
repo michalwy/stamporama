@@ -14,7 +14,8 @@ import {
   type OfferColnectMarket,
 } from "@/lib/colnect-market-rules";
 import type { PriceZone } from "@/lib/offer-price-table";
-import { recordColnectMarketReadAction } from "@/app/actions/offers";
+import { recordColnectMarketReadAction, setColnectMarketVerdictAction } from "@/app/actions/offers";
+import { ColnectListingWarnings, type ColnectVerdictHandler } from "../colnect-listing-warnings";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { Icon } from "@/app/icons";
 import { assistantHint } from "../assistant-listing";
@@ -328,6 +329,27 @@ function Strip({
         <Mark position={row.lowestPosition} border={row.receded ? RECEDED_LOWEST_MARK : LOWEST_MARK} z={2} />
       )}
       {ownPrice && <Mark position={ownPrice.position} border={OWN_PRICE_MARK} z={3} />}
+      {/* Listings the collector left out (#3085): drawn where they ask, dashed and struck, in no figure. */}
+      {row.leftOut.map((listing) => (
+        <Tooltip key={`out:${listing.saleCode}`} content={`${listing.amount} ${currency} — left out by you${listing.note ? `: “${listing.note}”` : ""}`}>
+          <span
+            aria-label={`${listing.amount} ${currency}, left out`}
+            style={{
+              position: "absolute",
+              left: pct(listing.position),
+              top: "50%",
+              transform: "translate(-50%, -50%) rotate(-35deg)",
+              width: 10,
+              height: 10,
+              boxSizing: "border-box",
+              borderRadius: "50%",
+              border: "1.5px dashed var(--color-text-muted)",
+              background: "linear-gradient(transparent 45%, var(--color-text-muted) 45%, var(--color-text-muted) 55%, transparent 55%)",
+              zIndex: 3,
+            }}
+          />
+        </Tooltip>
+      ))}
       {row.groups.map((group) => (
         <Dot
           key={group.amount}
@@ -578,6 +600,13 @@ export function OfferColnectMarketCard({
     : assistantHint({ blockerCount: 0, present: assistantPresent, busy: false, act: "read Colnect's market" });
   const apply = editable ? onApply : null;
   const { view, currency, step } = market;
+  /** The collector's word on one listing (#3085): kept on the read, then the offer read again. */
+  const verdict: ColnectVerdictHandler = async (saleCode, word) => {
+    const result = await setColnectMarketVerdictAction(collectionId, offerId, saleCode, word);
+    if (result.status === "error") return result.message;
+    onRecorded();
+    return null;
+  };
   const placed = axisPosition(view.axis, ownPrice);
   const zones = axisZones(view.axis, priceZones);
   const ownMark: OwnPriceMark | null = placed && {
@@ -742,6 +771,16 @@ export function OfferColnectMarketCard({
                         <Tooltip content="Your own Colnect offers in this condition — left out of the strip, so this offer never undercuts itself">
                           <span style={{ color: "var(--color-text-muted)", marginLeft: "0.375rem" }}>+{row.ownCount} yours</span>
                         </Tooltip>
+                      )}
+                      {/* The lowest's chips and the listings left out (#3039, #3085), on the offer's own
+                          condition — the row it prices from. */}
+                      {row.highlighted && (
+                        <ColnectListingWarnings
+                          stamps={[{ key: `${item.colnectId}:${row.key}`, label: item.label, row }]}
+                          currency={currency}
+                          onVerdict={verdict}
+                          onRead={running || noItems ? null : check}
+                        />
                       )}
                     </div>
                   </div>

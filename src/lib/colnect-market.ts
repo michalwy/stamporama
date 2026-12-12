@@ -7,6 +7,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { getOrFetchRate } from "./exchange-rates";
 import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
 import {
+  carryMarketVerdicts,
   colnectMarketGap,
   colnectMarketTargets,
   colnectMarketView,
@@ -14,7 +15,9 @@ import {
   parseColnectMarketReadInput,
   readStoredColnectMarketRead,
   storeColnectMarketRead,
+  withMarketVerdict,
   type MarketItemSource,
+  type MarketVerdict,
   type OfferColnectMarket,
 } from "./colnect-market-rules";
 
@@ -97,6 +100,7 @@ export async function recordColnectMarketRead(ownerId: string, offerId: string, 
     select: {
       collectionId: true,
       currency: true,
+      colnectMarketRead: true,
       collection: { select: { ownerId: true } },
       platform: { select: { platformModule: true } },
     },
@@ -134,12 +138,45 @@ export async function recordColnectMarketRead(ownerId: string, offerId: string, 
     ownSaleCodes: new Set(ownSales.map((o) => o.colnectSaleId!)),
   });
   if (!stored.ok) throw new ColnectMarketReadError(stored.error);
+  // The collector's verdicts on listings (#3085) outlive the read, for every listing still on sale.
+  const read = carryMarketVerdicts(readStoredColnectMarketRead(offer.colnectMarketRead), stored.read);
 
   await prisma.offer.update({
     where: { id: offerId },
     data: {
-      colnectMarketRead: stored.read as unknown as Prisma.InputJsonValue,
+      colnectMarketRead: read as unknown as Prisma.InputJsonValue,
       colnectMarketReadAt: new Date(),
     },
+  });
+}
+
+/**
+ * The collector's verdict on one Colnect listing of an offer's last read (#3085): leave it out of the
+ * figures, keep it (its warning settled), or — `null` — neither, as it was read. Kept on the read
+ * itself, so it lasts as long as the listing does (`carryMarketVerdicts`). App-only: Colnect is not
+ * asked anything.
+ */
+export async function setColnectMarketVerdict(
+  ownerId: string,
+  offerId: string,
+  saleCode: string,
+  verdict: MarketVerdict | null
+): Promise<void> {
+  if (verdict !== null && verdict !== "out" && verdict !== "keep") {
+    throw new ColnectMarketReadError("Unknown verdict on a Colnect listing.");
+  }
+  const offer = await prisma.offer.findUnique({
+    where: { id: offerId },
+    select: { colnectMarketRead: true, collection: { select: { ownerId: true } } },
+  });
+  if (!offer || offer.collection.ownerId !== ownerId) throw new ColnectMarketReadError("Offer not found.");
+  const stored = readStoredColnectMarketRead(offer.colnectMarketRead);
+  const next = stored ? withMarketVerdict(stored, saleCode, verdict) : null;
+  if (!next) {
+    throw new ColnectMarketReadError("That listing is not in this offer's last Colnect read — read the market again.");
+  }
+  await prisma.offer.update({
+    where: { id: offerId },
+    data: { colnectMarketRead: next as unknown as Prisma.InputJsonValue },
   });
 }

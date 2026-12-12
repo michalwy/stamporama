@@ -1,5 +1,6 @@
 "use client";
 
+import type { ColnectVerdictHandler } from "../colnect-listing-warnings";
 import { forwardRef, useState, useTransition } from "react";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { PrepareOffer } from "@/lib/offers";
@@ -93,7 +94,13 @@ export const PrepareOfferRow = forwardRef<
      *  so the row is read again: each is part of the ready gate (#636, #1665). */
     onChanged: () => void;
     /** The row's Colnect market read (#2808): where it stands, and the press that asks for it. */
-    market: { status: MarketReadStatus; assistantPresent: string | null; onRead: () => void };
+    market: {
+      status: MarketReadStatus;
+      assistantPresent: string | null;
+      onRead: () => void;
+      /** The collector's word on one Colnect listing (#3085). */
+      onVerdict?: ColnectVerdictHandler;
+    };
     /** Whether the meta line names the offer's state — on the Listing screen's Both tab (#2811). */
     showState?: boolean;
     /** The row's own actions, in a column after the price (#2811): Kit…, Publish…, ⋮ on a Ready row
