@@ -101,6 +101,34 @@ export function SaleStatusChip({
   return tinted(meta.token, AUCTION_SALE_STATUS_LABEL[status], meta.title);
 }
 
+/**
+ * **Work outstanding on the record**, quietly (#3064): the row's neutral chip with a small amber dot
+ * before its label. *No bid yet*, *Not described*, *Condition to settle* and *To review · API* used
+ * to be filled amber, and a lot fresh from the agent API carried three of them side by side, which
+ * read as an alarm on every row. They name a chore, not news about the bidding, so they keep the
+ * colour as a dot and leave filled chips to what is: *Leading*, *Outbid*, *Over ceiling*, *Stale*.
+ */
+const TODO_DOT: React.CSSProperties = {
+  display: "inline-block",
+  width: "0.375rem",
+  height: "0.375rem",
+  borderRadius: "50%",
+  background: "var(--color-warning)",
+  marginRight: "0.375rem",
+  verticalAlign: "0.0625rem",
+};
+
+function todo(label: string, title: string) {
+  return (
+    <Tooltip content={title}>
+      <span style={CHIP}>
+        <span style={TODO_DOT} aria-hidden />
+        {label}
+      </span>
+    </Tooltip>
+  );
+}
+
 const FRESHNESS: Record<
   Exclude<BidFreshness, "fresh">,
   { token: string | null; label: string; title: string }
@@ -147,6 +175,8 @@ export function BidFreshnessChip({
   );
   if (freshness === "fresh") return null;
   const meta = FRESHNESS[freshness];
+  // Never checked is a chore; *Stale* — checked, but not lately for how soon it closes — stays filled.
+  if (freshness === "unchecked") return todo(meta.label, meta.title);
   return tinted(meta.token, meta.label, meta.title);
 }
 
@@ -199,8 +229,7 @@ export function BidStandingChip({
  * `auction-lot.ts`, shared with the filter chip so the two can never disagree.
  */
 export function NotDescribedChip() {
-  return tinted(
-    "warning",
+  return todo(
     "Not described",
     "Nothing is recorded as being in this lot, so it has no catalogue value to bid against"
   );
@@ -228,8 +257,7 @@ export function NotStampsChip({ description }: { description: string | null }) {
  * outstanding on the description, not news about the bidding.
  */
 export function ConditionToSettleChip({ lines }: { lines: number }) {
-  return tinted(
-    "warning",
+  return todo(
     "Condition to settle",
     `${lines} line${lines === 1 ? "'s" : "s'"} condition is unknown or one of several, so its figures are ranges from the lowest condition to the highest`
   );
@@ -253,8 +281,7 @@ export function OverCeilingChip() {
  */
 export function ApiReviewChip({ mark }: { mark: ApiReviewMark | null }) {
   if (!mark) return null;
-  return tinted(
-    "warning",
+  return todo(
     API_REVIEW_LABEL,
     describeApiReview(mark, AUCTION_LOT_REVIEW_FIELD_LABEL, formatInstant)
   );
