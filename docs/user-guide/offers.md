@@ -2623,7 +2623,15 @@ it does for ticked offers, with the same progress on its button.
   so the filter shows exactly the offers a rule on that state would reach. Like the other filters it
   reaches every offer, not only the rows loaded, and it is remembered. **Lowest is an outlier** keeps the offers
   whose row shows the yellow *lowest is an outlier* chip: on some stamp, Colnect's lowest offer is
-  below half of the median of its other offers.
+  below half of the median of its other offers. **Lowest may be a set** keeps those with the *may be
+  a set* chip.
+
+  Two values at the top sort the read offers for bulk pricing: **No warnings** — the market was read
+  (no offers, offers for some stamps or for every stamp: your strategy has rules for each) and no
+  stamp carries a yellow chip you have not settled — and **Any warning**, the offers that do. Read
+  the market with **Check Colnect market**, pick **No warnings** and **Apply pricing** with nothing
+  ticked, then switch to **Any warning** and settle each chip by hand (*Leave this offer out* or
+  *keep it*); a settled offer moves to **No warnings** by itself.
 
 The list loads more rows as you scroll.
 
