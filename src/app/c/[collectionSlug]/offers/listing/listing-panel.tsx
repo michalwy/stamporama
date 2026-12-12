@@ -1321,7 +1321,8 @@ export function ListingPanel({
         }}
       >
         {pricingControl}
-        {anyUnlinkable && (
+        {/* The Price review tab's offers are live on Colnect and linked (#3083): nothing to link or list. */}
+        {anyUnlinkable && !reviewTab && (
           <Tooltip
             content={
               !assistantPresent
@@ -1378,7 +1379,7 @@ export function ListingPanel({
             Stop reading ({marketReads.pending - 1} waiting)
           </button>
         )}
-        {ticked && toList.length > 0 && (
+        {ticked && !reviewTab && toList.length > 0 && (
           <Tooltip
             content={
               !assistantPresent
