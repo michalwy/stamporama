@@ -45,10 +45,18 @@ is what it becomes once one branch needs a question of its own.
    and *not below* other figures. Rejected: free-text expressions and a rules-engine dependency — the
    editor has to draw every node, word it, and show which way an offer went, which a closed shape
    makes a table lookup and an expression makes a parser.
-4. **The last step is not in the document.** Whatever a strategy says, `evaluatePricingStrategy`
-   raises its result to the platform's minimum price (`atLeastMinimum`, #2826). It is drawn as a
-   locked block, and no strategy can be written without it — the collector's rule that a price never
-   goes below the minimum in any case.
+4. **The last steps are the strategy's own** (*amended 2026-12-12, #3033*). The document (`v: 2`)
+   holds a list of **final steps** — *not below* or *not above* a figure — run in order on the price
+   whichever leaf built it (none on *leave it*). New strategies start with *not below Minimum*, the
+   collector's rule that a price never goes below the platform's minimum; *not below Minimum* holds
+   where the platform sets none. The step is drawn as the strategy's last block and edited like any
+   other: changed, reordered or removed — the owner's decision of 2026-12-12, after the locked step
+   of the first version proved too rigid; he also ruled out adding it to every rule as a limit. A
+   step at any other figure the offer lacks skips it, as a price's own limit does. *Before #3033:*
+   the last step was not in the document; `evaluatePricingStrategy` raised every result to the
+   minimum itself (`atLeastMinimum`, #2826) and it could not be removed. A stored `v: 1` document is
+   read as `v: 2` with that one step — the Consequences' rule for a change of shape — so it prices
+   exactly as before, and no stored row is rewritten.
 5. **What cannot be told skips the offer.** Evaluation is three-valued: a question about a Colnect
    market that was not read, or a comparison with a figure the offer lacks, has no answer, and the
    offer is then reported with the reason and left unpriced — never sent down the *no* branch. **An

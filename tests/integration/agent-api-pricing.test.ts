@@ -184,12 +184,15 @@ describe("pricing strategies on the agent API (#2984)", () => {
     });
     assert.equal(created.name, "Undercut");
     assert.equal(created.isDefault, true, "the collection's first strategy is its default");
-    assert.equal(created.rules?.length, 3);
+    // The rules, then the floor a strategy sent without final steps gets (#3033).
+    assert.equal(created.rules?.length, 4);
     assert.match(created.rules![2], /^3\. Otherwise → /);
+    assert.equal(created.rules![3], "Finally: Never below Minimum");
     // The definition is the stored tree, ids filled in — and it goes back in as it came out.
     const tree = JSON.parse(created.definition!);
-    assert.equal(tree.v, 1);
+    assert.equal(tree.v, 2);
     assert.equal(tree.root.type, "if");
+    assert.deepEqual(tree.final.map((step: { kind: string; figure: string }) => [step.kind, step.figure]), [["not-below", "minimum"]]);
 
     const second = await ok<AgentPricingStrategy>(token, "POST", "/pricing-strategies", {
       name: "Estimated",
@@ -200,7 +203,7 @@ describe("pricing strategies on the agent API (#2984)", () => {
 
     const renamed = await ok<AgentPricingStrategy>(token, "PATCH", `/pricing-strategies/${encodeURIComponent("estimated")}`, {
       name: "Plain estimated",
-      definition: JSON.stringify({ rules: [], otherwise: { price: { base: "estimated" } } }),
+      definition: JSON.stringify({ rules: [], otherwise: { price: { base: "estimated" } }, final: [] }),
     });
     assert.deepEqual([renamed.strategyId, renamed.name, renamed.rules], [second.strategyId, "Plain estimated", ["Estimated"]]);
 

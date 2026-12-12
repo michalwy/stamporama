@@ -211,7 +211,13 @@ function Trace({ trace, currency }: { trace: PricingTrace; currency: string | nu
         </p>
       ))}
       {trace.built && <p style={{ ...STEP, color: "var(--color-text-primary)", fontWeight: 600 }}>{trace.built}</p>}
-      {trace.minimum && <p style={STEP}>{trace.minimum}</p>}
+      {trace.finals.map((line, index) => (
+        // A final step's line says what it did to this price; steps have no order of their own here.
+        <p key={index} style={STEP}>
+          {line}
+        </p>
+      ))}
+      {trace.belowMinimum && <p style={{ ...STEP, color: "var(--color-warning)", fontWeight: 600 }}>{trace.belowMinimum}</p>}
       <div
         style={{
           marginTop: "0.375rem",

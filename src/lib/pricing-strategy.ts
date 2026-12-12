@@ -10,9 +10,11 @@
 //
 // Three rules run through the module:
 //
-// - **The last step is not in the document.** Whatever a strategy says, its result is raised to the
-//   platform's minimum price by {@link evaluatePricingStrategy} itself, so a strategy without that
-//   step cannot be written (the owner: in no case does a price go below the minimum).
+// - **The last steps are the strategy's own.** Whichever rule built a price, the strategy's *final
+//   steps* run on it in order — *not below* or *not above* a figure. *Not below Minimum* is one the
+//   collector can change, move or remove like any other (#3033, the owner on 2026-12-12; until then
+//   the evaluator raised every price to the minimum itself). A `v: 1` document, written before final
+//   steps existed, is read with exactly that one step, so it prices as it always did.
 // - **What cannot be told skips the offer.** A question about a Colnect market that was not read, or
 //   a comparison with a figure the offer lacks, has no answer — and an offer is then left unpriced
 //   with the reason, never priced down the wrong branch. An unread market is never *no offers*. A
@@ -20,8 +22,6 @@
 //   linked*, *a figure is missing*), and those questions always have an answer.
 // - **Money is counted in cents.** Every figure is a two-decimal string in the offer's currency, as
 //   the price strip holds them; nothing here goes through a float sum.
-
-import { atLeastMinimum } from "./price-floor";
 
 // ── The figures ────────────────────────────────────────────────────────────────────────────────────
 
@@ -157,9 +157,28 @@ export interface PricingKeepNode {
 export type PricingLeafNode = PricingPriceNode | PricingKeepNode;
 export type PricingNode = PricingIfNode | PricingLeafNode;
 
+/** A step run on every price a strategy builds, whichever rule built it (#3033). */
+export const FINAL_STEP_KINDS = ["not-below", "not-above"] as const;
+export type PricingFinalStepKind = (typeof FINAL_STEP_KINDS)[number];
+
+export interface PricingFinalStep {
+  id: string;
+  /** `not-below` raises a lower price to the figure; `not-above` lowers a higher one to it. */
+  kind: PricingFinalStepKind;
+  figure: PricingFigure;
+}
+
 export interface PricingStrategyDoc {
-  v: 1;
+  v: 2;
   root: PricingNode;
+  /** Run in order on the price whichever leaf built it; none on a *leave it* outcome. */
+  final: PricingFinalStep[];
+}
+
+/** The floor every strategy written before #3033 had as its fixed last step, and every new one starts
+ *  with: never below the platform's minimum price. */
+export function minimumFloorStep(newId: () => string = newPricingNodeId): PricingFinalStep {
+  return { id: newId(), kind: "not-below", figure: "minimum" };
 }
 
 /** Bounds on a document: generous for a hand-built strategy, small enough that one sent by a client
@@ -168,6 +187,7 @@ export const PRICING_LIMITS = {
   questions: 60,
   testsPerQuestion: 6,
   limitsPerPrice: 4,
+  finalSteps: 4,
 } as const;
 
 // ── Is it a strategy? ──────────────────────────────────────────────────────────────────────────────
@@ -269,6 +289,18 @@ function parseRecipe(raw: unknown): PriceRecipe | string {
   return recipe;
 }
 
+function parseFinalStep(raw: unknown): PricingFinalStep | string {
+  if (!isRecord(raw) || !hasOnly(raw, ["id", "kind", "figure"])) return "A final step is malformed.";
+  if (typeof raw.id !== "string" || !ID_PATTERN.test(raw.id)) return "A final step has no usable id.";
+  if (!(FINAL_STEP_KINDS as readonly unknown[]).includes(raw.kind)) return "A final step is of an unknown kind.";
+  if (!isFigure(raw.figure)) return "A final step names an unknown figure.";
+  return { id: raw.id, kind: raw.kind as PricingFinalStepKind, figure: raw.figure };
+}
+
+/** The id a `v: 1` document's floor step is read with — the same on every read, so an unchanged
+ *  strategy stays unchanged; numbered on in the unlikely case a block of it already holds the id. */
+export const LEGACY_FLOOR_STEP_ID = "minimum-floor";
+
 /**
  * The document, or why it is not one. All-or-nothing: a strategy with one unreadable node is not
  * trimmed to the readable rest, because a strategy quietly missing a branch prices offers by a rule
@@ -279,7 +311,8 @@ function parseRecipe(raw: unknown): PriceRecipe | string {
  * rides along into storage.
  */
 export function parsePricingStrategy(raw: unknown): { ok: true; doc: PricingStrategyDoc } | { ok: false; error: string } {
-  if (!isRecord(raw) || raw.v !== 1 || !hasOnly(raw, ["v", "root"])) {
+  const legacy = isRecord(raw) && raw.v === 1 && hasOnly(raw, ["v", "root"]);
+  if (!isRecord(raw) || (!legacy && (raw.v !== 2 || !hasOnly(raw, ["v", "root", "final"])))) {
     return { ok: false, error: "This is not a pricing strategy this version can read." };
   }
   const ids = new Set<string>();
@@ -336,7 +369,23 @@ export function parsePricingStrategy(raw: unknown): { ok: true; doc: PricingStra
       return fail("A block is of an unknown kind.");
     }
   }
-  return { ok: true, doc: { v: 1, root: root! } };
+  // A `v: 1` document had the floor as a step outside it; read, it is that strategy's first and only
+  // final step (#3033), under an id none of its blocks holds.
+  let legacyId = LEGACY_FLOOR_STEP_ID;
+  for (let n = 2; ids.has(legacyId); n++) legacyId = `${LEGACY_FLOOR_STEP_ID}-${n}`;
+  const rawFinal: unknown = legacy ? [{ id: legacyId, kind: "not-below", figure: "minimum" }] : raw.final;
+  if (!Array.isArray(rawFinal) || rawFinal.length > PRICING_LIMITS.finalSteps) {
+    return fail(`A strategy has at most ${PRICING_LIMITS.finalSteps} final steps.`);
+  }
+  const final: PricingFinalStep[] = [];
+  for (const rawStep of rawFinal) {
+    const step = parseFinalStep(rawStep);
+    if (typeof step === "string") return fail(step);
+    if (ids.has(step.id)) return fail("Two blocks share an id.");
+    ids.add(step.id);
+    final.push(step);
+  }
+  return { ok: true, doc: { v: 2, root: root!, final } };
 }
 
 /** Every node of a strategy, the root first, a question before its branches (*yes* before *no*). */
@@ -387,21 +436,47 @@ export type PriceStep =
   | { kind: "not-above"; figure: PricingFigure; value: string }
   | { kind: "not-below"; figure: PricingFigure; value: string };
 
+/** What one final step did to a price. */
+export interface PricingFinalResult {
+  stepId: string;
+  kind: PricingFinalStepKind;
+  figure: PricingFigure;
+  /** The figure's value; null for *not below Minimum* on a platform that sets no minimum, which
+   *  holds. */
+  limit: string | null;
+  /** The price after the step. */
+  value: string;
+  /** The step moved the price. */
+  changed: boolean;
+}
+
 export type PricingOutcome =
   | {
       kind: "price";
-      /** What the offer is to be priced at: {@link computed}, raised to the minimum where it is under it. */
+      /** What the offer is to be priced at: {@link computed} after the strategy's final steps. */
       price: string;
-      /** What the strategy's own rules gave, before the minimum. */
+      /** What the rule that decided built, before the final steps. */
       computed: string;
-      /** The minimum replaced the computed figure. */
+      /** A *not below Minimum* final step raised the price. */
       raised: boolean;
+      /** The price ends under the platform's minimum — possible once a strategy drops or outweighs
+       *  its floor (#3033). */
+      belowMinimum: boolean;
       leafId: string;
       path: PricingPathStep[];
       steps: PriceStep[];
+      finalSteps: PricingFinalResult[];
     }
   | { kind: "keep"; leafId: string; path: PricingPathStep[] }
-  | { kind: "skip"; nodeId: string; reason: PricingSkipReason; path: PricingPathStep[] };
+  | {
+      kind: "skip";
+      /** The block that could not tell or could not price — or the final step that could not be kept. */
+      nodeId: string;
+      reason: PricingSkipReason;
+      path: PricingPathStep[];
+      /** Set when a final step stopped it: the leaf whose price it could not keep. */
+      leafId?: string;
+    };
 
 /** Integer cents of a two-decimal string. */
 function cents(amount: string): number {
@@ -527,7 +602,7 @@ function runRecipe(
 
 /**
  * What a strategy says of one offer: a price with the way to it, *leave it*, or a skip with the
- * reason. The price is already raised to the minimum — the one step no strategy can leave out.
+ * reason. A built price has been through the strategy's final steps.
  */
 export function evaluatePricingStrategy(doc: PricingStrategyDoc, facts: PricingFacts): PricingOutcome {
   const path: PricingPathStep[] = [];
@@ -544,15 +619,38 @@ export function evaluatePricingStrategy(doc: PricingStrategyDoc, facts: PricingF
   if (node.type === "keep") return { kind: "keep", leafId: node.id, path };
   const built = runRecipe(node.price, facts);
   if (!built.ok) return { kind: "skip", nodeId: node.id, reason: built.reason, path };
-  const floored = atLeastMinimum(built.computed, facts.figures.minimum);
+  let value = cents(built.computed);
+  let raised = false;
+  const finalSteps: PricingFinalResult[] = [];
+  for (const step of doc.final) {
+    const limit = facts.figures[step.figure];
+    if (limit === null) {
+      // A platform that sets no minimum has no floor to keep — as the fixed floor before #3033 did.
+      if (step.figure === "minimum") {
+        finalSteps.push({ stepId: step.id, kind: step.kind, figure: step.figure, limit: null, value: fromCents(value), changed: false });
+        continue;
+      }
+      // Any other figure the offer lacks is a step that cannot be kept, as a price's own limit is.
+      return { kind: "skip", nodeId: step.id, reason: missing(step.figure, facts), path, leafId: node.id };
+    }
+    const before = value;
+    if (step.kind === "not-below" && value < cents(limit)) value = cents(limit);
+    if (step.kind === "not-above" && value > cents(limit)) value = Math.max(1, cents(limit));
+    const changed = value !== before;
+    if (changed && step.kind === "not-below" && step.figure === "minimum") raised = true;
+    finalSteps.push({ stepId: step.id, kind: step.kind, figure: step.figure, limit, value: fromCents(value), changed });
+  }
+  const minimum = facts.figures.minimum;
   return {
     kind: "price",
-    price: floored.price,
+    price: fromCents(value),
     computed: built.computed,
-    raised: floored.raised,
+    raised,
+    belowMinimum: minimum !== null && value < cents(minimum),
     leafId: node.id,
     path,
     steps: built.steps,
+    finalSteps,
   };
 }
 
@@ -665,6 +763,24 @@ export function describePricingLeaf(leaf: PricingLeafNode): string {
   return leaf.type === "keep" ? "Leave the offer as it is" : describePriceRecipe(leaf.price);
 }
 
+export const FINAL_STEP_LABEL: Record<PricingFinalStepKind, string> = {
+  "not-below": "Never below",
+  "not-above": "Never above",
+};
+
+/** A final step as one line: `Never below Minimum`. */
+export function describeFinalStep(step: Pick<PricingFinalStep, "kind" | "figure">): string {
+  return `${FINAL_STEP_LABEL[step.kind]} ${PRICING_FIGURE_LABEL[step.figure]}`;
+}
+
+/** What a final step did, in words: `0.04 raised to Minimum 0.05`, `Minimum 0.05: fine`. */
+export function describeFinalResult(result: PricingFinalResult, before: string): string {
+  const label = PRICING_FIGURE_LABEL[result.figure];
+  if (result.limit === null) return `No ${label} price on this platform`;
+  if (!result.changed) return `${describeFinalStep(result)} ${result.limit}: fine`;
+  return `${before} ${result.kind === "not-below" ? "raised" : "lowered"} to ${label} ${result.limit}`;
+}
+
 /** How a price was reached: `Colnect lowest 0.45 − 5% = 0.43, not above Estimated 0.40`. */
 export function describePriceSteps(steps: readonly PriceStep[]): string {
   return steps
@@ -724,35 +840,34 @@ export function newPricingNodeId(): string {
  */
 export function starterPricingStrategy(newId: () => string = newPricingNodeId): PricingStrategyDoc {
   const estimated = (): PricingPriceNode => ({ type: "price", id: newId(), price: { base: "estimated" } });
-  return {
-    v: 1,
-    root: {
+  const root: PricingNode = {
+    type: "if",
+    id: newId(),
+    all: [{ kind: "colnect", is: "no-offers" }],
+    yes: estimated(),
+    no: {
       type: "if",
       id: newId(),
-      all: [{ kind: "colnect", is: "no-offers" }],
+      all: [{ kind: "compare", left: "colnectLowest", op: "above", right: { figure: "estimated" } }],
       yes: estimated(),
       no: {
         type: "if",
         id: newId(),
-        all: [{ kind: "compare", left: "colnectLowest", op: "above", right: { figure: "estimated" } }],
+        all: [{ kind: "colnect", is: "some-stamps" }],
         yes: estimated(),
         no: {
-          type: "if",
+          type: "price",
           id: newId(),
-          all: [{ kind: "colnect", is: "some-stamps" }],
-          yes: estimated(),
-          no: {
-            type: "price",
-            id: newId(),
-            price: { base: "colnectLowest", change: { kind: "minus-amount", value: "0.01" } },
-          },
+          price: { base: "colnectLowest", change: { kind: "minus-amount", value: "0.01" } },
         },
       },
     },
   };
+  return { v: 2, root, final: [minimumFloorStep(newId)] };
 }
 
-/** A blank strategy: one price block, the Estimated value — the smallest thing that prices an offer. */
+/** A blank strategy: one price block, the Estimated value — the smallest thing that prices an offer —
+ *  and the floor every new strategy starts with (#3033). */
 export function blankPricingStrategy(newId: () => string = newPricingNodeId): PricingStrategyDoc {
-  return { v: 1, root: { type: "price", id: newId(), price: { base: "estimated" } } };
+  return { v: 2, root: { type: "price", id: newId(), price: { base: "estimated" } }, final: [minimumFloorStep(newId)] };
 }

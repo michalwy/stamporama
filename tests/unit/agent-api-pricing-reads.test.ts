@@ -73,6 +73,33 @@ describe("parseStrategyDefinition (#2984)", () => {
     assert.ok(doc.root.type === "if" && doc.root.yes.id !== "b1" && doc.root.no.id !== doc.root.yes.id);
   });
 
+  it("gives a strategy sent without final steps the Minimum floor, and one sent with none none (#3033)", () => {
+    const floor = parseStrategyDefinition(JSON.stringify({ rules: [], otherwise: { price: { base: "estimated" } } }));
+    assert.deepEqual(floor.final, [{ id: "f1", kind: "not-below", figure: "minimum" }]);
+    const legacy = parseStrategyDefinition(JSON.stringify({ v: 1, root: { type: "keep" } }));
+    assert.deepEqual(legacy.final.map((step) => [step.kind, step.figure]), [["not-below", "minimum"]]);
+    const bare = parseStrategyDefinition(JSON.stringify({ rules: [], otherwise: { price: { base: "estimated" } }, final: [] }));
+    assert.deepEqual(bare.final, []);
+    const under = evaluatePricingStrategy(bare, facts({ figures: { ...FIGURES, minimum: "9.00" } }));
+    assert.deepEqual(under.kind === "price" && [under.price, under.belowMinimum], ["4.00", true]);
+    const two = parseStrategyDefinition(
+      JSON.stringify({
+        v: 2,
+        root: { type: "price", id: "f1", price: { base: "estimated" } },
+        final: [{ kind: "not-above", figure: "catalogue" }, { id: "x", kind: "not-below", figure: "cost" }],
+      })
+    );
+    assert.deepEqual(two.final.map((step) => step.id), ["f2", "x"]);
+    assert.throws(
+      () => parseStrategyDefinition(JSON.stringify({ v: 1, root: { type: "keep" }, final: [] })),
+      /neither a rule list/
+    );
+    assert.throws(
+      () => parseStrategyDefinition(JSON.stringify({ rules: [], otherwise: { keep: true }, final: [{ kind: "round" }] })),
+      /cannot be saved: A final step/
+    );
+  });
+
   it("refuses what is not JSON, not a strategy, or a strategy the parser refuses — in its words", () => {
     assert.throws(() => parseStrategyDefinition("{rules"), /not JSON/);
     assert.throws(() => parseStrategyDefinition("[]"), /JSON object/);
@@ -146,9 +173,10 @@ describe("agentPricingStrategy and pickStrategy (#2984)", () => {
   it("says a strategy as a numbered rule list, with its definition", () => {
     const answer = agentPricingStrategy(rows[0]);
     assert.equal(answer.isDefault, true);
-    assert.equal(answer.rules?.length, 4);
+    assert.equal(answer.rules?.length, 5);
     assert.match(answer.rules![0], /^1\. If /);
     assert.match(answer.rules![3], /^4\. Otherwise → /);
+    assert.equal(answer.rules![4], "Finally: Never below Minimum");
     assert.deepEqual(JSON.parse(answer.definition!), starter);
     assert.deepEqual(agentPricingStrategy(rows[1]), {
       strategyId: "s2",

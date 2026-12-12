@@ -12,6 +12,11 @@ import {
 import { pricingRuleList } from "../../src/lib/pricing-strategy-list";
 import {
   addPriceLimit,
+  addPricingFinalStep,
+  canAddPricingFinalStep,
+  movePricingFinalStep,
+  removePricingFinalStep,
+  setPricingFinalStep,
   addPricingQuestion,
   addPricingRule,
   canAddPricingQuestionBlock,
@@ -63,7 +68,8 @@ const reads = (doc: PricingStrategyDoc) => parsePricingStrategy(JSON.parse(JSON.
 
 /** Sets on a *yes* branch: not a list. */
 const branched: PricingStrategyDoc = {
-  v: 1,
+  v: 2,
+  final: [],
   root: {
     type: "if",
     id: "a",
@@ -350,7 +356,7 @@ describe("what a leaf does", () => {
     }
     assert.equal(full.notAbove?.length, PRICING_LIMITS.limitsPerPrice);
     assert.deepEqual(priceLimitChoices(full, "notAbove"), []);
-    assert.equal(reads({ v: 1, root: { type: "price", id: "p", price: full } }), true);
+    assert.equal(reads({ v: 2, final: [], root: { type: "price", id: "p", price: full } }), true);
   });
 });
 
@@ -513,5 +519,45 @@ describe("names", () => {
     assert.equal(samePricingStrategy(starter, removePricingRule(starter, "n1")), false);
     assert.equal(samePricingStrategy(null, null), true);
     assert.equal(samePricingStrategy(starter, null), false);
+  });
+});
+
+describe("the final steps (#3033)", () => {
+  it("removes, changes, adds and reorders steps, leaving the rules and the given strategy alone", () => {
+    const floorId = starter.final[0].id;
+    const none = removePricingFinalStep(starter, floorId);
+    assert.deepEqual(none.final, []);
+    assert.equal(none.root, starter.root);
+    assert.equal(JSON.stringify(starter), frozen);
+
+    // The floor put back is the first thing *+ final step* adds; with it there, a step at Cost.
+    const back = addPricingFinalStep(none, counter("f"));
+    assert.deepEqual(back.final, [{ id: "f1", kind: "not-below", figure: "minimum" }]);
+    const two = addPricingFinalStep(back, counter("g"));
+    assert.deepEqual(two.final[1], { id: "g1", kind: "not-below", figure: "cost" });
+
+    const capped = setPricingFinalStep(two, "g1", { kind: "not-above", figure: "estimated" });
+    assert.deepEqual(capped.final[1], { id: "g1", kind: "not-above", figure: "estimated" });
+    const moved = movePricingFinalStep(capped, 1, 0);
+    assert.deepEqual(moved.final.map((step) => step.id), ["g1", "f1"]);
+    assert.equal(reads(moved), true);
+  });
+
+  it("changes nothing for a step it does not hold, a move out of range, or one step too many", () => {
+    assert.equal(removePricingFinalStep(starter, "nope"), starter);
+    assert.equal(setPricingFinalStep(starter, "nope", { figure: "cost" }), starter);
+    assert.equal(movePricingFinalStep(starter, 0, 1), starter);
+    let full = starter;
+    for (let i = 0; i < PRICING_LIMITS.finalSteps; i++) full = addPricingFinalStep(full, counter(`x${i}`));
+    assert.equal(full.final.length, PRICING_LIMITS.finalSteps);
+    assert.equal(canAddPricingFinalStep(full), false);
+    assert.equal(addPricingFinalStep(full), full);
+  });
+
+  it("keeps the final steps through a rule list edit", () => {
+    const added = addPricingRule(starter, counter("r"));
+    assert.deepEqual(added.final, starter.final);
+    assert.deepEqual(movePricingRule(starter, 0, 1).final, starter.final);
+    assert.deepEqual(removePricingRule(starter, "n1").final, starter.final);
   });
 });

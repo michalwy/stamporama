@@ -23,7 +23,9 @@ import { invalidRequest } from "./errors";
 import {
   COLNECT_QUESTIONS,
   COMPARE_OPS,
+  describeFinalStep,
   describePricingLeaf,
+  FINAL_STEP_KINDS,
   describePricingQuestions,
   OFFER_QUESTIONS,
   parsePricingStrategy,
@@ -177,8 +179,13 @@ export interface AgentPricingStrategy {
   readonly unreadable?: true;
 }
 
-/** The strategy in words, the way the editor's two views say it. */
+/** The strategy in words, the way the editor's two views say it: its rules, then its final steps. */
 export function describeStrategy(doc: PricingStrategyDoc): string[] {
+  const finals = doc.final.map((step) => `Finally: ${describeFinalStep(step)}`);
+  return [...describeRules(doc), ...finals];
+}
+
+function describeRules(doc: PricingStrategyDoc): string[] {
   const list = pricingRuleList(doc);
   if (list) {
     const lines = list.rules.map(
@@ -236,12 +243,13 @@ export function pickStrategy<T extends { readonly id: string; readonly name: str
 /** The definition grammar, said once — the parameter's description on both writes. */
 export const DEFINITION_SENTENCE = [
   "The strategy as JSON text, in one of two shapes.",
-  'A **rule list** (first match wins): `{"rules":[{"when":[<question>…],"then":<leaf>}…],"otherwise":<leaf>}`.',
-  'Or the **decision tree** `list_pricing_strategies` returns: `{"v":1,"root":<node>}`, a node being `{"type":"if","all":[<question>…],"yes":<node>,"no":<node>}` or a leaf; block `id`s may be left out.',
+  'A **rule list** (first match wins): `{"rules":[{"when":[<question>…],"then":<leaf>}…],"otherwise":<leaf>,"final":[<final step>…]}`.',
+  'Or the **decision tree** `list_pricing_strategies` returns: `{"v":2,"root":<node>,"final":[<final step>…]}`, a node being `{"type":"if","all":[<question>…],"yes":<node>,"no":<node>}` or a leaf; block `id`s may be left out.',
   'A leaf is `{"price":{"base":<figure>,"change":{"kind":<change>,"value":"0.01"},"notAbove":[<figure>…],"notBelow":[<figure>…]}}` (only `base` required; in the tree form `{"type":"price","price":{…}}`) or `{"keep":true}` (in the tree form `{"type":"keep"}`) to leave the offer as it is.',
   `A question is \`{"kind":"colnect","is":${COLNECT_QUESTIONS.map((q) => `"${q}"`).join("|")}}\`, \`{"kind":"compare","left":<figure>,"op":${COMPARE_OPS.map((o) => `"${o}"`).join("|")},"right":{"figure":<figure>} or {"amount":"1.50"}}\`, \`{"kind":"known","figure":<figure>,"known":true|false}\` or \`{"kind":"offer","is":${OFFER_QUESTIONS.map((q) => `"${q}"`).join("|")}}\`.`,
   `Figures: ${PRICING_FIGURES.join(", ")}. Changes: ${PRICE_CHANGES.join(", ")} (amounts in the offer's currency, percentages as numbers).`,
-  "Every price is then raised to the platform's minimum, whatever the strategy says; a question that cannot be answered (an unread market, a missing figure) skips the offer rather than guessing.",
+  `A final step is \`{"kind":${FINAL_STEP_KINDS.map((k) => `"${k}"`).join("|")},"figure":<figure>}\`: run in order on whichever price a rule built (not on a leaf that leaves the offer as it is). Left out, \`final\` is \`[{"kind":"not-below","figure":"minimum"}]\` — never below the platform's minimum, which holds on a platform that sets none; send \`"final":[]\` for a strategy without that floor.`,
+  "A question that cannot be answered (an unread market, a missing figure) skips the offer rather than guessing.",
 ].join(" ");
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -298,6 +306,26 @@ function withIds(root: unknown): unknown {
   return out;
 }
 
+/** Final steps whose `id` may be left out, each given one no block of the tree holds. */
+function finalWithIds(final: unknown, root: unknown): unknown {
+  if (!Array.isArray(final)) return final;
+  const taken = new Set<string>();
+  const scan: unknown[] = [root, ...final];
+  while (scan.length > 0) {
+    const node = scan.pop();
+    if (!isRecord(node)) continue;
+    if (typeof node.id === "string") taken.add(node.id);
+    scan.push(node.yes, node.no);
+  }
+  let next = 1;
+  return final.map((step) => {
+    if (!isRecord(step) || step.id !== undefined) return step;
+    while (taken.has(`f${next}`)) next += 1;
+    taken.add(`f${next}`);
+    return { id: `f${next}`, ...step };
+  });
+}
+
 /** A rule list as the tree it stands for: rule *n*'s *no* is rule *n+1*, the last one's *otherwise*. */
 function treeOfRules(raw: Record<string, unknown>): unknown {
   if (!Array.isArray(raw.rules)) return raw;
@@ -326,20 +354,23 @@ export function parseStrategyDefinition(text: string): PricingStrategyDoc {
   if (!isRecord(raw)) throw invalidRequest('"definition" must be a JSON object.');
   let root: unknown;
   if ("rules" in raw || "otherwise" in raw) {
-    if (!Object.keys(raw).every((k) => k === "rules" || k === "otherwise")) {
-      throw invalidRequest('A rule list holds only "rules" and "otherwise".');
+    if (!Object.keys(raw).every((k) => k === "rules" || k === "otherwise" || k === "final")) {
+      throw invalidRequest('A rule list holds only "rules", "otherwise" and "final".');
     }
     if (raw.otherwise === undefined) {
       throw invalidRequest('A rule list needs an "otherwise" leaf: what to do when no rule matches.');
     }
     root = treeOfRules(raw);
   } else {
-    if (raw.v !== 1 || !Object.keys(raw).every((k) => k === "v" || k === "root")) {
-      throw invalidRequest('"definition" is neither a rule list (`rules`, `otherwise`) nor a tree (`v`: 1, `root`).');
+    const tree = (raw.v === 1 || raw.v === 2) && Object.keys(raw).every((k) => k === "v" || k === "root" || k === "final");
+    if (!tree || (raw.v === 1 && "final" in raw)) {
+      throw invalidRequest('"definition" is neither a rule list (`rules`, `otherwise`) nor a tree (`v`: 2, `root`, `final`).');
     }
     root = raw.root;
   }
-  const parsed = parsePricingStrategy({ v: 1, root: withIds(root) });
+  // Left out, the floor every strategy had before final steps existed (#3033).
+  const final = "final" in raw ? raw.final : [{ kind: "not-below", figure: "minimum" }];
+  const parsed = parsePricingStrategy({ v: 2, root: withIds(root), final: finalWithIds(final, root) });
   if (!parsed.ok) throw invalidRequest(`The strategy cannot be saved: ${parsed.error}`);
   return parsed.doc;
 }

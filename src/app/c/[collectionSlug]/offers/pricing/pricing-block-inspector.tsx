@@ -12,6 +12,8 @@ import {
   swapPricingBranches,
   type PricingBranch,
 } from "@/lib/pricing-strategy-edit";
+import { PRICING_FINAL_BLOCK_ID } from "@/lib/pricing-strategy-tree";
+import { PricingFinalSteps } from "./pricing-final-steps";
 import { LeafEditor, RuleQuestions } from "./pricing-rules-view";
 import { CAP, LINK_BUTTON } from "./pricing-styles";
 
@@ -46,6 +48,18 @@ export function PricingBlockInspector({
   onChange: Change;
   onSelect: (id: string | null) => void;
 }) {
+  if (blockId === PRICING_FINAL_BLOCK_ID) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
+        <p style={CAP}>Selected block · Finally</p>
+        <PricingFinalSteps doc={doc} onChange={onChange} />
+        <p style={NOTE}>
+          Run in order on every price a block builds, whichever way the offer went; an offer left as it is skips them.
+          A later step has the last word where two pull different ways.
+        </p>
+      </div>
+    );
+  }
   const node = findPricingNode(doc, blockId);
   if (!node) return null;
   const canAdd = canAddPricingQuestionBlock(doc);
@@ -122,7 +136,7 @@ export function PricingBlockInspector({
       {node.type === "price" ? (
         <p style={NOTE}>
           An amount is in the offer’s currency. A cut by a percentage is at least 0.01, so the price really is lower.
-          Whatever is built here is raised to the Minimum price by the last block.
+          Whatever is built here then goes through the strategy’s final steps, in the last block.
         </p>
       ) : (
         <p style={NOTE}>An offer that ends here keeps the price it has, or stays without one.</p>

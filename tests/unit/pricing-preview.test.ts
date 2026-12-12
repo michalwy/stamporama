@@ -129,7 +129,8 @@ describe("pricingPreviewRows", () => {
 
   it("says so when a rule leaves the offer as it is", () => {
     const doc: PricingStrategyDoc = {
-      v: 1,
+      v: 2,
+      final: [],
       root: {
         type: "if",
         id: "a",
@@ -199,5 +200,16 @@ describe("pricingPreviewRequests", () => {
       pricingPreviewRequests(rows, new Set(["o2", "o6", "o3"])).map((r) => r.offerId),
       ["o1", "o4", "o7"]
     );
+  });
+});
+
+describe("a price under the platform's minimum (#3033)", () => {
+  it("says so on a row whose strategy has no floor, and says when the floor raised one", () => {
+    const floorless: PricingStrategyDoc = { ...starter(), final: [] };
+    const facts = new Map<string, PreviewFacts>([["o1", read({ minimum: "0.60" })]]);
+    const [below] = pricingPreviewRows(floorless, [offer(1)], facts, { onlyUnpriced: false });
+    assert.deepEqual([below.price, below.notes], ["0.53", [{ kind: "below", text: "Below Minimum 0.60" }]]);
+    const [raised] = pricingPreviewRows(starter(), [offer(1)], facts, { onlyUnpriced: false });
+    assert.deepEqual([raised.price, raised.notes], ["0.60", [{ kind: "raised", text: "0.53 raised to Minimum" }]]);
   });
 });
