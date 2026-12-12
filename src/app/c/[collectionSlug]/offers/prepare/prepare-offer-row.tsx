@@ -96,9 +96,11 @@ export const PrepareOfferRow = forwardRef<
     market: { status: MarketReadStatus; assistantPresent: string | null; onRead: () => void };
     /** Whether the meta line names the offer's state — on the Listing screen's Both tab (#2811). */
     showState?: boolean;
-    /** The row's own actions, in a column after the price (#2811): List on the platform, Mark ready,
-     *  Kit…, Publish…, ⋮. */
+    /** The row's own actions, in a column after the price (#2811): Kit…, Publish…, ⋮ on a Ready row
+     *  (List on and Mark ready are the bar's since #3077). */
     actions?: React.ReactNode;
+    /** The actions column's width, the same on every row so the price strips line up. */
+    actionsWidth?: string;
     /** Drawn under the row, outside its click target — the Assistant's report on this offer. */
     below?: React.ReactNode;
     /** Drawn in place of the ready gate's reasons — the Price review tab's line on a live offer
@@ -115,7 +117,7 @@ export const PrepareOfferRow = forwardRef<
     onOpenItems?: () => void;
   }
 >(function PrepareOfferRow(
-  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, below, status, onLinkAll, onFillCatalogue, onOpenItems },
+  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, actionsWidth = "11rem", below, status, onLinkAll, onFillCatalogue, onOpenItems },
   ref
 ) {
   const auction = isAuctionListing(offer.listingType);
@@ -338,7 +340,7 @@ export const PrepareOfferRow = forwardRef<
                 alignItems: "flex-end",
                 gap: "0.375rem",
                 flexShrink: 0,
-                width: "11rem",
+                width: actionsWidth,
               }}
             >
               {actions}

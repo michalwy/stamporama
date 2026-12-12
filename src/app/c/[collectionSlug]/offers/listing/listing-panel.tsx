@@ -55,7 +55,7 @@ import {
   useAssistantHandoff,
   useAssistantPresence,
 } from "../assistant-handoff";
-import { AssistantOutcome, ListViaAssistantButton } from "../assistant-listing";
+import { AssistantOutcome } from "../assistant-listing";
 import { ActivateOfferDialog, type PublishTarget } from "../activate-offer-dialog";
 import { ListingKitWindow } from "./listing-kit-window";
 import { ApplyPricingDialog } from "./apply-pricing-dialog";
@@ -1898,20 +1898,17 @@ export function ListingPanel({
                       onLinkAll={() => void walk.enqueue(offer, { now: true })}
                       onFillCatalogue={() => void openFill(offer)}
                       onOpenItems={() => setItemsFor(offer)}
+                      // Only a Ready row has actions of its own (#3077): none on the Preparing tab, and a
+                      // narrow column where Ready rows can show, so the freed width goes to the row.
+                      actionsWidth={reviewTab ? undefined : "8.5rem"}
                       actions={
                         reviewTab ? (
                           <PriceReviewRowActions offer={offer} collectionSlug={collectionSlug} />
-                        ) : (
+                        ) : tab === "preparing" ? undefined : (
                         <ListingRowActions
                           offer={offer}
                           collectionSlug={collectionSlug}
-                          platformModule={platforms.find((p) => p.id === offer.platformId)?.platformModule ?? null}
-                          assistantPresent={assistantPresent}
-                          running={handoff?.offerId === offer.id && !!handoffRunning}
-                          busy={queue.busy || (!!handoffRunning && handoff?.offerId !== offer.id)}
                           isPending={isPending}
-                          onList={() => listViaAssistant(offer)}
-                          onMarkReady={() => markReady([offer])}
                           onKit={() => setKitFor(offer)}
                           onPublish={() => {
                             setActionError(undefined);
@@ -2131,26 +2128,6 @@ const NOTICE: React.CSSProperties = {
   fontSize: "0.8125rem",
 };
 
-const ROW_BTN: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "0.25rem",
-  fontSize: "0.75rem",
-  fontWeight: 600,
-  padding: "0.1875rem 0.625rem",
-  borderRadius: "0.375rem",
-  border: "1px solid var(--color-border-strong)",
-  color: "var(--color-text-secondary)",
-  background: "var(--color-bg-elevated)",
-  cursor: "pointer",
-  whiteSpace: "nowrap",
-};
-const ROW_PRIMARY: React.CSSProperties = {
-  ...ROW_BTN,
-  borderColor: "var(--color-accent)",
-  color: "var(--color-accent)",
-  background: "var(--color-accent-soft)",
-};
 const ROW_LINK: React.CSSProperties = {
   padding: 0,
   border: "none",
@@ -2163,85 +2140,46 @@ const ROW_LINK: React.CSSProperties = {
 };
 
 /**
- * A row's own actions (#2811): **List on <platform>** where the platform has a listing module — from
- * Preparing too, judged by what the offer's screen judges it by (#554): a price and no ready-gate
- * reason but the photos, which the click generates; **Mark ready** on a Preparing row; and on a Ready
- * row **Kit…**, **Publish…** and the ⋮ (Open offer, Back to preparing), as Bulk listing's card had.
+ * A row's own actions (#2811): on a Ready row **Kit…**, **Publish…** and the ⋮ (Open offer, Back to
+ * preparing), as Bulk listing's card had — for a platform listed by hand. A Preparing row has none:
+ * *List on <platform>* and *Mark ready* are the bar's, over the ticked rows — one row is one tick
+ * (the owner, 2026-12-12: nobody lists row by row, #3077). The column is drawn on every row all the
+ * same, so the price strips stay aligned on the Both tab.
  */
 function ListingRowActions({
   offer,
   collectionSlug,
-  platformModule,
-  assistantPresent,
-  running,
-  busy,
   isPending,
-  onList,
-  onMarkReady,
   onKit,
   onPublish,
   onSendBack,
 }: {
   offer: PrepareOffer;
   collectionSlug: string;
-  platformModule: string | null;
-  assistantPresent: string | null;
-  running: boolean;
-  busy: boolean;
   isPending: boolean;
-  onList: () => void;
-  onMarkReady: () => void;
   onKit: () => void;
   onPublish: () => void;
   onSendBack: () => void;
 }) {
-  const ready = offer.state === "ready";
-  const blockerCount = listingBlockerCount(offer);
-  const photoGap = offer.readyBlockers.some(isPhotoReadinessBlocker);
+  if (offer.state !== "ready") return null;
   const menu: RowAction[] = [
     { key: "open", label: "Open offer", icon: "open", href: `/c/${collectionSlug}/offers/${offer.id}` },
-    ...(ready
-      ? [{ key: "preparing", label: "Back to preparing", icon: "revert" as const, disabled: isPending, onSelect: onSendBack }]
-      : []),
+    { key: "preparing", label: "Back to preparing", icon: "revert", disabled: isPending, onSelect: onSendBack },
   ];
   return (
-    <>
-      <ListViaAssistantButton
-        platformModule={platformModule}
-        present={assistantPresent}
-        blockerCount={blockerCount}
-        generatesPhotos={photoGap}
-        marksReady={!ready}
-        busy={busy}
-        running={running}
-        disabled={isPending || offer.readyAfterPhotos}
-        label={`List on ${offer.platformName}`}
-        style={ROW_PRIMARY}
-        onStart={onList}
-      />
-      {!ready && (
-        <Tooltip content="Mark this offer ready. Missing or out-of-date photos are generated first, and it turns ready once they are done.">
-          <button type="button" onClick={onMarkReady} disabled={isPending || offer.readyAfterPhotos} style={ROW_BTN}>
-            <Icon name="check" size="sm" /> Mark ready
-          </button>
-        </Tooltip>
-      )}
-      {ready && (
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <Tooltip content="The posting kit — title, price, description, private note and photos, each to copy">
-            <button type="button" onClick={onKit} style={ROW_LINK}>
-              Kit…
-            </button>
-          </Tooltip>
-          <Tooltip content="Mark this offer live and record its listing URL" align="end">
-            <button type="button" onClick={onPublish} disabled={isPending} style={ROW_LINK}>
-              Publish…
-            </button>
-          </Tooltip>
-          <RowActionsMenu actions={menu} ariaLabel="Offer actions" />
-        </div>
-      )}
-    </>
+    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+      <Tooltip content="The posting kit — title, price, description, private note and photos, each to copy">
+        <button type="button" onClick={onKit} style={ROW_LINK}>
+          Kit…
+        </button>
+      </Tooltip>
+      <Tooltip content="Mark this offer live and record its listing URL" align="end">
+        <button type="button" onClick={onPublish} disabled={isPending} style={ROW_LINK}>
+          Publish…
+        </button>
+      </Tooltip>
+      <RowActionsMenu actions={menu} ariaLabel="Offer actions" />
+    </div>
   );
 }
 

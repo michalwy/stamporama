@@ -2366,22 +2366,20 @@ Each row shows:
 
 ### Listing an offer from its row
 
-- **⚡ List on <platform>** (on a platform the [Assistant](assistant.md) can list on, such as Colnect)
-  opens the platform's sale form in a new tab, filled in from the offer — the same as
-  [List via Assistant](#list-via-assistant) on the offer's own screen. On a **Preparing** row it first
-  generates any missing photos and marks the offer ready, so you can go from pricing straight to the
-  form. It stops before the platform's **Save**: you check the form and press Save yourself. Once you
-  do, the marketplace's tab closes, the offer turns **Active**, and the row leaves the list, so the next
-  offer is right there. It is disabled, with the reason in its hover, while something other than the
-  photos stands in the way.
-- **Mark ready** (a Preparing row) moves the offer to Ready, generating missing photos first — the same
-  as **Mark ready** for the ticked offers.
-- **Kit…** (a Ready row) opens the offer's [posting kit](#the-posting-kit) in a window, for a platform
+A row has no **List on** or **Mark ready** button of its own: nobody lists row by row, so those live
+in the bar above the list. To list a single offer, **tick its row** and press **⚡ List on <platform> (1)**
+in the bar (or **Mark ready (1)** under **More**); it does exactly what it does for many — see
+[Acting on several offers](#acting-on-several-offers). A **Ready** row keeps the actions for a
+listing you make by hand:
+
+- **Kit…** opens the offer's [posting kit](#the-posting-kit) in a window, for a platform
   you fill in by hand.
-- **Publish…** (a Ready row) marks the offer live and records its listing address, for a listing you
+- **Publish…** marks the offer live and records its listing address, for a listing you
   posted yourself — see [Publishing](#publishing).
-- **⋮** (a Ready row) — **Open offer**, or **Back to preparing** (see
+- **⋮** — **Open offer**, or **Back to preparing** (see
   [When something turns out to be missing](#when-something-turns-out-to-be-missing)).
+
+On the **Preparing** tab the rows have no action column at all, so the title and figures get the room.
 
 The Assistant's report on a run — what it filled and what it skipped — appears under the row.
 
@@ -2536,8 +2534,8 @@ while no strategy is saved); **Mark ready**, **Check covers**, **Regenerate phot
   missing it generates them first, and the offer turns ready once they are done — the row says so while
   it waits. An offer that cannot be marked ready stays ticked and is named under the bar with the
   reason.
-- **⚡ List on <platform> (N)** lists the ticked offers **one after another**, each as its row's own
-  **List on …** would: a Preparing one gets its photos and is marked ready on the way, and the
+- **⚡ List on <platform> (N)** lists the ticked offers **one after another** — tick a single row to list
+  just that one: a Preparing one gets its photos and is marked ready on the way, and the
   platform's form opens filled in. **The next form opens only after you have pressed Save on the
   platform** for the one before — nothing is ever submitted for you. A line above the rows follows
   the queue (*#4541: Waiting for you to save it on the platform · 3 queued · 2 listed*), each row says
@@ -2825,7 +2823,7 @@ ready with them in place, and opens the form. What still
 disables it is the rest of that list: a stamp with no item-ID, a condition the platform has no grade
 for, sets that are not interchangeable, a text over the platform's cap. Those are yours to fix, and
 **Mark ready**'s own hint is where they are listed. The [Listing](#listing-an-offer-from-its-row)
-screen's **List on …** does the same from a Preparing row.
+screen's **List on …** in its bar does the same for ticked Preparing rows.
 
 ### Update via Assistant
 
