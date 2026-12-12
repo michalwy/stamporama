@@ -757,6 +757,14 @@ for you: *a checklist of the watermark Y stamps of this issue*, *a checklist of 
   row's badge shows and the one a new stamp joins. The checklists it names take the places they held
   among themselves, in the order named, and every one it leaves out stays where it was — so naming
   only the standard ones leaves each specialised one in its place;
+- **change many checklists in one go** — up to fifty at a time, new ones and changes to existing
+  ones: names, names in your other languages, type, stamps put on and taken off, or a checklist's
+  whole content at once. It first asks what the changes **would** do, without writing anything, and
+  can show you; then it makes them. Each checklist is changed completely or not at all — one it cannot
+  change (a stamp of another issue on an issue's own checklist, say) is left exactly as it was, with
+  the reason, and the others still go through. It is also told when a stamp it put on a checklist is
+  now on two checklists of the same type of one issue, and when a stamp it took off is on no checklist
+  at all any more — worth a look, but nothing is refused for it;
 - **delete a checklist no album prints.** One that an album prints is refused, and the assistant is
   told which albums — take it out of them first, or delete it yourself on the screen, where the
   confirmation says what it takes with it.

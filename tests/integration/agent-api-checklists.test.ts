@@ -92,6 +92,7 @@ const CHECKLIST_OPERATIONS = [
   "POST /checklists/{checklist_id}/order set_checklist_order",
   "POST /checklists/{checklist_id}/order/follow-issue follow_issue_order",
   "POST /checklists/order order_checklists",
+  "POST /checklists/batch update_checklists",
   "DELETE /checklists/{checklist_id} delete_checklist",
 ];
 
@@ -522,7 +523,7 @@ describe("checklists through the agent API (#1512)", () => {
       await ok<ListResponse<AgentChecklist>>(readOnlyToken, "GET", "/checklists");
     });
 
-    it("publishes exactly these checklist operations, eight of them writing", () => {
+    it("publishes exactly these checklist operations, nine of them writing", () => {
       const checklist = OPERATIONS.filter((op) => /^\/checklists(\/|$)/.test(op.path)).map(
         (op) => `${op.method} ${op.path} ${op.name}`
       );
@@ -538,6 +539,7 @@ describe("checklists through the agent API (#1512)", () => {
           "remove_checklist_stamps",
           "set_checklist_order",
           "update_checklist",
+          "update_checklists",
         ]
       );
     });

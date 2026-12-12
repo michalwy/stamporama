@@ -476,46 +476,59 @@ export function defaultChecklistName(issueName: string | null): string {
 export async function createChecklist(
   ownerId: string,
   collectionId: string,
-  input: {
-    issueId: string | null;
-    name: string;
-    translations?: TranslationValueMap;
-    /** Standard unless the collector chose otherwise (#1617). */
-    kind?: ChecklistKind;
-  }
+  input: ChecklistCreateInput
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
+  return prisma.$transaction((tx) => createChecklistIn(tx, collectionId, input));
+}
+
+/** What a new checklist is made of: {@link createChecklist}'s input. */
+export interface ChecklistCreateInput {
+  issueId: string | null;
+  name: string;
+  translations?: TranslationValueMap;
+  /** Standard unless the collector chose otherwise (#1617). */
+  kind?: ChecklistKind;
+}
+
+/**
+ * {@link createChecklist} on the caller's transaction, for a caller that has authorized the
+ * collection and writes several checklists in one transaction — `update_checklists` (#3106).
+ */
+export async function createChecklistIn(
+  tx: DbTransaction,
+  collectionId: string,
+  input: ChecklistCreateInput
+): Promise<string> {
   const name = input.name.trim();
   if (!name) throw new Error("A checklist needs a name.");
   if (input.issueId) {
-    const issue = await prisma.issue.findFirst({
+    const issue = await tx.issue.findFirst({
       where: { id: input.issueId, collectionId },
       select: { id: true },
     });
     if (!issue) throw new Error("Issue not found.");
   }
-  const last = await prisma.checklist.findFirst({
+  const last = await tx.checklist.findFirst({
     where: { collectionId, issueId: input.issueId },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
   });
-  return prisma.$transaction(async (tx) => {
-    const created = await tx.checklist.create({
-      data: {
-        collectionId,
-        issueId: input.issueId,
-        name,
-        kind: input.kind ?? DEFAULT_CHECKLIST_KIND,
-        // An issue's checklist follows the issue's order from the start (#2208); one spanning
-        // issues has no issue to follow.
-        ownOrder: input.issueId === null,
-        sortOrder: (last?.sortOrder ?? -1) + 1,
-      },
-      select: { id: true },
-    });
-    await syncChecklistTranslations(tx, created.id, input.translations);
-    return created.id;
+  const created = await tx.checklist.create({
+    data: {
+      collectionId,
+      issueId: input.issueId,
+      name,
+      kind: input.kind ?? DEFAULT_CHECKLIST_KIND,
+      // An issue's checklist follows the issue's order from the start (#2208); one spanning
+      // issues has no issue to follow.
+      ownOrder: input.issueId === null,
+      sortOrder: (last?.sortOrder ?? -1) + 1,
+    },
+    select: { id: true },
   });
+  await syncChecklistTranslations(tx, created.id, input.translations);
+  return created.id;
 }
 
 /** Rename a checklist, and write its translations when the form carried them (#1308). Languages the
@@ -530,15 +543,24 @@ export async function renameChecklist(
 ): Promise<void> {
   const collectionId = await resolveChecklistCollection(checklistId);
   await assertCollectionOwner(ownerId, collectionId);
+  await prisma.$transaction((tx) => renameChecklistIn(tx, checklistId, name, translations, kind));
+}
+
+/** {@link renameChecklist} on the caller's transaction, the collection already authorized (#3106). */
+export async function renameChecklistIn(
+  tx: DbTransaction,
+  checklistId: string,
+  name: string,
+  translations?: TranslationValueMap,
+  kind?: ChecklistKind
+): Promise<void> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error("A checklist needs a name.");
-  await prisma.$transaction(async (tx) => {
-    await tx.checklist.update({
-      where: { id: checklistId },
-      data: { name: trimmed, ...(kind !== undefined ? { kind } : {}) },
-    });
-    await syncChecklistTranslations(tx, checklistId, translations);
+  await tx.checklist.update({
+    where: { id: checklistId },
+    data: { name: trimmed, ...(kind !== undefined ? { kind } : {}) },
   });
+  await syncChecklistTranslations(tx, checklistId, translations);
 }
 
 /** Make a checklist standard or specialised (#1617) — its editor, the Checklists screen and the
@@ -609,12 +631,22 @@ export async function setChecklistStamps(
 ): Promise<void> {
   const collectionId = await resolveChecklistCollection(checklistId);
   await assertCollectionOwner(ownerId, collectionId);
+  await prisma.$transaction((tx) => setChecklistStampsIn(tx, collectionId, checklistId, stampIds));
+}
+
+/** {@link setChecklistStamps} on the caller's transaction, the collection already authorized (#3106). */
+export async function setChecklistStampsIn(
+  tx: DbTransaction,
+  collectionId: string,
+  checklistId: string,
+  stampIds: string[]
+): Promise<void> {
   const wanted = [...new Set(stampIds)];
   const valid =
     wanted.length === 0
       ? []
       : (
-          await prisma.stamp.findMany({
+          await tx.stamp.findMany({
             where: { id: { in: wanted }, collectionId },
             select: { id: true },
           })
@@ -626,30 +658,28 @@ export async function setChecklistStamps(
   //
   // On a checklist following its issue (#2208) the ones just ticked take their places in the issue's
   // order instead, which the sync below writes.
-  const before = await prisma.checklistStamp.findMany({
+  const before = await tx.checklistStamp.findMany({
     where: { checklistId },
     select: { stampId: true, sortOrder: true },
   });
-  const kept = new Set(valid);
+  const validSet = new Set(valid);
   const held = new Set(before.map((r) => r.stampId));
   const ordered = [
-    ...orderedChecklistStampIds(before).filter((id) => kept.has(id)),
-    ...valid.filter((id) => !held.has(id)),
+    ...orderedChecklistStampIds(before).filter((id) => validSet.has(id)),
+    ...wanted.filter((id) => validSet.has(id) && !held.has(id)),
   ];
-  const { issueId } = await prisma.checklist.findUniqueOrThrow({
+  const { issueId } = await tx.checklist.findUniqueOrThrow({
     where: { id: checklistId },
     select: { issueId: true },
   });
-  await prisma.$transaction(async (tx) => {
-    await tx.checklistStamp.deleteMany({ where: { checklistId } });
-    if (ordered.length > 0) {
-      await tx.checklistStamp.createMany({
-        data: ordered.map((stampId, i) => ({ checklistId, stampId, sortOrder: i })),
-        skipDuplicates: true,
-      });
-    }
-    await syncChecklistsToIssueOrder(tx, [issueId]);
-  });
+  await tx.checklistStamp.deleteMany({ where: { checklistId } });
+  if (ordered.length > 0) {
+    await tx.checklistStamp.createMany({
+      data: ordered.map((stampId, i) => ({ checklistId, stampId, sortOrder: i })),
+      skipDuplicates: true,
+    });
+  }
+  await syncChecklistsToIssueOrder(tx, [issueId]);
 }
 
 /**
@@ -730,28 +760,64 @@ async function appendChecklistStamps(
   stampIds: string[],
   valid: ReadonlySet<string>
 ): Promise<number> {
+  if (stampIds.length === 0) return 0;
+  return prisma.$transaction((tx) => appendChecklistStampsIn(tx, checklistId, stampIds, valid));
+}
+
+async function appendChecklistStampsIn(
+  tx: DbTransaction,
+  checklistId: string,
+  stampIds: string[],
+  valid: ReadonlySet<string>
+): Promise<number> {
   const wanted = [...new Set(stampIds)];
   if (wanted.length === 0) return 0;
-  return prisma.$transaction(async (tx) => {
-    const before = await tx.checklistStamp.findMany({
-      where: { checklistId },
-      select: { stampId: true, sortOrder: true },
-    });
-    const held = new Set(before.map((r) => r.stampId));
-    const joining = wanted.filter((id) => valid.has(id) && !held.has(id));
-    if (joining.length === 0) return 0;
-    const last = before.reduce((max, r) => Math.max(max, r.sortOrder), -1);
-    await tx.checklistStamp.createMany({
-      data: joining.map((stampId, i) => ({ checklistId, stampId, sortOrder: last + 1 + i })),
-      skipDuplicates: true,
-    });
-    const { issueId } = await tx.checklist.findUniqueOrThrow({
-      where: { id: checklistId },
-      select: { issueId: true },
-    });
-    await syncChecklistsToIssueOrder(tx, [issueId]);
-    return joining.length;
+  const before = await tx.checklistStamp.findMany({
+    where: { checklistId },
+    select: { stampId: true, sortOrder: true },
   });
+  const held = new Set(before.map((r) => r.stampId));
+  const joining = wanted.filter((id) => valid.has(id) && !held.has(id));
+  if (joining.length === 0) return 0;
+  const last = before.reduce((max, r) => Math.max(max, r.sortOrder), -1);
+  await tx.checklistStamp.createMany({
+    data: joining.map((stampId, i) => ({ checklistId, stampId, sortOrder: last + 1 + i })),
+    skipDuplicates: true,
+  });
+  const { issueId } = await tx.checklist.findUniqueOrThrow({
+    where: { id: checklistId },
+    select: { issueId: true },
+  });
+  await syncChecklistsToIssueOrder(tx, [issueId]);
+  return joining.length;
+}
+
+/**
+ * The two adds on the caller's transaction, the collection already authorized (#3106): an issue's
+ * own checklist admits only that issue's stamps ({@link addStampsToIssueChecklist}), one spanning
+ * issues any stamp of the collection ({@link addStampsToSpanningChecklist}). Returns how many joined.
+ */
+export async function addStampsToChecklistIn(
+  tx: DbTransaction,
+  collectionId: string,
+  checklist: { id: string; issueId: string | null },
+  stampIds: string[]
+): Promise<number> {
+  const wanted = [...new Set(stampIds)];
+  if (wanted.length === 0) return 0;
+  const valid = new Set(
+    checklist.issueId === null
+      ? (
+          await tx.stamp.findMany({ where: { id: { in: wanted }, collectionId }, select: { id: true } })
+        ).map((s) => s.id)
+      : (
+          await tx.issueMember.findMany({
+            where: { issueId: checklist.issueId, stampId: { in: wanted } },
+            select: { stampId: true },
+          })
+        ).map((m) => m.stampId)
+  );
+  return appendChecklistStampsIn(tx, checklist.id, wanted, valid);
 }
 
 /** What would go with a checklist if it were deleted (#1416): the albums it is an entry of, whose

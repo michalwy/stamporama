@@ -34,13 +34,18 @@ import {
   type AgentNamedStamp,
   type AgentUnfoundStamp,
 } from "../checklist-reads";
-import { invalidRequest, notFound } from "../errors";
+import { invalidRequest, isApiError, notFound } from "../errors";
 import { listResponse, parseListWindow, type ListResponse } from "../list";
-import { optionalBoolean, optionalString, requiredString, stringList } from "../params";
+import { optionalBoolean, optionalString, parseParameters, requiredString, stringList } from "../params";
+import { checkBatchSize, countStatuses, parseLineFields, refused, type BatchRefusal } from "../batch";
+import { runChecklistUpdates } from "../../checklist-updates";
+import { checklistRefusalSentence, type ChecklistUpdate } from "../../checklist-update-rules";
+import type { ChecklistKind } from "../../checklist-kind";
+import type { TranslationValueMap } from "../../translations";
 import { resolveCatalogStrings } from "./catalog";
 import { CLEAR_NAMES_PARAMETER, NAMES_PARAMETER, translationWrites } from "./catalog-edits";
 import { collectionPath, loadCollectionHeader, type CollectionHeader } from "./reads-shared";
-import { loadStampLabels, resolveStampRefs, stampNoOf } from "./stamp-refs";
+import { loadStampLabels, resolveStampRefs, resolveStampRefsEach, stampNoOf } from "./stamp-refs";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
 import {
   CHECKLIST_TYPE_MEANING,
@@ -804,4 +809,310 @@ export const deleteChecklistOperation: Operation = {
   ],
   result: { kind: "object", description: "`deleted`, the checklist's id and name, and `stampsKept`, how many stamps it held — every one still in the catalogue." },
   handler: async (context, params) => deleteChecklistFromParams(context, params),
+};
+
+// ── Many at once: update_checklists (#3106) ────────────────────────────────
+
+// **Up to fifty checklist changes in one call, each the single tools' statement and nothing more**:
+// a new checklist with its stamps (`create_checklist` + `add_checklist_stamps`), or a change to one —
+// its name, translations and type (`update_checklist`), stamps added and taken off
+// (`add_checklist_stamps`, `remove_checklist_stamps`) or its whole content (`set`). The rules and the
+// writes are `checklist-updates.ts`', the core a file import of checklists reuses; this operation
+// reads the entries, resolves their stamps once over the whole call, and names the stamps in the
+// answer. **Without `apply` it is a preview** and writes nothing. **An entry is written whole or not
+// at all, and a refused one stops nothing** (`batch.ts`). A stamp is named in the answer as its short
+// number with its first catalogue number (`st 123 (Mi 12a)`), which every tool accepts back — the
+// call is for large reworks, and a full stamp record per stamp would cost the agent's context what the
+// call saves it.
+
+export const MAX_CHECKLIST_UPDATES = 50;
+
+const CHECKLIST_UPDATE_EXAMPLE =
+  '"checklist_id=ck1\\nname=Basic set\\nadd=Mi 101\\nadd=Mi 102\\nremove=st 345", or a new one "issue_id=is1\\nname=Imperforate\\nstamps=Mi 101B"';
+
+const STAMP_REF_SPELLING = "a stamp id, its short number (`st 123`) or a catalogue number naming only it (`Mi 123a`)";
+
+const CHECKLIST_UPDATE_FIELDS: readonly ParameterSpec[] = [
+  { name: "checklist_id", in: "body", type: "string", required: false, description: "The checklist to change." },
+  { name: "issue_id", in: "body", type: "string", required: false, description: "The issue a new checklist belongs to." },
+  { name: "spanning", in: "body", type: "boolean", required: false, description: "true for a new checklist spanning issues." },
+  { name: "name", in: "body", type: "string", required: false, description: "The checklist's name in the collection's own language." },
+  NAMES_PARAMETER,
+  CLEAR_NAMES_PARAMETER,
+  checklistTypeParameter("body", `Its type: ${CHECKLIST_TYPE_MEANING}.`),
+  { name: "stamps", in: "body", type: "string[]", required: false, description: "A new checklist's stamps." },
+  { name: "add", in: "body", type: "string[]", required: false, description: "Stamps to put on." },
+  { name: "remove", in: "body", type: "string[]", required: false, description: "Stamps to take off." },
+  { name: "set", in: "body", type: "string[]", required: false, description: "The whole new content." },
+];
+
+/** An entry read, before its stamps are resolved. */
+type ReadEntry =
+  | { ok: false; reason: string; accepted?: readonly string[] }
+  | {
+      ok: true;
+      kind: "create" | "change";
+      checklistId: string | null;
+      issueId: string | null;
+      name: string | null;
+      translations: TranslationValueMap | undefined;
+      type: ChecklistKind | null;
+      stamps: string[] | null;
+      add: string[] | null;
+      remove: string[] | null;
+      set: string[] | null;
+    };
+
+const listOrNull = (params: ParsedParams, name: string): string[] | null =>
+  params[name] === undefined ? null : [...stringList(params, name)];
+
+async function readChecklistUpdate(context: OperationContext, entry: string): Promise<ReadEntry> {
+  const fields = parseLineFields(entry, CHECKLIST_UPDATE_FIELDS, CHECKLIST_UPDATE_EXAMPLE);
+  if (!fields.ok) return { ok: false, reason: fields.reason };
+  try {
+    const params = parseParameters(CHECKLIST_UPDATE_FIELDS, { path: {}, query: new URLSearchParams(), body: fields.body });
+    const checklistId = optionalString(params, "checklist_id");
+    const issueId = optionalString(params, "issue_id");
+    const spanning = optionalBoolean(params, "spanning");
+    const read = {
+      checklistId,
+      issueId,
+      name: optionalString(params, "name"),
+      translations: await translationWrites(context, params),
+      type: checklistTypeParam(params),
+      stamps: listOrNull(params, "stamps"),
+      add: listOrNull(params, "add"),
+      remove: listOrNull(params, "remove"),
+      set: listOrNull(params, "set"),
+    };
+    if (checklistId !== null) {
+      if (issueId !== null || spanning !== null || read.stamps !== null) {
+        return {
+          ok: false,
+          reason:
+            "An entry with `checklist_id` changes that checklist: it takes no `issue_id`, `spanning` or `stamps`. Put stamps on it with `add` or `set`; leave `checklist_id` out to make a new one.",
+        };
+      }
+      return { ok: true, kind: "change", ...read };
+    }
+    if (read.add !== null || read.remove !== null || read.set !== null) {
+      return {
+        ok: false,
+        reason: "A new checklist's stamps are `stamps`; `add`, `remove` and `set` change one named by `checklist_id`.",
+      };
+    }
+    if (read.name === null) {
+      return { ok: false, reason: `A new checklist needs a \`name\`. Write it as ${CHECKLIST_UPDATE_EXAMPLE}.` };
+    }
+    if ((issueId !== null) === (spanning === true)) {
+      return {
+        ok: false,
+        reason:
+          "A new checklist names its issue with `issue_id`, or says `spanning=true` for one spanning issues — one of the two. To change a checklist, name it with `checklist_id`.",
+      };
+    }
+    return { ok: true, kind: "create", ...read };
+  } catch (err) {
+    if (isApiError(err)) return { ok: false, reason: err.message, ...(err.accepted ? { accepted: err.accepted } : {}) };
+    throw err;
+  }
+}
+
+/** One entry of `update_checklists`, answered. Stamps are `st 123 (Mi 12a)`. */
+export type AgentChecklistUpdateAnswer =
+  | {
+      readonly index: number;
+      readonly status: "created" | "updated" | "unchanged";
+      readonly checklistId?: string;
+      readonly name: string;
+      readonly changed?: readonly string[];
+      readonly added: readonly string[];
+      readonly removed: readonly string[];
+      readonly notOnChecklist?: readonly string[];
+      readonly notFound?: readonly { readonly entry: string; readonly reason: string }[];
+    }
+  | BatchRefusal;
+
+export type AgentChecklistUpdateWarning =
+  | {
+      readonly warning: "on_two_checklists";
+      readonly stamp: string;
+      readonly type: ChecklistKind;
+      readonly issueId?: string;
+      readonly checklists: readonly { readonly checklistId?: string; readonly name: string; readonly entry?: number }[];
+    }
+  | { readonly warning: "on_no_checklist"; readonly stamp: string };
+
+export interface AgentChecklistUpdates {
+  readonly applied: boolean;
+  readonly created: number;
+  readonly updated: number;
+  readonly unchanged: number;
+  readonly refused: number;
+  readonly entries: readonly AgentChecklistUpdateAnswer[];
+  readonly warnings: readonly AgentChecklistUpdateWarning[];
+}
+
+export async function updateChecklistsFromParams(
+  context: OperationContext,
+  params: ParsedParams
+): Promise<AgentChecklistUpdates> {
+  const entries = stringList(params, "entries");
+  checkBatchSize(entries, "entries", MAX_CHECKLIST_UPDATES, "entry", CHECKLIST_UPDATE_EXAMPLE);
+  const apply = optionalBoolean(params, "apply") ?? false;
+
+  const read = await Promise.all(entries.map((entry) => readChecklistUpdate(context, entry)));
+  const refs = read.flatMap((r) => (r.ok ? [...(r.stamps ?? []), ...(r.add ?? []), ...(r.remove ?? []), ...(r.set ?? [])] : []));
+  const resolved = await resolveStampRefsEach(context, refs);
+
+  const answers = new Map<number, AgentChecklistUpdateAnswer>();
+  const notFoundOf = new Map<number, { entry: string; reason: string }[]>();
+  const updates: ChecklistUpdate[] = [];
+  const entryOf: number[] = [];
+  for (const [index, r] of read.entries()) {
+    if (!r.ok) {
+      answers.set(index, refused(index, r.reason, r.accepted));
+      continue;
+    }
+    // A stamp put on a checklist must be named exactly, as `add_checklist_stamps` refuses; one taken
+    // off that names nothing is reported, as `remove_checklist_stamps` does.
+    const strict = (list: string[] | null): string[] | undefined | { reason: string; accepted?: string[] } => {
+      if (list === null) return undefined;
+      const ids: string[] = [];
+      for (const ref of list) {
+        const answer = resolved.get(ref.trim());
+        if (!answer || !("stampId" in answer)) {
+          return answer ?? { reason: `"${ref}" names no stamp: send ${STAMP_REF_SPELLING}.` };
+        }
+        ids.push(answer.stampId);
+      }
+      return ids;
+    };
+    const stamps = strict(r.stamps);
+    const add = strict(r.add);
+    const set = strict(r.set);
+    const failed = [stamps, add, set].find((x): x is { reason: string; accepted?: string[] } => x !== undefined && !Array.isArray(x));
+    if (failed) {
+      answers.set(index, refused(index, `${failed.reason} Nothing of this entry was written.`, failed.accepted));
+      continue;
+    }
+    const remove: string[] = [];
+    for (const ref of r.remove ?? []) {
+      const answer = resolved.get(ref.trim());
+      if (answer && "stampId" in answer) remove.push(answer.stampId);
+      else notFoundOf.set(index, [...(notFoundOf.get(index) ?? []), { entry: ref, reason: answer?.reason ?? "It names no stamp." }]);
+    }
+    const common = {
+      ...(r.name !== null ? { name: r.name } : {}),
+      ...(r.translations ? { translations: r.translations } : {}),
+      ...(r.type !== null ? { type: r.type } : {}),
+    };
+    updates.push(
+      r.kind === "create"
+        ? { kind: "create", issueId: r.issueId, name: r.name ?? "", ...common, stampIds: (stamps as string[] | undefined) ?? [] }
+        : {
+            kind: "change",
+            checklistId: r.checklistId!,
+            ...common,
+            ...(add !== undefined ? { add: add as string[] } : {}),
+            ...(r.remove !== null ? { remove } : {}),
+            ...(set !== undefined ? { set: set as string[] } : {}),
+          }
+    );
+    entryOf.push(index);
+  }
+
+  const result =
+    updates.length > 0
+      ? await runChecklistUpdates(context.ownerId, context.collectionId, updates, { apply })
+      : { applied: apply, outcomes: [], warnings: [] };
+
+  const stampIds = new Set<string>();
+  for (const outcome of result.outcomes) {
+    if (outcome.status === "refused") {
+      if ("stampIds" in outcome.refusal) for (const id of outcome.refusal.stampIds) stampIds.add(id);
+    } else {
+      for (const id of [...outcome.added, ...outcome.removed, ...outcome.notOnChecklist]) stampIds.add(id);
+    }
+  }
+  for (const warning of result.warnings) stampIds.add(warning.stampId);
+  const labels = await loadStampLabels(context, [...stampIds]);
+  const label = (stampId: string) => {
+    const found = labels.get(stampId);
+    if (!found) return stampId;
+    return found.catalogNumbers[0] ? `st ${found.stampNo} (${found.catalogNumbers[0]})` : `st ${found.stampNo}`;
+  };
+
+  for (const outcome of result.outcomes) {
+    const index = entryOf[outcome.index];
+    if (outcome.status === "refused") {
+      const named = "stampIds" in outcome.refusal ? outcome.refusal.stampIds.map(label) : undefined;
+      answers.set(index, refused(index, checklistRefusalSentence(outcome.refusal, label), named));
+      continue;
+    }
+    const notFound = notFoundOf.get(index);
+    answers.set(index, {
+      index,
+      status: outcome.status,
+      ...(outcome.checklistId ? { checklistId: outcome.checklistId } : {}),
+      name: outcome.name,
+      ...(outcome.changed.length > 0 ? { changed: outcome.changed } : {}),
+      added: outcome.added.map(label),
+      removed: outcome.removed.map(label),
+      ...(outcome.notOnChecklist.length > 0 ? { notOnChecklist: outcome.notOnChecklist.map(label) } : {}),
+      ...(notFound ? { notFound } : {}),
+    });
+  }
+
+  const answered = entries.map((_, index) => answers.get(index)!);
+  return {
+    applied: result.applied,
+    ...countStatuses(answered, ["created", "updated", "unchanged", "refused"] as const),
+    entries: answered,
+    warnings: result.warnings.map((warning) =>
+      warning.warning === "on_no_checklist"
+        ? { warning: warning.warning, stamp: label(warning.stampId) }
+        : {
+            warning: warning.warning,
+            stamp: label(warning.stampId),
+            type: warning.type,
+            ...(warning.issueId ? { issueId: warning.issueId } : {}),
+            checklists: warning.checklists.map((c) => ({
+              ...(c.checklistId ? { checklistId: c.checklistId } : {}),
+              name: c.name,
+              ...(c.entry !== undefined ? { entry: entryOf[c.entry] } : {}),
+            })),
+          }
+    ),
+  };
+}
+
+export const updateChecklistsOperation: Operation = {
+  name: "update_checklists",
+  method: "POST",
+  path: "/checklists/batch",
+  description: `Create and change up to ${MAX_CHECKLIST_UPDATES} checklists in one call — one call instead of a \`create_checklist\`, \`update_checklist\`, \`add_checklist_stamps\` and \`remove_checklist_stamps\` per checklist. **Without \`apply: true\` nothing is written**: the call answers what it would do — preview first, then send the same entries with \`apply: true\`. Entries run in the order sent, so a later one sees what an earlier one did. **Each entry is written whole or not at all, and a refused entry does not stop the others.** An entry is a field per line, \`name=value\`; a list field (\`names\`, \`clear_names\`, \`stamps\`, \`add\`, \`remove\`, \`set\`) takes one value a line, its line repeated. A **new** checklist: \`issue_id\` (or \`spanning=true\` for one spanning issues), \`name\`, and optionally \`names\`, \`type\` and \`stamps\`. A **change**: \`checklist_id\`, and optionally \`name\`, \`names\`, \`clear_names\`, \`type\`, and \`add\` / \`remove\` — or \`set\`, the checklist's whole new content, alone. The single tools' rules hold: an issue's own checklist holds only that issue's stamps, and a stamp put on one (\`stamps\`, \`add\`, \`set\`) that is not, or that names no single stamp, refuses the entry; a stamp to take off that is not on it, or names nothing, is reported and the rest still go. Stamps joining keep the checklist's order rule: appended in the order sent, or in the issue's order on a checklist following it; \`set_checklist_order\` sets an order. The answer **warns, without refusing**, when a stamp the call put on a checklist is on two checklists of one type of the same issue (or two spanning ones), and when a stamp it took off is now on no checklist at all.`,
+  writes: true,
+  parameters: [
+    {
+      name: "entries",
+      in: "body",
+      type: "string[]",
+      required: true,
+      description: `One checklist per entry, at most ${MAX_CHECKLIST_UPDATES}, a field per line as \`name=value\`: ${CHECKLIST_UPDATE_EXAMPLE}. A stamp is ${STAMP_REF_SPELLING}; \`names\` is \`language: name\` per line, \`clear_names\` a language; \`type\` is \`standard\` or \`specialised\`.`,
+    },
+    {
+      name: "apply",
+      in: "body",
+      type: "boolean",
+      required: false,
+      description: "True to write. Left out or false, the call is a preview and writes nothing.",
+    },
+  ],
+  result: {
+    kind: "object",
+    description:
+      "`applied` (false on a preview), the counts `created`, `updated`, `unchanged` and `refused`, and `entries` in the order sent, each with its `index` and `status` — on a preview, what `apply` would do. `created`, `updated` or `unchanged` carries `checklistId` (absent for one a preview would create), `name`, `changed` (its own fields the entry changed: `name`, `names`, `type`), `added` and `removed` — stamps as `st 123 (Mi 12a)`, which every tool takes back — and, where there are any, `notOnChecklist` (stamps to take off it did not hold) and `notFound` (entries to take off naming no stamp, with the reason). `refused` carries the `reason`, and the stamps it names in `accepted`; nothing of that entry was written. `warnings`: `on_two_checklists` — a `stamp` the call put on a checklist, now on `checklists` (each `checklistId`, `name`, and `entry` for one this call creates) of one `type` of the same issue (`issueId`), or two spanning ones; `on_no_checklist` — a `stamp` the call took off that is now on no checklist at all, so it counts towards nothing.",
+  },
+  handler: async (context, params) => updateChecklistsFromParams(context, params),
 };
