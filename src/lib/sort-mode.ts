@@ -278,20 +278,117 @@ export function reconcileSortSession(queue: readonly string[], s: SortSession): 
   return { pile, skipped, history, current };
 }
 
-/** What the browser keeps per order: the session and the order chosen (the owner, 2026-12-11). */
+// ── The session log and its summary (#3026) ──────────────────────────────────────────────────────
+
+/** One copy a Store filed, with the photo its thumbnail is drawn from. */
+export interface SortLogCopy {
+  id: string;
+  photoId: string | null;
+}
+
+/** One Store of a Sort mode session: when, where to, and which copies. */
+export interface SortLogEntry {
+  at: string;
+  locationId: string;
+  /** The ref written, trimmed; "" for none. */
+  ref: string;
+  copies: SortLogCopy[];
+}
+
+/** The copies of a session that went onto one ref. */
+export interface SortSummaryRef {
+  ref: string;
+  copies: SortLogCopy[];
+}
+
+/** One location a session filed into, its refs in reading order and the blank ref last. */
+export interface SortSummaryLocation {
+  locationId: string;
+  count: number;
+  refs: SortSummaryRef[];
+}
+
+/** Where a session's stamps went (#3026): the refs it filled, grouped by location. */
+export interface SortSummary {
+  startedAt: string | null;
+  endedAt: string | null;
+  stores: number;
+  count: number;
+  refCount: number;
+  locations: SortSummaryLocation[];
+}
+
+function compareRefs(a: string, b: string): number {
+  if (!a || !b) return a ? -1 : b ? 1 : 0;
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+}
+
+/** Fold a session's log into its summary. A copy filed twice in one session — stored, sent back to
+ *  sorting, stored again — counts once, where it was filed last, which is where it sits. Locations
+ *  keep the order they were first filed into; refs are matched ignoring case, as a card is read. */
+export function summarizeSortLog(log: readonly SortLogEntry[]): SortSummary {
+  const last = new Map<string, { locationId: string; ref: string; copy: SortLogCopy }>();
+  for (const entry of log) {
+    for (const copy of entry.copies) {
+      last.delete(copy.id);
+      last.set(copy.id, { locationId: entry.locationId, ref: entry.ref.trim(), copy });
+    }
+  }
+  const locations = new Map<string, Map<string, SortSummaryRef>>();
+  for (const { locationId, ref, copy } of last.values()) {
+    let refs = locations.get(locationId);
+    if (!refs) locations.set(locationId, (refs = new Map()));
+    const key = ref.toLocaleLowerCase();
+    const row = refs.get(key);
+    if (row) row.copies.push(copy);
+    else refs.set(key, { ref, copies: [copy] });
+  }
+  const out: SortSummaryLocation[] = [...locations].map(([locationId, refs]) => {
+    const rows = [...refs.values()].sort((a, b) => compareRefs(a.ref, b.ref));
+    return { locationId, count: rows.reduce((n, r) => n + r.copies.length, 0), refs: rows };
+  });
+  return {
+    startedAt: log[0]?.at ?? null,
+    endedAt: log.at(-1)?.at ?? null,
+    stores: log.length,
+    count: last.size,
+    refCount: out.reduce((n, l) => n + l.refs.length, 0),
+    locations: out,
+  };
+}
+
+/** What the browser keeps per order: the session, the order chosen (the owner, 2026-12-11) and the
+ *  session's Stores (#3026), until *Finish session*. */
 export interface StoredSortMode {
   order: SortModeOrder;
   session: SortSession;
+  log: SortLogEntry[];
 }
 
 function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
+function parseSortLog(value: unknown): SortLogEntry[] {
+  if (!Array.isArray(value)) return [];
+  const out: SortLogEntry[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") continue;
+    const e = raw as Record<string, unknown>;
+    if (typeof e.at !== "string" || typeof e.locationId !== "string" || !Array.isArray(e.copies)) continue;
+    const copies = e.copies
+      .filter((c): c is Record<string, unknown> => !!c && typeof c === "object" && typeof (c as SortLogCopy).id === "string")
+      .map((c) => ({ id: c.id as string, photoId: typeof c.photoId === "string" ? c.photoId : null }));
+    if (copies.length === 0) continue;
+    out.push({ at: e.at, locationId: e.locationId, ref: typeof e.ref === "string" ? e.ref : "", copies });
+  }
+  return out;
+}
+
 /** Read back what {@link StoredSortMode} wrote — tolerant of a missing, older or hand-edited entry,
  *  which reads as a fresh round in card order. */
 export function parseStoredSortMode(raw: string | null): StoredSortMode {
-  if (!raw) return { order: "card", session: EMPTY_SORT_SESSION };
+  if (!raw) return { order: "card", session: EMPTY_SORT_SESSION, log: [] };
   try {
     const v = JSON.parse(raw) as Record<string, unknown>;
     const s = (v.session ?? {}) as Record<string, unknown>;
@@ -312,8 +409,9 @@ export function parseStoredSortMode(raw: string | null): StoredSortMode {
         history,
         current: typeof s.current === "string" ? s.current : null,
       },
+      log: parseSortLog(v.log),
     };
   } catch {
-    return { order: "card", session: EMPTY_SORT_SESSION };
+    return { order: "card", session: EMPTY_SORT_SESSION, log: [] };
   }
 }

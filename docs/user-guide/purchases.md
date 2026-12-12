@@ -3282,6 +3282,21 @@ Nothing is written until you press Store. The pile, what you skipped and the ord
 browser** for the order, so closing the window or reloading the page loses nothing; a copy stored or
 changed elsewhere in the meantime simply drops out of the round.
 
+#### The session summary: counting what you stored
+
+Once something is stored, **Summary · N stored** in the header shows where this session's stamps
+went, and the summary comes up on its own when the round is through. It counts the stamps, refs and
+locations, then lists **one block per location and one row per ref**: **Stored now** is what this
+session put on the ref, **On the ref** everything that sits on it now, earlier sessions included —
+the number you will count on the strip. *▸ thumbnails* under a ref shows the stamps put on it;
+click one to see it large and go through the others with ← →.
+
+**Print** opens the same list as a sheet with an empty **Counted** box per ref, for the pen; tick
+**With thumbnails** to print the pictures under each ref too. **Back to sorting** goes on with the
+round. **Finish session** empties the list once you have counted — it changes nothing in the
+collection — and the next Store starts a new session. Until then the list is kept in the browser
+with the rest of Sort mode, so you can count tomorrow what you sorted tonight.
+
 ### Closing a lot
 
 When a lot is fully sorted, **Close lot** runs the cost allocation: the lot's pool is
