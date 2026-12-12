@@ -268,6 +268,8 @@ With no strategy saved yet, the bar shows a link to the **Pricing strategies** s
 
 One line per ticked offer:
 
+- **Open** — **Details** opens the offer's own screen, and **Colnect ↗** (the platform's name) its
+  listing once it is up; both open in a new tab, so the preview stays as it is.
 - **Now** — the price the offer has; **New** — the price the strategy gives; **Change** — how far it
   moves (*new* for an offer that had no price).
 - **Decided by** — the rule that set it, as a chip with its number in the rule list. Each rule keeps
@@ -329,6 +331,11 @@ The window sorts the offers into three groups:
   the period starts again.
 - **Skipped** — the offer cannot be reviewed yet; the line says why, usually that its Colnect read is
   older than its due date.
+
+Each line has the same **Open** links as Apply pricing's. Besides the groups and the **Rules** line,
+two filters narrow the list: **Every result** picks one *Result* line (*Skipped — Colnect read before
+due date…*, *Keep — within 10%*, *Update — first place changes*, each with its count), and **Any
+change** shows only the offers whose price **goes down** or **goes up**.
 
 **Update N prices · mark M reviewed** writes them. An updated price is not sent to Colnect: the offer
 shows under **Needs action** and you update the listing with **Update via Assistant**. **Mark
