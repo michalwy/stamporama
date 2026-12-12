@@ -1336,13 +1336,16 @@ When a buyer wins lots and then never pays, **cancel** the sale rather than dele
 sale's screen, **⋮ → Cancel sale…** — offered while the sale is *Ordered*, *Paid* or *Packed*; a
 parcel already sent is a return, not a cancellation.
 
-The dialog lists the **offers the sale closed** and asks, for each, whether it goes **back to
-active** (the listing is still up, or you will put it back) or is **withdrawn**. *Back to active* is
-chosen to start with. With more than one offer, the heading row has **All back to active** and
-**All withdrawn**, which set every offer at once; a single offer can still be changed after. While
-the offers differ, neither is selected. Sets on no offer, and sets of an offer that still had others
-to sell, are simply released. You can give a **reason** — it starts as *Not paid* — and it is shown on the
-cancelled sale.
+The dialog lists the **offers the sale closed**, one line each, and asks, for each, whether it goes
+**back to active** (the listing is still up, or you will put it back) or is **withdrawn**. *Back to
+active* is chosen to start with; a withdrawn offer's line turns light red, so the exceptions stand
+out. A long title is cut short — hover it to read it whole. The dialog keeps one height however many
+offers there are: the list scrolls on its own. With more than one offer, **Set all** above the list
+sets every offer at once; a single offer can still be changed after. While the offers differ,
+neither half of it is lit. The footer counts what will happen, such as *23 back to active ·
+2 withdrawn*. Sets on no offer, and sets of an offer that still had others to sell, are simply
+released. You can give a **reason** — it starts as *Not paid* — and it is shown on the cancelled
+sale.
 
 Cancelling releases exactly what deleting does:
 
