@@ -2116,6 +2116,9 @@ model CatalogVendor {
   collectionId String
   name         String
   abbreviation String
+  // The manual factor every book of this vendor inherits while it has none of its own (#3049) —
+  // catalogue ÷ realised, as on `CatalogName.manualFactor`. Null is no factor. CHECK > 0.
+  manualFactor Decimal? @db.Decimal(6, 2)
 
   collection            Collection             @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   catalogNames          CatalogName[]

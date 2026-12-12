@@ -9,7 +9,9 @@ observations as well as from the collector's own lots. **Amended by
 [ADR-0064](0064-markets-and-anchoring.md) §4** (#1634): only from datapoints sold in a market anchoring
 their own stamp's area. **Amended in place by #1828** (§2, §9): the catalogue is a bucket of the
 ladder, and each catalogue can carry a manual factor that stands in for `bidFallbackPercent` ahead of
-the collection bucket. **Amended in place by #2460** (§1): the market median is brought to today's
+the collection bucket. **Amended in place by #3049** (§2): a vendor's manual factor is inherited by
+its books that have none, and the collection bucket is asked only for a stamp read in no catalogue.
+**Amended in place by #2460** (§1): the market median is brought to today's
 money by the stamp's price trend before it anchors a line.
 
 ## Context
@@ -106,9 +108,9 @@ specific bucket that holds at least `MIN_RATIO_SAMPLE = 3` of them; otherwise th
 | 2 | area × condition | primary area and condition |
 | 3 | area | primary area |
 | 4 | catalogue | the catalogue the catalogue value was read in (#1828) |
-| 5 | the catalogue's manual factor | `CatalogName.manualFactor`, when set — a stated figure, not a bucket |
-| 6 | collection | every ratio recorded |
-| 7 | `bidFallbackPercent` | nothing learned, and no manual factor for the catalogue |
+| 5 | the catalogue's manual factor | `CatalogName.manualFactor`, else its vendor's `CatalogVendor.manualFactor` (#3049) — a stated figure, not a bucket |
+| 6 | collection | every ratio recorded — **only for a stamp read in no catalogue** (#3049) |
+| 7 | `bidFallbackPercent` | nothing learned, and no manual factor for the catalogue or its vendor |
 
 Condition drops out before area deliberately, which reverses what one might expect. The catalogue
 *already* prices condition — an MNH and a used figure for the same stamp are different catalogue
@@ -139,6 +141,17 @@ exactly the blur the catalogue bucket removes. The ratio itself is still learned
 factor is reached only while the catalogue's own results are too few, and the catalogue settings show
 the factor learned from those results, with its `n`, beside it. Every surface naming a bucket names
 this rung as the collector's own estimate, never as evidence — as it does `fallback`.
+
+**A vendor's factor is its books' default, and the collection bucket never crosses catalogues** (#3049,
+decided with the collector on 2026-12-12). A factor set on the vendor (Michel ÷ 10) is used for every
+book of that vendor that has none of its own; a book's own factor wins, and the label names the vendor
+the factor came from (`Michel / Deutschland — your factor from Michel, catalogue ÷ 10`). The collection
+bucket is skipped for a stamp read in a catalogue: a collection whose results are nearly all Fischer
+would otherwise give a Michel value Fischer's overstatement, several times too high. Such a stamp goes
+from its catalogue's results to the factor (book, then vendor) to `bidFallbackPercent`, which every
+surface — the Listing row and the *Apply pricing* preview included — marks as policy, not evidence,
+so the collector is told to set a factor. Learned results are **not** pooled across a vendor's books
+(the collector rejected that rung the same day): results stay per book.
 
 **A split lot counts once per bucket.** ADR-0022 §3 splits a mixed lot's hammer price pro-rata by
 catalogue value, which means every line of that lot has, *by construction*, the same market ÷

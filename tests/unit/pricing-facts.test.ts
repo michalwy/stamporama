@@ -262,6 +262,13 @@ describe("pricingFactsOf", () => {
     assert.equal("estimatedPartial" in pricingFactsOf(row({ suggestedPrice: "0.80", estimatePartial: partial })), false);
   });
 
+  it("flags an Estimated resting on the fallback percentage (#3049)", () => {
+    const source = { level: "fallback" as const, bucketLabel: "No recorded results", bucketCount: 1, ratio: 1, n: 0 };
+    assert.equal(pricingFactsOf(row({ suggestedPrice: "1.00", suggestedEstimate: { source } })).estimatedFallback, true);
+    const learned = { ...source, level: "area" as const, n: 5 };
+    assert.equal("estimatedFallback" in pricingFactsOf(row({ suggestedPrice: "1.00", suggestedEstimate: { source: learned } })), false);
+  });
+
   it("holds nothing for a figure the row does not have", () => {
     const facts = pricingFactsOf(row({ platformMinimumPrice: null }));
     assert.deepEqual(facts.figures, {

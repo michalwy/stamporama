@@ -326,6 +326,8 @@ describe("pricing strategies (#2951)", () => {
         isSet: false,
         // One other offer is too few to tell an outlying lowest (#3039).
         colnectStamps: [{ lowest: "0.90", othersMedian: null }],
+        // Nothing recorded and no factor: Estimated is the fallback percentage, and says so (#3049).
+        estimatedFallback: true,
       });
       assert.deepEqual(singleRow.colnectCoverage, { priced: 1, of: 1 });
       assert.ok(singleRow.colnectReadAt);

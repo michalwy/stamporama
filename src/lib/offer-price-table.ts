@@ -76,7 +76,21 @@ export interface EstimateSource {
   ratio: number | null;
   /** The one bucket's `n`; zero when there were several, or at a stated rung. */
   n: number;
+  /** Copies behind the figure whose ratio is the collection's fallback percentage (#3049) — nothing
+   *  learned and no manual factor for their catalogue. Absent reads as none. */
+  fallbackCopies?: number;
 }
+
+/** True when some of an estimate rests on the fallback percentage (#3049): policy, not evidence, and
+ *  the collector is told to set a factor for the catalogue. */
+export function restsOnFallback(source: EstimateSource): boolean {
+  return source.level === "fallback" || (source.fallbackCopies ?? 0) > 0;
+}
+
+/** What the warning on a fallback-based Estimated says (#3049), on the row's hover and in Apply
+ *  pricing's preview. */
+export const FALLBACK_ESTIMATE_HINT =
+  "Estimated rests on the collection's fallback percentage: this catalogue has too few recorded results and no manual factor, and results from other catalogues are never used. Set a manual factor for the catalogue or its vendor in Settings → Catalogs.";
 
 /**
  * The source as one line — `Polska Ludowa, MNH · 34% · n = 6`. The two stated rungs say they are
@@ -153,6 +167,7 @@ export function estimateSets(
   let valuedSets = 0;
   let partialSets = 0;
   let copies = 0;
+  let fallbackCopies = 0;
   const buckets = new Map<string, CopyEstimateInput>();
   const catalogues = new Set<string>();
   sets.forEach((set, i) => {
@@ -166,6 +181,7 @@ export function estimateSets(
       catalogueSum += copy.catalogueBase;
       buckets.set(bucketKey(copy), copy);
       if (copy.catalogueName !== null) catalogues.add(copy.catalogueName);
+      if (copy.level === "fallback") fallbackCopies++;
     }
     copies += set.length;
     valuedSets++;
@@ -185,6 +201,7 @@ export function estimateSets(
       bucketCount: buckets.size,
       ratio: only?.ratio ?? null,
       n: only?.n ?? 0,
+      fallbackCopies,
     },
   };
 }

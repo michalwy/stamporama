@@ -109,6 +109,9 @@ export interface PricingFacts {
   /** Set while Estimated is missing because only some of the offer's stamps have one (#3047) — what
    *  the skip then says. */
   estimatedPartial?: { estimatedCopies: number; copies: number } | null;
+  /** Estimated rests, at least in part, on the collection's fallback percentage (#3049) — policy, not
+   *  evidence. Said on the preview; the strategy prices from it as from any Estimated. */
+  estimatedFallback?: boolean;
 }
 
 // ── The document ───────────────────────────────────────────────────────────────────────────────────

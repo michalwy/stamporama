@@ -242,6 +242,21 @@ describe("per-set catalogue value + cost (#378)", () => {
     assert.equal(detail.estimatePartial, null);
   });
 
+  // #3049: a vendor's factor reaches every book of it that has none of its own.
+  it("estimates an offer at catalogue ÷ the vendor's factor, naming the vendor", async () => {
+    await prisma.catalogVendor.updateMany({ where: { collectionId }, data: { manualFactor: 10 } });
+    forgetRealizationRatios();
+    try {
+      const detail = await offerWithSets([[priced], [pricedNoCost]]);
+      assert.equal(detail.suggestedPrice, "2.50");
+      assert.equal(detail.suggestedEstimate?.source.level, "catalogue-factor");
+      assert.match(detail.suggestedEstimate?.source.bucketLabel ?? "", /your factor from Michel, catalogue ÷ 10$/);
+    } finally {
+      await prisma.catalogVendor.updateMany({ where: { collectionId }, data: { manualFactor: null } });
+      forgetRealizationRatios();
+    }
+  });
+
   it("leaves out what does not exist: no estimate over unpriced copies, no market without results", async () => {
     const detail = await offerWithSets([[unpriced]]);
     assert.equal(detail.suggestedPrice, null);

@@ -117,7 +117,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
               onSaved={onSaved(true)}
               onCancelNew={sel.cancelAdding}
             >
-              <CatalogNameFields isNew />
+              <CatalogNameFields isNew vendorName={pane.vendor.name} vendorFactor={pane.vendor.manualFactor} />
             </DetailForm>
           ) : pane.kind === "new-edition" ? (
             <DetailForm
@@ -158,6 +158,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
               <VendorFields
                 defaultName={pane.node.vendor.name}
                 defaultAbbreviation={pane.node.vendor.abbreviation}
+                defaultManualFactor={pane.node.vendor.manualFactor}
               />
             </DetailForm>
           ) : pane.node.level === "name" ? (
@@ -189,6 +190,8 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
                 defaultName={pane.node.name.name}
                 defaultCurrency={pane.node.name.currency}
                 defaultManualFactor={pane.node.name.manualFactor}
+                vendorName={pane.node.vendor.name}
+                vendorFactor={pane.node.vendor.manualFactor}
                 learnedFactor={pane.node.name.learnedFactor}
               />
             </DetailForm>
@@ -272,10 +275,12 @@ function AddChildButton({ onClick, children }: { onClick: () => void; children: 
 function VendorFields({
   defaultName,
   defaultAbbreviation,
+  defaultManualFactor,
   isNew,
 }: {
   defaultName?: string;
   defaultAbbreviation?: string;
+  defaultManualFactor?: string | null;
   isNew?: boolean;
 }) {
   return (
@@ -303,6 +308,21 @@ function VendorFields({
           />
         </div>
       </div>
+      {/* The vendor's factor (#3049): said once for all its books, each of which may set its own. */}
+      <div>
+        <LabelWithError htmlFor="f-vendor-factor">Manual factor</LabelWithError>
+        <TextInput
+          id="f-vendor-factor"
+          name="manualFactor"
+          defaultValue={defaultManualFactor ? formatCatalogueFactor(Number(defaultManualFactor)) : ""}
+          placeholder="e.g. 10"
+          inputMode="decimal"
+          style={{ ...INPUT_STYLE, maxWidth: "8rem" }}
+        />
+        <FieldNote>
+          Catalogue ÷ realised price for every catalogue of this vendor that has no factor of its own.
+        </FieldNote>
+      </div>
     </Fields>
   );
 }
@@ -311,15 +331,21 @@ function CatalogNameFields({
   defaultName,
   defaultCurrency,
   defaultManualFactor,
+  vendorName,
+  vendorFactor,
   learnedFactor,
   isNew,
 }: {
   defaultName?: string;
   defaultCurrency?: string;
   defaultManualFactor?: string | null;
+  /** The vendor's factor, which a book with none inherits (#3049). */
+  vendorName?: string;
+  vendorFactor?: string | null;
   learnedFactor?: CatalogNameData["learnedFactor"];
   isNew?: boolean;
 }) {
+  const inherited = vendorFactor ? formatCatalogueFactor(Number(vendorFactor)) : null;
   return (
     <Fields>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 8rem", gap: "0.75rem" }}>
@@ -359,11 +385,17 @@ function CatalogNameFields({
           id="f-name-factor"
           name="manualFactor"
           defaultValue={defaultManualFactor ? formatCatalogueFactor(Number(defaultManualFactor)) : ""}
-          placeholder="e.g. 10"
+          placeholder={inherited ? `${inherited} from ${vendorName}` : "e.g. 10"}
           inputMode="decimal"
           style={{ ...INPUT_STYLE, maxWidth: "8rem" }}
         />
-        <FieldNote>Catalogue ÷ realised price, used while this catalogue has too few results of its own.</FieldNote>
+        <FieldNote>
+          Catalogue ÷ realised price, used while this catalogue has too few results of its own.
+          {inherited &&
+            (defaultManualFactor
+              ? ` Overrides ${vendorName}'s ${inherited}.`
+              : ` Blank uses ${vendorName}'s factor, ${inherited}.`)}
+        </FieldNote>
       </div>
       {learnedFactor && (
         <DetailFacts

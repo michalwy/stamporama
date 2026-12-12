@@ -42,8 +42,10 @@ export async function createCatalogVendorAction(
   const abbreviation = ((formData.get("abbreviation") as string | null) ?? "").trim();
   if (!name) return { status: "error", message: "Name is required." };
   if (!abbreviation) return { status: "error", message: "Abbreviation is required." };
+  const manualFactor = parseCatalogueFactor((formData.get("manualFactor") as string | null) ?? "");
+  if (manualFactor === "invalid") return { status: "error", message: MANUAL_FACTOR_ERROR };
   try {
-    await createCatalogVendor(session.user.id, collectionId, { name, abbreviation });
+    await createCatalogVendor(session.user.id, collectionId, { name, abbreviation, manualFactor });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to create vendor. Please try again." };
@@ -59,8 +61,10 @@ export async function updateCatalogVendorAction(
   const abbreviation = ((formData.get("abbreviation") as string | null) ?? "").trim();
   if (!name) return { status: "error", message: "Name is required." };
   if (!abbreviation) return { status: "error", message: "Abbreviation is required." };
+  const manualFactor = parseCatalogueFactor((formData.get("manualFactor") as string | null) ?? "");
+  if (manualFactor === "invalid") return { status: "error", message: MANUAL_FACTOR_ERROR };
   try {
-    await updateCatalogVendor(session.user.id, vendorId, { name, abbreviation });
+    await updateCatalogVendor(session.user.id, vendorId, { name, abbreviation, manualFactor });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update vendor. Please try again." };

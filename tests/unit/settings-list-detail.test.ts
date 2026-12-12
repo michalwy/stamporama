@@ -78,6 +78,7 @@ describe("settings list beside detail (#1471)", () => {
         id: "v1",
         name: "Michel",
         abbreviation: "Mi",
+        manualFactor: null,
         catalogNames: [
           {
             id: "n1",
@@ -91,7 +92,7 @@ describe("settings list beside detail (#1471)", () => {
           },
         ],
       },
-      { id: "v2", name: "Fischer", abbreviation: "Fi", catalogNames: [] },
+      { id: "v2", name: "Fischer", abbreviation: "Fi", manualFactor: null, catalogNames: [] },
     ];
 
     it("lists every level in the order the tree draws it", () => {

@@ -12,6 +12,7 @@ import {
   type MarketHeadlineItem,
   type OfferColnectMarket,
 } from "./colnect-market-rules";
+import { restsOnFallback, type EstimateSource } from "./offer-price-table";
 import { hasPrice, isAuctionListing, type OfferListingType } from "./offer-rules";
 import type { ColnectPricingState, ColnectStampSpread, PricingFacts } from "./pricing-strategy";
 
@@ -25,6 +26,8 @@ export interface PricingFactsSource {
   suggestedPrice: string | null;
   /** No Estimated because only some stamps have one (#3047). Absent reads as none. */
   estimatePartial?: { estimatedCopies: number; copies: number } | null;
+  /** What Estimated rests on (#1829); only its source is read, for a fallback (#3049). */
+  suggestedEstimate?: { source: EstimateSource } | null;
   marketPrice: { amount: string } | null;
   costPrice: string | null;
   /** Null on an offer that is not on Colnect. */
@@ -158,6 +161,10 @@ export function pricingFactsOf(offer: PricingFactsSource): PricingFacts & { coln
     // Only where Estimated is missing because some stamps have none (#3047) — the skip then says so.
     ...(offer.suggestedPrice === null && offer.estimatePartial
       ? { estimatedPartial: { estimatedCopies: offer.estimatePartial.estimatedCopies, copies: offer.estimatePartial.copies } }
+      : {}),
+    // Only where Estimated rests on the fallback percentage (#3049) — the preview warns of it.
+    ...(offer.suggestedPrice !== null && offer.suggestedEstimate && restsOnFallback(offer.suggestedEstimate.source)
+      ? { estimatedFallback: true }
       : {}),
   };
 }

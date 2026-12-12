@@ -18,8 +18,9 @@
 //   2. area × condition
 //   3. area
 //   4. catalogue                      every ratio read against the same catalogue (#1828)
-//   5. the catalogue's manual factor  the collector's own estimate, `CatalogName.manualFactor`
-//   6. collection                     every ratio recorded
+//   5. the catalogue's manual factor  the collector's own estimate, `CatalogName.manualFactor`, else
+//                                     its vendor's, `CatalogVendor.manualFactor` (#3049)
+//   6. collection                     every ratio recorded — only for a stamp read in no catalogue
 //   7. `bidFallbackPercent` (#508)    nothing has been learned yet
 //
 // **The catalogue is a bucket because catalogues overstate by different amounts** (#1828): a Michel
@@ -29,7 +30,15 @@
 // catalogue bucket, narrower. **The manual factor sits before the collection bucket**, decided with
 // the collector: placed after it, three results from any catalogue would silence every manual factor
 // and bring back the very blur the bucket removes. It is a stated estimate, not evidence, and is
-// named as such wherever the bucket is.
+// named as such wherever the bucket is. **A book with no factor inherits its vendor's** (#3049, the
+// owner 2026-12-12): Michel ÷ 10 is said once for every Michel book; a book's own factor wins.
+//
+// **The collection bucket never carries a ratio across catalogues** (#3049, the owner 2026-12-12). A
+// stamp read in a catalogue with neither results of its own nor a factor goes to the fallback, never
+// to the collection's median: a collection whose results are nearly all Fischer would otherwise price
+// a Michel value at Fischer's overstatement, several times too high. The rung stays for a stamp read
+// in no catalogue, which has nothing better. Learned results are **not** pooled across a vendor's
+// books — the owner rejected that rung the same day; results stay per book.
 //
 // **Condition drops out before area on purpose.** The catalogue already prices condition — MNH and
 // used are different catalogue entries — so the market ÷ catalogue ratio is comparatively stable
@@ -141,6 +150,9 @@ export interface ResolvedRatio {
   /** The window the period bucket used, inclusive; null at every other level. */
   fromYear: number | null;
   toYear: number | null;
+  /** At `catalogue-factor`, the vendor whose factor the book inherited (#3049) — absent when the
+   *  factor is the book's own. */
+  factorVendor?: string;
 }
 
 /** Median of a non-empty list: the middle value, or the mean of the two middle ones. */
@@ -175,6 +187,19 @@ export function isUsableFactor(factor: number | null): factor is number {
   return factor !== null && Number.isFinite(factor) && factor > 0;
 }
 
+/**
+ * The factor the ladder applies for a book (#3049): its own, else its vendor's, with the vendor named
+ * when the factor is inherited. A book's own factor wins even where the vendor has one.
+ */
+export function effectiveCatalogueFactor(
+  book: number | null,
+  vendor: { name: string; factor: number | null }
+): { factor: number | null; inheritedFrom: string | null } {
+  if (isUsableFactor(book)) return { factor: book, inheritedFrom: null };
+  if (isUsableFactor(vendor.factor)) return { factor: vendor.factor, inheritedFrom: vendor.name };
+  return { factor: null, inheritedFrom: null };
+}
+
 /** True when an observation is usable at all. A non-finite ratio is arithmetic on a missing figure,
  * and a ratio of zero is a hammer price of nothing — neither says anything about what a stamp
  * fetches. */
@@ -192,7 +217,11 @@ export function isUsableRatio(ratio: number): boolean {
  * nothing silently changes meaning.
  *
  * `catalogueFactor` is the subject's catalogue's manual factor (#1828), *catalogue ÷ realised* as
- * the collector typed it, or null for none; it is applied as its inverse.
+ * the collector typed it, or null for none; it is applied as its inverse. `factorVendor` names the
+ * vendor it was inherited from (#3049), null when it is the book's own.
+ *
+ * The collection bucket is asked only for a subject read in no catalogue (#3049): a ratio learned in
+ * other catalogues says nothing about how far this one overstates.
  *
  * `observations` is every ratio the collection has recorded, unfiltered: each bucket is a narrowing
  * of it, and the broadest one is the whole list.
@@ -201,7 +230,8 @@ export function resolveRealizationRatio(
   subject: RatioSubject,
   observations: RatioObservation[],
   fallbackPercent: number,
-  catalogueFactor: number | null = null
+  catalogueFactor: number | null = null,
+  factorVendor: string | null = null
 ): ResolvedRatio {
   const usable = observations.filter((o) => isUsableRatio(o.ratio));
 
@@ -234,7 +264,8 @@ export function resolveRealizationRatio(
     { level: "area", observations: inArea },
     { level: "catalogue", observations: inCatalogue },
     { level: "catalogue-factor" },
-    { level: "collection", observations: usable },
+    // Only where no catalogue is known: otherwise the median would be other catalogues' (#3049).
+    { level: "collection", observations: subject.catalogNameId === null ? usable : null },
   ];
 
   for (const rung of ladder) {
@@ -248,6 +279,7 @@ export function resolveRealizationRatio(
         observations: [],
         fromYear: null,
         toYear: null,
+        ...(factorVendor !== null && { factorVendor }),
       };
     }
     if (rung.observations === null) continue;
@@ -392,7 +424,10 @@ export function ratioBucketLabel(resolved: ResolvedRatio, names: RatioBucketName
     return catalogue ? `${catalogue} results` : "Results in this catalogue";
   }
   if (resolved.level === "catalogue-factor") {
-    const factor = `your factor, catalogue ÷ ${formatCatalogueFactor(1 / resolved.ratio)}`;
+    // A factor inherited from the vendor says so (#3049), so the book's own settings are not where
+    // the collector goes looking for it.
+    const whose = resolved.factorVendor ? `your factor from ${resolved.factorVendor}` : "your factor";
+    const factor = `${whose}, catalogue ÷ ${formatCatalogueFactor(1 / resolved.ratio)}`;
     return catalogue ? `${catalogue} — ${factor}` : `This catalogue — ${factor}`;
   }
   const parts = areaBucketParts(resolved, names);

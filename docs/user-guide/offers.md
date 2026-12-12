@@ -268,6 +268,10 @@ in brackets after their name — Estimated and Cost; hover any name for the rest
   26 results*), *your estimate, not evidence* for a manual factor, *policy, not evidence* for the
   collection's fallback percentage, or how many buckets when your copies were estimated from several.
   The note turns to the warning colour when the share is one you stated rather than one learned.
+  When it rests on the fallback percentage the note adds **fallback**, and on the Listing screen the
+  Estimated figure itself is drawn in the warning colour: the stamps' catalogue has no results and no
+  [manual factor](collections.md#how-far-a-catalogue-overstates) (its own or its vendor's), and results
+  from your other catalogues are never borrowed — set a factor to get a real estimate.
 
   **A set counts only when every stamp in it has a catalogue value.** If one stamp of a set has none
   (no price in its condition, say), the set has **no** Estimated value — adding up only the stamps

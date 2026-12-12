@@ -18,6 +18,7 @@ import {
   priceScale,
   priceVsOwn,
   priceZones,
+  restsOnFallback,
   type CopyEstimateInput,
   type CopyMarketTrendInput,
   type PriceFigureSet,
@@ -68,9 +69,20 @@ describe("Estimated value per set", () => {
       bucketCount: 1,
       ratio: 0.3,
       n: 7,
+      fallbackCopies: 0,
     });
     const two = estimateSets([[copy(), copy({ level: "collection", bucketLabel: "All recorded results", ratio: 0.5 })]]);
-    assert.deepEqual(two?.source, { level: null, bucketLabel: null, bucketCount: 2, ratio: null, n: 0 });
+    assert.deepEqual(two?.source, { level: null, bucketLabel: null, bucketCount: 2, ratio: null, n: 0, fallbackCopies: 0 });
+  });
+
+  it("counts the copies resting on the fallback percentage, even among several buckets (#3049)", () => {
+    const fallback = copy({ level: "fallback", bucketLabel: "No recorded results", ratio: 1, n: 0 });
+    const mixed = estimateSets([[copy(), fallback]]);
+    assert.equal(mixed?.source.fallbackCopies, 1);
+    assert.equal(restsOnFallback(mixed!.source), true);
+    assert.equal(restsOnFallback(estimateSets([[copy()]])!.source), false);
+    // A source built before the count existed reads by its level alone.
+    assert.equal(restsOnFallback({ level: "fallback", bucketLabel: "x", bucketCount: 1, ratio: 1, n: 0 }), true);
   });
 });
 
