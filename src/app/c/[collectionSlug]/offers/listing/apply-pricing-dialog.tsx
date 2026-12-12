@@ -35,7 +35,8 @@ import {
   type PricingPreviewRow,
 } from "@/lib/pricing-preview";
 import type { PricingDecision } from "@/lib/pricing-strategy-trace";
-import type { OfferPricingFacts, PricingStrategyData } from "@/lib/pricing-strategies";
+import { factsOfOffers, seededChunk, type OfferPricingFacts } from "@/lib/pricing-facts";
+import type { PricingStrategyData } from "@/lib/pricing-strategies";
 
 // *Apply pricing* (#2953; ADR-0085): what a saved strategy would do to each ticked offer, shown
 // before anything is written — the price it has, the price it gets, the rule that decided — and then
@@ -47,7 +48,8 @@ import type { OfferPricingFacts, PricingStrategyData } from "@/lib/pricing-strat
 // collector presses the button that reads it.
 
 /** How many offers one read of the figures covers: a Listing page's worth, since each costs what a
- *  Listing row costs. */
+ *  Listing row costs. Only a re-read asks the server — after a Colnect market read, or *Try again*:
+ *  the dialog opens on the figures of the rows it was given ({@link factsOfOffers}). */
 const FACTS_CHUNK = 25;
 
 /** How many offers one write prices — the bulk pricing buttons' own figure (#2826), so the button's
@@ -256,6 +258,8 @@ export function ApplyPricingDialog({
   const doc = strategy?.doc ?? null;
 
   const chunks = useMemo(() => chunksOf(asked.map((o) => o.offerId), FACTS_CHUNK), [asked]);
+  // The figures of the rows given, fixed when the dialog opens as the offers asked for are (#3093).
+  const [seeded] = useState(() => factsOfOffers(offers));
   const { facts, loaded, failed, fetching } = useQueries({
     queries: chunks.map((chunk) => ({
       queryKey: [...previewKey(collectionId), chunk],
@@ -263,9 +267,11 @@ export function ApplyPricingDialog({
         const { readOfferPricingFactsAction } = await import("@/app/actions/pricing-strategies");
         return readOfferPricingFactsAction(collectionId, chunk);
       },
-      // Read afresh on every opening and never kept: the figures are the offers' own, and a price
-      // typed on a row in between must not be previewed from an old read.
-      staleTime: 0,
+      // Opened on the rows' own figures — the rows as the screen now reads them, a saved price typed
+      // on one included — and never kept past the dialog: a later opening starts from the rows again.
+      // Read from the server only when asked to (after a Colnect read, or *Try again*).
+      initialData: () => seededChunk(seeded, chunk),
+      staleTime: Infinity,
       gcTime: 0,
     })),
     combine: combineFacts,

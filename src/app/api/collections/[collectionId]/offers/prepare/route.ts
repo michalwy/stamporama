@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listPreparingOffers, type PrepareListState, type PrepareOfferFilters } from "@/lib/offers";
+import { readGatherPageSize } from "@/lib/listing-runs";
 import { readListingColnectFilter } from "@/lib/listing-colnect-filter";
 
 // The Listing screen's offers (#1894, #2811), a page at a time: what each holds, its price table's
 // figures and what still blocks Ready. `state` is the tab — `preparing` (the default), `ready`,
 // `both`, `listable` (Ready for listing, #2822) or `review` (Price review, #3046); `year` is the rail's year value. `areaIds` is the area selection already expanded to its
-// subtree on the client, comma-separated like the stamps list's.
+// subtree on the client, comma-separated like the stamps list's. `pageSize` is asked only when the
+// screen gathers the rest of the list (#3093); the list itself reads its own page size.
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ collectionId: string }> }
@@ -20,6 +22,8 @@ export async function GET(
   const { collectionId } = await params;
   const sp = request.nextUrl.searchParams;
   const offsetParam = sp.get("offset");
+  // A larger page for gathering the whole filtered list (#3093), never past the cap.
+  const pageSize = readGatherPageSize(sp.get("pageSize"));
   const areaIdsParam = sp.get("areaIds");
   const stateParam = sp.get("state");
   // The Price review tab (#3046): `reviewReason` and `reviewRead` narrow it.
@@ -42,6 +46,7 @@ export async function GET(
   try {
     const result = await listPreparingOffers(session.user.id, collectionId, {
       offset: offsetParam ? parseInt(offsetParam, 10) : undefined,
+      pageSize,
       platformId: sp.get("platformId") || undefined,
       facebookGroupId: sp.get("groupId") || undefined,
       areaIds: areaIdsParam ? areaIdsParam.split(",").filter(Boolean) : undefined,

@@ -71,7 +71,7 @@ import { catalogueFillEntries, unpricedVariantTreeLine, type CatalogueFillLine }
 import { useVariantPriceGrid } from "@/app/c/[collectionSlug]/shared/use-variant-price-grid";
 import { MATCH_ELEMENT_ID } from "../assistant-match-handoff";
 import { linkWalkSummary } from "@/lib/link-all-walk";
-import { gatherRemainingPages, listingRunLabel, listingRunSummary } from "@/lib/listing-runs";
+import { GATHER_PAGE_SIZE, gatherRemainingPages, listingRunLabel, listingRunSummary } from "@/lib/listing-runs";
 import {
   COLNECT_PLATFORM_MODULE,
   DELCAMPE_PLATFORM_MODULE,
@@ -725,7 +725,7 @@ export function ListingPanel({
       let all: PrepareOffer[];
       try {
         all = await gatherRemainingPages(rows, hasNextPage ? lastPage?.nextCursor : null, (cursor) =>
-          fetchPrepareOffersPage(collectionId, filters, cursor)
+          fetchPrepareOffersPage(collectionId, filters, cursor, GATHER_PAGE_SIZE)
         );
       } catch {
         toast({ message: "Could not load the rest of the list — nothing was queued. Try again." });
@@ -867,7 +867,7 @@ export function ListingPanel({
     const lastPage = data?.pages.at(-1);
     try {
       return await gatherRemainingPages(rows, hasNextPage ? lastPage?.nextCursor : null, (cursor) =>
-        fetchPrepareOffersPage(collectionId, filters, cursor)
+        fetchPrepareOffersPage(collectionId, filters, cursor, GATHER_PAGE_SIZE)
       );
     } catch {
       toast({ message: "Could not load the rest of the list — nothing was started. Try again." });
