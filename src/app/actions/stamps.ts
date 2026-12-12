@@ -14,6 +14,7 @@ import {
   getStampChildCount,
   getStampSubtypeAssignment,
   setVariantsColnectAsParent,
+  setStampColnectAsParent,
   upsertStampCatalogNumber,
   deleteStampCatalogNumber,
   getStampCatalogPrices,
@@ -576,6 +577,20 @@ export async function setVariantsColnectAsParentAction(
     return { status: "success", updated };
   } catch (e) {
     return { status: "error", message: e instanceof Error ? e.message : "Could not update the variants." };
+  }
+}
+
+/** One stamp listed on Colnect as its parent item, or not (#3053), from the Items window (#3058). */
+export async function setStampColnectAsParentAction(
+  stampId: string,
+  value: boolean
+): Promise<{ status: "success" } | { status: "error"; message: string }> {
+  const session = await getSession();
+  try {
+    await setStampColnectAsParent(session.user.id, stampId, value);
+    return { status: "success" };
+  } catch (e) {
+    return { status: "error", message: e instanceof Error ? e.message : "Could not update the stamp." };
   }
 }
 

@@ -1609,6 +1609,21 @@ export async function setVariantsColnectAsParent(
   return { updated: result.count };
 }
 
+/**
+ * Flag (or unflag) one stamp as listed on Colnect **as its parent item** (#3053), from the offer's
+ * Items window (#3058) — the per-stamp half of the bulk toggle above. Refused on a stamp with no
+ * parent: it has nothing to be listed as.
+ */
+export async function setStampColnectAsParent(ownerId: string, stampId: string, value: boolean): Promise<void> {
+  const collectionId = await resolveStampCollection(stampId);
+  await assertCollectionOwner(ownerId, collectionId);
+  const stamp = await prisma.stamp.findUniqueOrThrow({ where: { id: stampId }, select: { parentId: true } });
+  if (value && stamp.parentId === null) {
+    throw new Error("This stamp has no parent to be listed on Colnect as.");
+  }
+  await prisma.stamp.update({ where: { id: stampId }, data: { colnectAsParent: value } });
+}
+
 
 export async function updateStampWithCatalog(
   ownerId: string,

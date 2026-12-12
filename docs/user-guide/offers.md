@@ -1673,6 +1673,25 @@ which is the one in front of you at the time.
 Without the extension neither button appears — Search is still there, and the rest of the job is
 manual, exactly as before.
 
+#### Entering an item-ID by hand
+
+Some stamps the Assistant cannot link by itself. For those you type the item-ID in: **Enter ID** on
+the row takes the number or the whole Colnect address. To find the number, the Assistant puts a
+small **Copy ID 119781** button beside every item on Colnect that states one — next to the stamp's
+name on its own page, on each of its *Minor variants*, on every card of a list page and on every
+stamp in the site's search. Press it and the bare number is on your clipboard ("Copied ✓"); the
+button only reads the page and sends nothing anywhere.
+
+When the stamp's own item does not exist on Colnect and only its parent does
+([a variant Colnect doesn't have](#a-variant-colnect-doesnt-have)), the row has a second line,
+**↳ parent**, naming the parent stamp. Enter the **parent's** item-ID there (or Search for it), and
+tick **is on Colnect as this parent item** — all without leaving the window. The line is there only
+while the stamp has no item-ID of its own.
+
+The offer is read again after every such change, so if it now heads for a Colnect entry another offer
+already holds, [Colnect ID taken by #N](#colnect-id-taken-by-n) shows at once — at the top of the
+Items window too, with **Join #N** and **Open #N**.
+
 An unmatched row carries **no Market chip** at all: without an item-ID there is no market search to
 be had, and the missing ID is already what Search and Link are there for. A greyed-out link means the
 one gap that is neither of those — a matched stamp whose condition is not mapped to one of Colnect's

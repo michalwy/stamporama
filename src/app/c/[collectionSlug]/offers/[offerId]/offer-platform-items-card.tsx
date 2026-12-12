@@ -510,6 +510,30 @@ export function OfferPlatformItemsCard({
     });
   };
 
+  // ── A stamp listed on Colnect as its parent item, from its parent line (#3053/#3058) ─────────
+  // Saved on the click, as the Variants card's toggle is: the answer is the offer re-read, which is
+  // also what makes a "Colnect ID taken by #N" blocker appear at once where the flag joins two offers'
+  // entries (#3055).
+  const [flaggingStamp, setFlaggingStamp] = useState<string | null>(null);
+  const [flagError, setFlagError] = useState<{ stampId: string; message: string } | null>(null);
+  const setAsParent = (stampId: string, value: boolean) => {
+    setFlagError(null);
+    setFlaggingStamp(stampId);
+    void (async () => {
+      try {
+        const { setStampColnectAsParentAction } = await import("@/app/actions/stamps");
+        const r = await setStampColnectAsParentAction(stampId, value);
+        if (r.status === "error") setFlagError({ stampId, message: r.message });
+        else {
+          await invalidateAll(collectionId);
+          void invalidateStampsAndIssues(collectionId);
+        }
+      } finally {
+        setFlaggingStamp(null);
+      }
+    })();
+  };
+
   // Which row's variant is being chosen (extends #616). One dialog for the card, opened over the row
   // that was pressed — a hook cannot be called in a `.map`, the price grid's own constraint.
   const [choosingFor, setChoosingFor] = useState<OfferPlatformItem | null>(null);
@@ -811,6 +835,61 @@ export function OfferPlatformItemsCard({
             const subject = variant ? "variant" : "stamp";
             const rowKey = `${item.stampId}|${item.conditionId}`;
             const enteringHere = entering?.key === rowKey;
+            // The item-ID editor (#741), on the row's links or on its parent line (#3058) — one at a
+            // time for the whole card, keyed by which of the two it was opened on.
+            const parentKey = `parent|${rowKey}`;
+            const entryEditor = (ariaName: string) => (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+                {/* Blur does **not** commit, unlike the inline fields elsewhere (#292): the
+                    answer to this write can be a refusal with a Replace beside it, and a
+                    field that saved itself on the way to pressing Replace would have made
+                    the decision the button is asking about. */}
+                <TextInput
+                  autoFocus
+                  value={entering?.draft ?? ""}
+                  placeholder="item-ID or address"
+                  aria-label={`Colnect item-ID for ${ariaName}`}
+                  disabled={savingId}
+                  onChange={(e) => entering && setEntering({ ...entering, draft: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      saveEntry();
+                    } else if (e.key === "Escape") closeEntry();
+                  }}
+                  style={ID_INPUT}
+                />
+                <button
+                  type="button"
+                  onClick={() => saveEntry()}
+                  disabled={savingId || !entering?.draft.trim()}
+                  style={{
+                    ...LINK,
+                    ...ATTENTION,
+                    fontFamily: "inherit",
+                    margin: 0,
+                    cursor: savingId ? "default" : "pointer",
+                    opacity: savingId || !entering?.draft.trim() ? 0.6 : 1,
+                  }}
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={closeEntry}
+                  disabled={savingId}
+                  aria-label="Cancel"
+                  style={{
+                    ...LINK,
+                    fontFamily: "inherit",
+                    margin: 0,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Icon name="close" size="xs" />
+                </button>
+              </span>
+            );
             const linksCell = (style?: React.CSSProperties) => (
               <span style={{ ...CELL, gap: "0.375rem", ...style }}>
                 {item.catalogUrl ? (
@@ -867,56 +946,7 @@ export function OfferPlatformItemsCard({
                 {item.matchStampId &&
                   !item.catalogUrl &&
                   (enteringHere ? (
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
-                      {/* Blur does **not** commit, unlike the inline fields elsewhere (#292): the
-                          answer to this write can be a refusal with a Replace beside it, and a
-                          field that saved itself on the way to pressing Replace would have made
-                          the decision the button is asking about. */}
-                      <TextInput
-                        autoFocus
-                        value={entering.draft}
-                        placeholder="item-ID or address"
-                        aria-label={`Colnect item-ID for ${item.catalogItemVariant ?? item.label}`}
-                        disabled={savingId}
-                        onChange={(e) => setEntering({ ...entering, draft: e.target.value })}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            saveEntry();
-                          } else if (e.key === "Escape") closeEntry();
-                        }}
-                        style={ID_INPUT}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => saveEntry()}
-                        disabled={savingId || !entering.draft.trim()}
-                        style={{
-                          ...LINK,
-                          ...ATTENTION,
-                          fontFamily: "inherit",
-                          margin: 0,
-                          cursor: savingId ? "default" : "pointer",
-                          opacity: savingId || !entering.draft.trim() ? 0.6 : 1,
-                        }}
-                      >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        onClick={closeEntry}
-                        disabled={savingId}
-                        aria-label="Cancel"
-                        style={{
-                          ...LINK,
-                          fontFamily: "inherit",
-                          margin: 0,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <Icon name="close" size="xs" />
-                      </button>
-                    </span>
+                    entryEditor(item.catalogItemVariant ?? item.label)
                   ) : (
                     <Tooltip
                       content={`Already know this ${subject}'s Colnect item-ID? Type it here — or paste its Colnect address — and the links appear.`}
@@ -1232,6 +1262,100 @@ export function OfferPlatformItemsCard({
                     <span style={{ ...CELL, paddingTop: 0 }} />
                   </>
                 )}
+                {/* The stamp's **parent** (#3058), for the stamp Colnect has no item of its own for: the
+                    parent's item-ID is entered here, and the stamp told it is on Colnect as that item
+                    (#3053), without going to the parent's page and back. Drawn only while the stamp
+                    has no item-ID of its own — with one, neither the parent nor the flag matters.
+                    Three cells, as the variant line above, so the next row still starts in column one. */}
+                {item.colnectParent && (
+                  <>
+                    <span
+                      style={{
+                        ...CELL,
+                        gridColumn: "1 / 4",
+                        paddingTop: 0,
+                        paddingLeft: "1.25rem",
+                        gap: "0.5rem",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={MUTED}>↳ parent</span>
+                      <CatalogNumberChip label={item.colnectParent.label} style={STAMP_SECONDARY_CHIP} />
+                      {item.colnectParent.colnectId && (
+                        <span style={MUTED}>Colnect {item.colnectParent.colnectId}</span>
+                      )}
+                      <Tooltip
+                        content={`Colnect has no item of its own for this stamp, only ${item.colnectParent.label}: list it, read its market and price it under that item. A stamp's own item-ID always wins.`}
+                      >
+                        <label
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.25rem",
+                            fontSize: "0.75rem",
+                            color: "var(--color-text-secondary)",
+                            cursor: flaggingStamp === item.stampId ? "default" : "pointer",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={item.colnectParent.flagged}
+                            disabled={flaggingStamp !== null}
+                            onChange={(e) => setAsParent(item.stampId, e.target.checked)}
+                          />
+                          is on Colnect as this parent item
+                        </label>
+                      </Tooltip>
+                    </span>
+                    <span style={{ ...CELL, gap: "0.375rem", paddingTop: 0 }}>
+                      {item.colnectParent.catalogUrl ? (
+                        <a href={item.colnectParent.catalogUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
+                          Catalog
+                          <Icon name="externalLink" size="xs" />
+                        </a>
+                      ) : (
+                        <>
+                          {item.colnectParent.searchUrl && (
+                            <Tooltip content="Search Colnect for the parent's catalog number.">
+                              <a href={item.colnectParent.searchUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
+                                Search
+                                <Icon name="externalLink" size="xs" />
+                              </a>
+                            </Tooltip>
+                          )}
+                          {entering?.key === parentKey ? (
+                            entryEditor(item.colnectParent.label)
+                          ) : (
+                            <Tooltip content="Type the parent's Colnect item-ID here — or paste its Colnect address, or the number Copy ID put on your clipboard.">
+                              <button
+                                type="button"
+                                onClick={() => openEntry(parentKey, item.colnectParent!.stampId)}
+                                style={{ ...LINK, ...ATTENTION, fontFamily: "inherit", margin: 0, cursor: "pointer" }}
+                              >
+                                Enter ID
+                              </button>
+                            </Tooltip>
+                          )}
+                        </>
+                      )}
+                    </span>
+                    <span style={{ ...CELL, paddingTop: 0 }} />
+                  </>
+                )}
+                {flagError?.stampId === item.stampId && (
+                  <span
+                    style={{
+                      ...CELL,
+                      gridColumn: "1 / -1",
+                      paddingTop: 0,
+                      paddingLeft: "1.25rem",
+                      fontSize: "0.75rem",
+                      color: "var(--color-error)",
+                    }}
+                  >
+                    {flagError.message}
+                  </span>
+                )}
                 {/* What came back from a typed item-ID (#741), on a line of its own across the whole
                     grid: the links column is sized to its chips, and a sentence inside it would
                     widen that column on every row of the card to say something about one of them.
@@ -1239,7 +1363,7 @@ export function OfferPlatformItemsCard({
                     is being offered again with the overwrite the Assistant's confirmation takes
                     (#433) — and it names the id that is already there, since which one it is decides
                     whether replacing it is right. */}
-                {enteringHere && (entryConflict || entryError) && (
+                {(enteringHere || entering?.key === parentKey) && (entryConflict || entryError) && (
                   <span
                     style={{
                       ...CELL,
@@ -1253,7 +1377,7 @@ export function OfferPlatformItemsCard({
                     {entryConflict ? (
                       <>
                         <span>
-                          This {subject} is already linked to Colnect item-ID {entryConflict}.
+                          This {entering?.key === parentKey ? "parent" : subject} is already linked to Colnect item-ID {entryConflict}.
                         </span>
                         <button
                           type="button"

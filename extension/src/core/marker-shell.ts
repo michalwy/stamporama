@@ -31,6 +31,8 @@ export const ORDER_MARK_ATTR = "data-stamporama-order";
 /** The window the *Import* click opens, saying what was recorded or every reason it was not
  *  (#612/#698). The one surface here that is not a mark: a mark answers, and this reports an act. */
 export const ORDER_DIALOG_ATTR = "data-stamporama-order-dialog";
+/** A *Copy ID* button beside a Colnect item (#3058). */
+export const COPY_ID_ATTR = "data-stamporama-copy-id";
 
 /**
  * The document's marker stack, created on first use. Null when there is no body to attach to — a
@@ -95,7 +97,7 @@ export const CHIP_STYLE = [
 ].join("; ");
 
 /** True for markup the Assistant drew — the corner stack and anything in it (a chip of either kind),
- *  an inline link, an order mark, or anything inside one.
+ *  an inline link, an order mark, a Copy ID button, or anything inside one.
  *
  *  A page that redraws itself is watched so the marks survive it, and our own writing is a change
  *  like any other. Without this the first mark drawn schedules the scan that draws the next, and a
@@ -108,7 +110,7 @@ export function isAssistantNode(node: Node): boolean {
     node.nodeType === 1 ? (node as Element) : ((node.parentElement as Element | null) ?? null);
   return (
     element?.closest(
-      `[${OFFER_MARKER_ATTR}], [${OFFER_LINK_ATTR}], [${LOT_MARKER_ATTR}], [${ORDER_MARK_ATTR}], [${ORDER_DIALOG_ATTR}], [${STACK_ATTR}]`
+      `[${OFFER_MARKER_ATTR}], [${OFFER_LINK_ATTR}], [${LOT_MARKER_ATTR}], [${ORDER_MARK_ATTR}], [${ORDER_DIALOG_ATTR}], [${COPY_ID_ATTR}], [${STACK_ATTR}]`
     ) != null
   );
 }
