@@ -300,6 +300,8 @@ export interface AgentStampListRow {
   /** The form it was issued in, by name; absent on an ordinary stamp. */
   readonly issueFormat?: string;
   readonly catalogNumbers: string[];
+  /** The stamp's Colnect item-ID (#247); absent when it carries none (#3042). */
+  readonly colnectId?: string;
   readonly area?: string;
   readonly issue?: string;
   readonly issueYear?: number;
@@ -318,6 +320,7 @@ export interface StampListRowSource {
   readonly issuedYear: number | null;
   readonly subtype: { readonly name: string; readonly isDefault: boolean } | null;
   readonly issueFormat: AxisValueRow | null;
+  readonly colnectId?: string | null;
   readonly issues: readonly { readonly issueName: string | null; readonly issueYear: number | null }[];
   readonly copies: { readonly total: number };
   readonly variantCopies: { readonly total: number };
@@ -337,6 +340,7 @@ export function stampListRow(
     subtype: subtypeName(row.subtype) ?? undefined,
     issueFormat: row.issueFormat?.name,
     catalogNumbers: catalogLabels(extra.catalogNumbers),
+    colnectId: row.colnectId ?? undefined,
     area: extra.area ?? undefined,
     issue: issue?.issueName ?? undefined,
     issueYear: issue?.issueYear ?? undefined,

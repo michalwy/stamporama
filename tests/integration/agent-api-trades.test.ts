@@ -380,6 +380,8 @@ describe("the want, checklist and trade operations (#712)", () => {
       //     the collector's own item-ID box writes (#741). It sends nothing, claims nothing about a
       //     list, and clears no report — `markColnectApplied` stays forbidden by the import guard.
       //   - `set_stamp_colnect_ids` (#2173) is the same write for many stamps, on the same reasons.
+      //   - `match_colnect_ids` (#3042) matches Colnect items to stamps with the Colnect Assistant's own
+      //     matcher, read only, and on `apply` writes the matches through the same single write.
       //   - The proposal operations (#2303) are about a **Proposal** (ADR-0075) — an offer the collector
       //     prepares for one contact — and not a trade proposal to a partner, which `proposal` is
       //     here for. None of them reaches the buyer: marking one sent, declining it and its link stay
@@ -395,6 +397,7 @@ describe("the want, checklist and trade operations (#712)", () => {
         "cancel_sale",
         "set_stamp_colnect_id",
         "set_stamp_colnect_ids",
+        "match_colnect_ids",
         "list_proposals",
         "get_proposal",
         "create_proposal",

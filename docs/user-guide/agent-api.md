@@ -660,6 +660,25 @@ On a stamp with variants the item-ID is about that stamp itself. Listing a copy 
 identified down to the variant under its cheapest variant is worked out when you list it, and is
 never written onto the parent stamp.
 
+**Linking many stamps to Colnect at once.** When the assistant lists your stamps it sees each one's
+Colnect item-ID, and it can ask for only the stamps that have none yet, so it no longer has to open
+them one by one. It can also hand Stamporama a batch of Colnect items — each item-ID with the
+catalogue numbers Colnect prints for it, such as `Mi:PL 301, Sn:PL 250` — and get back, for each
+item, which stamp it is. The matching is the same as when you match a Colnect page with the Colnect
+Assistant, so it uses your Colnect catalogue mappings. Each item comes back as one of:
+
+- **a match** — exactly one stamp, which has no item-ID yet;
+- **already linked** — that stamp already has this item-ID;
+- **a conflict** — the stamp has a different item-ID, several stamps fit, the stamp's number in
+  another catalogue disagrees, another stamp already has this item-ID, or the batch names the same
+  item or the same stamp twice;
+- **a miss** — no stamp fits, or none of the numbers is in a catalogue you keep.
+
+**Nothing is written until the assistant asks for it**: it shows you the result first, and only
+then writes the matches. Conflicts and misses are never written — they are yours to settle, one stamp
+at a time. Only the item-ID is recorded; no catalogue number, date or attribute is filled in, and
+nothing is sent to Colnect.
+
 On **catalogue prices** — the figures per edition, condition, certificate and format that most of
 your typing goes into — it can enter a catalogue page for you, a whole set at a time. It does
 exactly what the [variant price grid](variant-prices.md) does, cell by cell. It can:

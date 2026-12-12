@@ -808,6 +808,10 @@ export interface StampListFilterOpts {
    *  parent's labels or its issue's (ADR-0010's rule, one feature over). */
   tagIds?: string[];
   tagMode?: TagFilterMode;
+  /** The stamp's Colnect item-ID (#247), for the agent API's `list_stamps` (#3042): `none` is the
+   *  stamps carrying none, `any` those carrying one, `equals` the stamp carrying that one. Omitted is
+   *  no narrowing. No screen sends it. */
+  colnectId?: { readonly kind: "none" } | { readonly kind: "any" } | { readonly kind: "equals"; readonly id: string };
 }
 
 
@@ -901,6 +905,13 @@ function buildStampListWhere(collectionId: string, opts: StampListFilterOpts): a
   // in the `AND` list for the same reason: under *all* it is itself an `AND`.
   const tags = tagFilterWhere(opts);
   if (tags) conditions.push(tags);
+
+  if (opts.colnectId) {
+    const c = opts.colnectId;
+    conditions.push({
+      colnectId: c.kind === "none" ? null : c.kind === "any" ? { not: null } : c.id,
+    });
+  }
 
   return {
     collectionId,
