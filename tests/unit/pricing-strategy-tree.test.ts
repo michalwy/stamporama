@@ -39,7 +39,8 @@ const price = (id: string, base: PricingFigure = "estimated"): PricingNode => ({
 
 /** Questions inside questions, on both exits, with a block the strategy leaves alone. */
 const branched: PricingStrategyDoc = {
-  v: 1,
+  v: 2,
+  final: [],
   root: {
     type: "if",
     id: "a",
@@ -290,7 +291,7 @@ describe("pricingTreePath", () => {
       [startArrowKey, "n1:no", "n3:no", "n5:no", railArrowKey("n7"), outArrowKey]
     );
     assert.deepEqual([...path.badges], [["n7", { tone: "decides", text: "0.53" }]]);
-    assert.deepEqual(path.last, { raised: false });
+    assert.deepEqual(path.last, { raised: false, below: false, stuck: false });
     assert.deepEqual(path.out, { kind: "price", text: "0.53" });
   });
 
@@ -300,8 +301,22 @@ describe("pricingTreePath", () => {
     assert.deepEqual([...path.arrows], [startArrowKey, "n1:yes", railArrowKey("n2"), outArrowKey]);
     // The block shows what its rule built; the way out shows the price after the last block.
     assert.deepEqual(path.badges.get("n2"), { tone: "decides", text: "0.03" });
-    assert.deepEqual(path.last, { raised: true });
+    assert.deepEqual(path.last, { raised: true, below: false, stuck: false });
     assert.deepEqual(path.out, { kind: "price", text: "0.05" });
+  });
+
+  it("marks the last block when a price ends under the minimum, or a final step could not be kept (#3033)", () => {
+    const floorless: PricingStrategyDoc = { ...starter, final: [] };
+    const below = way(floorless, facts("no-offers", { estimated: "0.03" }));
+    assert.deepEqual(below.last, { raised: false, below: true, stuck: false });
+    assert.deepEqual(below.out, { kind: "price", text: "0.03" });
+
+    const atCost: PricingStrategyDoc = { ...starter, final: [{ id: "c", kind: "not-below", figure: "cost" }] };
+    const stuck = way(atCost, facts("no-offers", { estimated: "0.80" }));
+    assert.deepEqual([...stuck.blocks], ["n1", "n2"]);
+    assert.deepEqual([...stuck.arrows], [startArrowKey, "n1:yes", railArrowKey("n2")]);
+    assert.deepEqual(stuck.last, { raised: false, below: false, stuck: true });
+    assert.deepEqual(stuck.out, { kind: "skip", text: "Skipped", reason: "No Cost figure" });
   });
 
   it("marks the question that could not tell, and takes no exit from it", () => {

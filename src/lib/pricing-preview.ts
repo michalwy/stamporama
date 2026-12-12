@@ -41,9 +41,10 @@ export interface PreviewFacts {
 export type PricingPreviewStatus = "new" | "change" | "same" | "kept" | "priced" | "skip";
 
 /** A remark on a row's price: the figure was `raised` to the minimum — the row's price is not what
- *  its rule built — or its Colnect figure stands for only `part` of a set's stamps. */
+ *  its rule built — the price ends `below` the platform's minimum, which a strategy without the floor
+ *  allows (#3033), or its Colnect figure stands for only `part` of a set's stamps. */
 export interface PricingPreviewNote {
-  kind: "raised" | "part";
+  kind: "raised" | "below" | "part";
   text: string;
 }
 
@@ -118,7 +119,15 @@ export function pricingPreviewRows(
       return { ...blank, status: "kept", decision, reason: "Left as it is" };
     }
     const notes: PricingPreviewNote[] = [];
-    if (outcome.raised) notes.push({ kind: "raised", text: `${outcome.computed} raised to ${PRICING_FIGURE_LABEL.minimum}` });
+    if (outcome.raised) {
+      // The price the floor lifted: what the steps before it had made of the rule's figure.
+      const at = outcome.finalSteps.findIndex((s) => s.changed && s.kind === "not-below" && s.figure === "minimum");
+      const before = at > 0 ? outcome.finalSteps[at - 1].value : outcome.computed;
+      notes.push({ kind: "raised", text: `${before} raised to ${PRICING_FIGURE_LABEL.minimum}` });
+    }
+    if (outcome.belowMinimum) {
+      notes.push({ kind: "below", text: `Below ${PRICING_FIGURE_LABEL.minimum} ${read.facts.figures.minimum}` });
+    }
     const coverage = read.colnectCoverage;
     if (read.facts.colnect === "some-stamps" && coverage) {
       notes.push({ kind: "part", text: `Colnect: ${coverage.priced} of ${coverage.of} stamps` });

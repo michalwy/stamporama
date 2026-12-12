@@ -347,8 +347,8 @@ export interface PricingRunResult {
 /**
  * Prices the given offers by a saved strategy: each one is read again and evaluated **now**, on the
  * server, and the price written through {@link patchOffer} — the asking price of a quick buy, the
- * starting price of an auction (#449) — never under the platform's minimum, the evaluator's own last
- * step. Offers that already have a price are re-priced too, unless `onlyUnpriced` (the owner,
+ * starting price of an auction (#449) — after the strategy's final steps, by default never under the
+ * platform's minimum (#3033). Offers that already have a price are re-priced too, unless `onlyUnpriced` (the owner,
  * 2026-12-10).
  *
  * Refusals are collected per offer (#323), never thrown for the batch: an offer the strategy cannot

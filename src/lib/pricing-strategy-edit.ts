@@ -9,6 +9,7 @@
 import {
   COMPARE_OPS,
   COMPARE_OP_LABEL,
+  minimumFloorStep,
   newPricingNodeId,
   parsePricingStrategy,
   PRICING_FIGURES,
@@ -20,6 +21,7 @@ import {
   type PriceChange,
   type PriceRecipe,
   type PricingFigure,
+  type PricingFinalStep,
   type PricingIfNode,
   type PricingLeafNode,
   type PricingNode,
@@ -52,7 +54,7 @@ export function replacePricingNode(
     return yes === node.yes && no === node.no ? node : { ...node, yes, no };
   }
   const root = walk(doc.root);
-  return root === doc.root ? doc : { v: 1, root };
+  return root === doc.root ? doc : { ...doc, root };
 }
 
 /** What a new rule asks until the collector says otherwise — the first question of the dropdown. */
@@ -82,14 +84,14 @@ export function addPricingRule(doc: PricingStrategyDoc, newId: () => string = ne
   return pricingStrategyOfRules({
     rules: [...list.rules, { id: newId(), all: [NEW_RULE_QUESTION], then: newPriceLeaf(newId) }],
     otherwise: list.otherwise,
-  });
+  }, doc.final);
 }
 
 /** The list without that rule: the offers it decided fall to the rules below it. */
 export function removePricingRule(doc: PricingStrategyDoc, ruleId: string): PricingStrategyDoc {
   const list = pricingRuleList(doc);
   if (!list || !list.rules.some((rule) => rule.id === ruleId)) return doc;
-  return pricingStrategyOfRules({ rules: list.rules.filter((rule) => rule.id !== ruleId), otherwise: list.otherwise });
+  return pricingStrategyOfRules({ rules: list.rules.filter((rule) => rule.id !== ruleId), otherwise: list.otherwise }, doc.final);
 }
 
 /** The rule at `from` moved to stand at `to` — both positions in the list, counted from 0. The order
@@ -101,7 +103,48 @@ export function movePricingRule(doc: PricingStrategyDoc, from: number, to: numbe
   const rules = [...list.rules];
   const [moved] = rules.splice(from, 1);
   rules.splice(to, 0, moved);
-  return pricingStrategyOfRules({ rules, otherwise: list.otherwise });
+  return pricingStrategyOfRules({ rules, otherwise: list.otherwise }, doc.final);
+}
+
+// ── The final steps (#3033) ────────────────────────────────────────────────────────────────────────
+
+/** Whether another final step fits ({@link PRICING_LIMITS}). */
+export function canAddPricingFinalStep(doc: PricingStrategyDoc): boolean {
+  return doc.final.length < PRICING_LIMITS.finalSteps;
+}
+
+/** A new final step at the end: *never below Minimum* while the strategy has none at the Minimum —
+ *  the floor put back is the likeliest reason to add one — otherwise *never below Cost*. */
+export function addPricingFinalStep(doc: PricingStrategyDoc, newId: () => string = newPricingNodeId): PricingStrategyDoc {
+  if (!canAddPricingFinalStep(doc)) return doc;
+  const hasFloor = doc.final.some((step) => step.figure === "minimum");
+  const step: PricingFinalStep = hasFloor ? { id: newId(), kind: "not-below", figure: "cost" } : minimumFloorStep(newId);
+  return { ...doc, final: [...doc.final, step] };
+}
+
+export function removePricingFinalStep(doc: PricingStrategyDoc, stepId: string): PricingStrategyDoc {
+  if (!doc.final.some((step) => step.id === stepId)) return doc;
+  return { ...doc, final: doc.final.filter((step) => step.id !== stepId) };
+}
+
+/** A final step with its direction or its figure changed. */
+export function setPricingFinalStep(
+  doc: PricingStrategyDoc,
+  stepId: string,
+  change: Partial<Pick<PricingFinalStep, "kind" | "figure">>
+): PricingStrategyDoc {
+  if (!doc.final.some((step) => step.id === stepId)) return doc;
+  return { ...doc, final: doc.final.map((step) => (step.id === stepId ? { ...step, ...change } : step)) };
+}
+
+/** The final step at `from` moved to `to`, both counted from 0. The order matters where two steps
+ *  pull different ways: the later one has the last word. */
+export function movePricingFinalStep(doc: PricingStrategyDoc, from: number, to: number): PricingStrategyDoc {
+  if (from === to || from < 0 || to < 0 || from >= doc.final.length || to >= doc.final.length) return doc;
+  const final = [...doc.final];
+  const [moved] = final.splice(from, 1);
+  final.splice(to, 0, moved);
+  return { ...doc, final };
 }
 
 // ── The tree (#2954) ───────────────────────────────────────────────────────────────────────────────
@@ -386,7 +429,7 @@ const FALLBACK_VALUE: Record<ChangeUnit, string> = { amount: "0.01", percent: "5
 /** Why a change cannot be kept, in the parser's own words, or null when it can. Asked of the parser
  *  itself, so the editor and the server never disagree about what a change may be. */
 export function priceChangeProblem(change: PriceChange): string | null {
-  const parsed = parsePricingStrategy({ v: 1, root: { type: "price", id: "x", price: { base: "estimated", change } } });
+  const parsed = parsePricingStrategy({ v: 2, root: { type: "price", id: "x", price: { base: "estimated", change } }, final: [] });
   return parsed.ok ? null : parsed.error;
 }
 

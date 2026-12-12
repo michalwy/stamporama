@@ -2,12 +2,15 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   blankPricingStrategy,
+  describeFinalResult,
+  describeFinalStep,
   describePriceRecipe,
   describePriceSteps,
   describePricingQuestions,
   describePricingSkip,
   describePricingTest,
   evaluatePricingStrategy,
+  LEGACY_FLOOR_STEP_ID,
   parsePricingStrategy,
   pricingNodes,
   PRICING_LIMITS,
@@ -54,15 +57,19 @@ function facts(
   };
 }
 
+/** The floor every strategy had before #3033 and every new one starts with. */
+const FLOOR = { id: "floor", kind: "not-below", figure: "minimum" } as const;
+
 /** A strategy of one price block. */
 function priced(price: PriceRecipe): PricingStrategyDoc {
-  return { v: 1, root: { type: "price", id: "p", price } };
+  return { v: 2, root: { type: "price", id: "p", price }, final: [FLOOR] };
 }
 
 /** A strategy of one question: *yes* → the Estimated value, *no* → leave the offer. */
 function asking(...all: PricingTest[]): PricingStrategyDoc {
   return {
-    v: 1,
+    v: 2,
+    final: [FLOOR],
     root: {
       type: "if",
       id: "q",
@@ -527,7 +534,8 @@ describe("parsePricingStrategy", () => {
       no,
     });
     const doc: PricingStrategyDoc = {
-      v: 1,
+      v: 2,
+      final: [],
       root: q(
         "a",
         q("b", { type: "keep", id: "c" }, { type: "price", id: "d", price: { base: "cost" } }),
@@ -536,6 +544,118 @@ describe("parsePricingStrategy", () => {
     };
     assert.deepEqual(parsePricingStrategy(JSON.parse(JSON.stringify(doc))), { ok: true, doc });
     assert.deepEqual(pricingNodes(doc).map((n) => n.id), ["a", "b", "c", "d", "e", "f", "g"]);
+  });
+});
+
+describe("final steps (#3033)", () => {
+  const withFinal = (final: PricingStrategyDoc["final"], price: PriceRecipe = { base: "estimated" }): PricingStrategyDoc => ({
+    v: 2,
+    root: { type: "price", id: "p", price },
+    final,
+  });
+
+  it("reads a strategy written before final steps with the Minimum floor as its one final step", () => {
+    const out = parsePricingStrategy({ v: 1, root: { type: "price", id: "p", price: { base: "estimated" } } });
+    assert.deepEqual(out.ok && out.doc, withFinal([{ id: LEGACY_FLOOR_STEP_ID, kind: "not-below", figure: "minimum" }]));
+  });
+
+  it("gives the read floor an id no block of the strategy holds", () => {
+    const out = parsePricingStrategy({ v: 1, root: { type: "price", id: LEGACY_FLOOR_STEP_ID, price: { base: "estimated" } } });
+    assert.deepEqual(out.ok && out.doc.final.map((step) => step.id), [`${LEGACY_FLOOR_STEP_ID}-2`]);
+  });
+
+  it("prices a strategy written before final steps exactly as it always did", () => {
+    const legacy = parsePricingStrategy(JSON.parse(JSON.stringify({ v: 1, root: starter.root })));
+    assert.ok(legacy.ok);
+    const cases = [
+      facts("every-stamp", { minimum: "0.10", estimated: "0.80", colnectLowest: "0.05", colnectMedian: "0.06" }),
+      facts("no-offers", { minimum: "0.10", estimated: "0.04" }),
+      { ...facts("no-offers", { estimated: "0.03" }), figures: { ...facts("no-offers", { estimated: "0.03" }).figures, minimum: null } },
+      facts("every-stamp", { estimated: "0.80", colnectLowest: "0.54", colnectMedian: "0.70" }),
+    ];
+    for (const f of cases) {
+      const before = evaluatePricingStrategy(starter, f);
+      const after = evaluatePricingStrategy(legacy.ok ? legacy.doc : starter, f);
+      assert.deepEqual(
+        after.kind === "price" && [after.price, after.raised],
+        before.kind === "price" && [before.price, before.raised]
+      );
+    }
+  });
+
+  it("starts every new strategy with the floor", () => {
+    for (const doc of [starter, blankPricingStrategy(counter())]) {
+      assert.deepEqual(doc.final.map((step) => [step.kind, step.figure]), [["not-below", "minimum"]]);
+    }
+  });
+
+  it("lets a price end under the minimum once the floor is removed, and says so", () => {
+    const out = evaluatePricingStrategy(withFinal([]), facts("no-offers", { minimum: "0.10", estimated: "0.04" }));
+    assert.deepEqual(out.kind === "price" && [out.price, out.raised, out.belowMinimum], ["0.04", false, true]);
+  });
+
+  it("runs the steps in order: the later one has the last word", () => {
+    const f = facts("no-offers", { minimum: "0.50", estimated: "0.80", catalogue: "0.30" });
+    const floorLast = evaluatePricingStrategy(
+      withFinal([
+        { id: "a", kind: "not-above", figure: "catalogue" },
+        { id: "b", kind: "not-below", figure: "minimum" },
+      ]),
+      f
+    );
+    assert.deepEqual(floorLast.kind === "price" && [floorLast.price, floorLast.raised, floorLast.belowMinimum], ["0.50", true, false]);
+    assert.deepEqual(
+      floorLast.kind === "price" && floorLast.finalSteps.map((s) => [s.stepId, s.value, s.changed]),
+      [
+        ["a", "0.30", true],
+        ["b", "0.50", true],
+      ]
+    );
+    const capLast = evaluatePricingStrategy(
+      withFinal([
+        { id: "b", kind: "not-below", figure: "minimum" },
+        { id: "a", kind: "not-above", figure: "catalogue" },
+      ]),
+      f
+    );
+    assert.deepEqual(capLast.kind === "price" && [capLast.price, capLast.raised, capLast.belowMinimum], ["0.30", false, true]);
+  });
+
+  it("holds the floor where the platform sets no minimum, and skips at any other figure the offer lacks", () => {
+    const none = evaluatePricingStrategy(withFinal([{ id: "a", kind: "not-below", figure: "minimum" }]), {
+      ...facts("no-offers", { estimated: "0.03" }),
+      figures: { ...facts("no-offers", { estimated: "0.03" }).figures, minimum: null },
+    });
+    assert.deepEqual(none.kind === "price" && [none.price, none.finalSteps[0].limit], ["0.03", null]);
+    const cost = evaluatePricingStrategy(withFinal([{ id: "c", kind: "not-below", figure: "cost" }]), facts("no-offers", { estimated: "0.80" }));
+    assert.deepEqual(cost.kind === "skip" && [cost.nodeId, cost.leafId, cost.reason], [
+      "c",
+      "p",
+      { code: "no-figure", figure: "cost", colnect: "no-offers" },
+    ]);
+  });
+
+  it("runs no final step on an offer left as it is", () => {
+    const doc: PricingStrategyDoc = { v: 2, root: { type: "keep", id: "k" }, final: [{ id: "c", kind: "not-below", figure: "cost" }] };
+    assert.equal(evaluatePricingStrategy(doc, facts("no-offers")).kind, "keep");
+  });
+
+  it("refuses a malformed final step, too many of them, or one sharing a block's id", () => {
+    const root = { type: "price", id: "p", price: { base: "estimated" } };
+    const refused = (final: unknown) => !parsePricingStrategy({ v: 2, root, final }).ok;
+    assert.ok(refused(undefined));
+    assert.ok(refused([{ id: "a", kind: "round", figure: "minimum" }]));
+    assert.ok(refused([{ id: "a", kind: "not-below", figure: "guess" }]));
+    assert.ok(refused([{ id: "a", kind: "not-below", figure: "minimum", extra: 1 }]));
+    assert.ok(refused([{ id: "p", kind: "not-below", figure: "minimum" }]));
+    assert.ok(refused(Array.from({ length: PRICING_LIMITS.finalSteps + 1 }, (_, i) => ({ id: `s${i}`, kind: "not-below", figure: "minimum" }))));
+    assert.ok(!refused([]));
+  });
+
+  it("says a final step and what it did", () => {
+    assert.equal(describeFinalStep({ kind: "not-above", figure: "estimated" }), "Never above Estimated");
+    const lowered = { stepId: "a", kind: "not-above" as const, figure: "estimated" as const, limit: "0.60", value: "0.60", changed: true };
+    assert.equal(describeFinalResult(lowered, "0.80"), "0.80 lowered to Estimated 0.60");
   });
 });
 

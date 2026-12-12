@@ -26,7 +26,8 @@ const starter = starterPricingStrategy(counter());
 
 /** A strategy with a question on a *yes* branch: sets are priced one way, singles another. */
 const branched: PricingStrategyDoc = {
-  v: 1,
+  v: 2,
+  final: [],
   root: {
     type: "if",
     id: "set",
@@ -71,9 +72,9 @@ describe("pricingRuleList", () => {
 
 describe("pricingStrategyOfRules", () => {
   it("builds back the very tree the list was read from, block ids kept", () => {
-    assert.deepEqual(pricingStrategyOfRules(pricingRuleList(starter)!), starter);
+    assert.deepEqual(pricingStrategyOfRules(pricingRuleList(starter)!, starter.final), starter);
     const blank = blankPricingStrategy(counter());
-    assert.deepEqual(pricingStrategyOfRules(pricingRuleList(blank)!), blank);
+    assert.deepEqual(pricingStrategyOfRules(pricingRuleList(blank)!, blank.final), blank);
   });
 
   it("tries the rules in their order: moving one up changes which decides", () => {
@@ -94,7 +95,7 @@ describe("pricingStrategyOfRules", () => {
     };
     const first = evaluatePricingStrategy(starter, facts);
     assert.equal(first.kind === "price" && first.leafId, "n4");
-    const reordered = pricingStrategyOfRules({ rules: [list.rules[0], list.rules[2], list.rules[1]], otherwise: list.otherwise });
+    const reordered = pricingStrategyOfRules({ rules: [list.rules[0], list.rules[2], list.rules[1]], otherwise: list.otherwise }, starter.final);
     const second = evaluatePricingStrategy(reordered, facts);
     assert.equal(second.kind === "price" && second.leafId, "n6");
   });

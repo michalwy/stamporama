@@ -8,13 +8,17 @@
 // column, each one's price beside it — and a question on a *yes* branch simply opens a further column.
 //
 // Two things follow from that rule, and the tests hold both. Every row ends in exactly one leaf,
-// with nothing to its right, so a price block's line to the locked last block runs clear along its
+// with nothing to its right, so a price block's line to the final steps' block runs clear along its
 // row. And nothing stands in the column under a question before its *no* block, so that arrow runs
 // clear too.
 
 import type { PricingNode, PricingStrategyDoc } from "./pricing-strategy";
 import type { PricingBranch } from "./pricing-strategy-edit";
 import type { PricingTrace } from "./pricing-strategy-trace";
+
+/** What the Tree view selects to edit the strategy's final steps (#3033): the block every price runs
+ *  into. No block of a document can have this id — a colon is not in a block id's alphabet. */
+export const PRICING_FINAL_BLOCK_ID = ":final";
 
 export interface PricingTreeBlock {
   node: PricingNode;
@@ -83,7 +87,7 @@ export interface TreeBox extends TreePoint {
  *
  * - `start` — from the tested offer into the strategy's first block;
  * - `yes`, `no` — a question's exits;
- * - `rail` — a price block's line to the locked last block;
+ * - `rail` — a price block's line to the final steps' block;
  * - `out` — from the last block to the outcome.
  */
 export type PricingTreeArrowKind = "start" | "yes" | "no" | "rail" | "out";
@@ -110,7 +114,7 @@ export interface PricingTreeGeometry {
   start: TreeBox;
   blocks: { id: string; node: PricingNode; box: TreeBox }[];
   arrows: PricingTreeArrow[];
-  /** The locked block every price runs into: never below the Minimum price. */
+  /** The block every price runs into: the strategy's final steps (#3033). */
   last: TreeBox;
   /** What became of the tested offer. */
   out: TreeBox;
@@ -249,8 +253,9 @@ export interface PricingTreePath {
   /** The arrows it took, by {@link PricingTreeArrow.key}. */
   arrows: ReadonlySet<string>;
   badges: ReadonlyMap<string, PricingTreeBadge>;
-  /** Set when a price went through the last block; `raised` when that block raised it. */
-  last: { raised: boolean } | null;
+  /** Set when a price reached the final steps' block: `raised` when one raised it to the minimum,
+   *  `below` when it ends under the minimum, `stuck` when a step there could not be kept (#3033). */
+  last: { raised: boolean; below: boolean; stuck: boolean } | null;
   /** What became of the offer: its new price, *left as it is*, or *skipped* with the reason. */
   out: { kind: "price"; text: string } | { kind: "keep"; text: string } | { kind: "skip"; text: string; reason: string };
 }
@@ -275,13 +280,28 @@ export function pricingTreePath(trace: PricingTrace): PricingTreePath {
       blocks,
       arrows,
       badges,
-      last: { raised: trace.outcome.raised },
+      last: { raised: trace.outcome.raised, below: trace.outcome.belowMinimum, stuck: false },
       out: { kind: "price", text: trace.outcome.price },
     };
   }
   if (trace.result.kind === "keep") {
     badges.set(trace.decidedBy, { tone: "decides", text: "decides" });
     return { blocks, arrows, badges, last: null, out: { kind: "keep", text: "Left as it is" } };
+  }
+  // Skipped by a final step: the leaf built a price that a step could not keep.
+  if (trace.outcome.kind === "skip" && trace.outcome.leafId !== undefined) {
+    const leafId = trace.outcome.leafId;
+    blocks.delete(trace.decidedBy);
+    blocks.add(leafId);
+    badges.set(leafId, { tone: "decides", text: "built" });
+    arrows.add(railArrowKey(leafId));
+    return {
+      blocks,
+      arrows,
+      badges,
+      last: { raised: false, below: false, stuck: true },
+      out: { kind: "skip", text: "Skipped", reason: trace.result.kind === "skip" ? trace.result.reason : "" },
+    };
   }
   // Skipped. A question that could not tell is marked above; otherwise the strategy stopped at a
   // price block that lacks its figure.

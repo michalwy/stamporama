@@ -3,6 +3,7 @@
 // rather than read off a screen, and both screens say the same thing of the same offer.
 
 import {
+  describeFinalResult,
   describePriceSteps,
   describePricingLeaf,
   describePricingQuestions,
@@ -38,9 +39,11 @@ export interface PricingTrace {
   questions: PricingTraceQuestion[];
   /** How the figure was built — `Colnect lowest 0.54 − 0.01 = 0.53` — null where none was. */
   built: string | null;
-  /** What the last step did — `Minimum 0.05: fine`, `0.04 raised to Minimum 0.05` — null where no
-   *  price was built. */
-  minimum: string | null;
+  /** What each of the strategy's final steps did, in order — `Never below Minimum 0.05: fine`,
+   *  `0.04 raised to Minimum 0.05` — empty where no price was built. */
+  finals: string[];
+  /** `Below the Minimum price 0.05`, when the price ends under the platform's minimum (#3033). */
+  belowMinimum: string | null;
   result: PricingTraceResult;
   /** The block that settled it: the leaf that priced or kept the offer, or the block that could not
    *  tell — what the editor lights. */
@@ -75,26 +78,29 @@ export function pricingTrace(doc: PricingStrategyDoc, facts: PricingFacts): Pric
       outcome,
       questions,
       built: null,
-      minimum: null,
+      finals: [],
+      belowMinimum: null,
       result: { kind: "skip", reason, needsColnectRead: skipNeedsColnectRead(outcome.reason) },
       decidedBy: outcome.nodeId,
     };
   }
   if (outcome.kind === "keep") {
-    return { outcome, questions, built: null, minimum: null, result: { kind: "keep" }, decidedBy: outcome.leafId };
+    return { outcome, questions, built: null, finals: [], belowMinimum: null, result: { kind: "keep" }, decidedBy: outcome.leafId };
   }
-  const floor = facts.figures.minimum;
-  const minimum =
-    floor === null
-      ? `No ${PRICING_FIGURE_LABEL.minimum} price on this platform`
-      : outcome.raised
-        ? `${outcome.computed} raised to ${PRICING_FIGURE_LABEL.minimum} ${floor}`
-        : `${PRICING_FIGURE_LABEL.minimum} ${floor}: fine`;
+  let before = outcome.computed;
+  const finals = outcome.finalSteps.map((step) => {
+    const text = describeFinalResult(step, before);
+    before = step.value;
+    return text;
+  });
   return {
     outcome,
     questions,
     built: describePriceSteps(outcome.steps),
-    minimum,
+    finals,
+    belowMinimum: outcome.belowMinimum
+      ? `Below the ${PRICING_FIGURE_LABEL.minimum} price ${facts.figures.minimum}`
+      : null,
     result: { kind: "price", price: outcome.price },
     decidedBy: outcome.leafId,
   };

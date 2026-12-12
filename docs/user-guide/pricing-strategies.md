@@ -44,12 +44,26 @@ A strategy is read from the top:
 - Each rule is **If** *questions* **→** *what to do*. The **first rule whose questions are all
   answered yes decides**; the rules under it are not looked at.
 - The last line, **Otherwise**, is what happens when no rule matched.
-- **Always last** is locked: a price is **never below the platform's Minimum price** — a lower result
-  is raised to it. It cannot be removed or moved.
+- **Finally** holds the steps every price goes through, whichever rule built it. A new strategy has
+  one: **Never below Minimum** — a price under the platform's Minimum price is raised to it, and on a
+  platform with no minimum it changes nothing. Strategies saved before it became a step have it too.
 
 **+ Add rule** adds a rule just above *Otherwise*. Drag a rule by its grip to change the order, or use
 **⋮ → Move up / Move down**; **⋮ → Delete rule** removes it. The order matters: put the narrower case
 first.
+
+### Final steps
+
+A final step keeps every built price **never below** or **never above** a figure. Change its two
+dropdowns, **⋮ → Remove step** to drop it, **⋮ → Move up / Move down** to change the order, and
+**+ final step** to add one (up to four). The steps run in order, so where two pull different ways
+the lower one in the list has the last word. An offer a rule leaves as it is goes through none of
+them.
+
+Without *Never below Minimum* a price can end under the platform's minimum. The live test then says
+*Below the Minimum price*, and the **Apply pricing** preview marks the row **Below Minimum**. A step
+at a figure the offer lacks — *Never below Cost* on an offer without a cost — skips the offer, as a
+rule's own limit does.
 
 ### What a rule can ask
 
@@ -97,8 +111,8 @@ it is*.
 - a blue **If** block asks a question. The offers it says **yes** to go on to the **right**, the
   others go **down**;
 - a **Set price** block builds a price; a grey **No price** block leaves the offer as it is;
-- every price runs into the dashed block **Always last: never below the Minimum price**, and from
-  there to the **new price**.
+- every price runs into the **Finally** block — the strategy's final steps — and from there to the
+  **new price**. Click it to change the steps in the side panel, as in **Rules**.
 
 A rule list therefore reads as its questions in a column, top to bottom, with each one's price beside
 it — the same four questions, in the same order, as in **Rules**. **Blocks arrange themselves**: there
@@ -131,8 +145,9 @@ tree. Take the inner question out and the strategy is a rule list again.
 ### The tested offer in the tree
 
 The way the tested offer takes is lit: the questions it passed, the exit it took from each, and the
-block that decided, with the figure that block built. If the last block raised it to the Minimum, that
-block says *raised*, and the pill at the bottom shows the **new price**. For an offer the strategy
+block that decided, with the figure that block built. If a final step raised it to the Minimum, the
+**Finally** block says *raised*; if the price ends under the Minimum, *below Minimum*; if a final step
+needs a figure the offer lacks, *cannot keep*. The pill at the bottom shows the **new price**. For an offer the strategy
 skips, the block where it stopped says *cannot tell* (a question with no answer) or *cannot price*
 (a price that lacks its figure), and the reason is under the tree.
 
@@ -148,7 +163,7 @@ and re-runs it on every change you make.
   …* beside a figure shows what the offer really holds. **Back to the offer's own figures** undoes
   the lot. Nothing typed here changes the offer.
 - **How the price is reached** lists every question the offer passed, with its answer and the figures
-  compared, then how the price was built and what the Minimum did to it, and ends with the **new
+  compared, then how the price was built and what each final step did to it, and ends with the **new
   price**, *The offer is left as it is*, or *The offer is skipped* with the reason.
 
 The rule that decided is highlighted in the list, with the price it gives. A rule marked *cannot tell*
@@ -175,7 +190,8 @@ One line per ticked offer:
   moves (*new* for an offer that had no price).
 - **Decided by** — the rule that set it, with its number in the rule list.
 - **Note** — *raised to Minimum* when the rule's figure was under the platform's minimum price and
-  was raised to it; *Colnect: 2 of 3 stamps* when a set's Colnect figure stands for only some of its
+  was raised to it; *Below Minimum 0.05* when a strategy without that floor leaves the price under it;
+  *Colnect: 2 of 3 stamps* when a set's Colnect figure stands for only some of its
   stamps.
 
 The filter above the list narrows it: **Will change**, **No change** (the strategy gives the price the

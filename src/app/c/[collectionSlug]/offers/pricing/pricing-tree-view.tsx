@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Icon } from "@/app/icons";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import {
+  describeFinalStep,
   describePricingLeaf,
   describePricingQuestions,
   newPricingNodeId,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/pricing-strategy-edit";
 import type { PricingTrace } from "@/lib/pricing-strategy-trace";
 import {
+  PRICING_FINAL_BLOCK_ID,
   pricingTreeGeometry,
   pricingTreeLayout,
   pricingTreePath,
@@ -31,8 +33,8 @@ import {
 import { CAP } from "./pricing-styles";
 
 // A strategy as a tree of blocks (#2954; ADR-0085): a question with a *yes* exit to the right and a
-// *no* exit down, a block that sets the price, a block that leaves the offer as it is, and the locked
-// last block every price runs into. The same document the Rules view shows, so a change here is
+// *no* exit down, a block that sets the price, a block that leaves the offer as it is, and the last
+// block every price runs into — the strategy's final steps (#3033), edited in the side panel. The same document the Rules view shows, so a change here is
 // there in the other — and the one view in which a question can hang from another question's *yes*.
 //
 // Where each block stands, how the arrows run and which of them the tested offer took are worked out
@@ -66,8 +68,8 @@ const TINT: Record<Tint, React.CSSProperties> = {
     background: "var(--color-bg-subtle)",
   },
   last: {
-    border: "1.5px dashed var(--color-warning-border)",
-    background: "var(--color-warning-soft)",
+    border: "1.5px solid var(--color-border-strong)",
+    background: "var(--color-bg-elevated)",
   },
 };
 
@@ -75,7 +77,7 @@ const KIND_COLOR: Record<Tint, string> = {
   question: "var(--color-info)",
   price: "var(--color-accent)",
   keep: "var(--color-text-muted)",
-  last: "var(--color-warning)",
+  last: "var(--color-text-secondary)",
 };
 
 const KIND_WORD: Record<PricingNode["type"], string> = { if: "If", price: "Set price", keep: "No price" };
@@ -260,6 +262,15 @@ export function PricingTreeView({
   // their way down.
   const arrows = [...geometry.arrows].sort((a, b) => Number(path?.arrows.has(a.key) ?? false) - Number(path?.arrows.has(b.key) ?? false));
   const skipped = path?.out.kind === "skip" ? path.out.reason : null;
+  const lastBadge: PricingTreeBadge | null = path?.last
+    ? path.last.stuck
+      ? { tone: "stuck", text: "cannot keep" }
+      : path.last.below
+        ? { tone: "stuck", text: "below Minimum" }
+        : path.last.raised
+          ? { tone: "stuck", text: "raised" }
+          : null
+    : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.625rem", minWidth: 0 }}>
@@ -421,20 +432,28 @@ export function PricingTreeView({
             );
           })}
 
-          <div
+          <button
+            type="button"
+            aria-pressed={selectedId === PRICING_FINAL_BLOCK_ID}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect(PRICING_FINAL_BLOCK_ID);
+            }}
             style={{
               ...BLOCK,
               ...TINT.last,
               ...place(geometry.last),
-              boxShadow: path?.last ? LIT_RING : undefined,
+              cursor: "pointer",
+              boxShadow:
+                selectedId === PRICING_FINAL_BLOCK_ID ? SELECTED_RING : path?.last ? LIT_RING : undefined,
             }}
           >
-            <span style={{ ...BLOCK_KIND, color: KIND_COLOR.last }}>
-              <Icon name="locked" size="xs" /> Always last
+            <span style={{ ...BLOCK_KIND, color: KIND_COLOR.last }}>Finally</span>
+            <span style={BLOCK_TEXT}>
+              {doc.final.length > 0 ? doc.final.map((step) => describeFinalStep(step)).join(", then ") : "No final step"}
             </span>
-            <span style={BLOCK_TEXT}>Never below the Minimum price</span>
-            {path?.last?.raised && <span style={{ ...BADGE, ...BADGE_TONE.stuck }}>raised</span>}
-          </div>
+            {lastBadge && <span style={{ ...BADGE, ...BADGE_TONE[lastBadge.tone] }}>{lastBadge.text}</span>}
+          </button>
 
           <div
             style={{

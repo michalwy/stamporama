@@ -264,7 +264,7 @@ export const previewOfferPricingOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "`strategy` is the one run; `offers` has one row per offer, in the order asked. `status` is `new` (gets its first price), `change`, `same`, `kept` (a rule leaves it as it is), `priced` (already has a price and `only_unpriced` was asked) or `skip` with the `reason` — a market never read, a figure missing, an offer no longer open. `price` is what it would be set to, in the offer's `currency`: the asking price of a quick buy, the starting price of an auction, never under the marketplace's minimum (`notes` says when it was raised to it, and when a Colnect figure covers only part of a set). `rule` is the rule that decided. `needsColnectRead` marks a skip a Colnect market read would lift — the collector's click on the Listing screen; nothing here reads Colnect. `liveListing` marks a price change on a listing already up: writing it marks the offer *Needs action* until the collector updates the listing on the marketplace.",
+      "`strategy` is the one run; `offers` has one row per offer, in the order asked. `status` is `new` (gets its first price), `change`, `same`, `kept` (a rule leaves it as it is), `priced` (already has a price and `only_unpriced` was asked) or `skip` with the `reason` — a market never read, a figure missing, an offer no longer open. `price` is what it would be set to, in the offer's `currency`: the asking price of a quick buy, the starting price of an auction, after the strategy's final steps — by default never under the marketplace's minimum (`notes` says when it was raised to it, when a strategy without that floor leaves it below it, and when a Colnect figure covers only part of a set). `rule` is the rule that decided. `needsColnectRead` marks a skip a Colnect market read would lift — the collector's click on the Listing screen; nothing here reads Colnect. `liveListing` marks a price change on a listing already up: writing it marks the offer *Needs action* until the collector updates the listing on the marketplace.",
   },
   handler: async (context, params) => previewPricing(context, params),
 };
@@ -337,7 +337,7 @@ export const applyPricingStrategyOperation: Operation = {
   method: "POST",
   path: "/pricing/apply",
   description:
-    "Price the given offers by a pricing strategy — the Listing screen's *Apply pricing*. Each offer is evaluated again now and its stated price written: the asking price of a quick buy, the starting price of an auction, never under the marketplace's minimum. Live listings (pending, active, paused) are priced too; such an offer is then marked *Needs action* until the collector updates the listing on its marketplace — nothing is sent anywhere from here. Run `preview_offer_pricing` first and send its prices back, so nothing is written that was not shown.",
+    "Price the given offers by a pricing strategy — the Listing screen's *Apply pricing*. Each offer is evaluated again now and its stated price written: the asking price of a quick buy, the starting price of an auction, after the strategy's final steps (by default never under the marketplace's minimum). Live listings (pending, active, paused) are priced too; such an offer is then marked *Needs action* until the collector updates the listing on its marketplace — nothing is sent anywhere from here. Run `preview_offer_pricing` first and send its prices back, so nothing is written that was not shown.",
   writes: true,
   parameters: [
     { ...STRATEGY_PARAMETER, in: "body" },

@@ -192,7 +192,7 @@ describe("pricing strategies (#2951)", () => {
       for (const input of [
         { name: "   ", doc: blankPricingStrategy() },
         { name: "x".repeat(81), doc: blankPricingStrategy() },
-        { name: "Broken", doc: { v: 1, root: { type: "price", id: "a", price: { base: "weight" } } } },
+        { name: "Broken", doc: { v: 2, final: [], root: { type: "price", id: "a", price: { base: "weight" } } } },
         { name: "Future", doc: { v: 2, root: { type: "keep", id: "a" } } },
         { name: "Nothing", doc: null },
       ]) {
@@ -207,7 +207,7 @@ describe("pricing strategies (#2951)", () => {
 
     it("renames a strategy and replaces its document as a whole", async () => {
       const id = await createPricingStrategy(userId, collectionId, { name: "Scratch", doc: blankPricingStrategy() });
-      const doc: PricingStrategyDoc = { v: 1, root: { type: "keep", id: "k" } };
+      const doc: PricingStrategyDoc = { v: 2, final: [], root: { type: "keep", id: "k" } };
       await updatePricingStrategy(userId, id, { name: "By hand", doc });
       const row = (await listPricingStrategies(userId, collectionId)).find((s) => s.id === id)!;
       assert.deepEqual([row.name, row.doc, row.isDefault], ["By hand", doc, false]);
@@ -433,6 +433,40 @@ describe("pricing strategies (#2951)", () => {
       assert.deepEqual([again.succeeded, again.unchanged, again.raised], [[], [cheap], [cheap]]);
     });
 
+    it("runs a strategy stored before final steps with the floor it always had (#3033)", async () => {
+      const starter = starterPricingStrategy();
+      const row = await prisma.pricingStrategy.create({
+        data: { collectionId, name: "Stored before #3033", definition: { v: 1, root: JSON.parse(JSON.stringify(starter.root)) } },
+      });
+      try {
+        const listed = (await listPricingStrategies(userId, collectionId)).find((s) => s.id === row.id)!;
+        assert.deepEqual(listed.doc?.final.map((step) => [step.kind, step.figure]), [["not-below", "minimum"]]);
+        const cheap = await offer([first]);
+        await recordColnectMarketRead(userId, cheap, read({ "101": [listing("0.20")] }));
+        const result = await applyPricingStrategy(userId, collectionId, row.id, [{ offerId: cheap }]);
+        assert.deepEqual([result.succeeded, result.raised], [[cheap], [cheap]]);
+        assert.equal((await stored(cheap)).price, MINIMUM);
+      } finally {
+        await deletePricingStrategy(userId, row.id);
+      }
+    });
+
+    it("lets a strategy without the floor price under the minimum (#3033)", async () => {
+      const id = await createPricingStrategy(userId, collectionId, {
+        name: "No floor",
+        doc: { ...starterPricingStrategy(), final: [] },
+      });
+      try {
+        const cheap = await offer([first]);
+        await recordColnectMarketRead(userId, cheap, read({ "101": [listing("0.20")] }));
+        const result = await applyPricingStrategy(userId, collectionId, id, [{ offerId: cheap }]);
+        assert.deepEqual([result.succeeded, result.raised], [[cheap], []]);
+        assert.equal((await stored(cheap)).price, "0.19");
+      } finally {
+        await deletePricingStrategy(userId, id);
+      }
+    });
+
     it("re-prices an offer that has a price, unless asked for the unpriced only", async () => {
       const priced = await offer([first], { price: "9.99" });
       const startingAt = await offer([second], { auction: true });
@@ -565,7 +599,8 @@ describe("pricing strategies (#2951)", () => {
       const keep = await createPricingStrategy(userId, collectionId, {
         name: "Sets by hand",
         doc: {
-          v: 1,
+          v: 2,
+          final: [],
           root: {
             type: "if",
             id: "set",

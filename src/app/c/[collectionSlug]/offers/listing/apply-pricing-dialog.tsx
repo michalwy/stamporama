@@ -90,10 +90,12 @@ const ROW: React.CSSProperties = {
   fontSize: "0.8125rem",
 };
 
-/** Pinned to the top of the dialog's scrolling body, over its padding, so no row shows above it. */
+/** Pinned to the top of the dialog's scrolling body, over its padding, so no row shows above it. The
+ *  offset matches the pull into the padding: a sticky box keeps clear of its scroller's padding, so at
+ *  `top: 0` it was pushed a padding's height down over the first row (#3033). */
 const STICKY_HEAD: React.CSSProperties = {
   position: "sticky",
-  top: 0,
+  top: "-1.5rem",
   zIndex: 1,
   margin: "-1.5rem -1.5rem 0",
   padding: "1.5rem 1.5rem 0",
@@ -578,7 +580,7 @@ function PreviewRow({
         {row.status === "skip" && row.reason && <span style={NOTE_CHIP}>{row.reason}</span>}
         {(row.status === "kept" || row.status === "priced") && row.reason && <span style={MUTED}>{row.reason}</span>}
         {row.notes.map((note) => (
-          <span key={note.kind} style={note.kind === "raised" ? NOTE_CHIP : MUTED}>
+          <span key={note.kind} style={note.kind === "part" ? MUTED : NOTE_CHIP}>
             {note.text}
           </span>
         ))}

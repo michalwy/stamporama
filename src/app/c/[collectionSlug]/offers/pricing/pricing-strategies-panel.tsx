@@ -19,6 +19,7 @@ import { blankPricingStrategy, starterPricingStrategy, type PricingStrategyDoc }
 import { findPricingNode, samePricingStrategy, uniqueStrategyName } from "@/lib/pricing-strategy-edit";
 import { pricingRuleList } from "@/lib/pricing-strategy-list";
 import { pricingTrace } from "@/lib/pricing-strategy-trace";
+import { PRICING_FINAL_BLOCK_ID } from "@/lib/pricing-strategy-tree";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { PricingBlockInspector } from "./pricing-block-inspector";
 import { PricingOutcomeLines } from "./pricing-outcome-lines";
@@ -133,7 +134,10 @@ export function PricingStrategiesPanel({ collectionId }: { collectionId: string 
     isNew || (editing !== null && saved !== null && (editing.name !== saved.name || !samePricingStrategy(editing.doc, saved.doc)));
 
   const list = useMemo(() => (doc ? pricingRuleList(doc) : null), [doc]);
-  const inspected = view === "tree" && doc && selectedBlock && findPricingNode(doc, selectedBlock) ? selectedBlock : null;
+  const inspected =
+    view === "tree" && doc && selectedBlock && (selectedBlock === PRICING_FINAL_BLOCK_ID || findPricingNode(doc, selectedBlock))
+      ? selectedBlock
+      : null;
   const trace = useMemo(() => (doc ? pricingTrace(doc, test.facts) : null), [doc, test.facts]);
 
   // Leaving with a change not saved asks first. Closing or reloading the window gets the browser's

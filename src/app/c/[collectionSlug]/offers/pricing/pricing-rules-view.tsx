@@ -38,6 +38,12 @@ import {
 import type { PricingRule, PricingRuleList } from "@/lib/pricing-strategy-list";
 import type { PricingTrace } from "@/lib/pricing-strategy-trace";
 import { RemoveToken } from "./pricing-controls";
+import {
+  FinalStepMenu,
+  FinalStepsFooter,
+  FinalStepTokens,
+  NO_FINAL_STEP,
+} from "./pricing-final-steps";
 import { PricingLeafEditor } from "./pricing-leaf-editor";
 import { PricingQuestionEditor } from "./pricing-question-editor";
 import {
@@ -49,7 +55,7 @@ import {
 } from "./pricing-styles";
 
 // A strategy as its rule list (#2952): *if … → price*, tried from the top, the first that matches
-// deciding, then *otherwise*, then the one step no strategy can drop. The list is a view of the
+// deciding, then *otherwise*, then the strategy's final steps (#3033). The list is a view of the
 // strategy's decision tree (ADR-0085), so every edit here is an edit of that tree.
 
 type Change = (change: (doc: PricingStrategyDoc) => PricingStrategyDoc) => void;
@@ -294,6 +300,11 @@ export function PricingRulesView({
   );
   const canAdd = canAddPricingQuestionBlock(doc);
   const otherwiseVerdict = verdictOf(trace, { leafId: list.otherwise.id });
+  // A final step the tested offer's price could not get past (#3033).
+  const stuckStep =
+    trace?.outcome.kind === "skip" && trace.outcome.leafId !== undefined
+      ? trace.outcome.nodeId
+      : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -386,44 +397,65 @@ export function PricingRulesView({
           <VerdictBadge verdict={otherwiseVerdict} />
           <span />
         </div>
-      </div>
 
-      <div
-        style={{
-          ...ROW,
-          background: "var(--color-bg-subtle)",
-          alignItems: "center",
-        }}
-      >
-        <span
-          style={{
-            ...LEAD,
-            width: GRIP_WIDTH,
-            color: "var(--color-text-muted)",
-          }}
-        >
-          <Icon name="locked" size="sm" />
-        </span>
-        <div style={{ minWidth: 0 }}>
-          <p style={CAP}>Always last</p>
-          <p
+        {/* The strategy's final steps (#3033), one row each on the same columns. */}
+        {(doc.final.length > 0 ? doc.final : [null]).map((step, index) => (
+          <div
+            key={step?.id ?? "none"}
             style={{
-              margin: "0.125rem 0 0",
-              fontSize: "0.8125rem",
-              color: "var(--color-text-secondary)",
+              ...ROW,
+              ...SPAN_GRID,
+              ...(step !== null && step.id === stuckStep
+                ? STUCK_ROW
+                : { background: "var(--color-bg-subtle)" }),
             }}
           >
-            Never below the Minimum price: a lower result is raised to it. This
-            step cannot be removed or moved.
-          </p>
-        </div>
+            <span style={{ ...LEAD, width: GRIP_WIDTH }} />
+            <span style={NUMBER} />
+            <RuleBody
+              asks={
+                <span style={{ ...LEAD, ...KEYWORD }}>
+                  {index === 0 ? "Finally" : "Then"}
+                </span>
+              }
+              does={
+                step ? (
+                  <FinalStepTokens step={step} onChange={onChange} />
+                ) : (
+                  <span
+                    style={{
+                      ...LEAD,
+                      fontSize: "0.8125rem",
+                      color: "var(--color-text-secondary)",
+                    }}
+                  >
+                    {NO_FINAL_STEP}
+                  </span>
+                )
+              }
+            />
+            <VerdictBadge
+              verdict={
+                step !== null && step.id === stuckStep
+                  ? { tone: "stuck", text: "cannot keep" }
+                  : null
+              }
+            />
+            <span style={LEAD}>
+              {step && (
+                <FinalStepMenu doc={doc} index={index} onChange={onChange} />
+              )}
+            </span>
+          </div>
+        ))}
       </div>
 
       <div
         style={{
           display: "flex",
           alignItems: "center",
-          gap: "0.75rem",
+          flexWrap: "wrap",
+          gap: "0.375rem 0.75rem",
           marginTop: "0.25rem",
         }}
       >
@@ -447,6 +479,7 @@ export function PricingRulesView({
             A strategy holds at most {PRICING_LIMITS.questions} rules.
           </span>
         )}
+        <FinalStepsFooter doc={doc} onChange={onChange} />
       </div>
     </div>
   );
@@ -525,6 +558,7 @@ export function PricingRulesLegend() {
           not above a figure · not below a figure
         </LegendLine>
         <LegendLine about="Or">leave the offer as it is</LegendLine>
+        <LegendLine about="Finally">never below · never above a figure — run in order on every price a rule built</LegendLine>
       </div>
     </div>
   );

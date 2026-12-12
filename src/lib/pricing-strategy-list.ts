@@ -10,6 +10,7 @@
 import {
   describePricingLeaf,
   describePricingQuestions,
+  type PricingFinalStep,
   type PricingIfNode,
   type PricingLeafNode,
   type PricingNode,
@@ -45,15 +46,16 @@ export function pricingRuleList(doc: PricingStrategyDoc): PricingRuleList | null
 }
 
 /** The tree a rule list stands for: each rule a question block whose *yes* is its leaf and whose
- *  *no* is the next rule, the last one's *no* the *otherwise* leaf. */
-export function pricingStrategyOfRules(list: PricingRuleList): PricingStrategyDoc {
+ *  *no* is the next rule, the last one's *no* the *otherwise* leaf — with the strategy's `final`
+ *  steps, which are no rule's (#3033). */
+export function pricingStrategyOfRules(list: PricingRuleList, final: PricingFinalStep[]): PricingStrategyDoc {
   let node: PricingNode = list.otherwise;
   for (let i = list.rules.length - 1; i >= 0; i--) {
     const rule = list.rules[i];
     const block: PricingIfNode = { type: "if", id: rule.id, all: rule.all, yes: rule.then, no: node };
     node = block;
   }
-  return { v: 1, root: node };
+  return { v: 2, root: node, final };
 }
 
 /** Which rule of the list a leaf belongs to, counted from 1 — the *otherwise* leaf is the last

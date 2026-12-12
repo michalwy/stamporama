@@ -44,7 +44,8 @@ function facts(
 const starter = starterPricingStrategy(counter());
 
 const branched: PricingStrategyDoc = {
-  v: 1,
+  v: 2,
+  final: [],
   root: {
     type: "if",
     id: "all",
@@ -79,7 +80,7 @@ describe("pricingTrace", () => {
       ]
     );
     assert.equal(trace.built, "Estimated 0.80");
-    assert.equal(trace.minimum, "Minimum 0.05: fine");
+    assert.deepEqual(trace.finals, ["Never below Minimum 0.05: fine"]);
     assert.deepEqual(trace.result, { kind: "price", price: "0.80" });
     assert.equal(trace.decidedBy, "n6");
   });
@@ -90,14 +91,14 @@ describe("pricingTrace", () => {
       facts("every-stamp", { estimated: "0.80", colnectLowest: "0.05", colnectMedian: "0.06" })
     );
     assert.equal(trace.built, "Colnect lowest 0.05 − 0.01 = 0.04");
-    assert.equal(trace.minimum, "0.04 raised to Minimum 0.05");
+    assert.deepEqual(trace.finals, ["0.04 raised to Minimum 0.05"]);
     assert.deepEqual(trace.result, { kind: "price", price: "0.05" });
     assert.equal(trace.decidedBy, "n7");
   });
 
   it("says so where the platform has no minimum", () => {
     const trace = pricingTrace(starter, facts("no-offers", { minimum: null, estimated: "0.80" }));
-    assert.equal(trace.minimum, "No Minimum price on this platform");
+    assert.deepEqual(trace.finals, ["No Minimum price on this platform"]);
     assert.deepEqual(trace.result, { kind: "price", price: "0.80" });
   });
 
@@ -108,7 +109,7 @@ describe("pricingTrace", () => {
       [[1, "Colnect has no offers: cannot tell"]]
     );
     assert.deepEqual(unread.result, { kind: "skip", reason: "Colnect market not read yet", needsColnectRead: true });
-    assert.deepEqual([unread.built, unread.minimum, unread.decidedBy], [null, null, "n1"]);
+    assert.deepEqual([unread.built, unread.finals, unread.decidedBy], [null, [], "n1"]);
 
     const noEstimate = pricingTrace(starter, facts("no-offers"));
     assert.deepEqual(noEstimate.result, { kind: "skip", reason: "No Estimated value", needsColnectRead: false });
@@ -135,7 +136,8 @@ describe("pricingTrace", () => {
 
   it("lists what each question of an and-joined block compared", () => {
     const doc: PricingStrategyDoc = {
-      v: 1,
+      v: 2,
+      final: [],
       root: {
         type: "if",
         id: "q",
@@ -174,7 +176,7 @@ describe("pricingDecision", () => {
   });
 
   it("says a strategy of one block as that block", () => {
-    const doc: PricingStrategyDoc = { v: 1, root: { type: "price", id: "p", price: { base: "estimated" } } };
+    const doc: PricingStrategyDoc = { v: 2, final: [], root: { type: "price", id: "p", price: { base: "estimated" } } };
     assert.deepEqual(decide(doc, facts("no-offers", { estimated: "0.80" })), { number: 1, text: "Estimated" });
   });
 
