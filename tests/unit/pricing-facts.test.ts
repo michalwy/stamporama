@@ -8,7 +8,16 @@ import {
   type StoredColnectMarketRead,
   type StoredMarketOffer,
 } from "../../src/lib/colnect-market-rules";
-import { colnectPricingFacts, pricingFactsOf, statedPrice, type PricingFactsSource } from "../../src/lib/pricing-facts";
+import {
+  colnectPricingFacts,
+  factsOfOffers,
+  offerPricingFactsOf,
+  pricingFactsOf,
+  seededChunk,
+  statedPrice,
+  type PricingFactsSource,
+} from "../../src/lib/pricing-facts";
+import type { PrepareOffer } from "../../src/lib/offers";
 
 // What a pricing strategy is evaluated on (#2951): the figures and the Colnect state a Listing row
 // already shows. The Colnect half goes through the real card view, so the test holds the rule the
@@ -297,5 +306,52 @@ describe("pricingFactsOf", () => {
     assert.equal(pricingFactsOf(row({ platformItemCount: 1, itemCount: 2 })).isSet, false);
     assert.equal(pricingFactsOf(row({ platformItemCount: 0, itemCount: 4 })).isSet, true);
     assert.equal(pricingFactsOf(row({ platformItemCount: 0, itemCount: 1 })).isSet, false);
+  });
+});
+
+describe("A pricing dialog opens on the rows it was given (#3093)", () => {
+  // Only the fields the facts are read from, and the ones a dialog shows; the rest of a Listing row
+  // plays no part.
+  const offer = (id: string, over: Partial<PricingFactsSource> = {}) =>
+    ({
+      ...row(over),
+      id,
+      offerNo: Number(id.replace(/\D/g, "")) || 1,
+      state: "preparing",
+      name: null,
+      label: `Offer ${id}`,
+      currency: "EUR",
+      pricing: { strategyId: null, strategyName: null, priceSetAt: "2026-12-12T00:00:00.000Z", priceReviewedAt: null, thresholdPct: null, listingOutOfDate: false, review: null },
+    }) as unknown as PrepareOffer;
+
+  it("reads each row as the server's own reading does", () => {
+    const o = offer("o1", { listingType: "auction", startingPrice: "2.5", catalogPrice: "4" });
+    const facts = offerPricingFactsOf(o);
+    const { colnectCoverage, ...plain } = pricingFactsOf(o);
+    assert.deepEqual(facts.facts, plain);
+    assert.equal(facts.colnectCoverage, colnectCoverage);
+    assert.equal(facts.offerId, "o1");
+    assert.equal(facts.title, "Offer o1");
+    assert.equal(facts.auction, true);
+    assert.equal(facts.colnectReadAt, null);
+    assert.equal(facts.pricing, o.pricing);
+  });
+
+  it("states a Colnect read's time as ISO, whether the row carries a date or its JSON string", () => {
+    const at = "2026-12-12T10:00:00.000Z";
+    const withRead = (readAt: unknown) =>
+      ({ ...offer("o2"), colnectMarket: { ...market([target("100")], { "100": [listing("1.00")] }), readAt } }) as unknown as PrepareOffer;
+    assert.equal(offerPricingFactsOf(withRead(new Date(at))).colnectReadAt, at);
+    assert.equal(offerPricingFactsOf(withRead(at)).colnectReadAt, at);
+  });
+
+  it("gives a chunk its rows' figures in the chunk's order, and nothing when a row is missing", () => {
+    const seeded = factsOfOffers([offer("a"), offer("b"), offer("c")]);
+    assert.deepEqual(
+      seededChunk(seeded, ["c", "a"])?.map((f) => f.offerId),
+      ["c", "a"]
+    );
+    // An offer the dialog has no row for is read from the server, with the rest of its chunk.
+    assert.equal(seededChunk(seeded, ["a", "zz"]), undefined);
   });
 });

@@ -231,14 +231,17 @@ export interface PrepareOffersPage {
 }
 
 /** One page of the Listing screen's offers — the infinite query's own request, also asked outside
- *  it by *List all* (#2930), which must not load every page into the list. */
+ *  it by *List all* (#2930), which must not load every page into the list. `pageSize` is asked only
+ *  when gathering the rest of the list (#3093): larger pages, fewer round trips. */
 export async function fetchPrepareOffersPage(
   collectionId: string,
   filters: PrepareFilters,
-  offset: string | undefined
+  offset: string | undefined,
+  pageSize?: number
 ): Promise<PrepareOffersPage> {
   const params = new URLSearchParams();
   if (offset) params.set("offset", offset);
+  if (pageSize) params.set("pageSize", String(pageSize));
   if (filters.platformId) params.set("platformId", filters.platformId);
   if (filters.groupId) params.set("groupId", filters.groupId);
   if (filters.areaIds?.length) params.set("areaIds", filters.areaIds.join(","));

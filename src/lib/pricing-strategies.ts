@@ -1,11 +1,11 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
-import { listPreparingOffers, patchOffer, PREPARE_LIST_STATES, readPrepareOffers, type PrepareOffer } from "./offers";
+import { listPreparingOffers, patchOffer, PREPARE_LIST_STATES, readPrepareOffers } from "./offers";
 import { isAuctionListing, OPEN_OFFER_STATES, type OfferState } from "./offer-rules";
 import { colnectMarketHeadline, type MarketHeadlineItem } from "./colnect-market-rules";
 import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
-import { pricingFactsOf, type ColnectPricingFacts } from "./pricing-facts";
+import { offerPricingFactsOf as factsOfRow, type OfferPricingFacts } from "./pricing-facts";
 import { PRICE_REVIEW_STATES } from "./price-review";
 import { reviewPreviewRows, type ReviewRequest } from "./price-review-preview";
 import {
@@ -13,7 +13,6 @@ import {
   evaluatePricingStrategy,
   parsePricingStrategy,
   skipNeedsColnectRead,
-  type PricingFacts,
   type PricingStrategyDoc,
 } from "./pricing-strategy";
 
@@ -200,40 +199,9 @@ export async function deletePricingStrategy(ownerId: string, strategyId: string)
 
 // ── What a strategy prices from ────────────────────────────────────────────────────────────────────
 
-/** One offer as a strategy sees it — what the preview and the editor's live test are drawn from. */
-export interface OfferPricingFacts {
-  offerId: string;
-  offerNo: number;
-  /** `preparing` or `ready` on the Listing screen; any open state for the agent API (#2984). */
-  state: OfferState;
-  /** The listing title, or the label derived from the offer's stamps. */
-  title: string;
-  currency: string;
-  auction: boolean;
-  facts: PricingFacts;
-  /** How many of the offer's stamps its Colnect figures stand for; null before a clear read. */
-  colnectCoverage: ColnectPricingFacts["coverage"];
-  /** When the Colnect market was last read, null before the first read or off Colnect. */
-  colnectReadAt: string | null;
-  /** How the price was set and whether it is due for review (#3046) — the Listing row's own record. */
-  pricing: PrepareOffer["pricing"];
-}
-
-function factsOfRow(offer: PrepareOffer): OfferPricingFacts {
-  const { colnectCoverage, ...facts } = pricingFactsOf(offer);
-  return {
-    offerId: offer.id,
-    offerNo: offer.offerNo,
-    state: offer.state,
-    title: offer.name ?? offer.label,
-    currency: offer.currency,
-    auction: isAuctionListing(offer.listingType),
-    facts,
-    colnectCoverage,
-    colnectReadAt: offer.colnectMarket?.readAt ? new Date(offer.colnectMarket.readAt).toISOString() : null,
-    pricing: offer.pricing,
-  };
-}
+/** One offer as a strategy sees it — kept beside the pure reading in `pricing-facts`, where the
+ *  Listing screen's dialogs read it too (#3093). */
+export type { OfferPricingFacts } from "./pricing-facts";
 
 /**
  * The pricing facts of the given offers, in the order asked — computed now from the same read a

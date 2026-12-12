@@ -19,7 +19,8 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import type { PrepareOffer } from "@/lib/offers";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { pricingPreviewNeedingColnect, pricingRuleCounts, pricingRuleTone } from "@/lib/pricing-preview";
-import type { OfferPricingFacts, PricingStrategyData } from "@/lib/pricing-strategies";
+import { factsOfOffers, seededChunk, type OfferPricingFacts } from "@/lib/pricing-facts";
+import type { PricingStrategyData } from "@/lib/pricing-strategies";
 import type { PricingStrategyDoc } from "@/lib/pricing-strategy";
 import { formatPct } from "@/lib/price-review";
 import {
@@ -146,6 +147,9 @@ export function ReviewPricesDialog({
   const defaultId = strategies.find((s) => s.isDefault)?.id ?? strategies[0]?.id ?? null;
 
   const chunks = useMemo(() => chunksOf(asked.map((o) => o.offerId), FACTS_CHUNK), [asked]);
+  // Opened on the rows' own figures, as *Apply pricing* is (#3093); read from the server only after
+  // a Colnect read or on *Try again*.
+  const [seeded] = useState(() => factsOfOffers(offers));
   const { facts, loaded, failed, fetching } = useQueries({
     queries: chunks.map((chunk) => ({
       queryKey: [...previewKey(collectionId), chunk],
@@ -153,7 +157,8 @@ export function ReviewPricesDialog({
         const { readOfferPricingFactsAction } = await import("@/app/actions/pricing-strategies");
         return readOfferPricingFactsAction(collectionId, chunk, { review: true });
       },
-      staleTime: 0,
+      initialData: () => seededChunk(seeded, chunk),
+      staleTime: Infinity,
       gcTime: 0,
     })),
     combine: combineFacts,

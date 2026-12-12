@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   cancelQueuedListings,
   enqueueListingRuns,
+  GATHER_PAGE_SIZE,
   gatherRemainingPages,
+  readGatherPageSize,
   LISTING_PHOTO_LOOKAHEAD,
   listingQueueBusy,
   listingRunLabel,
@@ -127,5 +129,18 @@ describe("List all gathers the rest of the list outside the list's query (#2930)
       }),
       /down/
     );
+  });
+});
+
+describe("Gathering the list asks for larger pages, capped (#3093)", () => {
+  it("reads a positive whole number, capped at the gathering size", () => {
+    assert.equal(readGatherPageSize("100"), 100);
+    assert.equal(readGatherPageSize("40"), 40);
+    assert.equal(readGatherPageSize("5000"), GATHER_PAGE_SIZE);
+  });
+  it("leaves the list's own page size where none is asked or it is not a page size", () => {
+    for (const value of [null, undefined, "", "0", "-5", "2.5", "abc", "10x"]) {
+      assert.equal(readGatherPageSize(value), undefined, String(value));
+    }
   });
 });

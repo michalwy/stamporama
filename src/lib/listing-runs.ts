@@ -43,6 +43,23 @@ export function nextListingRun(runs: readonly ListingRun[]): ListingRun | null {
 export const LISTING_PHOTO_LOOKAHEAD = 5;
 
 /**
+ * How many offers one request reads while the screen gathers the rest of the list (#3093). Each
+ * request builds full Listing rows and works its narrowings out over the whole filtered list once,
+ * so a list read 25 at a time paid for that narrowing once per 25 offers, one request after another:
+ * a few hundred offers took a dozen round trips. A hundred keeps a request's answer a few hundred
+ * kilobytes and a few hundred offers to two or three requests.
+ */
+export const GATHER_PAGE_SIZE = 100;
+
+/** The `pageSize` a Listing request asks for, read and capped at {@link GATHER_PAGE_SIZE}; undefined
+ *  when none is asked or it is not a positive whole number — the list's own page size then holds. */
+export function readGatherPageSize(value: string | null | undefined): number | undefined {
+  if (!value || !/^\d+$/.test(value)) return undefined;
+  const n = Number(value);
+  return n >= 1 ? Math.min(n, GATHER_PAGE_SIZE) : undefined;
+}
+
+/**
  * Every offer of a list from `loaded` on (#2930): the pages after `cursor`, asked one after another
  * with `fetchPage`, appended in order, an offer met twice (pages shift as offers leave the list)
  * kept once. *List all* gathers its queue this way rather than through the list's infinite query —
