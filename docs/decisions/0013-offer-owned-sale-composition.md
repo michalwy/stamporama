@@ -184,6 +184,10 @@ that is off on every visit; still no prices, shelves or cost bases. They are the
 so the photo route serves any copy on the order's lines. A candidate that is a set of several copies
 shows every copy, still picked whole, and a copy that is an unknown variant says so.
 
+*Amended (#3150; the owner, 2026-12-13).* **A picture opens one viewer for the whole line**, from which
+the buyer steps through every candidate and may pick one. The pick is the radio's own write through
+the same route; the payload is unchanged.
+
 ### 8. A sale line may sell copies on no offer (#2021)
 
 §2 makes the offer set the unit a sale sells, and every sale before this came through one. But not

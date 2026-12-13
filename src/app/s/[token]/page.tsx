@@ -25,6 +25,7 @@ import { LineSetChoice } from "./sale-choice";
 import { ChoiceCountdown } from "./choice-countdown";
 import { ChoiceConfirm } from "./confirm-choice";
 import { OtherLinePieces } from "./copy-pieces";
+import { viewerTitle } from "@/lib/sale-share-viewer";
 import { Icon } from "@/app/icons";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
 import { getAppReleaseDate, getAppVersionLabel } from "@/lib/version";
@@ -313,6 +314,7 @@ function RestOfOrder({
           <div className="ss-rest-pics">
             <OtherLinePieces
               token={token}
+              title={viewerTitle(line.stamps)}
               pieces={line.pieces}
               scanning={view.scanning}
               labels={labels}

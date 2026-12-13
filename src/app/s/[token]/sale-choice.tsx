@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { SaleShareCopyView, SaleShareLineView } from "@/lib/sale-share-choice";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import { saleChoicePrompt } from "@/lib/sale-share-rules";
 import type { SaleShareLabels } from "@/lib/sale-share-labels";
 import { SharePhotos } from "@/app/share/share-photos";
+import { openViewerAt, viewerTitle, type ViewerAt } from "@/lib/sale-share-viewer";
 import { CopyViewer } from "./copy-viewer";
+import { ChoiceViewer, type ViewerChoice } from "./choice-viewer";
 import { useChoiceProgress } from "./confirm-choice";
 import { SetPieces, UnknownVariant } from "./copy-pieces";
 
@@ -16,9 +18,9 @@ import { SetPieces, UnknownVariant } from "./copy-pieces";
 // **The pictures are the control's whole point.** The three copies of a quantity listing are the
 // same thing only as far as the listing was concerned: the centring, a corner perf, the exact shade
 // differ, and none of that can be read out of words. So each option is its scans — enlarging on
-// hover and opening full size on click (#666) — with the radio beside them rather than around them,
-// because a picture that picked the copy when all the reader wanted was a closer look would be a
-// picker that answers before it is asked.
+// hover and opening the line's viewer on click (#666, #3150) — with the radio beside them rather than
+// around them, because a picture that picked the copy when all the reader wanted was a closer look
+// would be a picker that answers before it is asked. The viewer picks only on its own *Choose* button.
 //
 // **What it saves is the swap itself**, unlike the trade page's proposal (#658): the copies move and
 // the line stops being pending the moment this lands. The buyer may change it until the parcel is
@@ -75,8 +77,19 @@ export function LineSetChoice({
   const [state, setState] = useState<SaveState>({ kind: "idle" });
   /** The confirm panel (#2910), told of each saved pick so its *no pick yet* warning stays true. */
   const progress = useChoiceProgress();
-  /** What the viewer shows (#2898): one copy, or the two being compared; null while closed. */
-  const [viewing, setViewing] = useState<SaleShareCopyView[] | null>(null);
+  /** The two copies side by side (#2898), null while closed. */
+  const [comparing, setComparing] = useState<SaleShareCopyView[] | null>(null);
+  /** Where the line's viewer stands (#3150), null while closed. */
+  const [viewerAt, setViewerAt] = useState<ViewerAt | null>(null);
+  const choices: ViewerChoice[] = useMemo(
+    () => line.options.map((o) => ({ key: o.offerSetId, label: o.label, pieces: o.pieces })),
+    [line.options]
+  );
+  const shapes = useMemo(
+    () => choices.map((c) => ({ stamps: c.pieces.map((piece) => ({ canOpen: !!piece.copy })) })),
+    [choices]
+  );
+  const chosenIndex = line.options.findIndex((o) => o.offerSetId === picked);
   /** The options put in the comparison, in the order pressed, at most two. Offered only where every option
    *  is one copy with a picture: two sets of a series are not two things to put side by side. */
   const [ticked, setTicked] = useState<string[]>([]);
@@ -93,10 +106,11 @@ export function LineSetChoice({
     );
   }
 
-  /** The copy whose picture was clicked, opened in the viewer on its own. */
-  function openPhoto(option: SaleShareLineView["options"][number], photoId: string) {
-    const copy = option.copies.find((c) => c.sides.some((side) => side.photoId === photoId));
-    if (copy) setViewing([copy]);
+  /** The line's viewer, opened on the choice whose picture was clicked: a set whole, a copy on
+   *  itself (#3150). */
+  function openChoice(index: number) {
+    const at = openViewerAt(shapes, index);
+    if (at) setViewerAt(at);
   }
 
   async function save(offerSetId: string) {
@@ -129,7 +143,7 @@ export function LineSetChoice({
       {prompt && <p className="ts-choice-prompt">{prompt}</p>}
 
       <div className="ts-choice-opts">
-        {line.options.map((option) => {
+        {line.options.map((option, optionIndex) => {
           const isPicked = picked === option.offerSetId;
           const isTicked = ticked.includes(option.offerSetId);
           return (
@@ -178,16 +192,18 @@ export function LineSetChoice({
                     token={token}
                     pieces={option.pieces}
                     labels={labels}
-                    onOpen={(copy) => setViewing([copy])}
+                    onOpen={() => openChoice(optionIndex)}
                   />
                 ) : (
                   <SharePhotos
                     base={`/api/s/${encodeURIComponent(token)}/photos`}
                     photoIds={option.photoIds}
-                    // A copy with a front or back opens in the measuring viewer; a set whose pictures
-                    // are other scans only keeps the plain lightbox.
+                    // A copy with a front or back opens in the line's viewer; one whose pictures are
+                    // other scans only keeps the plain lightbox.
                     onOpen={
-                      option.copies.length > 0 ? (photoId) => openPhoto(option, photoId) : undefined
+                      option.copies.length > 0 && option.pieces.length === 1
+                        ? () => openChoice(optionIndex)
+                        : undefined
                     }
                   />
                 )}
@@ -240,21 +256,45 @@ export function LineSetChoice({
           <button
             type="button"
             className="ss-btn ss-btn-primary"
-            onClick={() => setViewing(tickedCopies)}
+            onClick={() => setComparing(tickedCopies)}
           >
             {labels.compareBoth}
           </button>
         </div>
       )}
 
-      {viewing && (
+      {comparing && (
         <CopyViewer
           token={token}
-          copies={viewing}
+          copies={comparing}
           scanning={scanning}
           labels={labels}
           language={language}
-          onClose={() => setViewing(null)}
+          onClose={() => setComparing(null)}
+        />
+      )}
+
+      {viewerAt && (
+        <ChoiceViewer
+          token={token}
+          title={viewerTitle(line.stamps)}
+          choices={choices}
+          start={viewerAt}
+          chosen={chosenIndex >= 0 ? chosenIndex : null}
+          // The same save as the radio, and only while the radio is offered.
+          onChoose={open ? (index) => void save(line.options[index].offerSetId) : undefined}
+          saving={state.kind === "saving"}
+          saveNote={
+            state.kind === "saved"
+              ? { text: labels.saved, bad: false }
+              : state.kind === "error"
+                ? { text: state.message, bad: true }
+                : null
+          }
+          scanning={scanning}
+          labels={labels}
+          language={language}
+          onClose={() => setViewerAt(null)}
         />
       )}
 

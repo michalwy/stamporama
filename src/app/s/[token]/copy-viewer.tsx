@@ -13,7 +13,8 @@ import { useViewerPair, type PairKey } from "@/app/c/[collectionSlug]/shared/use
 
 // **A copy looked at properly** (#2898) — the app's own viewer, on the buyer's page.
 //
-// One copy opens from a click on its picture; two open side by side from *Compare*. Either way it is
+// Two copies open side by side from *Compare*; a click on a picture opens the line's own viewer
+// (`choice-viewer.tsx`, #3150), which draws one copy with the same viewer and the helpers below. Either way it is
 // the tile viewer the collector measures with (`TileZoomView`), handed the token's photo route and
 // told it is **look only**: the sides, the zoom, and the Ruler, Size, Perforation and Watermark
 // tools, but none of the marks or the snapshot — those are the collector's and the only part of the
@@ -29,7 +30,7 @@ import { useViewerPair, type PairKey } from "@/app/c/[collectionSlug]/shared/use
 
 /** The sides of one copy as the viewer takes them; a side that cannot be measured has no frame, and
  *  `measure` false drops every frame — touch screens. */
-function zoomSides(copy: SaleShareCopyView, labels: SaleShareLabels, measure: boolean): ZoomSide[] {
+export function zoomSides(copy: SaleShareCopyView, labels: SaleShareLabels, measure: boolean): ZoomSide[] {
   return copy.sides.map((side) => ({
     side: side.side,
     label: side.side === "front" ? labels.front : labels.back,
@@ -44,7 +45,7 @@ function zoomSides(copy: SaleShareCopyView, labels: SaleShareLabels, measure: bo
 
 /** Whether the pointer is a fine one — a mouse or a pen — as opposed to a finger. Read after mount, so
  *  the server's render and the first client render agree. */
-function useFinePointer(): boolean {
+export function useFinePointer(): boolean {
   const [fine, setFine] = useState(false);
   useEffect(() => {
     const query = window.matchMedia("(pointer: fine)");
@@ -55,6 +56,22 @@ function useFinePointer(): boolean {
     return () => query.removeEventListener("change", update);
   }, []);
   return fine;
+}
+
+/** The scales as the page names them. They go out under plain English names (*Scan*, *Stated
+ *  resolution*); the page says them in its own language (#2913). A stated resolution is the one whose
+ *  id is its dpi. */
+export function useLocalScanning(scanning: ScanningSetup, labels: SaleShareLabels): ScanningSetup {
+  return useMemo(
+    (): ScanningSetup => ({
+      ...scanning,
+      profiles: scanning.profiles.map((profile) => ({
+        ...profile,
+        name: profile.id.startsWith("dpi:") ? labels.scaleStated : labels.scaleScan,
+      })),
+    }),
+    [scanning, labels]
+  );
 }
 
 export function CopyViewer({
@@ -78,18 +95,7 @@ export function CopyViewer({
   const photoBase = `/api/s/${encodeURIComponent(token)}/photos`;
   const pairedKeys: PairKey[] = ["piece", "held"];
   const words = useMemo(() => viewerWords(language), [language]);
-  // The scales go out under plain English names (*Scan*, *Stated resolution*); the page says them in
-  // its own language (#2913). A stated resolution is the one whose id is its dpi.
-  const localScanning = useMemo(
-    (): ScanningSetup => ({
-      ...scanning,
-      profiles: scanning.profiles.map((profile) => ({
-        ...profile,
-        name: profile.id.startsWith("dpi:") ? labels.scaleStated : labels.scaleScan,
-      })),
-    }),
-    [scanning, labels]
-  );
+  const localScanning = useLocalScanning(scanning, labels);
 
   // What each picture's scale says, for the pair's one scale. A side without a frame cannot be
   // measured and is not drawn to scale either.
