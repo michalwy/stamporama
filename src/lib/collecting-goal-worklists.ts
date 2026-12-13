@@ -4,6 +4,7 @@ import {
   readGoalsForStamps,
   readGoalsStock,
   type GoalHeldCopy,
+  type GoalsStockReading,
   type GoalStockCopy,
 } from "./collecting-goal-reads";
 import type { GoalStandard } from "./collecting-goal-judging-rules";
@@ -87,15 +88,23 @@ const NO_WORKLISTS: GoalWorklists = {
   notChecked: 0,
 };
 
-/**
- * **The stock work lists of a collection**, one read for all goals: the copies in hand are filed
- * once (`readGoalsStock`), each position is asked what it suggests, and only the copies that end up
- * on a row are loaded with their pictures.
- */
-export async function getGoalWorklists(ownerId: string, collectionId: string): Promise<GoalWorklists> {
-  const reading = await readGoalsStock(ownerId, collectionId);
-  if (reading.goals.length === 0) return NO_WORKLISTS;
+/** The work lists before a limit cuts them and before a copy is loaded. */
+interface CollectedWorklists {
+  replace: Map<string, { newId: string; oldId: string; by: "certificate" | "tier"; goals: WorklistGoal[] }>;
+  /** A copy suggested as a replacement is not also offered *to collection* for another position. */
+  collectionRows: { itemId: string; goals: WorklistGoal[] }[];
+  /** `goalId:itemId` with the row — the most valuable first: the order expertising is worth paying
+   *  for. */
+  certifyRows: [
+    string,
+    { goal: WorklistGoal; copy: GoalStockCopy; minValue: number; acceptedStatusIds: string[] },
+  ][];
+  notChecked: number;
+}
 
+/** Ask every position of every goal what it suggests — the rules of
+ *  `collecting-goal-suggestion-rules.ts` over the copies filed once. */
+function collectWorklists(reading: GoalsStockReading): CollectedWorklists {
   // The goals each copy answers a position in — what a swap must not worsen.
   const goalsOfCopy = new Map<string, Set<string>>();
   for (const [goalId, byPosition] of reading.positions) {
@@ -109,7 +118,7 @@ export async function getGoalWorklists(ownerId: string, collectionId: string): P
   }
   const standardOf = new Map<string, GoalStandard>(reading.goals.map((g) => [g.id, g.standard]));
 
-  const replace = new Map<string, { newId: string; oldId: string; by: "certificate" | "tier"; goals: WorklistGoal[] }>();
+  const replace: CollectedWorklists["replace"] = new Map();
   const toCollection = new Map<string, { itemId: string; goals: WorklistGoal[] }>();
   const toCertify = new Map<string, { goal: WorklistGoal; copy: GoalStockCopy; minValue: number; acceptedStatusIds: string[] }>();
   const notChecked = new Set<string>();
@@ -155,15 +164,28 @@ export async function getGoalWorklists(ownerId: string, collectionId: string): P
     }
   }
 
-  // A copy suggested as a replacement is not also offered *to collection* for another position.
   const replacing = new Set([...replace.values()].map((r) => r.newId));
-  const replaceRows = [...replace.entries()].slice(0, WORKLIST_LIMIT);
-  const collectionRows = [...toCollection.values()].filter((r) => !replacing.has(r.itemId));
-  // The most valuable first: that is the order expertising is worth paying for.
-  const certifyRows = [...toCertify.entries()].sort(
-    (a, b) => (b[1].copy.value ?? 0) - (a[1].copy.value ?? 0) || a[1].copy.itemNo - b[1].copy.itemNo
-  );
+  return {
+    replace,
+    collectionRows: [...toCollection.values()].filter((r) => !replacing.has(r.itemId)),
+    certifyRows: [...toCertify.entries()].sort(
+      (a, b) => (b[1].copy.value ?? 0) - (a[1].copy.value ?? 0) || a[1].copy.itemNo - b[1].copy.itemNo
+    ),
+    notChecked: notChecked.size,
+  };
+}
 
+/**
+ * **The stock work lists of a collection**, one read for all goals: the copies in hand are filed
+ * once (`readGoalsStock`), each position is asked what it suggests, and only the copies that end up
+ * on a row are loaded with their pictures.
+ */
+export async function getGoalWorklists(ownerId: string, collectionId: string): Promise<GoalWorklists> {
+  const reading = await readGoalsStock(ownerId, collectionId);
+  if (reading.goals.length === 0) return NO_WORKLISTS;
+
+  const { replace, collectionRows, certifyRows, notChecked } = collectWorklists(reading);
+  const replaceRows = [...replace.entries()].slice(0, WORKLIST_LIMIT);
   const shownCollection = collectionRows.slice(0, WORKLIST_LIMIT);
   const shownCertify = certifyRows.slice(0, WORKLIST_LIMIT);
   const [copies, baseCurrency] = await Promise.all([
@@ -194,7 +216,49 @@ export async function getGoalWorklists(ownerId: string, collectionId: string): P
         : [];
     }),
     totals: { replace: replace.size, toCollection: collectionRows.length, toCertify: certifyRows.length },
-    notChecked: notChecked.size,
+    notChecked,
+  };
+}
+
+/** One *To certify* row before its copy is loaded (#3132). */
+export interface GoalToCertifyEntry {
+  goal: WorklistGoal;
+  itemId: string;
+  /** The stamp's value in the copy's condition, in base currency. */
+  value: number;
+  /** The threshold reached. */
+  minValue: number;
+  /** The certificate statuses that would meet it. */
+  acceptedStatusIds: string[];
+}
+
+export interface GoalToCertifyList {
+  /** Empty while the collection has no goal that speaks. */
+  baseCurrency: string;
+  entries: GoalToCertifyEntry[];
+  /** Copies in the collection a ladder could not be checked against: no price in their condition. */
+  notChecked: number;
+}
+
+/**
+ * **The whole *To certify* list** (#3132): the rows {@link getGoalWorklists} derives, in its order,
+ * without the screen's limit and without the copies' pictures — for a reader that pages the list
+ * and loads the copies of its own page.
+ */
+export async function getGoalToCertifyList(ownerId: string, collectionId: string): Promise<GoalToCertifyList> {
+  const reading = await readGoalsStock(ownerId, collectionId);
+  if (reading.goals.length === 0) return { baseCurrency: "", entries: [], notChecked: 0 };
+  const { certifyRows, notChecked } = collectWorklists(reading);
+  return {
+    baseCurrency: await getCollectionBaseCurrency(collectionId),
+    entries: certifyRows.map(([, r]) => ({
+      goal: r.goal,
+      itemId: r.copy.itemId,
+      value: r.copy.value as number,
+      minValue: r.minValue,
+      acceptedStatusIds: r.acceptedStatusIds,
+    })),
+    notChecked,
   };
 }
 

@@ -160,6 +160,11 @@ import {
   matchWantsOperation,
 } from "./operations/wants";
 import {
+  listGoalPositionsOperation,
+  listGoalToCertifyOperation,
+  matchGoalsOperation,
+} from "./operations/goals";
+import {
   addMissingWantsOperation,
   createWantOperation,
   previewMissingWantsOperation,
@@ -397,6 +402,10 @@ export const OPERATIONS: readonly Operation[] = [
   updateWantOperation,
   previewMissingWantsOperation,
   addMissingWantsOperation,
+  // The collecting goals, read (#3132) — beside the wants and never merged with them.
+  listGoalPositionsOperation,
+  listGoalToCertifyOperation,
+  matchGoalsOperation,
   listTradesOperation,
   createTradeOperation,
   getTradeOperation,

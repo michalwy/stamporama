@@ -16,6 +16,7 @@ import type { ListResponse } from "../list";
 import type { CollectionVocabulary } from "../vocabulary";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
 import { stampIdFromRef } from "./stamp-refs";
+import { goalNamesOf, loadGoalSayings } from "./goals";
 
 // What the collection holds, and what it is worth (#710).
 //
@@ -275,6 +276,13 @@ export async function readHoldings(
   ]);
 
   const conditionNames = new Map(vocabulary.conditions.map((row) => [row.id, row.name]));
+  // What the collecting goals say of the page's stamps (#3132): one batched read for the page, and
+  // one query when the collection has no active goal.
+  const goals = await loadGoalSayings(
+    context,
+    page.items.map((copy) => copy.stampId),
+    goalNamesOf(vocabulary)
+  );
 
   return {
     ...listResponse(
@@ -283,6 +291,7 @@ export async function readHoldings(
           catalogNumbers: labelling.labelFor(copy.areaId, copy.issueId, copy.catalogNumbers),
           candidateLabels: candidateLabelsFor(labelling, copy),
           location: locations.pathFor(copy.locationId),
+          goals: goals.forCopy(copy),
         })
       ),
       total,
@@ -303,7 +312,7 @@ export const listHoldingsOperation: Operation = {
   result: {
     kind: "list",
     description:
-      "The copies held in the scope asked for, in the order they were added to the collection. `byCondition` counts the **whole** match by grade, not just this page, so the question `in what condition` is answered even when the rows were trimmed. A cover or other piece — several stamps, or one on a format of kind on cover or on piece — has no condition: its row carries no `condition` and `byCondition` does not count it. A copy with no `certificate` carries none and one with no `format` is a single; `issueFormat` is its stamp's — the form the stamp was issued in, a souvenir sheet or a booklet pane — and absent for an ordinary stamp. `deliveryState` separates what is in hand (`delivered`, `to_sort`) from what is still on its way (`ordered`, `in_transit`) — both are held. `location` is the full filing path and `locationRef` the mark written on the shelf; a ref only means anything inside its own location. With no scope given this is the whole collection.",
+      "The copies held in the scope asked for, in the order they were added to the collection. `byCondition` counts the **whole** match by grade, not just this page, so the question `in what condition` is answered even when the rows were trimmed. A cover or other piece — several stamps, or one on a format of kind on cover or on piece — has no condition: its row carries no `condition` and `byCondition` does not count it. A copy with no `certificate` carries none and one with no `format` is a single; `issueFormat` is its stamp's — the form the stamp was issued in, a souvenir sheet or a booklet pane — and absent for an ordinary stamp. `deliveryState` separates what is in hand (`delivered`, `to_sort`) from what is still on its way (`ordered`, `in_transit`) — both are held. `location` is the full filing path and `locationRef` the mark written on the shelf; a ref only means anything inside its own location. `keepThisOne: true` marks a copy the collector told the collecting goals to keep. `goals` is what each active collecting goal covering the copy's stamp says, as on `get_copy`: the goal, the position's `status` (`missing`, `below_line`, `without_certificate`, `fine`), `serves: true` when this copy is the one the status is read from or `servingCopyId` when another is, `lookingFor` and `certificate`; it is absent when no active goal covers the stamp. With no scope given this is the whole collection.",
   },
   handler: async (context, params) => readHoldings(context, params),
 };

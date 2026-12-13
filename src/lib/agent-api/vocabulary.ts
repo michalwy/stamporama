@@ -153,6 +153,50 @@ export interface CatalogVocabularyEntry extends VocabularyEntry {
 }
 
 /**
+ * A **condition priority preset** (#3124, #3132): the collector's ranking of conditions, which a
+ * collecting goal names to say what is better and what is good enough.
+ */
+export interface ConditionPriorityVocabularyEntry extends VocabularyEntry {
+  /** The tiers, best first. A tier is the conditions of equal standing, **by name** — the names
+   *  `conditions` lists. A condition in no tier is one the preset says nothing about. */
+  readonly tiers: readonly (readonly string[])[];
+  /** How many tiers, counted from the best, are *good enough*: a copy in a lower tier fills its
+   *  position and reads *below the line*. Equal to the number of tiers when every one is. */
+  readonly goodEnoughTiers: number;
+}
+
+/** One line of a goal's scope: an area with everything under it, optionally a span of years. */
+export interface CollectingGoalScopeLine {
+  /** Joins to `areas`; the name beside it is not unique across the tree. */
+  readonly areaId: string;
+  readonly area: string;
+  readonly yearFrom?: number;
+  readonly yearTo?: number;
+  /** An *except* line: what it names is taken out of the scope. */
+  readonly except?: true;
+  /** The line's own choice of checklist kinds, where it differs from the goal's. */
+  readonly checklistKinds?: readonly string[];
+}
+
+/**
+ * A **collecting goal** (#3124, #3132): what the collector is building — areas and years, the
+ * kinds of checklists that count, a condition priority preset and a certificate ladder by value.
+ */
+export interface CollectingGoalVocabularyEntry extends VocabularyEntry {
+  /** A paused goal is kept and silent: no read reports a status for it. Absent on a running one. */
+  readonly paused?: true;
+  /** The preset the goal judges conditions by, by its name in `conditionPriorities`. **Absent means
+   *  collected with no condition preference**: any copy fills a position and reads *fine*. */
+  readonly conditionPriority?: string;
+  /** `standard`, `specialised` or both — the kinds of checklists whose stamps are its positions. */
+  readonly checklistKinds: readonly string[];
+  readonly scope: readonly CollectingGoalScopeLine[];
+  /** From which catalogue value (base currency, the stamp in the copy's condition, no certificate)
+   *  which certificate is asked for, lowest threshold first. Empty asks for none. */
+  readonly certificateLadder: readonly { readonly fromValue: string; readonly certificates: readonly string[] }[];
+}
+
+/**
  * Everything `GET /api/v1/vocabulary` answers with.
  *
  * **One call, one object, and per-vocabulary shapes.** #708 decided *one call*, and that is intact;
@@ -246,6 +290,15 @@ export interface CollectionVocabulary {
    * name, and the agent never creates one: the dictionary is the collector's.
    */
   readonly tags: readonly VocabularyEntry[];
+  /**
+   * **The condition priority presets and the collecting goals (#3124), added by #3132 on the same
+   * licence**, each in the collector's own order. They are what the goal reads speak in —
+   * `list_goal_positions` takes a goal by its name or id from here, and a status of *below the
+   * line* means nothing without the preset's tiers and its line. Both are empty in a collection
+   * with no goals, and the agent never writes either: they are the collector's settings.
+   */
+  readonly conditionPriorities: readonly ConditionPriorityVocabularyEntry[];
+  readonly collectingGoals: readonly CollectingGoalVocabularyEntry[];
 }
 
 /** How a vocabulary is named in an error sentence — the agent reads these, so they are English. */
@@ -269,7 +322,8 @@ export type VocabularyName =
   | "paper"
   | "printing"
   | "issue format"
-  | "tag";
+  | "tag"
+  | "collecting goal";
 
 /** Trim and case-fold, so that `"mnh"`, `" MNH "` and `"MNH"` are one value. */
 function fold(value: string): string {

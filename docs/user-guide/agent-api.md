@@ -234,6 +234,26 @@ On your **want list**, it can do what you do on the Wants screen:
 Nothing it does to your wants reaches Colnect: your Colnect want list changes only when you run the
 Assistant extension's sync yourself.
 
+On your **collecting goals** (see [Collecting goals](collecting-goals.md)), it can read and answer —
+it changes nothing:
+
+- **what a goal is still missing**, what it holds *below the line*, what it holds *without the
+  required certificate* and what is *fine* — the same lists the figures on the Goals screen open,
+  with the copies you hold for each stamp;
+- **what your goals say about one stamp or one copy**: its status in each goal that covers it, which
+  copy serves the goal, what would be better, and whether a copy is marked *Keep this one*;
+- **your *To certify* list**: the copies whose value calls for a certificate they lack, the most
+  valuable first, with the threshold each reached;
+- **what an offer would do for your goals** — *"they have these ten, mint, no certificates"*: for
+  each stamp and each goal, whether it would fill a gap, be better than the copy you hold, be the
+  same tier or lower, and whether the certificate stated is the one the goal asks for at that value.
+  It is the hint you see when you take a copy in, asked before you buy.
+
+Every answer names the goal it speaks for, and goals are kept apart from your want list: asking what
+a goal is missing never reads your wants, and nothing about goals is added to them. It **cannot**
+create or change a goal or a condition priority preset, mark a copy *Keep this one*, or record a
+replacement — those stay on the Goals screen, in Settings and on Replacements.
+
 **What it cannot do on an exchange is anything your partner would see.** It does not share the
 list, make the link, agree the trade, answer what they wrote on it, or close it. A trade it builds
 sits on your trades screen as a draft until you look at it.

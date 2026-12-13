@@ -22,6 +22,7 @@ import {
   matchesGoalFilter,
   type GoalBoardCounts,
   type GoalFilter,
+  type GoalMarkReading,
 } from "./collecting-goal-mark-rules";
 import type { CopyPlace } from "./collecting-goal-suggestion-rules";
 import {
@@ -940,6 +941,15 @@ export async function getHeldCopiesForPositions(
   positionIds: readonly string[]
 ): Promise<Map<string, GoalPositionReading>> {
   const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
+  return heldCopiesForPositions(ownerId, collectionId, goal, positionIds);
+}
+
+async function heldCopiesForPositions(
+  ownerId: string,
+  collectionId: string,
+  goal: LoadedGoal,
+  positionIds: readonly string[]
+): Promise<Map<string, GoalPositionReading>> {
   const asked = [...new Set(positionIds)];
   const readings = new Map<string, GoalPositionReading>();
   if (asked.length === 0) return readings;
@@ -972,6 +982,44 @@ export async function getHeldCopiesForPositions(
     );
   }
   return readings;
+}
+
+/** One position of a goal with what its mark reads off the copies held for it (#3132). */
+export interface GoalPositionMark {
+  reading: GoalPositionReading;
+  mark: GoalMarkReading<GoalHeldCopy>;
+}
+
+/** The positions asked of one goal, each with its mark. */
+export interface GoalPositionMarks {
+  goal: LoadedGoal;
+  /** The currency the thresholds and values are in. */
+  baseCurrency: string;
+  /** By position; a stamp asked that is not a position of the goal is absent. */
+  marks: Map<string, GoalPositionMark>;
+}
+
+/**
+ * **The positions asked of one goal, each with its mark** (#3132): what
+ * {@link getHeldCopiesForPositions} reads, and over the very same copies the desk's mark
+ * (`goalMarkReading`) — the copy serving, what would be better, the certificate requirement. A
+ * paused goal answers too, as its own lists do.
+ */
+export async function getGoalPositionMarks(
+  ownerId: string,
+  goalId: string,
+  positionIds: readonly string[]
+): Promise<GoalPositionMarks> {
+  const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
+  const [readings, baseCurrency] = await Promise.all([
+    heldCopiesForPositions(ownerId, collectionId, goal, positionIds),
+    getCollectionBaseCurrency(collectionId),
+  ]);
+  const marks = new Map<string, GoalPositionMark>();
+  for (const [positionId, reading] of readings) {
+    marks.set(positionId, { reading, mark: goalMarkReading(goal.standard, reading.copies) });
+  }
+  return { goal, baseCurrency, marks };
 }
 
 // ── What an editor is told about a scope (#3125) ─────────────────────────────
