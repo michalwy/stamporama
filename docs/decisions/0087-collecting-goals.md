@@ -275,6 +275,16 @@ backfilled, nothing dropped.
 - A preset entry counts as a record a condition is used by (`conditionRecordUses`), so a condition
   on a preset cannot be made a price column only (#2374).
 
+### Amendment (2026-12-13, #3146): completeness is a goal's
+
+**The Completeness screen and `get_completeness_report` count only a collecting goal, or one of its
+lines**, by the goal's own reading (the board's); an area that no goal covers has no completeness
+(the owner: "Kompletność powinna być tylko dla Goals i ewentualnie lini z niej. Dla obszarów bez
+Goals nie ma potrzeby kompletności."). #2266's report over any area and years, counting copies by
+conditions and disposition chips chosen on the screen, is removed. Per-checklist completeness
+elsewhere — the issue rows, the issue page's card, a purchase's or lot's set figures, the
+Overview's *Coverage by area* — is not that report and is unchanged.
+
 ## Consequences
 
 - The reads are **batched over the stamps asked for and never a query per stamp**
@@ -282,7 +292,7 @@ backfilled, nothing dropped.
   them, the stamps' areas and years, the copies, the catalogue values. A whole goal is read from the
   copies — bounded by what the collector holds — rather than from its positions, which may be tens
   of thousands and nearly all simply missing.
-- A goal's figures can differ from one checklist's card on the Completeness screen in one case, and
+- A goal's figures can differ from one checklist's card on the issue page in one case, and
   by design: the same stamp on two counted checklists is one position, held when a copy answers it
   through either.
 - The standard a goal applies is only as good as the checklists and the prices: a stamp on no

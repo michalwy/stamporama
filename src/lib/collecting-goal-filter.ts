@@ -32,22 +32,3 @@ export async function goalFilterCopyStamps(
   const { goalFilterCopyStampIds } = await import("./collecting-goal-reads");
   return goalFilterCopyStampIds(collectionId, goal);
 }
-
-/** Per counted checklist, the members a Goal filter keeps — or undefined for no filter. What
- *  Completeness narrows by: the goal's own checklists, and on each only the positions kept. */
-export async function goalFilterChecklistMembers(
-  collectionId: string,
-  goal: GoalFilter | undefined
-): Promise<Map<string, Set<string>> | undefined> {
-  if (!goal) return undefined;
-  const { goalFilterPositions } = await import("./collecting-goal-reads");
-  const members = new Map<string, Set<string>>();
-  for (const position of await goalFilterPositions(collectionId, goal)) {
-    for (const checklistId of position.checklistIds) {
-      const set = members.get(checklistId);
-      if (set) set.add(position.stampId);
-      else members.set(checklistId, new Set([position.stampId]));
-    }
-  }
-  return members;
-}

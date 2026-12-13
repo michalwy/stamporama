@@ -116,7 +116,9 @@ you save:
   suggest about your stock* in [Inventory](inventory.md).
 - **On the Goals screen** — the board: under each goal, how many of its positions are *fine*,
   *below the line*, *without the required certificate* and *missing*. See *The goal board* below.
-- **On the lists** — a *Goal* filter on Copies, Stamps, Issues and Completeness, and a goal mark on
+- **On Completeness** — how complete each goal is, or one of its lines, counted by the goal's own
+  rules; completeness exists only for goals. See [Completeness](collections.md#completeness).
+- **On the lists** — a *Goal* filter on Copies, Stamps and Issues, and a goal mark on
   every stamp and copy a goal covers. See *Narrowing a list to a goal* and *The goal mark* below.
 - **On the Goals screen** — above the list, how many copies marked *In collection* belong to no
   goal: either a goal is missing, or the copies belong in stock. The link opens the copies in the
@@ -157,7 +159,7 @@ positions* opens all of them. A paused goal keeps its figures here.
 
 ## Narrowing a list to a goal
 
-Copies, Stamps, Issues and Completeness have a **Goal** choice at the top of the area panel, shown
+Copies, Stamps and Issues have a **Goal** choice at the top of the area panel, shown
 once you have a goal. Pick a goal, and optionally a status — *Any status*, *Missing*, *Below the
 line*, *Without the required certificate*, *Fine*:
 
@@ -166,10 +168,6 @@ line*, *Without the required certificate*, *Fine*:
 - **Copies** lists the copies of those stamps, a variant's copy included when it fills the
   position. The other filters keep working: add *In collection* to see the copies the goal reads,
   or leave it off to find a copy in stock for a missing position.
-- **Completeness** counts only the checklists the goal counts, and on them only those positions.
-  The goal's own choice of basic and specialised checklists is used here, whatever the *Show
-  specialised checklists* switch says; which copies count is still the screen's conditions and
-  chips.
 
 The figures on the board and these lists are one reading, so a figure of 14 opens 14 stamps. The
 choice lives in the address like area and year, is not saved in a filter preset, and is not

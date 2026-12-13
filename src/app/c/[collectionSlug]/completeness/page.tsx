@@ -14,10 +14,9 @@ interface CompletenessPageProps {
 }
 
 /**
- * How complete any chosen part of the catalogue is (#2266) — the area and years from the shared
- * rail, narrowed to the copies of chosen conditions and dispositions, with each incomplete
- * checklist's gap. The Overview's *Coverage by area* tile answers the same question for its fixed
- * areas and every copy; this answers it for whatever the collector is deciding about.
+ * How complete a collecting goal is (#3146) — the goal, or one of its lines, counted by the goal's
+ * own rules, with each incomplete checklist's gap. Completeness exists only for goals (the owner,
+ * 2026-12-13): an area no goal covers has none.
  */
 export default async function CompletenessPage({ params }: CompletenessPageProps) {
   const { collectionSlug } = await params;

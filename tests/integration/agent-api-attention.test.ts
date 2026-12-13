@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/items";
 import { createAssistantToken } from "../../src/lib/api-tokens";
+import { createCollectingGoal } from "../../src/lib/collecting-goals";
 import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
 import { addSaleLines, createSale } from "../../src/lib/sales";
 import { createSaleShareToken, setSaleShareChoiceLocked, verifySaleShareToken } from "../../src/lib/sale-share";
@@ -25,7 +26,7 @@ import type { ListResponse } from "../../src/lib/agent-api/list";
 //
 // `tests/unit/agent-api-attention-reads.test.ts` holds the projections and the refusals. What only a
 // database can hold is below: that each read answers with its screen's own figures — the bell's
-// groups, the profit and loss totals, the Completeness screen's summary — and that `get_sale` tells
+// groups, the profit and loss totals, the Completeness screen's summary of a collecting goal — and that `get_sale` tells
 // an agent the state of the buyer's copy-choice link **without ever giving the link itself**.
 
 const ts = Date.now();
@@ -71,6 +72,8 @@ describe("the attention reads (#2982)", () => {
   let confirmedSaleId: string;
   let lockedSaleId: string;
   let checklistId: string;
+  let goalId: string;
+  let lineId: string;
 
   before(async () => {
     userId = `test-user-attention-${ts}`;
@@ -150,6 +153,15 @@ describe("the attention reads (#2982)", () => {
       conditionId,
       inCollection: true,
     });
+    // Completeness is a collecting goal's (#3146): the fifties in Poland, standard checklists.
+    goalId = await createCollectingGoal(userId, collectionId, {
+      name: "Poland in the fifties",
+      presetId: null,
+      checklistKinds: ["standard"],
+      lines: [{ areaId, yearFrom: 1950, yearTo: 1959, except: false, checklistKinds: null }],
+      ladder: [],
+    });
+    lineId = (await prisma.collectingGoalScope.findFirstOrThrow({ where: { goalId }, select: { id: true } })).id;
 
     // ── Sales: two, each with a line whose set the buyer is asked to choose.
     async function saleWithPendingLine(): Promise<{
@@ -291,17 +303,25 @@ describe("the attention reads (#2982)", () => {
     assert.equal((await refused(token, "/profit-and-loss?by=week")).error.code, "invalid_request");
   });
 
-  it("answers how complete an area is with the Completeness screen's figures, narrowed by area, year and disposition", async () => {
+  it("answers how complete a collecting goal is with the Completeness screen's figures, by goal and line (#3146)", async () => {
     type Report = ListResponse<AgentIncompleteChecklist> & {
+      goal: string;
+      goalId: string;
+      line?: { lineId: string; areaId: string; yearFrom?: number; yearTo?: number };
       summary: AgentCompletenessSummary;
     };
-    const { answer } = await read<Report>(token, "/completeness?area=Poland&year=1950s");
-    // Held: the one copy in the collection; the two copies for sale count too, as the screen's
-    // default counts every copy held — both are of the same stamp, so still two of three.
+    const { answer } = await read<Report>(token, "/completeness?goal=Poland%20in%20the%20fifties");
+    // Held: the first stamp, and the second through the sale copies still in the collection (a new
+    // copy is marked *In collection* unless told otherwise) — the goal reads what the collection
+    // holds, whatever the screen's chips used to say.
+    assert.equal(answer.goalId, goalId);
+    assert.equal(answer.goal, "Poland in the fifties");
+    assert.equal(answer.line, undefined);
     assert.deepEqual(answer.summary, {
+      positions: 3,
       held: 2,
-      total: 3,
       percent: 66,
+      statuses: { fine: 2, below_line: 0, without_certificate: 0, missing: 1 },
       completeChecklists: 0,
       checklists: 1,
     });
@@ -318,17 +338,17 @@ describe("the attention reads (#2982)", () => {
       missing: 1,
     });
 
-    const forTrade = await read<Report>(token, "/completeness?dispositions=for-trade");
-    assert.equal(forTrade.answer.summary.held, 0, "no copy is marked for trade");
-    assert.equal(forTrade.answer.items[0].missing, 3);
+    const byLine = await read<Report>(token, `/completeness?goal=${goalId}&line=${lineId}`);
+    assert.deepEqual(byLine.answer.line, { lineId, areaId: byLine.answer.line?.areaId, yearFrom: 1950, yearTo: 1959 });
+    assert.deepEqual(byLine.answer.summary, answer.summary);
 
-    const otherYears = await read<Report>(token, "/completeness?year=1960-1970");
-    assert.equal(otherYears.answer.summary.checklists, 0);
-    assert.equal(otherYears.answer.summary.percent, null);
-
-    assert.equal((await refused(token, "/completeness?year=fifties")).error.code, "invalid_request");
-    assert.equal((await refused(token, "/completeness?area=Narnia")).error.code, "invalid_request");
-    assert.equal((await refused(token, "/completeness?dispositions=sold")).error.code, "invalid_request");
+    // No area report any more, and nothing it took: a goal is required, and must be one.
+    assert.equal((await refused(token, "/completeness")).error.code, "invalid_request");
+    assert.equal((await refused(token, "/completeness?goal=Narnia")).error.code, "invalid_request");
+    assert.equal(
+      (await refused(token, `/completeness?goal=${goalId}&line=nope`)).error.code,
+      "invalid_request"
+    );
   });
 
   it("tells an agent where a sale's follow-up stands — the buyer's link included — and never the link itself", async () => {

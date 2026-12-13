@@ -1,19 +1,15 @@
 // What needs the collector's attention, as the agent reads it (#2982): the notification centre's
-// action items, the profit and loss screen, and the Completeness screen.
+// action items, the profit and loss screen, and the Completeness screen (a collecting goal's, #3146).
 //
 // **Pure, and structurally typed on purpose**, as every `*-reads.ts` beside it is and for their
 // reason (`agent-api.md`, *The module layout is the Prisma-free split*). Nothing here computes a
 // figure: each read is its screen's own (`getActionItems`, `getProfitAndLoss`,
 // `getCompletenessReport`) and these functions only name the fields an agent is told, so a field
-// added to a screen's payload cannot ride along. Two decisions are worth a test:
-//
-//  - **A year the screen would read as *every year* is refused here.** The rail reads anything it
-//    cannot parse as no narrowing at all, which is right for a stale address and wrong for an agent:
-//    a typo would come back as a confident answer about the whole collection.
-//  - **A date is a real calendar day or it is refused**, for the same reason — the profit and loss
-//    screen drops a malformed end and shows more.
+// added to a screen's payload cannot ride along. One decision is worth a test: **a date is a real
+// calendar day or it is refused** — the profit and loss screen drops a malformed end and shows
+// more, which is right for a stale address and wrong for an agent, whose typo would come back as a
+// confident answer about a longer period.
 
-import { readYearSelection } from "../list-area-year-filter";
 import { invalidRequest } from "./errors";
 
 // ── Action items ─────────────────────────────────────────────────────────────
@@ -255,41 +251,21 @@ export function profitAndLoss(report: {
 
 // ── Completeness ─────────────────────────────────────────────────────────────
 
-/**
- * A `year` as the Completeness screen's rail reads it — one year, `none`, a decade (`1950s`) or a
- * span with either end open (`1945-1960`, `1945-`, `-1918`) — refusing what the rail would quietly
- * read as every year.
- */
-export function readCompletenessYear(value: string | null): {
-  year?: number | "none";
-  yearFrom?: number;
-  yearTo?: number;
-} {
-  if (value === null) return {};
-  const selection = readYearSelection(value.trim());
-  switch (selection.kind) {
-    case "all":
-      throw invalidRequest(
-        `"year" is "${value}", which is not a year. Send one year (1951), "none" for issues with no year, a decade (1950s) or a span (1950-1955, 1950-, -1918).`
-      );
-    case "none":
-      return { year: "none" };
-    case "year":
-      return { year: selection.year };
-    case "range":
-      return {
-        ...(selection.from !== null ? { yearFrom: selection.from } : {}),
-        ...(selection.to !== null ? { yearTo: selection.to } : {}),
-      };
-  }
-}
-
+/** A collecting goal's completeness (#3146), as the screen sums it — positions counted once. */
 export interface AgentCompletenessSummary {
-  /** Stamps held, summed over the checklists — a stamp on two counts on each. */
+  /** The goal's positions (in the line): stamps its counted checklists name, each once. */
+  readonly positions: number;
+  /** Positions held — reading anything but `missing`, by the goal's own rules. */
   readonly held: number;
-  readonly total: number;
   /** Whole percent, rounded down so it never reads complete early; null with nothing to count. */
   readonly percent: number | null;
+  /** How many positions read each status — the goal board's figures. */
+  readonly statuses: {
+    readonly fine: number;
+    readonly below_line: number;
+    readonly without_certificate: number;
+    readonly missing: number;
+  };
   readonly completeChecklists: number;
   readonly checklists: number;
 }
@@ -298,7 +274,8 @@ export interface AgentIncompleteChecklist {
   readonly checklistId: string;
   readonly checklist: string;
   readonly type: string;
-  readonly issueId: string;
+  /** Absent for a checklist that spans issues. */
+  readonly issueId?: string;
   readonly issue?: string;
   readonly issueYear?: number;
   readonly held: number;
@@ -308,17 +285,24 @@ export interface AgentIncompleteChecklist {
 
 export function completenessSummary(
   summary: {
+    positions: number;
     held: number;
-    total: number;
+    statuses: { fine: number; below_line: number; without_certificate: number; missing: number };
     completeChecklists: number;
     checklists: number;
   },
   percent: number | null
 ): AgentCompletenessSummary {
   return {
+    positions: summary.positions,
     held: summary.held,
-    total: summary.total,
     percent,
+    statuses: {
+      fine: summary.statuses.fine,
+      below_line: summary.statuses.below_line,
+      without_certificate: summary.statuses.without_certificate,
+      missing: summary.statuses.missing,
+    },
     completeChecklists: summary.completeChecklists,
     checklists: summary.checklists,
   };
@@ -328,7 +312,7 @@ export function incompleteChecklist(row: {
   checklistId: string;
   name: string;
   kind: string;
-  issueId: string;
+  issueId: string | null;
   issueName: string | null;
   issueYear: number | null;
   owned: number;
@@ -338,7 +322,7 @@ export function incompleteChecklist(row: {
     checklistId: row.checklistId,
     checklist: row.name,
     type: row.kind,
-    issueId: row.issueId,
+    ...(row.issueId ? { issueId: row.issueId } : {}),
     ...(row.issueName ? { issue: row.issueName } : {}),
     ...(row.issueYear !== null ? { issueYear: row.issueYear } : {}),
     held: row.owned,

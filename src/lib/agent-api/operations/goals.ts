@@ -139,7 +139,7 @@ export async function loadGoalSayings(
  * and *no goals, so nothing is missing from one* is the true answer. Where goals exist, a value
  * that names none of them is `resolveVocabularyValue`'s refusal, with the names that would work.
  */
-async function resolveGoal(
+export async function resolveGoal(
   context: OperationContext,
   value: string
 ): Promise<{ id: string; name: string; paused: boolean } | null> {

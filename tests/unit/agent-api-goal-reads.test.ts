@@ -79,7 +79,7 @@ describe("the vocabulary's presets and goals", () => {
           presetId: "p",
           checklistKinds: ["standard"],
           lines: [
-            { areaId: "pl", yearFrom: 1918, yearTo: 1939, except: false, checklistKinds: null },
+            { id: "l1", areaId: "pl", yearFrom: 1918, yearTo: 1939, except: false, checklistKinds: null },
             { areaId: "de", yearFrom: null, yearTo: null, except: true, checklistKinds: ["specialised"] },
           ],
           ladder: [{ minValue: 1000, certificateStatusIds: ["gw", "photo"] }],
@@ -93,7 +93,7 @@ describe("the vocabulary's presets and goals", () => {
         conditionPriority: "Mint first",
         checklistKinds: ["standard"],
         scope: [
-          { areaId: "pl", area: "Poland", yearFrom: 1918, yearTo: 1939 },
+          { lineId: "l1", areaId: "pl", area: "Poland", yearFrom: 1918, yearTo: 1939 },
           { areaId: "de", area: "Germany", except: true, checklistKinds: ["specialised"] },
         ],
         certificateLadder: [{ fromValue: "1000.00", certificates: ["Guarantee", "Photo certificate"] }],

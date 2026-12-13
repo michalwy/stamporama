@@ -310,6 +310,9 @@ describe("the collecting goal reads of the agent API (#3132)", () => {
 
   it("lists the condition priority presets and the goals in the vocabulary, this collection's only", async () => {
     const vocabulary = await readCollectionVocabulary(context);
+    // Each scope line carries its id, the `line` that get_completeness_report takes (#3146).
+    const lineIdOf = async (goalId: string, areaId: string) =>
+      (await prisma.collectingGoalScope.findFirstOrThrow({ where: { goalId, collectionAreaId: areaId } })).id;
     assert.deepEqual(vocabulary.conditionPriorities, [
       {
         id: presetId,
@@ -324,7 +327,7 @@ describe("the collecting goal reads of the agent API (#3132)", () => {
         name: "Poland, papers too",
         conditionPriority: "Mint first",
         checklistKinds: ["standard", "specialised"],
-        scope: [{ areaId: poland, area: "Poland" }],
+        scope: [{ areaId: poland, area: "Poland", lineId: await lineIdOf(goalA, poland) }],
         certificateLadder: [
           { fromValue: "1000.00", certificates: ["Guarantee"] },
           { fromValue: "5000.00", certificates: ["Photo certificate"] },
@@ -335,8 +338,8 @@ describe("the collecting goal reads of the agent API (#3132)", () => {
         name: "Europe 1925",
         checklistKinds: ["standard"],
         scope: [
-          { areaId: europe, area: "Europe", yearFrom: 1925, yearTo: 1925 },
-          { areaId: germany, area: "Germany", yearTo: 1900, except: true },
+          { areaId: europe, area: "Europe", lineId: await lineIdOf(goalB, europe), yearFrom: 1925, yearTo: 1925 },
+          { areaId: germany, area: "Germany", lineId: await lineIdOf(goalB, germany), yearTo: 1900, except: true },
         ],
         certificateLadder: [],
       },

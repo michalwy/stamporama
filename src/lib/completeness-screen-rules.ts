@@ -1,163 +1,85 @@
-// The Completeness screen (#2266) — the pure half: which copies count, how the chosen part of the
-// catalogue is summed up, and in what order the incomplete checklists are listed.
+import { boardCounts, type GoalBoardCounts } from "./collecting-goal-mark-rules";
+import type { PositionStatus } from "./collecting-goal-judging-rules";
+
+// The Completeness screen — the pure half. **Completeness is a collecting goal's** (the owner,
+// 2026-12-13, #3146): how many of a goal's positions — or of one of its lines — are held, counted by
+// the goal's own rules, and which of the checklists it counts are still incomplete. An area no goal
+// covers has no completeness. (The screen of #2266 summed every checklist under an area and years,
+// counting copies by conditions and disposition chips chosen on the screen; that report is gone.)
 //
-// The figures themselves are the Issues list's (#531, #661): per checklist, the stamps on it with at
-// least one counted copy over the stamps it carries. What this screen adds is **which copies count**
-// — the conditions and the dispositions the collector chose — and a sum across every checklist under
-// the chosen area and years. With every condition and every disposition chip on, a copy counts
-// whatever it is, and a checklist reads exactly what its branch heading on the Issues list reads.
+// A position is **held** when it reads anything but *missing*: the goal's condition priorities and
+// certificate ladder decide what fills it, exactly as on the goal board (`positionStatus`), so a
+// copy in a condition the goal leaves out does not count here either.
 
-/**
- * A disposition chip. `none` is a copy with no disposition yet — none of the three flags set — so
- * that with all four on every held copy counts, and the screen first agrees with the lists.
- */
-export type CompletenessDispositionChip = "in-collection" | "for-sale" | "for-trade" | "none";
+/** The address-bar name of the line chosen; the goal is the lists' own `goal` (`GOAL_PARAM`). */
+export const COMPLETENESS_LINE_PARAM = "line";
 
-export const COMPLETENESS_DISPOSITION_CHIPS: readonly CompletenessDispositionChip[] = [
-  "in-collection",
-  "for-sale",
-  "for-trade",
-  "none",
-] as const;
-
-export const COMPLETENESS_DISPOSITION_CHIP_LABEL: Record<CompletenessDispositionChip, string> = {
-  "in-collection": "In collection",
-  "for-sale": "For sale",
-  "for-trade": "For trade",
-  none: "None",
-};
-
-/** The address-bar names of the screen's own two filters; area and year are the shared rail's. */
-export const CONDITIONS_PARAM = "conditions";
-export const DISPOSITIONS_PARAM = "dispositions";
-
-function isDispositionChip(value: string): value is CompletenessDispositionChip {
-  return (COMPLETENESS_DISPOSITION_CHIPS as readonly string[]).includes(value);
+/** One position as the screen counts it. */
+export interface CountedPosition {
+  stampId: string;
+  status: PositionStatus;
+  /** The counted checklists naming it — one position however many. */
+  checklistIds: readonly string[];
 }
 
-/**
- * The chips switched on, as the `dispositions` value states them. **Absent is every chip** — the
- * default counts everything held — and so is a value naming none the screen knows, since a filter
- * that matched nothing because of a mistyped address would read as an empty collection.
- */
-export function readDispositionChips(value: string | null | undefined): CompletenessDispositionChip[] {
-  const chips = (value ?? "").split(",").filter(isDispositionChip);
-  if (chips.length === 0) return [...COMPLETENESS_DISPOSITION_CHIPS];
-  return COMPLETENESS_DISPOSITION_CHIPS.filter((c) => chips.includes(c));
-}
-
-/** The `dispositions` value for a set of chips — empty (the parameter left out) when every one is on. */
-export function dispositionChipsValue(chips: readonly CompletenessDispositionChip[]): string {
-  const on = COMPLETENESS_DISPOSITION_CHIPS.filter((c) => chips.includes(c));
-  return on.length === COMPLETENESS_DISPOSITION_CHIPS.length ? "" : on.join(",");
-}
-
-/**
- * The chips after one is clicked. **The last chip on stays on**: with none on, nothing would count
- * and every checklist would read empty, which says nothing about the collection.
- */
-export function toggleDispositionChip(
-  chips: readonly CompletenessDispositionChip[],
-  chip: CompletenessDispositionChip
-): CompletenessDispositionChip[] {
-  if (chips.includes(chip)) {
-    return chips.length === 1 ? [...chips] : chips.filter((c) => c !== chip);
-  }
-  return COMPLETENESS_DISPOSITION_CHIPS.filter((c) => c === chip || chips.includes(c));
-}
-
-/** The conditions chosen, as the `conditions` value states them — empty is every condition. */
-export function readConditionIds(value: string | null | undefined): string[] {
-  return [...new Set((value ?? "").split(",").filter(Boolean))];
-}
-
-/** A copy's three disposition flags. */
-export interface DispositionFlags {
-  inCollection: boolean;
-  forSale: boolean;
-  forTrade: boolean;
-}
-
-/** Whether a copy carries a chip that is switched on — any one of them is enough. */
-export function copyMatchesDispositions(
-  copy: DispositionFlags,
-  chips: readonly CompletenessDispositionChip[]
-): boolean {
-  return chips.some((chip) => {
-    switch (chip) {
-      case "in-collection":
-        return copy.inCollection;
-      case "for-sale":
-        return copy.forSale;
-      case "for-trade":
-        return copy.forTrade;
-      case "none":
-        return !copy.inCollection && !copy.forSale && !copy.forTrade;
-    }
-  });
-}
-
-/**
- * The same choice as a Prisma `where` fragment on `Item`, or null when every chip is on and the
- * dispositions narrow nothing. One `OR` branch per chip, so a copy counts on any of them.
- */
-export function dispositionChipsWhere(
-  chips: readonly CompletenessDispositionChip[]
-): { OR: Partial<DispositionFlags>[] } | null {
-  if (COMPLETENESS_DISPOSITION_CHIPS.every((c) => chips.includes(c))) return null;
-  return {
-    OR: chips.map((chip): Partial<DispositionFlags> => {
-      switch (chip) {
-        case "in-collection":
-          return { inCollection: true };
-        case "for-sale":
-          return { forSale: true };
-        case "for-trade":
-          return { forTrade: true };
-        case "none":
-          return { inCollection: false, forSale: false, forTrade: false };
-      }
-    }),
-  };
-}
-
-/** One checklist's figure, as the screen reads it. */
+/** One checklist's figure. */
 export interface ChecklistFigure {
-  /** Stamps on the checklist with at least one counted copy. */
+  /** The goal's positions on the checklist that are held. */
   owned: number;
-  /** Stamps on the checklist. */
+  /** The goal's positions on the checklist. */
   requiredCount: number;
 }
 
-export interface CompletenessSummary {
-  /** Stamps held, summed over the checklists — a stamp on two checklists counts on each, as on the
-   *  Overview's *Coverage by area* tile: each checklist is a goal of its own. */
+export interface GoalCompletenessSummary {
+  /** The goal's positions (in the line) — each stamp once, however many checklists name it. */
+  positions: number;
+  /** Positions held: reading anything but *missing*. */
   held: number;
-  /** Stamps on the checklists, summed the same way. */
-  total: number;
-  /** Checklists every stamp of which is held. */
+  /** How many positions read each status — the board's four figures. */
+  statuses: GoalBoardCounts;
+  /** Checklists every position of which (in the goal, in the line) is held. */
   completeChecklists: number;
-  /** Checklists under the chosen area and years. */
+  /** Checklists the goal counts that name a position here. */
   checklists: number;
 }
 
+/** Whether a position is held for the goal. */
+export function positionHeld(status: PositionStatus): boolean {
+  return status !== "missing";
+}
+
 /**
- * The summary over the checklists under the chosen area and years. **An empty checklist is left
- * out** — a set of nothing is not an achievement, and it would read as complete.
+ * The summary and the per-checklist figures over a goal's positions. A position counts once in the
+ * summary; on each checklist naming it, it counts towards that checklist's figure.
  */
-export function summarizeCompleteness(figures: readonly ChecklistFigure[]): CompletenessSummary {
+export function goalCompleteness(positions: readonly CountedPosition[]): {
+  summary: GoalCompletenessSummary;
+  figures: Map<string, ChecklistFigure>;
+} {
+  const figures = new Map<string, ChecklistFigure>();
   let held = 0;
-  let total = 0;
-  let completeChecklists = 0;
-  let checklists = 0;
-  for (const f of figures) {
-    if (f.requiredCount <= 0) continue;
-    checklists += 1;
-    held += f.owned;
-    total += f.requiredCount;
-    if (f.owned >= f.requiredCount) completeChecklists += 1;
+  for (const position of positions) {
+    const isHeld = positionHeld(position.status);
+    if (isHeld) held += 1;
+    for (const checklistId of position.checklistIds) {
+      const figure = figures.get(checklistId) ?? { owned: 0, requiredCount: 0 };
+      figure.requiredCount += 1;
+      if (isHeld) figure.owned += 1;
+      figures.set(checklistId, figure);
+    }
   }
-  return { held, total, completeChecklists, checklists };
+  let completeChecklists = 0;
+  for (const figure of figures.values()) if (figure.owned >= figure.requiredCount) completeChecklists += 1;
+  return {
+    summary: {
+      positions: positions.length,
+      held,
+      statuses: boardCounts(positions.map((p) => p.status)),
+      completeChecklists,
+      checklists: figures.size,
+    },
+    figures,
+  };
 }
 
 /**
@@ -197,4 +119,26 @@ export function incompleteClosestFirst<T extends RankedChecklist>(rows: readonly
       if (issue !== 0) return issue;
       return a.name.localeCompare(b.name);
     });
+}
+
+/**
+ * The goal the screen shows: the one the address names when it is one of the collection's, else
+ * the first goal. Null with no goal at all — the screen then says completeness is counted for goals.
+ */
+export function chosenGoalId(
+  goals: readonly { id: string }[],
+  asked: string | null | undefined
+): string | null {
+  if (asked && goals.some((g) => g.id === asked)) return asked;
+  return goals[0]?.id ?? null;
+}
+
+/** The line the screen narrows to: one of the goal's own lines that is not an *except* line, or
+ *  null for the whole goal (also when the address names a line the goal does not have). */
+export function chosenLineId(
+  lines: readonly { id: string; except: boolean }[],
+  asked: string | null | undefined
+): string | null {
+  if (!asked) return null;
+  return lines.some((l) => l.id === asked && !l.except) ? asked : null;
 }

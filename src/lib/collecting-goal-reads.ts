@@ -1018,6 +1018,49 @@ async function readGoalsWhole(
   return out;
 }
 
+/** A goal read whole for its completeness (#3146): every position with its status, narrowed to one
+ *  of its lines when one is asked. */
+export interface GoalCompletenessReading {
+  goal: LoadedGoal;
+  /** The line asked, resolved; null for the whole goal. */
+  line: ResolvedGoalScope["lines"][number] | null;
+  positions: GoalPositionReading[];
+}
+
+/**
+ * **A goal of this collection read whole, optionally within one of its lines** — what the
+ * Completeness screen and `get_completeness_report` count (#3146). The reading is `readGoal`'s, so
+ * the figures are the board's and the Goal filter's by construction; a line keeps the positions
+ * whose stamp it holds (`lineHolds`, the scope's own predicate), which are all already in the
+ * goal's scope.
+ *
+ * Null when the goal is not one of this collection's, or the line is not one of the goal's own
+ * (an *except* line is not a part of the goal to count). A paused goal answers: it is its own screen.
+ */
+export async function readGoalCompleteness(
+  ownerId: string,
+  collectionId: string,
+  goalId: string,
+  lineId: string | null = null
+): Promise<GoalCompletenessReading | null> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const [goal] = await loadGoals(collectionId, { goalIds: [goalId], includePaused: true });
+  if (!goal) return null;
+  const line = lineId === null ? null : (goal.scope.lines.find((l) => l.id === lineId && !l.except) ?? null);
+  if (lineId !== null && line === null) return null;
+  const positions = (await readGoalsWhole(ownerId, collectionId, [goal])).get(goal.id) ?? [];
+  if (!line) return { goal, line, positions };
+  const stamps = await loadScopeStamps(
+    collectionId,
+    positions.map((p) => p.stampId)
+  );
+  return {
+    goal,
+    line,
+    positions: positions.filter((p) => lineHolds(line, stamps.get(p.stampId) ?? NOWHERE)),
+  };
+}
+
 /**
  * **The copies held for the positions asked**, in one goal: each position's status and its copies,
  * judged. A stamp asked that is not a position of the goal is left out of the answer.

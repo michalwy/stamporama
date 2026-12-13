@@ -1,79 +1,74 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  COMPLETENESS_DISPOSITION_CHIPS,
+  chosenGoalId,
+  chosenLineId,
   completenessPercent,
-  copyMatchesDispositions,
-  dispositionChipsValue,
-  dispositionChipsWhere,
+  goalCompleteness,
   incompleteClosestFirst,
-  readConditionIds,
-  readDispositionChips,
-  summarizeCompleteness,
-  toggleDispositionChip,
+  positionHeld,
 } from "../../src/lib/completeness-screen-rules";
 
-// The Completeness screen's pure half (#2266).
+// The Completeness screen's pure rules — a collecting goal's completeness (#3146): a position is
+// held when it reads anything but *missing*, counted once in the summary and on each checklist
+// naming it; the goal and line the address names, or the first goal and the whole of it.
 
-const ALL = [...COMPLETENESS_DISPOSITION_CHIPS];
-
-describe("disposition chips", () => {
-  it("reads an absent or unknown value as every chip on", () => {
-    assert.deepEqual(readDispositionChips(null), ALL);
-    assert.deepEqual(readDispositionChips(""), ALL);
-    assert.deepEqual(readDispositionChips("sold,lost"), ALL);
-  });
-
-  it("reads the chips named, in the screen's order", () => {
-    assert.deepEqual(readDispositionChips("none,in-collection"), ["in-collection", "none"]);
-  });
-
-  it("leaves every chip on out of the address", () => {
-    assert.equal(dispositionChipsValue(ALL), "");
-    assert.equal(dispositionChipsValue(["for-trade", "for-sale"]), "for-sale,for-trade");
-  });
-
-  it("switches a chip off and on, but keeps the last one on", () => {
-    assert.deepEqual(toggleDispositionChip(ALL, "for-sale"), ["in-collection", "for-trade", "none"]);
-    assert.deepEqual(toggleDispositionChip(["none"], "for-sale"), ["for-sale", "none"]);
-    assert.deepEqual(toggleDispositionChip(["none"], "none"), ["none"]);
-  });
-
-  it("counts a copy carrying any chip that is on, None being no disposition at all", () => {
-    const undecided = { inCollection: false, forSale: false, forTrade: false };
-    const keptAndForSale = { inCollection: true, forSale: true, forTrade: false };
-    assert.equal(copyMatchesDispositions(undecided, ["none"]), true);
-    assert.equal(copyMatchesDispositions(undecided, ["in-collection", "for-sale"]), false);
-    assert.equal(copyMatchesDispositions(keptAndForSale, ["for-sale"]), true);
-    assert.equal(copyMatchesDispositions(keptAndForSale, ["none", "for-trade"]), false);
-  });
-
-  it("narrows nothing with every chip on, and ORs the chips otherwise", () => {
-    assert.equal(dispositionChipsWhere(ALL), null);
-    assert.deepEqual(dispositionChipsWhere(["for-sale", "none"]), {
-      OR: [{ forSale: true }, { inCollection: false, forSale: false, forTrade: false }],
+describe("goalCompleteness", () => {
+  it("counts each position once, and on every checklist naming it", () => {
+    const { summary, figures } = goalCompleteness([
+      { stampId: "a", status: "fine", checklistIds: ["basic", "papers"] },
+      { stampId: "b", status: "below_line", checklistIds: ["basic"] },
+      { stampId: "c", status: "without_certificate", checklistIds: ["basic"] },
+      { stampId: "d", status: "missing", checklistIds: ["basic", "later"] },
+      { stampId: "e", status: "missing", checklistIds: ["later"] },
+    ]);
+    assert.deepEqual(summary, {
+      positions: 5,
+      held: 3,
+      statuses: { fine: 1, below_line: 1, without_certificate: 1, missing: 2 },
+      completeChecklists: 1,
+      checklists: 3,
+    });
+    assert.deepEqual(Object.fromEntries(figures), {
+      basic: { owned: 3, requiredCount: 4 },
+      papers: { owned: 1, requiredCount: 1 },
+      later: { owned: 0, requiredCount: 2 },
     });
   });
-});
 
-describe("condition ids", () => {
-  it("reads an empty value as every condition", () => {
-    assert.deepEqual(readConditionIds(null), []);
-    assert.deepEqual(readConditionIds(""), []);
-    assert.deepEqual(readConditionIds("a,b,a"), ["a", "b"]);
+  it("is nothing for a goal with no positions", () => {
+    const { summary, figures } = goalCompleteness([]);
+    assert.equal(summary.positions, 0);
+    assert.equal(summary.checklists, 0);
+    assert.equal(figures.size, 0);
+  });
+
+  it("holds a position below the line or without its certificate — only missing is not held", () => {
+    assert.equal(positionHeld("missing"), false);
+    for (const status of ["fine", "below_line", "without_certificate"] as const) {
+      assert.equal(positionHeld(status), true);
+    }
   });
 });
 
-describe("summarizeCompleteness", () => {
-  it("sums stamps per checklist and counts the complete ones, leaving empty ones out", () => {
-    assert.deepEqual(
-      summarizeCompleteness([
-        { owned: 11, requiredCount: 12 },
-        { owned: 3, requiredCount: 3 },
-        { owned: 0, requiredCount: 0 },
-      ]),
-      { held: 14, total: 15, completeChecklists: 1, checklists: 2 }
-    );
+describe("the goal and the line chosen", () => {
+  const goals = [{ id: "g1" }, { id: "g2" }];
+  it("takes the goal named when it is the collection's, else the first, else none", () => {
+    assert.equal(chosenGoalId(goals, "g2"), "g2");
+    assert.equal(chosenGoalId(goals, "gone"), "g1");
+    assert.equal(chosenGoalId(goals, null), "g1");
+    assert.equal(chosenGoalId([], "g1"), null);
+  });
+
+  it("takes a line of the goal's own, never an except line, else the whole goal", () => {
+    const lines = [
+      { id: "l1", except: false },
+      { id: "l2", except: true },
+    ];
+    assert.equal(chosenLineId(lines, "l1"), "l1");
+    assert.equal(chosenLineId(lines, "l2"), null);
+    assert.equal(chosenLineId(lines, "other"), null);
+    assert.equal(chosenLineId(lines, null), null);
   });
 });
 

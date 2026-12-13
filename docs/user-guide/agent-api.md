@@ -178,8 +178,8 @@ list as the bell at the top of the app — lots closing within a day, listings t
 sales to record, buyers who confirmed their choice and are ready to pack — with a link to the screen
 for each. It can also tell you how your sales went over any span of days, as **Profit and loss**
 shows it, by month or year and by marketplace, always saying how many copies a figure could count;
-and how complete a part of your collection is, as the **Completeness** screen shows it, with the sets
-closest to complete first. For one sale it can say where the follow-up stands: whether the buyer has
+and how complete one of your collecting goals is — or one line of it — as the **Completeness**
+screen shows it, with the sets closest to complete first. For one sale it can say where the follow-up stands: whether the buyer has
 opened the copy-choice link, picked and confirmed, whether everything is packed, and how the parcel
 goes. It never gives out the link itself, and a **read only** token is enough for all of this.
 
