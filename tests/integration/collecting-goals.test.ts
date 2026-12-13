@@ -49,6 +49,7 @@ import {
   moveCopyToCollection,
 } from "../../src/lib/collecting-goal-worklists";
 import { getChecklistMissingStamps, getCompletenessReport } from "../../src/lib/completeness-screen";
+import { getOverviewProgress } from "../../src/lib/overview";
 import { conditionRecordUses } from "../../src/lib/conditions";
 import { createItem, disposeItem, filterItemIds } from "../../src/lib/items";
 import { countIssues, listIssueIds } from "../../src/lib/issues";
@@ -1597,6 +1598,52 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
       await assert.rejects(getCompletenessReport(stranger, d.collectionId, { goalId }), DENIED);
     } finally {
       await cleanupUser(stranger);
+    }
+  });
+
+  it("counts the Overview's coverage per goal, by the board's figures, never by area (#3156)", async () => {
+    const { coverage } = await getOverviewProgress(userId, d.collectionId);
+    const board = await getGoalBoard(userId, d.collectionId);
+    const goals = await prisma.collectingGoal.findMany({
+      where: { collectionId: d.collectionId },
+      select: { id: true, paused: true },
+    });
+    const paused = new Set(goals.filter((g) => g.paused).map((g) => g.id));
+    // Every goal that speaks and has a position is a row, with the board's own figures.
+    const expected = board.filter((row) => !paused.has(row.goalId) && row.positions > 0);
+    assert.deepEqual(
+      coverage.goals.map((g) => g.goalId).sort(),
+      expected.map((row) => row.goalId).sort()
+    );
+    for (const row of coverage.goals) {
+      const onBoard = board.find((b) => b.goalId === row.goalId)!;
+      assert.equal(row.positions, onBoard.positions);
+      assert.equal(row.held, onBoard.positions - onBoard.counts.missing);
+    }
+    const ours = coverage.goals.find((g) => g.goalId === goalId);
+    assert.ok(ours);
+    assert.equal(ours.name, "Poland, papers too");
+    // The Completeness screen reads the same figure.
+    const report = await getCompletenessReport(userId, d.collectionId, { goalId });
+    assert.equal(ours.held, report?.summary.held);
+    assert.equal(ours.positions, report?.summary.positions);
+    // Worst-covered first.
+    const shares = coverage.goals.map((g) => g.held / g.positions);
+    assert.deepEqual(shares, [...shares].sort((a, b) => a - b));
+    assert.equal(coverage.pausedCount, paused.size);
+    assert.equal(
+      coverage.emptyCount,
+      board.filter((row) => !paused.has(row.goalId) && row.positions === 0).length
+    );
+
+    // Paused, the goal leaves the rows and is counted apart.
+    await prisma.collectingGoal.update({ where: { id: goalId }, data: { paused: true } });
+    try {
+      const resting = (await getOverviewProgress(userId, d.collectionId)).coverage;
+      assert.equal(resting.goals.some((g) => g.goalId === goalId), false);
+      assert.equal(resting.pausedCount, paused.size + 1);
+    } finally {
+      await prisma.collectingGoal.update({ where: { id: goalId }, data: { paused: false } });
     }
   });
 

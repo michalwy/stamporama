@@ -93,7 +93,7 @@ directly, so the Area rows show that area alone rather than what is nested in it
 
 ## Choosing the areas
 
-The value-over-time chart and **Coverage by area** break the collection down by area. Out of the
+The value-over-time chart breaks the collection down by area. Out of the
 box that is the **top-level areas** — which says little if your tree starts with continents and
 the countries you actually collect sit further down. **Choose areas**, at the top of the Overview,
 opens the whole area tree: tick the areas you want to see, at any depth, and **Save**. The choice is
@@ -168,12 +168,12 @@ most recent day is shown.
 
 ## Progress
 
-- **Coverage by area** — checklist completeness rolled up per top-level collection area, or per
-  [chosen area](#choosing-the-areas), **worst-covered first**, so the tile points at where the
-  collection is thin. Each area opens the Issues list filtered to it. With areas chosen, an *Other*
-  line gives the coverage of everything outside them. An area with no checklists reads *not
-  tracked* rather than complete — coverage only means something where a checklist defines what "all
-  of it" is.
+- **Collecting goals** — how complete each of your [collecting goals](collecting-goals.md) is:
+  positions held out of all its positions, counted by the goal's own rules — the same figure as on
+  the Goals screen and on [Completeness](collections.md#completeness). **Worst-covered first**, so
+  the tile points at where the collection is thin; each goal opens its Completeness. Paused goals
+  and goals with nothing to count yet are only counted under the list. Areas no goal covers have no
+  completeness figure.
 - **Checklists** — how many checklists are complete, part-done and untouched, and which one is
   closest to done. Opens that checklist's issue.
 - **Growth** — copies and issues added per month over the last year, derived from when they were
