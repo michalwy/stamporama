@@ -16,11 +16,13 @@ import Link from "next/link";
 import { baseBtn } from "@/app/button-style";
 import {
   AI_LIKELIHOOD_TEXT,
+  MAX_AI_HINT_CHARS,
   aiShortlistState,
   type AiShortlistState,
   type TileAiSettings,
 } from "@/lib/ai-suggestions/tile-ai";
 import { Icon } from "@/app/icons";
+import { useEscapeLayer } from "@/app/escape-stack";
 import {
   DialogActions,
   DialogFooter,
@@ -858,7 +860,8 @@ export function TileIdentifyDialog({
                 run(() => removeTileCandidateAction(ids, stampId), false, true)
               }
               aiState={aiState}
-              onSuggest={() => run(() => requestTileSuggestionsAction(ids), false, true)}
+              tilesKey={ids.join(",")}
+              onSuggest={(hint) => run(() => requestTileSuggestionsAction(ids, hint), false, true)}
               onIdentifyAs={(pick) => onIdentifyAs(pick, pieces)}
               // Only with a picture to compare: a swept back-only tile can have none left.
               onCompare={
@@ -1468,6 +1471,7 @@ function CandidateShortlist({
   onAdd,
   onRemove,
   aiState,
+  tilesKey,
   onSuggest,
   onIdentifyAs,
   onCompare,
@@ -1495,8 +1499,12 @@ function CandidateShortlist({
   onRemove: (stampId: string) => void;
   /** What the AI has to say here (#3181); `none` draws the shortlist exactly as it was. */
   aiState: AiShortlistState;
-  /** *✦ Suggest what it could be* / *Suggest again*: read the tile (or the run) now. */
-  onSuggest: () => void;
+  /** Which tiles the dialog is on: the hint field (#3206) starts afresh on other tiles, so a hint
+   *  typed for one piece is never left standing for the next. */
+  tilesKey: string;
+  /** *✦ Suggest what it could be* / *Suggest again*: read the tile (or the run) now — with the
+   *  collector's hint when they gave one (#3206). */
+  onSuggest: (hint?: string) => void;
   onIdentifyAs: (pick: TileStampPick) => void;
   /** Open the reference comparison on a possibility (#1005); absent where there is no picture of the
    * piece to compare. */
@@ -1560,7 +1568,7 @@ function CandidateShortlist({
   // narrowing can be written down **while the piece is on screen**, which is when it is in mind.
   const aiRows = candidates.some((c) => c.candidate.ai);
   // The AI's part, in one place: the sentence it has for this piece, under the rows it filled.
-  const aiLine = <AiShortlistLine state={aiState} disabled={disabled} onSuggest={onSuggest} />;
+  const aiLine = <AiShortlistLine key={tilesKey} state={aiState} disabled={disabled} onSuggest={onSuggest} />;
 
   if (candidates.length === 0 && !parked && aiState.kind !== "reading") {
     // Never read, or read with nothing to show: the offer or the sentence, then the quiet line.
@@ -1659,7 +1667,8 @@ function CandidateShortlist({
         ))}
       </div>
 
-      {aiState.kind !== "none" && aiState.kind !== "reading" && aiLine}
+      {/* Under the rows; while reading, only the hint the read was asked with, if any (#3206). */}
+      {aiState.kind !== "none" && aiLine}
       {add}
 
       {parent && (
@@ -1691,11 +1700,21 @@ const aiLinkStyle: CSSProperties = {
   cursor: "pointer",
 };
 
+/** The collector's hint as the line under the rows quotes it (#3206). */
+function HintQuote({ hint }: { hint: string }) {
+  return <span style={{ fontStyle: "italic", color: "var(--color-text-secondary)" }}>“{hint}”</span>;
+}
+
 /**
  * What the AI says beside the shortlist (#3181), in one quiet line: who suggested the rows above
  * and what it cost, that nothing in the catalogue fits and what the piece reads as, why it is not
  * reading — or, on a tile it never read, the offer to. The rows themselves stay the collector's to
  * press; nothing here identifies anything.
+ *
+ * Beside every *Suggest again* (and the first offer) is *with a hint…* (#3206): a one-line field for
+ * what the collector knows that the picture may not say — *only postage dues*, *1970s*. The hint goes
+ * with that one read, is quoted under the rows it produced, and is offered again, filled in, only on
+ * the same tile; plain *Suggest again* sends none.
  */
 function AiShortlistLine({
   state,
@@ -1704,14 +1723,33 @@ function AiShortlistLine({
 }: {
   state: AiShortlistState;
   disabled: boolean;
-  onSuggest: () => void;
+  onSuggest: (hint?: string) => void;
 }) {
   const { collectionSlug } = useParams<{ collectionSlug: string }>();
   const settingsHref = collectionSlug ? `/c/${collectionSlug}/settings?tab=ai-suggestions` : null;
+  const [hinting, setHinting] = useState(false);
+  const lastHint = "hint" in state && state.hint ? state.hint : "";
   const again = (
-    <button type="button" onClick={onSuggest} disabled={disabled} style={aiLinkStyle}>
+    <button type="button" onClick={() => onSuggest()} disabled={disabled} style={aiLinkStyle}>
       Suggest again
     </button>
+  );
+  const withHint = (
+    <button type="button" onClick={() => setHinting(true)} disabled={disabled || hinting} style={aiLinkStyle}>
+      with a hint…
+    </button>
+  );
+  const hintField = hinting && (
+    <AiHintField
+      initial={lastHint}
+      disabled={disabled}
+      first={state.kind === "offer"}
+      onSend={(hint) => {
+        setHinting(false);
+        onSuggest(hint);
+      }}
+      onCancel={() => setHinting(false)}
+    />
   );
   const line: CSSProperties = { fontSize: "0.75rem", color: "var(--color-text-muted)" };
   const notice: CSSProperties = {
@@ -1724,41 +1762,72 @@ function AiShortlistLine({
   };
   switch (state.kind) {
     case "none":
-    case "reading":
       return null;
+    case "reading":
+      return state.hint ? (
+        <div style={line}>
+          <AiSpark /> Reading with your hint <HintQuote hint={state.hint} />
+        </div>
+      ) : null;
     case "offer":
       return (
-        <button
-          type="button"
-          onClick={onSuggest}
-          disabled={disabled}
-          style={{
-            ...baseBtn,
-            alignSelf: "flex-start",
-            fontSize: "0.8125rem",
-            color: "var(--color-tag-violet)",
-            background: "var(--color-tag-violet-soft)",
-            border: "1px solid var(--color-tag-violet-border)",
-            cursor: disabled ? "not-allowed" : "pointer",
-          }}
-        >
-          <Icon name="aiSuggestion" size="sm" /> Suggest what it could be
-        </button>
+        <>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
+            <button
+              type="button"
+              onClick={() => onSuggest()}
+              disabled={disabled}
+              style={{
+                ...baseBtn,
+                fontSize: "0.8125rem",
+                color: "var(--color-tag-violet)",
+                background: "var(--color-tag-violet-soft)",
+                border: "1px solid var(--color-tag-violet-border)",
+                cursor: disabled ? "not-allowed" : "pointer",
+              }}
+            >
+              <Icon name="aiSuggestion" size="sm" /> Suggest what it could be
+            </button>
+            <span style={{ fontSize: "0.8125rem" }}>{withHint}</span>
+          </div>
+          {hintField}
+        </>
       );
     case "done":
       return (
-        <div style={line}>
-          <AiSpark /> {state.meta} · {again}
-        </div>
+        <>
+          <div style={line}>
+            <AiSpark /> {state.meta}
+            {state.hint && (
+              <>
+                {" · hint "}
+                <HintQuote hint={state.hint} />
+              </>
+            )}{" "}
+            · {again} · {withHint}
+          </div>
+          {hintField}
+        </>
       );
     case "nothing":
       return (
-        <div style={notice}>
-          <AiSpark /> <strong>No stamp in your catalogue fits.</strong>
-          {state.readout && <> It reads: {state.readout.replace(/[.\s]+$/, "")}.</>} Add the issue to
-          the catalogue, then {again}.
-          <div style={{ ...line, marginTop: "0.25rem" }}>{state.meta}</div>
-        </div>
+        <>
+          <div style={notice}>
+            <AiSpark /> <strong>No stamp in your catalogue fits.</strong>
+            {state.readout && <> It reads: {state.readout.replace(/[.\s]+$/, "")}.</>} Add the issue to
+            the catalogue, then {again} · {withHint}
+            <div style={{ ...line, marginTop: "0.25rem" }}>
+              {state.meta}
+              {state.hint && (
+                <>
+                  {" · hint "}
+                  <HintQuote hint={state.hint} />
+                </>
+              )}
+            </div>
+          </div>
+          {hintField}
+        </>
       );
     case "blocked":
       return (
@@ -1776,11 +1845,123 @@ function AiShortlistLine({
       );
     case "failed":
       return (
-        <div style={line}>
-          <AiSpark /> {state.text} {again}
-        </div>
+        <>
+          <div style={line}>
+            <AiSpark /> {state.text} {again} · {withHint}
+          </div>
+          {hintField}
+        </>
       );
   }
+}
+
+/**
+ * The one-line hint field under the shortlist (#3206). Enter sends, Escape closes it — this field,
+ * not the dialog: it is an escape layer of its own while it is open. Up to {@link MAX_AI_HINT_CHARS}
+ * characters, any language; an empty field sends no hint at all.
+ */
+function AiHintField({
+  initial,
+  disabled,
+  first,
+  onSend,
+  onCancel,
+}: {
+  initial: string;
+  disabled: boolean;
+  /** A tile never read: the button asks for the first read rather than another. */
+  first: boolean;
+  onSend: (hint: string) => void;
+  onCancel: () => void;
+}) {
+  const [hint, setHint] = useState(initial);
+  useEscapeLayer(onCancel);
+  const send = () => {
+    if (!disabled) onSend(hint.trim());
+  };
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "0.5rem",
+        padding: "0.625rem 0.75rem",
+        borderRadius: "0.5rem",
+        border: "1px solid var(--color-tag-violet-border)",
+        background: "var(--color-tag-violet-soft)",
+      }}
+    >
+      <label style={{ display: "flex", flexDirection: "column", gap: "0.375rem", fontSize: "0.8125rem", fontWeight: 600, color: "var(--color-text-secondary)" }}>
+        <span>
+          <AiSpark /> Hint for the next read
+        </span>
+        <div style={{ position: "relative" }}>
+          <TextInput
+            autoFocus
+            value={hint}
+            maxLength={MAX_AI_HINT_CHARS}
+            onChange={(e) => setHint(e.target.value)}
+            disabled={disabled}
+            placeholder="only postage dues · from the 1970s · it has a left tab"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                send();
+              }
+            }}
+            style={{
+              width: "100%",
+              padding: "0.3125rem 3.75rem 0.3125rem 0.5rem",
+              borderRadius: "0.375rem",
+              border: "1px solid var(--color-border-strong)",
+              background: "var(--color-bg-page)",
+              color: "var(--color-text-primary)",
+              font: "inherit",
+              fontWeight: 400,
+              fontSize: "0.8125rem",
+            }}
+          />
+          <span
+            aria-hidden
+            style={{
+              position: "absolute",
+              right: "0.5rem",
+              top: "50%",
+              transform: "translateY(-50%)",
+              fontSize: "0.6875rem",
+              fontWeight: 400,
+              color: "var(--color-text-muted)",
+            }}
+          >
+            {[...hint].length} / {MAX_AI_HINT_CHARS}
+          </span>
+        </div>
+      </label>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+        <button
+          type="button"
+          onClick={send}
+          disabled={disabled}
+          style={{
+            ...baseBtn,
+            fontSize: "0.8125rem",
+            color: "var(--color-tag-violet)",
+            background: "var(--color-tag-violet-soft)",
+            border: "1px solid var(--color-tag-violet-border)",
+            cursor: disabled ? "not-allowed" : "pointer",
+          }}
+        >
+          <Icon name="aiSuggestion" size="sm" /> {first ? "Suggest with this hint" : "Suggest again with this hint"}
+        </button>
+        <DialogSecondaryButton onClick={onCancel} disabled={disabled}>
+          Cancel
+        </DialogSecondaryButton>
+        <span style={{ marginLeft: "auto", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+          Sent with the picture; not kept for other tiles.
+        </span>
+      </div>
+    </div>
+  );
 }
 
 /**

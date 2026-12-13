@@ -2,13 +2,16 @@ import "server-only";
 import { prisma } from "../db";
 import { ScanAuthError, ScanValidationError, assertScanCollectionOwner } from "../scan-sheets";
 import { ASKED_PRIORITY, CARD_PRIORITY, kickAiSuggestions } from "./queue";
-import { asAiSuggestionStatus, waitsForAi } from "./tile-ai";
+import { asAiSuggestionStatus, normalizeAiHint, waitsForAi } from "./tile-ai";
 
 // What the collector asks for from the tile dialog (#3181): read this tile now — the first time on a
 // collection that reads on demand, or again — and, when a tile still waiting in the card's queue is
 // opened, read it next. And from the card's menu (#3182): read every tile of the card still waiting.
 
-function queuedRow(trigger: "asked" | "card", now: Date) {
+/** A row put in line. `hint` is the collector's words for this read (#3206): a read asked without
+ *  one — the card's, or a plain *Suggest again* — clears the last one, so a hint never outlives the
+ *  read it was given for. */
+function queuedRow(trigger: "asked" | "card", now: Date, hint: string | null = null) {
   return {
     status: "queued",
     trigger,
@@ -20,6 +23,7 @@ function queuedRow(trigger: "asked" | "card", now: Date) {
     attempts: 0,
     error: null,
     blockedReason: null,
+    hint,
   };
 }
 
@@ -34,12 +38,14 @@ async function assertAiReady(collectionId: string): Promise<void> {
 
 /**
  * Put tiles in line to be read, ahead of the card's queue. A tile being read right now is left to
- * finish; one already read is read again, and its AI rows replaced when the new answer comes.
+ * finish; one already read is read again, and its AI rows replaced when the new answer comes. With
+ * a hint (#3206), each tile's read is asked with it.
  */
 export async function requestTileSuggestions(
   ownerId: string,
   tileIds: string[],
-  now = new Date()
+  now = new Date(),
+  hint?: string | null
 ): Promise<void> {
   const ids = [...new Set(tileIds)];
   if (ids.length === 0) throw new ScanValidationError("Pick at least one tile.");
@@ -61,7 +67,7 @@ export async function requestTileSuggestions(
 
   for (const tile of tiles) {
     if (tile.aiSuggestion?.status === "running") continue;
-    const queued = queuedRow("asked", now);
+    const queued = queuedRow("asked", now, normalizeAiHint(hint));
     await prisma.scanTileSuggestion.upsert({
       where: { tileId: tile.id },
       create: { tileId: tile.id, collectionId: tile.collectionId, ...queued },

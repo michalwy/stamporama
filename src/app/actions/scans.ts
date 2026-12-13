@@ -698,11 +698,12 @@ export async function removeTileCandidateAction(
 }
 
 /** Have the AI read these tiles now (#3181) — *Suggest what it could be* on a collection that reads
- * on demand, or *Suggest again*. The read lands on the tiles' shortlists a few seconds later. */
-export async function requestTileSuggestionsAction(tileIds: string[]): Promise<ScanActionState> {
+ * on demand, or *Suggest again*, with the collector's hint when they gave one (#3206). The read
+ * lands on the tiles' shortlists a few seconds later. */
+export async function requestTileSuggestionsAction(tileIds: string[], hint?: string): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await requestTileSuggestions(session.user.id, tileIds);
+    await requestTileSuggestions(session.user.id, tileIds, new Date(), hint);
     return { status: "success" };
   } catch (e) {
     return {

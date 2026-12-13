@@ -5082,6 +5082,10 @@ model ScanTileSuggestion {
   attempts     Int      @default(0)
   model        String?
   costMicroUsd Int      @default(0)
+  /** The collector's own words sent with this read (#3206): *only postage dues*, *1970s*. Kept
+   * with the read so the dialog can say which hint its rows came from; never carried to another
+   * tile. Null for a read without one. */
+  hint         String?
   /** What the model read off the picture, said when nothing in the catalogue fits. */
   readout      String?
   error        String?

@@ -50,7 +50,8 @@ Without a key the page offers *Add a key* and the rest of the app looks exactly 
 
 A tile read sends the tile's picture; the catalogue's area paths; the numbers, names, areas and
 issues of the catalogue stamps its searches find (twenty rows a search) and of the issues it browses
-(forty a browse, #3187); and the catalogue photos of at most ten stamps (`AI_VIEW_STAMPS_PER_TILE`,
+(forty a browse, #3187), with the names of the checklists each found stamp is on (#3206); the
+collector's own hint for that read, when they typed one (#3206); and the catalogue photos of at most ten stamps (`AI_VIEW_STAMPS_PER_TILE`,
 #3181) — whether the model asked to look at them or a search narrow enough brought them (#3191). **Never** anything about buyers, contacts, prices, sales,
 purchases or the collector's copies — not even how many copies of a stamp are held. The settings page says so in one
 line. Anthropic does not train on API data.
@@ -121,6 +122,18 @@ it lives only as long as the read. The dialog follows its own tiles every second
 that reads just those tiles, rather than the whole order every four seconds, and shows that line.
 Kept out: a lower effort or a smaller model (accuracy is the point of the read), and streaming (it
 shortens nothing the collector waits for: the answer is one tool call at the end).
+
+**The collector's hint, and tabs (#3206; owner decisions 2026-12-13).** *Suggest again* can carry
+a line of the collector's own words — *only postage dues*, *from the 1970s* — for what they know
+and the picture may not say. It is kept on the read (`scan_tile_suggestion.hint`, so the dialog can
+quote it under the rows it produced) and never carried to another tile; a plain *Suggest again*
+clears it. It goes to the model as a block of its own after the picture, normalised to one line of
+at most 200 characters with the quotation marks stripped and then quoted, so it cannot close its
+quotation; the instructions say a hint steers where the model looks and what it puts first but
+changes no rule, tool or limit — the ten photos, the eight turns and the cost cap stay where they
+are, because they are enforced by the app, not asked of the model. Separately, the model is asked
+to notice a tab and its side, and each stamp a search returns names the collector's checklists it
+is on, since a checklist (*with left tab*) often says what the catalogue entry does not.
 
 The work is an in-process table queue (ADR-0018's shape, `scan_tile_suggestion`, one row per tile):
 a front cut queues its open tiles when *When* is *after the cut*; four tiles are read at once, and a

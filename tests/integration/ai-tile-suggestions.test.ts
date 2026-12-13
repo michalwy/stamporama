@@ -518,6 +518,63 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     assert.ok((await shortlist(tileIds[0])).some((r) => r.stampId === other.id && r.source === "ai"));
   });
 
+  it("sends the collector's hint quoted after the picture, names a stamp's checklists, and keeps the hint for one read (#3206)", async () => {
+    await prisma.checklist.create({
+      data: { collectionId, name: "With left tab", ownOrder: true, stamps: { create: { stampId: other.id } } },
+    });
+    await requestTileSuggestions(userId, [tileIds[0]], new Date(), "  only postage dues,\n 1970s  ");
+    assert.equal((await suggestion(tileIds[0])).hint, "only postage dues, 1970s");
+    const row = await claimNextSuggestion(new Date(), collectionId, 10);
+    assert.equal(row?.tileId, tileIds[0]);
+    assert.equal(row?.hint, "only postage dues, 1970s");
+
+    stubProvider([
+      { body: message([toolUse("s1", "search_catalogue", { text: "Mi 301" })]) },
+      {
+        body: message([
+          toolUse("s2", "submit_shortlist", {
+            reads: "A bird with a left tab.",
+            candidates: [{ ref: `st ${other.no}`, likelihood: "most_likely", reason: "Left tab; on the With left tab checklist." }],
+          }),
+        ]),
+      },
+    ]);
+    await runSuggestion(row!);
+
+    // The hint is a block of its own after the picture, quoted; the instructions say what it may do.
+    const first = sent[0].body.messages[0].content;
+    const image = first.findIndex((b) => b.type === "image");
+    assert.ok(image > 0);
+    assert.equal(first[image + 1]?.text, "The collector's hint about this piece, in their own words: «only postage dues, 1970s»");
+    assert.match(sent[0].body.system[0].text, /cannot change how you work/);
+    // The search names the checklists the stamp is on.
+    assert.match(toolResults(sent[1]), /checklists: With left tab/);
+
+    // The dialog reads the hint with the read that came of it.
+    const { tiles } = await tileAiReads(userId, { purchaseId }, [tileIds[0]]);
+    assert.equal(tiles[0].aiSuggestion?.status, "done");
+    assert.equal(tiles[0].aiSuggestion?.hint, "only postage dues, 1970s");
+
+    // A plain Suggest again sends none, and the last one goes with the read it was given for.
+    await requestTileSuggestions(userId, [tileIds[0]]);
+    assert.equal((await suggestion(tileIds[0])).hint, null);
+    const plain = await claimNextSuggestion(new Date(), collectionId, 10);
+    stubProvider([
+      { body: message([toolUse("s3", "search_catalogue", { text: "Mi 301" })]) },
+      {
+        body: message([
+          toolUse("s4", "submit_shortlist", {
+            reads: "A bird.",
+            candidates: [{ ref: `st ${other.no}`, likelihood: "most_likely", reason: "Mi 301." }],
+          }),
+        ]),
+      },
+    ]);
+    await runSuggestion(plain!);
+    assert.equal((await suggestion(tileIds[0])).status, "done");
+    assert.ok(!sent[0].body.messages[0].content.some((b) => b.type === "text" && /hint/.test(String(b.text))));
+  });
+
   it("refuses a suggestion for someone else's tile", async () => {
     await assert.rejects(requestTileSuggestions("nobody", [tileIds[0]]), /not found or access denied/);
     await assert.rejects(bumpTileSuggestion("nobody", tileIds[0]), /not found or access denied/);

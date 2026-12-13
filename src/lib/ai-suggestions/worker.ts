@@ -45,6 +45,8 @@ interface ClaimedRow {
   collectionId: string;
   trigger: string;
   attempts: number;
+  /** The collector's hint for this read (#3206), or null. */
+  hint: string | null;
 }
 
 /** Take the next tile in line: the highest priority, then the longest waiting. */
@@ -65,7 +67,7 @@ export async function claimNextSuggestion(
         ...(minPriority !== undefined ? { priority: { gte: minPriority } } : {}),
       },
       orderBy: [{ priority: "desc" }, { queuedAt: "asc" }],
-      select: { tileId: true, collectionId: true, trigger: true, attempts: true },
+      select: { tileId: true, collectionId: true, trigger: true, attempts: true, hint: true },
     });
     if (!next) return null;
     // Conditional, so two passes racing for one row give it to exactly one of them.
@@ -195,6 +197,7 @@ async function readAndRecord(row: ClaimedRow): Promise<void> {
       context: { ownerId: tile.collection.ownerId, collectionId: row.collectionId },
       tileId: row.tileId,
       ruledOut,
+      hint: row.hint,
       onProgress: (text) => setReadProgress(row.tileId, text),
     });
   } catch (err) {
