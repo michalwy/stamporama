@@ -39,6 +39,7 @@ import {
   parseColnectIdRow,
   parseIssueRow,
   parsePriceRow,
+  parseStampNamesRow,
   parseTranslationRow,
   priceAmountOf,
   readCatalogNumbersPayload,
@@ -48,10 +49,13 @@ import {
   readImportLinkSpec,
   readIssuePayload,
   readPricePayload,
+  readStampNamesPayload,
   readTranslationPayload,
   simulateCatalogNumberRows,
   simulateColnectIdRows,
   simulateIssueRows,
+  stampNameStep,
+  stampNamesKept,
   translationKept,
   type NumberSimCheck,
   type NumberSimRow,
@@ -78,8 +82,9 @@ function reason<R>(parsed: ParsedImportRow<R>): string {
 
 describe("an import's kind", () => {
   it("is one of the tools a file can stand in for", () => {
-    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations"]);
+    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names"]);
     assert.equal(isImportKind("prices"), true);
+    assert.equal(isImportKind("stamp_names"), true);
     assert.equal(isImportKind("checklists"), true);
     assert.equal(isImportKind("issues"), true);
     assert.equal(isImportKind("copies"), false);
@@ -91,12 +96,13 @@ describe("an import's kind", () => {
       checklists: "update_checklists",
       issues: "create_issues",
       translations: "set_translations",
+      stamp_names: "update_stamp",
     });
   });
 
   it("decides how long a file and a line may be: a checklist row is a whole checklist, and fewer fit a preview (#3109)", () => {
     assert.deepEqual(importFileLimits(null), { maxRows: MAX_IMPORT_ROWS, maxLineChars: MAX_IMPORT_LINE_CHARS });
-    for (const kind of ["colnect_ids", "catalog_numbers", "prices", "translations"] as const) {
+    for (const kind of ["colnect_ids", "catalog_numbers", "prices", "translations", "stamp_names"] as const) {
       assert.deepEqual(importFileLimits(kind), { maxRows: 10_000, maxLineChars: 2_000 }, kind);
     }
     // An issue's numbers may be listed one by one, in several catalogues (#3110).
@@ -117,6 +123,7 @@ describe("an import's kind", () => {
     assert.equal(parseChecklistRow(creation).ok, true);
     assert.equal(parseIssueRow(IMPORT_ROW_EXAMPLE.issues).ok, true);
     assert.equal(parseTranslationRow(IMPORT_ROW_EXAMPLE.translations).ok, true);
+    assert.equal(parseStampNamesRow(fill(IMPORT_ROW_EXAMPLE.stamp_names)).ok, true);
   });
 });
 
@@ -792,6 +799,81 @@ describe("a translations row (#3110)", () => {
     assert.equal(readTranslationPayload({ key: "issue.name.i1", language: "de", text: "X" }), null, "what the preview found must be there");
     assert.equal(readTranslationPayload({ ...payload, text: 5 }), null);
     assert.equal(readTranslationPayload("x"), null);
+  });
+});
+
+describe("a stamp_names row (#3193)", () => {
+  it("is one stamp's own name, its translated names and what to take off", () => {
+    assert.deepEqual(row(parseStampNamesRow('{"stampId": "s1", "name": " Eagle ", "names": {" pl ": " Orzeł "}}')), {
+      stampId: "s1",
+      stampNo: null,
+      name: "Eagle",
+      names: [{ language: "pl", name: "Orzeł" }],
+      clearName: false,
+      clearLanguages: [],
+      replace: false,
+    });
+    const cleared = row(parseStampNamesRow('{"stampNo": 12, "clear": ["Name", "de"], "replace": true}'));
+    assert.equal(cleared.stampNo, 12);
+    assert.equal(cleared.clearName, true);
+    assert.deepEqual(cleared.clearLanguages, ["de"]);
+    assert.equal(cleared.replace, true);
+    assert.deepEqual(row(parseStampNamesRow('{"stampNo": "st 3", "names": {"pl": "Orzeł"}}')).names, [{ language: "pl", name: "Orzeł" }]);
+  });
+
+  it("names its stamp, changes something, and spells each field as text, an object or a list", () => {
+    assert.match(reason(parseStampNamesRow('{"name": "Eagle"}')), /The row names no stamp/);
+    assert.match(reason(parseStampNamesRow('{"stampId": "s1"}')), /names a stamp and nothing to change\. Add "name", "names" or "clear"/);
+    assert.match(reason(parseStampNamesRow('{"stampId": "s1", "name": "  "}')), /"name" is empty\. To take the stamp's name off, send "clear": \["name"\]\./);
+    assert.match(reason(parseStampNamesRow('{"stampId": "s1", "name": 5}')), /"name" must be text/);
+    assert.match(reason(parseStampNamesRow('{"stampId": "s1", "names": ["pl: Orzeł"]}')), /"names" must be an object of a language and the name in it/);
+    assert.match(reason(parseStampNamesRow('{"stampId": "s1", "names": {"pl": ""}}')), /"names" gives "pl" no name\. A name is text; to take a language's name off, name the language in "clear"\./);
+    assert.match(reason(parseStampNamesRow('{"stampId": "s1", "clear": "name"}')), /"clear" must be a list of what to take off/);
+    assert.match(reason(parseStampNamesRow('{"stampId": "s1", "clear": [""]}')), /"clear" must be a list/);
+    assert.match(reason(parseStampNamesRow('{"stampId": "s1", "name": "Eagle", "clear": ["name"]}')), /"name" is both sent and named in "clear"/);
+    assert.match(reason(parseStampNamesRow('{"stampId": "s1", "name": "Eagle", "replace": 1}')), /"replace" must be true or false/);
+    assert.match(reason(parseStampNamesRow('{"stampId": "s1", "name": "Eagle", "text": "X"}')), /"text" is not a field of a stamp_names row; a row takes stampId, stampNo, name, names, clear, replace/);
+  });
+
+  it("gives a stamp a name it lacks, keeps a different one unless replace, and takes one off when asked (the owner, 2026-12-13)", () => {
+    assert.deepEqual(stampNameStep({ language: null, wanted: "Eagle" }, null, false), { step: "write", language: null, wanted: "Eagle", before: null });
+    assert.deepEqual(stampNameStep({ language: null, wanted: "Eagle" }, "Eagle", false), { step: "unchanged", language: null });
+    assert.deepEqual(stampNameStep({ language: "pl", wanted: "Orzeł" }, "Orzełek", false), { step: "kept", language: "pl", current: "Orzełek" });
+    assert.deepEqual(stampNameStep({ language: "pl", wanted: "Orzeł" }, "Orzełek", true), { step: "write", language: "pl", wanted: "Orzeł", before: "Orzełek" });
+    assert.deepEqual(stampNameStep({ language: null, wanted: null }, "Eagle", false), { step: "write", language: null, wanted: null, before: "Eagle" });
+    assert.deepEqual(stampNameStep({ language: "de", wanted: null }, null, false), { step: "unchanged", language: "de" });
+  });
+
+  it("says which names are kept", () => {
+    assert.equal(
+      stampNamesKept([{ language: null, current: "Adler" }]),
+      'The stamp already has the name "Adler", which is left as it is. A row replaces a name only with "replace": true.'
+    );
+    assert.equal(
+      stampNamesKept([{ language: null, current: "Adler" }, { language: "pl", current: "Orzełek" }]),
+      'The stamp already has the name "Adler" and the pl name "Orzełek", which are left as they are. A row replaces a name only with "replace": true.'
+    );
+  });
+
+  it("keeps what the apply writes and what the preview found, a name taken off as null", () => {
+    const payload = {
+      stampId: "s1",
+      values: [
+        { language: null, wanted: "Eagle", before: null },
+        { language: "de", wanted: null, before: "Adler" },
+      ],
+    };
+    assert.deepEqual(readStampNamesPayload(JSON.parse(JSON.stringify(payload))), payload);
+    assert.equal(readStampNamesPayload({ stampId: "s1", values: [] }), null, "a payload writes something");
+    assert.equal(readStampNamesPayload({ stampId: "s1", values: [{ language: null, wanted: "Eagle" }] }), null, "what the preview found must be there");
+    assert.equal(readStampNamesPayload({ values: payload.values }), null);
+    assert.equal(readStampNamesPayload("x"), null);
+  });
+
+  it("applies and reverts over names that may be none", () => {
+    assert.equal(importApplyStep({ now: "Adler", before: "Adler", wanted: null }), "write");
+    assert.equal(importApplyStep({ now: null, before: "Adler", wanted: null }), "unchanged");
+    assert.equal(importApplyStep({ now: "Falke", before: "Adler", wanted: null }), "changed_since_preview");
   });
 });
 
