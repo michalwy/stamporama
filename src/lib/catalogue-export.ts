@@ -219,6 +219,8 @@ export interface CatalogueExportStamp {
   readonly stampNo: number;
   readonly parentId: string | null;
   readonly name: string | null;
+  /** Its translated names by language (#3194); only languages with a name. */
+  readonly nameByLanguage: Record<string, string>;
   readonly issuedYear: number | null;
   readonly colnectId: string | null;
   /** The form it was issued in, by name; null on an ordinary stamp. */
@@ -249,6 +251,7 @@ export async function readExportStamps(collectionId: string, ids: readonly strin
       stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
       issueMemberships: { select: { issueId: true, issue: { select: { year: true } } } },
       variants: { select: { actsAsVariantOverride: true, subtype: { select: { actsAsVariant: true } } } },
+      translations: { select: { language: true, name: true } },
     },
   });
   return inOrder(ids, rows).map((row) => {
@@ -261,6 +264,7 @@ export async function readExportStamps(collectionId: string, ids: readonly strin
       stampNo: row.stampNo,
       parentId: row.parentId,
       name: row.name,
+      nameByLanguage: translationsByLanguage(row.translations, (t) => t.name),
       issuedYear: row.issuedYear,
       colnectId: row.colnectId,
       issueFormat: row.issueFormat?.name ?? null,

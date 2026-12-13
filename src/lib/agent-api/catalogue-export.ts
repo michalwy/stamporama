@@ -186,6 +186,8 @@ export interface ExportStampRow {
   /** An umbrella — it has variants under it, and a copy filed on it is of an unknown variant. */
   readonly hasVariants: boolean;
   readonly name?: string;
+  /** Per-language names, keyed by ISO 639-1 code; absent when none is recorded (#3194). */
+  readonly translatedNames?: Readonly<Record<string, string>>;
   readonly issuedYear?: number;
   /** Every catalogue's number, labelled as everywhere (`Mi·PL 200`), the area's primary first. */
   readonly catalogNumbers: readonly string[];
@@ -203,6 +205,7 @@ export interface ExportStampSource {
   readonly stampNo: number;
   readonly parentId: string | null;
   readonly name: string | null;
+  readonly nameByLanguage: Readonly<Record<string, string>>;
   readonly issuedYear: number | null;
   readonly colnectId: string | null;
   readonly issueFormat: string | null;
@@ -221,6 +224,7 @@ export function exportStampRow(
     parentStampId: row.parentId ?? undefined,
     hasVariants: row.hasVariants,
     name: row.name ?? undefined,
+    translatedNames: Object.keys(row.nameByLanguage).length > 0 ? { ...row.nameByLanguage } : undefined,
     issuedYear: row.issuedYear ?? undefined,
     catalogNumbers: [...extra.catalogNumbers],
     colnectId: row.colnectId ?? undefined,
@@ -433,6 +437,7 @@ export const CSV_COLUMNS: Record<CatalogueExportKind, readonly string[]> = {
     "parentStampId",
     "hasVariants",
     "name",
+    "translatedNames",
     "issuedYear",
     "catalogNumbers",
     "colnectId",

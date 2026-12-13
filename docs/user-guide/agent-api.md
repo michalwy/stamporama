@@ -570,7 +570,8 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
   on the area;
 - **correct a stamp or a variant**: its name and translated names, its date of issue, its number in
   any catalogue its area keeps, and its attributes — denomination and perforation as printed, and the
-  colour, watermark, paper and printing from your own lists in Settings;
+  colour, watermark, paper and printing from your own lists in Settings. A stamp's name can be
+  corrected for up to a hundred stamps in one go, too, along with their numbers or issue format;
 - **correct the kind of a variant** — its [subtype](collections.md#stamp-subtypes): set it, change
   it, or clear it, which gives the variant your default subtype, exactly as the stamp form's
   *Subtype* field does. A subtype you do not have is refused, and the assistant is told the ones you
@@ -597,14 +598,15 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
 - **write a whole part of your catalogue to a file** — an area with or without the areas under it,
   a handful of issues, or one checklist, narrowed by years if you like — for work that goes over
   hundreds or thousands of stamps at once, such as matching an area against Colnect. You say what
-  the file should hold: the issues, the stamps, the checklists, the catalogue prices you recorded
+  the file should hold: the issues, the stamps (with their names in your other languages, so the
+  file shows which still lack one), the checklists, the catalogue prices you recorded
   (every edition, or one), and how many copies you hold of each stamp per condition — numbers only,
   never the copies themselves. The assistant is told only **where the file is and how many rows it
   has**; the rows go straight to the program it runs and never through the conversation, which is
   what keeps a job over three thousand stamps from filling it up. This changes nothing, so a
   **read only** token is enough;
 - **make thousands of changes from a file** — Colnect item-IDs, catalogue numbers, catalogue
-  prices, checklists, new issues or translations for a whole area in one go, instead of a hundred
+  prices, checklists, new issues, translations or stamps' names for a whole area in one go, instead of a hundred
   at a time. It works in three steps, and nothing in your catalogue changes before the last (see
   *Changes from a file*, below);
 - **add an issue format, and rename, recolour and reorder them, or say whether its stamps
@@ -642,7 +644,10 @@ the same kind, never through the conversation. One file holds up to 10,000 chang
   stamps are made — a whole country's catalogue entered in one file;
 - **translations** — each line one text in one language: an issue's name, a checklist's, a
   condition's abbreviation, any text the assistant can translate (further down). One file may hold
-  several languages.
+  several languages;
+- **stamps' names** — each line one stamp: its name in your collection's own language, its names
+  in the other languages you list or print in, or both, and what to take off — its name, or its
+  name in a language. Thousands of stamps named in one file, where one at a time took a call each.
 
 Then, before anything is written, the assistant **previews** the file and is told how many lines
 would be **written**, how many are **unchanged** (the stamp already has that value), how many are
@@ -654,7 +659,10 @@ your collection — it is told which stamp has the number — or when an earlier
 makes it; the earlier line wins. For a file of translations, a text that **already has a
 translation** is counted as unchanged and left as it is, with the translation it has, unless the
 line itself says to replace it — the same rule as when the assistant translates a few texts at a
-time. Ask it to show you that before you let it go on. For a file of checklists it is
+time. A file of stamps' names follows the same rule for every name: a stamp **that already has
+another name** — in your own language or in another — keeps it, and the line says which name it
+kept, unless the line says to replace it; a stamp with no name is given the one in the file, and
+a name the line says to take off is taken off. Ask it to show you that before you let it go on. For a file of checklists it is
 also told, line by line, what the assistant is always told when it changes checklists: which stamps
 would end up on **two checklists of the same type**, and which on **none**. Those lines are still
 written — a warning is for you to decide on, not a refusal.
@@ -669,7 +677,8 @@ things hold:
   as *changed since preview*; the assistant can preview a new file against what is there now. A
   checklist counts as changed when its name, its type, a name in another language, its stamps or
   their order is no longer what the preview found — or when it has been deleted.
-  A translation is left alone in the same way when it is no longer what the preview found. A new
+  A translation, or a stamp's name, is left alone in the same way when it is no longer what the
+  preview found. A new
   issue has nothing that could have changed: if another stamp has taken one of its numbers in the
   meantime, that line is refused, as it would be one at a time, and nothing of it is created.
 - **Applying twice writes nothing twice.** A large file is applied in several steps; the assistant
@@ -681,17 +690,18 @@ A file never takes anything **off** a stamp — no Colnect item-ID, number or pr
 way — and the lines are applied in the order of the file, so a run of stamps renumbered by one has
 to start from its far end; the preview says so when it does not. A file of checklists can take
 stamps off a checklist, as the assistant can; it never deletes a checklist. A file of translations
-writes translations and removes none. A file needs a **read and write**
+writes translations and removes none. A file of stamps' names takes a name off only where a line
+says so. A file needs a **read and write**
 token. Nothing is sent to Colnect: an item-ID is recorded on your stamp, as always.
 
 **Undoing a file.** For **7 days** after a file was applied, the assistant can **revert** it: every
-line it wrote is put back as it was before — a Colnect item-ID, a catalogue number, a price or a
-translation goes back to what it was, and one that was empty is emptied again; a checklist it
+line it wrote is put back as it was before — a Colnect item-ID, a catalogue number, a price, a
+translation or a stamp's name goes back to what it was, and one that was empty is emptied again; a checklist it
 changed gets back its name, its names in other languages, its stamps and their order; and **what
 the file created is deleted** — a new checklist, a new issue with the stamps it made. The lines are
 undone from the last to the first. Two things are never undone:
 
-- **Anything you changed since.** A line whose stamp, number, price, checklist or translation is no
+- **Anything you changed since.** A line whose stamp, number, price, checklist, translation or name is no
   longer what the file wrote is left alone and reported as *changed since the import*, so a revert
   never throws away your later work. An issue the file created that has since gained a stamp of
   yours counts as changed in the same way.

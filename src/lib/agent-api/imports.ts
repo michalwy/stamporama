@@ -32,7 +32,7 @@ import { isApiError } from "./errors";
 // -- What an import is ------------------------------------------------------------------------
 
 /** What the rows of an import change. One kind per import: a file is one tool's rows. */
-export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations"] as const;
+export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names"] as const;
 
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
@@ -48,6 +48,7 @@ export const IMPORT_KIND_TOOL: Record<ImportKind, string> = {
   checklists: "update_checklists",
   issues: "create_issues",
   translations: "set_translations",
+  stamp_names: "update_stamp",
 };
 
 /** The most rows one file carries (#3108, the owner's figure). */
@@ -65,6 +66,7 @@ export const IMPORT_MAX_ROWS: Record<ImportKind, number> = {
   checklists: 500,
   issues: MAX_IMPORT_ROWS,
   translations: MAX_IMPORT_ROWS,
+  stamp_names: MAX_IMPORT_ROWS,
 };
 
 /** The most bytes one file carries: room for ten thousand rows of four hundred bytes each. */
@@ -82,6 +84,7 @@ export const IMPORT_MAX_LINE_CHARS: Record<ImportKind, number> = {
   checklists: 100_000,
   issues: 10_000,
   translations: MAX_IMPORT_LINE_CHARS,
+  stamp_names: MAX_IMPORT_LINE_CHARS,
 };
 
 /** What a file of `kind` may be: its rows and its longest line. */
@@ -155,6 +158,7 @@ export const IMPORT_ROW_EXAMPLE: Record<ImportKind, string> = {
   checklists: '{"checklistId": "cmc7k…", "add": ["cmb1x…", 345], "remove": [346]} or, for a new one, {"issueId": "cmi2p…", "name": "Imperforate", "stamps": ["cmb1x…"]}',
   issues: '{"area": "Poland", "year": 1950, "name": "Definitives", "catalogNumbers": ["Mi: 500-505", "Fi: 480-485"]}',
   translations: '{"key": "issue.name.cmi2p…", "language": "de", "text": "Freimarken"}',
+  stamp_names: '{"stampId": "cmb1x…", "name": "Eagle", "names": {"pl": "Orzeł"}}',
 };
 
 /** The fields a row of each kind may carry. `kind` is the export's own tag and is read past. */
@@ -165,6 +169,7 @@ export const IMPORT_ROW_FIELDS: Record<ImportKind, readonly string[]> = {
   checklists: ["checklistId", "issueId", "spanning", "name", "names", "clearNames", "type", "stamps", "add", "remove", "set"],
   issues: ["area", "year", "name", "names", "catalogNumbers", "stampsFrom", "generateStamps", "sizePreset", "prefixes", "joinedPrefixes"],
   translations: ["key", "language", "text", "replace"],
+  stamp_names: ["stampId", "stampNo", "name", "names", "clear", "replace"],
 };
 
 // -- The file ---------------------------------------------------------------------------------
@@ -694,6 +699,99 @@ export function parseTranslationRow(raw: string): ParsedImportRow<TranslationImp
   };
 }
 
+// -- A row of stamp names (#3193) -----------------------------------------------------------------
+
+/**
+ * A `stamp_names` row: one stamp's name in the collection's own language and its translated names,
+ * on `update_stamp`'s rules for `name`, `names` and `clear_names`. The languages are as written:
+ * the import checks them against the collection's, as `update_stamp` does.
+ */
+export interface StampNamesImportRow extends ImportStampRef {
+  /** The name to give the stamp, or null where the row sends none. */
+  readonly name: string | null;
+  /** Each language the row names and the translated name to give the stamp in it. */
+  readonly names: readonly { readonly language: string; readonly name: string }[];
+  /** True when the row takes the stamp's own name off — `"clear": ["name"]`. */
+  readonly clearName: boolean;
+  /** The languages whose translated name the row takes off. */
+  readonly clearLanguages: readonly string[];
+  /** Write over a name that is there and differs — the `translations` kind's rule (#3110). */
+  readonly replace: boolean;
+}
+
+export function parseStampNamesRow(raw: string): ParsedImportRow<StampNamesImportRow> {
+  const object = readRowObject(raw, "stamp_names");
+  if (!object.ok) return object;
+  const { fields } = object;
+  const ref = readStampRef(fields);
+  if ("reason" in ref) return fail(ref.reason);
+
+  let name: string | null = null;
+  if (!absent(fields.name)) {
+    if (typeof fields.name !== "string") return fail('"name" must be text — the stamp\'s name in the collection\'s own language.');
+    name = fields.name.trim();
+    if (name === "") return fail('"name" is empty. To take the stamp\'s name off, send "clear": ["name"].');
+  }
+  const names: { language: string; name: string }[] = [];
+  if (!absent(fields.names)) {
+    const lines = readNames(fields.names, ' A name is text; to take a language\'s name off, name the language in "clear".');
+    if (!Array.isArray(lines)) return fail((lines as { reason: string }).reason);
+    for (const [language, translated] of Object.entries(fields.names as Record<string, string>)) {
+      names.push({ language: language.trim(), name: translated.trim() });
+    }
+  }
+  let clearName = false;
+  const clearLanguages: string[] = [];
+  if (!absent(fields.clear)) {
+    const cleared = fields.clear;
+    if (!Array.isArray(cleared) || cleared.some((entry) => typeof entry !== "string" || entry.trim() === "")) {
+      return fail('"clear" must be a list of what to take off: "name" for the stamp\'s own name, a language for its name in that language — ["name", "de"].');
+    }
+    for (const entry of cleared as string[]) {
+      if (entry.trim().toLowerCase() === "name") clearName = true;
+      else clearLanguages.push(entry.trim());
+    }
+  }
+  if (name !== null && clearName) return fail('"name" is both sent and named in "clear". Send one or the other.');
+  if (name === null && names.length === 0 && !clearName && clearLanguages.length === 0) {
+    return fail(`The row names a stamp and nothing to change. Add "name", "names" or "clear": ${IMPORT_ROW_EXAMPLE.stamp_names}.`);
+  }
+  if (!absent(fields.replace) && typeof fields.replace !== "boolean") return fail('"replace" must be true or false, written bare.');
+  return { ok: true, row: { ...ref, name, names, clearName, clearLanguages, replace: fields.replace === true } };
+}
+
+/** One name of a stamp a row asks for: its own (`language` null) or a translation, and the name
+ *  wanted — null where the row takes it off. */
+export interface StampNameWant {
+  readonly language: string | null;
+  readonly wanted: string | null;
+}
+
+/** What a row makes of one of a stamp's names, from what the stamp holds now. */
+export type StampNameStep =
+  | { readonly step: "write"; readonly language: string | null; readonly wanted: string | null; readonly before: string | null }
+  | { readonly step: "unchanged"; readonly language: string | null }
+  | { readonly step: "kept"; readonly language: string | null; readonly current: string };
+
+/**
+ * The owner's rule for a file of stamp names (#3193; the owner, 2026-12-13): a name the stamp
+ * already has is `unchanged`; a stamp without one is given it; a **different** name that is there
+ * is kept — counted unchanged, its current value told — unless the row says `replace`, as the
+ * `translations` kind keeps a translation (#3110). A name the row takes off goes, `replace` or not:
+ * taking a name off is what the row asks for in so many words.
+ */
+export function stampNameStep(want: StampNameWant, current: string | null, replace: boolean): StampNameStep {
+  if (current === want.wanted) return { step: "unchanged", language: want.language };
+  if (want.wanted !== null && current !== null && !replace) return { step: "kept", language: want.language, current };
+  return { step: "write", language: want.language, wanted: want.wanted, before: current };
+}
+
+/** A row whose stamp already has other names, which only `"replace": true` writes over. */
+export function stampNamesKept(kept: readonly { readonly language: string | null; readonly current: string }[]): string {
+  const said = kept.map((entry) => (entry.language === null ? `the name "${entry.current}"` : `the ${entry.language} name "${entry.current}"`));
+  return `The stamp already has ${said.join(" and ")}, ${kept.length === 1 ? "which is" : "which are"} left as ${kept.length === 1 ? "it is" : "they are"}. A row replaces a name only with "replace": true.`;
+}
+
 // -- Sentences ----------------------------------------------------------------------------------
 
 /** A row naming a target an earlier row of the file already named — the batch tools' own rule. */
@@ -952,6 +1050,14 @@ export interface IssuePayload {
   readonly body: Record<string, unknown>;
 }
 
+/** What a `stamp_names` row writes (#3193): each of the stamp's names it changes — its own
+ *  (`language` null) or a translation — the name wanted (null takes it off), and what the preview
+ *  found there. */
+export interface StampNamesPayload {
+  readonly stampId: string;
+  readonly values: readonly { readonly language: string | null; readonly wanted: string | null; readonly before: string | null }[];
+}
+
 /** What a `translations` row writes: the text, into the language, over what the preview found. */
 export interface TranslationPayload {
   readonly key: string;
@@ -1038,6 +1144,17 @@ export function readTranslationPayload(value: unknown): TranslationPayload | nul
   return { key, language, text, before };
 }
 
+/** A stored `stamp_names` payload read back, or null when it is not one. */
+export function readStampNamesPayload(value: unknown): StampNamesPayload | null {
+  if (!isRecord(value) || typeof value.stampId !== "string" || !Array.isArray(value.values) || value.values.length === 0) return null;
+  const values: StampNamesPayload["values"][number][] = [];
+  for (const item of value.values) {
+    if (!isRecord(item) || !isTextOrNull(item.language) || !isTextOrNull(item.wanted) || !isTextOrNull(item.before)) return null;
+    values.push({ language: item.language, wanted: item.wanted, before: item.before });
+  }
+  return { stampId: value.stampId, values };
+}
+
 /** A stored payload read back as its kind's, or null when it is not one — a row of another build. */
 export function readColnectIdPayload(value: unknown): ColnectIdPayload | null {
   if (!isRecord(value)) return null;
@@ -1094,7 +1211,7 @@ export type ImportApplyStep = "write" | "unchanged" | "changed_since_preview";
  * the preview**, and is left alone: the preview is what the collector agreed to, and it described
  * another value. Only a target still as the preview saw it is written.
  */
-export function importApplyStep(target: { readonly now: string | null; readonly before: string | null; readonly wanted: string }): ImportApplyStep {
+export function importApplyStep(target: { readonly now: string | null; readonly before: string | null; readonly wanted: string | null }): ImportApplyStep {
   if (target.now === target.wanted) return "unchanged";
   return target.now === target.before ? "write" : "changed_since_preview";
 }
@@ -1102,7 +1219,7 @@ export function importApplyStep(target: { readonly now: string | null; readonly 
 /** {@link importApplyStep} over several values that are written together — a stamp's numbers in
  *  several catalogues: unchanged when all are, changed when any is, written otherwise. */
 export function importApplySteps(
-  targets: readonly { readonly now: string | null; readonly before: string | null; readonly wanted: string }[]
+  targets: readonly { readonly now: string | null; readonly before: string | null; readonly wanted: string | null }[]
 ): ImportApplyStep {
   if (targets.every((target) => target.now === target.wanted)) return "unchanged";
   // A value already as wanted is no change to refuse: only one that is neither is.
@@ -1131,7 +1248,7 @@ export type ImportRevertStep = "revert" | "unchanged" | "changed_since_import";
  */
 export function importRevertStep(target: {
   readonly now: string | null;
-  readonly written: string;
+  readonly written: string | null;
   readonly original: string | null;
 }): ImportRevertStep {
   if (target.now === target.original) return "unchanged";
@@ -1141,7 +1258,7 @@ export function importRevertStep(target: {
 /** {@link importRevertStep} over several values a row wrote together — a stamp's numbers in several
  *  catalogues: unchanged when all are back, changed when any is neither, put back otherwise. */
 export function importRevertSteps(
-  targets: readonly { readonly now: string | null; readonly written: string; readonly original: string | null }[]
+  targets: readonly { readonly now: string | null; readonly written: string | null; readonly original: string | null }[]
 ): ImportRevertStep {
   if (targets.every((target) => target.now === target.original)) return "unchanged";
   return targets.every((target) => target.now === target.original || target.now === target.written)
@@ -1178,7 +1295,14 @@ export interface ImportRowVerdict {
   /** What the result file shows of the row beside its verdict. */
   readonly detail: Record<string, unknown>;
   /** What the apply writes — only on `write`. */
-  readonly payload?: ColnectIdPayload | CatalogNumbersPayload | PricePayload | ChecklistPayload | IssuePayload | TranslationPayload;
+  readonly payload?:
+    | ColnectIdPayload
+    | CatalogNumbersPayload
+    | PricePayload
+    | ChecklistPayload
+    | IssuePayload
+    | TranslationPayload
+    | StampNamesPayload;
 }
 
 /** A row of an import as it is stored. */

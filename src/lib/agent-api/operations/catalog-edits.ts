@@ -34,6 +34,7 @@ import {
   MAX_ISSUES_PER_CALL,
   MAX_STAMP_NUMBER_UPDATES,
   STAMP_ISSUE_FORMAT_UPDATE_EXAMPLE,
+  STAMP_NAME_UPDATE_EXAMPLE,
   STAMP_UPDATE_CHANGES,
   STAMP_UPDATE_EXAMPLE,
   STAMP_UPDATE_FIELDS,
@@ -403,7 +404,7 @@ async function createdStamps(
  *  row that carries translated names (#3109), and a call's context is made anew for each call. */
 const languagesOfCall = new WeakMap<OperationContext, Promise<{ languages: string[]; defaultLanguage: string }>>();
 
-async function translationLanguages(context: OperationContext) {
+export async function translationLanguages(context: OperationContext) {
   let known = languagesOfCall.get(context);
   if (!known) {
     known = getCollectionTranslationContext(context.ownerId, context.collectionId).then(({ titleLanguages, defaultLanguage }) => ({
@@ -1304,6 +1305,28 @@ export async function restoreStampCatalogNumbers(
   return "written";
 }
 
+/**
+ * One stamp's name and translated names written on `update_stamp`'s rules and nothing else of it —
+ * a row of the file import of stamp names (#3193) and its revert. The stamp form's write restates
+ * the date and every catalogue number, as `update_stamps` does; `name` undefined keeps the name,
+ * null takes it off; a translation's name null takes that language's off.
+ */
+export async function writeStampNames(
+  context: OperationContext,
+  stampId: string,
+  write: { readonly name?: string | null; readonly translations?: TranslationValueMap }
+): Promise<void> {
+  const stamp = await loadStamp(context, stampId);
+  await updateStampWithCatalog(context.ownerId, stamp.id, {
+    name: write.name !== undefined ? write.name : stamp.name,
+    issuedYear: stamp.issuedYear,
+    issuedMonth: stamp.issuedMonth,
+    issuedDay: stamp.issuedDay,
+    catalogNumbers: stamp.catalogNumbers.map((row) => ({ catalogVendorId: row.catalogVendorId, number: row.number })),
+    ...(write.translations ? { translations: write.translations } : {}),
+  });
+}
+
 export async function updateStampFromParams(
   context: OperationContext,
   params: ParsedParams
@@ -1529,6 +1552,11 @@ export type AgentStampNumbersAnswer =
       /** The issue format the write replaced — its name, or `none` for an ordinary stamp — so it can
        *  be put back. Absent when the issue format did not change. */
       readonly replacedIssueFormat?: string;
+      /** The stamp's name after the call (#3193); absent when it has none. */
+      readonly name?: string;
+      /** The name the write replaced — null when the stamp had none — so it can be put back. Absent
+       *  when the name did not change. */
+      readonly replacedName?: string | null;
     }
   | (BatchRefusal & { readonly entry: string });
 
@@ -1550,7 +1578,7 @@ export async function updateStampNumbersFromParams(
     if (p.ok && !STAMP_UPDATE_CHANGES.some((field) => p.fields.has(field))) {
       return {
         ok: false as const,
-        reason: `The entry names a stamp and nothing to change. Add \`catalog_numbers\`, \`issue_format\` or both: ${STAMP_UPDATE_EXAMPLE}, ${STAMP_ISSUE_FORMAT_UPDATE_EXAMPLE}.`,
+        reason: `The entry names a stamp and nothing to change. Add \`catalog_numbers\`, \`issue_format\`, \`name\` or several: ${STAMP_UPDATE_EXAMPLE}, ${STAMP_ISSUE_FORMAT_UPDATE_EXAMPLE}, ${STAMP_NAME_UPDATE_EXAMPLE}.`,
       };
     }
     return p;
@@ -1591,6 +1619,9 @@ export async function updateStampNumbersFromParams(
       const issueFormatId =
         issueFormatRef === undefined ? undefined : resolveIssueFormatWrite(issueFormatRef, issueFormats, "issue_format");
       const changesIssueFormat = issueFormatId !== undefined && issueFormatId !== stamp.issueFormatId;
+      // The name (#3193) as `update_stamp` writes one: the name sent replaces the one there.
+      const nameSent = p.fields.get("name");
+      const changesName = nameSent !== undefined && nameSent !== stamp.name;
       const numbersSent = p.fields.get("catalog_numbers");
       const before = await loadStampLabels(context, [stamp.id]);
       const numberWrites =
@@ -1598,13 +1629,13 @@ export async function updateStampNumbersFromParams(
           ? null
           : await stampCatalogNumberWrites(context, world, stamp, splitCatalogNumberList(numbersSent));
       const changesNumbers = numberWrites?.changed ?? false;
-      if (changesNumbers || changesIssueFormat) {
+      if (changesNumbers || changesIssueFormat || changesName) {
         // The stamp form's write, restating what it would otherwise overwrite — the name, the date and
         // every catalogue's number — as `update_stamp` does; the issue format only when it changes,
         // since an attribute absent is an attribute untouched.
         const numbers = numberWrites?.numbers ?? new Map(stamp.catalogNumbers.map((row) => [row.catalogVendorId, row.number]));
         await updateStampWithCatalog(context.ownerId, stamp.id, {
-          name: stamp.name,
+          name: changesName ? nameSent : stamp.name,
           issuedYear: stamp.issuedYear,
           issuedMonth: stamp.issuedMonth,
           issuedDay: stamp.issuedDay,
@@ -1616,16 +1647,19 @@ export async function updateStampNumbersFromParams(
       const now = labels.get(stamp.id)?.catalogNumbers ?? [];
       const gone = (before.get(stamp.id)?.catalogNumbers ?? []).filter((label) => !now.includes(label));
       const issueFormatNow = issueFormatName(changesIssueFormat ? issueFormatId! : stamp.issueFormatId);
+      const nameNow = changesName ? nameSent : stamp.name;
       updates.push({
         index,
         entry,
-        status: changesNumbers || changesIssueFormat ? "written" : "unchanged",
+        status: changesNumbers || changesIssueFormat || changesName ? "written" : "unchanged",
         stampId: stamp.id,
         stampNo: stampNoOf(labels, stamp.id),
         catalogNumbers: now,
         ...(gone.length > 0 ? { replaced: gone } : {}),
         ...(issueFormatNow ? { issueFormat: issueFormatNow } : {}),
         ...(changesIssueFormat ? { replacedIssueFormat: issueFormatName(stamp.issueFormatId) ?? NO_ISSUE_FORMAT } : {}),
+        ...(nameNow ? { name: nameNow } : {}),
+        ...(changesName ? { replacedName: stamp.name } : {}),
       });
     } catch (err) {
       if (!isApiError(err)) console.error("[api/v1] update_stamps update failed", err);
@@ -1640,7 +1674,7 @@ export const updateStampsOperation: Operation = {
   method: "PATCH",
   path: "/stamps",
   description:
-    "Correct the catalogue numbers or set the issue format of many stamps in one call — up to 100, as when a catalogue's numbering is checked against the stamps here, or every souvenir sheet found with `list_stamps` is marked as one. Each update names a stamp and its numbers, its issue format or both, and follows `update_stamp`'s rules exactly: only the catalogues named change, each among those the stamp's area keeps, one number per catalogue taken as written (`Fi: 1022B-1025B` is one se-tenant strip's own number, never a range), a number another stamp already has is refused naming that stamp, and an issue format is named from `issueFormats` in the vocabulary, or `none` for an ordinary stamp. Each stamp is answered on its own — written, unchanged when it already had everything sent, or refused with the reason — and a refused stamp does not stop the others. Updates are applied in the order sent. Anything else about a stamp is `update_stamp`'s.",
+    "Correct the catalogue numbers, set the issue format or correct the name of many stamps in one call — up to 100, as when a catalogue's numbering is checked against the stamps here, or every souvenir sheet found with `list_stamps` is marked as one. Each update names a stamp and its numbers, its issue format, its name or several, and follows `update_stamp`'s rules exactly: only the catalogues named change, each among those the stamp's area keeps, one number per catalogue taken as written (`Fi: 1022B-1025B` is one se-tenant strip's own number, never a range), a number another stamp already has is refused naming that stamp, an issue format is named from `issueFormats` in the vocabulary, or `none` for an ordinary stamp, and a name — in the collection's own language — replaces the one there. Thousands of names go in a file, `create_import` with kind `stamp_names`; translated names and taking a name off are `update_stamp`'s. Each stamp is answered on its own — written, unchanged when it already had everything sent, or refused with the reason — and a refused stamp does not stop the others. Updates are applied in the order sent. Anything else about a stamp is `update_stamp`'s.",
   writes: true,
   parameters: [
     {
@@ -1648,13 +1682,13 @@ export const updateStampsOperation: Operation = {
       in: "body",
       type: "string[]",
       required: true,
-      description: `One stamp per entry, at most ${MAX_STAMP_NUMBER_UPDATES}, as \`name=value\` pairs separated by \`;\`: ${STAMP_UPDATE_EXAMPLE}, ${STAMP_ISSUE_FORMAT_UPDATE_EXAMPLE}. \`stamp\` is the stamp's id, its short number (\`st 123\`) or a catalogue number naming only it; \`catalog_numbers\` its number in each catalogue named, \`catalogue: number\`, separated by commas; \`issue_format\` the form it was issued in, by name, abbreviation or id, or \`${NO_ISSUE_FORMAT}\` to make it an ordinary stamp. An entry carries at least one of the two.`,
+      description: `One stamp per entry, at most ${MAX_STAMP_NUMBER_UPDATES}, as \`name=value\` pairs separated by \`;\`: ${STAMP_UPDATE_EXAMPLE}, ${STAMP_ISSUE_FORMAT_UPDATE_EXAMPLE}, ${STAMP_NAME_UPDATE_EXAMPLE}. \`stamp\` is the stamp's id, its short number (\`st 123\`) or a catalogue number naming only it; \`catalog_numbers\` its number in each catalogue named, \`catalogue: number\`, separated by commas; \`issue_format\` the form it was issued in, by name, abbreviation or id, or \`${NO_ISSUE_FORMAT}\` to make it an ordinary stamp; \`name\` its name in the collection's own language — one with a \`;\` in it goes through \`update_stamp\`. An entry carries at least one of the three.`,
     },
   ],
   result: {
     kind: "object",
     description:
-      "The counts `written`, `unchanged` and `refused`, and `updates` in the order sent — each with its `index` and the `entry` as sent, and then `status` `written` or `unchanged` with the `stampId`, `stampNo`, its `catalogNumbers` as they now read, `replaced` with the numbers a write took off, its `issueFormat` (absent on an ordinary stamp) and `replacedIssueFormat` — the former one, or `none` — where the write changed it, or `status: refused` with the `reason` and, where it names stamps, their ids in `accepted`.",
+      "The counts `written`, `unchanged` and `refused`, and `updates` in the order sent — each with its `index` and the `entry` as sent, and then `status` `written` or `unchanged` with the `stampId`, `stampNo`, its `catalogNumbers` as they now read, `replaced` with the numbers a write took off, its `issueFormat` (absent on an ordinary stamp) and `replacedIssueFormat` — the former one, or `none` — where the write changed it, its `name` (absent when it has none) and `replacedName` — the former one, or null — where the write changed it, or `status: refused` with the `reason` and, where it names stamps, their ids in `accepted`.",
   },
   handler: async (context, params) => updateStampNumbersFromParams(context, params),
 };
