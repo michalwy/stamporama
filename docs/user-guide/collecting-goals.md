@@ -43,18 +43,41 @@ straight away.
 
 ## The Goals screen
 
-The list shows each goal with its condition priorities, the kinds of checklist it counts, its scope
-and its certificate requirements in words, and **Paused** on a goal that is paused. Drag a row to
-change the order goals are listed in. **Add goal** starts a new one.
+The list shows one row per goal: its name, **Paused** on a goal that is paused, and under the name
+the standard it holds copies to — its condition priorities, its certificate requirements (*Own
+certificate requirements* or *No certificate asked for*) and the kinds of checklist it counts. The
+goal's four figures stand at the row's end (see *The goal board* below). The scope and the
+certificate rows are on the goal's own page, not on the row. Drag a row by its grip to change the
+order goals are listed in. **Add goal** starts a new one.
 
-With a goal selected:
-
+- **Click a row** to open the goal's page.
+- The row's **⋮** has **Edit** (the goal editor, in a window), **Pause** / **Resume** and
+  **Delete**.
 - **Pause** keeps the goal and silences it: it says nothing on any other screen until you press
   **Resume**. Pausing takes effect at once, without Save.
 - **Delete** removes the goal with its scope lines and certificate requirements. No stamp or copy
   changes.
 
+### The goal's page
+
+A goal's page reads; it changes nothing by itself. **Edit** opens the goal editor, **Pause** /
+**Resume** sits beside it, **Delete** is in the **⋮**, and **Pin** puts the goal at the top of the
+sidebar.
+
+- **Progress** — the goal's four figures as large tiles with their share of the positions and a bar
+  of the shares. Each tile opens the Stamps list narrowed to those stamps.
+- **Scope** — every line: its area, years, the checklists it counts and **Except**; and how many
+  stamps in scope are named on no counted checklist.
+- **Standard** — the condition priorities with their tiers and the *good enough* line, the kinds of
+  checklist, and the certificate requirements as a table.
+
 ### The goal editor
+
+The editor is a window in two columns: on the left what you collect (name, checklists, scope, the
+count of positions), on the right to what standard (condition priorities, certificate
+requirements). The scope lines and the requirement rows each scroll in their own box, so a goal of
+many lines keeps the window's size. The ⓘ beside a heading explains it. Closing the window with
+changes not saved asks first; **Delete** and **Pause** / **Resume** are at its foot.
 
 - **Name.**
 - **Condition priorities** — one of your sets, or **Collected, no condition preference**: every
@@ -115,7 +138,7 @@ you save:
   of a goal held only outside it), *To certify* (copies in the collection whose value calls for a
   certificate they lack) and a hint on the stacks of the duplicate review. See *What your goals
   suggest about your stock* in [Inventory](inventory.md).
-- **On the Goals screen** — the board: under each goal, how many of its positions are *fine*,
+- **On the Goals screen and the goal's page** — the board: for each goal, how many of its positions are *fine*,
   *below the line*, *without the required certificate* and *missing*. See *The goal board* below.
 - **On Completeness** — how complete each goal is, or one of its lines, counted by the goal's own
   rules; completeness exists only for goals. See [Completeness](collections.md#completeness).
@@ -143,7 +166,7 @@ you save:
 
 ## The goal board
 
-On the Goals screen every goal carries four figures, counted over its positions — the stamps its
+On the Goals screen every goal's row carries four figures (its page shows them as tiles), counted over its positions — the stamps its
 counted checklists name inside its scope:
 
 - **fine** — you hold a copy that is good enough, with the certificate its value calls for (or you

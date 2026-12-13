@@ -58,6 +58,9 @@ async function existingIds(
     case "contact":
       rows = await prisma.contact.findMany({ where, select });
       break;
+    case "goal":
+      rows = await prisma.collectingGoal.findMany({ where, select });
+      break;
   }
   return new Set(rows.map((r) => r.id));
 }
