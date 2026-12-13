@@ -22,6 +22,8 @@
 // Pure: no Prisma, so `pnpm test:unit` holds every rule here.
 
 import { catalogPriceMarkOf, isCatalogPriceMark, type CatalogPriceMark } from "../catalog-price-mark";
+import { isChecklistKind } from "../checklist-kind";
+import type { ChecklistState, ChecklistUpdate } from "../checklist-update-rules";
 import { duplicateCatalogNumbers, type DuplicateHolder } from "./catalog-edits";
 import { parseCellPrice } from "./catalog-prices";
 import { colnectIdHeld, parseAgentColnectId, type ColnectIdHolder } from "./colnect-ids";
@@ -30,7 +32,7 @@ import { isApiError } from "./errors";
 // -- What an import is ------------------------------------------------------------------------
 
 /** What the rows of an import change. One kind per import: a file is one tool's rows. */
-export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices"] as const;
+export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices", "checklists"] as const;
 
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
@@ -43,16 +45,49 @@ export const IMPORT_KIND_TOOL: Record<ImportKind, string> = {
   colnect_ids: "set_stamp_colnect_ids",
   catalog_numbers: "update_stamps",
   prices: "set_catalog_prices",
+  checklists: "update_checklists",
 };
 
 /** The most rows one file carries (#3108, the owner's figure). */
 export const MAX_IMPORT_ROWS = 10_000;
+
+/**
+ * The most rows a file of each kind carries. A `checklists` row is a whole checklist's change, and
+ * the preview runs every row of the file in one transaction that is rolled back (#3109) — so the
+ * file is as long as one call can preview, not as long as one call can read.
+ */
+export const IMPORT_MAX_ROWS: Record<ImportKind, number> = {
+  colnect_ids: MAX_IMPORT_ROWS,
+  catalog_numbers: MAX_IMPORT_ROWS,
+  prices: MAX_IMPORT_ROWS,
+  checklists: 500,
+};
 
 /** The most bytes one file carries: room for ten thousand rows of four hundred bytes each. */
 export const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
 
 /** The longest line a file carries. A row is one short object; a line past this is not a row. */
 export const MAX_IMPORT_LINE_CHARS = 2_000;
+
+/** The longest line of each kind: a `checklists` row names every stamp of a checklist (#3109). */
+export const IMPORT_MAX_LINE_CHARS: Record<ImportKind, number> = {
+  colnect_ids: MAX_IMPORT_LINE_CHARS,
+  catalog_numbers: MAX_IMPORT_LINE_CHARS,
+  prices: MAX_IMPORT_LINE_CHARS,
+  checklists: 100_000,
+};
+
+/** What a file of `kind` may be: its rows and its longest line. */
+export interface ImportFileLimits {
+  readonly maxRows: number;
+  readonly maxLineChars: number;
+}
+
+export function importFileLimits(kind: ImportKind | null): ImportFileLimits {
+  return kind === null
+    ? { maxRows: MAX_IMPORT_ROWS, maxLineChars: MAX_IMPORT_LINE_CHARS }
+    : { maxRows: IMPORT_MAX_ROWS[kind], maxLineChars: IMPORT_MAX_LINE_CHARS[kind] };
+}
 
 /** How many problems an answer lists; the rest are in the result file. */
 export const MAX_IMPORT_PROBLEMS = 50;
@@ -86,6 +121,7 @@ export const IMPORT_ROW_EXAMPLE: Record<ImportKind, string> = {
   colnect_ids: '{"stampId": "cmb1x…", "colnectId": "1133075"}',
   catalog_numbers: '{"stampId": "cmb1x…", "catalogNumbers": ["Mi: 124a", "Fi: 456"]}',
   prices: '{"stampId": "cmb1x…", "edition": "Michel Polen 2024", "condition": "MNH", "amount": "12.50"}',
+  checklists: '{"checklistId": "cmc7k…", "add": ["cmb1x…", 345], "remove": [346]} or, for a new one, {"issueId": "cmi2p…", "name": "Imperforate", "stamps": ["cmb1x…"]}',
 };
 
 /** The fields a row of each kind may carry. `kind` is the export's own tag and is read past. */
@@ -93,6 +129,7 @@ export const IMPORT_ROW_FIELDS: Record<ImportKind, readonly string[]> = {
   colnect_ids: ["stampId", "stampNo", "colnectId"],
   catalog_numbers: ["stampId", "stampNo", "catalogNumbers"],
   prices: ["stampId", "stampNo", "edition", "condition", "certificate", "format", "amount", "mark", "currency", "unsettled"],
+  checklists: ["checklistId", "issueId", "spanning", "name", "names", "clearNames", "type", "stamps", "add", "remove", "set"],
 };
 
 // -- The file ---------------------------------------------------------------------------------
@@ -114,7 +151,7 @@ export type ImportFileReading =
  * the agent meant to send, and is refused whole with the link left good. What a line *says* is the
  * preview's to judge, a row at a time.
  */
-export function readImportFile(bytes: Uint8Array): ImportFileReading {
+export function readImportFile(bytes: Uint8Array, limits: ImportFileLimits = importFileLimits(null)): ImportFileReading {
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -126,19 +163,19 @@ export function readImportFile(bytes: Uint8Array): ImportFileReading {
   for (const [index, value] of lines.entries()) {
     const raw = value.trim();
     if (raw === "") continue;
-    if (raw.length > MAX_IMPORT_LINE_CHARS) {
+    if (raw.length > limits.maxLineChars) {
       return {
         ok: false,
         status: 400,
-        reason: `Line ${index + 1} is ${raw.length} characters long; a row is one short JSON object, at most ${MAX_IMPORT_LINE_CHARS} characters. Write one row on each line.`,
+        reason: `Line ${index + 1} is ${raw.length} characters long; a row is one short JSON object, at most ${limits.maxLineChars} characters. Write one row on each line.`,
       };
     }
     rows.push({ line: index + 1, raw });
-    if (rows.length > MAX_IMPORT_ROWS) {
+    if (rows.length > limits.maxRows) {
       return {
         ok: false,
         status: 413,
-        reason: `The file has more than ${MAX_IMPORT_ROWS} rows; one import takes at most ${MAX_IMPORT_ROWS}. Split it and upload the rest through a second import.`,
+        reason: `The file has more than ${limits.maxRows} rows; one import of this kind takes at most ${limits.maxRows}. Split it and upload the rest through a second import.`,
       };
     }
   }
@@ -346,6 +383,134 @@ export function parsePriceRow(raw: string): ParsedImportRow<PriceImportRow> {
       unsettled: fields.unsettled === true,
     },
   };
+}
+
+// -- A `checklists` row (#3109) -------------------------------------------------------------------
+
+/** A stamp as a list of a `checklists` row names it: its id as text, or its short number bare. */
+export type ImportListStamp = { readonly stampId: string } | { readonly stampNo: number };
+
+/** The four lists of stamps a `checklists` row may carry. */
+export const CHECKLIST_ROW_LISTS = ["stamps", "add", "remove", "set"] as const;
+
+export type ChecklistRowList = (typeof CHECKLIST_ROW_LISTS)[number];
+
+/**
+ * A `checklists` row: one entry of `update_checklists`, written as JSON. Everything but the stamps
+ * is handed to that tool's own reader under the names its fields have there (`body`), so a row is
+ * refused for exactly what the entry would be; the stamps are named as a file names them, by id or
+ * short number, and resolved by the import.
+ */
+export interface ChecklistImportRow {
+  /** The entry's fields under `update_checklists`' names. Each list of stamps is present as text,
+   *  so that the reader's rules about which fields go together see it. */
+  readonly body: Record<string, unknown>;
+  readonly lists: Partial<Record<ChecklistRowList, readonly ImportListStamp[]>>;
+}
+
+function readStampList(name: ChecklistRowList, value: unknown): readonly ImportListStamp[] | { reason: string } {
+  if (!Array.isArray(value)) {
+    return { reason: `"${name}" must be a list of stamps — each a stamp id as text or a short number: ["cmb1x…", 345].` };
+  }
+  if (value.length === 0) {
+    return {
+      reason:
+        name === "remove" || name === "add"
+          ? `"${name}" is an empty list. Leave the field out.`
+          : `"${name}" is an empty list. Leave the field out; to take stamps off a checklist, name them in "remove".`,
+    };
+  }
+  const out: ImportListStamp[] = [];
+  for (const item of value) {
+    if (typeof item === "string" && item.trim() !== "") out.push({ stampId: item.trim() });
+    else if (typeof item === "number" && Number.isInteger(item) && item > 0) out.push({ stampNo: item });
+    else {
+      return {
+        reason: `"${name}" holds ${JSON.stringify(item)}, which names no stamp: an entry is a stamp id as text or a short number — 345 for \`st 345\`. A catalogue number does not name a stamp in a file.`,
+      };
+    }
+  }
+  return out;
+}
+
+/** How a list's stamp reads where a sentence or the tool's reader needs it as text. */
+export function importListStampText(stamp: ImportListStamp): string {
+  return "stampId" in stamp ? stamp.stampId : `st ${stamp.stampNo}`;
+}
+
+/** A `checklists` row: the fields of one `update_checklists` entry and its lists of stamps. */
+export function parseChecklistRow(raw: string): ParsedImportRow<ChecklistImportRow> {
+  const object = readRowObject(raw, "checklists");
+  if (!object.ok) return object;
+  const { fields } = object;
+  const body: Record<string, unknown> = {};
+
+  for (const [field, name] of [["checklistId", "checklist_id"], ["issueId", "issue_id"], ["name", "name"], ["type", "type"]] as const) {
+    if (absent(fields[field])) continue;
+    if (typeof fields[field] !== "string") return fail(`"${field}" must be text.`);
+    body[name] = fields[field];
+  }
+  if (!absent(fields.spanning)) {
+    if (typeof fields.spanning !== "boolean") return fail('"spanning" must be true or false, written bare.');
+    body.spanning = fields.spanning;
+  }
+  if (!absent(fields.names)) {
+    const names = fields.names;
+    if (names === null || typeof names !== "object" || Array.isArray(names)) {
+      return fail('"names" must be an object of a language and the name in it — {"de": "Freimarken"}.');
+    }
+    const lines: string[] = [];
+    for (const [language, value] of Object.entries(names)) {
+      if (typeof value !== "string" || value.trim() === "") {
+        return fail(`"names" gives "${language}" no name. A name is text; to take a language's name off, name the language in "clearNames".`);
+      }
+      lines.push(`${language}: ${value}`);
+    }
+    if (lines.length > 0) body.names = lines;
+  }
+  if (!absent(fields.clearNames)) {
+    const cleared = fields.clearNames;
+    if (!Array.isArray(cleared) || cleared.some((language) => typeof language !== "string")) {
+      return fail('"clearNames" must be a list of languages — ["de"].');
+    }
+    if (cleared.length > 0) body.clear_names = cleared;
+  }
+
+  const lists: Partial<Record<ChecklistRowList, readonly ImportListStamp[]>> = {};
+  for (const name of CHECKLIST_ROW_LISTS) {
+    if (absent(fields[name])) continue;
+    const list = readStampList(name, fields[name]);
+    if (!Array.isArray(list)) return fail((list as { reason: string }).reason);
+    lists[name] = list;
+    body[name] = list.map(importListStampText);
+  }
+  return { ok: true, row: { body, lists } };
+}
+
+/**
+ * A sentence of `update_checklists`' own reader, with its field names respelled as a file's row
+ * writes them: the entry's `checklist_id`, `issue_id` and `clear_names` are a row's `checklistId`,
+ * `issueId` and `clearNames`, and its `spanning=true` is `"spanning": true`. The line-per-field
+ * example the tool ends some sentences with is replaced by a row's.
+ */
+export function checklistRowSpelling(sentence: string): string {
+  return sentence
+    .replace(/ Write it as "checklist_id=.*$/s, ` Write it as ${IMPORT_ROW_EXAMPLE.checklists}.`)
+    .replace(/\bchecklist_id\b/g, "checklistId")
+    .replace(/\bissue_id\b/g, "issueId")
+    .replace(/\bclear_names\b/g, "clearNames")
+    .replace(/`spanning=true`/g, '`"spanning": true`');
+}
+
+/** The refusal of a row that puts a stamp on a checklist the collection does not have. */
+export function importChecklistStampsUnknown(field: ChecklistRowList, unknown: readonly ImportListStamp[]): string {
+  const named = unknown.map((stamp) => ("stampId" in stamp ? `"${stamp.stampId}"` : `st ${stamp.stampNo}`)).join(", ");
+  return `"${field}" names ${named}, which ${unknown.length === 1 ? "is no stamp" : "are no stamps"} of this collection. A stamp is named by the \`stampId\` or \`stampNo\` a stamp row of \`export_catalogue\` carries. Nothing of this row would be written.`;
+}
+
+/** What the apply says of a checklist that is no longer what the preview found. */
+export function checklistChangedSincePreview(name: string): string {
+  return `The checklist "${name}" has changed since the preview — its name, type, translated names or stamps — so the row was left alone. Preview a new import to decide on what is there now.`;
 }
 
 // -- Sentences ----------------------------------------------------------------------------------
@@ -587,8 +752,67 @@ export interface PricePayload {
   readonly before: string | null;
 }
 
+/**
+ * What a `checklists` row writes: the entry with its stamps resolved to ids, as the many-checklists
+ * core takes it — and, for a change, carrying the checklist as the preview found it (`expect`), so
+ * that the core itself refuses a checklist that has changed since.
+ */
+export interface ChecklistPayload {
+  readonly update: ChecklistUpdate;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isTextList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isOptional(value: unknown, check: (value: unknown) => boolean): boolean {
+  return value === undefined || check(value);
+}
+
+function isTranslationWrites(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    Object.values(value).every((fields) => isRecord(fields) && (fields.name === null || typeof fields.name === "string"))
+  );
+}
+
+function isChecklistState(value: unknown): value is ChecklistState {
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    isChecklistKind(value.type) &&
+    isRecord(value.names) &&
+    Object.values(value.names).every((name) => typeof name === "string") &&
+    isTextList(value.stampIds)
+  );
+}
+
+/** A stored `checklists` payload read back, or null when it is not one. */
+export function readChecklistPayload(value: unknown): ChecklistPayload | null {
+  if (!isRecord(value) || !isRecord(value.update)) return null;
+  const update = value.update;
+  const common =
+    isOptional(update.name, (name) => typeof name === "string") &&
+    isOptional(update.translations, isTranslationWrites) &&
+    isOptional(update.type, isChecklistKind);
+  if (!common) return null;
+  if (update.kind === "create") {
+    if (!(update.issueId === null || typeof update.issueId === "string")) return null;
+    if (typeof update.name !== "string" || !isOptional(update.stampIds, isTextList)) return null;
+    return { update: update as unknown as ChecklistUpdate };
+  }
+  if (update.kind === "change") {
+    if (typeof update.checklistId !== "string") return null;
+    if (!isOptional(update.add, isTextList) || !isOptional(update.remove, isTextList) || !isOptional(update.set, isTextList)) return null;
+    // A change without the checklist the preview found would be written over whatever is there.
+    if (!isChecklistState(update.expect)) return null;
+    return { update: update as unknown as ChecklistUpdate };
+  }
+  return null;
 }
 
 function isTextOrNull(value: unknown): value is string | null {
@@ -683,7 +907,7 @@ export interface ImportRowVerdict {
   /** What the result file shows of the row beside its verdict. */
   readonly detail: Record<string, unknown>;
   /** What the apply writes — only on `write`. */
-  readonly payload?: ColnectIdPayload | CatalogNumbersPayload | PricePayload;
+  readonly payload?: ColnectIdPayload | CatalogNumbersPayload | PricePayload | ChecklistPayload;
 }
 
 /** A row of an import as it is stored. */
@@ -746,6 +970,24 @@ export function importProblem(row: StoredImportRow): ImportProblem {
   };
 }
 
+/**
+ * Something worth telling the agent about a row the preview would still write (#3109) — the
+ * warnings of the kind's own tool, which never refuse. Today `update_checklists`': a stamp the row
+ * puts on a checklist that is then on two of one type of the same issue (or two spanning ones), and
+ * a stamp the row takes off that is then on no checklist at all.
+ */
+export interface ImportWarning {
+  readonly line: number;
+  readonly warning: string;
+  readonly stampId: string;
+  /** The stamp as the tools name one: `st 123 (Mi 12a)`. */
+  readonly stamp: string;
+  readonly type?: string;
+  readonly issueId?: string;
+  /** The checklists the stamp is on: each by id, or by the `line` of the row that creates it. */
+  readonly checklists?: readonly { readonly checklistId?: string; readonly name: string; readonly line?: number }[];
+}
+
 /** A row the apply did not write, as an answer lists it. */
 export interface ImportApplyProblem {
   readonly line: number;
@@ -789,6 +1031,9 @@ export interface AgentImportPreview {
   /** How many rows are refused or in conflict; `problems` lists the first of them. */
   readonly problemCount: number;
   readonly problems: readonly ImportProblem[];
+  /** Where the kind's tool warns: how many warnings the rows to write carry, and the first of them. */
+  readonly warningCount?: number;
+  readonly warnings?: readonly ImportWarning[];
   /** Every row with its verdict, as a file — once, within a quarter of an hour. */
   readonly resultUrl: string;
   readonly resultExpiresAt: string;
@@ -813,14 +1058,16 @@ export interface AgentImportApply {
   readonly resultExpiresAt: string;
 }
 
-/** The link spec of an import's two links: which import the file belongs to. */
+/** The link spec of an import's two links: which import the file belongs to, and — on an upload
+ *  link — its kind, which decides how long a file and a line may be before anything is stored. */
 export interface ImportLinkSpec {
   readonly importId: string;
+  readonly kind: ImportKind | null;
 }
 
 export function readImportLinkSpec(value: unknown): ImportLinkSpec | null {
   if (!isRecord(value) || typeof value.importId !== "string" || value.importId === "") return null;
-  return { importId: value.importId };
+  return { importId: value.importId, kind: isImportKind(value.kind) ? value.kind : null };
 }
 
 /** What the upload answers once the file is in. */

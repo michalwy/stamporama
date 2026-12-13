@@ -5,8 +5,10 @@ import {
   checklistRefusalSentence,
   checklistUpdateWarnings,
   planChecklistStamps,
+  sameChecklistState,
   translationsChange,
   type ChecklistMembership,
+  type ChecklistState,
 } from "../../src/lib/checklist-update-rules";
 
 // The pure rules of `update_checklists` (#3106): what an entry may ask, how a checklist's stamps move,
@@ -107,5 +109,36 @@ describe("the warnings (#3106)", () => {
   it("warns of a stamp the call took off that is now on no checklist at all", () => {
     const membership = new Map([["s1", [on("thematic", "standard", null)]]]);
     assert.deepEqual(checklistUpdateWarnings([], ["s1", "s2"], membership), [{ warning: "on_no_checklist", stampId: "s2" }]);
+  });
+});
+
+describe("a checklist as an entry found it (#3109)", () => {
+  const state: ChecklistState = { name: "Basic", type: "standard", names: { de: "Grund", pl: "Podstawowy" }, stampIds: ["s1", "s2", "s3"] };
+
+  it("is the same checklist when its name, type, translated names and stamps in their order are", () => {
+    assert.equal(sameChecklistState(state, { ...state, names: { pl: "Podstawowy", de: "Grund" }, stampIds: [...state.stampIds] }), true);
+  });
+
+  it("is a changed one when any of them differs — a reordered checklist included", () => {
+    assert.equal(sameChecklistState(state, { ...state, name: "Basic set" }), false);
+    assert.equal(sameChecklistState(state, { ...state, type: "specialised" }), false);
+    assert.equal(sameChecklistState(state, { ...state, names: { de: "Grund" } }), false);
+    assert.equal(sameChecklistState(state, { ...state, names: { ...state.names, en: "Basic" } }), false);
+    assert.equal(sameChecklistState(state, { ...state, names: { ...state.names, de: "Grundsatz" } }), false);
+    assert.equal(sameChecklistState(state, { ...state, stampIds: ["s1", "s2"] }), false);
+    assert.equal(sameChecklistState(state, { ...state, stampIds: ["s1", "s2", "s3", "s4"] }), false);
+    assert.equal(sameChecklistState(state, { ...state, stampIds: ["s2", "s1", "s3"] }), false);
+  });
+
+  it("is not a change in itself: an entry that only carries one names nothing to change", () => {
+    assert.deepEqual(checkChecklistUpdateShape({ kind: "change", checklistId: "c", expect: state }), { code: "nothing_to_change" });
+    assert.equal(checkChecklistUpdateShape({ kind: "change", checklistId: "c", add: ["s4"], expect: state }), null);
+  });
+
+  it("refuses an entry whose checklist is no longer that, by its name", () => {
+    assert.equal(
+      checklistRefusalSentence({ code: "changed", checklistId: "c", checklistName: "Basic" }, (id) => id),
+      '"Basic" is not as it was when this entry was worked out: its name, type, translated names or stamps have changed since. Nothing of this entry was written; read the checklist again and decide anew.'
+    );
   });
 });

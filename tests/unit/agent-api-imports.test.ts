@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   IMPORT_KINDS,
   IMPORT_KIND_TOOL,
+  IMPORT_MAX_LINE_CHARS,
+  IMPORT_MAX_ROWS,
   IMPORT_OUTCOMES,
   IMPORT_ROW_EXAMPLE,
   IMPORT_ROW_FIELDS,
@@ -11,12 +13,17 @@ import {
   MAX_IMPORT_ROWS,
   catalogNumberImportConflict,
   changedSincePreview,
+  checklistChangedSincePreview,
+  checklistRowSpelling,
   colnectIdImportConflict,
   countImportRows,
   importApplyProblem,
   importApplyStep,
   importApplySteps,
+  importChecklistStampsUnknown,
   importCurrencyMismatch,
+  importFileLimits,
+  importListStampText,
   importProblem,
   importResultFileName,
   importResultLine,
@@ -25,10 +32,12 @@ import {
   importTargetNamedTwice,
   isImportKind,
   parseCatalogNumbersRow,
+  parseChecklistRow,
   parseColnectIdRow,
   parsePriceRow,
   priceAmountOf,
   readCatalogNumbersPayload,
+  readChecklistPayload,
   readColnectIdPayload,
   readImportFile,
   readImportLinkSpec,
@@ -59,16 +68,28 @@ function reason<R>(parsed: ParsedImportRow<R>): string {
 }
 
 describe("an import's kind", () => {
-  it("is one of the three tools a file can stand in for", () => {
-    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices"]);
+  it("is one of the tools a file can stand in for", () => {
+    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices", "checklists"]);
     assert.equal(isImportKind("prices"), true);
-    assert.equal(isImportKind("checklists"), false);
+    assert.equal(isImportKind("checklists"), true);
+    assert.equal(isImportKind("issues"), false);
     assert.equal(isImportKind(undefined), false);
     assert.deepEqual(IMPORT_KIND_TOOL, {
       colnect_ids: "set_stamp_colnect_ids",
       catalog_numbers: "update_stamps",
       prices: "set_catalog_prices",
+      checklists: "update_checklists",
     });
+  });
+
+  it("decides how long a file and a line may be: a checklist row is a whole checklist, and fewer fit a preview (#3109)", () => {
+    assert.deepEqual(importFileLimits(null), { maxRows: MAX_IMPORT_ROWS, maxLineChars: MAX_IMPORT_LINE_CHARS });
+    for (const kind of ["colnect_ids", "catalog_numbers", "prices"] as const) {
+      assert.deepEqual(importFileLimits(kind), { maxRows: 10_000, maxLineChars: 2_000 }, kind);
+    }
+    assert.deepEqual(importFileLimits("checklists"), { maxRows: 500, maxLineChars: 100_000 });
+    assert.deepEqual(Object.keys(IMPORT_MAX_ROWS).sort(), [...IMPORT_KINDS].sort());
+    assert.deepEqual(Object.keys(IMPORT_MAX_LINE_CHARS).sort(), [...IMPORT_KINDS].sort());
   });
 
   it("has an example row that its own reader takes", () => {
@@ -76,6 +97,10 @@ describe("an import's kind", () => {
     assert.equal(parseColnectIdRow(fill(IMPORT_ROW_EXAMPLE.colnect_ids)).ok, true);
     assert.equal(parseCatalogNumbersRow(fill(IMPORT_ROW_EXAMPLE.catalog_numbers)).ok, true);
     assert.equal(parsePriceRow(fill(IMPORT_ROW_EXAMPLE.prices)).ok, true);
+    // The checklists example is two rows: a change, "or, for a new one," a creation.
+    const [change, creation] = IMPORT_ROW_EXAMPLE.checklists.split(" or, for a new one, ");
+    assert.equal(parseChecklistRow(change).ok, true);
+    assert.equal(parseChecklistRow(creation).ok, true);
   });
 });
 
@@ -102,6 +127,20 @@ describe("an uploaded file", () => {
     const long = readImportFile(bytes(`{"a":1}\n${"x".repeat(MAX_IMPORT_LINE_CHARS + 1)}\n`));
     assert.match(long.ok ? "" : long.reason, /^Line 2 is 2001 characters long/);
     assert.equal(readImportFile(bytes("x".repeat(MAX_IMPORT_LINE_CHARS))).ok, true);
+  });
+
+  it("is measured by its kind's limits when it is given them (#3109)", () => {
+    const limits = { maxRows: 2, maxLineChars: 20 };
+    assert.equal(readImportFile(bytes('{"a":1}\n{"a":2}\n'), limits).ok, true);
+    const over = readImportFile(bytes('{"a":1}\n{"a":2}\n{"a":3}\n'), limits);
+    assert.deepEqual(over.ok ? null : over.status, 413);
+    assert.match(over.ok ? "" : over.reason, /more than 2 rows; one import of this kind takes at most 2/);
+    const long = readImportFile(bytes(`{"a":"${"x".repeat(20)}"}\n`), limits);
+    assert.match(long.ok ? "" : long.reason, /at most 20 characters/);
+    // A line no other kind would take is a row of a checklists file.
+    const checklistLine = `{"checklistId":"c","set":[${Array.from({ length: 400 }, (_, i) => `"stamp${i}"`).join(",")}]}`;
+    assert.equal(readImportFile(bytes(checklistLine)).ok, false);
+    assert.equal(readImportFile(bytes(checklistLine), importFileLimits("checklists")).ok, true);
   });
 
   it("carries at most ten thousand rows", () => {
@@ -429,11 +468,111 @@ describe("what the apply reads back of a row", () => {
     assert.equal(readPricePayload({ ...price, editionId: undefined }), null);
   });
 
-  it("is the import a link was made for", () => {
-    assert.deepEqual(readImportLinkSpec({ importId: "i1", extra: true }), { importId: "i1" });
+  it("is the import a link was made for, and its kind where the link says it", () => {
+    assert.deepEqual(readImportLinkSpec({ importId: "i1", extra: true }), { importId: "i1", kind: null });
+    assert.deepEqual(readImportLinkSpec({ importId: "i1", kind: "checklists" }), { importId: "i1", kind: "checklists" });
+    assert.deepEqual(readImportLinkSpec({ importId: "i1", kind: "nonsense" }), { importId: "i1", kind: null });
     assert.equal(readImportLinkSpec({ importId: "" }), null);
     assert.equal(readImportLinkSpec({}), null);
     assert.equal(readImportLinkSpec("i1"), null);
+  });
+});
+
+describe("a checklists row (#3109)", () => {
+  it("is one entry of update_checklists: its fields under that tool's names, its stamps by id or short number", () => {
+    const change = row(
+      parseChecklistRow(
+        '{"kind":"checklist","checklistId":"c1","name":"Basic set","names":{"de":"Grundsatz","pl":"Podstawowy"},"clearNames":["en"],"type":"standard","add":["s1",345],"remove":[346]}'
+      )
+    );
+    assert.deepEqual(change.body, {
+      checklist_id: "c1",
+      name: "Basic set",
+      type: "standard",
+      names: ["de: Grundsatz", "pl: Podstawowy"],
+      clear_names: ["en"],
+      add: ["s1", "st 345"],
+      remove: ["st 346"],
+    });
+    assert.deepEqual(change.lists, { add: [{ stampId: "s1" }, { stampNo: 345 }], remove: [{ stampNo: 346 }] });
+
+    const creation = row(parseChecklistRow('{"issueId":"i1","name":"Imperforate","stamps":[" s2 "]}'));
+    assert.deepEqual(creation.body, { issue_id: "i1", name: "Imperforate", stamps: ["s2"] });
+    assert.deepEqual(creation.lists, { stamps: [{ stampId: "s2" }] });
+
+    const spanning = row(parseChecklistRow('{"spanning":true,"name":"Grosik","set":null}'));
+    assert.deepEqual(spanning, { body: { spanning: true, name: "Grosik" }, lists: {} });
+  });
+
+  it("refuses a field that is not one, a value of the wrong kind, and a list that names nothing", () => {
+    assert.match(reason(parseChecklistRow('{"checklistId":"c1","stampIds":["s1"]}')), /"stampIds" is not a field of a checklists row/);
+    assert.match(reason(parseChecklistRow('{"checklistId":7,"add":["s1"]}')), /"checklistId" must be text/);
+    assert.match(reason(parseChecklistRow('{"spanning":"true","name":"x"}')), /"spanning" must be true or false/);
+    assert.match(reason(parseChecklistRow('{"checklistId":"c1","names":["de: x"]}')), /"names" must be an object/);
+    assert.match(reason(parseChecklistRow('{"checklistId":"c1","names":{"de":null}}')), /name the language in "clearNames"/);
+    assert.match(reason(parseChecklistRow('{"checklistId":"c1","clearNames":"de"}')), /"clearNames" must be a list of languages/);
+    assert.match(reason(parseChecklistRow('{"checklistId":"c1","add":"s1"}')), /"add" must be a list of stamps/);
+    assert.match(reason(parseChecklistRow('{"checklistId":"c1","add":["s1",{"stampNo":3}]}')), /which names no stamp/);
+    assert.match(reason(parseChecklistRow('{"checklistId":"c1","add":["s1",-3]}')), /which names no stamp/);
+    assert.match(reason(parseChecklistRow('{"checklistId":"c1","add":["Mi 12", ""]}')), /which names no stamp/);
+  });
+
+  it("refuses an empty list rather than read it as an order to empty the checklist", () => {
+    assert.match(reason(parseChecklistRow('{"checklistId":"c1","set":[]}')), /"set" is an empty list.*name them in "remove"/);
+    assert.match(reason(parseChecklistRow('{"checklistId":"c1","remove":[]}')), /"remove" is an empty list\. Leave the field out\.$/);
+  });
+
+  it("names a list's stamp in a sentence as it was sent", () => {
+    assert.equal(importListStampText({ stampId: "s1" }), "s1");
+    assert.equal(importListStampText({ stampNo: 12 }), "st 12");
+    assert.match(
+      importChecklistStampsUnknown("add", [{ stampId: "gone" }, { stampNo: 9 }]),
+      /^"add" names "gone", st 9, which are no stamps of this collection\./
+    );
+    assert.match(importChecklistStampsUnknown("set", [{ stampNo: 9 }]), /which is no stamp of this collection/);
+  });
+
+  it("respells the tool's own sentences in a row's field names", () => {
+    assert.equal(
+      checklistRowSpelling(
+        "An entry with `checklist_id` changes that checklist: it takes no `issue_id`, `spanning` or `stamps`. Put stamps on it with `add` or `set`; leave `checklist_id` out to make a new one."
+      ),
+      "An entry with `checklistId` changes that checklist: it takes no `issueId`, `spanning` or `stamps`. Put stamps on it with `add` or `set`; leave `checklistId` out to make a new one."
+    );
+    assert.equal(
+      checklistRowSpelling("A new checklist names its issue with `issue_id`, or says `spanning=true` for one spanning issues — one of the two."),
+      'A new checklist names its issue with `issueId`, or says `"spanning": true` for one spanning issues — one of the two.'
+    );
+    assert.equal(
+      checklistRowSpelling('A new checklist needs a `name`. Write it as "checklist_id=ck1\\nname=Basic set", or a new one "issue_id=is1".'),
+      `A new checklist needs a \`name\`. Write it as ${IMPORT_ROW_EXAMPLE.checklists}.`
+    );
+    assert.equal(checklistRowSpelling('The language "xx" is both in "names" and in "clear_names".'), 'The language "xx" is both in "names" and in "clearNames".');
+  });
+
+  it("reads back what the apply writes — a change only with the checklist the preview found", () => {
+    const expect = { name: "Basic", type: "standard", names: { de: "Grund" }, stampIds: ["s1"] };
+    const change = { kind: "change", checklistId: "c1", add: ["s2"], translations: { pl: { name: null } }, expect };
+    assert.deepEqual(readChecklistPayload({ update: change }), { update: change });
+    const creation = { kind: "create", issueId: null, name: "New", stampIds: ["s1"], type: "specialised" };
+    assert.deepEqual(readChecklistPayload({ update: creation }), { update: creation });
+
+    // A change that lost what the preview found would be written over whatever is there now.
+    assert.equal(readChecklistPayload({ update: { kind: "change", checklistId: "c1", add: ["s2"] } }), null);
+    assert.equal(readChecklistPayload({ update: { ...change, expect: { ...expect, stampIds: "s1" } } }), null);
+    assert.equal(readChecklistPayload({ update: { ...change, add: [1] } }), null);
+    assert.equal(readChecklistPayload({ update: { ...creation, name: undefined } }), null);
+    assert.equal(readChecklistPayload({ update: { ...creation, type: "fancy" } }), null);
+    assert.equal(readChecklistPayload({ update: { kind: "delete", checklistId: "c1" } }), null);
+    assert.equal(readChecklistPayload({ stampId: "s1", colnectId: "5", before: null }), null);
+    assert.equal(readChecklistPayload(null), null);
+  });
+
+  it("says a checklist changed since the preview, by its name", () => {
+    assert.equal(
+      checklistChangedSincePreview("Basic set"),
+      'The checklist "Basic set" has changed since the preview — its name, type, translated names or stamps — so the row was left alone. Preview a new import to decide on what is there now.'
+    );
   });
 });
 

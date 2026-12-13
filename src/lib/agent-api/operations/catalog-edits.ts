@@ -391,12 +391,20 @@ async function createdStamps(
   }));
 }
 
+/** The languages of one call's collection, read once a call: a file import reads them for every
+ *  row that carries translated names (#3109), and a call's context is made anew for each call. */
+const languagesOfCall = new WeakMap<OperationContext, Promise<{ languages: string[]; defaultLanguage: string }>>();
+
 async function translationLanguages(context: OperationContext) {
-  const { titleLanguages, defaultLanguage } = await getCollectionTranslationContext(
-    context.ownerId,
-    context.collectionId
-  );
-  return { languages: titleLanguages, defaultLanguage };
+  let known = languagesOfCall.get(context);
+  if (!known) {
+    known = getCollectionTranslationContext(context.ownerId, context.collectionId).then(({ titleLanguages, defaultLanguage }) => ({
+      languages: titleLanguages,
+      defaultLanguage,
+    }));
+    languagesOfCall.set(context, known);
+  }
+  return known;
 }
 
 /**

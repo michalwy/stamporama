@@ -29,6 +29,7 @@ import {
   IMPORT_APPLY_BUDGET_MS,
   IMPORT_KINDS,
   IMPORT_KIND_TOOL,
+  IMPORT_MAX_ROWS,
   IMPORT_OUTCOMES,
   IMPORT_ROW_EXAMPLE,
   IMPORT_VERDICTS,
@@ -37,12 +38,16 @@ import {
   MAX_IMPORT_ROWS,
   catalogNumberImportConflict,
   changedSincePreview,
+  checklistChangedSincePreview,
+  checklistRowSpelling,
   colnectIdImportConflict,
   countImportRows,
   importApplyProblem,
   importApplyStep,
   importApplySteps,
+  importChecklistStampsUnknown,
   importCurrencyMismatch,
+  importListStampText,
   importProblem,
   importResultLine,
   importStampRefsDisagree,
@@ -50,10 +55,12 @@ import {
   importTargetNamedTwice,
   isImportKind,
   parseCatalogNumbersRow,
+  parseChecklistRow,
   parseColnectIdRow,
   parsePriceRow,
   priceAmountOf,
   readCatalogNumbersPayload,
+  readChecklistPayload,
   readColnectIdPayload,
   readPricePayload,
   simulateCatalogNumberRows,
@@ -62,17 +69,29 @@ import {
   type AgentImportCreated,
   type AgentImportPreview,
   type CatalogNumbersPayload,
+  type ChecklistImportRow,
+  type ChecklistPayload,
   type ColnectIdPayload,
   type ImportFileRow,
   type ImportKind,
+  type ImportListStamp,
   type ImportOutcome,
   type ImportRowVerdict,
   type ImportStampRef,
+  type ImportWarning,
   type NumberSimRow,
   type ParsedImportRow,
   type PricePayload,
 } from "../imports";
 import { requiredString } from "../params";
+import { checklistRefusalSentence, type ChecklistUpdate, type ChecklistUpdateRefusal } from "../../checklist-update-rules";
+import {
+  applyChecklistImportRow,
+  checklistUpdateOf,
+  previewChecklistImportRows,
+  readChecklistUpdateFields,
+  type ReadChecklistEntry,
+} from "./checklists";
 import { resolveVocabularyValue, type VocabularyEntry } from "../vocabulary";
 import { loadCatalogueWorld, readStampCatalogNumbers, writeStampCatalogNumbers, type CatalogueWorld } from "./catalog-edits";
 import { UNSETTLED_NEEDS_MAIN_TYPE, loadAxes, loadEditions, mainTypeUmbrellaIds, saveCatalogPriceCell } from "./catalog-prices";
@@ -658,12 +677,273 @@ async function applyPrice(context: OperationContext, payload: PricePayload | nul
   }
 }
 
+// -- checklists: `update_checklists` (#3109) ------------------------------------------------------
+//
+// **A row is one entry of `update_checklists`, and the file is one call of it.** The row's fields
+// are read by that tool's own reader (`readChecklistUpdateFields`), and the preview is the tool's
+// own preview over every row at once (`previewChecklistImportRows` — the many-checklists core, one
+// transaction rolled back), so a later row sees what an earlier one would do, and the warnings are
+// the tool's, read off where the stamps would be after the whole file. The apply then runs a row at
+// a time through the same core, each row carrying the checklist as the preview found it: the core
+// refuses a checklist that is no longer that (`changed`), and writes the import's record of the row
+// in the row's own transaction — a new checklist is never made twice.
+
+/** A stamp as the tools name one in a sentence: `st 123 (Mi 12a)`. */
+function stampLabelText(labels: ReadonlyMap<string, StampLabel>, stampId: string): string {
+  const found = labels.get(stampId);
+  if (!found) return stampId;
+  return found.catalogNumbers[0] ? `st ${found.stampNo} (${found.catalogNumbers[0]})` : `st ${found.stampNo}`;
+}
+
+function refusalStampIds(refusal: ChecklistUpdateRefusal): readonly string[] {
+  return "stampIds" in refusal ? refusal.stampIds : [];
+}
+
+/** A warning as a row's detail carries it: ids, for the program that reads the result file. */
+interface RowWarning {
+  readonly warning: "on_two_checklists" | "on_no_checklist";
+  readonly stampId: string;
+  readonly type?: string;
+  readonly issueId?: string;
+  readonly checklists?: readonly { readonly checklistId?: string; readonly name: string; readonly line?: number }[];
+}
+
+/** What a preview answers beside the rows' verdicts: its tool's warnings, where it has any. */
+interface PreviewOutput {
+  readonly verdicts: ImportRowVerdict[];
+  readonly warnings?: ImportWarning[];
+}
+
+async function previewChecklists(context: OperationContext, lines: readonly ImportFileRow[]): Promise<PreviewOutput> {
+  const verdicts = new Map<number, ImportRowVerdict>();
+
+  // Each row read as the entry it is. One after another: the reader looks the collection's
+  // languages up for a row that carries translated names.
+  const read: { line: number; entry: Extract<ReadChecklistEntry, { ok: true }>; lists: ChecklistImportRow["lists"] }[] = [];
+  for (const line of lines) {
+    const parsed = parseChecklistRow(line.raw);
+    if (!parsed.ok) {
+      verdicts.set(line.line, refusedRow(line.line, parsed.reason));
+      continue;
+    }
+    const entry = await readChecklistUpdateFields(context, parsed.row.body);
+    if (!entry.ok) {
+      const accepted = entry.accepted && entry.accepted.length > 0 ? { accepted: [...entry.accepted] } : {};
+      verdicts.set(line.line, refusedRow(line.line, checklistRowSpelling(entry.reason), accepted));
+      continue;
+    }
+    read.push({ line: line.line, entry, lists: parsed.row.lists });
+  }
+
+  // The stamps of every list, found once over the whole file — by id or by short number.
+  const ids = new Set<string>();
+  const nos = new Set<number>();
+  for (const { lists } of read) {
+    for (const list of Object.values(lists)) {
+      for (const stamp of list) {
+        if ("stampId" in stamp) ids.add(stamp.stampId);
+        else nos.add(stamp.stampNo);
+      }
+    }
+  }
+  const knownIds = new Set<string>();
+  const idByNo = new Map<number, string>();
+  for (const chunk of batches([...ids])) {
+    const found = await prisma.stamp.findMany({ where: { collectionId: context.collectionId, id: { in: chunk } }, select: { id: true } });
+    for (const stamp of found) knownIds.add(stamp.id);
+  }
+  for (const chunk of batches([...nos])) {
+    const found = await prisma.stamp.findMany({
+      where: { collectionId: context.collectionId, stampNo: { in: chunk } },
+      select: { id: true, stampNo: true },
+    });
+    for (const stamp of found) idByNo.set(stamp.stampNo, stamp.id);
+  }
+  const idOf = (stamp: ImportListStamp): string | null =>
+    "stampId" in stamp ? (knownIds.has(stamp.stampId) ? stamp.stampId : null) : (idByNo.get(stamp.stampNo) ?? null);
+
+  // Each row's update. A stamp put on a checklist must be one of the collection's, as the tool
+  // refuses an entry over a stamp it cannot name; one to take off that names nothing is reported.
+  const updates: ChecklistUpdate[] = [];
+  const lineOf: number[] = [];
+  const notFoundOf = new Map<number, string[]>();
+  for (const { line, entry, lists } of read) {
+    const strangers = (["stamps", "add", "set"] as const).flatMap((name) => {
+      const unknown = (lists[name] ?? []).filter((stamp) => idOf(stamp) === null);
+      return unknown.length > 0 ? [importChecklistStampsUnknown(name, unknown)] : [];
+    });
+    if (strangers.length > 0) {
+      verdicts.set(line, refusedRow(line, strangers[0]));
+      continue;
+    }
+    const strict = (name: "stamps" | "add" | "set"): string[] | undefined => lists[name]?.flatMap((stamp) => idOf(stamp) ?? []);
+    const stamps = strict("stamps");
+    const add = strict("add");
+    const set = strict("set");
+    let remove: string[] | undefined;
+    if (lists.remove) {
+      remove = [];
+      for (const stamp of lists.remove) {
+        const id = idOf(stamp);
+        if (id !== null) remove.push(id);
+        else notFoundOf.set(line, [...(notFoundOf.get(line) ?? []), importListStampText(stamp)]);
+      }
+    }
+    updates.push(checklistUpdateOf(entry, { stamps, add, remove, set }));
+    lineOf.push(line);
+  }
+
+  // The whole file as one preview of `update_checklists`.
+  const result = await previewChecklistImportRows(context, updates);
+
+  // The warnings, each on the rows that brought it about: the rows that took the stamp off, or
+  // that put it on one of the checklists named — or changed that checklist's type.
+  const rowWarnings = new Map<number, RowWarning[]>();
+  const warn = (line: number, warning: RowWarning) => rowWarnings.set(line, [...(rowWarnings.get(line) ?? []), warning]);
+  for (const warning of result.warnings) {
+    for (const outcome of result.outcomes) {
+      if (outcome.status === "refused") continue;
+      const line = lineOf[outcome.index];
+      if (warning.warning === "on_no_checklist") {
+        if (outcome.removed.includes(warning.stampId)) warn(line, { warning: warning.warning, stampId: warning.stampId });
+        continue;
+      }
+      const among = warning.checklists.some((checklist) =>
+        checklist.entry !== undefined ? checklist.entry === outcome.index : checklist.checklistId === outcome.checklistId
+      );
+      if (!among || !(outcome.added.includes(warning.stampId) || outcome.changed.includes("type"))) continue;
+      warn(line, {
+        warning: warning.warning,
+        stampId: warning.stampId,
+        type: warning.type,
+        ...(warning.issueId ? { issueId: warning.issueId } : {}),
+        checklists: warning.checklists.map((checklist) => ({
+          ...(checklist.checklistId ? { checklistId: checklist.checklistId } : {}),
+          name: checklist.name,
+          ...(checklist.entry !== undefined ? { line: lineOf[checklist.entry] } : {}),
+        })),
+      });
+    }
+  }
+
+  const named = new Set<string>();
+  for (const outcome of result.outcomes) {
+    if (outcome.status === "refused") for (const id of refusalStampIds(outcome.refusal)) named.add(id);
+  }
+  for (const warnings of rowWarnings.values()) for (const warning of warnings) named.add(warning.stampId);
+  const labels = await labelsOf(context, [...named]);
+  const label = (stampId: string) => stampLabelText(labels, stampId);
+
+  for (const outcome of result.outcomes) {
+    const line = lineOf[outcome.index];
+    if (outcome.status === "refused") {
+      const stampIds = refusalStampIds(outcome.refusal);
+      verdicts.set(
+        line,
+        refusedRow(line, checklistRowSpelling(checklistRefusalSentence(outcome.refusal, label)), stampIds.length > 0 ? { accepted: [...stampIds] } : {})
+      );
+      continue;
+    }
+    const notFound = notFoundOf.get(line);
+    const warnings = rowWarnings.get(line);
+    const detail: Record<string, unknown> = {
+      ...(outcome.checklistId ? { checklistId: outcome.checklistId } : {}),
+      name: outcome.name,
+      ...(outcome.status === "created" ? { creates: true } : {}),
+      ...(outcome.changed.length > 0 ? { changed: outcome.changed } : {}),
+      added: outcome.added,
+      removed: outcome.removed,
+      ...(outcome.notOnChecklist.length > 0 ? { notOnChecklist: outcome.notOnChecklist } : {}),
+      ...(notFound ? { notFound } : {}),
+      ...(warnings ? { warnings } : {}),
+    };
+    if (outcome.status === "unchanged") {
+      verdicts.set(line, { line, status: "unchanged", detail });
+      continue;
+    }
+    const update = updates[outcome.index];
+    if (update.kind === "change" && !outcome.before) throw new Error(`Line ${line}: a changed checklist came back without what it was.`);
+    verdicts.set(line, {
+      line,
+      status: "write",
+      detail,
+      payload: { update: update.kind === "change" ? { ...update, expect: outcome.before } : update },
+    });
+  }
+
+  const warnings: ImportWarning[] = [];
+  for (const line of lines) {
+    for (const warning of rowWarnings.get(line.line) ?? []) {
+      warnings.push({ line: line.line, ...warning, stamp: label(warning.stampId) });
+    }
+  }
+  return { verdicts: inFileOrder(lines, verdicts), warnings };
+}
+
+/** What the core did with a row, as the import records it. */
+async function checklistApplied(
+  context: OperationContext,
+  update: ChecklistUpdate,
+  outcome: Awaited<ReturnType<typeof applyChecklistImportRow>>
+): Promise<Applied> {
+  if (outcome.status === "unchanged") return { outcome: "unchanged" };
+  if (outcome.status !== "refused") return { outcome: "written" };
+  const refusal = outcome.refusal;
+  if (refusal.code === "changed") {
+    return { outcome: "changed_since_preview", reason: checklistChangedSincePreview(refusal.checklistName) };
+  }
+  if (refusal.code === "unknown_checklist" && update.kind === "change") {
+    return { outcome: "changed_since_preview", reason: "The checklist is no longer in this collection, so the row was left alone." };
+  }
+  const labels = await labelsOf(context, [...refusalStampIds(refusal)]);
+  return {
+    outcome: "refused",
+    reason: checklistRowSpelling(checklistRefusalSentence(refusal, (stampId) => stampLabelText(labels, stampId))),
+  };
+}
+
+/** The row was answered for while this call was writing it, so this call's writes are given up. */
+class RowAnsweredAlready extends Error {}
+
+/**
+ * One row through the many-checklists core, **its outcome recorded in the transaction that writes
+ * it**: were the record written afterwards, a call cut off between the two would leave a new
+ * checklist made and its row unanswered, and the next call would make it again. And a row some
+ * other call answered meanwhile is not written a second time: the record refuses, and the
+ * transaction goes with it. Exported for the tests, which answer for a row behind its back.
+ */
+export async function applyChecklistRow(
+  context: OperationContext,
+  importId: string,
+  line: number,
+  payload: ChecklistPayload | null
+): Promise<Applied> {
+  if (!payload) return UNREADABLE_PREVIEW;
+  try {
+    let recorded: Applied | null = null;
+    const outcome = await applyChecklistImportRow(context, payload.update, async (tx, written) => {
+      const applied = await checklistApplied(context, payload.update, written);
+      if (!(await recordAgentImportOutcome(importId, line, applied.outcome, applied.reason ?? null, tx))) {
+        throw new RowAnsweredAlready();
+      }
+      recorded = applied;
+    });
+    return recorded ?? (await checklistApplied(context, payload.update, outcome));
+  } catch (err) {
+    // Nothing of this call's was written, and the row keeps the outcome it has: what is answered
+    // here is recorded nowhere.
+    if (err instanceof RowAnsweredAlready) return { outcome: "unchanged" };
+    return failedWrite(err, IMPORT_KIND_TOOL.checklists);
+  }
+}
+
 // -- The three operations -------------------------------------------------------------------------
 
-const PREVIEWERS: Record<ImportKind, (context: OperationContext, lines: readonly ImportFileRow[]) => Promise<ImportRowVerdict[]>> = {
-  colnect_ids: previewColnectIds,
-  catalog_numbers: previewCatalogNumbers,
-  prices: previewPrices,
+const PREVIEWERS: Record<ImportKind, (context: OperationContext, lines: readonly ImportFileRow[]) => Promise<PreviewOutput>> = {
+  colnect_ids: async (context, lines) => ({ verdicts: await previewColnectIds(context, lines) }),
+  catalog_numbers: async (context, lines) => ({ verdicts: await previewCatalogNumbers(context, lines) }),
+  prices: async (context, lines) => ({ verdicts: await previewPrices(context, lines) }),
+  checklists: previewChecklists,
 };
 
 function parsePayload(payload: string | null): unknown {
@@ -695,19 +975,27 @@ async function createImport(context: OperationContext, params: ParsedParams): Pr
   const kind = requiredString(params, "kind").trim();
   if (!isImportKind(kind)) throw invalidRequest(`"kind" must be one of ${IMPORT_KINDS.join(", ")}.`, IMPORT_KINDS);
   const importId = await createAgentImport(context.collectionId, kind);
-  const { key, expiresAt } = await mintAgentFileLink({ collectionId: context.collectionId, purpose: "import_upload", spec: { importId } });
+  const { key, expiresAt } = await mintAgentFileLink({
+    collectionId: context.collectionId,
+    purpose: "import_upload",
+    spec: { importId, kind },
+  });
   return {
     importId,
     kind,
     uploadUrl: agentFileLinkUrl(appBaseUrl(), key),
     uploadExpiresAt: expiresAt.toISOString(),
-    maxRows: MAX_IMPORT_ROWS,
+    maxRows: IMPORT_MAX_ROWS[kind],
     maxBytes: MAX_IMPORT_BYTES,
     rowExample: IMPORT_ROW_EXAMPLE[kind],
   };
 }
 
-async function previewAnswer(context: OperationContext, found: { id: string; kind: ImportKind; rowCount: number }): Promise<AgentImportPreview> {
+async function previewAnswer(
+  context: OperationContext,
+  found: { id: string; kind: ImportKind; rowCount: number },
+  warnings: readonly ImportWarning[] | undefined
+): Promise<AgentImportPreview> {
   const [{ statuses }, problems, link] = await Promise.all([
     countAgentImportRows(found.id),
     firstAgentImportProblems(found.id),
@@ -724,6 +1012,7 @@ async function previewAnswer(context: OperationContext, found: { id: string; kin
     conflicts: counts.conflict,
     problemCount: counts.refused + counts.conflict,
     problems: problems.map(importProblem),
+    ...(warnings ? { warningCount: warnings.length, warnings: warnings.slice(0, MAX_IMPORT_PROBLEMS) } : {}),
     ...link,
   };
 }
@@ -741,15 +1030,16 @@ async function previewImport(context: OperationContext, params: ParsedParams): P
     );
   }
   if (!(await holdAgentImport(context.collectionId, found.id, ["uploaded", "previewed"]))) throw invalidRequest(BUSY);
-  let previewed = false;
+  let previewed: PreviewOutput | null = null;
   try {
     const lines = await loadAgentImportLines(found.id);
-    await storeAgentImportVerdicts(found.id, lines, await PREVIEWERS[found.kind](context, lines));
-    previewed = true;
+    const output = await PREVIEWERS[found.kind](context, lines);
+    await storeAgentImportVerdicts(found.id, lines, output.verdicts);
+    previewed = output;
   } finally {
     await releaseAgentImport(found.id, previewed ? { status: "previewed", previewedAt: new Date() } : {});
   }
-  return previewAnswer(context, found);
+  return previewAnswer(context, found, previewed.warnings);
 }
 
 async function applyAnswer(context: OperationContext, found: { id: string; kind: ImportKind }): Promise<AgentImportApply> {
@@ -819,6 +1109,8 @@ export async function applyImportRows(
         } else if (found.kind === "catalog_numbers") {
           world ??= await loadCatalogueWorld(context);
           applied = await applyCatalogNumbers(context, world, readCatalogNumbersPayload(payload));
+        } else if (found.kind === "checklists") {
+          applied = await applyChecklistRow(context, found.id, row.line, readChecklistPayload(payload));
         } else {
           applied = await applyPrice(context, readPricePayload(payload));
         }
@@ -861,7 +1153,7 @@ export const createImportOperation: Operation = {
   name: "create_import",
   method: "POST",
   path: "/imports",
-  description: `Start a file import: thousands of changes of one kind sent as a file, instead of a hundred at a time through the tools. It answers an \`importId\` and an \`uploadUrl\`. Have your code sandbox send a JSONL file — one JSON object on each line — to that address with a PUT or a POST and no token (\`curl -T changes.jsonl "<uploadUrl>"\`); the link takes one file, within 15 minutes, and the rows never pass through this conversation. Then call \`preview_import\`, show the collector what it would write and what it would not, and \`apply_import\`. Nothing in the catalogue changes before \`apply_import\`. \`kind\` says what every row changes, each on the rules of the tool that does the same a few at a time: \`colnect_ids\` (\`set_stamp_colnect_ids\`) — ${IMPORT_ROW_EXAMPLE.colnect_ids}; \`catalog_numbers\` (\`update_stamps\`) — ${IMPORT_ROW_EXAMPLE.catalog_numbers}, only the catalogues named change; \`prices\` (\`set_catalog_prices\`) — ${IMPORT_ROW_EXAMPLE.prices}, with \`certificate\`, \`format\` and \`unsettled\` where the price is not a plain single's own, and \`mark\` (\`nonexistent\`, \`undeterminable\`) in place of \`amount\` where the catalogue prints — or ?. A row names its stamp by \`stampId\` or \`stampNo\`, as the rows of \`export_catalogue\` carry them — never by a catalogue number. A file takes at most ${MAX_IMPORT_ROWS} rows. Rows are applied in the order of the file, and a later row sees what an earlier one wrote: renumber a run from its far end first.`,
+  description: `Start a file import: thousands of changes of one kind sent as a file, instead of a hundred at a time through the tools. It answers an \`importId\` and an \`uploadUrl\`. Have your code sandbox send a JSONL file — one JSON object on each line — to that address with a PUT or a POST and no token (\`curl -T changes.jsonl "<uploadUrl>"\`); the link takes one file, within 15 minutes, and the rows never pass through this conversation. Then call \`preview_import\`, show the collector what it would write and what it would not, and \`apply_import\`. Nothing in the catalogue changes before \`apply_import\`. \`kind\` says what every row changes, each on the rules of the tool that does the same a few at a time: \`colnect_ids\` (\`set_stamp_colnect_ids\`) — ${IMPORT_ROW_EXAMPLE.colnect_ids}; \`catalog_numbers\` (\`update_stamps\`) — ${IMPORT_ROW_EXAMPLE.catalog_numbers}, only the catalogues named change; \`prices\` (\`set_catalog_prices\`) — ${IMPORT_ROW_EXAMPLE.prices}, with \`certificate\`, \`format\` and \`unsettled\` where the price is not a plain single's own, and \`mark\` (\`nonexistent\`, \`undeterminable\`) in place of \`amount\` where the catalogue prints — or ?; \`checklists\` (\`update_checklists\`) — one entry of that tool a row, ${IMPORT_ROW_EXAMPLE.checklists}: a change names its \`checklistId\` and any of \`name\`, \`names\` ({"de": "…"}), \`clearNames\`, \`type\`, \`add\` and \`remove\` — or \`set\`, the checklist's whole new content (an export row's \`stampIds\`), alone; a new one names its \`issueId\` or \`"spanning": true\`, its \`name\` and its \`stamps\` — all of them, since no later row of the file can name a checklist the file itself creates. A row names its stamp by \`stampId\` or \`stampNo\`, as the rows of \`export_catalogue\` carry them — never by a catalogue number; in a checklist's lists a stamp id is text and a short number is written bare. A file takes at most ${MAX_IMPORT_ROWS} rows (${IMPORT_MAX_ROWS.checklists} of \`checklists\`). Rows are applied in the order of the file, and a later row sees what an earlier one wrote: renumber a run from its far end first.`,
   writes: true,
   parameters: [
     {
@@ -869,7 +1161,7 @@ export const createImportOperation: Operation = {
       in: "body",
       type: "string",
       required: true,
-      description: "What every row of the file changes: Colnect IDs, catalogue numbers, or catalogue prices.",
+      description: "What every row of the file changes: Colnect IDs, catalogue numbers, catalogue prices, or checklists.",
       values: IMPORT_KINDS,
     },
   ],
@@ -885,12 +1177,12 @@ export const previewImportOperation: Operation = {
   name: "preview_import",
   method: "POST",
   path: "/imports/{import_id}/preview",
-  description: `Judge every row of an uploaded import without changing the catalogue: what \`apply_import\` would write, and what it would not and why. Each row is read on its tool's own rules and walked in the order of the file over what the collection holds now, so a row is \`write\`, \`unchanged\` (the stamp already has that value), \`refused\` (the row itself is wrong: not a row, no such stamp, a value its tool would refuse, a stamp or a cell named twice) or \`conflict\` (it is a well-formed row that collides with another stamp: a Colnect ID or a catalogue number another stamp has, or that an earlier line of the file takes). The answer carries the four counts and the first ${MAX_IMPORT_PROBLEMS} refused and conflicting rows by line; every row is in the file behind \`resultUrl\`. Show the collector the counts and the problems before applying. Previewing again, before the import is applied, judges the rows afresh.`,
+  description: `Judge every row of an uploaded import without changing the catalogue: what \`apply_import\` would write, and what it would not and why. Each row is read on its tool's own rules and walked in the order of the file over what the collection holds now, so a row is \`write\`, \`unchanged\` (the stamp already has that value), \`refused\` (the row itself is wrong: not a row, no such stamp, a value its tool would refuse, a stamp or a cell named twice) or \`conflict\` (it is a well-formed row that collides with another stamp: a Colnect ID or a catalogue number another stamp has, or that an earlier line of the file takes). The answer carries the four counts and the first ${MAX_IMPORT_PROBLEMS} refused and conflicting rows by line; every row is in the file behind \`resultUrl\`. A \`checklists\` file also answers \`update_checklists\`' warnings, which refuse nothing: a stamp a row puts on a checklist that would then be on two of one type of the same issue, and a stamp a row takes off that would then be on no checklist at all. Show the collector the counts, the problems and the warnings before applying. Previewing again, before the import is applied, judges the rows afresh.`,
   writes: true,
   parameters: [IMPORT_ID_PARAMETER],
   result: {
     kind: "object",
-    description: `\`importId\`, \`kind\`, \`rows\` (how many the file carried) and the counts \`write\`, \`unchanged\`, \`refused\` and \`conflicts\`, which add up to it; \`problemCount\` and \`problems\` — the first ${MAX_IMPORT_PROBLEMS} refused or conflicting rows, each with its \`line\` in the file, its \`status\`, the \`reason\` and, where the reason names stamps, their ids in \`accepted\`; and \`resultUrl\`, a one-time address (until \`resultExpiresAt\`, no token) of a JSONL file with every row: its \`line\`, \`status\`, \`reason\`, the stamp and the value it would write, and \`before\`, what is there now.`,
+    description: `\`importId\`, \`kind\`, \`rows\` (how many the file carried) and the counts \`write\`, \`unchanged\`, \`refused\` and \`conflicts\`, which add up to it; \`problemCount\` and \`problems\` — the first ${MAX_IMPORT_PROBLEMS} refused or conflicting rows, each with its \`line\` in the file, its \`status\`, the \`reason\` and, where the reason names stamps, their ids in \`accepted\`; for a \`checklists\` file \`warningCount\` and \`warnings\` — the first ${MAX_IMPORT_PROBLEMS}, each with the \`line\` of a row that brings it about, the \`warning\` (\`on_two_checklists\`, \`on_no_checklist\`), the \`stamp\` and its \`stampId\`, and for the first the \`type\`, the \`issueId\` and the \`checklists\` (each by \`checklistId\`, or by the \`line\` of the row that creates it); and \`resultUrl\`, a one-time address (until \`resultExpiresAt\`, no token) of a JSONL file with every row: its \`line\`, \`status\`, \`reason\`, the stamp and the value it would write, and \`before\`, what is there now — for a checklist row its \`checklistId\` (or \`creates\`), \`name\`, the fields \`changed\`, the stamp ids \`added\` and \`removed\`, and its \`warnings\`.`,
   },
   handler: async (context, params) => previewImport(context, params),
 };
@@ -900,7 +1192,7 @@ export const applyImportOperation: Operation = {
   method: "POST",
   path: "/imports/{import_id}/apply",
   description:
-    "Write what `preview_import` showed: the rows it counted as `write`, in the order of the file, each through its tool's own write. A row whose stamp, number or price has changed since the preview is not written and is answered `changed_since_preview`; a row its tool refuses at the write is answered `refused` with the reason; neither stops the others. The call writes for about twenty seconds and then answers: while `complete` is false, call it again to go on from where it stopped. A row is never written twice — calling again after `complete` answers the same counts and writes nothing. Nothing is sent to Colnect or any other service.",
+    "Write what `preview_import` showed: the rows it counted as `write`, in the order of the file, each through its tool's own write. A row whose stamp, number, price or checklist has changed since the preview is not written and is answered `changed_since_preview`; a row its tool refuses at the write is answered `refused` with the reason; neither stops the others. The call writes for about twenty seconds and then answers: while `complete` is false, call it again to go on from where it stopped. A row is never written twice — calling again after `complete` answers the same counts and writes nothing. Nothing is sent to Colnect or any other service.",
   writes: true,
   parameters: [IMPORT_ID_PARAMETER],
   result: {

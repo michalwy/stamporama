@@ -4301,7 +4301,7 @@ is refused and what conflicts, with the first fifty problems and a link to the f
 writes nothing; `apply_import` writes what the preview showed, and repeated does not write twice.
 The kinds, each **on the rules of the tool that exists**: `colnect_ids` (`set_stamp_colnect_ids`),
 `catalog_numbers` (`update_stamps`), `prices` (`set_catalog_prices`), and later `issues`,
-`checklists`, `translations` (#3109, #3120). One refused row does not stop the others; a row
+`checklists`, `translations` (#3109, #3110). One refused row does not stop the others; a row
 changed between the preview and the apply is rejected, **not overwritten**; about ten thousand rows
 a file; a `revert_import` perhaps later (#3111). The upload link is ADR-0086's, and needs
 `read_write`.
@@ -4393,3 +4393,71 @@ instance): a file of 10,000 rows uploads in about half a second and previews in 
 seconds for each kind; the apply writes roughly 90 Colnect IDs, 50 catalogue numbers or 130 prices
 a second — a stamp's number is the slowest because `update_stamps`' duplicate check runs for each —
 so 10,000 rows are four to ten calls of `apply_import`.
+
+### Checklists from a file (#3109)
+
+**The fourth kind the owner named** (2026-12-12, point 3 of his list: *later `issues`, `checklists`
+(point 2), `translations`*; point 2 is `update_checklists`, #3106). A row is one entry of
+`update_checklists` and stands on that tool's rules; the file is one call of it, previewed and
+applied through the three import operations.
+
+**The readings taken where the note did not say** (each under *Decisions taken without the owner*
+in the pull request):
+
+- **A row is the entry as a JSON object, in the file's camelCase**: `checklistId` — a change — or
+  `issueId` / `"spanning": true` — a new checklist — with `name`, `names` (an object, language to
+  name), `clearNames`, `type`, and `stamps`, `add`, `remove`, `set` as lists. It is turned into the
+  tool's own fields and read by the tool's own reader (`readChecklistUpdateFields`), so what the
+  tool refuses, a row is refused for, in the tool's sentence respelled for the file
+  (`checklistRowSpelling`).
+- **A stamp in a list is its id (text) or its short number (a bare integer)** — what a stamp row of
+  `export_catalogue` carries — and never a catalogue number, as in the other kinds. A stamp to put
+  on a checklist that is none of the collection's refuses the row, as the tool refuses an entry
+  over a stamp it cannot name; one to take off that names nothing is reported (`notFound`).
+- **An empty list is refused.** `"set": []` could be read as *empty the checklist*; a program that
+  built an empty list by mistake must not have it read so. The tool empties a checklist with
+  `remove`.
+- **The preview is the tool's own preview over the whole file**: every row of the file as one call
+  of the many-checklists core, in one transaction that is rolled back. So a later row sees what an
+  earlier one would do — and, unlike the first three kinds, **two rows may change the same
+  checklist**: they are two steps, not two answers to one question. A row cannot refer to a
+  checklist an earlier row of the same file creates: that checklist has no id until the apply.
+- **The tool's outcomes are the import's verdicts**: created and updated are `write`, unchanged is
+  `unchanged`, refused is `refused`. There is no `conflict`: nothing of a checklist collides with
+  another stamp's.
+- **The tool's warnings never refuse a row, and come by line**: a stamp that would be on two
+  checklists of one type, or on none, is reported on the rows that bring it about — the row that
+  took the stamp off, or that put it on one of the checklists named — in the preview's answer
+  (`warningCount`, the first fifty) and on each row of the result file. They are worked out once,
+  over the whole file, at the preview; the apply does not work them out again.
+- **A row is left alone when its checklist is not what the preview found**: its name, its type, its
+  translated names and its stamps *in their order* are stored with the row (`expect`), and the core
+  refuses the entry (`changed`) when any differs — a reorder too, because a `set` would overwrite
+  it. A checklist deleted meanwhile is `changed_since_preview` as well. It follows that a row
+  worked out on top of an earlier row that was left alone is left alone too.
+- **At most 500 rows a file, and lines of up to 100,000 characters.** A row names every stamp of a
+  checklist, so the two-thousand-character line of the other kinds is too short; and the preview
+  runs the whole file in one call, so the file is as long as one call can preview, not as long as
+  one can read. The limits are the kind's, and the kind is carried by the upload link's own `spec`.
+
+**Why the row's outcome is written in the row's transaction.** The first three kinds are safe to
+write twice: a Colnect ID, a number or a price already as wanted is `unchanged`. A new checklist is
+not — written twice it is there twice. So the apply runs each row through the core alone
+(`applyChecklistImportRow`), and the core writes the import's record of the row in the same
+transaction, before it commits (`alongside`): the checklist and its outcome are there together or
+neither is. The record itself is taken only where the row has none, and says whether it was — a
+row another call answered for while this one was writing it gives its writes up.
+
+**Why the core grew three things rather than the import reading checklists itself.** The core is
+`operations/checklists.ts`' alone (`agent-api-operation-boundary.test.ts`), and its checks run
+inside its transaction. What a checklist held *as the entry found it* (`before`), the refusal of
+one that is no longer that (`expect`), and a write of the caller's alongside are each a few lines
+there and would be a second reader of checklists anywhere else. `update_checklists` sends none of
+the three, and answers as before.
+
+**Measured, on a development machine against the test database** (2026-12-13, not the live
+instance), a file of creations and changes over issues of six stamps: the preview costs about 11 ms
+a row — 500 rows in a little over 5 s, 1,000 in 11 s, 2,000 in 25 s — because it is the tool's own
+writes, row after row, inside one transaction; the apply writes about 60 rows a second, so 500 rows
+are one call of `apply_import`. The cap of 500 rows is that measurement with room for a slower
+machine.
