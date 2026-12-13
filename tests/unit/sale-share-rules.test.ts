@@ -8,6 +8,7 @@ import {
   describeSaleChoiceClosed,
   describeSaleChoiceClosedTitle,
   formatSaleChoiceCountdown,
+  formatSaleChoiceDeadline,
   isSaleChoiceOpen,
   isSaleShareExpired,
   isSaleShareTokenShape,
@@ -86,6 +87,25 @@ describe("the buyer's link (#699)", () => {
       assert.equal(formatSaleChoiceCountdown(2 * day, "de"), "2 Tage 00:00:00");
       // A language the page has no words in counts in English.
       assert.equal(formatSaleChoiceCountdown(2 * day, "xx"), "2 days 00:00:00");
+    });
+  });
+
+  describe("the deadline (#3157)", () => {
+    // 17 December 2026, 00:39 UTC — a Thursday in Warsaw, still a Wednesday in New York.
+    const closes = Date.UTC(2026, 11, 17, 0, 39);
+
+    it("leads with the weekday, then the time apart, in the page's language", () => {
+      // ICU writes a narrow no-break space before *AM* in some versions and a plain one in others.
+      assert.equal(
+        formatSaleChoiceDeadline(closes, "en", "Europe/Warsaw").replace(/\s/g, " "),
+        "Thursday, December 17, 2026, 1:39 AM"
+      );
+      assert.equal(formatSaleChoiceDeadline(closes, "pl", "Europe/Warsaw"), "czwartek, 17 grudnia 2026, 01:39");
+      assert.equal(formatSaleChoiceDeadline(closes, "de", "Europe/Warsaw"), "Donnerstag, 17. Dezember 2026, 01:39");
+    });
+
+    it("takes the weekday from the zone it is written in", () => {
+      assert.match(formatSaleChoiceDeadline(closes, "en", "America/New_York"), /^Wednesday, December 16, 2026, /);
     });
   });
 

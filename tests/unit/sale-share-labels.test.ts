@@ -33,7 +33,7 @@ describe("the buyer's copy-choice page words (#2759)", () => {
 
   it("says until when the choice can be changed, and carries the date, in every language (#2910)", () => {
     assert.equal(english.countdownCloses, "You can change your choice until {date}.");
-    assert.equal(saleShareLabels("pl").countdownCloses, "Wybór możesz zmieniać do {date}.");
+    assert.equal(saleShareLabels("pl").countdownCloses, "Termin zmiany wyboru: {date}.");
     for (const code of SALE_SHARE_LANGUAGES) {
       const labels = saleShareLabels(code);
       assert.ok(labels.countdownCloses.includes("{date}"), `${code}.countdownCloses {date}`);
