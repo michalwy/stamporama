@@ -477,3 +477,81 @@ export const deleteIssueOperation: Operation = {
   },
   handler: async (context, params) => deleteIssueFromParams(context, params),
 };
+
+// ── Taking back an issue a file import created (#3111) ────────────────────
+
+/**
+ * Whether a file import's revert may take back the issue a row created, with the stamps it made:
+ * `gone` when the issue is no longer here, `changed` when the collector has worked on it since in a
+ * way a delete would undo — it holds a stamp the import did not create, or a stamp the import made
+ * was filed under another issue — `refused` on `delete_issue`'s own rule (a checklist an album
+ * prints), and `ready` otherwise. Whether its stamps are held is `variant-tree.ts`' to say.
+ */
+export async function checkImportedIssueRevert(
+  context: OperationContext,
+  issueId: string,
+  stampIds: readonly string[]
+): Promise<{ state: "gone" | "ready" } | { state: "changed" | "refused"; reason: string }> {
+  const issue = await prisma.issue.findFirst({
+    where: { id: issueId, collectionId: context.collectionId },
+    select: {
+      issueNo: true,
+      name: true,
+      year: true,
+      members: { select: { stampId: true } },
+      checklists: {
+        select: { name: true, albumEntries: { select: { album: { select: { name: true } } } } },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      },
+    },
+  });
+  if (!issue) return { state: "gone" };
+  const spoken = spokenIssue(issue);
+  const created = new Set(stampIds);
+  const strangers = issue.members.filter((member) => !created.has(member.stampId)).length;
+  if (strangers > 0) {
+    return {
+      state: "changed",
+      reason: `${spoken} now holds ${strangers === 1 ? "a stamp" : `${strangers} stamps`} the import did not create, so it was left alone with its stamps.`,
+    };
+  }
+  // A stamp it made that is no longer filed under it, or is filed under another issue as well: a
+  // delete would take it from there too.
+  const members = new Set(issue.members.map((member) => member.stampId));
+  const movedAway = await prisma.stamp.count({
+    where: {
+      collectionId: context.collectionId,
+      OR: [
+        { id: { in: stampIds.filter((id) => !members.has(id)) } },
+        { id: { in: [...members] }, issueMemberships: { some: { issueId: { not: issueId } } } },
+      ],
+    },
+  });
+  if (movedAway > 0) {
+    return {
+      state: "changed",
+      reason: `${movedAway === 1 ? "A stamp" : `${movedAway} stamps`} the import created with ${spoken} ${movedAway === 1 ? "is" : "are"} now filed under another issue, so the issue was left alone with its stamps.`,
+    };
+  }
+  const printed = issue.checklists
+    .filter((checklist) => checklist.albumEntries.length > 0)
+    .map((checklist) => ({ checklist: checklist.name, albums: checklist.albumEntries.map((entry) => entry.album.name) }));
+  if (printed.length > 0) return { state: "refused", reason: issueChecklistsInAlbumsMessage(spoken, printed) };
+  return { state: "ready" };
+}
+
+/**
+ * Delete the issue a file import created once its revert has deleted the stamps it made (#3111) —
+ * `delete_issue`'s write, which refuses inside its transaction an issue that has a stamp, so one
+ * that gained a stamp meanwhile is refused here and stays.
+ */
+export async function deleteRevertedIssue(context: OperationContext, issueId: string): Promise<void> {
+  try {
+    await deleteIssue(context.ownerId, context.collectionId, issueId, { onlyIfEmpty: true });
+  } catch (error) {
+    if (error instanceof Error && error.message === "The issue has stamps.") {
+      throw invalidRequest("The issue gained a stamp while it was being deleted, and is not deleted; its own stamps are.");
+    }
+    throw error;
+  }
+}

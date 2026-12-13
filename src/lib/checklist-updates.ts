@@ -6,6 +6,7 @@ import {
   createChecklistIn,
   orderedChecklistStampIds,
   renameChecklistIn,
+  reorderChecklistStampsIn,
   setChecklistStampsIn,
 } from "./checklists";
 import {
@@ -280,12 +281,22 @@ async function change(
     }
   }
 
-  const after = plan.add.length > 0 || plan.remove.length > 0 ? await heldInOrder(tx, checklist.id) : held;
+  let after = plan.add.length > 0 || plan.remove.length > 0 ? await heldInOrder(tx, checklist.id) : held;
+  // An order asked for (#3111): written only where the stamps do not already read so.
+  let reordered = false;
+  if (update.order !== undefined) {
+    const now = await heldInOrder(tx, checklist.id);
+    if (now.length !== update.order.length || now.some((id, i) => id !== update.order![i])) {
+      await reorderChecklistStampsIn(tx, checklist.id, update.order);
+      after = await heldInOrder(tx, checklist.id);
+      reordered = true;
+    }
+  }
   const nowOn = new Set(after);
   return {
     answer: {
       index,
-      status: changed.length > 0 || plan.add.length > 0 || plan.remove.length > 0 ? "updated" : "unchanged",
+      status: changed.length > 0 || plan.add.length > 0 || plan.remove.length > 0 || reordered ? "updated" : "unchanged",
       checklistId: checklist.id,
       name: name ?? checklist.name,
       changed,
@@ -334,6 +345,35 @@ async function checkStampsMayJoin(
       stampIds: outside,
     });
   }
+}
+
+/**
+ * A checklist of the collection as an entry would find it — its name, type, translated names and
+ * stamps in their order — or null when there is none. What a file import keeps of a checklist its
+ * row wrote (#3111), and what its revert compares against: `db` is the writing transaction at the
+ * apply, so the state is the one the row's own writes left.
+ */
+export async function readChecklistState(
+  db: Pick<DbTransaction, "checklist">,
+  collectionId: string,
+  checklistId: string
+): Promise<ChecklistState | null> {
+  const checklist = await db.checklist.findFirst({
+    where: { id: checklistId, collectionId },
+    select: {
+      name: true,
+      kind: true,
+      translations: { select: { language: true, name: true } },
+      stamps: { select: { stampId: true, sortOrder: true } },
+    },
+  });
+  if (!checklist) return null;
+  return {
+    name: checklist.name,
+    type: asChecklistKind(checklist.kind),
+    names: translationsByLanguage(checklist.translations, (t) => t.name),
+    stampIds: orderedChecklistStampIds(checklist.stamps),
+  };
 }
 
 async function heldInOrder(tx: DbTransaction, checklistId: string): Promise<string[]> {

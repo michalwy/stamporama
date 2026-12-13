@@ -108,8 +108,18 @@ export const IMPORT_BUSY_MS = 2 * 60 * 1000;
 /** How long an import that was never applied is kept. */
 export const IMPORT_ABANDONED_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Where an import stands. It only ever moves forward. */
-export const IMPORT_STATUSES = ["awaiting_upload", "uploaded", "previewed", "applying", "applied"] as const;
+/**
+ * How long an import that was applied can be reverted (#3111; the owner, 2026-12-13: seven days).
+ * Counted from when its apply finished, or — for one whose apply never finished — from when it was
+ * made; past it the import's record is deleted, and with it what a revert would read.
+ */
+export const IMPORT_REVERTIBLE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** How long one `revert_import` call writes before it answers and asks to be called again. */
+export const IMPORT_REVERT_BUDGET_MS = 20_000;
+
+/** Where an import stands. It only ever moves forward: a revert (#3111) is its last step. */
+export const IMPORT_STATUSES = ["awaiting_upload", "uploaded", "previewed", "applying", "applied", "reverting", "reverted"] as const;
 
 export type ImportStatus = (typeof IMPORT_STATUSES)[number];
 
@@ -122,6 +132,20 @@ export type ImportVerdict = (typeof IMPORT_VERDICTS)[number];
 export const IMPORT_OUTCOMES = ["written", "unchanged", "changed_since_preview", "refused"] as const;
 
 export type ImportOutcome = (typeof IMPORT_OUTCOMES)[number];
+
+/** What a revert (#3111) did with a row the apply wrote. */
+export const IMPORT_REVERT_OUTCOMES = ["reverted", "unchanged", "changed_since_import", "refused"] as const;
+
+export type ImportRevertOutcome = (typeof IMPORT_REVERT_OUTCOMES)[number];
+
+/** The statuses an import may be reverted from: written to, and nobody else's to finish. */
+export const IMPORT_REVERTIBLE_STATUSES: readonly ImportStatus[] = ["applying", "applied", "reverting"];
+
+/** Until when an import can be reverted: {@link IMPORT_REVERTIBLE_MS} after its apply finished, or
+ *  after it was made where its apply never finished. */
+export function importRevertibleUntil(record: { readonly appliedAt: Date | null; readonly createdAt: Date }): Date {
+  return new Date((record.appliedAt ?? record.createdAt).getTime() + IMPORT_REVERTIBLE_MS);
+}
 
 /** A row of each kind as it is written in the file. */
 export const IMPORT_ROW_EXAMPLE: Record<ImportKind, string> = {
@@ -916,6 +940,11 @@ export interface PricePayload {
  */
 export interface ChecklistPayload {
   readonly update: ChecklistUpdate;
+  /** The checklist as the row's write left it, kept by the apply in the writing transaction — what
+   *  a revert (#3111) compares against before it puts the checklist back. */
+  readonly after?: ChecklistState;
+  /** The checklist a `create` row made, kept beside {@link after}. */
+  readonly checklistId?: string;
 }
 
 /** What an `issues` row writes: the body `create_issue` is called with at the apply. */
@@ -970,17 +999,22 @@ export function readChecklistPayload(value: unknown): ChecklistPayload | null {
     isOptional(update.translations, isTranslationWrites) &&
     isOptional(update.type, isChecklistKind);
   if (!common) return null;
+  if (!isOptional(value.after, isChecklistState) || !isOptional(value.checklistId, (id) => typeof id === "string")) return null;
+  const kept = {
+    ...(value.after !== undefined ? { after: value.after as ChecklistState } : {}),
+    ...(typeof value.checklistId === "string" ? { checklistId: value.checklistId } : {}),
+  };
   if (update.kind === "create") {
     if (!(update.issueId === null || typeof update.issueId === "string")) return null;
     if (typeof update.name !== "string" || !isOptional(update.stampIds, isTextList)) return null;
-    return { update: update as unknown as ChecklistUpdate };
+    return { update: update as unknown as ChecklistUpdate, ...kept };
   }
   if (update.kind === "change") {
     if (typeof update.checklistId !== "string") return null;
     if (!isOptional(update.add, isTextList) || !isOptional(update.remove, isTextList) || !isOptional(update.set, isTextList)) return null;
     // A change without the checklist the preview found would be written over whatever is there.
     if (!isChecklistState(update.expect)) return null;
-    return { update: update as unknown as ChecklistUpdate };
+    return { update: update as unknown as ChecklistUpdate, ...kept };
   }
   return null;
 }
@@ -1082,6 +1116,58 @@ export function changedSincePreview(what: string, before: string | null, now: st
   return `${what} held ${said(before)} at the preview and holds ${said(now)} now, so the row was left alone. Preview a new import to decide on what is there now.`;
 }
 
+// -- What a revert does (#3111) -------------------------------------------------------------------
+
+/** What a revert does with a row the apply wrote, from what its target holds now. */
+export type ImportRevertStep = "revert" | "unchanged" | "changed_since_import";
+
+/**
+ * The rule every kind's revert follows (#3111), the apply's turned round. A target that holds again
+ * what it held before the import is `unchanged` — so a row put back before its outcome was recorded
+ * is never put back twice. A target that holds neither that nor what the import wrote has been
+ * **changed since the import**, by the collector or by something else, and is left alone: putting
+ * back the old value would undo work that is not the import's. Only a target still holding what the
+ * import wrote is put back. `original` null is a target that held nothing.
+ */
+export function importRevertStep(target: {
+  readonly now: string | null;
+  readonly written: string;
+  readonly original: string | null;
+}): ImportRevertStep {
+  if (target.now === target.original) return "unchanged";
+  return target.now === target.written ? "revert" : "changed_since_import";
+}
+
+/** {@link importRevertStep} over several values a row wrote together — a stamp's numbers in several
+ *  catalogues: unchanged when all are back, changed when any is neither, put back otherwise. */
+export function importRevertSteps(
+  targets: readonly { readonly now: string | null; readonly written: string; readonly original: string | null }[]
+): ImportRevertStep {
+  if (targets.every((target) => target.now === target.original)) return "unchanged";
+  return targets.every((target) => target.now === target.original || target.now === target.written)
+    ? "revert"
+    : "changed_since_import";
+}
+
+export function changedSinceImport(what: string, written: string | null, now: string | null): string {
+  const said = (value: string | null) => (value === null ? "nothing" : `"${value}"`);
+  return `${what} was set to ${said(written)} by the import and holds ${said(now)} now, so the row was left alone: putting back what was there before would undo a later change.`;
+}
+
+/** The sentence for a row the apply wrote with a build that did not keep what a revert needs. */
+export const IMPORT_ROW_NOT_REVERTIBLE =
+  "This row was applied by an earlier version of Stamporama, which did not keep what a revert needs, so it was left alone. Change it back with its own tool.";
+
+/** The ids of what a row made (#3110), read back off its stored detail — what a revert deletes. */
+export function importMadeIds(detail: string | null): { issueId?: string; stampIds?: string[]; checklistId?: string } {
+  const read = storedDetail(detail);
+  return {
+    ...(typeof read.issueId === "string" ? { issueId: read.issueId } : {}),
+    ...(isTextList(read.stampIds) ? { stampIds: read.stampIds } : {}),
+    ...(typeof read.checklistId === "string" ? { checklistId: read.checklistId } : {}),
+  };
+}
+
 // -- What a row reads back as ---------------------------------------------------------------------
 
 /** A row as the preview leaves it, ready to store. */
@@ -1103,6 +1189,9 @@ export interface StoredImportRow {
   readonly detail: string | null;
   readonly outcome: string | null;
   readonly outcomeReason: string | null;
+  /** What a revert (#3111) did with the row, and why — absent where nothing has read them. */
+  readonly revertOutcome?: string | null;
+  readonly revertReason?: string | null;
 }
 
 function storedDetail(detail: string | null): Record<string, unknown> {
@@ -1134,6 +1223,8 @@ export function importResultLine(row: StoredImportRow): string {
     ...storedDetail(row.detail),
     ...(row.outcome !== null ? { outcome: row.outcome } : {}),
     ...(row.outcomeReason !== null ? { outcomeReason: row.outcomeReason } : {}),
+    ...(row.revertOutcome ? { revertOutcome: row.revertOutcome } : {}),
+    ...(row.revertReason ? { revertReason: row.revertReason } : {}),
   })}\n`;
 }
 
@@ -1197,6 +1288,21 @@ export function importApplyProblem(row: StoredImportRow): ImportApplyProblem {
   };
 }
 
+/** A row the revert did not put back, as an answer lists it (#3111). */
+export interface ImportRevertProblem {
+  readonly line: number;
+  readonly outcome: "changed_since_import" | "refused";
+  readonly reason: string;
+}
+
+export function importRevertProblem(row: StoredImportRow): ImportRevertProblem {
+  return {
+    line: row.line,
+    outcome: row.revertOutcome === "changed_since_import" ? "changed_since_import" : "refused",
+    reason: row.revertReason ?? "",
+  };
+}
+
 // -- What the operations answer -------------------------------------------------------------------
 
 /** What `create_import` answers. */
@@ -1248,6 +1354,28 @@ export interface AgentImportApply {
   readonly remaining: number;
   readonly problemCount: number;
   readonly problems: readonly ImportApplyProblem[];
+  /** Until when `revert_import` can undo what this import wrote (#3111) — once anything is written. */
+  readonly revertibleUntil?: string;
+  readonly resultUrl: string;
+  readonly resultExpiresAt: string;
+}
+
+/** What `revert_import` answers (#3111). */
+export interface AgentImportRevert {
+  readonly importId: string;
+  readonly kind: ImportKind;
+  /** False while written rows are still waiting: call `revert_import` again to go on. */
+  readonly complete: boolean;
+  /** The counts so far over every call, of the rows the apply wrote. */
+  readonly reverted: number;
+  /** Rows whose target already held again what it held before the import. */
+  readonly unchanged: number;
+  readonly changedSinceImport: number;
+  readonly refused: number;
+  /** Written rows no revert has reached yet. */
+  readonly remaining: number;
+  readonly problemCount: number;
+  readonly problems: readonly ImportRevertProblem[];
   readonly resultUrl: string;
   readonly resultExpiresAt: string;
 }

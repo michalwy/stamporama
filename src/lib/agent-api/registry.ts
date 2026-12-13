@@ -271,7 +271,7 @@ import {
   updateChecklistsOperation,
 } from "./operations/checklists";
 import { exportCatalogueOperation } from "./operations/catalogue-export";
-import { applyImportOperation, createImportOperation, previewImportOperation } from "./operations/imports";
+import { applyImportOperation, createImportOperation, previewImportOperation, revertImportOperation } from "./operations/imports";
 import {
   applyStampSizeOperation,
   createSizePresetOperation,
@@ -509,6 +509,7 @@ export const OPERATIONS: readonly Operation[] = [
   createImportOperation,
   previewImportOperation,
   applyImportOperation,
+  revertImportOperation,
   listSizePresetsOperation,
   getStampSizeOperation,
   createSizePresetOperation,

@@ -1265,6 +1265,45 @@ export async function writeStampCatalogNumbers(
   return "written";
 }
 
+/**
+ * A stamp's catalogue numbers put back as a file import's revert finds them recorded (#3111): each
+ * catalogue the row wrote gets the number it had before, and one that had none loses the number the
+ * row gave it. The stamp form's write, as {@link writeStampCatalogNumbers} makes it, and a number
+ * another stamp has taken meanwhile refused naming it, as `update_stamps` refuses it. `unchanged`
+ * when the stamp already holds every number put back.
+ */
+export async function restoreStampCatalogNumbers(
+  context: OperationContext,
+  stampId: string,
+  restore: readonly { readonly catalogVendorId: string; readonly number: string | null }[]
+): Promise<"written" | "unchanged"> {
+  const stamp = await loadStamp(context, stampId);
+  const numbers = new Map(stamp.catalogNumbers.map((row) => [row.catalogVendorId, row.number]));
+  let changed = false;
+  for (const { catalogVendorId, number } of restore) {
+    if (number === null) {
+      if (numbers.delete(catalogVendorId)) changed = true;
+    } else if (numbers.get(catalogVendorId)?.trim() !== number) {
+      numbers.set(catalogVendorId, number);
+      changed = true;
+    }
+  }
+  const back = restore.flatMap(({ catalogVendorId, number }) => (number !== null ? [{ catalogVendorId, number }] : []));
+  if (back.length > 0) {
+    const groups = await findCatalogDuplicatesForStamp(context.ownerId, context.collectionId, stamp.id, back);
+    if (groups.length > 0) throw duplicateCatalogNumbers(groups);
+  }
+  if (!changed) return "unchanged";
+  await updateStampWithCatalog(context.ownerId, stamp.id, {
+    name: stamp.name,
+    issuedYear: stamp.issuedYear,
+    issuedMonth: stamp.issuedMonth,
+    issuedDay: stamp.issuedDay,
+    catalogNumbers: [...numbers].map(([catalogVendorId, number]) => ({ catalogVendorId, number })),
+  });
+  return "written";
+}
+
 export async function updateStampFromParams(
   context: OperationContext,
   params: ParsedParams

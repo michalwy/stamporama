@@ -862,13 +862,7 @@ export async function reorderChecklistStamps(
     where: { checklistId },
     select: { stampId: true, sortOrder: true },
   });
-  const own = new Set(members.map((m) => m.stampId));
-  const named = stampIds.filter((id, i) => own.has(id) && stampIds.indexOf(id) === i);
-  const namedSet = new Set(named);
-  const ordered = [
-    ...named,
-    ...orderedChecklistStampIds(members).filter((id) => !namedSet.has(id)),
-  ];
+  const ordered = checklistOrderOf(members, stampIds);
   await prisma.$transaction([
     prisma.checklist.update({ where: { id: checklistId }, data: { ownOrder: true } }),
     ...ordered.map((stampId, i) =>
@@ -878,6 +872,35 @@ export async function reorderChecklistStamps(
       })
     ),
   ]);
+}
+
+/** The stamps named first, in the order given, then the rest in the order they had. */
+function checklistOrderOf(members: readonly { stampId: string; sortOrder: number }[], stampIds: readonly string[]): string[] {
+  const own = new Set(members.map((m) => m.stampId));
+  const named = stampIds.filter((id, i) => own.has(id) && stampIds.indexOf(id) === i);
+  const namedSet = new Set(named);
+  return [...named, ...orderedChecklistStampIds(members).filter((id) => !namedSet.has(id))];
+}
+
+/**
+ * {@link reorderChecklistStamps}' write inside a caller's transaction: the stamps named take the
+ * first places in the order given, the rest follow in the order they had, and the checklist keeps an
+ * order of its own from here on. The many-checklists core uses it to put a file import's checklist
+ * back in the order it had (#3111).
+ */
+export async function reorderChecklistStampsIn(tx: DbTransaction, checklistId: string, stampIds: readonly string[]): Promise<void> {
+  const members = await tx.checklistStamp.findMany({
+    where: { checklistId },
+    select: { stampId: true, sortOrder: true },
+  });
+  const ordered = checklistOrderOf(members, stampIds);
+  await tx.checklist.update({ where: { id: checklistId }, data: { ownOrder: true } });
+  for (const [i, stampId] of ordered.entries()) {
+    await tx.checklistStamp.update({
+      where: { checklistId_stampId: { checklistId, stampId } },
+      data: { sortOrder: i },
+    });
+  }
 }
 
 /**

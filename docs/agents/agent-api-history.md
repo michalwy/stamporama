@@ -4527,3 +4527,48 @@ little over a second, and the apply writes about 175 a second, so 10,000 rows we
 Both kinds keep the 10,000 rows of the first three: the preview is far from its limit, and the
 apply is bounded a call whatever the file's length. An issue's line may be 10,000 characters, for a
 row that lists its numbers one by one.
+
+## Undoing a file import (#3111)
+
+**The owner's two decisions (2026-12-13, on decision cards in the project conversation, recorded
+in #3111).** An applied import stays revertible for **seven days**, and its record is then deleted;
+the thread had proposed thirty. And a revert is **whole**: it may delete what the import created —
+issues, stamps, checklists — **but never anything that has since gained copies**; such a row is
+refused and reported. Deleting rows the import itself created is that decision, not a destructive
+migration: the migration only adds three nullable columns.
+
+**Why the last line goes first.** Rows are applied in the order of the file and a later row sees
+what an earlier one wrote — a run renumbered from its far end, a Colnect ID freed by one row and
+taken by the next. Undone the other way round, every row finds its target as its own write left
+it, unless something else has touched it since.
+
+**Why a target that is neither value is left alone.** It is the apply's `changed_since_preview`
+turned round: the import's record says what it wrote and what was there before, and a third value
+is somebody's later work — putting the old value back would undo it. The rule is pure
+(`importRevertStep`), with the apply's: a target already as before is `unchanged`, so a row put
+back before its outcome was recorded is never put back twice.
+
+**Why "gained copies" reads as `delete_stamp`'s whole list.** A created stamp is deleted by the
+stamp delete dialog's own write, which only `variant-tree.ts` may reach, and that module refuses a
+stamp anything names — copies, offers, wants, auction lot lines, price observations, trade lines,
+variants. Copies are the case the owner named; the others are the same kind of later work, and an
+agent never takes a record with a stamp (the collector's decision of 2026-10-24). The issue's row
+is then refused **whole**: no stamp of it is deleted until every stamp may be, so a half-reverted
+issue never exists. An issue that holds a stamp the import did not create, or whose stamp is filed
+under another issue too, is `changed_since_import` — deleting it would take that work along.
+
+**Why a checklist keeps its `after`.** A created checklist must be deleted only while it is the
+one the import made, and a changed one put back only while it is as the import left it; neither
+can be told from the preview's `expect`, which is the state **before**. The apply now reads the
+checklist inside the writing transaction and stores it in the row's payload with the outcome
+(`recordAgentImportOutcome`'s `payload`). Rows applied before that carry none and are refused. The
+put-back goes through the core with `expect` = that `after`, so a race with the collector is the
+core's own `changed` refusal; and since a `set` keeps the places of stamps that stay, the entry
+also names the **order** to restore (`ChecklistChangeUpdate.order`, `reorderChecklistStampsIn` —
+the editor's drag, which gives the checklist an order of its own).
+
+**Why the apply stops once a revert starts.** An import still `applying` may be reverted — an
+agent that sees a bad first call should not have to finish writing to undo it — and an apply call
+after that would write rows the revert has already passed. `reverting` and `reverted` refuse both
+`preview_import` and `apply_import`.
+
