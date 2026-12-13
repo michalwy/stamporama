@@ -363,6 +363,17 @@ const PIECE_NAV_BTN: CSSProperties = {
   cursor: "pointer",
 };
 
+/**
+ * How much of the dialog the column **beside the piece** takes on every identification step
+ * (#3195), measured from the piece's right edge to the dialog's: the gap, the column and its
+ * padding. The tile dialog (*It could be*, *Just identified*, the copy picker) and *Set condition*
+ * both draw from it, so stepping from one to the other leaves the picture where it was. The
+ * viewer gives way first on a small window, down to `IDENTIFY_PIECE_MIN_WIDTH`.
+ */
+export const IDENTIFY_SIDE_COLUMN_WIDTH = "50rem";
+/** The narrowest the piece's viewer gets beside that column before the column gives way. */
+export const IDENTIFY_PIECE_MIN_WIDTH = "16rem";
+
 export function IdentifiedPieceAside({
   collectionId,
   pieces,

@@ -84,7 +84,12 @@ import {
   type PieceWay,
 } from "@/lib/tile-own-way";
 import { IntakeCatalogValueField } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-catalog-value";
-import { IdentifiedPieceAside, type IdentifiedPiece } from "./tile-zoom-view";
+import {
+  IDENTIFY_PIECE_MIN_WIDTH,
+  IDENTIFY_SIDE_COLUMN_WIDTH,
+  IdentifiedPieceAside,
+  type IdentifiedPiece,
+} from "./tile-zoom-view";
 import {
   componentIdAt,
   IdentifiedPieceFigure,
@@ -1818,7 +1823,7 @@ function IntakeConditionDialog({
       maxWidth={pieceAside ? DIALOG_MAX_WIDTH : FORM_DIALOG_COLUMNS_WIDTH}
       height={pieceAside ? DIALOG_MAX_HEIGHT : undefined}
       aside={pieceAside}
-      asideWidth="max(16rem, 100% - 50rem)"
+      asideWidth={`max(${IDENTIFY_PIECE_MIN_WIDTH}, 100% - ${IDENTIFY_SIDE_COLUMN_WIDTH})`}
     >
       <form
         style={{
