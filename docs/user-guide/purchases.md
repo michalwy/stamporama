@@ -2532,7 +2532,8 @@ long after identification.
   the older-edition marker and the figure — with **Use**, which types it into the field. Beside it,
   **All values on file · N** opens a list of every catalogue value recorded for the stamp: those for
   the condition you picked first, then other conditions, certificates and formats, from every
-  catalogue and edition, older editions marked. Each has **Use** too. The list keeps one size and
+  catalogue and edition, older editions marked. Rows from your primary catalogue's **current
+  edition** — the one the field writes to — are highlighted and tagged **current**. Each has **Use** too. The list keeps one size and
   scrolls inside; Escape or a click elsewhere closes it.
   - **Use** only fills the field — you can still change the figure, and nothing is saved until you
     confirm the step. It always lands in your primary catalogue's latest edition, for the condition

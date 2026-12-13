@@ -27,6 +27,10 @@ import type { CatalogPriceMark } from "@/lib/catalog-price-mark";
  * latest edition, at the single). A figure in another currency is shown without *Use*
  * (`canUseValueOnFile`).
  *
+ * **The primary catalogue's current edition stands out** (#3198): its rows — the edition the field
+ * writes to — are tinted, carry an accent edge and a *current* tag by the year, so among older
+ * editions and other catalogues the one that counts is found without reading the years.
+ *
  * The popover is an **escape layer** of its own (#1733's reason): it opens over the Set condition
  * dialog, so Escape closes it alone and the dialog needs to know nothing about it.
  */
@@ -94,6 +98,27 @@ const SECTION_TD: React.CSSProperties = {
   color: "var(--color-text-muted)",
 };
 
+const CURRENT_ROW: React.CSSProperties = {
+  background: "color-mix(in srgb, var(--color-accent) 10%, transparent)",
+};
+
+const CURRENT_FIRST_CELL: React.CSSProperties = {
+  boxShadow: "inset 3px 0 0 var(--color-accent)",
+  fontWeight: 600,
+};
+
+const CURRENT_TAG: React.CSSProperties = {
+  padding: "0 0.375rem",
+  border: "1px solid color-mix(in srgb, var(--color-accent) 45%, transparent)",
+  borderRadius: "999px",
+  color: "var(--color-accent)",
+  fontSize: "0.625rem",
+  fontWeight: 700,
+  textTransform: "uppercase",
+  letterSpacing: "0.04em",
+  lineHeight: 1.5,
+};
+
 function shown(v: { price: string; mark: CatalogPriceMark | null; currency: string }): string {
   return v.mark ? v.price : `${v.price} ${v.currency}`;
 }
@@ -102,6 +127,7 @@ export function IntakeCatalogValuesOnFile({
   values,
   previous,
   primaryCatalogNameId,
+  currentEditionYear,
   currency,
   subject,
   conditionChosen,
@@ -113,6 +139,8 @@ export function IntakeCatalogValuesOnFile({
   /** The primary catalogue's newest earlier edition on the same axes, or null. */
   previous: PreviousEditionValue | null;
   primaryCatalogNameId: string;
+  /** The primary catalogue's current edition — the one the field writes to; its rows are highlighted. */
+  currentEditionYear: number;
   /** The field's currency — the primary catalogue's. */
   currency: string;
   /** The chosen condition × certificate as chips, for the first section's heading. */
@@ -182,6 +210,7 @@ export function IntakeCatalogValuesOnFile({
           anchor={triggerRef}
           same={same}
           other={other}
+          isCurrent={(v) => v.catalogNameId === primaryCatalogNameId && v.editionYear === currentEditionYear}
           currency={currency}
           subject={subject}
           conditionChosen={conditionChosen}
@@ -201,6 +230,7 @@ function ValuesOnFilePopover({
   anchor,
   same,
   other,
+  isCurrent,
   currency,
   subject,
   conditionChosen,
@@ -211,6 +241,8 @@ function ValuesOnFilePopover({
   anchor: React.RefObject<HTMLButtonElement | null>;
   same: ValueOnFile[];
   other: ValueOnFile[];
+  /** The primary catalogue's current edition (#3198): highlighted. */
+  isCurrent: (v: ValueOnFile) => boolean;
   currency: string;
   subject: React.ReactNode;
   conditionChosen: boolean;
@@ -241,38 +273,55 @@ function ValuesOnFilePopover({
 
   if (typeof document === "undefined") return null;
 
-  const row = (v: ValueOnFile, i: number) => (
-    <tr key={i} style={{ color: v.sameAxes ? "var(--color-text-primary)" : "var(--color-text-secondary)" }}>
-      <td style={{ ...TD, paddingLeft: "1rem", whiteSpace: "normal" }}>{v.catalogLabel}</td>
-      <td style={TD}>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
-          {v.editionYear}
-          {v.olderEdition && <StalePriceIcon />}
-        </span>
-      </td>
-      <td style={TD}>
-        {v.conditionAbbreviation}
-        {v.certificateStatusName ? ` · ${v.certificateStatusName}` : ""}
-        {v.formatAbbreviation ? ` · ${v.formatAbbreviation}` : ""}
-      </td>
-      <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{shown(v)}</td>
-      <td style={{ ...TD, paddingRight: "1rem", textAlign: "right", width: "1%" }}>
-        {canUseValueOnFile(v, currency) ? (
-          <button
-            type="button"
-            disabled={!canUse}
-            onClick={() => onUse(v.price)}
-            title={`Type ${shown(v)} into Catalog value`}
-            style={{ ...USE_BUTTON, ...(canUse ? null : { opacity: 0.5, cursor: "default" }) }}
-          >
-            Use
-          </button>
-        ) : (
-          <span style={{ fontSize: "0.6875rem", color: "var(--color-text-muted)" }}>other currency</span>
-        )}
-      </td>
-    </tr>
-  );
+  const row = (v: ValueOnFile, i: number) => {
+    const current = isCurrent(v);
+    return (
+      <tr
+        key={i}
+        data-current-edition={current || undefined}
+        style={{
+          color: current || v.sameAxes ? "var(--color-text-primary)" : "var(--color-text-secondary)",
+          ...(current ? CURRENT_ROW : null),
+        }}
+      >
+        <td style={{ ...TD, paddingLeft: "1rem", whiteSpace: "normal", ...(current ? CURRENT_FIRST_CELL : null) }}>
+          {v.catalogLabel}
+        </td>
+        <td style={TD}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+            <span style={current ? { fontWeight: 600 } : undefined}>{v.editionYear}</span>
+            {v.olderEdition && <StalePriceIcon />}
+            {current && (
+              <span style={CURRENT_TAG} title="The primary catalogue's current edition: Catalog value writes here">
+                current
+              </span>
+            )}
+          </span>
+        </td>
+        <td style={TD}>
+          {v.conditionAbbreviation}
+          {v.certificateStatusName ? ` · ${v.certificateStatusName}` : ""}
+          {v.formatAbbreviation ? ` · ${v.formatAbbreviation}` : ""}
+        </td>
+        <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{shown(v)}</td>
+        <td style={{ ...TD, paddingRight: "1rem", textAlign: "right", width: "1%" }}>
+          {canUseValueOnFile(v, currency) ? (
+            <button
+              type="button"
+              disabled={!canUse}
+              onClick={() => onUse(v.price)}
+              title={`Type ${shown(v)} into Catalog value`}
+              style={{ ...USE_BUTTON, ...(canUse ? null : { opacity: 0.5, cursor: "default" }) }}
+            >
+              Use
+            </button>
+          ) : (
+            <span style={{ fontSize: "0.6875rem", color: "var(--color-text-muted)" }}>other currency</span>
+          )}
+        </td>
+      </tr>
+    );
+  };
 
   return createPortal(
     <div
