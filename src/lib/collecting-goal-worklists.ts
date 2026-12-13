@@ -332,16 +332,24 @@ export async function getStackGoalBests(
     const stampIds = new Set(stack.itemIds.flatMap((id) => stampOf.get(id) ?? []));
     const bests: StackGoalBest[] = [];
     for (const goal of reading.goals) {
-      // The copies of the stack as this goal holds them, at the finest position of their stamp.
-      const copies = new Map<string, GoalHeldCopy>();
+      // The copies of the stack as this goal holds them, at the finest position of their stamp —
+      // in each format row apart (#3173): copies of two rows are never compared.
+      const byRow = new Map<string | null, Map<string, GoalHeldCopy>>();
       for (const stampId of stampIds) {
         const positionId = reading.byStamp.get(stampId)?.find((c) => c.goalId === goal.id)?.positionIds[0];
         if (!positionId) continue;
-        for (const copy of reading.positions.get(goal.id)?.get(positionId)?.copies ?? []) {
-          if (inStack.has(copy.itemId)) copies.set(copy.itemId, copy);
+        for (const rowReading of reading.positions.get(goal.id)?.get(positionId) ?? []) {
+          let copies = byRow.get(rowReading.rowId);
+          if (!copies) {
+            copies = new Map();
+            byRow.set(rowReading.rowId, copies);
+          }
+          for (const copy of rowReading.copies) {
+            if (inStack.has(copy.itemId)) copies.set(copy.itemId, copy);
+          }
         }
       }
-      const best = rankedBest(goal.standard, [...copies.values()]);
+      const best = [...byRow.values()].flatMap((copies) => rankedBest(goal.standard, [...copies.values()]));
       if (best.length > 0) {
         bests.push({ goal: { id: goal.id, name: goal.name }, itemIds: best.map((c) => c.itemId) });
       }

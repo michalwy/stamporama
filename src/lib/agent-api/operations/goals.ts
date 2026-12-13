@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "../../db";
 import { listCollectingGoals } from "../../collecting-goals";
-import { goalLineReadings, goalLineText } from "../../collecting-goal-line-rules";
+import { goalLineReadings, goalLineText, hintFormatNames } from "../../collecting-goal-line-rules";
 import type { GoalLine } from "../../collecting-goal-line-rules";
 import { GOAL_FILTER_STATUSES, asGoalFilterStatus } from "../../collecting-goal-mark-rules";
 import { getGoalMarks, getGoalPositionMarks, getIntakeGoalHints } from "../../collecting-goal-reads";
@@ -20,9 +20,13 @@ import {
   goalMatch,
   goalMatchGoal,
   goalPosition,
+  goalRowName,
   goalToCertify,
+  markSpeaksForCopy,
+  resolveGoalRow,
   stampGoal,
 } from "../goal-reads";
+import type { GoalFormatRow } from "../../collecting-goal-format-rules";
 import type {
   AgentCopyGoal,
   AgentGoalMatch,
@@ -105,10 +109,11 @@ export function goalNamesOf(vocabulary: CollectionVocabulary): GoalNames {
   };
 }
 
-/** What the active goals say of a page of stamps, told for a stamp or for one of its copies. */
+/** What the active goals say of a page of stamps, told for a stamp or for one of its copies — a
+ *  copy hears only the format row its own format is in (#3173). */
 export interface GoalSayings {
   forStamp(stampId: string): AgentStampGoal[];
-  forCopy(copy: { readonly id: string; readonly stampId: string }): AgentCopyGoal[];
+  forCopy(copy: { readonly id: string; readonly stampId: string; readonly formatId: string | null }): AgentCopyGoal[];
 }
 
 const NO_SAYINGS: GoalSayings = { forStamp: () => [], forCopy: () => [] };
@@ -131,7 +136,10 @@ export async function loadGoalSayings(
   const resolved = names ?? (await loadGoalNames(context.collectionId));
   return {
     forStamp: (stampId) => (marks.byStamp[stampId] ?? []).map((mark) => stampGoal(stampId, mark, resolved)),
-    forCopy: (copy) => (marks.byStamp[copy.stampId] ?? []).map((mark) => copyGoal(copy, mark, resolved)),
+    forCopy: (copy) =>
+      (marks.byStamp[copy.stampId] ?? [])
+        .filter((mark) => markSpeaksForCopy(mark, copy.formatId))
+        .map((mark) => copyGoal(copy, mark, resolved)),
   };
 }
 
@@ -147,12 +155,12 @@ export async function loadGoalSayings(
 export async function resolveGoal(
   context: OperationContext,
   value: string
-): Promise<{ id: string; name: string; paused: boolean } | null> {
+): Promise<{ id: string; name: string; paused: boolean; formats: GoalFormatRow[] | null } | null> {
   const goals = await listCollectingGoals(context.ownerId, context.collectionId);
   if (goals.length === 0) return null;
   const id = resolveVocabularyValue(value, goals, { vocabulary: "collecting goal", parameter: "goal" });
   const goal = goals.find((entry) => entry.id === id)!;
-  return { id: goal.id, name: goal.name, paused: goal.paused };
+  return { id: goal.id, name: goal.name, paused: goal.paused, formats: goal.formats };
 }
 
 // ── list_goal_positions ──────────────────────────────────────────────────────
@@ -164,6 +172,8 @@ export interface AgentGoalPositionsResponse extends ListResponse<AgentGoalPositi
   readonly goal?: string;
   /** The goal is paused: it is kept and silent everywhere else, and still answers here. */
   readonly paused?: true;
+  /** The format row read, by name, on a goal that collects by format (#3173). */
+  readonly format?: string;
   /** The currency every threshold and value on a row is in. */
   readonly baseCurrency: string;
 }
@@ -180,9 +190,15 @@ export async function readGoalPositions(
     return { baseCurrency, ...listResponse([], 0, window) };
   }
 
-  // The Stamps list under its Goal filter (#3128): the list the board's figure opens, in its order.
-  const filter: StampListFilterOpts = { goal: { goalId: goal.id, status } };
-  const [page, total, labelling, header, names] = await Promise.all([
+  const names = await loadGoalNames(context.collectionId);
+  const row = resolveGoalRow(goal, optionalString(params, "format"), names.formats);
+
+  // The Stamps list under its Goal filter (#3128): the list the board's figure opens, in its order —
+  // in the format row asked (#3173).
+  const filter: StampListFilterOpts = {
+    goal: { goalId: goal.id, status, ...(row ? { row: row.id } : {}) },
+  };
+  const [page, total, labelling, header] = await Promise.all([
     listStampsPaginated(context.ownerId, context.collectionId, {
       ...filter,
       offset: window.offset,
@@ -191,7 +207,6 @@ export async function readGoalPositions(
     countStamps(context.ownerId, context.collectionId, filter),
     loadCatalogLabelling(context.collectionId),
     loadCollectionHeader(context),
-    loadGoalNames(context.collectionId),
   ]);
   const read = await getGoalPositionMarks(
     context.ownerId,
@@ -203,10 +218,11 @@ export async function readGoalPositions(
     goalId: goal.id,
     goal: goal.name,
     ...(goal.paused ? { paused: true as const } : {}),
+    ...(row ? { format: goalRowName(row, names.formats) } : {}),
     baseCurrency: header.baseCurrency,
     ...listResponse(
       page.items.map((stamp) => {
-        const position = read.marks.get(stamp.id);
+        const position = read.marks.get(stamp.id)?.find((m) => m.reading.rowId === (row?.id ?? null));
         const issue = stamp.issues[0];
         return goalPosition(
           {
@@ -264,11 +280,19 @@ export const listGoalPositionsOperation: Operation = {
         "Which positions to list. `missing`: nothing that counts is held in the collection. `below_line`: held, in a condition under the preset's good-enough line. `without_certificate`: held, and the stamp's value in that condition calls for a certificate the copy lacks. `fine`: held and asking for nothing — or marked keep this one. `any`: every position, each with its own status.",
       values: GOAL_FILTER_STATUSES,
     },
+    {
+      name: "format",
+      in: "query",
+      type: "string",
+      required: false,
+      description:
+        "For a goal that collects by format (`formats` on the goal in `get_collection_vocabulary`): which format row to read — its name there, or any format in it (`(single)` is the single). Each row is a position of its own for every stamp, read from the copies in its formats only. Required when the goal has two or more rows; refused on a goal that collects any format.",
+    },
   ],
   result: {
     kind: "list",
     description:
-      "One row per position, in the Stamps list's order (by date of issue, then by the leading catalogue's number); `total` is how many positions read the status asked — the figure the goal's board shows. The answer names its goal (`goalId`, `goal`; `paused: true` on a paused one) and the `baseCurrency` its values are in; a collection with no goals at all answers an empty list and names none. Each row is the stamp — `stampId`, `stampNo`, its name, `catalogNumbers`, `area`, `issue` — with its `status` and `held`: every copy held **in the collection** for the position, oldest first, each with `copyId`, `itemNo`, `condition`, `certificate` (absent with none), `format` (absent on a single), `serves: true` on the copy the status is read from, `keepThisOne: true` on a copy the collector marked so, `offList: true` on a copy whose condition the goal's preset does not list (held, and not counted by this goal), and its own `stampId` when it is a variant filed under the position's stamp. `held` is empty on a missing position; a copy that is for sale only, or still on its way, is not held in the collection and is not here — `list_holdings` with `stamp_id` shows those. `lookingFor` names the conditions the goal is looking for, best first: on a missing position those on or above the good-enough line, on a held one those in a higher tier than the copy held; absent when nothing is looked for. `certificate` is what the ladder asks of the serving copy: `state` (`met`, `unmet`, or `not_checked` when the stamp has no catalogue price in that condition, so no threshold could be compared), the `accepted` certificate statuses, the `fromValue` threshold reached and the `value` compared with it; absent where nothing is asked.",
+      "One row per position, in the Stamps list's order (by date of issue, then by the leading catalogue's number); `total` is how many positions read the status asked — the figure the goal's board shows, or that row's share of it on a goal that collects by format. The answer names its goal (`goalId`, `goal`; `paused: true` on a paused one; `format`, the row read, on a goal that collects by format) and the `baseCurrency` its values are in; a collection with no goals at all answers an empty list and names none. Each row is the stamp — `stampId`, `stampNo`, its name, `catalogNumbers`, `area`, `issue` — with its `status` and `held`: every copy held **in the collection** for the position, oldest first, each with `copyId`, `itemNo`, `condition`, `certificate` (absent with none), `format` (absent on a single), `serves: true` on the copy the status is read from, `keepThisOne: true` on a copy the collector marked so, `offList: true` on a copy whose condition the goal's preset does not list (held, and not counted by this goal), and its own `stampId` when it is a variant filed under the position's stamp. `held` is empty on a missing position; a copy that is for sale only, or still on its way, is not held in the collection and is not here — `list_holdings` with `stamp_id` shows those. `lookingFor` names the conditions the goal is looking for, best first: on a missing position those on or above the good-enough line, on a held one those in a higher tier than the copy held; absent when nothing is looked for. `certificate` is what the ladder asks of the serving copy: `state` (`met`, `unmet`, or `not_checked` when the stamp has no catalogue price in that condition, so no threshold could be compared), the `accepted` certificate statuses, the `fromValue` threshold reached and the `value` compared with it; absent where nothing is asked.",
   },
   handler: async (context, params) => readGoalPositions(context, params),
 };
@@ -475,6 +499,7 @@ export async function readGoalMatches(
     certificateStatus: nameOf(names.certificateStatuses),
     amount: (value: number) => `${generatedAmount(roundAmount(value))} ${hints.baseCurrency}`,
     itemNo: (itemNo: number) => formatItemNo(itemNo),
+    ...hintFormatNames(hints),
   };
   const condition = nameOf(names.conditions)(conditionId);
   const certificate =

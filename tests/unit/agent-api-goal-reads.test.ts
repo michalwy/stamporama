@@ -37,6 +37,8 @@ const mark = (over: Partial<GoalMarkRow> = {}): GoalMarkRow => ({
   goalId: "goal-1",
   goalName: "Poland",
   positionId: "stamp-1",
+  rowName: null,
+  rowFormatIds: null,
   status: "below_line",
   servingItemId: "copy-1",
   servingItemNo: 12,
@@ -322,6 +324,9 @@ describe("a match answer", () => {
     action: null,
     keepMineItemId: null,
     worsens: null,
+    rowId: null,
+    collectedRowIds: [],
+    collectedElsewhere: false,
     ...over,
   });
   const reading = (verdict: GoalLineReading["verdict"], over: Partial<GoalHint> = {}, value: number | null = null): GoalLineReading => ({

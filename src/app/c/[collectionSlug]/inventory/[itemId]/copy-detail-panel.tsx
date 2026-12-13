@@ -350,7 +350,7 @@ export function CopyDetailPanel({
           )}
           {/* Where its stamp stands in the collecting goals, ringed when this copy is the one a
               goal reads (#3128). */}
-          <GoalMark collectionId={collectionId} stampId={item.stampId} itemId={item.id} />
+          <GoalMark collectionId={collectionId} stampId={item.stampId} itemId={item.id} formatId={item.formatId} />
           {item.forSale && <StateChip label="For sale" token="disposition-sale" />}
           {item.forTrade && <StateChip label="For trade" token="disposition-trade" />}
           <StateChip

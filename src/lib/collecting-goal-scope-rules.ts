@@ -8,6 +8,7 @@
 // outside every span, matching only a line that names no years.
 
 import { CHECKLIST_KINDS, isChecklistKind, type ChecklistKind } from "./checklist-kind";
+import { lineFormatRows, type FormatRowId, type GoalFormats } from "./collecting-goal-format-rules";
 import { areaSubtreeIds } from "./copies-list-url";
 import {
   readYearSelection,
@@ -29,11 +30,19 @@ export interface GoalScopeLine {
   except: boolean;
   /** The line's own choice of checklist kinds; null is *as the goal*. Never set on an *except* line. */
   checklistKinds: readonly ChecklistKind[] | null;
+  /**
+   * The line's own choice of the goal's format rows (#3173): which of them apply to the stamps it
+   * holds; null (or absent) is *as the goal* — every row. Read only while the goal has rows, and
+   * never set on an *except* line.
+   */
+  formatRowIds?: readonly string[] | null;
 }
 
-/** A goal's scope: the kinds of checklists it counts, and its lines. */
+/** A goal's scope: the kinds of checklists it counts, its formats, and its lines. */
 export interface GoalScope {
   checklistKinds: readonly ChecklistKind[];
+  /** The goal's formats (#3173): null (or absent) is *Any format*. */
+  formats?: GoalFormats;
   lines: readonly GoalScopeLine[];
 }
 
@@ -46,6 +55,8 @@ export interface ScopeStamp {
 /** A scope whose lines have been resolved against the area tree once, for many stamps. */
 export interface ResolvedGoalScope {
   checklistKinds: readonly ChecklistKind[];
+  /** The goal's formats; null is *Any format*. */
+  formats: GoalFormats;
   lines: readonly (GoalScopeLine & { subtree: ReadonlySet<string> })[];
 }
 
@@ -57,6 +68,7 @@ export function resolveGoalScope(
   const subtrees = new Map<string, ReadonlySet<string>>();
   return {
     checklistKinds: scope.checklistKinds,
+    formats: scope.formats ?? null,
     lines: scope.lines.map((line) => {
       let subtree = subtrees.get(line.areaId);
       if (!subtree) {
@@ -103,6 +115,25 @@ export function checklistKindsFor(scope: ResolvedGoalScope, stamp: ScopeStamp): 
     for (const kind of line.checklistKinds ?? scope.checklistKinds) kinds.add(kind);
   }
   return CHECKLIST_KINDS.filter((kind) => kinds.has(kind));
+}
+
+/**
+ * The format rows that apply to a stamp in the goal (#3173) — empty when the stamp is outside it,
+ * `[null]` — the one position — under *Any format*.
+ *
+ * As with the checklist kinds, each line the stamp is inside speaks for itself — its own choice of
+ * the goal's rows, or every row where it has none — and **several matching lines add up**; an
+ * *except* line removes the stamp whole. In the goal's row order.
+ */
+export function formatRowsFor(scope: ResolvedGoalScope, stamp: ScopeStamp): FormatRowId[] {
+  const rows = new Set<FormatRowId>();
+  for (const line of scope.lines) {
+    if (!lineHolds(line, stamp)) continue;
+    if (line.except) return [];
+    for (const row of lineFormatRows(scope.formats, line.formatRowIds ?? null)) rows.add(row);
+  }
+  if (scope.formats === null) return rows.size > 0 ? [null] : [];
+  return scope.formats.filter((row) => rows.has(row.id)).map((row) => row.id);
 }
 
 /** Every kind some line of the goal counts — the checklists worth reading for it at all. */
@@ -168,6 +199,9 @@ export function normalizeScopeLine(line: {
   yearTo: number | null;
   except: boolean;
   checklistKinds: readonly string[] | null;
+  /** Which of the goal's format rows the line asks for, as row positions or ids the caller resolves;
+   *  null is *as the goal*. */
+  formatRowIds?: readonly string[] | null;
 }): GoalScopeLine {
   if (!line.areaId) throw new GoalScopeError("A scope line needs an area.");
   if (!isScopeYear(line.yearFrom) || !isScopeYear(line.yearTo)) {
@@ -180,12 +214,20 @@ export function normalizeScopeLine(line: {
   if (line.except && line.checklistKinds !== null) {
     throw new GoalScopeError("An except line has no checklist choice of its own.");
   }
+  const formatRowIds = line.formatRowIds ?? null;
+  if (line.except && formatRowIds !== null) {
+    throw new GoalScopeError("An except line has no format choice of its own.");
+  }
+  if (formatRowIds !== null && formatRowIds.length === 0) {
+    throw new GoalScopeError("A line's own formats need at least one of the goal's format rows.");
+  }
   return {
     areaId: line.areaId,
     yearFrom,
     yearTo,
     except: line.except,
     checklistKinds: line.checklistKinds === null ? null : normalizeChecklistKinds(line.checklistKinds),
+    formatRowIds: formatRowIds === null ? null : [...new Set(formatRowIds)],
   };
 }
 

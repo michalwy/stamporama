@@ -4,6 +4,7 @@ import {
   type GoalHint,
   type GoalHintNames,
 } from "./collecting-goal-hint-rules";
+import { SINGLE_FORMAT_NAME } from "./collecting-goal-format-rules";
 import type { IntakeGoalHints } from "./collecting-goal-reads";
 
 // What a collecting goal says about a **line** that is not a copy yet (#3130; ADR-0087): a line of
@@ -37,9 +38,18 @@ export interface GoalLine {
  * - `same` — the same tier as the copy held;
  * - `worse` — the copy held ranks above it;
  * - `not_compared` — the line's condition or the held copy's is off the goal's list, the formats
- *   differ, or the held copy is not settled between several stamps.
+ *   differ, or the held copy is not settled between several stamps;
+ * - `not_collected` — the goal has format rows and the line's format is in none that applies to the
+ *   stamp (#3173): the goal does not collect the stamp in that format.
  */
-export type GoalLineVerdict = "fills" | "better" | "kept" | "same" | "worse" | "not_compared";
+export type GoalLineVerdict =
+  | "fills"
+  | "better"
+  | "kept"
+  | "same"
+  | "worse"
+  | "not_compared"
+  | "not_collected";
 
 /** The goal's certificate requirement at the line's value, against what the line states. */
 export type GoalLineCertificate = "none" | "met" | "unmet" | "not_checked";
@@ -65,6 +75,7 @@ const VERDICT: Record<GoalHint["kind"], GoalLineVerdict> = {
   not_comparable: "not_compared",
   // A line read here always has a condition; kept for the type's sake.
   no_condition: "not_compared",
+  format_not_collected: "not_collected",
 };
 
 /**
@@ -96,6 +107,7 @@ export function goalLineReadings(
       },
       // Nothing is replaced from a line, so no held copy is offered for it.
       held: entry.copies.map((copy) => ({ ...copy, replaceable: false })),
+      rows: entry.rows,
     });
     const certificate: GoalLineCertificate =
       hint.certificate.kind === "required"
@@ -115,6 +127,26 @@ export function goalLineReadings(
     });
   }
   return out;
+}
+
+/**
+ * The names a hint's format sentence is written with (#3173), out of the read: a format by the
+ * collection's name for it (`Single` for the single), a goal's row by its short name (`Pair`). The
+ * intake hint and the lines' marks take the same, so a sentence reads the same on every screen.
+ */
+export function hintFormatNames(
+  hints: Pick<IntakeGoalHints, "formatNames" | "goals">
+): Required<Pick<GoalHintNames, "format" | "formatRow">> {
+  return {
+    format: (formatId) => (formatId === null ? SINGLE_FORMAT_NAME : (hints.formatNames[formatId] ?? "this format")),
+    formatRow: (rowId) => {
+      for (const goal of hints.goals) {
+        const name = goal.rowNames[rowId];
+        if (name) return name;
+      }
+      return "another format";
+    },
+  };
 }
 
 /** A line as a row holds it: the condition is null while the line is not settled (#1623). */
@@ -143,7 +175,15 @@ export function goalLineAnswer(
 }
 
 /** Loudest first: what is worth acting on before what merely informs. */
-const VERDICT_ORDER: readonly GoalLineVerdict[] = ["fills", "better", "not_compared", "same", "kept", "worse"];
+const VERDICT_ORDER: readonly GoalLineVerdict[] = [
+  "fills",
+  "better",
+  "not_compared",
+  "same",
+  "kept",
+  "worse",
+  "not_collected",
+];
 const CERTIFICATE_ORDER: readonly GoalLineCertificate[] = ["unmet", "not_checked", "met", "none"];
 
 /**
@@ -186,6 +226,9 @@ export function goalLineChipText(reading: GoalLineReading): string {
       break;
     case "not_compared":
       text = reading.hint.reason === "off_list_incoming" ? "Off list" : "Compare";
+      break;
+    case "not_collected":
+      text = "Not this format";
       break;
   }
   if (reading.certificate === "unmet") text += " · cert. needed";

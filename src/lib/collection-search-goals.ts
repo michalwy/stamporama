@@ -69,7 +69,9 @@ export async function loadSearchStampGoals(
     out.set(
       stampId,
       phoneGoalSections(marks, rules, names).map((section) => ({
-        goalName: section.goalName,
+        // A goal collecting by format speaks once per row (#3173); the row rides on the name, so an
+        // extension that knows no rows still tells them apart.
+        goalName: section.rowName ? `${section.goalName} · ${section.rowName}` : section.goalName,
         status: section.status,
         headline: section.headline,
         lines: section.lines,

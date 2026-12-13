@@ -239,7 +239,12 @@ export default async function PhoneStampPage({ params }: PhoneStampPageProps) {
               const tone = GOAL_STATUS_CHIP[goal.status];
               return (
                 <>
-                  <span style={{ ...PLAIN, fontWeight: 600 }}>{goal.goalName}</span>
+                  <span style={{ ...PLAIN, fontWeight: 600 }}>
+                    {goal.goalName}
+                    {goal.rowName && (
+                      <span style={{ fontWeight: 400, color: "var(--color-text-secondary)" }}> · {goal.rowName}</span>
+                    )}
+                  </span>
                   <span style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem" }}>
                     <span
                       data-goal-status={goal.status}

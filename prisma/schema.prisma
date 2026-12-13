@@ -398,6 +398,8 @@ model StampFormat {
   auctionLotLines AuctionLotLine[]
   priceObservations PriceObservation[]
   tradeLines    TradeLine[]
+  /** The goals' format rows naming it (#3173). */
+  goalFormats   CollectingGoalFormat[]
 
   @@index([collectionId])
   @@map("stamp_format")
@@ -8442,6 +8444,8 @@ model ConditionPresetEntry {
 //   positions (ADR-0031 §11) — stored here, so the per-browser *Show specialised checklists* switch
 //   is never read. At least one (CHECK); a scope line may state its own.
 // - `paused` keeps the goal and silences it.
+// - `byFormat` false is *Any format* — one position per stamp, filled in any format; true reads the
+//   goal's format rows (#3173), each a position of its own for every stamp.
 model CollectingGoal {
   id               String   @id @default(cuid())
   collectionId     String
@@ -8453,6 +8457,7 @@ model CollectingGoal {
   countStandard    Boolean  @default(true)
   countSpecialised Boolean  @default(false)
   paused           Boolean  @default(false)
+  byFormat         Boolean  @default(false)
   createdAt        DateTime @default(now())
 
   collection Collection               @relation(fields: [collectionId], references: [id], onDelete: Cascade)
@@ -8463,6 +8468,8 @@ model CollectingGoal {
   certPreset CertificatePreset?       @relation(fields: [certPresetId], references: [id], onDelete: NoAction)
   scopes     CollectingGoalScope[]
   certSteps  CollectingGoalCertStep[]
+  formatRows CollectingGoalFormatRow[]
+  formats    CollectingGoalFormat[]
 
   @@unique([collectionId, name])
   @@index([collectionId, sortOrder])
@@ -8480,7 +8487,8 @@ model CollectingGoal {
 //
 // `countStandard` / `countSpecialised` are the line's own choice of checklist kinds, both null for
 // *as the goal*; an *except* line has none (CHECK) — it removes a stamp whole. Deleting the area
-// takes its lines with it.
+// takes its lines with it. `ownFormats` likewise: false is *as the goal* (every format row), true
+// reads the rows the line names (`formatRows`, #3173); never on an *except* line (CHECK).
 model CollectingGoalScope {
   id               String   @id @default(cuid())
   goalId           String
@@ -8490,14 +8498,69 @@ model CollectingGoalScope {
   isExcept         Boolean  @default(false)
   countStandard    Boolean?
   countSpecialised Boolean?
+  ownFormats       Boolean  @default(false)
   sortOrder        Int      @default(0)
 
-  goal           CollectingGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
-  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+  goal           CollectingGoal                 @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  collectionArea CollectionArea                 @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+  formatRows     CollectingGoalScopeFormatRow[]
 
   @@index([goalId])
   @@index([collectionAreaId])
   @@map("collecting_goal_scope")
+}
+
+// One **format row** of a goal (#3173): a position of its own for every stamp in scope, filled by a
+// copy in any of the row's formats (`CollectingGoalFormat`) — a horizontal or a vertical pair, a
+// single or a margin copy. Read only while the goal is `byFormat`. A row with no format left reads
+// as no row (`goalFormats`), though a format a goal collects cannot be deleted. Ids are kept across
+// an edit, so a link narrowed to a row stays good while the row does.
+model CollectingGoalFormatRow {
+  id        String @id @default(cuid())
+  goalId    String
+  sortOrder Int    @default(0)
+
+  goal    CollectingGoal                 @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  formats CollectingGoalFormat[]
+  lines   CollectingGoalScopeFormatRow[]
+
+  @@index([goalId])
+  @@map("collecting_goal_format_row")
+}
+
+// One format on a goal's format row (#3173). `formatId` null is the single (ADR-0020). **A format
+// sits in one row of a goal at most**: the unique index over (`goalId`, `formatId`) is NULLS NOT
+// DISTINCT and lives in the migration (ADR-0006). A format a goal collects cannot be deleted
+// (`isFormatInUse`); the cascade only serves a collection's own delete. A format with a piece kind
+// is never stored (`collecting-goals.ts`).
+model CollectingGoalFormat {
+  id        String  @id @default(cuid())
+  goalId    String
+  rowId     String
+  formatId  String?
+  sortOrder Int     @default(0)
+
+  goal   CollectingGoal          @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  row    CollectingGoalFormatRow @relation(fields: [rowId], references: [id], onDelete: Cascade)
+  format StampFormat?            @relation(fields: [formatId], references: [id], onDelete: Cascade)
+
+  @@index([rowId])
+  @@index([formatId])
+  @@map("collecting_goal_format")
+}
+
+// A scope line's own choice of its goal's format rows (#3173), read while the line's `ownFormats`
+// is true. Deleting the row or the line takes the link.
+model CollectingGoalScopeFormatRow {
+  scopeId String
+  rowId   String
+
+  scope CollectingGoalScope     @relation(fields: [scopeId], references: [id], onDelete: Cascade)
+  row   CollectingGoalFormatRow @relation(fields: [rowId], references: [id], onDelete: Cascade)
+
+  @@id([scopeId, rowId])
+  @@index([rowId])
+  @@map("collecting_goal_scope_format_row")
 }
 
 // One row of a goal's **certificate ladder**: *from this value, this certificate status*. The value

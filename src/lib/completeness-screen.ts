@@ -23,6 +23,8 @@ export interface CompletenessScope {
   goalId: string;
   /** One of the goal's own (not *except*) lines; null or absent is the whole goal. */
   lineId?: string | null;
+  /** One of the goal's format rows (#3173); null or absent is every row. */
+  formatRowId?: string | null;
 }
 
 /** One incomplete checklist, as the screen lists it. */
@@ -43,6 +45,8 @@ export interface CompletenessReport {
   goal: { id: string; name: string; paused: boolean };
   /** The line counted, or null for the whole goal. */
   line: { id: string; areaId: string; yearFrom: number | null; yearTo: number | null } | null;
+  /** The format row counted (#3173), or null for every row — and for a goal of *Any format*. */
+  formatRowId: string | null;
   summary: GoalCompletenessSummary;
   /** The checklists still missing something, closest to complete first. */
   incomplete: IncompleteChecklist[];
@@ -57,7 +61,13 @@ export async function getCompletenessReport(
   collectionId: string,
   scope: CompletenessScope
 ): Promise<CompletenessReport | null> {
-  const reading = await readGoalCompleteness(ownerId, collectionId, scope.goalId, scope.lineId ?? null);
+  const reading = await readGoalCompleteness(
+    ownerId,
+    collectionId,
+    scope.goalId,
+    scope.lineId ?? null,
+    scope.formatRowId ?? undefined
+  );
   if (!reading) return null;
   const { summary, figures } = goalCompleteness(reading.positions);
 
@@ -91,14 +101,15 @@ export async function getCompletenessReport(
       line && line.id
         ? { id: line.id, areaId: line.areaId, yearFrom: line.yearFrom, yearTo: line.yearTo }
         : null,
+    formatRowId: scope.formatRowId ?? null,
     summary,
     incomplete: incompleteClosestFirst(rows),
   };
 }
 
 /**
- * The positions of the goal (in the line) that one checklist names and that are **missing**, in the
- * checklist's own order (#764), each named by its catalogue number as the issue's chips number it.
+ * The positions of the goal (in the line, in the format row) that one checklist names and that are
+ * **missing** — a stamp missing in any row counted — in the checklist's own order (#764), each named by its catalogue number as the issue's chips number it.
  * Empty when the goal, the line or the checklist is not the collection's.
  */
 export async function getChecklistMissingStamps(
@@ -107,7 +118,13 @@ export async function getChecklistMissingStamps(
   checklistId: string,
   scope: CompletenessScope
 ): Promise<string[]> {
-  const reading = await readGoalCompleteness(ownerId, collectionId, scope.goalId, scope.lineId ?? null);
+  const reading = await readGoalCompleteness(
+    ownerId,
+    collectionId,
+    scope.goalId,
+    scope.lineId ?? null,
+    scope.formatRowId ?? undefined
+  );
   if (!reading) return [];
   const missingIds = new Set(
     reading.positions

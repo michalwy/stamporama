@@ -1086,7 +1086,7 @@ export function InventoryItemRow({
               <SubtypeChip subtype={item.subtype} />
               {/* Where the stamp stands in the collecting goals, ringed when **this copy** is the
                   one a goal reads (#3128). */}
-              <GoalMark collectionId={collectionId} stampId={item.stampId} itemId={item.id} />
+              <GoalMark collectionId={collectionId} stampId={item.stampId} itemId={item.id} formatId={item.formatId} />
               {!hasCatalog && !item.stampName && (
                 <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>(stamp)</span>
               )}

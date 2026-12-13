@@ -7,6 +7,7 @@ import {
   type GoalCopy,
   type GoalStandard,
 } from "./collecting-goal-judging-rules";
+import { formatClassKey, sameFormatClass, type FormatId } from "./collecting-goal-format-rules";
 
 // What the collecting goals make of the stock already held (#3127; ADR-0087 §9) — pure functions
 // over the rules of #3124, for one position of one goal at a time. Nothing here is stored: a
@@ -71,8 +72,9 @@ function bestOf<T extends GoalCopy>(standard: GoalStandard, copies: readonly T[]
 /**
  * **What one position of a goal suggests about the stock.**
  *
- * - **Replace**: per format, the best copy in the collection is compared with the copies of the
- *   **same stamp** and the same format held outside it; when one ranks above it, the best of those
+ * - **Replace**: per format — per format row, where the goal has rows (#3173) — the best copy in
+ *   the collection is compared with the copies of the **same stamp** and the same format (row) held
+ *   outside it; when one ranks above it, the best of those
  *   is suggested as its replacement. Never against a copy marked *keep this one*, never a copy with
  *   a candidate set or a condition off the goal's list, and never when the swap would stand worse
  *   or uncomparable in another goal the old copy serves (`othersOf`).
@@ -102,12 +104,18 @@ export function positionSuggestions<T extends PlacedCopy>(input: {
   }
 
   const replace: ReplaceSuggestion<T>[] = [];
-  for (const formatId of new Set(stock.map((c) => c.formatId))) {
+  const formats = standard.formats ?? null;
+  const classes = new Map<string, FormatId>();
+  for (const c of stock) {
+    const key = formatClassKey(formats, c.formatId);
+    if (key !== undefined && !classes.has(key)) classes.set(key, c.formatId);
+  }
+  for (const formatId of classes.values()) {
     const { best } = bestCopy(standard, held, formatId);
     if (!best || best.keepThisOne) continue;
     const better = stock.filter(
       (c) =>
-        c.formatId === formatId &&
+        sameFormatClass(formats, c.formatId, formatId) &&
         c.stampId === best.stampId &&
         compareCopies(standard, c, best).result === "better"
     );

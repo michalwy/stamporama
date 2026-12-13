@@ -1,5 +1,6 @@
 import { CHECKLIST_KINDS, type ChecklistKind } from "./checklist-kind";
 import type { LadderStep } from "./collecting-goal-certificate-rules";
+import type { FormatId, GoalFormatRow } from "./collecting-goal-format-rules";
 import { parseScopeYears, scopeYearsText, type GoalScopeLine } from "./collecting-goal-scope-rules";
 import { normalizeDecimalInput } from "./decimal-input";
 
@@ -21,6 +22,19 @@ export interface GoalDraftLine {
   except: boolean;
   /** The line's own checklist choice; null is *as the goal*. */
   kinds: ChecklistKind[] | null;
+  /** The line's own choice of the goal's format rows, by the rows' keys (#3173); null is *as the
+   *  goal*. */
+  formatRows: string[] | null;
+}
+
+/** One format row as the editor holds it (#3173): its formats, any of which fills it. */
+export interface GoalDraftFormatRow {
+  /** Stable while it is edited: the stored row's id, or a new key — sent back so links to the row
+   *  (a Goal filter in an address) stay valid. */
+  key: string;
+  /** Whether the row is stored already: only a stored row's key is sent back as its id. */
+  stored: boolean;
+  formatIds: FormatId[];
 }
 
 /** One certificate requirement as typed: from this value, any of these statuses. */
@@ -42,6 +56,8 @@ export interface GoalDraft {
   /** The condition priority preset; null is *collected, no condition preference*. */
   presetId: string | null;
   kinds: ChecklistKind[];
+  /** The goal's format rows (#3173); null is *Any format*. */
+  formats: GoalDraftFormatRow[] | null;
   lines: GoalDraftLine[];
   certSource: GoalCertSource;
   /** The set picked; read only when `certSource` is `set`. */
@@ -50,10 +66,12 @@ export interface GoalDraft {
   ladder: GoalDraftStep[];
 }
 
-/** The draft without its row keys — what the form carries and what is read into the stored shape. */
+/** The draft without its scope lines' and steps' keys — what the form carries and what is read
+ *  into the stored shape. A format row keeps its key: the lines name rows by it. */
 export interface KeylessGoalDraft {
   presetId: string | null;
   kinds: ChecklistKind[];
+  formats: GoalDraftFormatRow[] | null;
   lines: Omit<GoalDraftLine, "key">[];
   certSource: GoalCertSource;
   certPresetId: string | null;
@@ -67,6 +85,7 @@ export interface DraftedGoal {
   lines: readonly (GoalScopeLine & { id: string })[];
   certPresetId: string | null;
   ladder: readonly LadderStep[];
+  formats?: readonly GoalFormatRow[] | null;
 }
 
 /** A threshold as its field shows it: `500`, `1250.50`. */
@@ -86,18 +105,31 @@ export function ladderDraft(ladder: readonly LadderStep[], keyPrefix = "step"): 
 /** The draft of a stored goal; of a new one, *Standard* alone and nothing else (#3123). */
 export function goalDraft(goal: DraftedGoal | null): GoalDraft {
   if (!goal) {
-    return { presetId: null, kinds: ["standard"], lines: [], certSource: "none", certPresetId: null, ladder: [] };
+    return {
+      presetId: null,
+      kinds: ["standard"],
+      formats: null,
+      lines: [],
+      certSource: "none",
+      certPresetId: null,
+      ladder: [],
+    };
   }
   const certSource: GoalCertSource = goal.certPresetId ? "set" : goal.ladder.length > 0 ? "own" : "none";
+  const formats = goal.formats
+    ? goal.formats.map((row) => ({ key: row.id, stored: true, formatIds: [...row.formatIds] }))
+    : null;
   return {
     presetId: goal.presetId,
     kinds: [...goal.checklistKinds],
+    formats,
     lines: goal.lines.map((line) => ({
       key: line.id,
       areaId: line.areaId,
       years: scopeYearsText(line.yearFrom, line.yearTo),
       except: line.except,
       kinds: line.checklistKinds ? [...line.checklistKinds] : null,
+      formatRows: formats && line.formatRowIds ? [...line.formatRowIds] : null,
     })),
     certSource,
     certPresetId: goal.certPresetId,
@@ -105,6 +137,14 @@ export function goalDraft(goal: DraftedGoal | null): GoalDraft {
     // be picked, never saved as the goal's own unless it is.
     ladder: ladderDraft(goal.ladder),
   };
+}
+
+/** A line's own format rows as they would be stored: null for *as the goal* — and always under
+ *  *Any format* and on an *except* line — else the rows ticked that the goal still has, in its
+ *  order. */
+function lineRowKeys(draft: Pick<KeylessGoalDraft, "formats">, line: Omit<GoalDraftLine, "key">): string[] | null {
+  if (draft.formats === null || line.except || line.formatRows === null) return null;
+  return draft.formats.filter((row) => line.formatRows!.includes(row.key)).map((row) => row.key);
 }
 
 /** The kinds in their one order, so ticking and unticking reads as no change. */
@@ -124,11 +164,13 @@ export function draftFingerprint(draft: KeylessGoalDraft): string {
   const canonical: KeylessGoalDraft = {
     presetId: draft.presetId,
     kinds: ordered(draft.kinds),
+    formats: draft.formats?.map((row) => ({ ...row, formatIds: [...row.formatIds] })) ?? null,
     lines: draft.lines.map((line) => ({
       areaId: line.areaId,
       years: line.years.trim(),
       except: line.except,
       kinds: line.except || !line.kinds ? null : ordered(line.kinds),
+      formatRows: lineRowKeys(draft, line),
     })),
     certSource: source === "own" && ownSteps(draft).length === 0 ? "none" : source,
     certPresetId: source === "set" ? draft.certPresetId : null,
@@ -159,7 +201,11 @@ export interface DraftScope {
     yearTo: number | null;
     except: boolean;
     checklistKinds: ChecklistKind[] | null;
+    /** The line's own format rows, as positions in `formats` (#3173); null is *as the goal*. */
+    formatRows: number[] | null;
   }[];
+  /** The goal's format rows (#3173): a stored row's id goes back with it; null is *Any format*. */
+  formats: { id?: string; formatIds: FormatId[] }[] | null;
 }
 
 /**
@@ -169,6 +215,9 @@ export interface DraftScope {
 export function draftScope(draft: KeylessGoalDraft, opts: { skipUnfinished?: boolean } = {}): Read<DraftScope> {
   if (draft.kinds.length === 0) {
     return { ok: false, message: "Choose at least one kind of checklist: standard or specialised." };
+  }
+  if (draft.formats !== null && draft.formats.length === 0) {
+    return { ok: false, message: "Add a format row, or choose Any format." };
   }
   const lines: DraftScope["lines"] = [];
   for (const line of draft.lines) {
@@ -189,15 +238,27 @@ export function draftScope(draft: KeylessGoalDraft, opts: { skipUnfinished?: boo
         message: "A scope line with its own checklist choice needs at least one kind, or set it back to as the goal.",
       };
     }
+    const rowKeys = lineRowKeys(draft, line);
+    if (rowKeys !== null && rowKeys.length === 0) {
+      return {
+        ok: false,
+        message: "A scope line with its own formats needs at least one of the goal's format rows, or set it back to as the goal.",
+      };
+    }
     lines.push({
       areaId: line.areaId,
       yearFrom: years.yearFrom,
       yearTo: years.yearTo,
       except: line.except,
       checklistKinds: line.except || !line.kinds ? null : ordered(line.kinds),
+      formatRows: rowKeys === null ? null : rowKeys.map((key) => draft.formats!.findIndex((row) => row.key === key)),
     });
   }
-  return { ok: true, value: { checklistKinds: ordered(draft.kinds), lines } };
+  const formats =
+    draft.formats === null
+      ? null
+      : draft.formats.map((row) => ({ ...(row.stored ? { id: row.key } : {}), formatIds: [...row.formatIds] }));
+  return { ok: true, value: { checklistKinds: ordered(draft.kinds), lines, formats } };
 }
 
 /** The certificate ladder the draft states; a row left wholly empty is dropped. */
@@ -230,6 +291,7 @@ export function draftInput(
   checklistKinds: ChecklistKind[];
   lines: DraftScope["lines"];
   certPresetId: string | null;
+  formats: DraftScope["formats"];
   ladder: { minValue: number; certificateStatusIds: string[] }[];
 }> {
   const scope = draftScope(draft);
@@ -248,6 +310,7 @@ export function draftInput(
       checklistKinds: scope.value.checklistKinds,
       lines: scope.value.lines,
       certPresetId: draft.certSource === "set" ? draft.certPresetId : null,
+      formats: scope.value.formats,
       ladder: ladder.value,
     },
   };

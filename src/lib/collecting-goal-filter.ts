@@ -1,4 +1,5 @@
 import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
 import type { GoalFilter } from "./collecting-goal-mark-rules";
 
 // The Goal filter as the lists' `where` builders take it (#3128): a goal and a status resolved to
@@ -11,24 +12,42 @@ import type { GoalFilter } from "./collecting-goal-mark-rules";
 //
 // Ownership is the caller's to assert, as it is on the builders themselves.
 
-/** The stamps a Goal filter keeps — the goal's positions reading the chosen status — or undefined
- *  for no filter. What the Stamps and Issues lists narrow by. */
+/** The stamps a Goal filter keeps — the goal's positions reading the chosen status, each once
+ *  whatever format rows keep it (#3173) — or undefined for no filter. What the Stamps and Issues
+ *  lists narrow by. */
 export async function goalFilterStampIds(
   collectionId: string,
   goal: GoalFilter | undefined
 ): Promise<string[] | undefined> {
   if (!goal) return undefined;
   const { goalFilterPositions } = await import("./collecting-goal-reads");
-  return (await goalFilterPositions(collectionId, goal)).map((p) => p.stampId);
+  return [...new Set((await goalFilterPositions(collectionId, goal)).map((p) => p.stampId))];
 }
 
-/** The stamps whose **copies** a Goal filter keeps — the positions and the variants under them
- *  that fill them — or undefined for no filter. What the Copies list narrows by. */
-export async function goalFilterCopyStamps(
+/** The **copies** a Goal filter keeps — of the positions and the variants under them that fill
+ *  them, in the formats of the rows that keep them (#3173) — as a `where` on the copy, or undefined
+ *  for no filter. What the Copies list narrows by. */
+export async function goalFilterCopyWhere(
   collectionId: string,
   goal: GoalFilter | undefined
-): Promise<string[] | undefined> {
+): Promise<Prisma.ItemWhereInput | undefined> {
   if (!goal) return undefined;
   const { goalFilterCopyStampIds } = await import("./collecting-goal-reads");
-  return goalFilterCopyStampIds(collectionId, goal);
+  const kept = await goalFilterCopyStampIds(collectionId, goal);
+  if (kept.length === 0) return { stampId: { in: [] } };
+  return {
+    OR: kept.map(({ stampIds, formatIds }) => ({
+      stampId: { in: stampIds },
+      ...(formatIds === null ? {} : formatWhere(formatIds)),
+    })),
+  };
+}
+
+/** A copy in one of these formats; null in the list is the single. */
+function formatWhere(formatIds: readonly (string | null)[]): Prisma.ItemWhereInput {
+  const named = formatIds.filter((id): id is string => id !== null);
+  const single = formatIds.includes(null);
+  if (!single) return { formatId: { in: named } };
+  if (named.length === 0) return { formatId: null };
+  return { OR: [{ formatId: null }, { formatId: { in: named } }] };
 }

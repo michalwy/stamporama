@@ -106,9 +106,10 @@ export async function getStampGoalSayings(
     const marks = byStamp[stampId];
     out[stampId] = {
       marks,
-      rules: marks.flatMap((mark) => {
-        const ladder = ladders.get(mark.goalId);
-        return ladder ? [{ goalId: mark.goalId, ladder: [...ladder], values: valuesByStamp.get(stampId) ?? [] }] : [];
+      // One rule per goal, however many format rows it has marks in (#3173).
+      rules: [...new Set(marks.map((mark) => mark.goalId))].flatMap((goalId) => {
+        const ladder = ladders.get(goalId);
+        return ladder ? [{ goalId, ladder: [...ladder], values: valuesByStamp.get(stampId) ?? [] }] : [];
       }),
     };
   }

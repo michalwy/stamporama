@@ -2,9 +2,7 @@ import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "./catalog-search-scope";
 import { readYearFilter } from "./list-area-year-filter";
 import {
   appendGoalFilterParams,
-  GOAL_PARAM,
-  GOAL_STATUS_PARAM,
-  readGoalFilter,
+  readGoalFilterParams,
   type GoalFilter,
 } from "./collecting-goal-mark-rules";
 import { appendTagFilterParams, tagFilterFromParams, type TagFilterOpts } from "./tag-filter";
@@ -97,6 +95,6 @@ export function readIssueListScopeParams(sp: URLSearchParams): IssueListScopeOpt
     ...tagFilterFromParams(sp),
     issueFormatIds: parseIssueFormatIds(sp.get(ISSUE_FORMAT_FILTER_PARAM)),
     ...readYearFilter(sp.get("year")),
-    goal: readGoalFilter(sp.get(GOAL_PARAM), sp.get(GOAL_STATUS_PARAM)),
+    goal: readGoalFilterParams(sp),
   };
 }

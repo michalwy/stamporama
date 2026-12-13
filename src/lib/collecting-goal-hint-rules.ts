@@ -10,6 +10,12 @@ import {
   type GoalCopy,
   type GoalStandard,
 } from "./collecting-goal-judging-rules";
+import {
+  formatRowOf,
+  goalFormatRowIds,
+  type FormatId,
+  type FormatRowId,
+} from "./collecting-goal-format-rules";
 import type { IntakeGoalHints, IntakeHintStamp } from "./collecting-goal-reads";
 import { higherConditions } from "./condition-preset-rules";
 import { normalizeDecimalInput } from "./decimal-input";
@@ -19,7 +25,10 @@ import { normalizeDecimalInput } from "./decimal-input";
 // its one-click action to what they already do; nothing here writes, and nothing is automated.
 //
 // The hint is worked out **at one position of one goal** — the finest position the stamp answers —
-// from the copies held for it and the copy in hand as it is being described.
+// from the copies held for it and the copy in hand as it is being described. Where the goal has
+// format rows (#3173) the position is read in **the row of the copy in hand**: only the held copies
+// of that row are compared with it, and a format the goal does not collect there says so and offers
+// nothing.
 
 /** The copy in hand, as the form describes it so far. */
 export interface HintIncoming {
@@ -67,7 +76,9 @@ export type GoalHintKind =
   | "same"
   | "worse"
   | "not_comparable"
-  | "no_condition";
+  | "no_condition"
+  /** The goal has format rows and the copy's format is in none that applies to this stamp (#3173). */
+  | "format_not_collected";
 
 export interface GoalHint {
   kind: GoalHintKind;
@@ -88,6 +99,14 @@ export interface GoalHint {
   keepMineItemId: string | null;
   /** The other goal a replacement would worsen, which is why none is offered. */
   worsens: string | null;
+  /** The format row the copy in hand is read in; null under *Any format* — and for
+   *  *format_not_collected*, where it is in none. */
+  rowId: FormatRowId;
+  /** For *format_not_collected*: the rows the goal does collect for this stamp, in its order — empty
+   *  when the stamp's lines collect it in none of them. */
+  collectedRowIds: FormatRowId[];
+  /** For *format_not_collected*: some row of the goal holds the format, only not for this stamp. */
+  collectedElsewhere: boolean;
 }
 
 const NO_REQUIREMENT: CertificateRequirement = { kind: "none" };
@@ -125,9 +144,38 @@ export function goalHint(input: {
   incoming: HintIncoming;
   held: readonly HintHeldCopy[];
   others?: readonly HintOtherGoal[];
+  /** The format rows that apply at the position (its lines' choice, #3173); absent is every row of
+   *  the goal. Not read under *Any format*. */
+  rows?: readonly FormatRowId[];
 }): GoalHint {
   const { standard, incoming } = input;
-  const held = input.held.filter((c) => !c.beingReplaced);
+  const formats = standard.formats ?? null;
+  let row: FormatRowId = null;
+  let inRow: (copy: HintHeldCopy) => boolean = () => true;
+  if (formats !== null) {
+    const applying = input.rows ?? goalFormatRowIds(formats);
+    const incomingRow = formatRowOf(formats, incoming.formatId);
+    if (incomingRow === undefined || incomingRow === null || !applying.includes(incomingRow)) {
+      return {
+        kind: "format_not_collected",
+        against: null,
+        by: null,
+        reason: null,
+        remark: null,
+        betterConditionIds: [],
+        certificate: NO_REQUIREMENT,
+        action: null,
+        keepMineItemId: null,
+        worsens: null,
+        rowId: null,
+        collectedRowIds: [...applying],
+        collectedElsewhere: incomingRow !== undefined,
+      };
+    }
+    row = incomingRow;
+    inRow = (copy) => formatRowOf(formats, copy.formatId) === incomingRow;
+  }
+  const held = input.held.filter((c) => !c.beingReplaced && inRow(c));
   const counting = held.filter((c) => judgeCopy(standard, c).counts);
   const offList = held.filter((c) => !judgeCopy(standard, c).counts);
 
@@ -142,6 +190,9 @@ export function goalHint(input: {
     action: null,
     keepMineItemId: null,
     worsens: null,
+    rowId: row,
+    collectedRowIds: [],
+    collectedElsewhere: false,
   };
   const compare = (against: HintHeldCopy | null): GoalHintAction | null =>
     against?.itemId ? { kind: "compare" } : null;
@@ -280,6 +331,10 @@ export interface GoalHintNames {
   amount: (value: number) => string;
   /** A copy's number: `#123`. */
   itemNo: (itemNo: number) => string;
+  /** A copy's format by name — `Block of 4`, `Single` for null (#3173). */
+  format?: (formatId: FormatId) => string;
+  /** A goal's format row by its short name — `Pair` (#3173). */
+  formatRow?: (rowId: string) => string;
 }
 
 /** A held copy as the line names it. */
@@ -303,7 +358,7 @@ function anyOf(parts: readonly string[]): string {
  */
 export function goalHintText(
   hint: GoalHint,
-  incoming: Pick<HintIncoming, "conditionId" | "certificateStatusId">,
+  incoming: Pick<HintIncoming, "conditionId" | "certificateStatusId"> & { formatId?: FormatId },
   names: GoalHintNames
 ): { line: string; certificate: string | null } {
   const against = hint.against;
@@ -350,6 +405,18 @@ export function goalHintText(
         line = `${who} is in another format: compare yourself`;
       }
       break;
+    case "format_not_collected": {
+      const format = names.format?.(incoming.formatId ?? null) ?? "this format";
+      const rows = hint.collectedRowIds
+        .filter((id): id is string => id !== null)
+        .map((id) => names.formatRow?.(id) ?? id);
+      line = hint.collectedElsewhere
+        ? rows.length > 0
+          ? `collected here as ${anyOf(rows)} only, not as ${format}`
+          : `${format} is not collected for this stamp`
+        : `${format} is not a format this goal collects`;
+      break;
+    }
   }
 
   let certificate: string | null = null;
@@ -414,6 +481,13 @@ export function goalsAskCertificate(
   const value = incomingThresholdValue(stamp, form);
   return stamp.goals.some((g) => {
     const goal = hints.goals.find((x) => x.id === g.goalId);
-    return goal ? certificateAsked(goal.standard, value) : false;
+    if (!goal) return false;
+    // A goal that does not collect the piece's format there asks nothing of it (#3173).
+    const formats = goal.standard.formats ?? null;
+    if (formats !== null) {
+      const row = formatRowOf(formats, form.formatId || null);
+      if (row === undefined || !g.rows.includes(row)) return false;
+    }
+    return certificateAsked(goal.standard, value);
   });
 }

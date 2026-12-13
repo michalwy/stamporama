@@ -25,7 +25,8 @@ import type {
 } from "../attention-reads";
 import type { Operation, OperationContext, ParsedParams } from "../types";
 import { collectionPath, loadCollectionHeader } from "./reads-shared";
-import { resolveGoal } from "./goals";
+import { loadGoalNames, resolveGoal } from "./goals";
+import { goalRowName, resolveGoalRow } from "../goal-reads";
 
 // What needs the collector's attention (#2982) — three reads, each its screen's own:
 //
@@ -147,6 +148,8 @@ export interface AgentCompletenessResponse extends ListResponse<AgentIncompleteC
   readonly paused?: true;
   /** The line counted; absent for the whole goal. */
   readonly line?: { readonly lineId: string; readonly areaId: string; readonly yearFrom?: number; readonly yearTo?: number };
+  /** The format row counted, by name (#3173); absent for every row. */
+  readonly format?: string;
   readonly summary?: AgentCompletenessSummary;
 }
 
@@ -159,9 +162,14 @@ export async function readCompletenessReport(
   // No goals at all: nothing is counted, which is the true answer rather than a refusal (#3132).
   if (!goal) return listResponse([], 0, window);
   const lineId = optionalString(params, "line");
+  // A format row only when one is named: left out, every row is counted (#3173).
+  const formatRef = optionalString(params, "format");
+  const formats = formatRef === null ? null : (await loadGoalNames(context.collectionId)).formats;
+  const row = formatRef === null ? null : resolveGoalRow(goal, formatRef, formats!);
   const report = await getCompletenessReport(context.ownerId, context.collectionId, {
     goalId: goal.id,
     lineId,
+    formatRowId: row?.id ?? null,
   });
   if (!report) {
     throw invalidRequest(
@@ -183,6 +191,7 @@ export async function readCompletenessReport(
           },
         }
       : {}),
+    ...(row ? { format: goalRowName(row, formats!) } : {}),
     summary: completenessSummary(report.summary, completenessPercent(report.summary.held, report.summary.positions)),
     ...listResponse(page.map(incompleteChecklist), report.incomplete.length, window),
   };
@@ -212,11 +221,19 @@ export const getCompletenessReportOperation: Operation = {
       description:
         "One line of the goal to count alone — a `lineId` from the goal's `scope` in `get_collection_vocabulary` (not an except line). Left out, the whole goal.",
     },
+    {
+      name: "format",
+      in: "query",
+      type: "string",
+      required: false,
+      description:
+        "For a goal that collects by format (`formats` on the goal in `get_collection_vocabulary`): one format row to count alone — its name there, or any format in it (`(single)` is the single). Left out, every row: each stamp counts once in every row it is collected in. Refused on a goal that collects any format.",
+    },
   ],
   result: {
     kind: "list",
     description:
-      "`goal` and `goalId` (absent, with an empty list, in a collection with no goals), `paused: true` for a paused goal, `line` when one line was counted. `summary`: `positions` — the goal's stamps, each once — `held`, `percent` (rounded down so it never reads complete early; null with nothing to count), `statuses` (`fine`, `below_line`, `without_certificate`, `missing`), `completeChecklists` and `checklists`. `items` are the incomplete checklists the goal counts, closest to complete first: the checklist and its `type`, its issue (absent for a checklist spanning issues), and the goal's positions on it — `held`, `required`, `missing`.",
+      "`goal` and `goalId` (absent, with an empty list, in a collection with no goals), `paused: true` for a paused goal, `line` when one line was counted, `format` when one format row was. `summary`: `positions` — the goal's stamps, each once (once in each format row, on a goal that collects by format) — `held`, `percent` (rounded down so it never reads complete early; null with nothing to count), `statuses` (`fine`, `below_line`, `without_certificate`, `missing`), `completeChecklists` and `checklists`. `items` are the incomplete checklists the goal counts, closest to complete first: the checklist and its `type`, its issue (absent for a checklist spanning issues), and the goal's positions on it — `held`, `required`, `missing`.",
   },
   handler: async (context, params) => readCompletenessReport(context, params),
 };

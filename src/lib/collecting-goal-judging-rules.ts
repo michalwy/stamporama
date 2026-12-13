@@ -18,6 +18,7 @@ import {
   type CertStepRow,
   type CertificateRequirement,
 } from "./collecting-goal-certificate-rules";
+import { sameFormatClass, type GoalFormats } from "./collecting-goal-format-rules";
 import { conditionTier, isGoodEnough, type PresetRanking } from "./condition-preset-rules";
 
 /** The standard a goal holds a copy to. */
@@ -26,6 +27,12 @@ export interface GoalStandard {
   preset: PresetRanking | null;
   /** The goal's certificate ladder; empty asks for nothing. */
   ladder: readonly CertStepRow[];
+  /**
+   * The goal's format rows (#3173), which say which copies may be compared: null (or absent) is
+   * *Any format*, where only copies of the same format are; with rows, copies of the same row are,
+   * whatever their format.
+   */
+  formats?: GoalFormats;
 }
 
 /** What the judging reads off one copy. */
@@ -164,9 +171,9 @@ export function ranksAbove(a: CopyJudgement, b: CopyJudgement): boolean {
  * finer copy (#3145). Within one tier a copy that meets the requirement wins, and the position reads
  * its standing.
  *
- * The copies of every format are read together: a position is a stamp, and a stamp held as a block
- * is held. Which copy is *better* is a different question, and that one is asked within a format
- * ({@link compareCopies}).
+ * The copies given are those of **one position** — under *Any format* every format together (a
+ * stamp held as a block is held), with format rows the copies of that row only (#3173). Which copy
+ * is *better* is a different question, asked within a format or a row ({@link compareCopies}).
  */
 export function positionStatus(judgements: readonly CopyJudgement[]): PositionStatus {
   let best: CopyJudgement | null = null;
@@ -183,14 +190,16 @@ export type CopyComparison =
   | { result: "better" | "worse"; by: "certificate" | "tier" }
   /** Of equal standing: the same group and the same tier (or the goal has no preset). */
   | { result: "same" }
-  /** Not compared: different formats, a copy with a candidate set, or a condition off the list. */
+  /** Not compared: different formats (rows), a copy with a candidate set, or a condition off the list. */
   | { result: "not_comparable"; reason: "format" | "candidate_set" | "off_list" };
 
 /**
  * How copy `a` stands against copy `b` in a goal.
  *
  * 1. Copies of **different formats are not compared** — a block is neither a better nor a worse
- *    single — and neither is a copy with a candidate set.
+ *    single — and neither is a copy with a candidate set. Where the goal has format rows (#3173),
+ *    copies of **one row** are compared whatever their format (a vertical pair with a horizontal
+ *    one), copies of different rows never, and a copy whose format no row holds with nothing.
  * 2. With a preset, a copy whose condition is **off the list** is not compared.
  * 3. **The tier**: the higher tier is better, whatever the certificate step says — a finer copy
  *    lacking its certificate is better than a worse one that needs none (#3145).
@@ -204,7 +213,9 @@ export type CopyComparison =
  * {@link worthReplacing}.
  */
 export function compareCopies(standard: GoalStandard, a: GoalCopy, b: GoalCopy): CopyComparison {
-  if (a.formatId !== b.formatId) return { result: "not_comparable", reason: "format" };
+  if (!sameFormatClass(standard.formats ?? null, a.formatId, b.formatId)) {
+    return { result: "not_comparable", reason: "format" };
+  }
   if (a.candidateSet || b.candidateSet) return { result: "not_comparable", reason: "candidate_set" };
   const judgedA = judgeCopy(standard, { ...a, keepThisOne: false });
   const judgedB = judgeCopy(standard, { ...b, keepThisOne: false });
@@ -227,8 +238,9 @@ export function worthReplacing(standard: GoalStandard, incoming: GoalCopy, held:
 }
 
 /**
- * The best of the copies of one format, and those of that format that could not be compared — off
- * the list, or with a candidate set — which a screen names rather than ranks.
+ * The best of the copies of one format — of one format row, where the goal has rows (#3173) — and
+ * those of it that could not be compared — off the list, or with a candidate set — which a screen
+ * names rather than ranks.
  *
  * Among copies of equal standing the **first given** stays, so the caller's order (the oldest first,
  * say) is the tie-break and the answer does not move between two reads.
@@ -241,7 +253,7 @@ export function bestCopy<T extends GoalCopy>(
   let best: T | null = null;
   const notCompared: T[] = [];
   for (const copy of copies) {
-    if (copy.formatId !== formatId) continue;
+    if (!sameFormatClass(standard.formats ?? null, copy.formatId, formatId)) continue;
     if (copy.candidateSet || judgeCopy(standard, copy).offList) {
       notCompared.push(copy);
       continue;

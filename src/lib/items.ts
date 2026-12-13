@@ -7,7 +7,7 @@ import {
 } from "./piece-valuation";
 import { catalogVendorWhere } from "./catalog-search-scope";
 import "server-only";
-import { goalFilterCopyStamps } from "./collecting-goal-filter";
+import { goalFilterCopyWhere } from "./collecting-goal-filter";
 import { speakingGoalScopes } from "./collecting-goal-facet-where";
 import { stampInScope } from "./collecting-goal-scope-rules";
 import type { GoalFilter } from "./collecting-goal-mark-rules";
@@ -1904,7 +1904,8 @@ async function withDerivedFilters(
 
 /**
  * The Goal filter's narrowing (#3128): of the copies `where` lets through, those of the stamps that
- * fill a position the filter keeps. Returns `where` untouched when the filter is off.
+ * fill a position the filter keeps — in a format the goal collects there, for a goal collecting by
+ * format (#3173). Returns `where` untouched when the filter is off.
  *
  * It comes **first** of the derived filters, being a narrowing by the copy's stamp like the area
  * and years it sits beside: *Held* and *Complete* are then judged over the goal's copies. A copy
@@ -1918,9 +1919,9 @@ async function withGoalFilter(
   where: any
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<any> {
-  const stampIds = await goalFilterCopyStamps(collectionId, filters.goal);
-  if (!stampIds) return where;
-  return { AND: [where, { stampId: { in: stampIds } }, NOT_ACROSS_TREES] };
+  const goalWhere = await goalFilterCopyWhere(collectionId, filters.goal);
+  if (!goalWhere) return where;
+  return { AND: [where, goalWhere, NOT_ACROSS_TREES] };
 }
 
 /**

@@ -11,15 +11,19 @@ import {
 } from "@/app/actions/completeness";
 import type { CompletenessReport, IncompleteChecklist } from "@/lib/completeness-screen";
 import {
+  COMPLETENESS_FORMAT_PARAM,
   COMPLETENESS_LINE_PARAM,
+  chosenFormatRowId,
   chosenGoalId,
   chosenLineId,
   completenessPercent,
 } from "@/lib/completeness-screen-rules";
+import { formatRowName, SINGLE_FORMAT_NAME } from "@/lib/collecting-goal-format-rules";
 import { GOAL_PARAM, goalListHref } from "@/lib/collecting-goal-mark-rules";
 import { POSITION_STATUS_LABEL, type PositionStatus } from "@/lib/collecting-goal-judging-rules";
 import { scopeLineSummary } from "@/lib/collecting-goal-summaries";
 import { useCollectingGoals } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
+import { useCollectionFormats } from "@/app/c/[collectionSlug]/shared/use-display-format";
 import { GOAL_STATUS_TONE } from "@/app/c/[collectionSlug]/goals/goal-mark";
 import { FILTER_CONTROL_STYLE } from "@/app/c/[collectionSlug]/shared/filter-chip";
 import {
@@ -61,22 +65,28 @@ export function CompletenessPanel({ collectionId, collectionSlug, areas }: Compl
   const goalId = chosenGoalId(goals ?? [], searchParams.get(GOAL_PARAM));
   const goal = goals?.find((g) => g.id === goalId) ?? null;
   const lineId = chosenLineId(goal?.lines ?? [], searchParams.get(COMPLETENESS_LINE_PARAM));
+  const formatRowId = chosenFormatRowId(goal?.formats ?? null, searchParams.get(COMPLETENESS_FORMAT_PARAM));
+  const { data: formats } = useCollectionFormats(collectionId);
+  const formatName = (id: string | null) =>
+    id === null ? SINGLE_FORMAT_NAME : (formats?.find((f) => f.id === id)?.name ?? "…");
   const areaName = useMemo(() => {
     const names = new Map(areas.map((a) => [a.id, a.name]));
     return (id: string) => names.get(id) ?? "(area)";
   }, [areas]);
 
-  const choose = (nextGoalId: string, nextLineId: string | null) => {
+  const choose = (nextGoalId: string, nextLineId: string | null, nextFormatRowId: string | null = null) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set(GOAL_PARAM, nextGoalId);
     if (nextLineId) params.set(COMPLETENESS_LINE_PARAM, nextLineId);
     else params.delete(COMPLETENESS_LINE_PARAM);
+    if (nextFormatRowId) params.set(COMPLETENESS_FORMAT_PARAM, nextFormatRowId);
+    else params.delete(COMPLETENESS_FORMAT_PARAM);
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   };
 
   const { data: report, isLoading } = useQuery({
-    queryKey: ["completeness", collectionId, goalId, lineId],
-    queryFn: () => getCompletenessReportAction(collectionId, { goalId: goalId!, lineId }),
+    queryKey: ["completeness", collectionId, goalId, lineId, formatRowId],
+    queryFn: () => getCompletenessReportAction(collectionId, { goalId: goalId!, lineId, formatRowId }),
     enabled: goalId !== null,
     placeholderData: keepPreviousData,
   });
@@ -151,13 +161,30 @@ export function CompletenessPanel({ collectionId, collectionSlug, areas }: Compl
             <span style={TOOLBAR_LABEL_STYLE}>Line</span>
             <select
               value={lineId ?? ""}
-              onChange={(e) => choose(goal.id, e.target.value || null)}
+              onChange={(e) => choose(goal.id, e.target.value || null, formatRowId)}
               style={{ ...FILTER_CONTROL_STYLE, maxWidth: "28rem" }}
             >
               <option value="">The whole goal</option>
               {ownLines.map((line) => (
                 <option key={line.id} value={line.id}>
                   {scopeLineSummary(line, areaName)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {(goal.formats?.length ?? 0) > 1 && (
+          <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <span style={TOOLBAR_LABEL_STYLE}>Format</span>
+            <select
+              value={formatRowId ?? ""}
+              onChange={(e) => choose(goal.id, lineId, e.target.value || null)}
+              style={{ ...FILTER_CONTROL_STYLE, maxWidth: "24rem" }}
+            >
+              <option value="">Every format</option>
+              {goal.formats!.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {formatRowName(row, formatName)}
                 </option>
               ))}
             </select>
@@ -182,6 +209,7 @@ export function CompletenessPanel({ collectionId, collectionSlug, areas }: Compl
             checklists={report.incomplete}
             goalId={report.goal.id}
             lineId={report.line?.id ?? null}
+            formatRowId={report.formatRowId}
           />
         </div>
       )}
@@ -239,7 +267,11 @@ function Summary({ report, collectionSlug }: { report: CompletenessReport; colle
           ) : (
             <Link
               key={status}
-              href={goalListHref(`/c/${collectionSlug}/stamps`, { goalId: report.goal.id, status })}
+              href={goalListHref(`/c/${collectionSlug}/stamps`, {
+                goalId: report.goal.id,
+                status,
+                ...(report.formatRowId ? { row: report.formatRowId } : {}),
+              })}
               aria-label={`${summary.statuses[status]} ${POSITION_STATUS_LABEL[status].toLowerCase()} — open these stamps`}
               style={style}
             >
@@ -320,12 +352,14 @@ function IncompleteList({
   checklists,
   goalId,
   lineId,
+  formatRowId,
 }: {
   collectionId: string;
   collectionSlug: string;
   checklists: IncompleteChecklist[];
   goalId: string;
   lineId: string | null;
+  formatRowId: string | null;
 }) {
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -360,6 +394,7 @@ function IncompleteList({
               isLast={idx === checklists.length - 1}
               goalId={goalId}
               lineId={lineId}
+              formatRowId={formatRowId}
             />
           ))}
         </div>
@@ -375,6 +410,7 @@ function IncompleteRow({
   isLast,
   goalId,
   lineId,
+  formatRowId,
 }: {
   collectionId: string;
   collectionSlug: string;
@@ -382,13 +418,14 @@ function IncompleteRow({
   isLast: boolean;
   goalId: string;
   lineId: string | null;
+  formatRowId: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const missingCount = checklist.requiredCount - checklist.owned;
   const { data: missing, isLoading } = useQuery({
-    queryKey: ["completeness", collectionId, goalId, lineId, "missing", checklist.checklistId],
+    queryKey: ["completeness", collectionId, goalId, lineId, formatRowId, "missing", checklist.checklistId],
     queryFn: () =>
-      getChecklistMissingStampsAction(collectionId, checklist.checklistId, { goalId, lineId }),
+      getChecklistMissingStampsAction(collectionId, checklist.checklistId, { goalId, lineId, formatRowId }),
     enabled: open,
   });
   const title = checklist.issueName ?? (checklist.issueId ? "(unnamed issue)" : checklist.name);

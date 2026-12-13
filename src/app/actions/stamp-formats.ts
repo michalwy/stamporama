@@ -110,7 +110,7 @@ export async function deleteStampFormatAction(
     if (err instanceof FormatInUseError) {
       return {
         status: "error",
-        message: "This format is used by catalog prices or copies and cannot be deleted.",
+        message: "This format is used by catalog prices, copies or collecting goals and cannot be deleted.",
       };
     }
     return { status: "error", message: "Failed to delete format. Please try again." };

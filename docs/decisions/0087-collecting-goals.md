@@ -305,6 +305,35 @@ with a set its own rows are emptied on save, and every read resolves one ladder 
 (`goalLadderRows`). The migration is additive — existing goals keep their own rows and read exactly
 as before; nothing is converted (the owner approved the mockup saying so, 2026-12-13).
 
+### Amendment (2026-12-13, #3173): formats are a second axis
+
+**A goal may collect each stamp in one or more formats** — *the whole of Poland in pairs*, *in
+singles* (the owner: "To powinna być dodatkowa oś"). Formats were ignored by goals until then: any
+copy of any format filled a stamp's one position. The owner's decisions, one card each:
+
+- **A goal lists format rows, and each row is a position of its own per stamp** ("Pozycje z
+  formatami równoważnymi"). A row may hold several **equivalent** formats — *Horizontal pair or
+  Vertical pair*, *Single or Margin copy* — any of which fills it. A format is in one row of a goal
+  at most (a `NULLS NOT DISTINCT` unique index, the single included). The default, ***Any format***
+  (`byFormat` false), is the behaviour before this amendment, so every existing goal reads exactly
+  as it did. A copy fills a row only when its format is in the row: a block fills no pair or single
+  row unless a row names it. A piece format (`pieceKind`, ADR-0076) is never offered — a cover
+  counts towards no stamp — and a format a goal collects cannot be deleted.
+- **A scope line may state its own rows**, defaulting to *as the goal*, as with checklist kinds
+  ("Tak, jak checklisty"): a line ticks which of the goal's rows apply to it, the rows of several
+  lines a stamp is inside **add up**, and an *except* line still removes the stamp whole.
+- **The certificate threshold of a pair or a block is the single's value**, as before ("Wartość
+  singla, jak dziś").
+
+A position is therefore a stamp **in a row** (`stampId`, `rowId`; `rowId` null under *Any
+format*). Inside a row, copies are compared across its formats by §7's reading; across rows,
+never. Under *Any format* copies still compare within one format only. A copy held in a format no
+row there collects belongs to no goal (the *outside goals* count), and its stamp's row says so in
+grey (*Not this goal's format*). Every read counts positions: the board's figures, the Goal filter
+(which gains a format row choice for a goal with two rows or more), the goal page's *By format*,
+Completeness (a format choice beside the goal and line), and the agent API's `formats` and
+`format` parameters. The migration is additive (`20261213180000_goal_formats`).
+
 ## Consequences
 
 - The reads are **batched over the stamps asked for and never a query per stamp**

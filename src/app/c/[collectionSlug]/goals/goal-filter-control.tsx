@@ -7,19 +7,25 @@ import {
   asGoalFilterStatus,
   GOAL_FILTER_STATUSES,
   GOAL_FILTER_STATUS_LABEL,
+  GOAL_FORMAT_PARAM,
   GOAL_PARAM,
   GOAL_STATUS_PARAM,
   readGoalFilter,
   type GoalFilter,
 } from "@/lib/collecting-goal-mark-rules";
+import { formatRowName, SINGLE_FORMAT_NAME } from "@/lib/collecting-goal-format-rules";
 import { useCollectingGoals } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
+import { useCollectionFormats } from "@/app/c/[collectionSlug]/shared/use-display-format";
 
 /**
  * The **Goal filter** of the Copies, Stamps and Issues screens (#3128): a collecting
  * goal and, beside it, a status — every position, or only those reading *missing*, *below the line*,
  * *without the required certificate* or *fine*.
  *
- * It lives **in the address** (`goal`, `goalStatus`), beside the rail's area and year, and like
+ * A goal collecting by format in two or more rows (#3173) adds a third choice: one format row, or
+ * every row — a stamp kept in any row reading the status.
+ *
+ * It lives **in the address** (`goal`, `goalStatus`, `goalFormat`), beside the rail's area and year, and like
  * them it is not part of a saved filter preset (#2535). Unlike them it is **not remembered** from
  * one list to the next: a goal is asked about on purpose — from a figure of the board, from a goal
  * mark, or here — and a list that kept narrowing to a goal chosen yesterday would hide rows with
@@ -40,12 +46,16 @@ export function useGoalFilter(collectionId: string): {
 
   const goalId = searchParams.get(GOAL_PARAM);
   const status = asGoalFilterStatus(searchParams.get(GOAL_STATUS_PARAM));
+  const rowParam = searchParams.get(GOAL_FORMAT_PARAM);
   // A goal deleted since the link was made narrows nothing — once the goals are known.
-  const known = !goals || goals.some((g) => g.id === goalId);
-  // One object per goal and status, so the lists' query keys do not change on every render.
+  const found = goals?.find((g) => g.id === goalId);
+  const known = !goals || !!found;
+  // A row the goal no longer has is dropped rather than narrowing to nothing.
+  const row = rowParam && (!found || (found.formats ?? []).some((r) => r.id === rowParam)) ? rowParam : null;
+  // One object per goal, status and row, so the lists' query keys do not change on every render.
   const goal = useMemo(
-    () => (known ? readGoalFilter(goalId, status) : undefined),
-    [goalId, status, known]
+    () => (known ? readGoalFilter(goalId, status, row) : undefined),
+    [goalId, status, row, known]
   );
 
   const setGoal = (next: GoalFilter | undefined) => {
@@ -90,8 +100,12 @@ export function GoalFilterControl({
   footer?: React.ReactNode;
 }) {
   const { data: goals } = useCollectingGoals(collectionId);
+  const { data: formats } = useCollectionFormats(collectionId);
   const { goal, setGoal } = useGoalFilter(collectionId);
   if (!goals || goals.length === 0) return null;
+  const rows = goals.find((g) => g.id === goal?.goalId)?.formats ?? [];
+  const formatName = (id: string | null) =>
+    id === null ? SINGLE_FORMAT_NAME : (formats?.find((f) => f.id === id)?.name ?? "…");
 
   return (
     <div
@@ -126,12 +140,39 @@ export function GoalFilterControl({
         <select
           aria-label="Status in the goal"
           value={goal.status}
-          onChange={(e) => setGoal({ goalId: goal.goalId, status: asGoalFilterStatus(e.target.value) })}
+          onChange={(e) =>
+            setGoal({
+              goalId: goal.goalId,
+              status: asGoalFilterStatus(e.target.value),
+              ...(goal.row ? { row: goal.row } : {}),
+            })
+          }
           style={SELECT}
         >
           {GOAL_FILTER_STATUSES.map((status) => (
             <option key={status} value={status}>
               {GOAL_FILTER_STATUS_LABEL[status]}
+            </option>
+          ))}
+        </select>
+      )}
+      {goal && rows.length > 1 && (
+        <select
+          aria-label="Format in the goal"
+          value={goal.row ?? ""}
+          onChange={(e) =>
+            setGoal({
+              goalId: goal.goalId,
+              status: goal.status,
+              ...(e.target.value ? { row: e.target.value } : {}),
+            })
+          }
+          style={SELECT}
+        >
+          <option value="">Every format</option>
+          {rows.map((r) => (
+            <option key={r.id} value={r.id}>
+              {formatRowName(r, formatName)}
             </option>
           ))}
         </select>

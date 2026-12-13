@@ -36,8 +36,10 @@ import {
   goalDraft,
   ladderDraft,
   type GoalDraft,
+  type GoalDraftFormatRow,
   type GoalDraftLine,
 } from "@/lib/collecting-goal-draft";
+import { formatRowName, SINGLE_FORMAT_NAME, type FormatId } from "@/lib/collecting-goal-format-rules";
 import type { GoalScopeCounters } from "@/lib/collecting-goal-reads";
 import type { ConditionPresetData } from "@/lib/condition-presets";
 import { AREA_FILTER_PARAM, YEAR_FILTER_PARAM } from "@/lib/list-area-year-filter";
@@ -45,6 +47,7 @@ import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { certificatePresetsKey, useCertificatePresets } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
 import { blankLadderStep, CertificateLadderRows, CertificateLadderTable } from "./certificate-ladder-editor";
+import { useCollectionFormats } from "@/app/c/[collectionSlug]/shared/use-display-format";
 
 // **Add goal / Edit goal** (#3170): the goal's whole editor in one dialog, opened from the Goals
 // list's `⋮`, its *Add goal* button and the goal page's *Edit* — never from a click on a row, which
@@ -146,7 +149,7 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 function blankLine(): GoalDraftLine {
-  return { key: newKey("line"), areaId: "", years: "", except: false, kinds: null };
+  return { key: newKey("line"), areaId: "", years: "", except: false, kinds: null, formatRows: null };
 }
 
 /** What *unsaved* is measured against: the name and the draft's canonical form. */
@@ -214,6 +217,36 @@ export function GoalFormDialog({
   const [asking, setAsking] = useState<"none" | "discard" | "delete">("none");
 
   const areaTree = useMemo(() => buildAreaTree(areas), [areas]);
+
+  // The formats a row may hold (#3173): the single and every format that is not a piece — a cover
+  // or a piece counts towards no stamp (#2383).
+  const { data: collectionFormats } = useCollectionFormats(collectionId);
+  const rowFormats = useMemo<{ id: FormatId; name: string }[]>(
+    () => [
+      { id: null, name: SINGLE_FORMAT_NAME },
+      ...(collectionFormats ?? []).filter((f) => f.pieceKind === null).map((f) => ({ id: f.id, name: f.name })),
+    ],
+    [collectionFormats]
+  );
+  const formatName = (id: FormatId) =>
+    id === null ? SINGLE_FORMAT_NAME : ((collectionFormats ?? []).find((f) => f.id === id)?.name ?? "…");
+  const rowName = (row: GoalDraftFormatRow) => formatRowName({ id: row.key, formatIds: row.formatIds }, formatName);
+
+  function setRows(change: (rows: GoalDraftFormatRow[]) => GoalDraftFormatRow[]) {
+    setDraft((d) => {
+      const rows = change(d.formats ?? []);
+      const kept = new Set(rows.map((r) => r.key));
+      // A line's own choice keeps the rows the goal still has; with none left it is *as the goal*.
+      const lines = d.lines.map((l) => {
+        if (l.formatRows === null) return l;
+        const left = l.formatRows.filter((k) => kept.has(k));
+        return { ...l, formatRows: left.length > 0 ? left : null };
+      });
+      return { ...d, formats: rows, lines };
+    });
+  }
+  /** Formats in some row of the goal: a format sits in one row at most. */
+  const usedFormats = new Set((draft.formats ?? []).flatMap((r) => r.formatIds));
 
   function setLine(key: string, change: Partial<GoalDraftLine>) {
     setDraft((d) => ({ ...d, lines: d.lines.map((l) => (l.key === key ? { ...l, ...change } : l)) }));
@@ -423,6 +456,141 @@ export function GoalFormDialog({
                   ))}
                 </div>
               </div>
+              <div data-testid="goal-formats">
+                <FieldLabel
+                  hint={
+                    <>
+                      Any format: a stamp held in any format is held. In these formats: each row is a
+                      position of its own for every stamp — a single and a pair are two — filled by any
+                      format in the row. A block fills no pair or single row unless it is in one.
+                    </>
+                  }
+                >
+                  Formats
+                </FieldLabel>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                  <label style={CHECK_LABEL}>
+                    <input
+                      type="radio"
+                      name={`${ids}-formats`}
+                      checked={draft.formats === null}
+                      onChange={() => setDraft((d) => ({ ...d, formats: null }))}
+                    />
+                    Any format
+                  </label>
+                  <label style={CHECK_LABEL}>
+                    <input
+                      type="radio"
+                      name={`${ids}-formats`}
+                      checked={draft.formats !== null}
+                      onChange={() =>
+                        setDraft((d) => ({
+                          ...d,
+                          formats: d.formats ?? [{ key: newKey("row"), stored: false, formatIds: [null] }],
+                        }))
+                      }
+                    />
+                    In these formats
+                    <span style={MUTED}>— each row is a position of its own</span>
+                  </label>
+                </div>
+                {draft.formats !== null && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem", marginTop: "0.375rem" }}>
+                    {draft.formats.map((row, i) => (
+                      <div
+                        key={row.key}
+                        data-testid="goal-format-row"
+                        style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.375rem" }}
+                      >
+                        <span style={{ ...MUTED, width: "1rem", textAlign: "right" }}>{i + 1}</span>
+                        {row.formatIds.map((id, j) => (
+                          <span key={id ?? "single"} style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+                            {j > 0 && <span style={MUTED}>or</span>}
+                            <span style={FORMAT_CHIP}>
+                              {formatName(id)}
+                              {row.formatIds.length > 1 && (
+                                <button
+                                  type="button"
+                                  aria-label={`Take ${formatName(id)} out of this row`}
+                                  onClick={() =>
+                                    setRows((rows) =>
+                                      rows.map((r) =>
+                                        r.key === row.key ? { ...r, formatIds: r.formatIds.filter((f) => f !== id) } : r
+                                      )
+                                    )
+                                  }
+                                  style={{ ...LINK_BUTTON, color: "var(--color-text-muted)", display: "inline-flex" }}
+                                >
+                                  <Icon name="close" size="xs" />
+                                </button>
+                              )}
+                            </span>
+                          </span>
+                        ))}
+                        <FormatPicker
+                          label="+ or…"
+                          ariaLabel={`Add a format to row ${i + 1}`}
+                          formats={rowFormats.filter((f) => !usedFormats.has(f.id))}
+                          onPick={(id) =>
+                            setRows((rows) =>
+                              rows.map((r) => (r.key === row.key ? { ...r, formatIds: [...r.formatIds, id] } : r))
+                            )
+                          }
+                        />
+                        <span style={{ marginLeft: "auto", display: "inline-flex", gap: "0.25rem" }}>
+                          {([
+                            ["stepUp", "up", -1],
+                            ["stepDown", "down", 1],
+                          ] as const).map(([icon, word, by]) => {
+                            const to = i + by;
+                            const rows = draft.formats ?? [];
+                            return (
+                              <button
+                                key={word}
+                                type="button"
+                                aria-label={`Move format row ${i + 1} ${word}`}
+                                disabled={to < 0 || to >= rows.length}
+                                onClick={() =>
+                                  setRows((all) => {
+                                    const next = [...all];
+                                    [next[i], next[to]] = [next[to], next[i]];
+                                    return next;
+                                  })
+                                }
+                                style={{
+                                  ...LINK_BUTTON,
+                                  color: "var(--color-text-muted)",
+                                  display: "inline-flex",
+                                  opacity: to < 0 || to >= rows.length ? 0.35 : 1,
+                                }}
+                              >
+                                <Icon name={icon} size="sm" />
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            aria-label={`Remove format row ${i + 1}`}
+                            onClick={() => setRows((rows) => rows.filter((r) => r.key !== row.key))}
+                            style={{ ...LINK_BUTTON, color: "var(--color-text-muted)", display: "inline-flex" }}
+                          >
+                            <Icon name="delete" size="sm" />
+                          </button>
+                        </span>
+                      </div>
+                    ))}
+                    {draft.formats.length === 0 && <span style={MUTED}>No format row yet.</span>}
+                    <FormatPicker
+                      label="+ Add format row"
+                      ariaLabel="Add a format row"
+                      formats={rowFormats.filter((f) => !usedFormats.has(f.id))}
+                      onPick={(id) =>
+                        setRows((rows) => [...rows, { key: newKey("row"), stored: false, formatIds: [id] }])
+                      }
+                    />
+                  </div>
+                )}
+              </div>
               <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
                 <FieldLabel
                   hint={
@@ -523,6 +691,54 @@ export function GoalFormDialog({
                               </button>
                             </div>
                           ))}
+                        {!line.except &&
+                          draft.formats !== null &&
+                          draft.formats.length > 1 &&
+                          (line.formatRows === null ? (
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLine(line.key, { formatRows: (draft.formats ?? []).map((r) => r.key) })
+                                }
+                                style={{ ...LINK_BUTTON, color: "var(--color-text-muted)" }}
+                              >
+                                Formats: as the goal. Change for this line…
+                              </button>
+                            </div>
+                          ) : (
+                            <div
+                              data-testid="goal-line-formats"
+                              style={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}
+                            >
+                              <span style={MUTED}>Formats for this line:</span>
+                              {draft.formats.map((row) => (
+                                <label key={row.key} style={{ ...CHECK_LABEL, whiteSpace: "normal" }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={line.formatRows?.includes(row.key) ?? false}
+                                    onChange={(e) =>
+                                      setLine(line.key, {
+                                        formatRows: (draft.formats ?? [])
+                                          .map((r) => r.key)
+                                          .filter((k) =>
+                                            k === row.key ? e.target.checked : (line.formatRows ?? []).includes(k)
+                                          ),
+                                      })
+                                    }
+                                  />
+                                  {rowName(row)}
+                                </label>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => setLine(line.key, { formatRows: null })}
+                                style={LINK_BUTTON}
+                              >
+                                As the goal
+                              </button>
+                            </div>
+                          ))}
                         {own && (own.uncounted > 0 || (own.noYear ?? 0) > 0) && (
                           <div style={{ ...MUTED, display: "flex", flexDirection: "column", gap: "0.125rem" }}>
                             {own.uncounted > 0 && (
@@ -579,7 +795,9 @@ export function GoalFormDialog({
                     <strong>{countLabel(counters.data.positions, "position", "positions")}</strong>
                     <span style={MUTED}>
                       {" "}
-                      — the stamps in this scope that a counted checklist names.
+                      {draft.formats === null
+                        ? "— the stamps in this scope that a counted checklist names."
+                        : `— ${countLabel(counters.data.stamps, "stamp", "stamps")} a counted checklist names, once in each format row it is collected in.`}
                       {counters.data.uncounted > 0
                         ? ` ${countLabel(counters.data.uncounted, "stamp in scope is", "stamps in scope are")} named on no counted checklist.`
                         : ""}
@@ -836,6 +1054,58 @@ export function GoalDeleteDialog({
       onClose={onClose}
       onConfirm={onConfirm}
     />
+  );
+}
+
+/** A format in a row: its name, and a way to take it out while the row keeps another. */
+const FORMAT_CHIP: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.25rem",
+  padding: "0.125rem 0.5rem",
+  border: "1px solid var(--color-border-strong)",
+  borderRadius: "999px",
+  fontSize: "0.8125rem",
+  background: "var(--color-bg-elevated)",
+  color: "var(--color-text-primary)",
+};
+
+/** A link-styled select: a format to add, from those in no row yet. Absent with none left. */
+function FormatPicker({
+  label,
+  ariaLabel,
+  formats,
+  onPick,
+}: {
+  label: string;
+  ariaLabel: string;
+  formats: { id: FormatId; name: string }[];
+  onPick: (id: FormatId) => void;
+}) {
+  if (formats.length === 0) return null;
+  return (
+    <select
+      aria-label={ariaLabel}
+      value=""
+      onChange={(e) => {
+        const picked = formats.find((f) => (f.id ?? "") === e.target.value.slice(1));
+        if (picked) onPick(picked.id);
+      }}
+      style={{
+        ...LINK_BUTTON,
+        appearance: "none",
+        width: "auto",
+        maxWidth: "100%",
+      }}
+    >
+      <option value="">{label}</option>
+      {formats.map((f) => (
+        // Prefixed: the single's id is null, and an empty value is the label's.
+        <option key={f.id ?? "single"} value={`=${f.id ?? ""}`}>
+          {f.name}
+        </option>
+      ))}
+    </select>
   );
 }
 

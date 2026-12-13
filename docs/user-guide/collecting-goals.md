@@ -79,11 +79,14 @@ A goal's page reads; it changes nothing by itself. **Edit** opens the goal edito
 sidebar.
 
 - **Progress** — the goal's four figures as large tiles with their share of the positions and a bar
-  of the shares. Each tile opens the Stamps list narrowed to those stamps.
-- **Scope** — every line: its area, years, the checklists it counts and **Except**; and how many
-  stamps in scope are named on no counted checklist.
-- **Standard** — the condition priorities with their tiers and the *good enough* line, the kinds of
-  checklist, and the certificate requirements as a table.
+  of the shares. Each tile opens the Stamps list narrowed to those stamps. A goal collected in
+  formats adds **By format**: each format row with its own positions, bar and figures, each figure
+  opening the Stamps list narrowed to that row.
+- **Scope** — every line: its area, years, the checklists it counts, its formats (for a goal
+  collected in formats) and **Except**; and how many stamps in scope are named on no counted
+  checklist.
+- **Standard** — the format rows, the condition priorities with their tiers and the *good enough*
+  line, the kinds of checklist, and the certificate requirements as a table.
 
 ### The goal editor
 
@@ -107,6 +110,15 @@ changes not saved asks first; **Delete** and **Pause** / **Resume** are at its f
   **Except** line; the order of the lines means nothing. A line can count other checklists than the
   goal does: press **Checklists: as the goal. Change for this line…** and tick its own; **As the
   goal** puts it back.
+- **Formats** — **Any format** (every goal's default): a stamp held in any format is held, once.
+  **In these formats**: a list of format rows, and **each row is a position of its own for every
+  stamp** — *Single* and *Horizontal pair or Vertical pair* make each stamp two positions. A row
+  may hold several formats that count alike (**+ or…**); any of them fills it. A format can be in
+  one row only, and covers and pieces are not offered. A copy fills a row only when its format is
+  in it: a block of four fills neither a single nor a pair row. With two rows or more, a line can
+  collect only some of them: **Formats: as the goal. Change for this line…**. The certificate
+  requirements read a pair's or a block's value as the single's. A format a goal collects cannot be
+  deleted until the goal no longer names it.
 - **Certificate requirements** — choose **No certificate asked for**, one of your sets (its rows
   are shown, and are changed in Settings), or **Own for this goal…** to give this goal rows of its
   own. Own rows chosen while a set was picked start as a copy of the set's. **Save as a set…** turns
@@ -127,7 +139,8 @@ Under the scope the editor counts what the lines, as they stand in the editor, w
 you save:
 
 - **Positions** — how many stamps the goal consists of: the stamps in scope that a counted
-  checklist names. A variant under a listed stamp is not a position of its own; a copy of it fills
+  checklist names — for a goal collected in formats, each once in every format row it is collected
+  in, with the stamps behind them beside. A variant under a listed stamp is not a position of its own; a copy of it fills
   the listed stamp's position, as on the Completeness screen.
 - **Stamps named on no counted checklist** — stamps that are in scope but are no part of the goal,
   because no checklist of a counted kind names them or a stamp they are a variant of. It is how a gap
@@ -214,6 +227,9 @@ line*, *Without the required certificate*, *Fine*:
   position. The other filters keep working: add *In collection* to see the copies the goal reads,
   or leave it off to find a copy in stock for a missing position.
 
+For a goal collected in two format rows or more, a third choice, **Format in the goal**, narrows to
+one row: the pairs still missing, say. Without it a stamp is listed when any row reads the status.
+
 The figures on the board and these lists are one reading, so a figure of 14 opens 14 stamps. The
 choice lives in the address like area and year, is not saved in a filter preset, and is not
 carried from one list to the next. Area and years narrow further beside it.
@@ -257,3 +273,8 @@ condition priorities, what would be better (for a missing stamp, what the goal i
 what the goal's certificate rule asks at this value. On a copy's row the mark is ringed when **that
 copy** is the one the goal reads; otherwise the panel names the copy that is. Clicking the mark
 opens the goal's stamps with that status in a new tab.
+
+For a goal collected in formats each row is read apart, and the hover names the row beside the
+goal. Where the rows read differently the mark says which, such as *Missing: pair*. A copy's row
+reads only the format row the copy is in; a copy in a format no goal collects there carries a grey
+**Not this goal's format** instead, and counts among the copies outside goals.

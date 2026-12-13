@@ -20,6 +20,12 @@ import {
   goalStandardSummary,
 } from "@/lib/collecting-goal-summaries";
 import { scopeYearsLabel } from "@/lib/collecting-goal-scope-rules";
+import {
+  formatRowName,
+  formatRowShortName,
+  SINGLE_FORMAT_NAME,
+  type FormatId,
+} from "@/lib/collecting-goal-format-rules";
 import type { ConditionPresetData } from "@/lib/condition-presets";
 import { AREA_FILTER_PARAM, YEAR_FILTER_PARAM } from "@/lib/list-area-year-filter";
 import {
@@ -35,8 +41,9 @@ import { PinToSidebarButton } from "@/app/c/[collectionSlug]/shared/pin-to-sideb
 import { RowActionsMenu } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/shared/use-certificate-statuses";
 import { useCollectionConditions } from "@/app/c/[collectionSlug]/shared/use-display-condition";
+import { useCollectionFormats } from "@/app/c/[collectionSlug]/shared/use-display-format";
 import { useCollectingGoals, useConditionPresets } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
-import { GoalProgressTiles, NoPositionsNote } from "../goal-board-figures";
+import { GoalFormatProgress, GoalProgressTiles, NoPositionsNote } from "../goal-board-figures";
 import { CertificateLadderTable } from "../certificate-ladder-editor";
 import { GoalDeleteDialog, GoalFormDialog } from "../goal-form-dialog";
 import { presetLabel, useGoalBoard, useGoalsRefresh } from "../goals-panel";
@@ -103,6 +110,7 @@ export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, ar
   const { data: presets } = useConditionPresets(collectionId);
   const { data: statuses } = useCollectionCertificateStatuses(collectionId);
   const { data: board } = useGoalBoard(collectionId);
+  const { data: formats } = useCollectionFormats(collectionId);
   const refresh = useGoalsRefresh(collectionId);
   const [dialog, setDialog] = useState<"none" | "edit" | "delete">("none");
   const [error, setError] = useState<string | null>(null);
@@ -121,6 +129,11 @@ export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, ar
   const preset = goal.presetId === null ? null : presets?.find((p) => p.id === goal.presetId) ?? null;
   const row = board?.find((r) => r.goalId === goal.id);
   const statusName = (id: string) => statuses?.find((s) => s.id === id)?.name ?? "—";
+  // The goal's format rows by name (#3173): the full one ("Horizontal pair or Vertical pair") where
+  // there is room, the short one ("Pair") in the band's tag.
+  const formatName = (id: FormatId) =>
+    id === null ? SINGLE_FORMAT_NAME : ((formats ?? []).find((f) => f.id === id)?.name ?? "…");
+  const rowNames = new Map((goal.formats ?? []).map((r) => [r.id, formatRowName(r, formatName)]));
 
   function togglePause(current: CollectingGoalData) {
     setError(null);
@@ -151,6 +164,11 @@ export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, ar
           {goal.name}
         </h2>
         <span style={TAG}>{goalStandardSummary(goal, presetLabel(presets, goal.presetId)).join(" · ")}</span>
+        {goal.formats !== null && goal.formats.length > 0 && (
+          <span style={TAG} data-testid="goal-format-tag">
+            {goal.formats.map((r) => formatRowShortName(r, formatName)).join(" · ")}
+          </span>
+        )}
         {goal.paused && <span style={TAG}>Paused: kept, and silent on every other screen</span>}
         <span style={{ marginLeft: "auto", display: "flex", gap: "0.375rem", alignItems: "center" }}>
           <PinToSidebarButton
@@ -185,25 +203,53 @@ export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, ar
       <DetailFullRow>
         <DetailCard
           title="Progress"
-          count={row ? `${row.positions} ${row.positions === 1 ? "position" : "positions"}` : undefined}
+          count={
+            row
+              ? `${row.positions} ${row.positions === 1 ? "position" : "positions"}${
+                  row.rows.length > 0 ? ` · ${row.stamps} ${row.stamps === 1 ? "stamp" : "stamps"}` : ""
+                }`
+              : undefined
+          }
         >
           {!row ? (
             <span style={MUTED}>Counting…</span>
           ) : row.positions === 0 ? (
             <NoPositionsNote />
           ) : (
-            <GoalProgressTiles collectionSlug={collectionSlug} goalId={goal.id} row={row} />
+            <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+              <GoalProgressTiles collectionSlug={collectionSlug} goalId={goal.id} row={row} />
+              <GoalFormatProgress collectionSlug={collectionSlug} goalId={goal.id} row={row} rowNames={rowNames} />
+            </div>
           )}
         </DetailCard>
       </DetailFullRow>
 
       <DetailColumns>
         <DetailColumn>
-          <ScopeCard collectionId={collectionId} collectionSlug={collectionSlug} goal={goal} areas={areas} />
+          <ScopeCard
+            collectionId={collectionId}
+            collectionSlug={collectionSlug}
+            goal={goal}
+            areas={areas}
+            rowNames={rowNames}
+          />
         </DetailColumn>
         <DetailColumn>
           <DetailCard title="Standard">
             <div style={{ display: "flex", flexDirection: "column", gap: "1.125rem" }}>
+              {goal.formats !== null && (
+                <div data-testid="goal-standard-formats">
+                  <p style={SUBHEADING}>Formats</p>
+                  <span style={{ display: "flex", flexWrap: "wrap", columnGap: "1.25rem", rowGap: "0.25rem", fontSize: "0.875rem" }}>
+                    {goal.formats.map((r, i) => (
+                      <span key={r.id}>
+                        <span style={{ color: "var(--color-text-muted)" }}>{i + 1} · </span>
+                        {rowNames.get(r.id)}
+                      </span>
+                    ))}
+                  </span>
+                </div>
+              )}
               <div>
                 <p style={SUBHEADING}>Condition priorities · {presetLabel(presets, goal.presetId)}</p>
                 {preset ? (
@@ -265,12 +311,16 @@ function ScopeCard({
   collectionSlug,
   goal,
   areas,
+  rowNames,
 }: {
   collectionId: string;
   collectionSlug: string;
   goal: CollectingGoalData;
   areas: CollectionAreaData[];
+  /** The goal's format rows by name (#3173); empty under *Any format*, which has no Formats column. */
+  rowNames: ReadonlyMap<string, string>;
 }) {
+  const byFormat = goal.formats !== null;
   const scope = { checklistKinds: goal.checklistKinds, lines: goal.lines };
   const counters = useQuery({
     queryKey: ["goal-scope-counters", collectionId, "goal", goal.id, JSON.stringify(scope)],
@@ -306,6 +356,7 @@ function ScopeCard({
                 <th style={TH}>Area</th>
                 <th style={TH}>Years</th>
                 <th style={TH}>Checklists</th>
+                {byFormat && <th style={TH}>Formats</th>}
                 <th style={TH} aria-label="Except" />
               </tr>
             </thead>
@@ -323,6 +374,15 @@ function ScopeCard({
                         ? line.checklistKinds.map((k) => CHECKLIST_KIND_LABELS[k]).join(", ")
                         : "as the goal"}
                   </td>
+                  {byFormat && (
+                    <td style={{ ...TD, color: line.except || !line.formatRowIds ? "var(--color-text-muted)" : undefined }}>
+                      {line.except
+                        ? "—"
+                        : !line.formatRowIds
+                          ? "as the goal"
+                          : line.formatRowIds.map((id) => rowNames.get(id) ?? "…").join(", ")}
+                    </td>
+                  )}
                   <td style={{ ...TD, textAlign: "right" }}>
                     {line.except && (
                       <span

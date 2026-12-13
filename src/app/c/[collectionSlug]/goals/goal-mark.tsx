@@ -3,10 +3,10 @@
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Icon } from "@/app/icons";
-import type { GoalMarks, StampGoalMark } from "@/lib/collecting-goal-reads";
+import type { GoalMarkOtherFormat, GoalMarks, StampGoalMark } from "@/lib/collecting-goal-reads";
 import type { PositionStatus } from "@/lib/collecting-goal-judging-rules";
 import { POSITION_STATUS_LABEL } from "@/lib/collecting-goal-judging-rules";
-import { GOAL_STATUS_CHIP, goalListHref, worstStatus } from "@/lib/collecting-goal-mark-rules";
+import { GOAL_STATUS_CHIP, goalListHref, goalMarkRowSuffix, worstStatus } from "@/lib/collecting-goal-mark-rules";
 import { generatedAmount, roundAmount } from "@/lib/decimal-input";
 import { formatItemNo } from "@/lib/item-number";
 import { STAMP_SECONDARY_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
@@ -14,6 +14,7 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { useCollectingGoals } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
 import { useCollectionConditions } from "@/app/c/[collectionSlug]/shared/use-display-condition";
 import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/shared/use-certificate-statuses";
+import { useCollectionFormats } from "@/app/c/[collectionSlug]/shared/use-display-format";
 
 /**
  * The row's **goal mark** (#3128): where the stamp stands in the collecting goals that cover it —
@@ -35,11 +36,16 @@ import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/share
  *
  * The click opens the Stamps list narrowed to that goal and status **in a new tab**: the mark is
  * drawn inside dialogs and on rows being worked through.
+ *
+ * **A goal collecting by format** (#3173) has a mark per format row: the chip names the row when
+ * the rows differ — *Missing: pair* — and the panel lists every row. On a copy's row the mark reads
+ * **the copy's own row** only; a copy in a format no goal there collects wears a grey *Not this
+ * goal's format*.
  */
 
 // ── The shared loader ────────────────────────────────────────────────────────
 
-type MarkAnswer = { baseCurrency: string; marks: StampGoalMark[] };
+type MarkAnswer = { baseCurrency: string; marks: StampGoalMark[]; otherFormats: GoalMarkOtherFormat[] };
 
 interface PendingBatch {
   waiters: Map<string, { resolve: (answer: MarkAnswer) => void; reject: (error: unknown) => void }[]>;
@@ -67,7 +73,11 @@ async function flush(collectionId: string): Promise<void> {
       const answer: GoalMarks = await getGoalMarksAction(collectionId, chunk);
       for (const id of chunk) {
         for (const waiter of batch.waiters.get(id) ?? []) {
-          waiter.resolve({ baseCurrency: answer.baseCurrency, marks: answer.byStamp[id] ?? [] });
+          waiter.resolve({
+            baseCurrency: answer.baseCurrency,
+            marks: answer.byStamp[id] ?? [],
+            otherFormats: answer.otherFormats[id] ?? [],
+          });
         }
       }
     } catch (error) {
@@ -134,16 +144,23 @@ export function GoalMark({
   collectionId,
   stampId,
   itemId,
+  formatId,
 }: {
   collectionId: string;
   /** The row's stamp; a row without one (a piece of several stamps) draws no mark. */
   stampId: string | null | undefined;
   /** The copy in front of the collector, on a copy's row or page. */
   itemId?: string;
+  /** That copy's format — null is a single (#3173): the mark reads the copy's own format row. */
+  formatId?: string | null;
 }) {
   const { data } = useGoalMarks(collectionId, stampId);
   if (!data || data.marks.length === 0) return null;
-  return <Mark collectionId={collectionId} answer={data} itemId={itemId} />;
+  if (formatId === undefined) return <Mark collectionId={collectionId} answer={data} itemId={itemId} />;
+  // A copy hears only the row its format is in; a goal not collecting its format says so in grey.
+  const own = data.marks.filter((m) => m.rowFormatIds === null || m.rowFormatIds.includes(formatId));
+  if (own.length === 0) return <OtherFormatMark marks={data.marks} />;
+  return <Mark collectionId={collectionId} answer={{ ...data, marks: own, otherFormats: [] }} itemId={itemId} />;
 }
 
 function Mark({
@@ -158,13 +175,22 @@ function Mark({
   const { collectionSlug } = useParams<{ collectionSlug: string }>();
   const { data: conditions } = useCollectionConditions(collectionId);
   const { data: certificateStatuses } = useCollectionCertificateStatuses(collectionId);
-  const { marks, baseCurrency } = answer;
+  const { data: formats } = useCollectionFormats(collectionId);
+  const { marks, baseCurrency, otherFormats } = answer;
 
   const status = worstStatus(marks.map((m) => m.status)) ?? "missing";
   const tone = GOAL_STATUS_TONE[status];
   const shown = marks.find((m) => m.status === status) ?? marks[0];
   const serves = !!itemId && marks.some((m) => m.servingItemId === itemId);
-  const href = goalListHref(`/c/${collectionSlug}/stamps`, { goalId: shown.goalId, status });
+  const href = goalListHref(`/c/${collectionSlug}/stamps`, {
+    goalId: shown.goalId,
+    status,
+    ...(shown.rowId ? { row: shown.rowId } : {}),
+  });
+  const goalCount = new Set(marks.map((m) => m.goalId)).size;
+  const rowSuffix = goalMarkRowSuffix(marks, status);
+  const formatName = (id: string | null) =>
+    id === null ? "Single" : (formats?.find((f) => f.id === id)?.name ?? "another format");
 
   const conditionName = (id: string) => {
     const c = conditions?.find((x) => x.id === id);
@@ -177,9 +203,9 @@ function Mark({
   const amount = (value: number) => `${generatedAmount(roundAmount(value))} ${baseCurrency}`;
 
   const label = [
-    marks.length === 1
-      ? `Goal “${shown.goalName}”: ${POSITION_STATUS_LABEL[status].toLowerCase()}`
-      : `${marks.length} goals, at worst ${POSITION_STATUS_LABEL[status].toLowerCase()}`,
+    goalCount === 1
+      ? `Goal “${shown.goalName}”: ${POSITION_STATUS_LABEL[status].toLowerCase()}${shown.rowName ? ` as ${shown.rowName}` : ""}`
+      : `${goalCount} goals, at worst ${POSITION_STATUS_LABEL[status].toLowerCase()}`,
     serves ? "this copy serves the goal" : null,
     "open the goal's stamps",
   ]
@@ -192,7 +218,7 @@ function Mark({
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           {marks.map((mark) => (
             <GoalLines
-              key={mark.goalId}
+              key={`${mark.goalId}:${mark.rowId ?? ""}`}
               mark={mark}
               itemId={itemId}
               conditionName={conditionName}
@@ -200,6 +226,13 @@ function Mark({
               amount={amount}
             />
           ))}
+          {otherFormats.length > 0 && (
+            <span style={{ ...LINE, color: "var(--color-text-muted)" }}>
+              Also held, in a format{" "}
+              {goalCount === 1 ? "the goal does not collect" : "a goal does not collect"}:{" "}
+              {otherFormats.map((c) => `${formatItemNo(c.itemNo)} (${formatName(c.formatId)})`).join(", ")}
+            </span>
+          )}
         </div>
       }
       maxWidth="24rem"
@@ -237,8 +270,56 @@ function Mark({
       >
         <Icon name="goals" size="xs" />
         {SHORT_LABEL[status]}
-        {marks.length > 1 ? ` +${marks.length - 1}` : ""}
+        {rowSuffix ? `: ${rowSuffix}` : ""}
+        {goalCount > 1 ? ` +${goalCount - 1}` : ""}
       </a>
+    </Tooltip>
+  );
+}
+
+/** A copy in a format no goal covering its stamp collects there (#3173): grey, and the panel says
+ *  which formats each goal does collect. No click: there is no list of the goal to open for it. */
+function OtherFormatMark({ marks }: { marks: StampGoalMark[] }) {
+  const goals = new Map<string, { name: string; rows: string[] }>();
+  for (const mark of marks) {
+    const goal = goals.get(mark.goalId) ?? { name: mark.goalName, rows: [] };
+    if (mark.rowName) goal.rows.push(mark.rowName);
+    goals.set(mark.goalId, goal);
+  }
+  return (
+    <Tooltip
+      content={
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+          {[...goals].map(([id, goal]) => (
+            <span key={id} style={LINE}>
+              <strong>{goal.name}</strong> does not collect this copy&apos;s format here
+              {goal.rows.length > 0 ? `: it collects ${goal.rows.join("; ")}` : ""}.
+            </span>
+          ))}
+        </div>
+      }
+      maxWidth="24rem"
+      align="start"
+      style={{ flexShrink: 0 }}
+    >
+      <span
+        data-goal-mark="other_format"
+        aria-label="Not this goal's format"
+        style={{
+          ...STAMP_SECONDARY_CHIP,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "0.2rem",
+          fontFamily: "inherit",
+          fontSize: "0.75rem",
+          lineHeight: "inherit",
+          fontWeight: 500,
+          color: "var(--color-text-muted)",
+        }}
+      >
+        <Icon name="goals" size="xs" />
+        Not this goal&apos;s format
+      </span>
     </Tooltip>
   );
 }
@@ -271,6 +352,7 @@ function GoalLines({
       <span style={HEADING}>Goal</span>
       <span style={{ ...LINE, display: "flex", gap: "0.375rem", alignItems: "baseline", flexWrap: "wrap" }}>
         <strong>{mark.goalName}</strong>
+        {mark.rowName && <span style={{ color: "var(--color-text-secondary)" }}>{mark.rowName}</span>}
         <span
           style={{
             fontSize: "0.6875rem",
