@@ -2,10 +2,11 @@
 
 ## Status
 
-Accepted, implemented in #3107 (downloads: `export_catalogue`). Requested by the owner on
-2026-12-12. It sits on [ADR-0050](0050-versioned-agent-api.md) (one registry, REST and MCP
+Accepted, implemented in #3107 (downloads: `export_catalogue`) and #3108 (uploads and result files
+for `create_import` / `preview_import` / `apply_import`; §5 was added with it). Requested by the
+owner on 2026-12-12. It sits on [ADR-0050](0050-versioned-agent-api.md) (one registry, REST and MCP
 generated from it) and adds **no dependency**, **one table** and one migration that touches nothing
-existing. #3108 (uploads for `import_changes`) builds on the same links.
+existing.
 
 ## Context
 
@@ -53,7 +54,9 @@ the link on a request that takes no file) and is kept off the session proxy.
 ### 3. Asking for a link takes the permission the file's direction needs
 
 Making a link is an ordinary operation behind the ordinary credential and the ordinary scope
-check: a link to **read** needs `read`, a link to **write** will need `read_write` (#3108). The
+check: a link to **read** needs `read`, a link to **write** needs `read_write` (#3108: the three
+import operations all declare `writes: true`, and the links to an import's result file are made by
+them, so they too are behind `read_write`). The
 operation that makes a download link declares `writes: false` although it is a `POST` — it writes
 the link's row and nothing of the collection — and is a `POST` because each call mints a
 credential, which a `GET` may be repeated into doing.
@@ -64,12 +67,32 @@ The link's `spec` is the selection, resolved to ids. The file is streamed from t
 batch of rows at a time, when the address is followed. Nothing is written to storage, so there is
 no file to expire, to clean up after a link nobody followed, or to leave behind on a disk.
 
+### 5. A link works one way, and an upload is claimed when its file is in (#3108)
+
+Each purpose has a direction (`AGENT_FILE_LINK_DIRECTION`): a download link is fetched with `GET`,
+an upload link takes a file as the body of a `PUT` or a `POST`. **A request made the wrong way
+round spends nothing**: the route first looks at the link without claiming it
+(`peekAgentFileLink`), answers `405` with `Allow`, and the link stays good. Looking tells a caller
+nothing a claim would not — the same three refusals for the same three reasons — and only a caller
+who holds the key can look.
+
+A download is still claimed before anything is read (§2). **An upload is claimed in the
+transaction that stores what it carried**: a body that is too large, not text or empty is refused
+with the link left good, because a link spent on the wrong file would cost the agent the whole
+import; and the single claiming `UPDATE` inside that transaction is what stores exactly one of two
+uploads racing on one link. What an upload reaches — which import — is the link's `spec`, as with
+every purpose, and nothing in the request.
+
+An upload is bounded before it is read (`readBoundedBody`, four megabytes) and is the request's
+body itself, never a multipart form: the route parses no envelope and stores no file, only rows.
+
 ## Consequences
 
 - The counts in an answer are of the moment the link was made. A catalogue edited in the quarter
   of an hour before the download shows in the file and not in the counts — said in the tool's
   description, and the reason the counts are described as *as counted when the link was made*.
 - A download cut off half-way has spent its link. The tool makes another; nothing is resumable.
+  An upload cut off half-way has not: nothing was stored, so nothing was claimed.
 - **A link is not tied to the credential that asked for it.** A token revoked within the quarter
   of an hour stops minting, and does not kill the links already made. Tying them would mean
   carrying a credential's identity into every operation's context, for a window this short on a

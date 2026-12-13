@@ -1,0 +1,493 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  IMPORT_KINDS,
+  IMPORT_KIND_TOOL,
+  IMPORT_OUTCOMES,
+  IMPORT_ROW_EXAMPLE,
+  IMPORT_ROW_FIELDS,
+  IMPORT_VERDICTS,
+  MAX_IMPORT_LINE_CHARS,
+  MAX_IMPORT_ROWS,
+  catalogNumberImportConflict,
+  changedSincePreview,
+  colnectIdImportConflict,
+  countImportRows,
+  importApplyProblem,
+  importApplyStep,
+  importApplySteps,
+  importCurrencyMismatch,
+  importProblem,
+  importResultFileName,
+  importResultLine,
+  importStampRefsDisagree,
+  importStampUnknown,
+  importTargetNamedTwice,
+  isImportKind,
+  parseCatalogNumbersRow,
+  parseColnectIdRow,
+  parsePriceRow,
+  priceAmountOf,
+  readCatalogNumbersPayload,
+  readColnectIdPayload,
+  readImportFile,
+  readImportLinkSpec,
+  readPricePayload,
+  simulateCatalogNumberRows,
+  simulateColnectIdRows,
+  type NumberSimCheck,
+  type NumberSimRow,
+  type ParsedImportRow,
+} from "../../src/lib/agent-api/imports";
+import type { DuplicateHolder } from "../../src/lib/agent-api/catalog-edits";
+
+// The pure half of the file import (#3108): what a file is, how a row of each kind is read, how the
+// rows of one file bear on each other, what the apply does with a row, and what a row reads back
+// as. The operations, the upload and the links are driven end to end in
+// `tests/integration/agent-api-imports.test.ts`.
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+function row<R>(parsed: ParsedImportRow<R>): R {
+  assert.ok(parsed.ok, parsed.ok ? "" : parsed.reason);
+  return parsed.row;
+}
+
+function reason<R>(parsed: ParsedImportRow<R>): string {
+  assert.ok(!parsed.ok, "expected the row to be refused");
+  return parsed.reason;
+}
+
+describe("an import's kind", () => {
+  it("is one of the three tools a file can stand in for", () => {
+    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices"]);
+    assert.equal(isImportKind("prices"), true);
+    assert.equal(isImportKind("checklists"), false);
+    assert.equal(isImportKind(undefined), false);
+    assert.deepEqual(IMPORT_KIND_TOOL, {
+      colnect_ids: "set_stamp_colnect_ids",
+      catalog_numbers: "update_stamps",
+      prices: "set_catalog_prices",
+    });
+  });
+
+  it("has an example row that its own reader takes", () => {
+    const fill = (example: string) => example.replace("cmb1x…", "cmb1x");
+    assert.equal(parseColnectIdRow(fill(IMPORT_ROW_EXAMPLE.colnect_ids)).ok, true);
+    assert.equal(parseCatalogNumbersRow(fill(IMPORT_ROW_EXAMPLE.catalog_numbers)).ok, true);
+    assert.equal(parsePriceRow(fill(IMPORT_ROW_EXAMPLE.prices)).ok, true);
+  });
+});
+
+describe("an uploaded file", () => {
+  it("is its non-blank lines, each with the number an editor shows for it", () => {
+    const read = readImportFile(bytes('\n{"a":1}\r\n\r\n  {"b":2}  \n'));
+    assert.deepEqual(read, { ok: true, rows: [{ line: 2, raw: '{"a":1}' }, { line: 4, raw: '{"b":2}' }] });
+  });
+
+  it("is read past a byte-order mark and with any line ending", () => {
+    const read = readImportFile(bytes('﻿{"a":1}\r{"b":2}'));
+    assert.deepEqual(read, { ok: true, rows: [{ line: 1, raw: '{"a":1}' }, { line: 2, raw: '{"b":2}' }] });
+  });
+
+  it("is refused whole when it is not text, has no rows, or a line is too long to be a row", () => {
+    const notText = readImportFile(new Uint8Array([0xff, 0xfe, 0x00, 0x41]));
+    assert.equal(notText.ok, false);
+    assert.match(notText.ok ? "" : notText.reason, /not UTF-8 text/);
+
+    const empty = readImportFile(bytes("\n \n\r\n"));
+    assert.deepEqual(empty.ok ? null : empty.status, 400);
+    assert.match(empty.ok ? "" : empty.reason, /no rows/);
+
+    const long = readImportFile(bytes(`{"a":1}\n${"x".repeat(MAX_IMPORT_LINE_CHARS + 1)}\n`));
+    assert.match(long.ok ? "" : long.reason, /^Line 2 is 2001 characters long/);
+    assert.equal(readImportFile(bytes("x".repeat(MAX_IMPORT_LINE_CHARS))).ok, true);
+  });
+
+  it("carries at most ten thousand rows", () => {
+    assert.equal(MAX_IMPORT_ROWS, 10_000);
+    const full = `${'{"a":1}\n'.repeat(MAX_IMPORT_ROWS)}`;
+    const read = readImportFile(bytes(full));
+    assert.equal(read.ok && read.rows.length, MAX_IMPORT_ROWS);
+    const over = readImportFile(bytes(`${full}{"a":1}\n`));
+    assert.deepEqual(over.ok ? null : over.status, 413);
+    assert.match(over.ok ? "" : over.reason, /more than 10000 rows/);
+  });
+});
+
+describe("how a row names its stamp", () => {
+  it("is by its id, by its short number, or by both", () => {
+    assert.deepEqual(row(parseColnectIdRow('{"stampId":" s1 ","colnectId":"5"}')), { stampId: "s1", stampNo: null, colnectId: "5" });
+    assert.deepEqual(row(parseColnectIdRow('{"stampNo":123,"colnectId":"5"}')), { stampId: null, stampNo: 123, colnectId: "5" });
+    assert.deepEqual(row(parseColnectIdRow('{"stampNo":"st 123","colnectId":"5"}')).stampNo, 123);
+    assert.deepEqual(row(parseColnectIdRow('{"stampNo":"123","colnectId":"5"}')).stampNo, 123);
+    assert.deepEqual(row(parseColnectIdRow('{"stampId":"s1","stampNo":7,"colnectId":"5"}')), { stampId: "s1", stampNo: 7, colnectId: "5" });
+  });
+
+  it("is never by a catalogue number, and never by nothing", () => {
+    assert.match(reason(parseColnectIdRow('{"colnectId":"5"}')), /names no stamp.*A catalogue number does not name a stamp in a file/);
+    assert.match(reason(parseColnectIdRow('{"stamp":"Mi 301","colnectId":"5"}')), /"stamp" is not a field of a colnect_ids row/);
+    assert.match(reason(parseColnectIdRow('{"stampNo":"Mi 301","colnectId":"5"}')), /"stampNo" must be/);
+    assert.match(reason(parseColnectIdRow('{"stampNo":0,"colnectId":"5"}')), /"stampNo" must be/);
+    assert.match(reason(parseColnectIdRow('{"stampNo":1.5,"colnectId":"5"}')), /"stampNo" must be/);
+    assert.match(reason(parseColnectIdRow('{"stampId":12,"colnectId":"5"}')), /"stampId" must be/);
+    assert.match(reason(parseColnectIdRow('{"stampId":"  ","colnectId":"5"}')), /"stampId" must be/);
+  });
+});
+
+describe("a line that is not a row", () => {
+  it("is refused with the row's spelling", () => {
+    assert.match(reason(parseColnectIdRow("stampId,colnectId")), /The line is not JSON/);
+    assert.match(reason(parseColnectIdRow('["s1","5"]')), /not a JSON object/);
+    assert.match(reason(parseColnectIdRow("null")), /not a JSON object/);
+    assert.match(reason(parsePriceRow('"x"')), /not a JSON object.*"edition"/);
+  });
+
+  it("is refused for a field its kind does not have, so a misspelt one is never read as absent", () => {
+    assert.match(reason(parseColnectIdRow('{"stampId":"s1","colnectID":"5"}')), /"colnectID" is not a field of a colnect_ids row/);
+    assert.match(reason(parsePriceRow('{"stampId":"s1","edition":"E","condition":"MNH","amount":"1","certficate":"x"}')), /"certficate" is not a field/);
+    assert.match(reason(parseCatalogNumbersRow('{"stampId":"s1","catalogNumbers":["Mi: 1"],"issueFormat":"x"}')), /"issueFormat" is not a field/);
+  });
+
+  it("is read past the export's own `kind` tag", () => {
+    assert.equal(parseColnectIdRow('{"kind":"stamp","stampId":"s1","colnectId":"5"}').ok, true);
+    assert.deepEqual(Object.keys(IMPORT_ROW_FIELDS).sort(), [...IMPORT_KINDS].sort());
+  });
+});
+
+describe("a colnect_ids row", () => {
+  it("reads the ID as `set_stamp_colnect_id` does: a number, or the stamp's Colnect address", () => {
+    assert.equal(row(parseColnectIdRow('{"stampId":"s1","colnectId":1133075}')).colnectId, "1133075");
+    assert.equal(row(parseColnectIdRow('{"stampId":"s1","colnectId":" 1133075 "}')).colnectId, "1133075");
+    assert.equal(
+      row(parseColnectIdRow('{"stampId":"s1","colnectId":"https://colnect.com/en/stamps/stamp/1133075-Something"}')).colnectId,
+      "1133075"
+    );
+    // The tool's reading is not a validator of what Colnect has: only an address without an ID names nothing.
+    assert.match(
+      reason(parseColnectIdRow('{"stampId":"s1","colnectId":"https://colnect.com/en/stamps/list"}')),
+      /"colnectId" must be a Colnect item-ID/
+    );
+    assert.match(reason(parseColnectIdRow('{"stampId":"s1","colnectId":true}')), /"colnectId" must be the Colnect item-ID/);
+  });
+
+  it("never clears one", () => {
+    for (const line of ['{"stampId":"s1"}', '{"stampId":"s1","colnectId":null}']) {
+      assert.match(reason(parseColnectIdRow(line)), /has no "colnectId".*set_stamp_colnect_id.*clear/);
+    }
+  });
+});
+
+describe("a catalog_numbers row", () => {
+  it("is the stamp's number in each catalogue named, as `update_stamp` spells them", () => {
+    assert.deepEqual(row(parseCatalogNumbersRow('{"stampId":"s1","catalogNumbers":[" Mi: 124a ","Fi: 456"]}')), {
+      stampId: "s1",
+      stampNo: null,
+      entries: ["Mi: 124a", "Fi: 456"],
+    });
+  });
+
+  it("is refused without a list of entries", () => {
+    for (const value of ['"Mi: 124a"', "[]", '{"Mi":"124a"}', '["Mi: 1", 5]', '["Mi: 1", " "]', "null"]) {
+      assert.match(reason(parseCatalogNumbersRow(`{"stampId":"s1","catalogNumbers":${value}}`)), /"catalogNumbers" must be a list/, value);
+    }
+    assert.match(reason(parseCatalogNumbersRow('{"stampId":"s1"}')), /"catalogNumbers" must be a list/);
+  });
+});
+
+describe("a prices row", () => {
+  const cell = '"stampId":"s1","edition":"Michel 2024","condition":"MNH"';
+
+  it("is a cell and its figure, as the export writes a price", () => {
+    assert.deepEqual(row(parsePriceRow(`{${cell},"amount":"12,5","currency":"EUR"}`)), {
+      stampId: "s1",
+      stampNo: null,
+      edition: "Michel 2024",
+      condition: "MNH",
+      certificate: null,
+      format: null,
+      amount: 12.5,
+      text: "12.50",
+      currency: "EUR",
+      unsettled: false,
+    });
+    const full = row(parsePriceRow(`{${cell},"certificate":"Signed","format":"Pair","amount":3,"unsettled":true}`));
+    assert.deepEqual([full.certificate, full.format, full.text, full.unsettled], ["Signed", "Pair", "3.00", true]);
+    assert.equal(row(parsePriceRow(`{${cell},"amount":0}`)).text, "0.00");
+  });
+
+  it("takes a mark where the catalogue gives no price, by its name", () => {
+    const marked = row(parsePriceRow(`{${cell},"mark":"nonexistent"}`));
+    assert.deepEqual([marked.amount, marked.text], ["nonexistent", "nonexistent"]);
+    assert.equal(row(parsePriceRow(`{${cell},"mark":"undeterminable"}`)).text, "undeterminable");
+    // The grid's own spellings of a mark are a price cell's, so `amount` takes them too.
+    assert.equal(row(parsePriceRow(`{${cell},"amount":"-"}`)).text, "nonexistent");
+    assert.match(reason(parsePriceRow(`{${cell},"mark":"-"}`)), /"mark" must be "nonexistent"/);
+  });
+
+  it("carries exactly one of a figure and a mark, and never empties a cell", () => {
+    assert.match(reason(parsePriceRow(`{${cell}}`)), /exactly one of "amount".*clear_catalog_prices/);
+    assert.match(reason(parsePriceRow(`{${cell},"amount":null}`)), /exactly one of "amount"/);
+    assert.match(reason(parsePriceRow(`{${cell},"amount":"1","mark":"nonexistent"}`)), /exactly one of "amount"/);
+  });
+
+  it("is refused for a figure the grid would refuse", () => {
+    assert.match(reason(parsePriceRow(`{${cell},"amount":"-5"}`)), /is not an amount/);
+    assert.match(reason(parsePriceRow(`{${cell},"amount":"abc"}`)), /is not an amount/);
+    assert.match(reason(parsePriceRow(`{${cell},"amount":"100000000"}`)), /more than a catalogue price can hold/);
+    assert.match(reason(parsePriceRow(`{${cell},"amount":true}`)), /"amount" must be a figure/);
+  });
+
+  it("is refused without its edition or its condition, and for an axis that is not text", () => {
+    assert.match(reason(parsePriceRow('{"stampId":"s1","condition":"MNH","amount":"1"}')), /has no "edition"/);
+    assert.match(reason(parsePriceRow('{"stampId":"s1","edition":"E","amount":"1"}')), /has no "condition"/);
+    assert.match(reason(parsePriceRow(`{${cell},"amount":"1","format":5}`)), /"format" must be text/);
+    assert.match(reason(parsePriceRow(`{${cell},"amount":"1","unsettled":"yes"}`)), /"unsettled" must be true or false/);
+    assert.equal(row(parsePriceRow(`{${cell},"amount":"1","certificate":null,"format":null}`)).format, null);
+  });
+});
+
+describe("the walk of a colnect_ids file", () => {
+  const holders = new Map([
+    ["100", ["A"]],
+    ["200", ["B"]],
+  ]);
+  const at = (line: number, stampId: string, colnectId: string, current: string | null) => ({ line, stampId, colnectId, current });
+
+  it("writes a free ID, leaves a stamp that has it alone, and stops at an ID another stamp has", () => {
+    const walked = simulateColnectIdRows([at(1, "C", "300", null), at(2, "A", "100", "100"), at(3, "D", "200", null)], holders);
+    assert.deepEqual(walked.map((verdict) => verdict.status), ["write", "unchanged", "conflict"]);
+    assert.deepEqual(walked[2].holders, [{ stampId: "B" }]);
+  });
+
+  it("gives an ID two lines want to the first", () => {
+    const walked = simulateColnectIdRows([at(4, "C", "300", null), at(9, "D", "300", null)], holders);
+    assert.deepEqual(walked.map((verdict) => verdict.status), ["write", "conflict"]);
+    assert.deepEqual(walked[1].holders, [{ stampId: "C", line: 4 }]);
+  });
+
+  it("frees the ID a stamp is moved off for a later line, and only for a later one", () => {
+    // A moves from 100 to 150, then D takes 100: fine in this order…
+    const freed = simulateColnectIdRows([at(1, "A", "150", "100"), at(2, "D", "100", null)], holders);
+    assert.deepEqual(freed.map((verdict) => verdict.status), ["write", "write"]);
+    // …and a conflict the other way round, which names the line that would have freed it.
+    const early = simulateColnectIdRows([at(1, "D", "100", null), at(2, "A", "150", "100")], holders);
+    assert.deepEqual(early.map((verdict) => verdict.status), ["conflict", "write"]);
+    assert.deepEqual(early[0].holders, [{ stampId: "A", laterLine: 2 }]);
+  });
+
+  it("does not free an ID on the strength of a row that was itself a conflict", () => {
+    // A wants B's ID (a conflict), so A still holds 100 when D asks for it.
+    const walked = simulateColnectIdRows([at(1, "A", "200", "100"), at(2, "D", "100", null)], holders);
+    assert.deepEqual(walked.map((verdict) => verdict.status), ["conflict", "conflict"]);
+  });
+
+  it("words a conflict as the tool does, and says which line took or would free the ID", () => {
+    const describe = (stampId: string) => ({ stampId, name: `Stamp ${stampId}`, catalogNumbers: ["Mi 1"] });
+    const held = colnectIdImportConflict("200", [{ stampId: "B" }], describe);
+    assert.match(held.reason, /^Colnect item-ID 200 already belongs to "Stamp B" \(Mi 1, id B\)\./);
+    assert.deepEqual(held.accepted, ["B"]);
+    assert.match(colnectIdImportConflict("300", [{ stampId: "C", line: 4 }], describe).reason, /Line 4 of this file gives it to that stamp first\.$/);
+    assert.match(
+      colnectIdImportConflict("100", [{ stampId: "A", laterLine: 2 }], describe).reason,
+      /Line 2 of this file moves that stamp to another ID.*put that line before this one\.$/
+    );
+  });
+});
+
+describe("the walk of a catalog_numbers file", () => {
+  const stamp = (stampId: string): DuplicateHolder => ({ stampId, name: `Stamp ${stampId}`, issueName: "Series", issueYear: 1950 });
+  const check = (number: string, holders: string[], changed = true): NumberSimCheck => ({
+    catalogVendorId: "mi",
+    identityKey: `mi/PL/${number}`,
+    label: `Mi·PL ${number}`,
+    holders: holders.map(stamp),
+    changed,
+  });
+  const at = (line: number, stampId: string, checks: NumberSimCheck[]): NumberSimRow => ({ line, self: stamp(stampId), checks });
+
+  it("writes a free number, leaves an unchanged row alone, and stops at a number another stamp has", () => {
+    const walked = simulateCatalogNumberRows([
+      at(1, "A", [check("10", [])]),
+      at(2, "B", [check("20", [], false)]),
+      at(3, "C", [check("30", ["Z"])]),
+    ]);
+    assert.deepEqual(walked.map((verdict) => verdict.status), ["write", "unchanged", "conflict"]);
+    assert.deepEqual(walked[2].conflicts, [{ label: "Mi·PL 30", holders: [stamp("Z")], laterLines: [] }]);
+  });
+
+  it("refuses a number the stamp already has when another stamp has it too — the single call's rule", () => {
+    const walked = simulateCatalogNumberRows([at(1, "A", [check("10", ["Z"], false)])]);
+    assert.equal(walked[0].status, "conflict");
+  });
+
+  it("gives a number two lines want to the first", () => {
+    const walked = simulateCatalogNumberRows([at(1, "A", [check("10", [])]), at(2, "B", [check("10", [])])]);
+    assert.deepEqual(walked.map((verdict) => verdict.status), ["write", "conflict"]);
+    assert.deepEqual(walked[1].conflicts[0].holders, [stamp("A")]);
+  });
+
+  it("writes a run renumbered from its far end, and stops one renumbered from its near end", () => {
+    // 10 → 11 → 12: C holds 12, B holds 11, A holds 10. Far end first: every row is free in turn.
+    const farFirst = simulateCatalogNumberRows([
+      at(1, "C", [check("13", [])]),
+      at(2, "B", [check("12", ["C"])]),
+      at(3, "A", [check("11", ["B"])]),
+    ]);
+    assert.deepEqual(farFirst.map((verdict) => verdict.status), ["write", "write", "write"]);
+
+    const nearFirst = simulateCatalogNumberRows([
+      at(1, "A", [check("11", ["B"])]),
+      at(2, "B", [check("12", ["C"])]),
+      at(3, "C", [check("13", [])]),
+    ]);
+    assert.deepEqual(nearFirst.map((verdict) => verdict.status), ["conflict", "conflict", "write"]);
+    assert.deepEqual(nearFirst[0].conflicts[0].laterLines, [2]);
+    assert.deepEqual(nearFirst[1].conflicts[0].laterLines, [3]);
+  });
+
+  it("frees only the catalogue a row renumbers", () => {
+    const fi = (number: string, holders: string[]): NumberSimCheck => ({ ...check(number, holders), catalogVendorId: "fi", identityKey: `fi//${number}`, label: `Fi ${number}` });
+    // B is renumbered in Michel only, so the Fischer number it holds is still B's.
+    const walked = simulateCatalogNumberRows([at(1, "B", [check("12", [])]), at(2, "A", [fi("7", ["B"])])]);
+    assert.deepEqual(walked.map((verdict) => verdict.status), ["write", "conflict"]);
+  });
+
+  it("does not free a number on the strength of a row that was itself a conflict", () => {
+    const walked = simulateCatalogNumberRows([at(1, "B", [check("30", ["Z"])]), at(2, "A", [check("11", ["B"])])]);
+    assert.deepEqual(walked.map((verdict) => verdict.status), ["conflict", "conflict"]);
+  });
+
+  it("words a conflict as the tool does, and says which lines would free the number", () => {
+    const plain = catalogNumberImportConflict([{ label: "Mi·PL 30", holders: [stamp("Z")], laterLines: [] }]);
+    assert.match(plain.reason, /^Mi·PL 30 is already "Stamp Z" in Series, 1950 \(id Z\)\. Nothing was written\./);
+    assert.deepEqual(plain.accepted, ["Z"]);
+    const later = catalogNumberImportConflict([{ label: "Mi·PL 11", holders: [stamp("B")], laterLines: [2] }]);
+    assert.match(later.reason, /Line 2 of this file renumbers that stamp.*put that line before this one\.$/);
+  });
+});
+
+describe("what the apply does with a row", () => {
+  it("writes a target still as the preview saw it", () => {
+    assert.equal(importApplyStep({ now: null, before: null, wanted: "5" }), "write");
+    assert.equal(importApplyStep({ now: "4", before: "4", wanted: "5" }), "write");
+  });
+
+  it("leaves a target that already holds the value, so no row is written twice", () => {
+    assert.equal(importApplyStep({ now: "5", before: "4", wanted: "5" }), "unchanged");
+    assert.equal(importApplyStep({ now: "5", before: null, wanted: "5" }), "unchanged");
+  });
+
+  it("leaves a target that has changed since the preview", () => {
+    assert.equal(importApplyStep({ now: "9", before: "4", wanted: "5" }), "changed_since_preview");
+    assert.equal(importApplyStep({ now: null, before: "4", wanted: "5" }), "changed_since_preview");
+    assert.equal(importApplyStep({ now: "9", before: null, wanted: "5" }), "changed_since_preview");
+    assert.match(changedSincePreview("The cell", null, "9"), /held nothing at the preview and holds "9" now/);
+  });
+
+  it("judges values written together as one: any that changed stops the row", () => {
+    const mi = { now: "10", before: "10", wanted: "11" };
+    assert.equal(importApplySteps([mi, { now: "7", before: "7", wanted: "8" }]), "write");
+    assert.equal(importApplySteps([{ ...mi, now: "11" }, { now: "8", before: "7", wanted: "8" }]), "unchanged");
+    // One already as wanted and one still as previewed: there is something left to write.
+    assert.equal(importApplySteps([{ ...mi, now: "11" }, { now: "7", before: "7", wanted: "8" }]), "write");
+    assert.equal(importApplySteps([mi, { now: "9", before: "7", wanted: "8" }]), "changed_since_preview");
+  });
+
+  it("reads a stored price back as the figure or the mark it writes", () => {
+    assert.equal(priceAmountOf("12.50"), 12.5);
+    assert.equal(priceAmountOf("0.00"), 0);
+    assert.equal(priceAmountOf("nonexistent"), "nonexistent");
+  });
+});
+
+describe("what the apply reads back of a row", () => {
+  it("is the kind's payload, and nothing for a row that is not one", () => {
+    const colnect = { stampId: "s1", colnectId: "5", before: null };
+    assert.deepEqual(readColnectIdPayload(colnect), colnect);
+    assert.equal(readColnectIdPayload({ ...colnect, before: 5 }), null);
+    assert.equal(readColnectIdPayload(null), null);
+    assert.equal(readColnectIdPayload([colnect]), null);
+
+    const numbers = { stampId: "s1", entries: ["Mi: 11"], numbers: [{ catalogVendorId: "mi", number: "11", before: "10" }] };
+    assert.deepEqual(readCatalogNumbersPayload(numbers), numbers);
+    assert.equal(readCatalogNumbersPayload({ ...numbers, numbers: [{ catalogVendorId: "mi", number: 11, before: "10" }] }), null);
+    assert.equal(readCatalogNumbersPayload({ ...numbers, entries: "Mi: 11" }), null);
+
+    const price = {
+      stampId: "s1",
+      editionId: "e1",
+      conditionId: "c1",
+      certificateStatusId: null,
+      formatId: "f1",
+      unsettled: false,
+      text: "12.50",
+      before: "nonexistent",
+    };
+    assert.deepEqual(readPricePayload(price), price);
+    assert.equal(readPricePayload({ ...price, unsettled: "no" }), null);
+    assert.equal(readPricePayload({ ...price, editionId: undefined }), null);
+  });
+
+  it("is the import a link was made for", () => {
+    assert.deepEqual(readImportLinkSpec({ importId: "i1", extra: true }), { importId: "i1" });
+    assert.equal(readImportLinkSpec({ importId: "" }), null);
+    assert.equal(readImportLinkSpec({}), null);
+    assert.equal(readImportLinkSpec("i1"), null);
+  });
+});
+
+describe("what a row reads back as", () => {
+  const stored = { line: 7, status: "write", reason: null, detail: '{"stampId":"s1","stampNo":3,"colnectId":"5"}', outcome: null, outcomeReason: null };
+
+  it("is a line of the result file: its line, its verdict, what it writes and — once applied — what was done", () => {
+    assert.equal(importResultLine(stored), '{"line":7,"status":"write","stampId":"s1","stampNo":3,"colnectId":"5"}\n');
+    assert.equal(
+      importResultLine({ ...stored, outcome: "changed_since_preview", outcomeReason: "It changed." }),
+      '{"line":7,"status":"write","stampId":"s1","stampNo":3,"colnectId":"5","outcome":"changed_since_preview","outcomeReason":"It changed."}\n'
+    );
+    assert.equal(
+      importResultLine({ line: 8, status: "refused", reason: "The line is not JSON.", detail: "{}", outcome: null, outcomeReason: null }),
+      '{"line":8,"status":"refused","reason":"The line is not JSON."}\n'
+    );
+    assert.equal(
+      importResultLine({ line: 9, status: null, reason: null, detail: null, outcome: null, outcomeReason: null }),
+      '{"line":9,"status":"not_previewed"}\n'
+    );
+    assert.equal(importResultLine({ ...stored, detail: "not json" }), '{"line":7,"status":"write"}\n');
+    assert.equal(importResultFileName(new Date("2026-12-13T08:05:59Z")), "import-result-20261213-0805.jsonl");
+  });
+
+  it("is a problem with the ids its reason names", () => {
+    const conflict = { ...stored, status: "conflict", reason: "Taken.", detail: '{"stampId":"s1","accepted":["s9",4]}' };
+    assert.deepEqual(importProblem(conflict), { line: 7, status: "conflict", reason: "Taken.", accepted: ["s9"] });
+    assert.deepEqual(importProblem({ ...stored, status: "refused", reason: "No.", detail: "{}" }), { line: 7, status: "refused", reason: "No." });
+    assert.deepEqual(importApplyProblem({ ...stored, outcome: "refused", outcomeReason: "Held." }), { line: 7, outcome: "refused", reason: "Held." });
+  });
+
+  it("is counted under every verdict and every outcome, a zero stated", () => {
+    assert.deepEqual(countImportRows([{ value: "write", count: 3 }, { value: "conflict", count: 1 }, { value: null, count: 9 }], IMPORT_VERDICTS), {
+      write: 3,
+      unchanged: 0,
+      refused: 0,
+      conflict: 1,
+    });
+    assert.deepEqual(countImportRows([{ value: "written", count: 2 }], IMPORT_OUTCOMES), {
+      written: 2,
+      unchanged: 0,
+      changed_since_preview: 0,
+      refused: 0,
+    });
+  });
+});
+
+describe("the sentences a row is refused with", () => {
+  it("name the line that was read first, the stamp that is not there, and the currency that is not the edition's", () => {
+    assert.equal(importTargetNamedTwice("stamp", 3), "It names the same stamp as line 3, which was read first. Send each stamp once.");
+    assert.match(importTargetNamedTwice("cell", 3), /same cell as line 3/);
+    assert.match(importStampUnknown({ stampId: "s1", stampNo: null }), /No stamp with id "s1" is in this collection/);
+    assert.match(importStampUnknown({ stampId: null, stampNo: 12 }), /No stamp with short number st 12 is in this collection/);
+    assert.match(importStampRefsDisagree({ stampId: "s1", stampNo: 12 }), /st 12 is not the stamp with id "s1"/);
+    assert.match(importCurrencyMismatch("PLN", "Michel 2024", "EUR"), /states PLN, and Michel 2024 is priced in EUR.*nothing is converted/);
+  });
+});

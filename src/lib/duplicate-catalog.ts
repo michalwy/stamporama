@@ -309,6 +309,137 @@ export async function findCatalogDuplicatesForStamp(
   );
 }
 
+/** One stamp and the numbers it would take, for {@link findCatalogDuplicatesForStamps}. */
+export interface StampDuplicateCandidates {
+  stampId: string;
+  candidates: DuplicateCandidate[];
+}
+
+/** One candidate number of one stamp, checked: the identity it would take and who holds it. */
+export interface StampDuplicateCheck {
+  catalogVendorId: string;
+  number: string;
+  /** The exact identity — vendor, effective prefix, number — as one comparable key. */
+  identityKey: string;
+  /** Human label, e.g. "Mi·PL 200". */
+  label: string;
+  /** The *other* stamps of the collection that carry this identity; empty when none does. */
+  stamps: DuplicateStampRef[];
+}
+
+/** How many numbers one coarse lookup of {@link findCatalogDuplicatesForStamps} asks about. */
+const DUPLICATE_LOOKUP_BATCH = 1_000;
+
+/**
+ * {@link findCatalogDuplicatesForStamp} for many stamps at once (#3108): each stamp's candidates
+ * checked in its own prefix context — its primary area and its issue, as the single check resolves
+ * them — with the stamp itself left out of its own results. The same identities and the same
+ * holders as calling the single check a stamp at a time, from the collection's areas and issue
+ * prefixes loaded once rather than once a stamp, which is what lets a file of ten thousand
+ * renumberings be previewed in one request.
+ *
+ * Every candidate comes back, holders or not, with its identity key: a caller walking a file in
+ * order needs the identity a number *would* take to tell what an earlier row took. A stamp that is
+ * not in the collection has no entry.
+ */
+export async function findCatalogDuplicatesForStamps(
+  ownerId: string,
+  collectionId: string,
+  items: StampDuplicateCandidates[]
+): Promise<Map<string, StampDuplicateCheck[]>> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const out = new Map<string, StampDuplicateCheck[]>();
+  if (items.length === 0) return out;
+
+  const [vendors, nodes, issuePrefixes] = await Promise.all([
+    prisma.catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
+    loadAreaNodes(collectionId),
+    loadIssuePrefixMap(collectionId),
+  ]);
+  const vendorAbbr = new Map(vendors.map((v) => [v.id, v.abbreviation]));
+
+  // Each stamp's prefix context, as `findCatalogDuplicatesForStamp` reads it.
+  const contexts = new Map<string, { areaId: string | null; issueId: string | null }>();
+  const stampIds = [...new Set(items.map((item) => item.stampId))];
+  for (let i = 0; i < stampIds.length; i += DUPLICATE_LOOKUP_BATCH) {
+    const rows = await prisma.stamp.findMany({
+      where: { id: { in: stampIds.slice(i, i + DUPLICATE_LOOKUP_BATCH) }, collectionId },
+      select: {
+        id: true,
+        stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
+        issueMemberships: { select: { issueId: true }, take: 1 },
+      },
+    });
+    for (const row of rows) {
+      contexts.set(row.id, {
+        areaId: pickPrimaryAreaId(row.stampAreaLinks),
+        issueId: row.issueMemberships[0]?.issueId ?? null,
+      });
+    }
+  }
+
+  // Every candidate's identity in its stamp's context, and the (vendor, number) pairs to look up.
+  const vendorIds = new Set<string>();
+  const numbers = new Set<string>();
+  for (const item of items) {
+    const context = contexts.get(item.stampId);
+    if (!context) continue;
+    const contextIssuePrefixes = (context.issueId ? issuePrefixes.get(context.issueId) : undefined) ?? new Map();
+    const seen = new Set<string>();
+    const checks: StampDuplicateCheck[] = out.get(item.stampId) ?? [];
+    for (const c of item.candidates) {
+      const number = c.number.trim();
+      if (!number || !c.catalogVendorId) continue;
+      const prefix = contextPrefix(context, c.catalogVendorId, nodes, contextIssuePrefixes);
+      const identityKey = catalogIdentityKey(c.catalogVendorId, prefix?.prefix, number);
+      if (seen.has(identityKey) || checks.some((check) => check.identityKey === identityKey)) continue;
+      seen.add(identityKey);
+      const abbr = vendorAbbr.get(c.catalogVendorId) ?? "";
+      checks.push({
+        catalogVendorId: c.catalogVendorId,
+        number,
+        identityKey,
+        label: formatCatalogNumber(abbr, prefix?.prefix, number, prefix?.joined ?? false),
+        stamps: [],
+      });
+      vendorIds.add(c.catalogVendorId);
+      numbers.add(number);
+    }
+    out.set(item.stampId, checks);
+  }
+
+  // The coarse (vendor, number) lookup, confirmed on the full identity — the holder's own prefix.
+  const holders = new Map<string, Map<string, DuplicateStampRef>>();
+  const wanted = [...numbers];
+  for (let i = 0; i < wanted.length; i += DUPLICATE_LOOKUP_BATCH) {
+    const rows = await prisma.stampCatalogNumber.findMany({
+      where: {
+        catalogVendorId: { in: [...vendorIds] },
+        number: { in: wanted.slice(i, i + DUPLICATE_LOOKUP_BATCH) },
+        stamp: { collectionId },
+      },
+      select: { catalogVendorId: true, number: true, stamp: { select: STAMP_SELECT } },
+    });
+    for (const row of rows) {
+      const prefix = stampPrefix(row.stamp, row.catalogVendorId, nodes, issuePrefixes);
+      const key = catalogIdentityKey(row.catalogVendorId, prefix?.prefix, row.number);
+      let byStamp = holders.get(key);
+      if (!byStamp) {
+        byStamp = new Map();
+        holders.set(key, byStamp);
+      }
+      byStamp.set(row.stamp.id, stampRef(row.stamp, nodes));
+    }
+  }
+
+  for (const [stampId, checks] of out) {
+    for (const check of checks) {
+      check.stamps = [...(holders.get(check.identityKey)?.values() ?? [])].filter((ref) => ref.stampId !== stampId);
+    }
+  }
+  return out;
+}
+
 // ── Block-mode enforcement ────────────────────────────────────────────────────
 //
 // Each returns a user-facing error message when the collection is in block mode

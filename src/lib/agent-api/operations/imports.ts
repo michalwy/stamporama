@@ -1,0 +1,911 @@
+import "server-only";
+import { prisma } from "../../db";
+import { appBaseUrl } from "../../app-url";
+import { agentFileLinkUrl } from "../../agent-file-link-rules";
+import { mintAgentFileLink } from "../../agent-file-links";
+import {
+  countAgentImportRows,
+  createAgentImport,
+  findAgentImport,
+  firstAgentImportApplyProblems,
+  firstAgentImportProblems,
+  holdAgentImport,
+  loadAgentImportLines,
+  nextAgentImportWrites,
+  readAgentImportRows,
+  recordAgentImportOutcome,
+  releaseAgentImport,
+  storeAgentImportVerdicts,
+  type AgentImportRecord,
+} from "../../agent-imports";
+import { catalogPriceMarkOf } from "../../catalog-price-mark";
+import { findCatalogDuplicatesForStamps } from "../../duplicate-catalog";
+import { variantPriceCellKey } from "../../variant-price-cells";
+import type { DuplicateHolder } from "../catalog-edits";
+import { resolveAxisValue, resolveEdition, type EditionSource } from "../catalog-prices";
+import type { ColnectIdHolder } from "../colnect-ids";
+import { invalidRequest, isApiError, notFound } from "../errors";
+import {
+  IMPORT_APPLY_BUDGET_MS,
+  IMPORT_KINDS,
+  IMPORT_KIND_TOOL,
+  IMPORT_OUTCOMES,
+  IMPORT_ROW_EXAMPLE,
+  IMPORT_VERDICTS,
+  MAX_IMPORT_BYTES,
+  MAX_IMPORT_PROBLEMS,
+  MAX_IMPORT_ROWS,
+  catalogNumberImportConflict,
+  changedSincePreview,
+  colnectIdImportConflict,
+  countImportRows,
+  importApplyProblem,
+  importApplyStep,
+  importApplySteps,
+  importCurrencyMismatch,
+  importProblem,
+  importResultLine,
+  importStampRefsDisagree,
+  importStampUnknown,
+  importTargetNamedTwice,
+  isImportKind,
+  parseCatalogNumbersRow,
+  parseColnectIdRow,
+  parsePriceRow,
+  priceAmountOf,
+  readCatalogNumbersPayload,
+  readColnectIdPayload,
+  readPricePayload,
+  simulateCatalogNumberRows,
+  simulateColnectIdRows,
+  type AgentImportApply,
+  type AgentImportCreated,
+  type AgentImportPreview,
+  type CatalogNumbersPayload,
+  type ColnectIdPayload,
+  type ImportFileRow,
+  type ImportKind,
+  type ImportOutcome,
+  type ImportRowVerdict,
+  type ImportStampRef,
+  type NumberSimRow,
+  type ParsedImportRow,
+  type PricePayload,
+} from "../imports";
+import { requiredString } from "../params";
+import { resolveVocabularyValue, type VocabularyEntry } from "../vocabulary";
+import { loadCatalogueWorld, readStampCatalogNumbers, writeStampCatalogNumbers, type CatalogueWorld } from "./catalog-edits";
+import { UNSETTLED_NEEDS_MAIN_TYPE, loadAxes, loadEditions, mainTypeUmbrellaIds, saveCatalogPriceCell } from "./catalog-prices";
+import { writeStampColnectId } from "./colnect-ids";
+import { loadStampLabels, type StampLabel } from "./stamp-refs";
+import type { Operation, OperationContext, ParsedParams } from "../types";
+
+// Thousands of changes sent as a file (#3108): `create_import`, `preview_import`, `apply_import`.
+//
+// **The rows never pass through the model.** `create_import` answers a one-time link (#3107) the
+// assistant's sandbox sends a JSONL file to; `preview_import` answers the counts and the first
+// problems, with the full result behind another link; `apply_import` answers what was written.
+//
+// **Each kind is its tool, said a row at a time.** A row's value is read by the tool's own reader
+// (`parseAgentColnectId`, `readStampCatalogNumbers`, `parseCellPrice` and the price axes'
+// resolvers), a conflict is the tool's own refusal, and the write is the tool's own write
+// (`writeStampColnectId`, `writeStampCatalogNumbers`, `saveCatalogPriceCell`) — which checks again
+// at the apply, so the preview decides which rows are tried and never whether a write is allowed.
+//
+// **The preview writes nothing to the catalogue** — only the import's own rows, each with its
+// verdict and, for a row to write, what its target held (`payload.before`). The apply compares the
+// target with that and leaves alone a row whose target has changed since (`changed_since_preview`),
+// records an outcome on every row it reaches, and so writes nothing a second time. It works in the
+// order of the file, for a bounded time, and says when it has not finished.
+//
+// All three operations write (the import's own rows, then the catalogue), so all three need a
+// `read_write` token: an import cannot be so much as started on a `read` one.
+
+/** How many ids one statement asks about. */
+const ID_BATCH = 1_000;
+
+function batches<T>(items: readonly T[], size: number = ID_BATCH): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+// -- Reading the rows ---------------------------------------------------------------------------
+
+/** The stamp a row names, once found. */
+interface RowStamp {
+  readonly stampId: string;
+  readonly stampNo: number;
+}
+
+/** A row that was read and whose stamp was found. */
+interface ReadRow<R> {
+  readonly line: number;
+  readonly row: R;
+  readonly stamp: RowStamp;
+}
+
+function refusedRow(line: number, reason: string, detail: Record<string, unknown> = {}): ImportRowVerdict {
+  return { line, status: "refused", reason, detail };
+}
+
+/** The refusal an `ApiError` carries, as a row's reason and the ids it names. Anything else is a
+ *  defect, not a row's fault, and fails the call. */
+function refusalOf(err: unknown): { reason: string; accepted: string[] } {
+  if (!isApiError(err)) throw err;
+  return { reason: err.message, accepted: [...(err.accepted ?? [])] };
+}
+
+function stampDetail(stamp: RowStamp): Record<string, unknown> {
+  return { stampId: stamp.stampId, stampNo: stamp.stampNo };
+}
+
+/**
+ * Every line read as a row of its kind and its stamp found in this collection — by id or by short
+ * number, and by both only where they agree. A line that is not a row, or names no stamp here, is
+ * refused on its own; the rest come back in the order of the file.
+ */
+async function readRows<R extends ImportStampRef>(
+  context: OperationContext,
+  lines: readonly ImportFileRow[],
+  parse: (raw: string) => ParsedImportRow<R>
+): Promise<{ verdicts: Map<number, ImportRowVerdict>; rows: ReadRow<R>[] }> {
+  const verdicts = new Map<number, ImportRowVerdict>();
+  const parsed: { line: number; row: R }[] = [];
+  for (const line of lines) {
+    const read = parse(line.raw);
+    if (read.ok) parsed.push({ line: line.line, row: read.row });
+    else verdicts.set(line.line, refusedRow(line.line, read.reason));
+  }
+
+  const byId = new Map<string, RowStamp>();
+  const byNo = new Map<number, RowStamp>();
+  const ids = [...new Set(parsed.flatMap(({ row }) => (row.stampId !== null ? [row.stampId] : [])))];
+  const nos = [...new Set(parsed.flatMap(({ row }) => (row.stampNo !== null ? [row.stampNo] : [])))];
+  const select = { id: true, stampNo: true } as const;
+  for (const chunk of batches(ids)) {
+    const found = await prisma.stamp.findMany({ where: { collectionId: context.collectionId, id: { in: chunk } }, select });
+    for (const stamp of found) byId.set(stamp.id, { stampId: stamp.id, stampNo: stamp.stampNo });
+  }
+  for (const chunk of batches(nos)) {
+    const found = await prisma.stamp.findMany({ where: { collectionId: context.collectionId, stampNo: { in: chunk } }, select });
+    for (const stamp of found) byNo.set(stamp.stampNo, { stampId: stamp.id, stampNo: stamp.stampNo });
+  }
+
+  const rows: ReadRow<R>[] = [];
+  for (const { line, row } of parsed) {
+    const named = row.stampId !== null ? byId.get(row.stampId) : undefined;
+    const numbered = row.stampNo !== null ? byNo.get(row.stampNo) : undefined;
+    if (row.stampId !== null && !named) {
+      verdicts.set(line, refusedRow(line, importStampUnknown({ stampId: row.stampId, stampNo: null })));
+    } else if (row.stampNo !== null && !numbered) {
+      verdicts.set(line, refusedRow(line, importStampUnknown({ stampId: null, stampNo: row.stampNo })));
+    } else if (named && numbered && named.stampId !== numbered.stampId) {
+      verdicts.set(line, refusedRow(line, importStampRefsDisagree(row)));
+    } else {
+      rows.push({ line, row, stamp: (named ?? numbered)! });
+    }
+  }
+  return { verdicts, rows };
+}
+
+/** The rows that are the first to name their target; a later row naming it again is refused, as
+ *  the batch tools refuse a stamp or a cell named twice. */
+function firstPerTarget<T extends { readonly line: number; readonly stamp: RowStamp }>(
+  rows: readonly T[],
+  keyOf: (row: T) => string,
+  what: "stamp" | "cell",
+  verdicts: Map<number, ImportRowVerdict>
+): T[] {
+  const firstLine = new Map<string, number>();
+  const kept: T[] = [];
+  for (const row of rows) {
+    const key = keyOf(row);
+    const earlier = firstLine.get(key);
+    if (earlier !== undefined) {
+      verdicts.set(row.line, refusedRow(row.line, importTargetNamedTwice(what, earlier), stampDetail(row.stamp)));
+      continue;
+    }
+    firstLine.set(key, row.line);
+    kept.push(row);
+  }
+  return kept;
+}
+
+function inFileOrder(lines: readonly ImportFileRow[], verdicts: ReadonlyMap<number, ImportRowVerdict>): ImportRowVerdict[] {
+  return lines.map((line) => {
+    const verdict = verdicts.get(line.line);
+    if (!verdict) throw new Error(`Line ${line.line} was given no verdict.`);
+    return verdict;
+  });
+}
+
+async function labelsOf(context: OperationContext, stampIds: readonly string[]): Promise<Map<string, StampLabel>> {
+  const labels = new Map<string, StampLabel>();
+  for (const chunk of batches(stampIds)) {
+    for (const [id, label] of await loadStampLabels(context, chunk)) labels.set(id, label);
+  }
+  return labels;
+}
+
+// -- colnect_ids: `set_stamp_colnect_ids` ---------------------------------------------------------
+
+async function previewColnectIds(context: OperationContext, lines: readonly ImportFileRow[]): Promise<ImportRowVerdict[]> {
+  const { verdicts, rows } = await readRows(context, lines, parseColnectIdRow);
+  const kept = firstPerTarget(rows, (row) => row.stamp.stampId, "stamp", verdicts);
+
+  // The ID each stamp carries now, and every stamp carrying an ID a row wants.
+  const current = new Map<string, string | null>();
+  for (const chunk of batches(kept.map((row) => row.stamp.stampId))) {
+    const found = await prisma.stamp.findMany({
+      where: { collectionId: context.collectionId, id: { in: chunk } },
+      select: { id: true, colnectId: true },
+    });
+    for (const stamp of found) current.set(stamp.id, stamp.colnectId);
+  }
+  const holdersInDb = new Map<string, string[]>();
+  for (const chunk of batches([...new Set(kept.map((row) => row.row.colnectId))])) {
+    const found = await prisma.stamp.findMany({
+      where: { collectionId: context.collectionId, colnectId: { in: chunk } },
+      select: { id: true, colnectId: true },
+      orderBy: { id: "asc" },
+    });
+    for (const stamp of found) {
+      if (stamp.colnectId === null) continue;
+      holdersInDb.set(stamp.colnectId, [...(holdersInDb.get(stamp.colnectId) ?? []), stamp.id]);
+    }
+  }
+
+  const walked = simulateColnectIdRows(
+    kept.map((row) => ({
+      line: row.line,
+      stampId: row.stamp.stampId,
+      colnectId: row.row.colnectId,
+      current: current.get(row.stamp.stampId) ?? null,
+    })),
+    holdersInDb
+  );
+  const labels = await labelsOf(context, [...new Set(walked.flatMap((verdict) => verdict.holders.map((holder) => holder.stampId)))]);
+  const describe = (stampId: string): ColnectIdHolder => ({
+    stampId,
+    name: labels.get(stampId)?.name ?? null,
+    catalogNumbers: labels.get(stampId)?.catalogNumbers ?? [],
+  });
+
+  kept.forEach((row, i) => {
+    const verdict = walked[i];
+    const before = current.get(row.stamp.stampId) ?? null;
+    const detail = {
+      ...stampDetail(row.stamp),
+      colnectId: row.row.colnectId,
+      ...(before !== null ? { before: { colnectId: before } } : {}),
+    };
+    if (verdict.status === "conflict") {
+      const conflict = colnectIdImportConflict(row.row.colnectId, verdict.holders, describe);
+      verdicts.set(row.line, { line: row.line, status: "conflict", reason: conflict.reason, detail: { ...detail, accepted: conflict.accepted } });
+    } else if (verdict.status === "unchanged") {
+      verdicts.set(row.line, { line: row.line, status: "unchanged", detail });
+    } else {
+      const payload: ColnectIdPayload = { stampId: row.stamp.stampId, colnectId: row.row.colnectId, before };
+      verdicts.set(row.line, { line: row.line, status: "write", detail, payload });
+    }
+  });
+  return inFileOrder(lines, verdicts);
+}
+
+/** What the apply did with a row. */
+interface Applied {
+  readonly outcome: ImportOutcome;
+  readonly reason?: string;
+}
+
+const UNREADABLE_PREVIEW: Applied = {
+  outcome: "refused",
+  reason: "What the preview kept of this row could not be read back, so nothing of it was written. Preview a new import.",
+};
+
+const STAMP_GONE: Applied = {
+  outcome: "changed_since_preview",
+  reason: "The stamp is no longer in this collection, so the row was left alone.",
+};
+
+/** A write's failure as the row's outcome: the tool's own refusal, or — for a defect, which is
+ *  logged — a sentence the agent can act on. Earlier rows are already written, so the call goes on. */
+function failedWrite(err: unknown, tool: string): Applied {
+  if (isApiError(err)) return { outcome: "refused", reason: err.message };
+  console.error(`[api/v1] apply_import ${tool} row failed`, err);
+  return {
+    outcome: "refused",
+    reason: `It failed inside Stamporama and nothing of it was written. Send it alone with \`${tool}\`; if that fails too, report it.`,
+  };
+}
+
+async function applyColnectId(context: OperationContext, payload: ColnectIdPayload | null): Promise<Applied> {
+  if (!payload) return UNREADABLE_PREVIEW;
+  const stamp = await prisma.stamp.findFirst({
+    where: { id: payload.stampId, collectionId: context.collectionId },
+    select: { colnectId: true },
+  });
+  if (!stamp) return STAMP_GONE;
+  const step = importApplyStep({ now: stamp.colnectId, before: payload.before, wanted: payload.colnectId });
+  if (step === "unchanged") return { outcome: "unchanged" };
+  if (step === "changed_since_preview") {
+    return { outcome: step, reason: changedSincePreview("The stamp's Colnect ID", payload.before, stamp.colnectId) };
+  }
+  try {
+    await writeStampColnectId(context, payload.stampId, payload.colnectId);
+    return { outcome: "written" };
+  } catch (err) {
+    return failedWrite(err, IMPORT_KIND_TOOL.colnect_ids);
+  }
+}
+
+// -- catalog_numbers: `update_stamps` -------------------------------------------------------------
+
+/** The name of the row's field in a refusal — the file's spelling of `catalog_numbers`. */
+const NUMBERS_FIELD = "catalogNumbers";
+
+async function previewCatalogNumbers(context: OperationContext, lines: readonly ImportFileRow[]): Promise<ImportRowVerdict[]> {
+  const { verdicts, rows } = await readRows(context, lines, parseCatalogNumbersRow);
+  const kept = firstPerTarget(rows, (row) => row.stamp.stampId, "stamp", verdicts);
+  const world = await loadCatalogueWorld(context);
+  const vendorName = new Map(world.vendors.map((vendor) => [vendor.id, vendor.abbreviation ?? vendor.name]));
+
+  interface StampRow {
+    readonly name: string | null;
+    readonly catalogNumbers: { catalogVendorId: string; number: string }[];
+    readonly stampAreaLinks: { collectionAreaId: string; isPrimary: boolean }[];
+    readonly issueMemberships: { issue: { name: string | null; year: number | null } }[];
+  }
+  const stamps = new Map<string, StampRow>();
+  for (const chunk of batches(kept.map((row) => row.stamp.stampId))) {
+    const found = await prisma.stamp.findMany({
+      where: { collectionId: context.collectionId, id: { in: chunk } },
+      select: {
+        id: true,
+        name: true,
+        catalogNumbers: { select: { catalogVendorId: true, number: true } },
+        stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
+        issueMemberships: { select: { issue: { select: { name: true, year: true } } }, take: 1 },
+      },
+    });
+    for (const stamp of found) stamps.set(stamp.id, stamp);
+  }
+
+  // Each row's numbers read on `update_stamp`'s rules; what it refuses, the row is refused with.
+  interface NumbersRow {
+    readonly row: (typeof kept)[number];
+    readonly stamp: StampRow;
+    readonly sent: { catalogVendorId: string; number: string }[];
+    readonly numbers: Map<string, string>;
+  }
+  const read: NumbersRow[] = [];
+  for (const row of kept) {
+    const stamp = stamps.get(row.stamp.stampId);
+    if (!stamp) {
+      verdicts.set(row.line, refusedRow(row.line, importStampUnknown({ stampId: row.stamp.stampId, stampNo: null })));
+      continue;
+    }
+    try {
+      const { sent, numbers } = readStampCatalogNumbers(world, stamp, row.row.entries, NUMBERS_FIELD);
+      read.push({ row, stamp, sent, numbers });
+    } catch (err) {
+      const { reason, accepted } = refusalOf(err);
+      verdicts.set(row.line, refusedRow(row.line, reason, { ...stampDetail(row.stamp), ...(accepted.length > 0 ? { accepted } : {}) }));
+    }
+  }
+
+  const checks = await findCatalogDuplicatesForStamps(
+    context.ownerId,
+    context.collectionId,
+    read.map(({ row, sent }) => ({ stampId: row.stamp.stampId, candidates: sent }))
+  );
+  const currentOf = (stamp: StampRow, catalogVendorId: string): string | null =>
+    stamp.catalogNumbers.find((number) => number.catalogVendorId === catalogVendorId)?.number.trim() ?? null;
+  const walked = simulateCatalogNumberRows(
+    read.map(({ row, stamp }): NumberSimRow => {
+      const issue = stamp.issueMemberships[0]?.issue;
+      return {
+        line: row.line,
+        self: { stampId: row.stamp.stampId, name: stamp.name, issueName: issue?.name ?? null, issueYear: issue?.year ?? null },
+        checks: (checks.get(row.stamp.stampId) ?? []).map((check) => ({
+          catalogVendorId: check.catalogVendorId,
+          identityKey: check.identityKey,
+          label: check.label,
+          holders: check.stamps.map(
+            (holder): DuplicateHolder => ({
+              stampId: holder.stampId,
+              name: holder.name,
+              issueName: holder.issueName,
+              issueYear: holder.issueYear,
+            })
+          ),
+          changed: currentOf(stamp, check.catalogVendorId) !== check.number,
+        })),
+      };
+    })
+  );
+
+  read.forEach(({ row, stamp, sent, numbers }, i) => {
+    const verdict = walked[i];
+    const named = [...new Set(sent.map((number) => number.catalogVendorId))];
+    const detail = {
+      ...stampDetail(row.stamp),
+      catalogNumbers: row.row.entries,
+      before: Object.fromEntries(named.map((vendorId) => [vendorName.get(vendorId) ?? vendorId, currentOf(stamp, vendorId)])),
+    };
+    if (verdict.status === "conflict") {
+      const conflict = catalogNumberImportConflict(verdict.conflicts);
+      verdicts.set(row.line, { line: row.line, status: "conflict", reason: conflict.reason, detail: { ...detail, accepted: conflict.accepted } });
+    } else if (verdict.status === "unchanged") {
+      verdicts.set(row.line, { line: row.line, status: "unchanged", detail });
+    } else {
+      const payload: CatalogNumbersPayload = {
+        stampId: row.stamp.stampId,
+        entries: row.row.entries,
+        numbers: named.map((catalogVendorId) => ({
+          catalogVendorId,
+          number: numbers.get(catalogVendorId)!.trim(),
+          before: currentOf(stamp, catalogVendorId),
+        })),
+      };
+      verdicts.set(row.line, { line: row.line, status: "write", detail, payload });
+    }
+  });
+  return inFileOrder(lines, verdicts);
+}
+
+async function applyCatalogNumbers(
+  context: OperationContext,
+  world: CatalogueWorld,
+  payload: CatalogNumbersPayload | null
+): Promise<Applied> {
+  if (!payload) return UNREADABLE_PREVIEW;
+  const stamp = await prisma.stamp.findFirst({
+    where: { id: payload.stampId, collectionId: context.collectionId },
+    select: { catalogNumbers: { select: { catalogVendorId: true, number: true } } },
+  });
+  if (!stamp) return STAMP_GONE;
+  const now = new Map(stamp.catalogNumbers.map((number) => [number.catalogVendorId, number.number.trim()]));
+  const targets = payload.numbers.map((number) => ({
+    now: now.get(number.catalogVendorId) ?? null,
+    before: number.before,
+    wanted: number.number,
+  }));
+  const step = importApplySteps(targets);
+  if (step === "unchanged") return { outcome: "unchanged" };
+  if (step === "changed_since_preview") {
+    const moved = targets.find((target) => target.now !== target.wanted && target.now !== target.before)!;
+    return { outcome: step, reason: changedSincePreview("The stamp's catalogue number", moved.before, moved.now) };
+  }
+  try {
+    const written = await writeStampCatalogNumbers(context, world, payload.stampId, payload.entries, NUMBERS_FIELD);
+    return { outcome: written };
+  } catch (err) {
+    return failedWrite(err, IMPORT_KIND_TOOL.catalog_numbers);
+  }
+}
+
+// -- prices: `set_catalog_prices` -----------------------------------------------------------------
+
+/** A cell's key in a file: the grid's own, and whether it is the umbrella's unsettled price. */
+function importCellKey(cell: {
+  stampId: string;
+  editionId: string;
+  conditionId: string;
+  certificateStatusId: string | null;
+  formatId: string | null;
+  unsettled: boolean;
+}): string {
+  const key = variantPriceCellKey(cell.stampId, cell.editionId, cell.conditionId, cell.certificateStatusId, cell.formatId);
+  return `${key}~${cell.unsettled ? "unsettled" : "own"}`;
+}
+
+const CELL_SELECT = { stampId: true, catalogEditionId: true, conditionId: true, certificateStatusId: true, formatId: true, price: true, mark: true } as const;
+
+/** What a stored cell holds, as a write's text compares with it: a mark by its name, a figure to cents. */
+function cellText(row: { price: { toFixed(digits: number): string } | null; mark: string | null }): string {
+  return catalogPriceMarkOf(row.mark) ?? row.price?.toFixed(2) ?? "";
+}
+
+/** A figure or a mark as an answer names it. */
+function held(text: string): { amount: string } | { mark: string } {
+  const mark = catalogPriceMarkOf(text);
+  return mark ? { mark } : { amount: text };
+}
+
+async function previewPrices(context: OperationContext, lines: readonly ImportFileRow[]): Promise<ImportRowVerdict[]> {
+  const { verdicts, rows } = await readRows(context, lines, parsePriceRow);
+  const [editions, axes] = await Promise.all([loadEditions(context), loadAxes(context, { forPrices: true })]);
+  const nameOf = (entries: VocabularyEntry[], id: string) => entries.find((entry) => entry.id === id)?.name ?? id;
+
+  // Each row's cell, its axes resolved as `set_catalog_prices` resolves them.
+  interface Cell {
+    readonly line: number;
+    readonly stamp: RowStamp;
+    readonly edition: EditionSource;
+    readonly conditionId: string;
+    readonly certificateStatusId: string | null;
+    readonly formatId: string | null;
+    readonly unsettled: boolean;
+    readonly text: string;
+  }
+  const resolved: Cell[] = [];
+  for (const { line, row, stamp } of rows) {
+    let cell: Cell;
+    try {
+      cell = {
+        line,
+        stamp,
+        edition: resolveEdition(row.edition, editions, "edition"),
+        conditionId: resolveVocabularyValue(row.condition, axes.conditions, { vocabulary: "condition", parameter: "condition" }),
+        certificateStatusId: resolveAxisValue(row.certificate, axes.certificates, "none", {
+          vocabulary: "certificate status",
+          parameter: "certificate",
+        }),
+        formatId: resolveAxisValue(row.format, axes.formats, "single", { vocabulary: "format", parameter: "format" }),
+        unsettled: row.unsettled,
+        text: row.text,
+      };
+    } catch (err) {
+      const { reason, accepted } = refusalOf(err);
+      verdicts.set(line, refusedRow(line, reason, { ...stampDetail(stamp), ...(accepted.length > 0 ? { accepted } : {}) }));
+      continue;
+    }
+    if (row.currency !== null && row.currency.toLocaleUpperCase() !== cell.edition.currency.toLocaleUpperCase()) {
+      const edition = `${cell.edition.catalogName} ${cell.edition.year}`;
+      verdicts.set(line, refusedRow(line, importCurrencyMismatch(row.currency, edition, cell.edition.currency), stampDetail(stamp)));
+      continue;
+    }
+    resolved.push(cell);
+  }
+  const keyOf = (cell: Cell) => importCellKey({ ...cell, stampId: cell.stamp.stampId, editionId: cell.edition.id });
+  const cells = firstPerTarget(resolved, keyOf, "cell", verdicts);
+
+  // What each cell holds now, and which stamps take an unsettled price at all.
+  const current = new Map<string, string>();
+  const editionIds = [...new Set(cells.map((cell) => cell.edition.id))];
+  const anyUnsettled = cells.some((cell) => cell.unsettled);
+  const mainTypes = new Set<string>();
+  for (const chunk of batches([...new Set(cells.map((cell) => cell.stamp.stampId))])) {
+    const where = { stampId: { in: chunk }, catalogEditionId: { in: editionIds }, stamp: { collectionId: context.collectionId } };
+    const [own, unsettled] = await Promise.all([
+      prisma.stampCatalogPrice.findMany({ where, select: CELL_SELECT }),
+      anyUnsettled ? prisma.stampUnsettledPrice.findMany({ where, select: CELL_SELECT }) : [],
+    ]);
+    for (const [rowsOf, isUnsettled] of [[own, false], [unsettled, true]] as const) {
+      for (const row of rowsOf) {
+        current.set(importCellKey({ ...row, editionId: row.catalogEditionId, unsettled: isUnsettled }), cellText(row));
+      }
+    }
+  }
+  for (const chunk of batches([...new Set(cells.filter((cell) => cell.unsettled).map((cell) => cell.stamp.stampId))])) {
+    for (const id of await mainTypeUmbrellaIds(context, chunk)) mainTypes.add(id);
+  }
+
+  for (const cell of cells) {
+    const before = current.get(keyOf(cell)) ?? null;
+    const detail = {
+      ...stampDetail(cell.stamp),
+      edition: `${cell.edition.catalogName} ${cell.edition.year}`,
+      condition: nameOf(axes.conditions, cell.conditionId),
+      ...(cell.certificateStatusId ? { certificate: nameOf(axes.certificates, cell.certificateStatusId) } : {}),
+      ...(cell.formatId ? { format: nameOf(axes.formats, cell.formatId) } : {}),
+      ...held(cell.text),
+      currency: cell.edition.currency,
+      ...(cell.unsettled ? { unsettled: true } : {}),
+      ...(before !== null ? { before: held(before) } : {}),
+    };
+    if (cell.unsettled && !mainTypes.has(cell.stamp.stampId)) {
+      verdicts.set(cell.line, refusedRow(cell.line, UNSETTLED_NEEDS_MAIN_TYPE, detail));
+    } else if (before === cell.text) {
+      verdicts.set(cell.line, { line: cell.line, status: "unchanged", detail });
+    } else {
+      const payload: PricePayload = {
+        stampId: cell.stamp.stampId,
+        editionId: cell.edition.id,
+        conditionId: cell.conditionId,
+        certificateStatusId: cell.certificateStatusId,
+        formatId: cell.formatId,
+        unsettled: cell.unsettled,
+        text: cell.text,
+        before,
+      };
+      verdicts.set(cell.line, { line: cell.line, status: "write", detail, payload });
+    }
+  }
+  return inFileOrder(lines, verdicts);
+}
+
+async function applyPrice(context: OperationContext, payload: PricePayload | null): Promise<Applied> {
+  if (!payload) return UNREADABLE_PREVIEW;
+  const stamp = await prisma.stamp.findFirst({ where: { id: payload.stampId, collectionId: context.collectionId }, select: { id: true } });
+  if (!stamp) return STAMP_GONE;
+  const where = {
+    stampId: payload.stampId,
+    catalogEditionId: payload.editionId,
+    conditionId: payload.conditionId,
+    certificateStatusId: payload.certificateStatusId,
+    formatId: payload.formatId,
+  };
+  const select = { price: true, mark: true } as const;
+  const cell = payload.unsettled
+    ? await prisma.stampUnsettledPrice.findFirst({ where, select })
+    : await prisma.stampCatalogPrice.findFirst({ where, select });
+  const now = cell ? cellText(cell) : null;
+  const step = importApplyStep({ now, before: payload.before, wanted: payload.text });
+  if (step === "unchanged") return { outcome: "unchanged" };
+  if (step === "changed_since_preview") return { outcome: step, reason: changedSincePreview("The cell", payload.before, now) };
+  if (payload.unsettled && !(await mainTypeUmbrellaIds(context, [payload.stampId])).has(payload.stampId)) {
+    return { outcome: "refused", reason: UNSETTLED_NEEDS_MAIN_TYPE };
+  }
+  try {
+    await saveCatalogPriceCell(context, {
+      stampId: payload.stampId,
+      catalogEditionId: payload.editionId,
+      conditionId: payload.conditionId,
+      certificateStatusId: payload.certificateStatusId,
+      formatId: payload.formatId,
+      unsettled: payload.unsettled,
+      amount: priceAmountOf(payload.text),
+    });
+    return { outcome: "written" };
+  } catch (err) {
+    // The grid's write throws plain errors for an axis that is gone; the tool says only that the
+    // cell could not be saved, and so does a row.
+    if (!isApiError(err)) console.error("[api/v1] apply_import set_catalog_prices row failed", err);
+    return { outcome: "refused", reason: "The price could not be saved. Nothing changed in this cell." };
+  }
+}
+
+// -- The three operations -------------------------------------------------------------------------
+
+const PREVIEWERS: Record<ImportKind, (context: OperationContext, lines: readonly ImportFileRow[]) => Promise<ImportRowVerdict[]>> = {
+  colnect_ids: previewColnectIds,
+  catalog_numbers: previewCatalogNumbers,
+  prices: previewPrices,
+};
+
+function parsePayload(payload: string | null): unknown {
+  if (payload === null) return null;
+  try {
+    return JSON.parse(payload);
+  } catch {
+    return null;
+  }
+}
+
+async function loadImport(context: OperationContext, params: ParsedParams): Promise<AgentImportRecord & { kind: ImportKind }> {
+  const importId = requiredString(params, "import_id").trim();
+  const found = await findAgentImport(context.collectionId, importId);
+  if (!found || !isImportKind(found.kind)) {
+    throw notFound(`No import "${importId}" is in this token's collection. \`create_import\` starts one and answers its importId.`);
+  }
+  return { ...found, kind: found.kind };
+}
+
+const BUSY = "Another call is previewing or applying this import right now. Wait a few seconds and call again.";
+
+async function resultLink(context: OperationContext, importId: string): Promise<{ resultUrl: string; resultExpiresAt: string }> {
+  const { key, expiresAt } = await mintAgentFileLink({ collectionId: context.collectionId, purpose: "import_result", spec: { importId } });
+  return { resultUrl: agentFileLinkUrl(appBaseUrl(), key), resultExpiresAt: expiresAt.toISOString() };
+}
+
+async function createImport(context: OperationContext, params: ParsedParams): Promise<AgentImportCreated> {
+  const kind = requiredString(params, "kind").trim();
+  if (!isImportKind(kind)) throw invalidRequest(`"kind" must be one of ${IMPORT_KINDS.join(", ")}.`, IMPORT_KINDS);
+  const importId = await createAgentImport(context.collectionId, kind);
+  const { key, expiresAt } = await mintAgentFileLink({ collectionId: context.collectionId, purpose: "import_upload", spec: { importId } });
+  return {
+    importId,
+    kind,
+    uploadUrl: agentFileLinkUrl(appBaseUrl(), key),
+    uploadExpiresAt: expiresAt.toISOString(),
+    maxRows: MAX_IMPORT_ROWS,
+    maxBytes: MAX_IMPORT_BYTES,
+    rowExample: IMPORT_ROW_EXAMPLE[kind],
+  };
+}
+
+async function previewAnswer(context: OperationContext, found: { id: string; kind: ImportKind; rowCount: number }): Promise<AgentImportPreview> {
+  const [{ statuses }, problems, link] = await Promise.all([
+    countAgentImportRows(found.id),
+    firstAgentImportProblems(found.id),
+    resultLink(context, found.id),
+  ]);
+  const counts = countImportRows(statuses, IMPORT_VERDICTS);
+  return {
+    importId: found.id,
+    kind: found.kind,
+    rows: found.rowCount,
+    write: counts.write,
+    unchanged: counts.unchanged,
+    refused: counts.refused,
+    conflicts: counts.conflict,
+    problemCount: counts.refused + counts.conflict,
+    problems: problems.map(importProblem),
+    ...link,
+  };
+}
+
+async function previewImport(context: OperationContext, params: ParsedParams): Promise<AgentImportPreview> {
+  const found = await loadImport(context, params);
+  if (found.status === "awaiting_upload") {
+    throw invalidRequest(
+      "No file has reached this import yet. Send the file to the `uploadUrl` that `create_import` answered — `curl -T changes.jsonl \"<uploadUrl>\"` — and preview again; if that link has run out, start a new import."
+    );
+  }
+  if (found.status === "applying" || found.status === "applied") {
+    throw invalidRequest(
+      "This import has been applied, so its preview stands as it is: `apply_import` answers what was written. Rows it left out go in a new import."
+    );
+  }
+  if (!(await holdAgentImport(context.collectionId, found.id, ["uploaded", "previewed"]))) throw invalidRequest(BUSY);
+  let previewed = false;
+  try {
+    const lines = await loadAgentImportLines(found.id);
+    await storeAgentImportVerdicts(found.id, lines, await PREVIEWERS[found.kind](context, lines));
+    previewed = true;
+  } finally {
+    await releaseAgentImport(found.id, previewed ? { status: "previewed", previewedAt: new Date() } : {});
+  }
+  return previewAnswer(context, found);
+}
+
+async function applyAnswer(context: OperationContext, found: { id: string; kind: ImportKind }): Promise<AgentImportApply> {
+  const [{ outcomes }, problems, link] = await Promise.all([
+    countAgentImportRows(found.id),
+    firstAgentImportApplyProblems(found.id),
+    resultLink(context, found.id),
+  ]);
+  const counts = countImportRows(outcomes, IMPORT_OUTCOMES);
+  const remaining = outcomes.find((row) => row.value === null)?.count ?? 0;
+  return {
+    importId: found.id,
+    kind: found.kind,
+    complete: remaining === 0,
+    written: counts.written,
+    unchanged: counts.unchanged,
+    changedSincePreview: counts.changed_since_preview,
+    refused: counts.refused,
+    remaining,
+    problemCount: counts.changed_since_preview + counts.refused,
+    problems: problems.map(importApplyProblem),
+    ...link,
+  };
+}
+
+/** How many rows the apply takes from the database at a time. */
+const APPLY_BATCH = 100;
+
+/**
+ * `apply_import`'s work, with the time it may take stated — the operation gives it
+ * {@link IMPORT_APPLY_BUDGET_MS}. Rows are written in the order of the file; the time is looked at
+ * after each row, so a call always gets at least one row further.
+ */
+export async function applyImportRows(
+  context: OperationContext,
+  importId: string,
+  budgetMs: number = IMPORT_APPLY_BUDGET_MS
+): Promise<AgentImportApply> {
+  const found = await loadImport(context, Object.freeze({ import_id: importId }));
+  if (found.status === "awaiting_upload" || found.status === "uploaded") {
+    throw invalidRequest(
+      "This import has not been previewed. Call `preview_import` first, show the collector what it would write and what it would not, and apply after that."
+    );
+  }
+  if (found.status === "applied") return applyAnswer(context, found);
+  if (!(await holdAgentImport(context.collectionId, found.id, ["previewed", "applying"]))) throw invalidRequest(BUSY);
+
+  const started = Date.now();
+  let finished = false;
+  try {
+    // From here the import is being applied, whatever becomes of this call: a preview is no longer
+    // taken, so what is applied is what was previewed.
+    await prisma.agentImport.update({ where: { id: found.id }, data: { status: "applying" } });
+    let world: CatalogueWorld | null = null;
+    let inTime = true;
+    while (inTime) {
+      const rows = await nextAgentImportWrites(found.id, APPLY_BATCH);
+      if (rows.length === 0) {
+        finished = true;
+        break;
+      }
+      for (const row of rows) {
+        const payload = parsePayload(row.payload);
+        let applied: Applied;
+        if (found.kind === "colnect_ids") {
+          applied = await applyColnectId(context, readColnectIdPayload(payload));
+        } else if (found.kind === "catalog_numbers") {
+          world ??= await loadCatalogueWorld(context);
+          applied = await applyCatalogNumbers(context, world, readCatalogNumbersPayload(payload));
+        } else {
+          applied = await applyPrice(context, readPricePayload(payload));
+        }
+        await recordAgentImportOutcome(found.id, row.line, applied.outcome, applied.reason ?? null);
+        if (Date.now() - started >= budgetMs) {
+          inTime = false;
+          break;
+        }
+      }
+    }
+    if (!finished) finished = (await nextAgentImportWrites(found.id, 1)).length === 0;
+  } finally {
+    await releaseAgentImport(found.id, finished ? { status: "applied", appliedAt: new Date() } : {});
+  }
+  return applyAnswer(context, found);
+}
+
+/** Every row of an import with its verdict and its outcome, a page of lines at a time — the file a
+ *  result link serves. Nothing when the import is not this collection's. */
+export async function* importResultFile(collectionId: string, importId: string): AsyncGenerator<string> {
+  if (!(await findAgentImport(collectionId, importId))) return;
+  let after = 0;
+  for (;;) {
+    const rows = await readAgentImportRows(importId, after);
+    if (rows.length === 0) return;
+    yield rows.map(importResultLine).join("");
+    after = rows[rows.length - 1].line;
+  }
+}
+
+const IMPORT_ID_PARAMETER = {
+  name: "import_id",
+  in: "path",
+  type: "string",
+  required: true,
+  description: "The import, by the `importId` that `create_import` answered.",
+} as const;
+
+export const createImportOperation: Operation = {
+  name: "create_import",
+  method: "POST",
+  path: "/imports",
+  description: `Start a file import: thousands of changes of one kind sent as a file, instead of a hundred at a time through the tools. It answers an \`importId\` and an \`uploadUrl\`. Have your code sandbox send a JSONL file — one JSON object on each line — to that address with a PUT or a POST and no token (\`curl -T changes.jsonl "<uploadUrl>"\`); the link takes one file, within 15 minutes, and the rows never pass through this conversation. Then call \`preview_import\`, show the collector what it would write and what it would not, and \`apply_import\`. Nothing in the catalogue changes before \`apply_import\`. \`kind\` says what every row changes, each on the rules of the tool that does the same a few at a time: \`colnect_ids\` (\`set_stamp_colnect_ids\`) — ${IMPORT_ROW_EXAMPLE.colnect_ids}; \`catalog_numbers\` (\`update_stamps\`) — ${IMPORT_ROW_EXAMPLE.catalog_numbers}, only the catalogues named change; \`prices\` (\`set_catalog_prices\`) — ${IMPORT_ROW_EXAMPLE.prices}, with \`certificate\`, \`format\` and \`unsettled\` where the price is not a plain single's own, and \`mark\` (\`nonexistent\`, \`undeterminable\`) in place of \`amount\` where the catalogue prints — or ?. A row names its stamp by \`stampId\` or \`stampNo\`, as the rows of \`export_catalogue\` carry them — never by a catalogue number. A file takes at most ${MAX_IMPORT_ROWS} rows. Rows are applied in the order of the file, and a later row sees what an earlier one wrote: renumber a run from its far end first.`,
+  writes: true,
+  parameters: [
+    {
+      name: "kind",
+      in: "body",
+      type: "string",
+      required: true,
+      description: "What every row of the file changes: Colnect IDs, catalogue numbers, or catalogue prices.",
+      values: IMPORT_KINDS,
+    },
+  ],
+  result: {
+    kind: "object",
+    description:
+      "`importId` and `kind`; `uploadUrl`, the address the file is sent to — once, until `uploadExpiresAt` — which answers the number of rows it took, or a sentence saying why it took none (the link then still works); `maxRows` and `maxBytes`, the most a file carries; and `rowExample`, one row as the file writes it.",
+  },
+  handler: async (context, params) => createImport(context, params),
+};
+
+export const previewImportOperation: Operation = {
+  name: "preview_import",
+  method: "POST",
+  path: "/imports/{import_id}/preview",
+  description: `Judge every row of an uploaded import without changing the catalogue: what \`apply_import\` would write, and what it would not and why. Each row is read on its tool's own rules and walked in the order of the file over what the collection holds now, so a row is \`write\`, \`unchanged\` (the stamp already has that value), \`refused\` (the row itself is wrong: not a row, no such stamp, a value its tool would refuse, a stamp or a cell named twice) or \`conflict\` (it is a well-formed row that collides with another stamp: a Colnect ID or a catalogue number another stamp has, or that an earlier line of the file takes). The answer carries the four counts and the first ${MAX_IMPORT_PROBLEMS} refused and conflicting rows by line; every row is in the file behind \`resultUrl\`. Show the collector the counts and the problems before applying. Previewing again, before the import is applied, judges the rows afresh.`,
+  writes: true,
+  parameters: [IMPORT_ID_PARAMETER],
+  result: {
+    kind: "object",
+    description: `\`importId\`, \`kind\`, \`rows\` (how many the file carried) and the counts \`write\`, \`unchanged\`, \`refused\` and \`conflicts\`, which add up to it; \`problemCount\` and \`problems\` — the first ${MAX_IMPORT_PROBLEMS} refused or conflicting rows, each with its \`line\` in the file, its \`status\`, the \`reason\` and, where the reason names stamps, their ids in \`accepted\`; and \`resultUrl\`, a one-time address (until \`resultExpiresAt\`, no token) of a JSONL file with every row: its \`line\`, \`status\`, \`reason\`, the stamp and the value it would write, and \`before\`, what is there now.`,
+  },
+  handler: async (context, params) => previewImport(context, params),
+};
+
+export const applyImportOperation: Operation = {
+  name: "apply_import",
+  method: "POST",
+  path: "/imports/{import_id}/apply",
+  description:
+    "Write what `preview_import` showed: the rows it counted as `write`, in the order of the file, each through its tool's own write. A row whose stamp, number or price has changed since the preview is not written and is answered `changed_since_preview`; a row its tool refuses at the write is answered `refused` with the reason; neither stops the others. The call writes for about twenty seconds and then answers: while `complete` is false, call it again to go on from where it stopped. A row is never written twice — calling again after `complete` answers the same counts and writes nothing. Nothing is sent to Colnect or any other service.",
+  writes: true,
+  parameters: [IMPORT_ID_PARAMETER],
+  result: {
+    kind: "object",
+    description: `\`importId\`, \`kind\` and \`complete\` — false while rows are still waiting, with their number in \`remaining\`; the counts so far over every call: \`written\`, \`unchanged\` (the stamp already held the value when the apply reached the row), \`changedSincePreview\` and \`refused\`; \`problemCount\` and \`problems\` — the first ${MAX_IMPORT_PROBLEMS} rows not written, each with its \`line\`, its \`outcome\` and the \`reason\`; and \`resultUrl\`, a one-time address (until \`resultExpiresAt\`) of the result file, now with each row's \`outcome\`.`,
+  },
+  handler: async (context, params) => applyImportRows(context, requiredString(params, "import_id")),
+};

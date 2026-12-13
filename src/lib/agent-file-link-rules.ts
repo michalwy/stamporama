@@ -14,13 +14,51 @@
 // Pure — no Prisma, no `server-only` — so the unit suite holds these and a client bundle could
 // read them; the rows are written and claimed in `agent-file-links.ts`.
 
-/** What following a link does. One value per kind of file; a link never changes its purpose. */
-export const AGENT_FILE_LINK_PURPOSES = ["catalogue_export"] as const;
+/**
+ * What following a link does. One value per kind of file; a link never changes its purpose.
+ *
+ * - `catalogue_export` — a part of the catalogue, read (#3107).
+ * - `import_upload` — the file of an import, **sent** (#3108): the one purpose that takes a body.
+ * - `import_result` — every row of an import with its verdict, read (#3108).
+ */
+export const AGENT_FILE_LINK_PURPOSES = ["catalogue_export", "import_upload", "import_result"] as const;
 
 export type AgentFileLinkPurpose = (typeof AGENT_FILE_LINK_PURPOSES)[number];
 
 export function isAgentFileLinkPurpose(value: unknown): value is AgentFileLinkPurpose {
   return typeof value === "string" && (AGENT_FILE_LINK_PURPOSES as readonly string[]).includes(value);
+}
+
+/** Which way the file moves through a link: `download` is a `GET`, `upload` a `PUT` or a `POST`. */
+export type AgentFileLinkDirection = "download" | "upload";
+
+export const AGENT_FILE_LINK_DIRECTION: Record<AgentFileLinkPurpose, AgentFileLinkDirection> = {
+  catalogue_export: "download",
+  import_upload: "upload",
+  import_result: "download",
+};
+
+/** The methods a link of each direction answers, as an `Allow` header states them. */
+export const AGENT_FILE_LINK_METHODS: Record<AgentFileLinkDirection, string> = {
+  download: "GET",
+  upload: "PUT, POST",
+};
+
+/**
+ * What a request made the wrong way round is told — a download link sent a file, or an upload link
+ * asked for one. It is refused **without spending the link**: the address is right and only the
+ * method is not, so the same link still works when it is used as it was meant.
+ */
+export function agentFileLinkWrongDirection(purpose: AgentFileLinkPurpose): { status: 405; allow: string; message: string } {
+  const direction = AGENT_FILE_LINK_DIRECTION[purpose];
+  return {
+    status: 405,
+    allow: AGENT_FILE_LINK_METHODS[direction],
+    message:
+      direction === "upload"
+        ? "This link takes a file: send the file's bytes as the body of a PUT or a POST, such as `curl -T changes.jsonl <url>`. The link is still good."
+        : "This link gives a file: fetch it with a GET. The link is still good.",
+  };
 }
 
 /** How long a link works after it is made: a quarter of an hour. Long enough for a program to be

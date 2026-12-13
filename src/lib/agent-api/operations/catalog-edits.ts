@@ -94,12 +94,12 @@ import type { Operation, OperationContext, ParameterSpec, ParsedParams } from ".
 
 // ── The collection's side ──────────────────────────────────────────────────
 
-interface CatalogueWorld {
+export interface CatalogueWorld {
   areas: CollectionAreaData[];
   vendors: VocabularyEntry[];
 }
 
-async function loadCatalogueWorld(context: OperationContext): Promise<CatalogueWorld> {
+export async function loadCatalogueWorld(context: OperationContext): Promise<CatalogueWorld> {
   const [areas, vendors] = await Promise.all([
     readCollectionAreas(context.collectionId),
     prisma.catalogVendor.findMany({
@@ -1111,21 +1111,28 @@ const ATTRIBUTE_FIELD: Record<StampAttributeKind, "colorId" | "watermarkId" | "p
 
 type LoadedStamp = Awaited<ReturnType<typeof loadStamp>>;
 
+/** What of a stamp its catalogue numbers are read against: the numbers it has and the area it is in. */
+export interface StampNumberSource {
+  readonly catalogNumbers: readonly { readonly catalogVendorId: string; readonly number: string }[];
+  readonly stampAreaLinks: readonly { readonly collectionAreaId: string; readonly isPrimary: boolean }[];
+}
+
 /**
- * The stamp's catalogue numbers after `catalog_numbers` is applied — `update_stamp`'s rules, which
- * `update_stamps` (#2174) applies to each of its stamps: a number only in a catalogue the stamp's
- * area keeps, one number per catalogue taken as written — never expanded as a run (#2875) — a
- * catalogue not named keeping its number, and a number another stamp has refused naming it,
- * whatever the duplicate setting — checked for every number sent, a number the stamp already has
- * included, as the single call always has.
- * `changed` is false when every number sent is the one the stamp already has.
+ * A stamp's `catalog_numbers` entries read on `update_stamp`'s rules, before the duplicate check: a
+ * number only in a catalogue the stamp's area keeps, one number per catalogue taken as written —
+ * never expanded as a run (#2875) — and a catalogue not named keeping its number. `sent` is each
+ * catalogue named with its number, `numbers` every catalogue's number afterwards, and `changed` is
+ * false when every number sent is the one the stamp already has.
+ *
+ * `parameter` is the field's name in the refusals — `catalog_numbers` for the tools, and the file
+ * import's own spelling for a row of a file (#3108), which is read by this and nothing else.
  */
-async function stampCatalogNumberWrites(
-  context: OperationContext,
+export function readStampCatalogNumbers(
   world: CatalogueWorld,
-  stamp: LoadedStamp,
-  entries: readonly string[]
-): Promise<{ numbers: Map<string, string>; changed: boolean }> {
+  stamp: StampNumberSource,
+  entries: readonly string[],
+  parameter = "catalog_numbers"
+): { numbers: Map<string, string>; sent: { catalogVendorId: string; number: string }[]; changed: boolean } {
   const numbers = new Map(stamp.catalogNumbers.map((row) => [row.catalogVendorId, row.number]));
   const areaId = (stamp.stampAreaLinks.find((link) => link.isPrimary) ?? stamp.stampAreaLinks[0])?.collectionAreaId;
   if (!areaId) {
@@ -1133,24 +1140,69 @@ async function stampCatalogNumberWrites(
   }
   const sent: { catalogVendorId: string; number: string }[] = [];
   let changed = false;
-  for (const { key, value } of parseKeyedEntries(entries, "catalog_numbers", "catalogue", "Mi: 123a")) {
-    const catalogVendorId = resolveAreaCatalogue(world, areaId, key, "catalog_numbers");
+  for (const { key, value } of parseKeyedEntries(entries, parameter, "catalogue", "Mi: 123a")) {
+    const catalogVendorId = resolveAreaCatalogue(world, areaId, key, parameter);
     // One stamp's number is taken as written (#2875), as the collector's stamp form takes it: a
     // se-tenant strip or a block catalogued as `1022B-1025B` is one number, not a run to expand —
     // only the writes that create stamps read the issue form's range syntax. A comma still means a
     // list, which no single stamp's number is.
     if (value.includes(",")) {
       throw invalidRequest(
-        `"catalog_numbers" entry "${key}: ${value}" is a list of numbers, and a stamp has one number in each catalogue. Send its own number; new stamps are added with \`add_issue_stamps\`.`
+        `"${parameter}" entry "${key}: ${value}" is a list of numbers, and a stamp has one number in each catalogue. Send its own number; new stamps are added with \`add_issue_stamps\`.`
       );
     }
     if (numbers.get(catalogVendorId)?.trim() !== value) changed = true;
     sent.push({ catalogVendorId, number: value });
     numbers.set(catalogVendorId, value);
   }
+  return { numbers, sent, changed };
+}
+
+/**
+ * The stamp's catalogue numbers after `catalog_numbers` is applied — `update_stamp`'s rules, which
+ * `update_stamps` (#2174) applies to each of its stamps: {@link readStampCatalogNumbers}' reading,
+ * and a number another stamp has refused naming it, whatever the duplicate setting — checked for
+ * every number sent, a number the stamp already has included, as the single call always has.
+ * `changed` is false when every number sent is the one the stamp already has.
+ */
+async function stampCatalogNumberWrites(
+  context: OperationContext,
+  world: CatalogueWorld,
+  stamp: LoadedStamp,
+  entries: readonly string[],
+  parameter = "catalog_numbers"
+): Promise<{ numbers: Map<string, string>; changed: boolean }> {
+  const { numbers, sent, changed } = readStampCatalogNumbers(world, stamp, entries, parameter);
   const groups = await findCatalogDuplicatesForStamp(context.ownerId, context.collectionId, stamp.id, sent);
   if (groups.length > 0) throw duplicateCatalogNumbers(groups);
   return { numbers, changed };
+}
+
+/**
+ * One stamp's catalogue numbers written on `update_stamps`' rules and nothing else of it — the
+ * write a row of a file import makes (#3108). The stamp is read afresh, its entries are read and
+ * checked for duplicates by {@link stampCatalogNumberWrites} exactly as an `update_stamps` item is,
+ * and the stamp form's write restates what the row does not change. Refusals are thrown as the
+ * tool's own.
+ */
+export async function writeStampCatalogNumbers(
+  context: OperationContext,
+  world: CatalogueWorld,
+  stampId: string,
+  entries: readonly string[],
+  parameter = "catalog_numbers"
+): Promise<"written" | "unchanged"> {
+  const stamp = await loadStamp(context, stampId);
+  const { numbers, changed } = await stampCatalogNumberWrites(context, world, stamp, entries, parameter);
+  if (!changed) return "unchanged";
+  await updateStampWithCatalog(context.ownerId, stamp.id, {
+    name: stamp.name,
+    issuedYear: stamp.issuedYear,
+    issuedMonth: stamp.issuedMonth,
+    issuedDay: stamp.issuedDay,
+    catalogNumbers: [...numbers].map(([catalogVendorId, number]) => ({ catalogVendorId, number })),
+  });
+  return "written";
 }
 
 export async function updateStampFromParams(

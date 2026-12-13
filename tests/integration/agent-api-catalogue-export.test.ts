@@ -704,7 +704,7 @@ describe("export_catalogue and one-time file links (#3107)", () => {
       const answer = await exportOf({ area: "Poland", include: ["stamps"] });
       const head = await FILE_HEAD();
       assert.equal(head.status, 405);
-      assert.equal(head.headers.get("allow"), "GET");
+      assert.equal(head.headers.get("allow"), "GET, PUT, POST");
       assert.equal((await follow(keyOf(answer.url))).status, 200);
     });
 

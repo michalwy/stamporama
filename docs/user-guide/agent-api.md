@@ -593,6 +593,9 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
   has**; the rows go straight to the program it runs and never through the conversation, which is
   what keeps a job over three thousand stamps from filling it up. This changes nothing, so a
   **read only** token is enough;
+- **make thousands of changes from a file** — Colnect item-IDs, catalogue numbers or catalogue
+  prices for a whole area in one go, instead of a hundred at a time. It works in three steps, and
+  nothing in your catalogue changes before the last (see *Changes from a file*, below);
 - **add an issue format, and rename, recolour and reorder them, or say whether its stamps
   [count towards the series](collections.md#entries-that-are-not-part-of-the-series)**, as *Settings → Issue formats* does,
   and translate their names with the other translations. A name or abbreviation one of your issue
@@ -606,7 +609,42 @@ are. A name in another language is accepted only in a language you list or print
 collection, **once**, within **15 minutes** of being made, with no token — whoever has the address
 has the file, which is why it stops working so quickly and cannot be used twice. A download that
 breaks off half-way spends it too: the assistant simply asks for a new one. Nothing is kept on the
-server in between — the file is written from your catalogue at the moment it is fetched.
+server in between — the file is written from your catalogue at the moment it is fetched. The
+address a file of changes is **sent to** is the same kind of key: it takes one file for one import
+of this one collection, within 15 minutes, and then stops working.
+
+**Changes from a file.** For a job over a whole area — every Colnect item-ID the assistant matched,
+a catalogue renumbered, an edition's prices — the assistant's program writes the changes to a file,
+one change on each line, and the file goes straight to your instance through a one-time address of
+the same kind, never through the conversation. One file holds up to 10,000 changes of one sort:
+
+- **Colnect item-IDs**, each recorded exactly as the assistant records one at a time;
+- **catalogue numbers** — a stamp's number in the catalogues the line names; its other numbers stay;
+- **catalogue prices** — an amount, or the mark your catalogue prints (— or ?), for one stamp in one
+  edition and condition, with the certificate and format where the price has them.
+
+Then, before anything is written, the assistant **previews** the file and is told how many lines
+would be **written**, how many are **unchanged** (the stamp already has that value), how many are
+**refused** (the line itself is wrong: no such stamp, a catalogue the area does not keep, a price
+that is not an amount) and how many **conflict** with another stamp — a Colnect item-ID or a
+catalogue number another stamp already has — with the first fifty of those, each by its line and
+with the reason. Ask it to show you that before you let it go on.
+
+Only on **apply** are the lines that were to be written, written — each by the same rule as when
+the assistant changes one stamp, so everything that is refused there is refused here too. Three
+things hold:
+
+- **One bad line never stops the others.** It is reported with its reason, and the rest are written.
+- **Nothing you changed in the meantime is overwritten.** If a stamp's Colnect item-ID, number or
+  price is no longer what it was when the file was previewed, that line is left alone and reported
+  as *changed since preview*; the assistant can preview a new file against what is there now.
+- **Applying twice writes nothing twice.** A large file is applied in several steps; the assistant
+  is told how many lines are left and carries on, and once it is done, asking again changes nothing.
+
+A file never takes anything **off** a stamp — no Colnect item-ID, number or price is removed this
+way — and the lines are applied in the order of the file, so a run of stamps renumbered by one has
+to start from its far end; the preview says so when it does not. A file needs a **read and write**
+token. Nothing is sent to Colnect: an item-ID is recorded on your stamp, as always.
 
 **It never creates a stamp you already have.** A catalogue number that is already in your collection
 — the same catalogue and the same prefix, so `Mi·SP 1` and `Mi·PL 1` still count as two — is refused,

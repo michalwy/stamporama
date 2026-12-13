@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { prisma } from "./db";
+import { prisma, type DbTransaction } from "./db";
 import {
   AGENT_FILE_LINK_KEY_BYTES,
   agentFileLinkExpiry,
@@ -75,24 +75,18 @@ export type ClaimedAgentFileLink =
     }
   | { readonly ok: false; readonly reason: AgentFileLinkRefusal };
 
-/**
- * Follow a link: mark it used and say what it serves — or say why it serves nothing.
- *
- * The claim is the `updateMany`: it changes the row only while the link is unused and unexpired,
- * and the count it returns is the answer. Everything after it is reading what was claimed.
- */
-export async function claimAgentFileLink(rawKey: string, now: Date = new Date()): Promise<ClaimedAgentFileLink> {
-  if (!isAgentFileLinkKey(rawKey)) return { ok: false, reason: "unknown" };
-  const keyHash = hashKey(rawKey);
-  const claimed = await prisma.agentFileLink.updateMany({
-    where: { keyHash, usedAt: null, expiresAt: { gt: now } },
-    data: { usedAt: now },
-  });
-  const link = await prisma.agentFileLink.findUnique({
-    where: { keyHash },
-    select: { collectionId: true, purpose: true, spec: true, usedAt: true, expiresAt: true },
-  });
-  if (claimed.count !== 1 || !link) return { ok: false, reason: agentFileLinkRefusal(link) };
+const LINK_SELECT = { collectionId: true, purpose: true, spec: true, usedAt: true, expiresAt: true } as const;
+
+interface LinkRow {
+  readonly collectionId: string;
+  readonly purpose: string;
+  readonly spec: string;
+  readonly usedAt: Date | null;
+  readonly expiresAt: Date;
+}
+
+/** What a link's row serves, once it is known to be this request's to follow. */
+function served(link: LinkRow): ClaimedAgentFileLink {
   // A purpose this build does not know is a row written by another build: nothing here can serve it.
   if (!isAgentFileLinkPurpose(link.purpose)) return { ok: false, reason: "unknown" };
   let spec: unknown;
@@ -102,4 +96,48 @@ export async function claimAgentFileLink(rawKey: string, now: Date = new Date())
     return { ok: false, reason: "unknown" };
   }
   return { ok: true, collectionId: link.collectionId, purpose: link.purpose, spec };
+}
+
+/**
+ * Follow a link: mark it used and say what it serves — or say why it serves nothing.
+ *
+ * The claim is the `updateMany`: it changes the row only while the link is unused and unexpired,
+ * and the count it returns is the answer. Everything after it is reading what was claimed.
+ *
+ * `db` is the transaction to claim in, where the claim must stand or fall with something else — an
+ * upload's rows (#3108) — and the plain client otherwise.
+ */
+export async function claimAgentFileLink(
+  rawKey: string,
+  now: Date = new Date(),
+  db: Pick<DbTransaction, "agentFileLink"> = prisma
+): Promise<ClaimedAgentFileLink> {
+  if (!isAgentFileLinkKey(rawKey)) return { ok: false, reason: "unknown" };
+  const keyHash = hashKey(rawKey);
+  const claimed = await db.agentFileLink.updateMany({
+    where: { keyHash, usedAt: null, expiresAt: { gt: now } },
+    data: { usedAt: now },
+  });
+  const link = await db.agentFileLink.findUnique({ where: { keyHash }, select: LINK_SELECT });
+  if (claimed.count !== 1 || !link) return { ok: false, reason: agentFileLinkRefusal(link) };
+  return served(link);
+}
+
+/**
+ * What a link would serve, **without following it** (#3108): the same answer `claimAgentFileLink`
+ * gives, and the link left as it was. It is how the route tells a request made the wrong way round
+ * (a file sent to a download link) and an upload it is about to refuse (too large, not a file of
+ * rows) before anything is spent — so the same link still takes the corrected request.
+ *
+ * It decides nothing: a link seen live here may be claimed by another request a moment later, and
+ * only the claim says whose it was.
+ */
+export async function peekAgentFileLink(rawKey: string, now: Date = new Date()): Promise<ClaimedAgentFileLink> {
+  if (!isAgentFileLinkKey(rawKey)) return { ok: false, reason: "unknown" };
+  const link = await prisma.agentFileLink.findUnique({ where: { keyHash: hashKey(rawKey) }, select: LINK_SELECT });
+  if (!link) return { ok: false, reason: "unknown" };
+  if (link.usedAt !== null || link.expiresAt.getTime() <= now.getTime()) {
+    return { ok: false, reason: agentFileLinkRefusal(link) };
+  }
+  return served(link);
 }
