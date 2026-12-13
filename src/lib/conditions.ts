@@ -270,8 +270,6 @@ export async function conditionRecordUses(conditionId: string): Promise<Conditio
   const where = { conditionId };
   const counts = await Promise.all([
     prisma.item.count({ where }),
-    prisma.wantCondition.count({ where }),
-    prisma.acceptanceProfileCondition.count({ where }),
     prisma.tradeLine.count({ where }),
     prisma.tradeSection.count({ where: { defaultConditionId: conditionId } }),
     prisma.auctionLotLine.count({ where }),

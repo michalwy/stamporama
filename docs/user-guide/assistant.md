@@ -194,15 +194,15 @@ and choose **Find "…" in Stamporama**.
 
 A small window opens with what your collection holds, in these groups:
 
-- **On your want list** — first, always.
-- **Your goals are looking for** — the stamps a [collecting goal](collecting-goals.md) still misses,
-  or holds and would like better. Only when a goal covers what was found.
+- **Your goals are looking for** — first: the stamps a [collecting goal](collecting-goals.md) still
+  misses, or holds and would like better. Only when a goal covers what was found.
 - **Copies** — the pieces in hand it matches, by condition and shelf reference.
 - **Stamps** — the catalogue entries the text matches that you are *not* looking for.
 - **Issues** — the sets the text names.
 
-Wants lead because they are what the window is for; copies come next because "have I got this?" is
-the question you clicked with and a copy is the only row that answers it outright.
+What a goal is looking for leads because it is what the window is for; copies come next because
+"have I got this?" is the question you clicked with and a copy is the only row that answers it
+outright.
 
 ### What a row shows
 
@@ -214,38 +214,14 @@ issued. A stamp nobody has named draws no name line; the chips are the identity,
 *Unnamed stamp* would say nothing. A copy row never falls back to its own number either — that
 number is already the first mark on the right of the row.
 
-Below that, each kind of row says its own thing. A **want** shows what it accepts; a **copy** shows
-what that copy is. Both use short chips — `MNH`, `PC`, `Pair` — with the full name on hover, because
-a want that takes four conditions and two certificates is six values, and six spelled-out names is a
-paragraph. The three axes are told apart by their shape rather than their colour: condition is
-filled, certificate outlined, format dashed. Colour is already spoken for on these rows — a want's
-priority and a copy's disposition — and a third meaning on it would leave none of them readable.
+Below that, each kind of row says its own thing. A **goal** row says what the goal is looking for;
+a **copy** shows what that copy is, in short chips — `MNH`, `PC`, `Pair` — with the full name on
+hover. The three axes are told apart by their shape rather than their colour: condition is
+filled, certificate outlined, format dashed. Colour is already spoken for on these rows — a copy's
+disposition — and a second meaning on it would leave neither readable.
 
 A copy with no picture of its own falls back to its stamp's catalogue photo. You opened the window
 to recognise a stamp, not to check which copies you have photographed.
-
-### On your want list
-
-The [want list](wants.md) is what the window is for, so it is a section of its own at the top rather
-than a mark on a row you would have to scroll to. Each row states **what you are looking for** as
-chips under the stamp — `MNH` `MH` `Any cert.` `Single` — rather than counting your wants: at an
-auction the decision is made on the condition, and a chip reading *1 want* would only send you back
-to the app. An axis you left open says so out loud (*Any certificate*); blank and unanswered look
-identical otherwise, and "takes any certificate" is often the fact that decides the bid.
-
-**One row per want.** A stamp wanted mint and wanted used is two decisions, not one stamp with a
-count, and the rows are ordered most urgent first across the whole result — amber for high priority,
-blue for normal — so what to chase is the first thing on screen.
-
-Under each, the row says what is already answering that want — *1 already answers it*, *2 on the
-way* — which is what stops a second purchase of something you have already ordered. Both figures are
-that **want's own**: a mint-only want reads zero while a used copy sits in the drawer, and both are
-true. The held count sits beside it for the same reason: holding a copy does not close a want, so a
-stamp you already have can still be exactly the one you are after — that is the upgrade case, shown
-side by side.
-
-When nothing matched is wanted, the window says so in as many words. A missing section and a window
-that never asked look identical otherwise.
 
 ### Your goals are looking for
 
@@ -262,16 +238,14 @@ goal looks for), and what the goal's certificate thresholds ask for at the stamp
 in each condition that has a price. The held figure at the end of the row is the stamp's own, as
 everywhere in this window.
 
-A stamp its goal is content with gets no row here. Goal rows and want rows are separate on purpose
-— goals do not look at your want list — so a stamp that is both wanted and looked for by a goal is
-in both sections. With no goal defined, or with an instance that does not know goals yet, the
-section is simply absent and the window is as it always was. Nothing is sent to the page you are
+A stamp its goal is content with gets no row here. With no goal defined, or with an instance that
+does not know goals yet, the section is simply absent. Nothing is sent to the page you are
 looking at: the window only reads your own instance.
 
 ### The rest
 
-A stamp on the want list, or one a goal is looking for, appears **only** in its section above — it
-is not repeated under *Stamps*, which would turn those sections into a highlight rather than an
+A stamp a goal is looking for appears **only** in its section above — it
+is not repeated under *Stamps*, which would turn that section into a highlight rather than an
 answer. The link is the same
 either way.
 

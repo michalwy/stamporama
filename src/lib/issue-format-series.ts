@@ -3,7 +3,7 @@
 //
 // A piece a catalogue prices as a whole — postal stationery, an FDC with a set — is an ordinary
 // catalogue entry with an issue format, in the issue beside the stamps. Its issue format says whether
-// entries in it count towards the series; off, the entry can still be held, wanted individually,
+// entries in it count towards the series; off, the entry can still be held,
 // valued and offered, without disturbing the series around it.
 //
 // **A switch read, never written through.** A `ChecklistStamp` row of a non-counting entry stays

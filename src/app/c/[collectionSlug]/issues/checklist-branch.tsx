@@ -24,7 +24,6 @@ import {
   useInventoryPopupAction,
   useInventoryAddAction,
 } from "@/app/c/[collectionSlug]/inventory/use-inventory-copy-actions";
-import { useAddIssueWantsAction } from "@/app/c/[collectionSlug]/wants/use-add-issue-wants-action";
 import { useInvalidateIssues } from "./use-issues-query";
 import { SpecialisedMark } from "@/app/c/[collectionSlug]/shared/specialised-checklists";
 import { CatalogValueChip } from "./catalog-value-chip";
@@ -233,12 +232,6 @@ export function ChecklistBranchMenu({
       },
     },
   });
-  const wants = useAddIssueWantsAction({
-    collectionId,
-    issueId: issue.id,
-    checklistCount: 1,
-    checklistId: checklist.id,
-  });
   const copies = useInventoryPopupAction({
     collectionId,
     areas,
@@ -283,7 +276,6 @@ export function ChecklistBranchMenu({
       onSelect: () => context.onAddStampRange(checklist.id),
     },
     addCopy.action,
-    wants.action,
     copies.action,
     offers.action,
     ...prices.actions,
@@ -300,7 +292,6 @@ export function ChecklistBranchMenu({
     <>
       <RowActionsMenu actions={actions} ariaLabel={`Actions for ${checklist.name}`} />
       {addCopy.dialog}
-      {wants.dialog}
       {copies.dialog}
       {offers.dialog}
       {prices.dialog}

@@ -142,7 +142,7 @@ export async function readCatalogResolutions(
   );
 
   const window = parseListWindow(params);
-  // Paged over the **strings asked about**, `match_wants`' own answer to the same shape: the caller
+  // Paged over the **strings asked about**, `match_goals`' own answer to the same shape: the caller
   // chose the set, so `total` is what it sent and the cursor walks its own list back to it in order.
   const asked = inputs.slice(window.offset, window.offset + window.limit);
   const rows = await resolveCatalogStrings(context, asked, { vendors, statedVendorId });

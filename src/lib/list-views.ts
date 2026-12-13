@@ -23,8 +23,8 @@
  *    cleared value does not come back from memory.
  * 3. **Storage alone** (`stored`) — the preferences that never travel in the URL: the grouping and
  *    its axes, a search box's ticked fields.
- * 4. **The screen's own state** (`local`) — a list whose filters are component state by design (the
- *    Wants list, #844) hands its control the values and a way to set them; nothing here reads them.
+ * 4. **The screen's own state** (`local`) — a list whose filters are component state by design
+ *    (#844) hands its control the values and a way to set them; nothing here reads them.
  *
  * Applying **replaces** the view: every captured parameter the preset does not hold is cleared, every
  * remembered one it does not hold is forgotten, every stored one is reset to its default. Nothing of
@@ -36,7 +36,6 @@ export const LIST_KEYS = [
   "copies",
   "stamps",
   "issues",
-  "wants",
   "offers",
   "proposals",
   "posts",

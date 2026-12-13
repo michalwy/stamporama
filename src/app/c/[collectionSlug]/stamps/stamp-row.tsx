@@ -25,9 +25,7 @@ import { SubtypeChip } from "@/app/c/[collectionSlug]/shared/subtype-chip";
 import { TagChips } from "@/app/c/[collectionSlug]/shared/tag-chip";
 import { StampAttributesLine } from "@/app/c/[collectionSlug]/shared/stamp-attributes-line";
 import { CopyCountBadge } from "@/app/c/[collectionSlug]/shared/copy-count-badge";
-import { WantChip } from "@/app/c/[collectionSlug]/wants/want-chip";
 import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
-import { useAddWantAction } from "@/app/c/[collectionSlug]/wants/use-add-want-action";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import {
   RowQuickActions,
@@ -94,8 +92,7 @@ export function StampRow({
     stamp.catalogNumbers[0]?.number ??
     "(stamp)";
 
-  /** This row's stamp, shaped for a picker summary. Built once and handed to every dialog opened
-   *  from the row, so the add-copy form and the want form cannot summarise one stamp two ways. */
+  /** This row's stamp, shaped for a picker summary — what the add-copy form opens on. */
   const pickedStamp: PickedStamp = {
     stampId: stamp.id,
     catalogLabels: orderedCatalogLabels(stamp.catalogNumbers, vendorMap, primaryVendorId),
@@ -130,13 +127,9 @@ export function StampRow({
   const prices = usePriceDetailsAction({ kind: "stamp", stampId: stamp.id });
   const pageHref = useRecordHref("stamp", stamp.id);
   const rowOpen = useRowOpen(pageHref);
-  // The same stamp the add-copy dialog is opened on — one shape, so the want form and the copy form
-  // cannot summarise one stamp two ways.
-  const addWant = useAddWantAction({ collectionId, areas, stamp: pickedStamp });
 
   const actions: RowAction[] = [
     addCopy.action,
-    addWant.action,
     copies.action,
     offers.action,
     ...(stamp.mainCatalogPrice ? [prices.action] : []),
@@ -153,18 +146,15 @@ export function StampRow({
 
   const actionsMenu = (
     <>
-      {/* Edit · add a copy of this stamp · put it on the want list — what a collector repeats on
-          the flat list, on hover beside the menu (#454). Wanting sits beside adding a copy because
-          the two are the same reflex pointed opposite ways: this one I have, that one I am after.
-          There is no "add child stamp" here: variants are added from the issue tree, where the
-          parent is on screen. */}
+      {/* Edit · add a copy of this stamp — what a collector repeats on the flat list, on hover
+          beside the menu (#454). There is no "add child stamp" here: variants are added from the
+          issue tree, where the parent is on screen. */}
       <RowQuickActions
-        actions={pickRowActions(actions, ["edit", "add-copy", "add-want"])}
+        actions={pickRowActions(actions, ["edit", "add-copy"])}
         visible={hovered}
       />
       <RowActionsMenu actions={actions} ariaLabel="Stamp actions" />
       {addCopy.dialog}
-      {addWant.dialog}
       {copies.dialog}
       {offers.dialog}
       {prices.dialog}
@@ -326,11 +316,8 @@ export function StampRow({
             // row's own *View copies* dialog.
             onOpenCopies={copies.open}
           />
-          {/* Beside the copies held, because the two answer one question between them: what the
-              collection has of this stamp, and what it is still after (#532). */}
-          <WantChip collectionId={collectionId} wants={stamp.wants} />
-          {/* Where the stamp stands in the collecting goals (#3128) — beside the want chip, never
-              summed with it. */}
+          {/* Where the stamp stands in the collecting goals (#3128), beside the copies held: what
+              the collection has of this stamp, and what a goal still asks of it. */}
           <GoalMark collectionId={collectionId} stampId={stamp.id} />
           {/* The collector's own labels (#152), last of the chips because they are the one thing on
               the line the catalogue did not say. Nothing at all when there are none. */}

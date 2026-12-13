@@ -19,11 +19,10 @@ import { ISSUE_SEARCH_FIELD_KEYS, type IssueSearchField } from "./issue-search-f
 // Which issues the Issues list is showing, as a query string — written by the screen, read by the
 // server, in one module so the two cannot spell a filter two ways (#2664).
 //
-// The list's own route reads its rows through it, and so does the run that wants everything missing
-// across the issues the list shows: that run is promised to cover *the issues the list currently
-// shows*, and the one way to keep that promise is for both to be handed the same string and to read
-// it with the same function. Only the narrowing travels here — paging, sort and the price column
-// change how the rows are drawn, never which rows there are.
+// The list's own route reads its rows through it. A run over *the issues the list currently shows*
+// (the want list's gap generator was one, until #3133) keeps that promise only by being handed the
+// same string and reading it with the same function. Only the narrowing travels here — paging, sort
+// and the price column change how the rows are drawn, never which rows there are.
 
 /** The narrowing of the Issues list, as the screen holds it. */
 export interface IssueListScope extends TagFilterOpts {

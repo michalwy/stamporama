@@ -40,7 +40,6 @@ import {
 } from "../../src/lib/trade-candidates";
 import { NO_CANDIDATES } from "../../src/lib/trade-candidate-rules";
 import { createItem, disposeItem } from "../../src/lib/items";
-import { closeWant, createWant } from "../../src/lib/wants";
 import { resolveQuickJump } from "../../src/lib/quick-jump-server";
 
 // The trade model and its lifecycle (#646; ADR-0039). What is checked here is what only a database
@@ -413,7 +412,7 @@ describe("trade lines — the give/receive asymmetry (#646)", () => {
   });
   after(() => cleanup(f.userId));
 
-  it("takes a give line naming a copy, and a receive line naming a want's key", async () => {
+  it("takes a give line naming a copy, and a receive line naming a description of one", async () => {
     await prisma.tradeLine.create({
       data: { tradeId, sectionId, side: "give", itemId: f.itemId },
     });
@@ -653,7 +652,7 @@ describe("trade lines — composing both sides (#637)", () => {
     assert.match(result.refused[0].reason, /has not arrived/);
   });
 
-  it("takes a receive line at the want key, and reads its stamp identity back", async () => {
+  it("takes a receive line at its description, and reads its stamp identity back", async () => {
     await addTradeReceiveLines(f.userId, sectionId, {
       stampId: f.stampId,
       conditionId: f.conditionId,
@@ -672,37 +671,6 @@ describe("trade lines — composing both sides (#637)", () => {
     assert.equal(item.line.conditionAbbreviation, "U");
     assert.equal(item.line.certificateStatusId, null);
     assert.equal(item.line.formatId, null);
-  });
-
-  it("marks a receive line against the open wants for its stamp, and drops a closed one (#664)", async () => {
-    const {
-      ids: [wantId],
-    } = await createWant(f.userId, f.collectionId, {
-      stampId: f.stampId,
-      conditionIds: [f.conditionId],
-      certificateStatusIds: [],
-      formatIds: [],
-      priority: "high",
-      notes: null,
-    });
-
-    const wanted = (await receive()).items.find(
-      (i) => i.side === "receive" && i.line.stampId === f.stampId
-    );
-    assert.ok(wanted?.side === "receive");
-    // The line names the whole want key by construction, so the row can say more than "this stamp
-    // is wanted" — and the priority is what a want list is for.
-    assert.equal(wanted.line.wants?.openCount, 1);
-    assert.equal(wanted.line.wants?.topPriority, "high");
-    assert.deepEqual(wanted.line.wants?.entries[0].acceptance.conditionIds, [f.conditionId]);
-
-    // **A closed want is not a signal** — the rule every other want reader follows.
-    await closeWant(f.userId, wantId);
-    const after = (await receive()).items.find(
-      (i) => i.side === "receive" && i.line.stampId === f.stampId
-    );
-    assert.ok(after?.side === "receive");
-    assert.equal(after.line.wants, null);
   });
 
   it("values a receive line at its own key, so both columns carry the same figure (#638)", async () => {

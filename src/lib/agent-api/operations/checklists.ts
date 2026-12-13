@@ -14,11 +14,13 @@ import {
   reorderChecklistStamps,
   setChecklistStamps,
 } from "../../checklists";
+import { getIssueChecklistGaps } from "../../checklist-gaps";
 import { placeAmongThemselves } from "../../checklist-order";
 import { translationsByLanguage } from "../../translations";
 import {
   agentChecklist,
   checklistElsewhere,
+  checklistGap,
   checklistInUse,
   compareChecklistOrder,
   issueOf,
@@ -28,6 +30,7 @@ import {
   unfoundStamp,
   type AgentChecklist,
   type AgentChecklistElsewhere,
+  type AgentChecklistGaps,
   type AgentChecklistIssue,
   type AgentUnfoundChecklist,
   type AgentChecklistStamp,
@@ -44,7 +47,12 @@ import type { ChecklistKind } from "../../checklist-kind";
 import type { TranslationValueMap } from "../../translations";
 import { resolveCatalogStrings } from "./catalog";
 import { CLEAR_NAMES_PARAMETER, NAMES_PARAMETER, translationWrites } from "./catalog-edits";
-import { collectionPath, loadCollectionHeader, type CollectionHeader } from "./reads-shared";
+import {
+  collectionPath,
+  loadCatalogLabelling,
+  loadCollectionHeader,
+  type CollectionHeader,
+} from "./reads-shared";
 import { loadStampLabels, resolveStampRefs, resolveStampRefsEach, stampNoOf } from "./stamp-refs";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
 import {
@@ -415,7 +423,7 @@ export const updateChecklistOperation: Operation = {
   method: "PATCH",
   path: "/checklists/{checklist_id}",
   description:
-    "Rename a checklist, set its names in other languages or change its `type` — only what is sent changes. A checklist made `specialised` drops out of every list, choice and count that does not include specialised ones, the app's included; nothing built on it — an album entry, a want — changes. A checklist still called what its issue is called prints the issue's translations until it has its own; renaming it ends that. Its stamps are changed with `add_checklist_stamps`, `remove_checklist_stamps` and `set_checklist_order`.",
+    "Rename a checklist, set its names in other languages or change its `type` — only what is sent changes. A checklist made `specialised` drops out of every list, choice and count that does not include specialised ones, the app's included; nothing built on it — an album entry — changes. A checklist still called what its issue is called prints the issue's translations until it has its own; renaming it ends that. Its stamps are changed with `add_checklist_stamps`, `remove_checklist_stamps` and `set_checklist_order`.",
   writes: true,
   parameters: [
     CHECKLIST_ID_PARAMETER,
@@ -1190,4 +1198,102 @@ export const updateChecklistsOperation: Operation = {
       "`applied` (false on a preview), the counts `created`, `updated`, `unchanged` and `refused`, and `entries` in the order sent, each with its `index` and `status` — on a preview, what `apply` would do. `created`, `updated` or `unchanged` carries `checklistId` (absent for one a preview would create), `name`, `changed` (its own fields the entry changed: `name`, `names`, `type`), `added` and `removed` — stamps as `st 123 (Mi 12a)`, which every tool takes back — and, where there are any, `notOnChecklist` (stamps to take off it did not hold) and `notFound` (entries to take off naming no stamp, with the reason). `refused` carries the `reason`, and the stamps it names in `accepted`; nothing of that entry was written. `warnings`: `on_two_checklists` — a `stamp` the call put on a checklist, now on `checklists` (each `checklistId`, `name`, and `entry` for one this call creates) of one `type` of the same issue (`issueId`), or two spanning ones; `on_no_checklist` — a `stamp` the call took off that is now on no checklist at all, so it counts towards nothing.",
   },
   handler: async (context, params) => updateChecklistsFromParams(context, params),
+};
+
+// ── find_checklist_gaps ──────────────────────────────────────────────────────
+
+export async function readChecklistGaps(
+  context: OperationContext,
+  params: ParsedParams
+): Promise<AgentChecklistGaps> {
+  const issueId = requiredString(params, "issueId");
+  const issue = await prisma.issue.findFirst({
+    where: { id: issueId, collectionId: context.collectionId },
+    select: { id: true, name: true, year: true },
+  });
+  if (!issue) {
+    throw notFound(
+      `No series with id "${issueId}" is in this token's collection. Use \`search_collection\` to find the right id.`
+    );
+  }
+
+  // The specialised checklists only when asked (#1617) — the app's default.
+  const [gaps, header, labelling] = await Promise.all([
+    getIssueChecklistGaps(
+      context.ownerId,
+      context.collectionId,
+      issue.id,
+      includeSpecialisedParam(params)
+    ),
+    loadCollectionHeader(context),
+    loadCatalogLabelling(context.collectionId),
+  ]);
+
+  const missingIds = [...new Set(gaps.flatMap((gap) => gap.missingStampIds))];
+  const stamps = await prisma.stamp.findMany({
+    where: { id: { in: missingIds }, collectionId: context.collectionId },
+    select: {
+      id: true,
+      stampNo: true,
+      name: true,
+      catalogNumbers: { select: { catalogVendorId: true, number: true } },
+      stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
+    },
+  });
+  const byId = new Map(stamps.map((stamp) => [stamp.id, stamp]));
+
+  return {
+    issueId: issue.id,
+    ...(issue.name ? { issue: issue.name } : {}),
+    ...(issue.year !== null ? { issueYear: issue.year } : {}),
+    checklists: gaps.map((gap) =>
+      checklistGap({
+        checklistId: gap.checklistId,
+        name: gap.name,
+        kind: gap.kind,
+        required: gap.required,
+        missing: gap.missingStampIds.map((stampId) => {
+          const stamp = byId.get(stampId);
+          const link =
+            stamp?.stampAreaLinks.find((l) => l.isPrimary) ?? stamp?.stampAreaLinks[0] ?? null;
+          return {
+            stampId,
+            stampNo: stamp!.stampNo,
+            stampName: stamp?.name ?? null,
+            catalogNumbers: labelling.labelFor(
+              link?.collectionAreaId ?? null,
+              issue.id,
+              stamp?.catalogNumbers ?? []
+            ),
+          };
+        }),
+      })
+    ),
+    path: collectionPath(header, `/issues/${encodeURIComponent(issue.id)}`),
+  };
+}
+
+export const findChecklistGapsOperation: Operation = {
+  name: "find_checklist_gaps",
+  method: "GET",
+  path: "/issues/{issueId}/checklist-gaps",
+  description:
+    "What a series' checklists are still missing. A checklist is a named set of stamps that counts as one complete unit, and a series may carry several — a basic set beside a specialized one — so the gap is stated per checklist and never over their union. Only its standard checklists are read unless `include_specialised` is sent.",
+  writes: false,
+  parameters: [
+    {
+      name: "issueId",
+      in: "path",
+      type: "string",
+      required: true,
+      description: "The series' id, from `search_collection` or `get_issue`.",
+    },
+    INCLUDE_SPECIALISED_PARAMETER,
+  ],
+  result: {
+    kind: "object",
+    description:
+      "The series' checklists with their gaps, each with its `type` (`standard` or `specialised`). `required` is how many stamps the checklist names and `held` how many the collection has a copy of — read **through the variant tree**, so a copy filed under a variant of a listed stamp counts as a copy of it, exactly as the completeness card on the same screen counts it. `missing` names the rest, in the checklist's order. What a collecting goal still asks for among them is `list_goal_positions`. Which copies answer the held ones is `list_holdings` with this same `issue_id` — each of its rows states its own copy id, grade and filing place.",
+  },
+  handler: async (context, params) => readChecklistGaps(context, params),
 };

@@ -6,11 +6,10 @@ import { buildItemFilterWhere, createItem, listItemsPaginated } from "../../src/
 import { setItemStamps } from "../../src/lib/item-stamps";
 import { listStampsPaginated } from "../../src/lib/stamps";
 import { listIssuesPaginated } from "../../src/lib/issues";
-import { createWant, listWantsPaginated } from "../../src/lib/wants";
 import { ORDINARY_STAMP_ISSUE_FORMAT } from "../../src/lib/issue-format-filter";
 
 // The issue-format filter (#2440) against the real `where` builders: the Copies list and every copy
-// picker (`buildItemWhere`), the Stamps list, the Issues list and the Wants list. *Souvenir sheet*
+// picker (`buildItemWhere`), the Stamps list and the Issues list. *Souvenir sheet*
 // keeps only souvenir sheets or copies of them; *Stamp (none)* keeps only the ordinary stamps; a
 // several-stamp piece matches when any of its stamps does.
 //
@@ -96,21 +95,9 @@ describe("the issue-format filter (#2440)", () => {
     paneCopy = (await createItem(userId, collectionId, { stampId: pane, conditionId })).id;
     coverCopy = (await createItem(userId, collectionId, { stampId: plain, conditionId })).id;
     await setItemStamps(userId, coverCopy, [{ stampId: plain }, { stampId: sheet }]);
-
-    for (const stampId of [sheet, plain, pane]) {
-      await createWant(userId, collectionId, {
-        stampId,
-        conditionIds: [],
-        certificateStatusIds: [],
-        formatIds: [],
-        priority: "normal",
-        notes: null,
-      });
-    }
   });
 
   after(async () => {
-    await prisma.want.deleteMany({ where: { collectionId } });
     await prisma.item.deleteMany({ where: { collectionId } });
     await prisma.issueMember.deleteMany({ where: { issue: { collectionId } } });
     await prisma.issue.deleteMany({ where: { collectionId } });
@@ -162,17 +149,6 @@ describe("the issue-format filter (#2440)", () => {
     assert.deepEqual(await issues([blId]), [sheetsIssueId]);
     assert.deepEqual(await issues([hblId]), [panesIssueId]);
     assert.deepEqual(await issues([ORDINARY_STAMP_ISSUE_FORMAT]), [sheetsIssueId]);
-  });
-
-  it("narrows the Wants list by the wanted stamp's issue format", async () => {
-    const wanted = async (issueFormatIds: string[]) =>
-      sorted(
-        (await listWantsPaginated(userId, collectionId, { status: "all", issueFormatIds })).items.map(
-          (w) => w.stampId
-        )
-      );
-    assert.deepEqual(await wanted([blId]), [sheet]);
-    assert.deepEqual(await wanted([ORDINARY_STAMP_ISSUE_FORMAT, hblId]), sorted([plain, pane]));
   });
 
   it("carries each stamp's issue format on the copy rows, the carried ones included", async () => {

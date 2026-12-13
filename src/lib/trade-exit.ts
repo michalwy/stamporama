@@ -11,7 +11,7 @@ import { COMMITTING_FULFILLMENTS } from "./trade-realisation-rules";
 //
 // This module is the one place that spelling lives, for `disposal.ts`'s reason a level up: soldness
 // already has one established mechanism at every reader (`saleLineItems: { none: {} }`), and this is
-// its twin — one fragment, used wherever that one is, so the copies list, the counts, the wants, the
+// its twin — one fragment, used wherever that one is, so the copies list, the counts, the
 // completeness reads and every picker cannot come to disagree about whether a copy is still held.
 //
 // The judgement itself — *which* lines have taken their copy away — is the pure

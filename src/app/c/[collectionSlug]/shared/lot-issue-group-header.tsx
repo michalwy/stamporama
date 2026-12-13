@@ -77,8 +77,7 @@ const CHIP: React.CSSProperties = {
  *
  * **Hover**, because the work wants it: a sorting pass scans many issue groups in a row, and a click
  * per group, each leaving a popover to dismiss, is friction on the one screen where speed is the
- * point. `WantChip` opened on click once, for its richer content, and moved to a hover table in
- * #1244 — how long a panel is turned out to be a layout question, not a reason to click. Only
+ * point. How long a panel is turned out to be a layout question, not a reason to click (#1244). Only
  * something the collector must *act on* inside the panel would move this to click, since a bubble
  * cannot be pressed.
  */

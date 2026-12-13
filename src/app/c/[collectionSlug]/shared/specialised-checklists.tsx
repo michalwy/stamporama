@@ -96,7 +96,7 @@ export function SpecialisedChecklistsToggle() {
 /**
  * The mark a specialised checklist wears beside its name, so the two kinds stay distinguishable
  * with the switch on — and on its own screen with the switch off, where something built on one
- * (an album entry, a want) still names it.
+ * (an album entry) still names it.
  */
 export function SpecialisedMark({ kind }: { kind: string }) {
   if (kind !== "specialised") return null;

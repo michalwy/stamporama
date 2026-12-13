@@ -33,7 +33,7 @@ import { parseDispositionFilter } from "./intake-filter-params";
 import { applyPhotoChangeSet, type PhotoChangeSet } from "./photos";
 import { inCollectionForDelivery, isDeliveryState } from "./delivery-state";
 import { hasPurchaseArrived } from "./purchase-status";
-import type { ArrivingCopy } from "./want-rules";
+import type { ArrivingCopy } from "./arriving-copy";
 import {
   computeLotPool,
   computeSupplyBatchCost,
@@ -1461,8 +1461,8 @@ export async function moveCopiesToDocument(
  * loop over it, so the copies take one consecutive range of internal numbers
  * (`allocateItemNumbers`) in the order the pieces were laid out.
  *
- * Returns the copies it created, not a count (#532): taking a copy in is the moment the want list
- * is consulted (ADR-0032 §7), and the review that follows has to name each copy and read its
+ * Returns the copies it created, not a count: a caller that goes on with them — a scan tile giving
+ * each copy its crops, the agent API naming what it added — needs each copy's id, number and
  * condition. The count callers used to get is the array's length. */
 export async function intakeStamps(
   ownerId: string,
@@ -1604,8 +1604,8 @@ export async function intakeStamps(
     if (!stamp) throw new Error("Stamp not found in this collection.");
     // Several copies of the one stamp (#596), which is what a card holding a run of one definitive
     // asks for. The list is the stamp repeated rather than a count carried separately, so
-    // everything below — the number range, the `createMany`, the copies handed back to the want
-    // review — keeps working on one list without learning a second shape.
+    // everything below — the number range, the `createMany`, the copies handed back — keeps
+    // working on one list without learning a second shape.
     const count = Math.max(1, Math.floor(input.copies ?? 1));
     stampIds = Array.from({ length: count }, () => input.stampId as string);
   } else {
@@ -1659,8 +1659,8 @@ export async function intakeStamps(
   // Internal copy numbers (#268) are reserved as one consecutive range for the whole intake, so a
   // whole-issue expansion numbers its copies in the order the stamps were resolved.
   const itemNos = await allocateItemNumbers(prisma, collectionId, stampIds.length);
-  // `createManyAndReturn` rather than `createMany`: the want review that follows needs each copy's
-  // id and number, and re-reading the lot to find "the ones just added" would be a guess.
+  // `createManyAndReturn` rather than `createMany`: the caller needs each copy's id and number,
+  // and re-reading the lot to find "the ones just added" would be a guess.
   const created: { id: string; itemNo: number; stampId: string }[] = [];
   // …and only when it is the *one* copy: a run of copies of one stamp (#596) is the scan-tile pass,
   // where every copy takes its own tile's crops afterwards and one shared change-set would be the
@@ -1695,8 +1695,8 @@ export async function intakeStamps(
       });
       // A piece identified as carrying several stamps (#750) is written as one in the same
       // transaction as the copy, through the one module allowed to write the entries — so no copy
-      // is ever visible as a loose stamp on its way to becoming a cover, where a want could close
-      // or a count could include it. Its whole list replaces the leading entry, and the condition is
+      // is ever visible as a loose stamp on its way to becoming a cover, where a count could
+      // include it. Its whole list replaces the leading entry, and the condition is
       // settled once the stamps are known: a piece keeps none, a loose stamp must have one (#2383).
       if (stamps) for (const row of made) await setItemStampsTx(tx, row.id, stamps);
       else await createLeadingEntriesTx(tx, made);
@@ -1704,10 +1704,9 @@ export async function intakeStamps(
     });
     created.push(...rows);
   }
-  // The format the copies were written with, carried out rather than assumed: the want's format
-  // axis reads it as a value, where null *is* "single" (`StampFormat`) and never "unknown", so a
-  // block reported as null would be judged as satisfying a want for singles.
-  // The condition as written — a piece's was dropped (#2383) — so the want review reads the copy.
+  // The format the copies were written with, carried out rather than assumed: null *is* "single"
+  // (`StampFormat`) and never "unknown", so a block must not be reported as null.
+  // The condition as written — a piece's was dropped (#2383) — so the caller reads the copy.
   const pieceIds = new Set(
     (
       await prisma.item.findMany({
@@ -2083,26 +2082,12 @@ async function applyLotBulkChanges(
   baseWhere: Prisma.ItemWhereInput,
   changes: LotBulkChanges,
   move: MoveSource
-): Promise<ArrivingCopy[]> {
+): Promise<void> {
   const hasDisposition =
     changes.inCollection !== undefined ||
     changes.forSale !== undefined ||
     changes.forTrade !== undefined;
-  return prisma.$transaction(async (tx) => {
-    // Which copies this change could move **into** `delivered` — read before the write, because
-    // afterwards there is no telling a copy that has just arrived from one that was already here.
-    // That transition is the moment the want review belongs to (ADR-0032 §7): a copy that is
-    // ordered, in transit or waiting to be sorted is not yet in the collector's hands, and asking
-    // "does this close a want?" about something still in the post is asking too early.
-    const candidateIds = movesToDelivered(changes)
-      ? (
-          await tx.item.findMany({
-            where: { AND: [baseWhere, { deliveryState: { not: "delivered" } }] },
-            select: { id: true },
-          })
-        ).map((r) => r.id)
-      : [];
-
+  await prisma.$transaction(async (tx) => {
     if (changes.locationId !== undefined) {
       await setMoveSourceTx(tx, move);
       await tx.item.updateMany({
@@ -2203,35 +2188,7 @@ async function applyLotBulkChanges(
     } else if (hasDisposition) {
       await tx.item.updateMany({ where: baseWhere, data: dispositionData });
     }
-
-    if (candidateIds.length === 0) return [];
-    const delivered = await tx.item.findMany({
-      where: { id: { in: candidateIds }, deliveryState: "delivered" },
-      select: {
-        id: true,
-        itemNo: true,
-        stampId: true,
-        conditionId: true,
-        certificateStatusId: true,
-        formatId: true,
-      },
-    });
-    return delivered.map((row) => ({
-      itemId: row.id,
-      itemNo: row.itemNo,
-      stampId: row.stampId,
-      conditionId: row.conditionId,
-      certificateStatusId: row.certificateStatusId,
-      formatId: row.formatId,
-    }));
   });
-}
-
-/** Whether a bulk change can land a copy in `delivered` — the only transition the want review
- *  hangs off. `markSorted` is that move by definition; an explicit state is only that move when
- *  it names `delivered` itself. */
-function movesToDelivered(changes: LotBulkChanges): boolean {
-  return !!changes.markSorted || changes.deliveryState === "delivered";
 }
 
 /** Apply a bulk change to a set of lot copies during sorting (#121). `itemIds` is assembled
@@ -2257,12 +2214,12 @@ export async function bulkUpdateLotItems(
   move: MoveSource = { source: "bulk_edit" }
 ): Promise<BulkUpdateResult> {
   const ids = [...new Set(itemIds.filter((id) => id))];
-  if (ids.length === 0) return { count: 0, delivered: [], lotIds: [] };
+  if (ids.length === 0) return { count: 0, lotIds: [] };
   if (changes.deliveryState && !isDeliveryState(changes.deliveryState)) {
     throw new Error("Unknown delivery state.");
   }
   assertRefHasLocation(changes);
-  if (isNoopBulk(changes)) return { count: 0, delivered: [], lotIds: [] };
+  if (isNoopBulk(changes)) return { count: 0, lotIds: [] };
 
   const rows = await prisma.item.findMany({
     where: { id: { in: ids } },
@@ -2280,13 +2237,13 @@ export async function bulkUpdateLotItems(
   if (changes.locationId) await assertLocationAssignable(collectionId, changes.locationId);
   await assertVariantDictionaries(collectionId, changes);
 
-  const delivered = await applyLotBulkChanges(
+  await applyLotBulkChanges(
     collectionId,
     { id: { in: ids } },
     changes,
     await ownMoveSource(collectionId, move)
   );
-  return { count: ids.length, delivered, lotIds: distinctLotIds(rows) };
+  return { count: ids.length, lotIds: distinctLotIds(rows) };
 }
 
 /** The fields of a copy's intake row that its own row edits write (#2262): the disposition flags,
@@ -2353,11 +2310,9 @@ function distinctLotIds(rows: { lotId: string | null }[]): string[] {
  * copies sorted" / "move all copies to a location" cover an entire lot (or an issue group
  * within it, or an issue across a purchase's open lots) without the client enumerating ids.
  * This is what makes bulk actions correct for lots larger than one loaded page (#172). */
-/** What a bulk change did: how many copies it targeted, and which of them **became delivered** —
- *  the transition the want review hangs off (ADR-0032 §7). */
+/** What a bulk change did: how many copies it targeted, and where they sit. */
 export interface BulkUpdateResult {
   count: number;
-  delivered: ArrivingCopy[];
   /** The lots the targeted copies sit in (#1409), so the order screen re-reads those and leaves
    *  every other lot alone. A scoped change reaches copies the client never enumerated, so only
    *  the server can say which lots they were in. */
@@ -2566,7 +2521,7 @@ export async function bulkUpdateLotItemsScoped(
     throw new Error("Unknown delivery state.");
   }
   assertRefHasLocation(changes);
-  if (isNoopBulk(changes)) return { count: 0, delivered: [], lotIds: [] };
+  if (isNoopBulk(changes)) return { count: 0, lotIds: [] };
   if (changes.locationId) await assertLocationAssignable(collectionId, changes.locationId);
   await assertVariantDictionaries(collectionId, changes);
 
@@ -2575,7 +2530,7 @@ export async function bulkUpdateLotItemsScoped(
   // matching the copies the write has just sorted, so afterwards it would name no lot at all.
   const perLot = await prisma.item.groupBy({ by: ["lotId"], where, _count: { _all: true } });
   const count = perLot.reduce((sum, g) => sum + g._count._all, 0);
-  if (count === 0) return { count: 0, delivered: [], lotIds: [] };
+  if (count === 0) return { count: 0, lotIds: [] };
   // Scoped changes are the purchase screen's, so a move names the purchase (#2277).
   const purchaseId =
     scope.purchaseId ??
@@ -2585,13 +2540,13 @@ export async function bulkUpdateLotItemsScoped(
           select: { purchaseId: true },
         }))?.purchaseId
       : undefined);
-  const delivered = await applyLotBulkChanges(
+  await applyLotBulkChanges(
     collectionId,
     where,
     changes,
     await ownMoveSource(collectionId, { source: "purchase", sourceId: purchaseId ?? null })
   );
-  return { count, delivered, lotIds: distinctLotIds(perLot) };
+  return { count, lotIds: distinctLotIds(perLot) };
 }
 
 /** The scope as a fully-resolved `where`, including the one filter no column carries. */

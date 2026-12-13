@@ -9,7 +9,6 @@ import { stampSizeProfileWrite } from "./scanning-profiles";
 import { prisma, type DbTransaction } from "./db";
 import { refreshCandidateCopiesTx } from "./item-candidates";
 import type { AreaFacet } from "./area-facets";
-import { loadStampWantSummaries, type StampWantSummary } from "./wants";
 import { orderTagSummaries, TAG_SUMMARY_SELECT, type TagSummary } from "./tags";
 import { tagFilterWhere, type TagFilterMode } from "./tag-filter";
 import { getStampConditions } from "./conditions";
@@ -218,9 +217,6 @@ export interface StampNodeData {
   /** Copies that might be this stamp — one of several candidates across variant trees (#1651) —
    *  counted apart from both figures above. */
   possibleCopies: number;
-  /** The open wants recorded for this stamp (#532), or null for none — the catalogue row's *this
-   *  is still being looked for* marker. Null too when the caller loaded no summaries. */
-  wants: StampWantSummary | null;
   /** The stamp's six catalogue attributes (#736/#737), dictionary references already resolved to
    *  their names — what tells `240a` from `240b` without opening either. */
   attributes: StampAttributeLabels;
@@ -413,9 +409,7 @@ function toStampNode(
   copyCounts?: StampCopyCountMaps,
   /** The issue's own checklist ids (#531), used to narrow the stamp's memberships to this issue.
    *  Absent means the caller loaded no checklists, and every node reports none. */
-  issueChecklistIds?: ReadonlySet<string>,
-  /** Open wants per stamp (#532). Absent stamps, and an absent map, read as none. */
-  wantsByStamp?: Map<string, StampWantSummary>
+  issueChecklistIds?: ReadonlySet<string>
 ): StampNodeData {
   const headline = pricing
     ? pickHeadlineCatalogPrice({
@@ -476,7 +470,6 @@ function toStampNode(
     copies: copyCounts?.direct.get(m.stampId) ?? NO_COPIES,
     variantCopies: copyCounts?.variant.get(m.stampId) ?? NO_COPIES,
     possibleCopies: copyCounts?.possible.get(m.stampId) ?? 0,
-    wants: wantsByStamp?.get(m.stampId) ?? null,
     attributes: stampAttributeLabels(m.stamp),
     tags: orderTagSummaries(m.stamp.tags),
   };
@@ -1611,10 +1604,9 @@ export async function listIssueMembers(
     ...members.flatMap((m) => m.stamp.catalogPrices.map((p) => p.currency)),
     ...variantCurrencies,
   ];
-  const [rates, copyCounts, wantsByStamp] = await Promise.all([
+  const [rates, copyCounts] = await Promise.all([
     safeRateMap(collectionId, baseCurrency, currencies),
     loadStampCopyCounts(collectionId, members.map((m) => m.stampId)),
-    loadStampWantSummaries(collectionId, members.map((m) => m.stampId)),
   ]);
 
   return members.map((m) =>
@@ -1627,7 +1619,7 @@ export async function listIssueMembers(
       formatFactor,
       rates,
       variantPricesByStamp,
-    }, copyCounts, issueChecklistIds, wantsByStamp)
+    }, copyCounts, issueChecklistIds)
   );
 }
 
@@ -3300,7 +3292,7 @@ export async function moveStampNode(
  * filed at the top level that turns out to be a sub-variant of another, or one filed under the wrong
  * base. Only its position in the tree changes. Its catalog numbers, its name and its subtype are
  * facts about the stamp, not about where it hangs, and its copies point at `stampId` — so every copy,
- * want, offer line and checklist entry it is named on stays exactly as it was.
+ * offer line and checklist entry it is named on stays exactly as it was.
  *
  * **Within one issue**, because that is the rule a parent already obeys: `addStampToIssue` refuses a
  * parent that is not a member of the issue, and `buildStampTree` makes a root of any member whose

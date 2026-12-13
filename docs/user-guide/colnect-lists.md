@@ -1,7 +1,9 @@
 # Colnect lists
 
 Colnect keeps lists of its own — **Collection**, **Swap**, **Wish** and **Sell** — and they are what
-another collector reads before offering you anything. Keeping one in step with what you actually
+another collector reads before offering you anything. Three of them — Collection, Swap and Sell —
+can be kept in step with Stamporama; the **Wish** list is
+[not synced](collections.md#colnect-list-sync) and stays yours to keep on Colnect. Keeping one in step with what you actually
 hold is a loop, because Colnect offers no way to push data into it: **export the list, load the file
 here, look at what differs, fix whichever side is wrong.** The **Colnect** screen, in the **Partners** section of the
 sidebar, is where the middle two happen — and with the [Assistant](assistant.md) running, the export can be
@@ -23,7 +25,7 @@ Colnect** in the header does the whole of that for you: it asks Colnect for this
 this browser, signed in as you, and loads the file here as soon as it comes back. It is the same
 request pressing **Export list** makes and the same file — you simply never see it.
 
-Colnect takes its time building a long list, so a Wish refresh is a minute or two. If anything goes
+Colnect takes its time building a long list, so a refresh can take a minute or two. If anything goes
 wrong — Colnect refuses, the file cannot be read, your session has lapsed — **nothing is replaced**:
 the export you already had is left exactly as it was, and the report goes on comparing against it.
 And because nobody is watching to say *yes, that is the right list*, a file that comes back naming a
@@ -50,7 +52,7 @@ Before anything is written the dialog shows what it read:
 
 Where the file's stamps sit on more than one of your lists, a second picker asks **which list's
 columns to read**. Each row carries its own quantity and grade *per list* — the same stamp can be
-wanted mint on one list and offered used on another — so this decides which pair is loaded.
+held mint on one list and offered used on another — so this decides which pair is loaded.
 
 **Loading replaces.** A list holds one import: the report is always about the list as it stands, and
 an old export beside a new one would be a second answer to "what is on Colnect". Replacing also
@@ -75,9 +77,7 @@ Three silences are deliberate.
 
 **Grade is only reported where your copies agree on one.** Colnect holds a single grade per list
 entry; you may hold three copies of the stamp, two mint and one used. There is no honest single
-answer to compare, so the row says nothing rather than picking one. The same reading applies to the
-Wish list: a want that accepts three conditions states no grade, and one that names exactly one
-does.
+answer to compare, so the row says nothing rather than picking one.
 
 **Not comparable is not "missing".** A stamp with no Colnect ID was never checked against anything —
 filing it under *missing on Colnect* would claim something the report never verified. Filling those
@@ -126,7 +126,7 @@ read against a three-week-old export is a different thing from one read against 
 ## Fixing your side
 
 Half of what a report finds is your own list being out of date, not Colnect's — a copy still flagged
-*for trade* after it went out, a want left open after you found the stamp. The row's **⋮** menu
+*for trade* after it went out, one still *for sale* after you sold it elsewhere. The row's **⋮** menu
 offers those corrections where they apply, so you fix them without leaving your place in a list of
 thousands.
 
@@ -134,11 +134,10 @@ Which correction a row offers depends on the bucket and on what the list stands 
 
 | Row | What you are offered |
 | --- | --- |
-| **Missing on Colnect** | *Stop offering these copies for trade* (or for sale, or take them out of the collection) — and on the Wish list, *Close the wants for this stamp* |
+| **Missing on Colnect** | *Stop offering these copies for trade* (or for sale, or take them out of the collection) |
 | **Extra on Colnect**, on a list where **Colnect** is the source of truth | *Offer these copies for trade* — but only if you already hold a copy. Nothing here ever invents a copy out of a list entry |
-| **Grade**, on the Wish list | *Accept only MNH* — narrowing every open want for that stamp to the grade Colnect states |
 | **Quantity** | nothing. A quantity is a count of copies, and you change it by adding or removing copies on the inventory screen |
-| **Grade**, on a copy list | nothing. Your copy's condition is a judgement about the piece in your hand, and a line on a Colnect list is no evidence about it |
+| **Grade** | nothing. Your copy's condition is a judgement about the piece in your hand, and a line on a Colnect list is no evidence about it |
 
 **Every correction names what it will touch before it takes it.** You may hold four copies of a
 stamp, and *stop offering this for trade* meaning *four copies* without saying so is how a report
@@ -151,35 +150,6 @@ report counted in the first place. A copy you sold last month keeps whatever fla
 A correction writes nothing else: no *done* mark, no accepted difference. The row simply leaves the
 report the next time you look at it, because the comparison is worked out fresh and the thing it was
 comparing has changed.
-
-## Adopting the wish list
-
-The Wish list is the one where Colnect is right and Stamporama has to catch up — years of clicking
-*I want this* over there against far fewer wants here. **Adopt into wants** in the header does that
-in bulk.
-
-It works a **pass at a time** — five hundred rows per press — because a first sweep is tens of
-thousands of rows and neither you nor your server wants that as one action. Each pass shows you what
-it would do before it does anything:
-
-- how many rows become wants;
-- how many **match no stamp here**, which on a list this size will be most of them;
-- how many are already on your want list.
-
-A row becomes a want only where it resolves to a stamp you already have in the catalogue: first by
-its [Colnect ID](collections.md#colnect-id), and failing that through the same matcher the
-[Assistant](assistant.md) uses, run **dry**. Nothing writes a Colnect ID onto a stamp — learning an
-ID is something you do deliberately, against a page you are looking at, and a bulk import is not
-that. A row matching nothing is reported and stays on the report; filling those IDs in is the
-Assistant's job.
-
-The new want takes the stamp and, where the row states a grade your
-[condition mapping](collections.md#colnect-condition-mapping) can read, that one condition. Where the row
-states no grade — or where two of your conditions both mean the same Colnect grade — the want accepts
-anything rather than a guess. Priority is the default.
-
-Run it again for the next pass; each one starts where the last stopped, and the bucket count falls
-as you go. A single row can also be adopted on its own, from its **⋮** menu.
 
 ## Applying a difference on Colnect
 
@@ -218,9 +188,6 @@ Where a copy is in a condition you have **not** mapped to a Colnect grade, it is
 what is written rather than guessed at, and the confirmation tells you how many additions that
 affects before the run starts. Map the condition on the **Conditions** tab of Settings → Colnect if
 you want those copies counted.
-
-On the **Wish** list a want that accepts several conditions states no single grade, so only the count
-is written and whatever grade Colnect chose is left alone.
 
 **Items already on the list are not touched.** If the report shows one with the wrong count or the
 wrong grade — the **Quantity** and **Grade** buckets — the run leaves it exactly as it is, and you

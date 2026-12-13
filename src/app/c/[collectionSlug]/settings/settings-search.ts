@@ -148,8 +148,7 @@ export const SETTINGS_FIELDS: Readonly<Record<SettingsEntryKey, readonly Setting
     { label: "Listing templates" },
     { label: "Shipping options" },
   ],
-  acceptance: [],
-  // Found by its own name, like the acceptance profiles beside it: the page is one editor.
+  // Found by its own name: the page is one editor.
   "condition-priorities": [],
   bids: [
     { label: "Bargain floor" },

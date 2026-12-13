@@ -8,7 +8,7 @@ import { Tooltip } from "./tooltip";
 //
 // **One muted line, not four columns and not six chips.** #737 rules columns out for the tree — a
 // tree row is already dense — and both rows carry a chip line already full of catalog numbers, a
-// Colnect id, a subtype, a copy count, a want marker and a price. So the attributes get a line of
+// Colnect id, a subtype, a copy count, a goal mark and a price. So the attributes get a line of
 // their own under that one, in the same muted register as the row's area and date, values separated
 // by `·` in the order a catalogue prints them.
 //

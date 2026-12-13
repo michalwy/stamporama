@@ -92,7 +92,7 @@ export interface ValuationRow {
    *
    * Required rather than optional, and that is the point: every caller has to say whether its row is
    * a copy — an omitted field would quietly value a cover at its leading stamp. A row that is not a
-   * copy (an auction lot line, a want key, a trade receive line, a piece's own component) passes
+   * copy (an auction lot line, a trade receive line, a piece's own component) passes
    * `null`. Build it from a copy with {@link copyValuationOf}.
    */
   copy: PieceCopyInput | null;
@@ -246,7 +246,7 @@ export async function valuateItemRows(
   const kindOf = (formatId: string | null) =>
     formatId ? (pieceKindByFormat.get(formatId) ?? null) : null;
 
-  // A format of a kind has no prices of its own (#2359), so a want, a lot line or a trade line in it
+  // A format of a kind has no prices of its own (#2359), so a lot line or a trade line in it
   // is valued as a piece of its one stamp (#2375, the collector's call): by its area's method or the
   // collection's, rate-correct, from the conditions the method maps.
   rows = rows.map((r) =>

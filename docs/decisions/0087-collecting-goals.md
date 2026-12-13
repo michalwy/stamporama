@@ -6,7 +6,7 @@ Accepted; the model, the rules and the storage are implemented in #3124. The own
 2026-12-13 are recorded in #3123 (rules 1 to 12 there) and are the source of every numbered section
 below; the points this ADR settles beyond them are marked *(this ADR)*. The screens are the later
 issues of the milestone *Collecting goals* (#3125 to #3132); retiring the want list is #3133 and is
-**not** decided here.
+**not** decided here — it was decided afterwards and is [ADR-0088](0088-wants-retired.md).
 
 It **amends** [ADR-0032](0032-want-list.md) §2, §5, §6 and §9, and with §2 the rule #562 stated for
 the intake step (*held copies are listed, never ranked*) — see §10. It sits on

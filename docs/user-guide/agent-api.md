@@ -213,26 +213,8 @@ would send and what you would like back, take a line off, and tell you whether t
 balance. It works out which of your copies would answer *"the Kościuszko, mint"* using the same
 order the app uses — one you have marked for trade first, then a plain single, then one with a
 picture — and it tells you plainly when you hold nothing that fits, which is the half you send back
-to your partner. It can also tell you which of somebody's stamps are on your want list, and what a
+to your partner. It can also tell you what a
 series' checklists are still missing.
-
-On your **want list**, it can do what you do on the Wants screen:
-
-- **add a want** for a stamp — named by its catalogue number, its own number (`st 901`) or its id —
-  on the terms you give it: the grades, the certificates and the formats you would accept, how urgent
-  it is and a note. It can also want **every stamp of a checklist** on the same terms, as *whole set*
-  does in the add form, skipping the stamps already on your list;
-- **change a want**: narrow it (*mint never hinged only*), widen it back to anything, change its
-  urgency or its note — only what you ask for changes;
-- **close a want** when you found the stamp or gave up on it, and **reopen** one. A closed want stays
-  on your list as closed; the assistant cannot delete one;
-- **want everything you are missing** from one or more series — *everything from Poland 1950–55
-  in MNH* — as **Add missing to want list** does on the Issues list: on one set of terms, one urgency,
-  and main stamps or every variant. It can show you the count first, and a stamp already wanted on the
-  same terms is skipped, so asking twice adds nothing.
-
-Nothing it does to your wants reaches Colnect: your Colnect want list changes only when you run the
-Assistant extension's sync yourself.
 
 On your **collecting goals** (see [Collecting goals](collecting-goals.md)), it can read and answer —
 it changes nothing:
@@ -249,8 +231,7 @@ it changes nothing:
   same tier or lower, and whether the certificate stated is the one the goal asks for at that value.
   It is the hint you see when you take a copy in, asked before you buy.
 
-Every answer names the goal it speaks for, and goals are kept apart from your want list: asking what
-a goal is missing never reads your wants, and nothing about goals is added to them. It **cannot**
+Every answer names the goal it speaks for. It **cannot**
 create or change a goal or a condition priority preset, mark a copy *Keep this one*, or record a
 replacement — those stay on the Goals screen, in Settings and on Replacements.
 
@@ -706,7 +687,7 @@ undone from the last to the first. Two things are never undone:
   never throws away your later work. An issue the file created that has since gained a stamp of
   yours counts as changed in the same way.
 - **A stamp that has since gained a copy.** A new issue is deleted only together with every stamp it
-  made, and only when none of them has a copy — or an offer, a want, an auction lot, a price
+  made, and only when none of them has a copy — or an offer, an auction lot, a price
   observation or a trade line. Otherwise that line is refused with the reason, and the issue stays
   whole. A checklist printed in an album is not deleted either.
 
@@ -730,10 +711,10 @@ screens:
   they are. A stamp from another issue, or one of the stamp's own variants, is refused.
 - **Bring a variant up** to stand on its own at the top of its issue.
 - **Delete a variant created by mistake**, but only when nothing names it. A variant with copies,
-  offers, wants, auction lot lines, price observations, trade lines or variants of its own is refused,
+  offers, auction lot lines, price observations, trade lines or variants of its own is refused,
   and the assistant is told which — so it never takes a record of yours with it. Its catalogue
   numbers, catalogue prices, translations, checklist places and photos go with it, and the assistant
-  is told how many. This is stricter than your own *Delete*, which takes a variant's copies and wants
+  is told how many. This is stricter than your own *Delete*, which takes a variant's copies
   with it.
 
 If a stamp that becomes a variant's parent had catalogue prices of its own, they are kept and the

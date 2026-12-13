@@ -412,8 +412,7 @@ export function ItemStampsField({
       {carriesSeveral && (
         <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
           A piece carrying more than one stamp is a copy of none of them: it stays on the Copies list
-          and can be offered, sold and traded, but it no longer counts towards any of its stamps, and
-          closes no want for them.
+          and can be offered, sold and traded, but it no longer counts towards any of its stamps.
         </p>
       )}
 

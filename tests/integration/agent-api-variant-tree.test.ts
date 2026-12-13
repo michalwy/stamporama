@@ -227,8 +227,6 @@ describe("the variant tree through the agent API (#2140)", () => {
     const base = await addStamp(issueId, "700");
     const withCopy = await addStamp(issueId, "700a", base);
     const copy = await createItem(userId, collectionId, { stampId: withCopy, conditionId, inCollection: true, deliveryState: "delivered" });
-    const wanted = await addStamp(issueId, "700b", base);
-    await prisma.want.create({ data: { collectionId, stampId: wanted } });
     const withVariants = await addStamp(issueId, "700c", base);
     await addStamp(issueId, "700cI", withVariants);
 
@@ -236,10 +234,9 @@ describe("the variant tree through the agent API (#2140)", () => {
     assert.equal(byCopy.error.code, "invalid_request");
     const itemNo = (await prisma.item.findUniqueOrThrow({ where: { id: copy.id } })).itemNo;
     assert.match(byCopy.error.message, new RegExp(`1 copy \\(#${itemNo}\\)`));
-    assert.match((await refused(token, "DELETE", `/stamps/${wanted}`)).error.message, /1 want/);
     assert.match((await refused(token, "DELETE", `/stamps/${withVariants}`)).error.message, /variant of its own/);
     assert.match((await refused(token, "DELETE", `/stamps/${base}`)).error.message, /base stamp/);
-    assert.equal(await prisma.stamp.count({ where: { id: { in: [base, withCopy, wanted, withVariants] } } }), 4);
+    assert.equal(await prisma.stamp.count({ where: { id: { in: [base, withCopy, withVariants] } } }), 3);
     assert.equal(await prisma.item.count({ where: { id: copy.id } }), 1);
   });
 

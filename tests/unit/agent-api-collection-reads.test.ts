@@ -86,7 +86,6 @@ const SEARCH_STAMP: SearchStampRow = {
   isVariant: false,
   copies: 0,
   variantCopies: 2,
-  wants: { openCount: 3 },
   path: "/c/pl/stamps/s1",
 };
 
@@ -131,7 +130,6 @@ describe("a stamp a search matched", () => {
       areaName: null,
       issueName: null,
       issueYear: null,
-      wants: null,
     });
     assert.deepEqual(Object.keys(bare).sort(), [
       "catalogNumbers",
@@ -255,7 +253,6 @@ const STAMP_DETAIL: StampDetailRow = {
   photos: [{ id: "p1" }, { id: "p2" }],
   copies: COUNTS,
   variantCopies: { total: 0, inCollection: 0, forSale: 0, forTrade: 0, unmarked: 0 },
-  wants: null,
   attributes: {
     denomination: "10 gr",
     perforation: null,

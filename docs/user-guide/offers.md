@@ -1988,7 +1988,7 @@ The list itself is grouped the way the pick happened — pinned copies, then eac
 whole, then the singles that topped the lot up — and **within each group it is in catalogue order**,
 which is the order the finished offer puts them in too. Each copy is drawn as a **full copy row**, the same
 one the Copies list draws: the photograph, the area and issue, the catalogue numbers, the condition,
-the catalogue value, where it is filed, and any want or trade promise attached to it. Deciding what
+the catalogue value, where it is filed, and any trade promise attached to it. Deciding what
 goes into a job lot is looking at the stamps, so the row you look at here is the one you look at
 everywhere else.
 

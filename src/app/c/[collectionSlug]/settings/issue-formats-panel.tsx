@@ -246,7 +246,7 @@ function IssueFormatFields({
         />
         <span style={{ fontSize: "0.875rem", color: "var(--color-text-primary)" }}>
           Counts towards the series
-          <FieldNote>Off for an FDC or postal stationery: still held, wanted and valued, but never part of a set.</FieldNote>
+          <FieldNote>Off for an FDC or postal stationery: still held and valued, but never part of a set.</FieldNote>
         </span>
       </label>
     </Fields>

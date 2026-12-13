@@ -1,7 +1,7 @@
 // What the bid recommendation answers with, and the projection that builds it (#1168).
 //
-// **Pure, and structurally typed on purpose**, exactly as `collection-reads.ts` (#710),
-// `offer-reads.ts` (#711) and `want-reads.ts` (#712) are and for their reason (`agent-api.md`, *The
+// **Pure, and structurally typed on purpose**, exactly as `collection-reads.ts` (#710)
+// and `offer-reads.ts` (#711) are and for their reason (`agent-api.md`, *The
 // module layout is the Prisma-free split*): `LineAnchor` carries a resolved line's whole read model
 // and a projection naming its type would stop being readable as a statement of what an agent is
 // actually told. Everything here is a function of plain objects — no Prisma, no `server-only` — so
@@ -272,7 +272,7 @@ export interface LineNaming {
  * **A null certificate and a null format are absent rather than spelled**, which is
  * `collection-reads.ts`'s rule (#710) and the right one here: on a described line the null *is* the
  * whole answer — no certificate, a single — exactly as it is on a copy, so its absence says what a
- * spelling would. That is the opposite of `want-reads.ts`, where a null is one **member of a set**
+ * spelling would. That is the opposite of `goal-reads.ts`, where a null is one **member of a set**
  * and dropping it changes the set; stated here so the difference reads as a decision.
  */
 export function bidLine(

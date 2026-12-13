@@ -109,8 +109,7 @@ export interface AgentCatalogResolution {
   readonly acceptedVendors?: readonly string[];
   /**
    * The stamps reached: one on `resolved`, several on `ambiguous`, and **empty rather than absent**
-   * otherwise. `match_wants` fixed that spelling first and for the same reason — *no* is an answer,
-   * not a dropped field.
+   * otherwise: *no* is an answer, not a dropped field.
    */
   readonly stamps: readonly AgentCatalogStamp[];
 }

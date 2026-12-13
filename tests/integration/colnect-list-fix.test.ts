@@ -8,6 +8,7 @@ import {
   applyColnectLocalFix,
   previewColnectLocalFix,
 } from "../../src/lib/colnect-list-fix";
+import type { ColnectLocalFix } from "../../src/lib/colnect-list-sync-rules";
 
 // **Fixing this side from the report (#687).**
 //
@@ -72,17 +73,6 @@ async function copy(
   return created.id;
 }
 
-async function want(stampId: string, conditionIds: string[]): Promise<string> {
-  const created = await prisma.want.create({
-    data: {
-      collectionId: f.collectionId,
-      stampId,
-      conditions: { create: conditionIds.map((conditionId) => ({ conditionId })) },
-    },
-  });
-  return created.id;
-}
-
 before(async () => {
   const ts = Date.now();
   const userId = `test-user-colnect-fix-${ts}`;
@@ -131,7 +121,6 @@ before(async () => {
   f = { userId, collectionId: collection.id, areaId: area.id, mnhId: mnh.id, usedId: used.id, ctoId: cto.id };
 
   // Swap: ours wins. Sell: Colnect wins, so a Colnect-only row can be adopted onto a held copy.
-  // Wish: wants, Colnect wins.
   await setColnectListMapping(f.userId, f.collectionId, SWAP_LT, {
     source: "items_for_trade",
     sourceOfTruth: "local",
@@ -142,10 +131,16 @@ before(async () => {
     sourceOfTruth: "colnect",
     enabled: true,
   });
-  await setColnectListMapping(f.userId, f.collectionId, WISH_LT, {
-    source: "wants_open",
-    sourceOfTruth: "colnect",
-    enabled: true,
+  // Wish: a row left from before the want list was retired (#3133) — switched on, and never read.
+  await prisma.colnectListMapping.create({
+    data: {
+      collectionId: f.collectionId,
+      lt: WISH_LT,
+      label: "Wish",
+      source: "wants_open",
+      sourceOfTruth: "colnect",
+      enabled: true,
+    },
   });
 });
 
@@ -156,7 +151,6 @@ after(async () => {
 
 beforeEach(async () => {
   await prisma.item.deleteMany({ where: { collectionId: f.collectionId } });
-  await prisma.want.deleteMany({ where: { collectionId: f.collectionId } });
   await prisma.stamp.deleteMany({ where: { collectionId: f.collectionId } });
 });
 
@@ -243,30 +237,6 @@ describe("Clearing a predicate that no longer holds (#687)", () => {
     assert.equal(flags.get(carrier), true, "the carrier's own flag is not this list's business");
   });
 
-  it("closes the open wants of a want-backed list, and leaves a closed one alone", async () => {
-    const stampId = await stamp("2002", "Already found");
-    const open = await want(stampId, [f.mnhId]);
-    const closed = await prisma.want.create({
-      data: { collectionId: f.collectionId, stampId, closedAt: new Date("2026-01-01") },
-    });
-
-    const result = await applyColnectLocalFix(
-      f.userId,
-      f.collectionId,
-      WISH_LT,
-      "2002",
-      "only-local",
-      "clear"
-    );
-    assert.equal(result.changed, 1);
-    assert.notEqual((await prisma.want.findUnique({ where: { id: open } }))?.closedAt, null);
-    assert.deepEqual(
-      (await prisma.want.findUnique({ where: { id: closed.id } }))?.closedAt,
-      new Date("2026-01-01"),
-      "a want closed months ago is not re-closed today"
-    );
-  });
-
   it("refuses once the row is already gone from the report", async () => {
     const stampId = await stamp("2003", "Nothing to clear");
     await copy(stampId, { forTrade: false });
@@ -341,73 +311,6 @@ describe("Setting a predicate the list says should hold (#687)", () => {
   });
 });
 
-describe("Narrowing a want to the grade the list states (#687)", () => {
-  it("replaces every open want's accepted conditions with the one Colnect means", async () => {
-    const stampId = await stamp("2201", "Wanted on other terms");
-    const wide = await want(stampId, [f.mnhId, f.usedId]);
-
-    const preview = await previewColnectLocalFix(
-      f.userId,
-      f.collectionId,
-      WISH_LT,
-      "2201",
-      "grade",
-      "grade",
-      "U"
-    );
-    assert.equal(preview.conditionId, f.usedId);
-    assert.deepEqual(preview.wants.map((w) => w.id), [wide]);
-    assert.deepEqual(
-      preview.wants[0].conditionNames.sort(),
-      ["Mint never hinged", "Used"],
-      "the dialog says what it is narrowing from"
-    );
-
-    const result = await applyColnectLocalFix(
-      f.userId,
-      f.collectionId,
-      WISH_LT,
-      "2201",
-      "grade",
-      "grade",
-      "U"
-    );
-    assert.equal(result.changed, 1);
-    const conditions = await prisma.wantCondition.findMany({ where: { wantId: wide } });
-    assert.deepEqual(conditions.map((c) => c.conditionId), [f.usedId]);
-  });
-
-  it("refuses a grade two of this collection's conditions both map to", async () => {
-    const stampId = await stamp("2202", "Ambiguous grade");
-    await want(stampId, [f.mnhId]);
-    // A second condition claiming Colnect's `MNH`: forwards the mapping is still a function, but
-    // backwards it now has two answers, and picking one would be an invention.
-    await prisma.colnectConditionMapping.create({
-      data: { collectionId: f.collectionId, stampConditionId: f.ctoId, colnectValue: "1" },
-    });
-    try {
-      await assert.rejects(
-        () =>
-          previewColnectLocalFix(f.userId, f.collectionId, WISH_LT, "2202", "grade", "grade", "MNH"),
-        ColnectLocalFixError
-      );
-    } finally {
-      await prisma.colnectConditionMapping.deleteMany({
-        where: { collectionId: f.collectionId, stampConditionId: f.ctoId },
-      });
-    }
-  });
-
-  it("refuses a grade fix on a copy-backed list", async () => {
-    const stampId = await stamp("2203", "Graded here, not there");
-    await copy(stampId, { forTrade: true, conditionId: f.usedId });
-    await assert.rejects(
-      () => previewColnectLocalFix(f.userId, f.collectionId, SWAP_LT, "2203", "grade", "grade", "MNH"),
-      ColnectLocalFixError
-    );
-  });
-});
-
 describe("What a fix refuses outright (#687)", () => {
   it("offers nothing for a quantity row, whichever list it is on", async () => {
     const stampId = await stamp("2301", "Wrong count");
@@ -431,5 +334,41 @@ describe("What a fix refuses outright (#687)", () => {
       () => previewColnectLocalFix(f.userId, f.collectionId, SWAP_LT, "2401", "in-sync", "clear"),
       ColnectLocalFixError
     );
+  });
+
+  it("offers nothing for a grade row: a copy's condition is not corrected from a list", async () => {
+    const stampId = await stamp("2203", "Graded here, not there");
+    await copy(stampId, { forTrade: true, conditionId: f.usedId });
+    // The fix that narrowed a want to the list's grade went with the want list (#3133); a caller
+    // still naming it is refused like any other fix the row does not admit.
+    for (const fix of ["clear", "set", "grade" as ColnectLocalFix] as const) {
+      await assert.rejects(
+        () => previewColnectLocalFix(f.userId, f.collectionId, SWAP_LT, "2203", "grade", fix),
+        ColnectLocalFixError
+      );
+    }
+  });
+
+  it("refuses the Wish list, which is not synced, whatever its stored row says (#3133)", async () => {
+    const stampId = await stamp("2501", "Once wanted");
+    const held = await copy(stampId, { forSale: false, forTrade: false });
+    for (const [bucket, fix] of [
+      ["only-local", "clear"],
+      ["only-colnect", "set"],
+    ] as const) {
+      await assert.rejects(
+        () => previewColnectLocalFix(f.userId, f.collectionId, WISH_LT, "2501", bucket, fix),
+        ColnectLocalFixError
+      );
+      await assert.rejects(
+        () => applyColnectLocalFix(f.userId, f.collectionId, WISH_LT, "2501", bucket, fix),
+        ColnectLocalFixError
+      );
+    }
+    const row = await prisma.item.findUniqueOrThrow({
+      where: { id: held },
+      select: { inCollection: true, forSale: true, forTrade: true },
+    });
+    assert.deepEqual(row, { inCollection: true, forSale: false, forTrade: false });
   });
 });

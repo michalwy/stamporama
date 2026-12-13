@@ -14,13 +14,13 @@
  *
  * The delivery axis is here because the counting set and the *sentence* are two different questions.
  * Every count of what a collection has includes copies bought and not yet arrived — a copy in the
- * post is bought, and ADR-0032 settled that for the want counts — but **"you hold 1" is the wrong
+ * post is bought (ADR-0032 §7) — but **"you hold 1" is the wrong
  * sentence about it**, and it is wrong in exactly the two cases the intake step meets first: a lot
  * won at auction whose only identified copy is still travelling (settlement creates them `ordered`),
  * and the copy entered from this very stockbook ten minutes ago, which would otherwise read as
  * existing stock. So the headline counts **delivered copies only**, and everything else is stated
- * after it in its own clause through `COPY_BUCKETS` — the same four buckets the want list splits by,
- * lifted into `delivery-state.ts` rather than restated here.
+ * after it in its own clause through `COPY_BUCKETS` — the four buckets the catalogue chip's popover splits by,
+ * kept in `delivery-state.ts` rather than restated here.
  */
 
 import type { FaultSummary } from "./faults";

@@ -108,7 +108,6 @@ export interface AgentSearchStamp {
   readonly hasVariants: boolean;
   readonly copies: number;
   readonly variantCopies: number;
-  readonly openWants?: number;
   readonly photoUrl?: string;
   readonly path: string;
 }
@@ -198,7 +197,6 @@ export interface SearchStampRow {
   readonly isVariant: boolean;
   readonly copies: number;
   readonly variantCopies: number;
-  readonly wants: { readonly openCount: number } | null;
   readonly path: string;
 }
 
@@ -230,7 +228,6 @@ export function searchStamp(collectionId: string, row: SearchStampRow): AgentSea
     hasVariants: row.hasVariants,
     copies: row.copies,
     variantCopies: row.variantCopies,
-    openWants: row.wants?.openCount ?? undefined,
     photoUrl: leadPhotoUrl(collectionId, row.photoId) ?? undefined,
     path: row.path,
   });
@@ -471,7 +468,6 @@ export interface AgentStampDetail {
   /** Copies that **might be** this stamp (#1651): identified as one of several stamps across
    *  variant trees, so in neither figure above. Absent when there are none. */
   readonly possibleCopies?: number;
-  readonly openWants?: number;
   /** What each active collecting goal covering the stamp says of it (#3132): its status there, the
    *  copy serving it, what it is looking for. **Absent when no active goal covers the stamp** —
    *  which is every stamp of a collection with no goals. */
@@ -507,7 +503,6 @@ export interface StampDetailRow {
   readonly variantCopies: AgentCopyCounts;
   /** Copies that might be this stamp (#1651); absent on rows that predate it. */
   readonly possibleCopies?: number;
-  readonly wants: { readonly openCount: number } | null;
   readonly attributes: {
     readonly denomination: string | null;
     readonly perforation: string | null;
@@ -588,7 +583,6 @@ export function stampDetail(
     copies: copyCounts(row.copies),
     variantCopies: copyCounts(row.variantCopies),
     possibleCopies: row.possibleCopies || undefined,
-    openWants: row.wants?.openCount ?? undefined,
     goals: extra.goals && extra.goals.length > 0 ? [...extra.goals] : undefined,
     photoUrls: photoUrls(collectionId, row.photos),
     path: extra.path,

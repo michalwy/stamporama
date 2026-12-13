@@ -6,7 +6,7 @@ import { Icon } from "@/app/icons";
 /**
  * A phone row's **goal chip** (#3129): what the collecting goals make of the stamp — *Goal:
  * missing*, *looking for better*, *no certificate*, *fine* — in the colour the desk's goal mark
- * wears for that status (`GOAL_STATUS_CHIP`). Beside *Wanted*, never merged with it. The words are
+ * wears for that status (`GOAL_STATUS_CHIP`). The words are
  * `phoneGoalRowMark`'s; the caller passes its own chip base so the chip sits on the row's line.
  */
 export function PhoneGoalChip({ mark, style }: { mark: PhoneGoalRowMark; style: CSSProperties }) {

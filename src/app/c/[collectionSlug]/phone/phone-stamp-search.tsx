@@ -15,7 +15,7 @@ import type { StampGoalMark } from "@/lib/collecting-goal-reads";
 /**
  * The phone start screen's search (#2004, ADR-0072): one field, the desk's own *have I got this?*
  * search behind it (`searchCollection`), and its stamps as rows that say at once whether copies are
- * held and whether the stamp is wanted, each with its thumbnail at the start (#2075). A row opens
+ * held and what the collecting goals make of the stamp, each with its thumbnail at the start (#2075). A row opens
  * the phone stamp screen.
  *
  * A plain GET form: the query is the page's `q`, so the phone's back gesture returns to the hits and
@@ -87,14 +87,7 @@ export function PhoneStampSearch({
                     {hit.place && <span style={{ ...SECONDARY, ...ELLIPSIS }}>{hit.place}</span>}
                     <span style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem" }}>
                       <span style={hit.isHeld ? HELD_CHIP : CHIP}>{hit.held}</span>
-                      {hit.wanted && (
-                        <span style={WANTED_CHIP}>
-                          <Icon name="wants" size="sm" />
-                          {hit.wanted}
-                        </span>
-                      )}
-                      {/* Where the stamp stands in the collecting goals (#3129) — beside *Wanted*,
-                          which stays as it is: goals do not read wants. */}
+                      {/* Where the stamp stands in the collecting goals (#3129). */}
                       {goal && <PhoneGoalChip mark={goal} style={CHIP} />}
                     </span>
                   </span>
@@ -156,12 +149,6 @@ const HELD_CHIP: CSSProperties = {
   ...CHIP,
   background: "var(--color-success-soft)",
   color: "var(--color-success)",
-};
-
-const WANTED_CHIP: CSSProperties = {
-  ...CHIP,
-  background: "var(--color-accent-soft)",
-  color: "var(--color-accent)",
 };
 
 const NOTE: CSSProperties = {

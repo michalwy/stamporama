@@ -44,7 +44,7 @@ import { stampIdsFromRefs } from "./stamp-refs";
 // | currency | the caller names one; default the collection's base currency |
 // | fees | two optional parameters, and the answer **echoes what it used** |
 // | how the stamp is named | `stamp_ids` from `search_collection`, not #708's resolver |
-// | one line or several | several, in `match_wants`' shape: the stamps, at one grade |
+// | one line or several | several, in `match_goals`' shape: the stamps, at one grade |
 //
 // **Currency.** The three figures are all-in in *some* currency and the fees are in that same one,
 // so answering in the collector's base currency about a house listing in EUR would be arithmetic on
@@ -58,7 +58,7 @@ import { stampIdsFromRefs } from "./stamp-refs";
 // **How the stamp is named — and #708's resolver is *not* the route for this half.** #708 resolves
 // per-collection, cuid-keyed **vocabularies**, and a stamp is not one of them; it has no vocabulary
 // entry to match a name against. The established route for a stamp id on this surface is
-// `search_collection` (#710), which is what `list_wants`, `match_wants`, `list_holdings` and
+// `search_collection` (#710), which is what `match_goals`, `list_holdings` and
 // `find_checklist_gaps` all say, and it searches catalogue numbers over free text — which is
 // exactly what the agent holds. #708's resolver **does** own the other three axes, and it is used
 // for every one of them.
@@ -66,7 +66,7 @@ import { stampIdsFromRefs } from "./stamp-refs";
 // **One line or several: several.** An auction lot is usually a run, `recommendBid` already takes a
 // list and ADR-0029 §6 makes a lot the sum of its lines. #706 keeps parameter types to scalars and
 // string lists, so a per-line object is not expressible without widening the surface for one
-// operation — and `match_wants` met the identical problem and answered it with a list of stamps at
+// operation — and `match_goals` meets the identical problem and answers it with a list of stamps at
 // one stated grade. **What that cannot express is a lot mixing grades**, which is said on the
 // operation rather than left to be discovered: calling twice and adding does not substitute for it,
 // because a fixed premium is charged once per lot and two answers are therefore not additive.
@@ -266,7 +266,7 @@ export async function readBidRecommendation(
   );
 
   // **A stamp that is not in this collection is refused rather than quietly dropped**, which is
-  // `match_wants`' rule and #710's: a line missing from the sum would make `fair` read as the
+  // `match_goals`' rule and #710's: a line missing from the sum would make `fair` read as the
   // lot's worth while describing less than the lot, and the mistake behind it — an id from
   // somewhere other than this collection — is one the agent can fix in one turn.
   if (result.unknownStampIds.length > 0) {

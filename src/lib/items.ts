@@ -117,11 +117,6 @@ import {
   type PieceFilter,
   type MultiStampGroupRow,
 } from "./multi-stamp";
-import {
-  loadItemWantSummaries,
-  loadStampWantSummaries,
-  type StampWantSummary,
-} from "./wants";
 import { orderTagSummaries, TAG_SUMMARY_SELECT, type TagSummary } from "./tags";
 import { tagFilterWhere, type TagFilterMode } from "./tag-filter";
 import { orderFaultSummaries, FAULT_SUMMARY_SELECT, type FaultSummary } from "./faults";
@@ -803,9 +798,9 @@ export async function getItemListItem(
   return item;
 }
 
-/** Several copies of one collection as {@link ItemListItem}s, in the order asked. The want review
- *  (#1992) draws each copy that raised a want as the Copies list draws it, and it knows its copies
- *  only by id. An id that names nothing in this collection is left out rather than refused. */
+/** Several copies of one collection as {@link ItemListItem}s, in the order asked — for a caller that
+ *  knows its copies only by id. An id that names nothing in this collection is left out rather than
+ *  refused. */
 export async function getItemListItems(
   ownerId: string,
   collectionId: string,
@@ -843,12 +838,9 @@ export async function listItems(
   return items.map(toItemData);
 }
 
-/** What an edit did: the copy, and whether this edit is what brought it **into the collector's
- *  hands**. Only that transition raises the want review (ADR-0032 §7) — an edit that merely retypes
- *  a note on a copy already delivered is not a copy arriving. */
+/** What an edit did: the copy as it now stands. */
 export interface UpdateItemResult {
   item: ItemData;
-  becameDelivered: boolean;
 }
 
 export async function updateItem(
@@ -1012,11 +1004,7 @@ export async function updateItem(
     // holding what the request proposed rather than what the piece now carries.
     return tx.item.findUniqueOrThrow({ where: { id: itemId }, select: ITEM_SELECT });
   });
-  // The copy has just come **into the collector's hands** — not merely been recorded (ADR-0032 §7).
-  // That, and not the moment the row was created, is when "does this close a want?" can be
-  // answered: a copy still ordered or in the post is a question asked too early.
-  const becameDelivered = !isDelivered(current.deliveryState) && isDelivered(item.deliveryState);
-  return { item: toItemData(item), becameDelivered };
+  return { item: toItemData(item) };
 }
 
 /**
@@ -2129,10 +2117,6 @@ export interface ItemListItem {
    *  each of them instead of silently choosing. Empty for a stamp filed in no issue, and for a
    *  multi-stamp copy read `carriedStamps[].issues` instead. */
   issues: ItemIssueRef[];
-  /** The open wants recorded for this copy's stamp (#532), or null for none. Holding a copy does
-   *  not close a want, so this is also the upgrade signal: *you have one, and are still after a
-   *  better one*. */
-  wants: StampWantSummary | null;
   /** Null for a piece, which has no condition (#2383); its state is its franking and its faults. */
   conditionId: string | null;
   conditionName: string | null;
@@ -2542,11 +2526,7 @@ function openOffersOf(row: ItemListRow): ItemOpenOffer[] {
 }
 
 /** Map an enriched copy row plus its resolved catalog valuation into the list-item shape. */
-function toItemListItem(
-  row: ItemListRow,
-  valuation: CopyValuation,
-  wants: StampWantSummary | null = null
-): ItemListItem {
+function toItemListItem(row: ItemListRow, valuation: CopyValuation): ItemListItem {
   const firstIssue = row.stamp.issueMemberships[0]?.issue ?? null;
   const primaryLink = row.stamp.stampAreaLinks.find((l) => l.isPrimary);
   const areaId =
@@ -2575,7 +2555,6 @@ function toItemListItem(
     issueName: firstIssue?.name ?? null,
     issueYear: firstIssue?.year ?? null,
     issues: row.stamp.issueMemberships.map((m) => m.issue),
-    wants,
     conditionId: row.condition?.id ?? null,
     conditionName: row.condition?.name ?? null,
     conditionAbbreviation: row.condition?.abbreviation ?? null,
@@ -2686,35 +2665,14 @@ function scanOriginOf(row: ItemListRow): ItemScanOrigin | null {
  * Valuate a set of enriched copy rows and map them to list items, preserving row order.
  *
  * The one funnel every copies view goes through — the Copies list, a purchase order's intake, the
- * lot and group readers — which is why the want marker (#532) is loaded here rather than at each of
- * them: a copy names a concrete `(condition, certificate, format)`, so wherever a copy is listed the
- * chip can say not merely *this stamp is wanted* but *this one would satisfy a want*. Scoped to the
- * rows handed in, like the valuation beside it.
+ * lot and group readers. Scoped to the rows handed in.
  */
 async function enrichItemRows(
   collectionId: string,
   rows: ItemListRow[]
 ): Promise<ItemListItem[]> {
-  const [valuations, wantsByItem] = await Promise.all([
-    valuateItemRows(collectionId, rows.map(valuationInputFromRow)),
-    // Keyed **per copy**, each leaving itself out: the marker is drawn beside the very copy whose
-    // delivery state it would otherwise count, and a purchase order that reported "1 in transit"
-    // about the row you were reading was answering the wrong question.
-    // …and **never for a piece** (#748, #2383). The marker says *this copy would satisfy a want*
-    // and *you hold one already*, and a piece — several stamps, or one on a cover — is neither of
-    // those for any of its stamps; drawn on its row, it would file the piece under its leading stamp
-    // after all. A piece is the copy with no condition (`item-condition.ts`).
-    loadItemWantSummaries(
-      collectionId,
-      rows
-        // …nor for a copy with a candidate set (#1651), which answers no want.
-        .filter((r) => r.condition !== null && r.candidateTrees === 0)
-        .map((r) => ({ itemId: r.id, stampId: r.stampId }))
-    ),
-  ]);
-  return rows.map((row) =>
-    toItemListItem(row, valuations.get(row.id)!, wantsByItem.get(row.id) ?? null)
-  );
+  const valuations = await valuateItemRows(collectionId, rows.map(valuationInputFromRow));
+  return rows.map((row) => toItemListItem(row, valuations.get(row.id)!));
 }
 
 /** A copy as the live cost estimate weighs it (#172, #1696). */
@@ -3186,8 +3144,6 @@ export interface CopyGroupRow {
   issueId: string | null;
   issueName: string | null;
   issueYear: number | null;
-  /** The open wants recorded for the group's stamp (#532), or null for none. */
-  wants: StampWantSummary | null;
   /** Set only when the Condition axis joins the key (#1537). */
   conditionId: string | null;
   /** The conditions the members are in, each with how many — one entry whenever the Condition axis
@@ -3432,7 +3388,6 @@ export async function listItemDuplicateGroups(
   const conditionById = new Map(conditions.map((c) => [c.id, c]));
   const formatById = new Map(formats.map((f) => [f.id, f]));
   const certificateById = new Map(certificates.map((c) => [c.id, c]));
-  const wantsByStamp = await loadStampWantSummaries(collectionId, keys.map((k) => k.stampId));
 
   const groups: CopyGroupRow[] = [];
   for (const key of keys) {
@@ -3468,7 +3423,6 @@ export async function listItemDuplicateGroups(
       issueId: firstIssue?.id ?? null,
       issueName: firstIssue?.name ?? null,
       issueYear: firstIssue?.year ?? null,
-      wants: wantsByStamp.get(key.stampId) ?? null,
       conditionId: key.conditionId,
       conditions: conditionCounts,
       formatId: key.formatId,

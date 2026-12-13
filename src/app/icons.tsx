@@ -63,7 +63,6 @@ import {
   CopyPlus,
   CornerDownRight,
   CornerRightUp,
-  Crosshair,
   Dices,
   Diamond,
   Download,
@@ -197,8 +196,7 @@ const GLYPHS = {
   /** How complete a chosen part of the catalogue is (#2266) — a pie, the share held of a whole.
    *  Not `checklists`' clipboard: that screen edits sets, this one measures them. */
   completeness: ChartPie,
-  /** What is collected and to what standard (#3125) — a target, the thing aimed at. Not `wants`'
-   *  crosshair: a want is one stamp looked for, a goal is the whole range collected. */
+  /** What is collected and to what standard (#3125) — a target, the thing aimed at. */
   goals: Target,
   inventory: Layers,
   /** The collection's own division of the philatelic world (#775) — countries and the territories
@@ -217,10 +215,6 @@ const GLYPHS = {
   tags: Tags,
   sales: Banknote,
   purchases: ShoppingBag,
-  /** What the collection is looking for but does not have (#532) — the want list. A crosshair, not
-   *  a magnifier: `search` is the act of finding something already recorded, while this marks a
-   *  thing being *aimed at*. */
-  wants: Crosshair,
   auctions: Gavel,
   /** An exchange with another collector (#646). A handshake, not the `move` arrows: those name a
    *  thing being relocated, while a trade is an agreement between two people. */

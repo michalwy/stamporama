@@ -736,7 +736,7 @@ describe("the collecting goal reads of the agent API (#3132)", () => {
     assert.deepEqual([better.outcome, better.by, better.certificate?.state], ["better", "certificate", "met"]);
     assert.match(better.says, /the certificate stated meets it/);
 
-    // Paged over the stamps asked about, as `match_wants` is.
+    // Paged over the stamps asked about.
     const paged = await readGoalMatches(context, { stamp_ids: [p3, p2, p5], condition: "MNH", limit: 2 });
     assert.deepEqual([paged.items.length, paged.total, paged.nextCursor], [2, 3, "2"]);
   });

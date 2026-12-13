@@ -23,7 +23,6 @@ import {
   type TradeGroupSubject,
 } from "./trade-grouping";
 import type { PhotoSummary } from "./photos";
-import { loadStampWantSummaries, type StampWantSummary } from "./wants";
 import type { CopyValuation } from "./valuation";
 import { IN_HAND_DELIVERY_STATES } from "./delivery-state";
 import { readCollectionAreas } from "./areas";
@@ -61,7 +60,7 @@ import { CHECKLIST_STAMP_ORDER } from "./checklists";
 //     `itemId` and nothing else, and the screen renders it through `InventoryItemRow` — the row
 //     every other screen draws a copy with.
 //   - A **receive** line cannot name anything, because the partner's stamps are in nobody's
-//     inventory. It names `Want`'s key — `stamp × condition × certificate × format` — plus a
+//     inventory. It names a key — `stamp × condition × certificate × format` — plus a
 //     quantity, and gets a row of its own, because printing a copy row for material that does not
 //     exist would print an internal number and four empty slots and call that consistency.
 //
@@ -131,7 +130,7 @@ export interface TradeLinePageParams {
 }
 
 /** One row of a page. The two sides carry different payloads because they *are* different things —
- *  a copy that exists, and a want key describing material in nobody's inventory — and `side` is what
+ *  a copy that exists, and a key describing material in nobody's inventory — and `side` is what
  *  the client narrows on. `path` is the headings this row sits under, outermost first. */
 export type TradeLinePageItem =
   | { side: "give"; lineId: string; path: string[]; copy: ItemListItem }
@@ -222,7 +221,7 @@ function haystackFor(
     .toLowerCase();
 }
 
-/** One line of the receive side as its row draws it: `Want`'s key, how many, and the stamp's own
+/** One line of the receive side as its row draws it: its key, how many, and the stamp's own
  *  identity. Note that a null `certificateStatusId` **is a value** — "no certificate" (ADR-0006 §2)
  *  — and a null `formatId` **means single** (ADR-0020); neither is an unanswered question. */
 export interface TradeReceiveLineData {
@@ -277,20 +276,6 @@ export interface TradeReceiveLineData {
    * multiplied by it would not be the catalogue's.
    */
   value: CopyValuation;
-  /**
-   * The **open** wants recorded for this stamp (#664; #532's summary), or null for none.
-   *
-   * On the receive side this is the sharpest thing the app can say while a trade is being
-   * negotiated — *this is one you have been looking for* — and the line can answer it exactly,
-   * because it carries the whole want key by construction (`stamp × condition × certificate ×
-   * format`, ADR-0032). The give side carries the same chip through `InventoryItemRow` and it means
-   * something different there: holding a copy never closes a want, so on material about to leave it
-   * reads as an upgrade hint.
-   *
-   * Loaded with the page, like the valuations beside it, rather than asked per row in the client:
-   * fifty rows, one batched read.
-   */
-  wants: StampWantSummary | null;
 }
 
 const RECEIVE_SELECT = {
@@ -374,7 +359,7 @@ async function enrichReceiveLines(
 ): Promise<TradeReceiveLineData[]> {
   if (rows.length === 0) return [];
 
-  const [areas, issuePrefixes, valuations, wantsByStamp] = await Promise.all([
+  const [areas, issuePrefixes, valuations] = await Promise.all([
     readCollectionAreas(collectionId),
     loadIssuePrefixMap(collectionId),
     // Valued for the **page** alone, exactly as the give side's copies are by `listItemsPaginated`:
@@ -399,14 +384,6 @@ async function enrichReceiveLines(
             ]
           : []
       )
-    ),
-    // Only open wants come back (`loadStampWantSummaries`), which is every want reader's rule: a
-    // settled want would keep the marker lit for ever, and what this answers is what is still being
-    // chased. Keyed by **stamp** rather than by line — two lines for one stamp in two conditions ask
-    // the same summary, and each judges its own key against it.
-    loadStampWantSummaries(
-      collectionId,
-      rows.flatMap((row) => (row.stampId ? [row.stampId] : []))
     ),
   ]);
   const { primaryVendorByArea } = buildAreaVendorMaps(areas, issuePrefixes);
@@ -455,7 +432,6 @@ async function enrichReceiveLines(
       formatAbbreviation: row.format?.abbreviation ?? null,
       quantity: row.quantity,
       value: valuations.get(row.id) ?? UNPRICED,
-      wants: wantsByStamp.get(row.stampId!) ?? null,
     };
   });
 }
@@ -886,7 +862,7 @@ export async function committedItemIds(
  * both sitting at 0 is the normal case.
  *
  * Nothing **re**-orders a line — the screen groups instead of sorting by hand (#637), so `position`
- * is simply the order the lines were entered in, stable and never renumbered. `Want`'s key is what
+ * is simply the order the lines were entered in, stable and never renumbered. The line's key is what
  * the screen sorts and nests by; a hand order underneath it would be a second, invisible ordering
  * that the grouping hides most of the time and contradicts the rest.
  */

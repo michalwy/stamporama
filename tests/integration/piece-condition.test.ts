@@ -8,8 +8,8 @@ import { updateStampFormat } from "../../src/lib/stamp-formats";
 import { bulkUpdateLotItems, createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import { countCopiesByStamp } from "../../src/lib/copy-counts";
-import { findWantsSatisfiedBy, loadWantCopyCounts } from "../../src/lib/wants";
 import { getIssueCompleteness } from "../../src/lib/checklist-completeness";
+import { getIssueChecklistGaps } from "../../src/lib/checklist-gaps";
 import { NO_CONDITION } from "../../src/lib/piece-condition";
 
 // **A piece has no condition, and no piece counts towards a stamp's holdings** (#2383; ADR-0079).
@@ -113,7 +113,6 @@ describe("a piece has no condition (#2383)", () => {
   });
 
   after(async () => {
-    await prisma.want.deleteMany({ where: { collectionId } });
     await prisma.item.deleteMany({ where: { collectionId } });
     await prisma.purchaseLot.deleteMany({ where: { purchase: { collectionId } } });
     await prisma.purchase.deleteMany({ where: { collectionId } });
@@ -217,20 +216,12 @@ describe("a piece has no condition (#2383)", () => {
     assert.equal(counts.get(mi1)?.total, 1);
     assert.equal(counts.get(mi2), undefined, "the cover is no copy of Mi 2");
 
-    const wantCounts = await loadWantCopyCounts(collectionId, [mi1, mi2]);
-    assert.equal(wantCounts.get(mi1)?.held, 1);
-    assert.equal(wantCounts.get(mi2), undefined);
-
     const [basic] = (await getIssueCompleteness(userId, collectionId, issueId, false)).checklists;
     const owned = basic.rows.find((row) => row.disposition === "for_sale" && row.conditionId === null)?.owned;
     assert.equal(owned, 1, "Mi 1 loose; the cover completes nothing");
 
-    await prisma.want.create({ data: { collectionId, stampId: mi2 } });
-    const matches = await findWantsSatisfiedBy(userId, collectionId, [
-      { itemId: cover.id, itemNo: cover.itemNo, stampId: mi2, conditionId: null, certificateStatusId: null, formatId: coverId },
-    ]);
-    assert.deepEqual(matches, [], "a cover bearing Mi 2 closes no want for Mi 2");
-    await prisma.want.deleteMany({ where: { collectionId } });
+    const [gap] = await getIssueChecklistGaps(userId, collectionId, issueId, false);
+    assert.deepEqual(gap.missingStampIds, [mi2], "a cover bearing Mi 2 closes no gap for Mi 2");
 
     await prisma.item.deleteMany({ where: { id: { in: [loose.id, cover.id] } } });
   });

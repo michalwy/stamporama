@@ -17,7 +17,6 @@ import type { PhotoSummary } from "./photos";
 import { getCollectionBaseCurrency } from "./pricing";
 import { readCollectionAreas } from "./areas";
 import { buildAreaVendorMaps, formatStampCN } from "./area-vendor";
-import { loadStampWantSummaries, type StampWantSummary } from "./wants";
 import { countHeldCopyRowsByStamp } from "./copy-counts";
 import { summarizeLineHoldings, type LineHoldings } from "./lot-line-holdings";
 import { makeFormatFactorLookup } from "./format-pricing";
@@ -165,7 +164,7 @@ export interface AnchorableDerivation {
  * **Everything the anchoring rule reads is inherited** (#1168) rather than restated here, so a
  * field going out of step with {@link AnchorableLine} is a compile error rather than a drift. What
  * is added is the line's own identity and the enrichment only a screen wants — its photos, the
- * issue it groups under, the want marker, the catalogue numbers as raw pairs.
+ * issue it groups under, the catalogue numbers as raw pairs.
  */
 export interface AuctionLotLineItem extends AnchorableLine {
   id: string;
@@ -205,9 +204,6 @@ export interface AuctionLotLineItem extends AnchorableLine {
    *  or null for the single, for an unsettled condition and where no factor applies. What
    *  *Fill catalogue values* (#2094) shows a typed single's value coming to on a multiple. */
   formatFactor: number | null;
-  /** The open wants recorded for this stamp (#532), or null for none. On a lot being bid on this
-   *  is the point of the whole record: what is in front of you, and whether you are after it. */
-  wants: StampWantSummary | null;
   /** The copies the collection already has of this stamp (#2543) — held, and bought and still on
    *  the way, at the line's own condition and at every other. Null when it has none. Information
    *  only: nothing here moves a figure (ADR-0029 §7). */
@@ -460,7 +456,7 @@ export async function valuateAuctionLotLines(
   if (rows.length === 0) return new Map();
 
   const baseCurrency = await getCollectionBaseCurrency(collectionId);
-  const [conditions, rates, areas, issuePrefixes, wantsByStamp, factorOf, heldByStamp] = await Promise.all([
+  const [conditions, rates, areas, issuePrefixes, factorOf, heldByStamp] = await Promise.all([
     readCollectionConditions(collectionId),
     baseToSaleRates(
       collectionId,
@@ -473,9 +469,6 @@ export async function valuateAuctionLotLines(
     readCollectionAreas(collectionId),
     // …and the per-issue prefix overrides (#377), likewise once for the page.
     loadIssuePrefixMap(collectionId),
-    // The want marker (#532), for every stamp on the page's lines — one read, the same call the
-    // catalogue lists make.
-    loadStampWantSummaries(collectionId, rows.map((r) => r.stampId)),
     // The format multipliers (#2094), read only where a line is a multiple at all.
     rows.some((r) => r.formatId !== null)
       ? makeFormatFactorLookup(collectionId)
@@ -555,7 +548,6 @@ export async function valuateAuctionLotLines(
       issueFormatId: row.stamp.issueFormatId,
       photos: row.stamp.photos.map(toPhotoSummary).sort((a, b) => a.sortOrder - b.sortOrder),
       unknownVariant: isUnknownVariantStamp(row.stamp),
-      wants: wantsByStamp.get(row.stampId) ?? null,
       // Counted at every condition the line may be in (#1623) — its own, or the possible ones.
       holdings: summarizeLineHoldings(
         heldByStamp.get(row.stampId) ?? [],

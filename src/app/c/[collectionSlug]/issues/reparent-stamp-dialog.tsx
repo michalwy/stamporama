@@ -145,7 +145,7 @@ export function ReparentStampDialog({
             ) : (
               <p style={NOTE_STYLE}>
                 Only where the stamp sits in this issue&rsquo;s tree changes. It keeps its catalog
-                numbers, its name and its subtype, and every copy, want and offer that names it is
+                numbers, its name and its subtype, and every copy and offer that names it is
                 untouched. Its own sub-stamps move with it.
               </p>
             )}

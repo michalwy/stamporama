@@ -25,7 +25,7 @@ function subscribe(callback: () => void): () => void {
   };
 }
 
-/** The conditions a copy — or a want, a line, a lot — can be in: never a price column only (#2374). */
+/** The conditions a copy — or a line, a lot — can be in: never a price column only (#2374). */
 export function useCollectionConditions(collectionId: string) {
   return useQuery<StampConditionData[]>({
     queryKey: ["conditions", collectionId],
@@ -40,7 +40,7 @@ export function useCollectionConditions(collectionId: string) {
 /**
  * The conditions a **price** is recorded for: every one, the price columns only (#2374) in their
  * places among them. What the lists' *Price for* switcher and the multiplier editors offer — never a
- * picker for what a copy, a want or a line *is*, which keeps to {@link useCollectionConditions}. Its
+ * picker for what a copy or a line *is*, which keeps to {@link useCollectionConditions}. Its
  * key extends that one's, so invalidating `["conditions", collectionId]` refreshes both.
  */
 export function usePriceConditions(collectionId: string) {

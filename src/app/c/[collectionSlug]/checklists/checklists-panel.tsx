@@ -61,7 +61,6 @@ import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vend
 import { useInvalidateStampsAndIssues } from "@/app/c/[collectionSlug]/shared/use-invalidate-stamps-and-issues";
 import { useIssuesMembers } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
 import { issueLabel } from "@/app/c/[collectionSlug]/inventory/stamp-picker-shared";
-import { AddIssueWantsDialog } from "@/app/c/[collectionSlug]/wants/use-add-issue-wants-action";
 
 // The Checklists screen (#1416): the checklists that span issues, each with the figures an issue's
 // checklist shows on its own page (#1278) — how complete, what it is worth — and the actions a
@@ -104,7 +103,6 @@ type Dialog =
   | { kind: "add" }
   | { kind: "rename"; checklist: SpanningChecklistOverview }
   | { kind: "stamps"; checklist: SpanningChecklistOverview }
-  | { kind: "wants"; checklist: SpanningChecklistOverview }
   | { kind: "album"; checklist: SpanningChecklistOverview }
   | { kind: "size"; checklist: SpanningChecklistOverview }
   | { kind: "delete"; checklist: SpanningChecklistOverview };
@@ -254,14 +252,6 @@ export function ChecklistsPanel({
                       onSelect: () => setDialog({ kind: "stamps", checklist }),
                     },
                     {
-                      key: "wants",
-                      label: "Add missing to want list…",
-                      icon: "wants",
-                      disabled: checklist.stampIds.length === 0,
-                      hint: checklist.stampIds.length === 0 ? "This checklist has no stamps" : undefined,
-                      onSelect: () => setDialog({ kind: "wants", checklist }),
-                    },
-                    {
                       key: "album",
                       label: "Add to album…",
                       icon: "albums",
@@ -332,18 +322,6 @@ export function ChecklistsPanel({
           onRemove={(stampIds) =>
             run(() => setChecklistStampsAction(dialog.checklist.id, stampIds), () => {})
           }
-        />
-      )}
-
-      {dialog.kind === "wants" && (
-        <AddIssueWantsDialog
-          collectionId={collectionId}
-          issueId={null}
-          checklistId={dialog.checklist.id}
-          onClose={() => {
-            setDialog({ kind: "none" });
-            refresh();
-          }}
         />
       )}
 

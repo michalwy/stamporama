@@ -13,7 +13,6 @@ import {
 import { setCopyStamp } from "../../src/lib/item-candidates";
 import { setItemStamps } from "../../src/lib/item-stamps";
 import { countCopiesByStamp, loadStampCopyCounts } from "../../src/lib/copy-counts";
-import { createWantsForStamps, findWantsSatisfiedBy } from "../../src/lib/wants";
 import { setSubtypeActsAsVariant } from "../../src/lib/subtypes";
 import { deleteStamp } from "../../src/lib/stamps";
 import { recomputeStampSortKeys } from "../../src/lib/catalog-sort-key-recompute";
@@ -33,7 +32,7 @@ import type { ListResponse } from "../../src/lib/agent-api/list";
 //
 // Pinned here is what the pure rules cannot see: that the write derives the pointer and the tree
 // count from the catalogue and keeps them in step when the catalogue changes, that the valuation,
-// the counts, the wants and the listing read the set rather than the pointer, and that the agent API
+// the counts and the listing read the set rather than the pointer, and that the agent API
 // sets, reports and settles it with the app's own checks.
 
 const ts = Date.now();
@@ -334,14 +333,6 @@ describe("a copy that is one of several candidate stamps (#1651)", () => {
         [before85, before101],
         "as *Mi 85 or Mi 101* it is certainly neither — its pointer included"
       );
-    });
-
-    it("answers no want, not even one on the stamp its candidates share", async () => {
-      await createWantsForStamps(userId, collectionId, [{ stampId: s["123"] }]);
-      const matches = await findWantsSatisfiedBy(userId, collectionId, [
-        { itemId: oneTree, itemNo: 1, stampId: s["123"], conditionId: mnhId, certificateStatusId: null, formatId: null },
-      ]);
-      assert.deepEqual(matches, []);
     });
 
     it("is listed under its cheapest candidate, never under the pointer", async () => {

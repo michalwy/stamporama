@@ -244,7 +244,7 @@ describe("the line projections (#712)", () => {
   };
 
   it("gives a give line a copy and a place, and a receive line neither", () => {
-    // ADR-0039 §1: a give line names a **concrete copy**, a receive line a `Want`-shaped key about
+    // ADR-0039 §1: a give line names a **concrete copy**, a receive line a described key about
     // material in nobody's inventory. Drawing the second as a copy row would print an empty copy
     // number and five blank slots and call that consistency.
     const give = giveLine(GIVE, {
@@ -274,7 +274,7 @@ describe("the line projections (#712)", () => {
   });
 
   it("leaves a null certificate and a null format unspelled", () => {
-    // #710's rule, and here it is the *right* one where `want-reads.ts`'s is the opposite: on a line
+    // #710's rule, and here it is the *right* one where `goal-reads.ts`'s is the opposite: on a line
     // the null is the whole answer, so its absence says exactly what spelling it would. A null
     // certificate **is** "no certificate" (ADR-0006 §2) and a null format **is** the single
     // (ADR-0020), and neither has a dictionary row to name.

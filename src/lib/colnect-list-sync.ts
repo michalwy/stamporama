@@ -1,7 +1,10 @@
 import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
 import {
+  COLNECT_LIST_SOURCES,
   COLNECT_STANDARD_LISTS,
+  COLNECT_WISH_LIST,
   colnectStandardList,
   isColnectListSource,
   isColnectListSourceOfTruth,
@@ -14,11 +17,16 @@ import {
 // Colnect (#689) build on the tables this module writes; none of them is here.
 //
 // The shape is the condition mapping's (#404) rather than the catalog mapping's (#248), and for the
-// same reason: the set of things to configure is **fixed and known** — Colnect's four standard
-// lists — so the screen lists all four, mapped or not, and there is nothing to create or delete.
-// {@link getColnectListMappings} therefore always answers four entries, filling the built-in
+// same reason: the set of things to configure is **fixed and known** — the Colnect lists this app
+// syncs — so the screen lists all of them, mapped or not, and there is nothing to create or delete.
+// {@link getColnectListMappings} therefore always answers one entry per list, filling the built-in
 // defaults in for a list the collector has never touched, and {@link setColnectListMapping} upserts
 // one field of one list. A row appears the first time anything on that list is changed.
+//
+// **The Wish list is not synced** (#3133, ADR-0088). It mirrored open wants, and the want list is
+// retired. Nothing was deleted for it: a mapping row for it, with its snapshot and its decisions,
+// may still be stored, and {@link syncedColnectListWhere} is how every read of a mapping leaves it
+// out — so no screen lists it, no export is loaded into it and no run acts on it.
 //
 // Nothing here evaluates a `source`. What `items_for_trade` selects is the report's question, asked
 // once against the whole collection rather than per list here (#686).
@@ -31,6 +39,30 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   if (!col || col.ownerId !== ownerId) {
     throw new Error("Collection not found or access denied.");
   }
+}
+
+/**
+ * The mappings this collection **syncs**, as a Prisma filter — optionally narrowed to one list.
+ *
+ * Three conditions, and every read that acts on a mapping asks all three through here so that none
+ * of them can disagree about what a synced list is:
+ *   • `enabled` — the collector saying *keep this list in step*;
+ *   • not the Wish list, which went with the want list (#3133, ADR-0088) whatever its row says;
+ *   • a `source` this build can evaluate. The column is a plain string so that a new predicate needs
+ *     no migration, and the other side of that is a stored predicate this build no longer has —
+ *     `wants_open`. A report cannot be computed for one, so the list is not synced until Settings
+ *     gives it a predicate again.
+ */
+export function syncedColnectListWhere(
+  collectionId: string,
+  lt?: number
+): Prisma.ColnectListMappingWhereInput {
+  return {
+    collectionId,
+    enabled: true,
+    source: { in: COLNECT_LIST_SOURCES.map((s) => s.value) },
+    AND: [{ lt: { not: COLNECT_WISH_LIST } }, ...(lt === undefined ? [] : [{ lt }])],
+  };
 }
 
 /** Raised when a write names a list, predicate or side this build does not know. The action layer
@@ -63,8 +95,12 @@ export interface ColnectListMappingData {
  * Every standard list, in Colnect's own order, configured or not. Owner-authorized.
  *
  * A custom list with a mapping row — which the schema allows and no screen yet creates — is
- * deliberately **not** listed: this read is what Settings renders, and Settings offers the standard
- * four. Nothing is hidden by it, because nothing can create one.
+ * deliberately **not** listed: this read is what Settings renders, and Settings offers the lists
+ * this app syncs. Nothing is hidden by it, because nothing can create one.
+ *
+ * A row storing a predicate this build no longer has (`wants_open`, #3133) reads as the list's
+ * default predicate, switched off — which is what it is, since {@link syncedColnectListWhere}
+ * leaves it out — and the next write to it stores the default ({@link setColnectListMapping}).
  */
 export async function getColnectListMappings(
   ownerId: string,
@@ -82,9 +118,9 @@ export async function getColnectListMappings(
       ? {
           lt: list.lt,
           label: row.label,
-          source: row.source,
+          source: isColnectListSource(row.source) ? row.source : list.defaultSource,
           sourceOfTruth: row.sourceOfTruth,
-          enabled: row.enabled,
+          enabled: row.enabled && isColnectListSource(row.source),
           configured: true,
         }
       : {
@@ -113,6 +149,9 @@ export interface ColnectListMappingPatch {
  * The row is created with the **built-in defaults** and the patch on top, so a collector who only
  * ticks *enabled* gets the list mirroring what it obviously should rather than an empty predicate,
  * and the `label` a custom list will one day need is seeded from Colnect's own name.
+ *
+ * A row storing a predicate this build no longer has gets the list's default back on any write that
+ * does not name one, so switching such a list on again yields a list that can be compared.
  */
 export async function setColnectListMapping(
   ownerId: string,
@@ -131,6 +170,13 @@ export async function setColnectListMapping(
     throw new ColnectListMappingValueError(`"${patch.sourceOfTruth}" is not a source of truth.`);
   }
 
+  const stored = await prisma.colnectListMapping.findUnique({
+    where: { collectionId_lt: { collectionId, lt } },
+    select: { source: true },
+  });
+  const source =
+    patch.source ?? (stored && !isColnectListSource(stored.source) ? list.defaultSource : undefined);
+
   await prisma.colnectListMapping.upsert({
     where: { collectionId_lt: { collectionId, lt } },
     create: {
@@ -142,7 +188,7 @@ export async function setColnectListMapping(
       enabled: patch.enabled ?? false,
     },
     update: {
-      ...(patch.source !== undefined ? { source: patch.source } : {}),
+      ...(source !== undefined ? { source } : {}),
       ...(patch.sourceOfTruth !== undefined ? { sourceOfTruth: patch.sourceOfTruth } : {}),
       ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
     },

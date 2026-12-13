@@ -476,7 +476,7 @@ function ValueCaveats({ parts }: { parts: (string | null)[] }) {
 const COVERAGE_ROWS_SHOWN = 4;
 
 function ProgressTiles({ data, base }: { data: OverviewProgress; base: string }) {
-  const { coverage, checklists, growth, wants } = data;
+  const { coverage, checklists, growth } = data;
   const months = growth.months;
   const thisMonth = months[months.length - 1];
   const lastMonth = months[months.length - 2];
@@ -556,37 +556,6 @@ function ProgressTiles({ data, base }: { data: OverviewProgress; base: string })
             <div style={NOTE_STYLE}>
               Last {months.length} months: {windowCopies} copies · {windowIssues} issues
             </div>
-          </>
-        )}
-      </Tile>
-
-      <Tile href={`${base}/wants`} label="Open wants">
-        {wants.openCount === 0 ? (
-          <TileEmpty>Add wants to record what the collection is still looking for.</TileEmpty>
-        ) : (
-          <>
-            <div style={HEADLINE_STYLE}>
-              {wants.gapCount} {wants.gapCount === 1 ? "gap" : "gaps"}
-            </div>
-            <div style={LINE_STYLE}>
-              of {wants.openCount} open {wants.openCount === 1 ? "want" : "wants"} — nothing
-              acceptable held yet
-            </div>
-            {wants.pricedGapCount > 0 && (
-              <div style={LINE_STYLE}>
-                Catalogue{" "}
-                {wants.gapMinBase === wants.gapMaxBase
-                  ? wants.gapMinBase
-                  : `${wants.gapMinBase} – ${wants.gapMaxBase}`}{" "}
-                {wants.baseCurrency}
-              </div>
-            )}
-            <ProgressNote
-              parts={[
-                count(wants.onTheWayCount, "on the way"),
-                count(wants.unpricedGapCount, "gaps unpriced"),
-              ]}
-            />
           </>
         )}
       </Tile>

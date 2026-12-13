@@ -673,7 +673,7 @@ export function ScansCard({
    * - `lot-copies` — an assign hands a copy the tile's photos, so the copies list would keep showing
    *   no thumbnail and the assign list would keep offering the copy that just took the images.
    * - `inventory` — what the **catalogue** side says about the stamp that copy points at: the
-   *   copies-held badge and want marker on every picker row (#348/#532), the holdings line inside
+   *   copies-held badge on every picker row (#348), the holdings line inside
    *   the intake step (#562), and the stamp's own thumbnail, which this copy's front may have just
    *   been promoted into (#149). Assigning a tile runs that auto-seed, so the picker opened for the
    *   *next* stamp was showing a stamp with no photo and no copies — both untrue by then.

@@ -527,59 +527,69 @@ describe("Colnect list discrepancy report (#686)", () => {
   });
 });
 
-describe("Colnect list report over wants (#686)", () => {
+describe("The Wish list is not synced (#3133)", () => {
+  // The list mirrored open wants, and the want list is retired. A collection that had it switched
+  // on still carries the row and the snapshot it loaded; neither is read any more.
   before(async () => {
-    await setColnectListMapping(f.userId, f.collectionId, WISH_LT, {
-      source: "wants_open",
-      sourceOfTruth: "colnect",
-      enabled: true,
-    });
-    const wanted = await stamp("2001", "Wanted, one grade");
-    await prisma.want.create({
+    const mapping = await prisma.colnectListMapping.create({
       data: {
         collectionId: f.collectionId,
-        stampId: wanted,
-        conditions: { create: [{ conditionId: f.mnhId }] },
+        lt: WISH_LT,
+        label: "Wish",
+        source: "wants_open",
+        sourceOfTruth: "colnect",
+        enabled: true,
       },
     });
-    const anyGrade = await stamp("2002", "Wanted, any grade");
-    await prisma.want.create({
+    await prisma.colnectListSnapshot.create({
       data: {
-        collectionId: f.collectionId,
-        stampId: anyGrade,
-        conditions: { create: [{ conditionId: f.mnhId }, { conditionId: f.usedId }] },
+        mappingId: mapping.id,
+        fileName: "wish.csv",
+        declaredCount: 1,
+        rows: {
+          create: [
+            { colnectId: "2001", name: "Once wanted", country: "Poland", catalogCodes: "", quantity: 1, conditionAbbrev: "U" },
+          ],
+        },
       },
     });
-    const closed = await stamp("2003", "Found already");
-    await prisma.want.create({
-      data: { collectionId: f.collectionId, stampId: closed, closedAt: new Date() },
-    });
-
-    await importColnectListSnapshot(f.userId, f.collectionId, {
-      lt: WISH_LT,
-      fileName: "wish.csv",
-      text: exportFile([
-        { colnectId: "2001", name: "Wanted", country: "Poland", lists: [{ listName: "Wish", quantity: "1", condition: "U" }] },
-        { colnectId: "2002", name: "Any grade", country: "Poland", lists: [{ listName: "Wish", quantity: "1", condition: "U" }] },
-        { colnectId: "2003", name: "Found", country: "Poland", lists: [{ listName: "Wish", quantity: "1", condition: "MNH" }] },
-      ]),
-      listName: "Wish",
-    });
+    await stamp("2001", "Once wanted");
   });
 
-  it("reads a want's single condition as its grade and says nothing where it names several", async () => {
-    const rows = await listColnectReportRows(f.userId, f.collectionId, WISH_LT);
-    const byKey = new Map(rows.rows.map((row) => [row.key, row]));
-    assert.equal(byKey.get("2001")?.bucket, "grade", "one condition, and the list disagrees");
-    assert.equal(
-      byKey.has("2002"),
-      false,
-      "a want naming several conditions states no grade to disagree with"
+  it("lists it on no report and reads no row of its stored snapshot", async () => {
+    const lists = await getColnectReportLists(f.userId, f.collectionId);
+    assert.equal(lists.some((l) => l.lt === WISH_LT), false);
+    const page = await listColnectReportRows(f.userId, f.collectionId, WISH_LT);
+    assert.deepEqual(page, { rows: [], nextCursor: null });
+    const counts = await getColnectReportCounts(f.userId, f.collectionId, WISH_LT);
+    assert.deepEqual(Object.values(counts), [0, 0, 0, 0, 0]);
+    assert.deepEqual(await getColnectReportCountries(f.userId, f.collectionId, WISH_LT), []);
+  });
+
+  it("takes no export for it, and offers it for none", async () => {
+    const wishFile = exportFile([
+      { colnectId: "2001", name: "Once wanted", country: "Poland", lists: [{ listName: "Wish", quantity: "1", condition: "U" }] },
+    ]);
+    await assert.rejects(
+      () =>
+        importColnectListSnapshot(f.userId, f.collectionId, {
+          lt: WISH_LT,
+          fileName: "wish.csv",
+          text: wishFile,
+          listName: "Wish",
+        }),
+      ColnectListImportError
     );
-    assert.equal(
-      byKey.get("2003")?.bucket,
-      "only-colnect",
-      "a closed want is not an open one — the list still holds it"
+    const preview = await previewColnectListFile(f.userId, f.collectionId, "wish.csv", wishFile);
+    assert.equal(preview.suggestedList, "Wish", "the file is still read for what it says");
+    assert.equal(preview.resolvedLt, null, "and resolves to no list this app syncs");
+    assert.equal(preview.targets.some((t) => t.lt === WISH_LT), false);
+  });
+
+  it("does not let Settings switch it on again", async () => {
+    await assert.rejects(
+      () => setColnectListMapping(f.userId, f.collectionId, WISH_LT, { enabled: true }),
+      /not one this app syncs/
     );
   });
 });
@@ -638,28 +648,6 @@ describe("The local candidate behind a Colnect-only row (#687)", () => {
     assert.equal(unknownRow?.candidateCopies, null);
 
     assert.equal(byKey.has(qualifying), false, "an item in step is not a difference");
-  });
-
-  it("states no candidate copies for a want-backed list, where no flag is set on anything", async () => {
-    await setColnectListMapping(f.userId, f.collectionId, WISH_LT, {
-      source: "wants_open",
-      sourceOfTruth: "colnect",
-      enabled: true,
-    });
-    const wanted = await stamp("1104", "Wanted, no want row yet");
-    await importColnectListSnapshot(f.userId, f.collectionId, {
-      lt: WISH_LT,
-      fileName: "wish.csv",
-      text: exportFile([
-        { colnectId: "1104", name: "Wanted, no want row yet", country: "Poland", lists: [{ listName: "Wish", quantity: "1", condition: "MNH" }] },
-      ]),
-    });
-
-    const page = await listColnectReportRows(f.userId, f.collectionId, WISH_LT);
-    const row = page.rows.find((r) => r.key === "1104");
-    assert.equal(row?.bucket, "only-colnect");
-    assert.equal(row?.candidateStampId, wanted, "the stamp is here; the want is not");
-    assert.equal(row?.candidateCopies, null, "there is no flag to set — a want is created instead");
   });
 });
 

@@ -11,14 +11,13 @@ import {
   updateStampCondition,
 } from "../../src/lib/conditions";
 import { createItem } from "../../src/lib/items";
-import { validateAcceptance } from "../../src/lib/acceptance";
 import { getColnectConditionMappings, setColnectConditionMapping } from "../../src/lib/colnect";
 import type { AgentPriceWrite } from "../../src/lib/agent-api/catalog-prices";
 import type { CollectionVocabulary } from "../../src/lib/agent-api/vocabulary";
 
 // **A condition can be a price column only (#2374)** — a cover's FP / FW / FM: on every price surface,
 // in no picker that sets what a copy or a record is. This file holds the *Done when* as calls: the
-// condition listed only when a price surface asks, refused as a copy's, a want's and a Colnect
+// condition listed only when a price surface asks, refused as a copy's and a Colnect
 // mapping's, marking one in use refused with what uses it, and the agent API naming the flag and
 // writing a price in it.
 
@@ -126,13 +125,9 @@ describe("price-column-only conditions (#2374)", () => {
     ]);
   });
 
-  it("refuses it as a copy's, a want's and a Colnect mapping's condition", async () => {
+  it("refuses it as a copy's and a Colnect mapping's condition", async () => {
     await assert.rejects(() => createItem(userId, collectionId, { stampId, conditionId: fpId }), /Condition not found/);
     assert.equal(await prisma.item.count({ where: { collectionId } }), 0);
-    await assert.rejects(
-      () => validateAcceptance(collectionId, { conditionIds: [fpId], certificateStatusIds: [], formatIds: [] }),
-      /condition is not in this collection/
-    );
     await assert.rejects(() => setColnectConditionMapping(userId, fpId, "MNH"), /not found/);
     const mappings = await getColnectConditionMappings(userId, collectionId);
     assert.deepEqual(mappings.map((m) => m.conditionAbbreviation), ["U", "MNH"]);

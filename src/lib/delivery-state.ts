@@ -80,7 +80,7 @@ export function isDelivered(state: string): boolean {
  * therefore includes it — but *"you hold 1"* is the wrong sentence about a copy still in the post,
  * and a copy sitting unsorted on the desk is a third answer again. So the states collapse to four
  * buckets, and every surface that says what the collection has of a stamp says it through these:
- * the want list and the catalogue chip's popover (#532), and the intake step's *what you already
+ * the catalogue chip's popover (#532), and the intake step's *what you already
  * hold* line (#562).
  *
  * Declared here, in the module that already owns the delivery vocabulary, rather than privately in

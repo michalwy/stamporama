@@ -11,7 +11,6 @@ import {
 import { getSpanningChecklistOverview } from "../../src/lib/spanning-checklists";
 import { createItem } from "../../src/lib/items";
 import { createAlbum, addAlbumEntry } from "../../src/lib/albums";
-import { createWantsForIssue, previewIssueMissingWants } from "../../src/lib/wants";
 
 // Checklists that span issues (#1416).
 //
@@ -19,7 +18,7 @@ import { createWantsForIssue, previewIssueMissingWants } from "../../src/lib/wan
 // that an issue's own checklist cannot be filled through this door; that the screen's figures are an
 // issue checklist's — completeness counted from held copies, value read per stamp through **its own
 // area's** leading catalogue, and stated in the base currency when those catalogues disagree on one;
-// that deleting names the albums using it; and that the want-list gap runs on it.
+// and that deleting names the albums using it.
 
 const ts = Date.now();
 
@@ -153,7 +152,6 @@ describe("checklists spanning issues (#1416)", () => {
   });
 
   after(async () => {
-    await prisma.want.deleteMany({ where: { collectionId } });
     await prisma.item.deleteMany({ where: { collectionId } });
     await prisma.album.deleteMany({ where: { collectionId } });
     await prisma.checklist.deleteMany({ where: { collectionId } });
@@ -215,16 +213,6 @@ describe("checklists spanning issues (#1416)", () => {
     const [row] = await getSpanningChecklistOverview(userId, collectionId, false);
     assert.equal(row.completeness.owned, 1);
     assert.equal(row.completeness.completeSets, 0);
-  });
-
-  it("wants what it is missing, and only that", async () => {
-    const gaps = await previewIssueMissingWants(userId, collectionId, null);
-    const gap = gaps.find((g) => g.checklistId === spanningId);
-    assert.deepEqual(new Set(gap?.missingStampIds), new Set([a, b]));
-    const result = await createWantsForIssue(userId, collectionId, null, [spanningId]);
-    assert.equal(result.created, 2);
-    // An issue's checklist is not reachable through the spanning door.
-    await assert.rejects(createWantsForIssue(userId, collectionId, null, [issueChecklistId]));
   });
 
   it("names the albums a delete would take it out of", async () => {

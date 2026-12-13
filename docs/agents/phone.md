@@ -74,9 +74,8 @@ desktop-only.
   (`collection-search.ts`), whose stamp half is the stamp pickers' `searchStampsForPicker`. Issues
   are reached by browsing (#2005) and a copy is read on its stamp's screen. The row's words are
   `phoneSearchHit` (`src/lib/phone-search-view.ts`, pure): the title as the stamp screen titles
-  itself, *N held* / *Not held* with the variants' figure beside it (#528), and *Wanted* off the open
-  wants, with the loudest priority when it is not normal. A full answer (`PICKER_LIMIT`, 20) says so.
-- **The goals' chip beside *Wanted*** (#3129, below): `Goal: missing` and its like, off the desk's
+  itself, *N held* / *Not held* with the variants' figure beside it (#528). A full answer (`PICKER_LIMIT`, 20) says so.
+- **The goals' chip** (#3129, below): `Goal: missing` and its like, off the desk's
   goal marks for the page of hits.
 - **The stamp's short number is matched in the shared search, not on the phone**
   (`parseStampNoSearch` in `quick-jump.ts`): `#901` as a row shows it, or `st 901` as the box takes
@@ -401,7 +400,7 @@ desktop-only.
 - **The stamps are noted, only the stamp** (`PurchaseNotedStamp`: stamp and position, no condition or
   quantity — the collector's choice): a reminder of what is in the parcel, which makes no copy and
   takes no part in intake. Picked through **the phone search** — the collection search route behind
-  the start screen's field, rows worded by `phoneSearchHit` — so a hit says held / wanted before
+  the start screen's field, rows worded by `phoneSearchHit` — so a hit says held / not held before
   paying, and what the collecting goals make of it (`phoneGoalRowMark` over `getGoalMarksAction`,
   #3129). At most `PHONE_PURCHASE_STAMP_LIMIT` (50). Read back by `listPurchaseNotedStamps`
   (`purchase-noted-stamps.ts`), labelled as the pickers label them.
@@ -449,12 +448,10 @@ desktop-only.
   bare. *Full app* and *The stamp's full page* both go to the desk's stamp page.
 - **The desk's reads, nothing of its own**: `getPhoneStamp` (`src/lib/phone-stamp.ts`) gathers the
   stamp as its page reads it, the copies as the Copies card (held only — `excludeGone`, disposed left
-  out), the wants as the Wants card (open and closed), market value from
+  out), market value from
   `getStampMarketEvidenceByStamp` (the Valuation dialog's) and the cross-catalogue average from
   `getStampPriceDetails` (the Catalog prices card's). The words are pure, in `phone-stamp-view.ts`,
   unit-tested.
-- **A want's acceptance sets are worded by `wantAxisTexts`** (`src/lib/want-axes.ts`), the rule the
-  desk's Wants card was rewired to — one wording on both screens.
 - **One column, the desk's grids flattened**: a value is a row labelled `MNH · No cert.` (plus the
   format for a multiple), in the grid's order (`sortByValueAxes`). Market confidence is **spelled
   out** (`7 results · high confidence`), not a colour: the desk colours the amount and explains it on
@@ -468,7 +465,7 @@ desktop-only.
 
 ## What the goals say (#3129)
 
-At a dealer's table the question is *do I take it*. Beside *N held* and *Wanted*, the phone says
+At a dealer's table the question is *do I take it*. Beside *N held*, the phone says
 where the stamp stands in the collecting goals (`collecting-goals.md`).
 
 - **The desk's goal mark, read again — no second implementation.** `src/lib/phone-goals.ts`:
@@ -486,7 +483,7 @@ where the stamp stands in the collecting goals (`collecting-goals.md`).
   and the status furthest from fine (`worstStatus`, the desk's rule). Its colours are the desk
   mark's (`GOAL_STATUS_CHIP` in `collecting-goal-mark-rules.ts`, which the desk's `goal-mark.tsx`
   reads too). The purchase start's picker rows say the same as text.
-- **The stamp screen's *Goals* section**, between *Copies* and *Wants*, one entry per goal: the
+- **The stamp screen's *Goals* section**, after *Copies*, one entry per goal: the
   status in words (*Missing* / *Held, looking for better* / *Held without the required certificate*
   / *Fine*), the copy the goal reads and its condition, the conditions that would be better (or,
   for a missing stamp, those the goal looks for — on or above the *good enough* line), and for a
@@ -498,7 +495,7 @@ where the stamp stands in the collecting goals (`collecting-goals.md`).
   a stamp with no price says the rule cannot be checked and states the ladder.
 - **Singles only**: the answers are about a single of the stamp, as the goals are.
 - **No goal, no change**: with no active goal covering a stamp the chip and the section are not
-  drawn, and the reads cost one query. *Wanted* stays as it was; goals never read wants.
+  drawn, and the reads cost one query.
 - Nothing here edits a goal; goals are defined at the desk.
 
 ## Browse (#2005)
@@ -512,12 +509,11 @@ where the stamp stands in the collecting goals (`collecting-goals.md`).
   rolled up from each area's own (`phoneAreaChildren`), as the desk's area rail rolls them (#843).
 - **The desk's reads**: the years are `listIssueYearFacets`, an area-year's issues are
   `listIssuesPaginated` under its area and year filters (up to `PHONE_BROWSE_ISSUE_LIMIT`), an issue's
-  stamps are `listIssueMembers` — copies and want summaries exactly as the issue tree shows them — and
+  stamps are `listIssueMembers` — copies exactly as the issue tree shows them — and
   catalogue numbers are labelled by `makeCatalogLabeller`, as the stamp screen labels them. Reads in
   `src/lib/phone-browse.ts`; layout and words in `phone-browse-view.ts` (pure, unit-tested).
 - **A stamp's marks** (`phoneStampMarks`): `N held` or *Not held* — the stamp's own copies, the desk
-  badge's figure — the copies under its variants beside it, never in it (#528), and *Wanted* in
-  `WANT_PRIORITY_CHIP`'s colour for the loudest open want, the desk's want chip's colour.
+  badge's figure — the copies under its variants beside it, never in it (#528).
   The goals' chip follows (#3129, below).
 - **Every empty level says so in a sentence**; *Full app* goes to the area tree, the Issues list under
   the same `areaId`/`year`, or the issue screen.
@@ -529,8 +525,8 @@ The first step, each its own issue (ADR-0072 §5):
 | Screen | Issue |
 | --- | --- |
 | Shell: path, manifest and icon, phone frame, links both ways, sign-in at phone width | #2002 |
-| Stamp: picture, copies, wants, market and catalogue value | #2003 |
-| Search: catalogue number, name, stamp number, with held and wanted marks | #2004 |
+| Stamp: picture, copies, market and catalogue value (wants until #3133) | #2003 |
+| Search: catalogue number, name, stamp number, with held marks (*Wanted* until #3133) | #2004 |
 | Browse: area → year → issue → stamp | #2005 |
 | Start a purchase, completed at the desk | #2006 |
 | Photos on a purchase, from the phone's camera | #2011 |

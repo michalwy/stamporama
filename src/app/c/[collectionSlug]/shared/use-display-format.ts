@@ -45,7 +45,7 @@ export function useCollectionFormats(collectionId: string) {
 /**
  * The formats a **price** is recorded for: every format but those of a kind (#2359), whose copies are
  * valued by their piece's method. What the lists' price switcher and the multiplier editors offer —
- * never a picker for what a copy, a want or a line *is*, which keeps to {@link useCollectionFormats}.
+ * never a picker for what a copy or a line *is*, which keeps to {@link useCollectionFormats}.
  * Its key extends that one's, so invalidating `["formats", collectionId]` refreshes both.
  */
 export function usePriceFormats(collectionId: string) {

@@ -144,9 +144,6 @@ import { usePlatforms } from "@/app/c/[collectionSlug]/shared/use-platforms";
 import { useLastUsedPlatform } from "@/app/c/[collectionSlug]/offers/use-last-used-platform";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { Icon } from "@/app/icons";
-import { WantReviewDialog } from "@/app/c/[collectionSlug]/wants/want-review-dialog";
-import type { ArrivingCopy } from "@/lib/want-rules";
-import type { WantMatchForCopy } from "@/lib/wants";
 import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collectionSlug]/shared/umbrella-prices-question";
 
 type DialogState =
@@ -384,7 +381,7 @@ export function InventoryListPanel({
   const { goal } = useGoalFilter(collectionId);
   // A decade (#1401): the collection structure screen opens the year dimension by decade, and its
   // count links here narrowed to the same ten years. Its own parameter rather than a spelling of the
-  // shared `year`, which the Stamps and Wants lists read from the same memory and could not honour;
+  // shared `year`, which the Stamps list reads from the same memory and could not honour;
   // not remembered, and in force only while the rail names no single year. It reaches the queries as
   // the decade spelling of the `year` filter, which every route reads through `readYearFilter`.
   const decade = railYear ? null : parseDecade(searchParams.get("decade"));
@@ -745,13 +742,6 @@ export function InventoryListPanel({
       : undefined;
 
   const locationTree = useMemo(() => buildLocationTree(locations), [locations]);
-
-  // The open wants a freshly added copy could satisfy (#532; ADR-0032 §7). Raised after the add
-  // dialog has closed, and never on an edit — an edit is not a copy arriving.
-  const [wantReview, setWantReview] = useState<{
-    copies: ArrivingCopy[];
-    matches: WantMatchForCopy[];
-  } | null>(null);
 
   // Per-area vendor maps + area names for the quick-price dialog (#228), resolved once here so the
   // dialog can format catalog numbers identically to the rows (mirrors the purchase intake view).
@@ -1190,22 +1180,6 @@ export function InventoryListPanel({
     selectedInView.length > 0 &&
     selectedInView.every((c) => c.excludedPlatformIds.includes(scopedPlatform.id));
 
-  /**
-   * Ask the want list what a copy that has just **arrived** could satisfy, and put the review up if
-   * anything does (#532; ADR-0032 §7).
-   *
-   * The action only hands a copy over when it reached the collector's hands — added already
-   * delivered, or edited into `delivered` from a state that was not — so this needs no test of its
-   * own for *when*. Only raised when something matches: a review with nothing in it is a dialog
-   * that says "no news".
-   */
-  async function raiseWantReview(copy: ArrivingCopy | undefined) {
-    if (!copy) return;
-    const { findWantsSatisfiedByAction } = await import("@/app/actions/wants");
-    const matches = await findWantsSatisfiedByAction(collectionId, [copy]);
-    if (matches.length > 0) setWantReview({ copies: [copy], matches });
-  }
-
   function closeDialog() {
     if (!isPending) {
       setDialog({ kind: "none" });
@@ -1435,7 +1409,7 @@ export function InventoryListPanel({
   );
 
   // Everything this screen's own reset can put back (#733) — deliberately *not* the area or the
-  // year, which `use-collection-filter-store` shares with the Stamps and Wants lists (#143): a reset
+  // year, which `use-collection-filter-store` shares with the Stamps list (#143): a reset
   // here that silently re-shaped two other screens would be a bigger act than the button says.
   const hasResettableFilters =
     !!search ||
@@ -2410,9 +2384,6 @@ export function InventoryListPanel({
                 const result = await createItemAction(collectionId, fd);
                 if (result.status === "success") {
                   handleSuccess();
-                  // The copy's own number is only known where it has *arrived* (#532) — an ordered
-                  // one is not enriched — so the link is offered where there is one to offer and the
-                  // confirmation stands alone otherwise.
                   toast(
                     result.copy
                       ? {
@@ -2422,7 +2393,6 @@ export function InventoryListPanel({
                         }
                       : { message: "Copy added" }
                   );
-                  await raiseWantReview(result.copy);
                 } else if (result.status === "error") setActionError(result.message);
               } else if (dialog.kind === "edit") {
                 const { updateItemAction } = await import("@/app/actions/items");
@@ -2436,10 +2406,6 @@ export function InventoryListPanel({
                     href: `/c/${collectionSlug}/inventory/${itemId}`,
                     linkLabel: "Open copy",
                   });
-                  // An edit raises the review too, but only the one that turned the copy
-                  // `delivered` — which is how a copy bought at auction and settled into a purchase
-                  // finally reaches this question (#532; ADR-0032 §7).
-                  await raiseWantReview(result.copy);
                 } else if (result.status === "error") setActionError(result.message);
               }
             });
@@ -2790,19 +2756,6 @@ export function InventoryListPanel({
               } else if (result.status === "error") setActionError(result.message);
             });
           }}
-        />
-      )}
-
-      {/* The open wants the copy just added could satisfy (#532). Closes nothing on its own. */}
-      {wantReview && (
-        <WantReviewDialog
-          collectionId={collectionId}
-          areas={areas}
-          locations={locations}
-          baseCurrency={baseCurrency}
-          copies={wantReview.copies}
-          matches={wantReview.matches}
-          onClose={() => setWantReview(null)}
         />
       )}
     </div>

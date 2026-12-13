@@ -18,7 +18,7 @@ import {
 
 // Server actions for condition priority presets (#3124; ADR-0087 §2, §3).
 //
-// Typed object arguments rather than `FormData`, as `actions/acceptance-profiles.ts` takes them: a
+// Typed object arguments rather than `FormData`: a
 // ranking is a list of tiers, each a list, and the *good enough* line is a number or the default —
 // none of which a form field carries without a made-up encoding.
 

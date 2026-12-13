@@ -70,7 +70,6 @@ import { markedChecklistName } from "@/lib/checklist-kind";
 import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { RelatedCopiesCard } from "@/app/c/[collectionSlug]/inventory/related-copies-card";
 import { RelatedOffersCard } from "@/app/c/[collectionSlug]/offers/related-offers-card";
-import { AddIssueWantsDialog } from "@/app/c/[collectionSlug]/wants/use-add-issue-wants-action";
 import { IssueDialog } from "@/app/c/[collectionSlug]/shared/issue-form-dialog";
 import { useInvalidateStampsAndIssues } from "@/app/c/[collectionSlug]/shared/use-invalidate-stamps-and-issues";
 import { useCatalogNumberGrid } from "@/app/c/[collectionSlug]/shared/use-catalog-number-grid";
@@ -432,12 +431,6 @@ export function IssueDetailPanel({
                   checklist={checklist}
                   conditions={completeness.conditions}
                   formats={completeness.formats}
-                />
-                <AddMissingToWantList
-                  collectionId={collectionId}
-                  issueId={issue.id}
-                  checklistId={checklist.checklistId}
-                  requiredCount={checklist.requiredCount}
                 />
               </DetailCard>
             ))}
@@ -929,62 +922,6 @@ function ChecklistCompletenessGrid({
   );
 }
 
-/**
- * "Add missing to want list…" (#532; ADR-0032 §6).
- *
- * A **generator, not a live source**: it writes explicit, editable want rows once, and a checklist
- * edited afterwards touches nothing.
- *
- * It used to write on the press, because a run over the checklist in front of the collector had
- * nothing to ask. Since #1240 it has: at what depth the set is wanted, main stamps or variants — so
- * it opens the Issues list's own dialog (#548) over this one checklist, with the terms, the priority
- * and the count before anything is written. Two doors onto one generator asking in two shapes is how
- * they drifted before (#695).
- */
-function AddMissingToWantList({
-  collectionId,
-  issueId,
-  checklistId,
-  requiredCount,
-}: {
-  collectionId: string;
-  issueId: string;
-  checklistId: string;
-  requiredCount: number;
-}) {
-  const [open, setOpen] = useState(false);
-
-  if (requiredCount === 0) return null;
-
-  return (
-    <div style={{ marginTop: "0.75rem" }}>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        style={{
-          padding: "0.3125rem 0.625rem",
-          border: "1px solid var(--color-border-strong)",
-          borderRadius: "0.375rem",
-          fontSize: "0.8125rem",
-          background: "var(--color-bg-elevated)",
-          color: "var(--color-text-primary)",
-          cursor: "pointer",
-        }}
-      >
-        Add missing to want list…
-      </button>
-      {open && (
-        <AddIssueWantsDialog
-          collectionId={collectionId}
-          issueId={issueId}
-          checklistId={checklistId}
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </div>
-  );
-}
-
 /** One member of the issue, and its variants under it. Every node opens its own screen (#518), by
  *  a click anywhere on it as on the list (#1591) — the tree is what this page is for, so it is
  *  drawn whole rather than behind an expander. */
@@ -1020,7 +957,7 @@ function TreeNode({
   const pageHref = `/c/${collectionSlug}/stamps/${stamp.stampId}`;
   // Not while reordering, where a press on the row is the start of a drag.
   const rowOpen = useRowOpen(reorder ? null : pageHref);
-  // The Issues list's stamp row menu, less what stays on the list (move, reassign, copies, wants,
+  // The Issues list's stamp row menu, less what stays on the list (move, reassign, copies,
   // prices): the entries and labels are that row's own, so one stamp is not offered the same act
   // under two names depending on the screen.
   const rowActions: RowAction[] = [

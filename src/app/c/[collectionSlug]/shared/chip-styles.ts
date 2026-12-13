@@ -113,18 +113,13 @@ export type ChipSize = keyof typeof CHIP_SIZE;
  * declaration then, in `inventory/copy-group-shell.tsx`.
  *
  * **It lives here rather than there since #1109, and the move is the decision rather than the
- * import.** The Wants list's issue groups (`wants/want-issue-group-row.tsx`) had a byte-identical
- * private copy, and the two ways out are not equivalent: importing it from `inventory/` would have
- * reached across into one feature module's implementation for a style, which is a different act
- * from importing a shared primitive — `ui-patterns.md` calls `FILTER_CONTROL_STYLE` *the box every
- * toolbar select shares*, and what made that a home is that it is shared rather than that it is
- * exported. A style two features draw needs an address neither of them owns.
- *
- * **The two chips draw different content and that is not an objection to sharing the box** — the
- * Copies list says `×5` and the Wants list a `3/7` fraction. They lead the same line in the same
- * position on the same kind of row, answering *how much does this group hold*, and a collector
- * meets both on two screens of one app. `SET_COMPLETENESS_CHIP` below is the settled precedent for
- * exactly that: two surfaces counting different copies out of one box, on #671's reasoning.
+ * import.** A second list's issue groups had a byte-identical private copy (the want list's, until
+ * that list was retired in #3133), and the two ways out are not equivalent: importing it from
+ * `inventory/` would have reached across into one feature module's implementation for a style,
+ * which is a different act from importing a shared primitive — `ui-patterns.md` calls
+ * `FILTER_CONTROL_STYLE` *the box every toolbar select shares*, and what made that a home is that
+ * it is shared rather than that it is exported. A style two features draw needs an address neither
+ * of them owns, and the next grouped list finds it here.
  */
 export const GROUP_COUNT_CHIP: React.CSSProperties = {
   fontSize: "0.875rem",

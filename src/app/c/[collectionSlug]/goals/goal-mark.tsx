@@ -20,10 +20,6 @@ import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/share
  * on the Stamps, Issues and Copies lists, in every issue's stamp tree, and on the stamp's and the
  * copy's own pages.
  *
- * **Beside the want chip, never merged or summed with it.** A want is one stamp looked for; a goal
- * is the whole range collected and the standard it is held to. Goals neither read nor write wants
- * (#3123), so the two chips answer two questions and each keeps its own colour and count.
- *
  * **Absent when no goal has a position for the stamp** — and with no active goal in the collection
  * nothing is even asked, so a collection without goals looks exactly as it did.
  *
@@ -37,8 +33,8 @@ import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/share
  * goal's certificate ladder asks at this value. On a copy's row `itemId` says which copy is in
  * front of the collector, and the chip is ringed when that copy is the one serving a goal.
  *
- * The click opens the Stamps list narrowed to that goal and status **in a new tab**, as the want
- * chip opens the want list: the mark is drawn inside dialogs and on rows being worked through.
+ * The click opens the Stamps list narrowed to that goal and status **in a new tab**: the mark is
+ * drawn inside dialogs and on rows being worked through.
  */
 
 // ── The shared loader ────────────────────────────────────────────────────────
@@ -208,7 +204,7 @@ function Mark({
       }
       maxWidth="24rem"
       align="start"
-      // The chip's own `flexShrink: 0` has to sit on the wrapper the tooltip inserts (`WantChip`).
+      // The chip's own `flexShrink: 0` has to sit on the wrapper the tooltip inserts.
       style={{ flexShrink: 0 }}
     >
       <a
@@ -235,7 +231,7 @@ function Mark({
           borderStyle: status === "missing" ? "dashed" : "solid",
           textDecoration: "none",
           cursor: "pointer",
-          // The copy on this row is the one the goal reads: ringed, as a matching want is.
+          // The copy on this row is the one the goal reads: ringed.
           boxShadow: serves ? `0 0 0 2px ${tone.border}` : undefined,
         }}
       >

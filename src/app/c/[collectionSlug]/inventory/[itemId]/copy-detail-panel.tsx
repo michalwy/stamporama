@@ -35,7 +35,6 @@ import {
 import { StampCatalogChips, StampIdentity } from "@/app/c/[collectionSlug]/shared/stamp-identity";
 import { CatalogPricesCard } from "@/app/c/[collectionSlug]/shared/catalog-prices-card";
 import { RelatedOffersCard } from "@/app/c/[collectionSlug]/offers/related-offers-card";
-import { RelatedWantsCard } from "@/app/c/[collectionSlug]/wants/related-wants-card";
 import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
 import { CopyReplacementsCard } from "@/app/c/[collectionSlug]/inventory/replacements/copy-replacements-card";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
@@ -295,11 +294,11 @@ export function CopyDetailPanel({
 
         <DetailFullRow style={{ display: "flex", gap: "0.375rem", flexWrap: "wrap" }}>
           {/* Several catalogue positions on one indivisible piece (#745, ADR-0044 §3). Stated on the
-              copy's own screen because it is what takes the piece out of every copy count, checklist
-              and want for the stamps above — a fact the collector has to be able to see where they
+              copy's own screen because it is what takes the piece out of every copy count and checklist
+              for the stamps above — a fact the collector has to be able to see where they
               are reading the copy, not only infer from a number that failed to move. */}
           {itemStamps?.multiStamp && (
-            <Tooltip content="This piece carries more than one stamp, so it is a copy of none of them: it counts towards no stamp and closes no want. It is still an ordinary copy for offers, sales, trades and storage.">
+            <Tooltip content="This piece carries more than one stamp, so it is a copy of none of them: it counts towards no stamp. It is still an ordinary copy for offers, sales, trades and storage.">
               <span>
                 <StateChip label="Several stamps" token="accent" />
               </span>
@@ -659,21 +658,11 @@ export function CopyDetailPanel({
             <CatalogPricesCard target={{ kind: "stamp", stampId: item.stampId }} />
           </DetailColumn>
 
-          {/* Right: what the collection wants of its stamp, then its trade history, in the order it
-              happens — bought, sold, listed. */}
+          {/* Right: the copies beside it, then its trade history, in the order it happens — bought,
+              sold, listed. */}
           <DetailColumn>
-            {/* The stamp's own Wants card (#1236), leading the column as it does on the stamp's
-                screen: reading a copy is often when a want turns out to be met, so it is closed or
-                deleted here rather than hunted down on the want list. Not on a piece carrying
-                several stamps — it is a copy of none of them and closes no want (#745), so offering
-                one stamp's wants beside it would say the opposite of the chip above. */}
-            {!item.multiStamp && (
-              <RelatedWantsCard collectionId={collectionId} stampId={item.stampId} />
-            )}
-
-            {/* The other copies of its stamp's family (#2090, #2282), next to the stamp's wants for
-                the same reason: reading a copy is when it is weighed against the rest — the better
-                keeper, or the duplicate to sell. A cover or fragment gets a group per stamp on it;
+            {/* The other copies of its stamp's family (#2090, #2282): reading a copy is when it is
+                weighed against the rest — the better keeper, or the duplicate to sell. A cover or fragment gets a group per stamp on it;
                 a copy possibly in several variant trees, none. */}
             {otherCopies.length > 0 && (
               <OtherCopiesCard

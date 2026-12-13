@@ -257,15 +257,8 @@ async function correct(
   // entry whose state is unknown would be guessing at exactly the scale #704 is about.
   if (entry === null) return;
 
-  const desired: ColnectCondQty[] =
-    item.rows && item.rows.length > 0
-      ? item.rows
-      : // No grade can be stated. Where this side still knows the count — a stamp whose open wants
-        // name no single condition — it goes against whatever grade Colnect's own entry carries, so
-        // the number is corrected and the grade left exactly as it was.
-        item.ungraded && entry.length === 1
-        ? [{ cond: entry[0].cond, qty: item.ungraded }]
-        : [];
+  // No rows: no grade can be stated, and the entry is left exactly as Colnect made it.
+  const desired: ColnectCondQty[] = item.rows ?? [];
 
   for (const step of planColnectCondQty(entry, desired)) {
     await sleep(COLNECT_WRITE_INTERVAL_MS);

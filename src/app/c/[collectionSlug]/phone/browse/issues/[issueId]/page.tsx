@@ -17,7 +17,6 @@ import {
   phoneStampMarks,
   phoneYearLabel,
 } from "@/lib/phone-browse-view";
-import { WANT_PRIORITY_CHIP } from "@/lib/want-rules";
 import { Icon } from "@/app/icons";
 import { PhoneScreen, phoneRow } from "@/app/phone-screen";
 import { BROWSE_LIST, BROWSE_MUTED, BrowseTrail } from "../../phone-browse-parts";
@@ -58,8 +57,8 @@ const VARIANT_INDENT_REM = 1;
 
 /**
  * One issue's stamps on the phone (#2005, ADR-0072 §5) — the last step of browsing, area → year →
- * issue → stamp. Each stamp says at a glance whether copies are held (how many) and whether it is
- * wanted, with its thumbnail at the row's start (#2075), and a tap opens the phone stamp screen (#2003). The stamps are the issue screen's own
+ * issue → stamp. Each stamp says at a glance whether copies are held (how many) and where it stands
+ * in the collecting goals, with its thumbnail at the row's start (#2075), and a tap opens the phone stamp screen (#2003). The stamps are the issue screen's own
  * members, in its order, each variant drawn under the stamp it varies. *Full app* goes to the desk's
  * issue screen.
  */
@@ -90,7 +89,7 @@ export default async function PhoneBrowseIssuePage({ params }: PhoneBrowseIssueP
       ) : (
         <nav style={BROWSE_LIST}>
           {rows.map(({ stamp, depth }) => {
-            const marks = phoneStampMarks(stamp.copies.total, stamp.variantCopies.total, stamp.wants);
+            const marks = phoneStampMarks(stamp.copies.total, stamp.variantCopies.total);
             const numbers = stamp.catalogLabels.join(" · ");
             // What tells this stamp from its neighbours when the numbers are not known: its name, or
             // the denomination and colour a catalogue prints, and the subtype of a variant.
@@ -100,7 +99,6 @@ export default async function PhoneBrowseIssuePage({ params }: PhoneBrowseIssueP
             ]
               .filter(Boolean)
               .join(" · ");
-            const wanted = marks.wanted ? WANT_PRIORITY_CHIP[marks.wanted] : null;
             const goal = phoneGoalRowMark(goalMarks[stamp.stampId] ?? []);
             return (
               <Link
@@ -131,20 +129,7 @@ export default async function PhoneBrowseIssuePage({ params }: PhoneBrowseIssueP
                     >
                       {marks.held}
                     </span>
-                    {wanted && (
-                      <span
-                        style={{
-                          ...MARK,
-                          background: wanted.background,
-                          color: wanted.color,
-                          borderColor: wanted.border,
-                        }}
-                      >
-                        <Icon name="wants" size="sm" />
-                        Wanted
-                      </span>
-                    )}
-                    {/* Where the stamp stands in the collecting goals (#3129), beside *Wanted*. */}
+                    {/* Where the stamp stands in the collecting goals (#3129). */}
                     {goal && <PhoneGoalChip mark={goal} style={MARK} />}
                     {marks.variants && (
                       <span style={{ ...BROWSE_MUTED, fontSize: "0.8125rem", alignSelf: "center" }}>

@@ -10,8 +10,8 @@
 //
 // Two rules hold across every consumer:
 //
-// - **A read naming a checklist by id answers whatever its kind.** An album entry, a series run or a
-//   want built on a specialised checklist keeps working with the switch off; hiding is about what is
+// - **A read naming a checklist by id answers whatever its kind.** An album entry or a series run
+//   built on a specialised checklist keeps working with the switch off; hiding is about what is
 //   *offered*, never about what already exists.
 // - **A write that replaces a set of memberships leaves the hidden ones alone.** A screen with the
 //   switch off cannot see a specialised checklist, so its save cannot mean to take a stamp off one.
@@ -63,7 +63,7 @@ export function shownChecklists<T extends { kind: string }>(
 /**
  * The cookie holding the switch for one collection (#1617). A cookie rather than `localStorage`,
  * unlike the screens' other remembered choices: the switch decides what the **server** counts — the
- * issues list's badges, the completeness grids, the want-list gaps, the bulk-offer sets — so every
+ * issues list's badges, the completeness grids, the checklist gaps, the bulk-offer sets — so every
  * request has to carry it, and a server-rendered page has to read it before the first paint. It is a
  * flag of one character per collection the collector has switched on, and absent otherwise.
  */

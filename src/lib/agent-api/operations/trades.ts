@@ -84,7 +84,7 @@ import { stampIdFromRef } from "./stamp-refs";
 // `tests/integration/agent-api-trades.test.ts` fails on a send-shaped **name** beside it, which is
 // the half that still works when somebody adds an operation without reading this file.
 //
-// ## Twelve verbs across this file and `wants.ts`, and what each of #712's bullets became
+// ## The nine trade verbs, and what each of #712's bullets became
 //
 // | #712's bullet | here |
 // | --- | --- |
@@ -122,8 +122,8 @@ import { stampIdFromRef } from "./stamp-refs";
 //
 // Every refusal is a domain guard's, the ranking that turns *this stamp, used* into a copy is
 // #659's, the arithmetic is `trade-balance.ts`'s, and the freeze regimes are
-// `trade-valuation.ts`'s. Two counts were added — `countTrades` and `countWants` — and both went
-// **beside the reads they belong with**, which is #711's move for `countOffers`.
+// `trade-valuation.ts`'s. One count was added — `countTrades` — and it went
+// **beside the reads it belongs with**, which is #711's move for `countOffers`.
 //
 // ## On refusals, and the one place this differs from #711
 //

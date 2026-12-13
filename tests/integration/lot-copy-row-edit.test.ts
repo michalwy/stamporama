@@ -86,13 +86,4 @@ describe("one copy's row edit on a purchase (#2262)", () => {
       }
     }
   });
-
-  it("names the copy it moved into the collector's hands", async () => {
-    await updateLotCopy(userId, copyId, { deliveryState: "to_sort" });
-    const r = await updateLotCopy(userId, copyId, { deliveryState: "delivered" });
-    assert.deepEqual(
-      r.delivered.map((c) => c.itemId),
-      [copyId]
-    );
-  });
 });

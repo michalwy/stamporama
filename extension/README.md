@@ -454,22 +454,20 @@ three groups — stamps, issues, copies — each row a **relative path** that th
 address against the origin the profile authenticated against, exactly as the offer lookup does
 (#466). Nothing is written from this window.
 
-The window then renders **four** sections, wants first: the stamps carrying open wants (#532) are
-split out of the stamps group into a section of their own, and the *Stamps* section is what is left.
-Split rather than highlighted — a row repeated in both would make the first section a decoration —
-and a section rather than a chip, because a want found by scrolling past twenty stamps is a want
-found too late.
+The window then renders **four** sections, goal rows first: the stamps a collecting goal is still
+looking for (#3131) are split out of the stamps group into a section of their own, and the *Stamps*
+section is what is left. Split rather than highlighted — a row repeated in both would make the first
+section a decoration — and a section rather than a chip, because a row found by scrolling past
+twenty stamps is a row found too late.
 
-A want row is **one row per want**, led by the axes in the want list's own wording (a stamp wanted
-mint and wanted used is two decisions, not a stamp with a count) and ordered most urgent first across
-the whole result, edged in the priority colour. The stamp sits underneath, which is the inverse of
-every other row here: at an auction the decision is made on the condition. `here` / `coming` are
-**that want's own** figures, not the stamp's — a mint-only want reads zero beside a used copy in the
-drawer — and `coming` is what stops a second purchase of something already ordered. The held-copy
-count (#348 and #528's variant descendants, never summed) rides on want rows too, holding a copy not
-closing a want: that pair *is* the upgrade case. The acceptance **ids** the app's own summary carries
-are dropped at the boundary — nothing in this window holds a copy to test them against — and the
-negative answer is a sentence, since a missing section and a window that never asked look identical.
+A goal row is **one row per goal and stamp**, worded by the instance: the goal's name, what is held
+and what would be better, and the certificate the goal asks for at the stamp's value. The statuses
+drawn are *missing*, *no certificate* and *looking for better*, in that order across the whole
+result; a goal content with what is held has no row. The held-copy count (#348 and #528's variant
+descendants, never summed) rides on goal rows too: a stamp held below a goal's line *is* the upgrade
+case. Nothing is judged in the extension, and an instance that sends no goal status gives no goal
+rows. The window had a *want list* section until the want list was retired (#3133); a `wants` field
+an older instance still sends is not read.
 
 A **copy** row carries the inventory row's own disposition chips (#99/#550) — *In collection*, *For
 sale*, *For trade*, in the app's order, wording and hues — because which piece this is answers only

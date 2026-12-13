@@ -11,7 +11,7 @@ Goals are defined in two places:
 - **Settings → Intake → Condition priorities** holds the orders of preference among the conditions.
 - **Collection → Goals** (the screen's title is **Collecting goals**) holds the goals themselves.
 
-Defining a goal does not change any stamp, copy or want. A collection with no goal works exactly as
+Defining a goal does not change any stamp or copy. A collection with no goal works exactly as
 before.
 
 ## Condition priorities
@@ -127,7 +127,7 @@ you save:
   whether the line would fill a gap or beat the copy you hold, and whether it has the certificate
   the goal asks for. See *What your goals say about a line* in [Auctions](auctions.md).
 - **In the browser Assistant** — *Find in Stamporama* lists the stamps a goal is still looking
-  for, beside the wanted ones. See *Your goals are looking for* in [the Assistant](assistant.md).
+  for. See *Your goals are looking for* in [the Assistant](assistant.md).
 - **Through your AI assistant** — a connected assistant can read your goals: what each is missing
   or holds below the line, your *To certify* list, and what an offered stamp in a stated condition
   would do for each goal. It reads only. See *What it can do* in
@@ -175,7 +175,7 @@ carried from one list to the next. Area and years narrow further beside it.
 
 ## The goal mark
 
-Beside the want chip, a stamp or copy that a goal covers carries a **goal mark**: *Fine*, *Below
+A stamp or copy that a goal covers carries a **goal mark**: *Fine*, *Below
 line*, *No cert.* or *Missing* — the worst of its goals when several cover it, with `+1` for each
 further goal. It appears on the Stamps list, in the issue tree, on the Copies list and on the
 stamp's and the copy's pages. A stamp no goal has a position for carries no mark, and a collection
@@ -186,6 +186,3 @@ condition priorities, what would be better (for a missing stamp, what the goal i
 what the goal's certificate rule asks at this value. On a copy's row the mark is ringed when **that
 copy** is the one the goal reads; otherwise the panel names the copy that is. Clicking the mark
 opens the goal's stamps with that status in a new tab.
-
-The goal mark and the want chip are separate on purpose: goals do not read your want list, and
-neither figure is added to the other.

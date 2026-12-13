@@ -49,7 +49,6 @@ import {
   type LotBulkChanges,
   type LotCopyRowFields,
 } from "@/lib/lots";
-import type { ArrivingCopy } from "@/lib/want-rules";
 import { confirmCopyApiReviews } from "@/lib/lot-copies-api";
 import { addPurchasePhotos, parsePhotoChangeSet, removePurchasePhoto } from "@/lib/photos";
 import { normalizeDecimalInput, roundAmount } from "@/lib/decimal-input";
@@ -58,12 +57,8 @@ import { parseValueModifierInput } from "@/lib/value-modifier";
 
 export type PurchaseActionState =
   | { status: "idle" }
-  /** `copies` names the copies this action moved **into the collector's hands** — marked sorted, or
-   *  set to `delivered` (#532) — so the caller can ask which open wants they could satisfy
-   *  (ADR-0032 §7). Deliberately **not** set by intake: a copy created as `ordered`, or as
-   *  `to_sort` because the order has already landed, is not yet a copy to judge a want against. */
   /** `lotIds` is set by the bulk copy writes (#1409): the lots the copies they reached sit in. */
-  | { status: "success"; id?: string; copies?: ArrivingCopy[]; lotIds?: string[] }
+  | { status: "success"; id?: string; lotIds?: string[] }
   | { status: "error"; message: string };
 
 /** Create returns the new purchase's id so the caller can navigate straight to its
@@ -607,9 +602,6 @@ export async function intakeStampsAction(
     return { status: "error", message: "Select a stamp or a checklist to add." };
   }
   try {
-    // Deliberately **not** raising the want review here (ADR-0032 §7): intake creates copies as
-    // `ordered`, or `to_sort` when the order has already arrived, and neither is a copy in the
-    // collector's hands. The review comes when one is marked `delivered`.
     await intakeStamps(session.user.id, { lotId }, {
       stampId,
       checklistId,
@@ -904,13 +896,13 @@ export async function bulkUpdateLotItemsAction(
     // Sent by the purchase's own screen, so a move it makes names the purchase (#2277); the Copies
     // list's Bulk edit sends none.
     const purchaseId = str(formData, "purchaseId");
-    const { delivered, lotIds } = await bulkUpdateLotItems(
+    const { lotIds } = await bulkUpdateLotItems(
       session.user.id,
       itemIds,
       parseBulkChanges(formData),
       purchaseId ? { source: "purchase", sourceId: purchaseId } : { source: "bulk_edit" }
     );
-    return { status: "success", copies: delivered.length > 0 ? delivered : undefined, lotIds };
+    return { status: "success", lotIds };
   } catch (e) {
     return {
       status: "error",
@@ -925,22 +917,17 @@ export async function updateLotCopyAction(
   itemId: string,
   formData: FormData
 ): Promise<
-  | { status: "success"; copy: LotCopyRowFields; copies?: ArrivingCopy[]; lotIds: string[] }
+  | { status: "success"; copy: LotCopyRowFields; lotIds: string[] }
   | { status: "error"; message: string }
 > {
   const session = await getSession();
   try {
-    const { delivered, lotIds, copy } = await updateLotCopy(
+    const { lotIds, copy } = await updateLotCopy(
       session.user.id,
       itemId,
       parseBulkChanges(formData)
     );
-    return {
-      status: "success",
-      copy,
-      copies: delivered.length > 0 ? delivered : undefined,
-      lotIds,
-    };
+    return { status: "success", copy, lotIds };
   } catch (e) {
     return {
       status: "error",
@@ -965,13 +952,13 @@ export async function bulkUpdateLotItemsScopedAction(
     return { status: "error", message: "No lot selected." };
   }
   try {
-    const { delivered, lotIds } = await bulkUpdateLotItemsScoped(
+    const { lotIds } = await bulkUpdateLotItemsScoped(
       session.user.id,
       collectionId,
       scope,
       parseBulkChanges(formData)
     );
-    return { status: "success", copies: delivered.length > 0 ? delivered : undefined, lotIds };
+    return { status: "success", lotIds };
   } catch (e) {
     return {
       status: "error",

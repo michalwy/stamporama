@@ -91,7 +91,7 @@ describe("dimmed context rows (#2064)", () => {
 
   it("the Issues list's stamp row still draws its dialogs", () => {
     const text = parse("issues/issue-row.tsx").getText();
-    for (const dialog of ["addCopy", "addWant", "copies", "offers", "prices", "quickPrice"]) {
+    for (const dialog of ["addCopy", "copies", "offers", "prices", "quickPrice"]) {
       assert.match(text, new RegExp(`\\{${dialog}\\.dialog\\}`), `${dialog}'s dialog is drawn`);
     }
   });

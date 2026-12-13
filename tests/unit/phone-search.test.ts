@@ -4,7 +4,7 @@ import type { CollectionSearchStamp } from "../../src/lib/collection-search";
 import { phoneSearchHit, phoneSearchMiss } from "../../src/lib/phone-search-view";
 
 // The phone search (#2004, ADR-0072): what one hit of the desk's search says on a phone row —
-// which stamp, how many held, whether wanted.
+// which stamp and how many held.
 
 function stamp(over: Partial<CollectionSearchStamp> = {}): CollectionSearchStamp {
   return {
@@ -26,7 +26,6 @@ function stamp(over: Partial<CollectionSearchStamp> = {}): CollectionSearchStamp
     isVariant: false,
     copies: 0,
     variantCopies: 0,
-    wants: null,
     path: "/c/poland/stamps/s1",
     ...over,
   };
@@ -56,17 +55,6 @@ describe("phoneSearchHit", () => {
     const umbrella = phoneSearchHit(stamp({ hasVariants: true, variantCopies: 2 }));
     assert.equal(umbrella.held, "Not held · 2 under its variants");
     assert.equal(umbrella.isHeld, true);
-  });
-
-  it("marks a stamp with open wants, naming a priority that is not normal", () => {
-    assert.equal(phoneSearchHit(stamp()).wanted, null);
-    const wants = (topPriority: "high" | "normal" | "low") => ({
-      openCount: 1,
-      topPriority,
-      wants: [],
-    });
-    assert.equal(phoneSearchHit(stamp({ wants: wants("normal") })).wanted, "Wanted");
-    assert.equal(phoneSearchHit(stamp({ wants: wants("high") })).wanted, "Wanted · high priority");
   });
 
   it("leaves the place out when nothing is known of it", () => {

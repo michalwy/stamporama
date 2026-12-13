@@ -56,8 +56,7 @@ import { useCollectionFormats } from "./use-display-format";
 // Where there is **no copies view to open** — the stamp pickers, the identify dialog, the detail
 // pages — no `onOpenCopies` is passed and the chip is a plain `<span>` rather than a dead button:
 // the panel still previews on hover, and a chip that looks pressable and does nothing is worse than
-// one that never claimed to be. `WantChip` beside it took the same shape in #1244: hover for the
-// wants, click for the want list.
+// one that never claimed to be.
 //
 // What the chip does carry is **three dots in fixed places** (#2297) — in collection, for sale, for
 // trade, the order the dispositions are listed in everywhere else — each in its disposition's own

@@ -119,11 +119,10 @@ function issueText(row: ColnectReportRow): string | null {
 }
 
 /** The icon a fix is drawn with, from the app's own vocabulary (ADR-0030). Clearing takes something
- *  away, setting puts it back, and narrowing a want is an edit of what it accepts. */
-const FIX_ICON: Record<ColnectLocalFix, "hidden" | "check" | "edit"> = {
+ *  away and setting puts it back. */
+const FIX_ICON: Record<ColnectLocalFix, "hidden" | "check"> = {
   clear: "hidden",
   set: "check",
-  grade: "edit",
 };
 
 export function ColnectReportRowView({
@@ -139,7 +138,6 @@ export function ColnectReportRowView({
   onMarkDone,
   onIgnore,
   onFix,
-  onAdopt,
   onLinkColnect,
 }: {
   row: ColnectReportRow;
@@ -155,8 +153,6 @@ export function ColnectReportRowView({
   onIgnore: (row: ColnectReportRow) => void;
   /** Fixing this side from the row (#687) — the panel opens the dialog that names what it touches. */
   onFix: (row: ColnectReportRow, fix: ColnectLocalFix) => void;
-  /** Adopting a Colnect-only wish into a want (#688), where the list is one that admits it. */
-  onAdopt: ((row: ColnectReportRow) => void) | null;
   /**
    * Handing the stamp's Colnect search to the Assistant to be matched (#423's Link, here). Null
    * where the Assistant is not scripting this origin — the button is then absent rather than dead,
@@ -199,30 +195,17 @@ export function ColnectReportRowView({
   // has is about a row with no identity at all, which is a different thing to say.
   const fixes = colnectLocalFixesFor({
     bucket: row.bucket,
-    source,
     sourceOfTruth,
     candidateCopies: row.candidateCopies,
   });
   for (const fix of fixes) {
     actions.push({
       key: `fix-${fix}`,
-      label: colnectLocalFixLabel(fix, source, row.colnectGrade),
+      label: colnectLocalFixLabel(fix, source),
       icon: FIX_ICON[fix],
-      hint: colnectLocalFixHint(fix, source),
+      hint: colnectLocalFixHint(fix),
       separatorBefore: actions.length > 0,
       onSelect: () => onFix(row, fix),
-    });
-  }
-  if (onAdopt && row.bucket === "only-colnect" && row.colnectId) {
-    actions.push({
-      key: "adopt",
-      label: "Add it to the want list",
-      icon: "wants",
-      hint: row.candidateStampId
-        ? undefined
-        : "Only if it resolves to a stamp here — the Assistant's own matcher decides, and writes nothing.",
-      separatorBefore: actions.length > 0,
-      onSelect: () => onAdopt(row),
     });
   }
 

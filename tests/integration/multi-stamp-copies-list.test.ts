@@ -12,7 +12,6 @@ import {
   listItemYearFacets,
 } from "../../src/lib/items";
 import { setItemStamps } from "../../src/lib/item-stamps";
-import { createWant } from "../../src/lib/wants";
 import { MULTI_STAMP_GROUP_KEY } from "../../src/lib/multi-stamp";
 
 // Multi-stamp copies on the Copies list (#748; ADR-0044 §7) — the one inventory list, so the carriers
@@ -144,23 +143,9 @@ describe("multi-stamp copies on the Copies list (#748)", () => {
       { stampId: mi200, quantity: 2 },
       { stampId: mi201 },
     ]);
-
-    // Wants for the leading stamp and for the single's stamp, so the row's want marker has something
-    // to say about both — and is seen to say it about the single alone.
-    for (const stampId of [mi205, mi200]) {
-      await createWant(userId, collectionId, {
-        stampId,
-        conditionIds: [],
-        certificateStatusIds: [],
-        formatIds: [],
-        priority: "normal",
-        notes: null,
-      });
-    }
   });
 
   after(async () => {
-    await prisma.want.deleteMany({ where: { collectionId } });
     await prisma.item.deleteMany({ where: { collectionId } });
     await prisma.location.deleteMany({ where: { collectionId } });
     await prisma.checklist.deleteMany({ where: { collectionId } });
@@ -244,12 +229,6 @@ describe("multi-stamp copies on the Copies list (#748)", () => {
       assert.equal(copy.multiStamp, false);
       assert.deepEqual(copy.carriedStamps, []);
     }
-  });
-
-  it("draws no want marker on a carrier, which satisfies no want (#745)", async () => {
-    const { items } = await listItemsPaginated(userId, collectionId, {});
-    assert.equal(items.find((i) => i.id === carrierId)!.wants, null, "Mi 205 is wanted all the same");
-    assert.equal(items.find((i) => i.id === singleId)!.wants?.openCount, 1, "the control");
   });
 
   // -------------------------------------------------------------------------

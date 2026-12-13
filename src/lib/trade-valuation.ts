@@ -208,8 +208,8 @@ const LINE_SELECT = {
 
 type LineRow = Prisma.TradeLineGetPayload<{ select: typeof LINE_SELECT }>;
 
-/** The valuation key a line is priced on: the copy's for a give line, the want key for a receive
- *  one. Null when the row is malformed — a give line whose copy has gone, which the `Restrict` on
+/** The valuation key a line is priced on: the copy's for a give line, the line's own description for a
+ *  receive one. Null when the row is malformed — a give line whose copy has gone, which the `Restrict` on
  *  `TradeLine.itemId` makes impossible but which a read must not crash on. */
 function valuationKeyOf(row: LineRow): ValuationRow | null {
   const source = row.item ?? row;

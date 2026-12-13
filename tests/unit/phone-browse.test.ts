@@ -143,21 +143,16 @@ describe("phoneIssueStampRows", () => {
 
 describe("phoneStampMarks", () => {
   it("says how many copies are held, and that none are", () => {
-    assert.equal(phoneStampMarks(2, 0, null).held, "2 held");
-    assert.equal(phoneStampMarks(2, 0, null).isHeld, true);
-    assert.equal(phoneStampMarks(0, 0, null).held, "Not held");
-    assert.equal(phoneStampMarks(0, 0, null).isHeld, false);
+    assert.equal(phoneStampMarks(2, 0).held, "2 held");
+    assert.equal(phoneStampMarks(2, 0).isHeld, true);
+    assert.equal(phoneStampMarks(0, 0).held, "Not held");
+    assert.equal(phoneStampMarks(0, 0).isHeld, false);
   });
 
   it("states the copies under the variants beside the count, never in it", () => {
-    const marks = phoneStampMarks(0, 3, null);
+    const marks = phoneStampMarks(0, 3);
     assert.equal(marks.held, "Not held");
     assert.equal(marks.variants, "3 more under its variants");
-    assert.equal(phoneStampMarks(1, 0, null).variants, null);
-  });
-
-  it("marks a wanted stamp with its loudest open want's priority", () => {
-    assert.equal(phoneStampMarks(0, 0, { openCount: 2, topPriority: "high" }).wanted, "high");
-    assert.equal(phoneStampMarks(0, 0, null).wanted, null);
+    assert.equal(phoneStampMarks(1, 0).variants, null);
   });
 });

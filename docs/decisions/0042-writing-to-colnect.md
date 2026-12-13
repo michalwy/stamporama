@@ -1,6 +1,6 @@
 # ADR-0042: Writing to a Colnect account from the Assistant
 
-- Status: Accepted
+- Status: Accepted; narrowed by [ADR-0088](0088-wants-retired.md) (#3133) — the Wish list is no longer synced, so nothing is written to it
 - Date: 2026-08-24
 - Issue: #689 (part of the Colnect list-sync track, #684–#690)
 - Related: ADR-0015 (browser extension), #686 (the discrepancy report), #684 (list mappings)

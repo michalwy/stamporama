@@ -80,7 +80,7 @@ export function useListPresets(collectionId: string, list: ListKey) {
   });
 }
 
-/** The screen state of a list that keeps its filters in component state (the Wants list): the
+/** The screen state of a list that keeps its filters in component state: the
  *  values as strings, and how to set them all at once. */
 export interface LocalListView {
   values: Record<string, string>;

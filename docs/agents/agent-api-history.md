@@ -1728,6 +1728,8 @@ screen's session decides. That keeps the route testable without a request scope,
 
 ## Wants and checklists
 
+**The want operations were removed in #3133** (the owner, 2026-12-13; [ADR-0088](../decisions/0088-wants-retired.md)): `list_wants`, `match_wants`, `create_want`, `update_want`, `preview_missing_wants` and `add_missing_wants` no longer exist, and `find_checklist_gaps` stays without `alreadyWanted`, re-homed on `src/lib/checklist-gaps.ts`. What follows about wants is history only.
+
 **Three operations, opening the third of the workflows** (#712): *what am I looking for,
 what does a counterparty have that answers it, and what is this set still missing.* All three are
 `read` scope and none of them writes.

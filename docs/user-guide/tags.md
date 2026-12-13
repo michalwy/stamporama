@@ -3,7 +3,7 @@
 A **tag** is your own label for what the rest of Stamporama does not name — *to check*, *for
 expertising*, *birds*, *from the box grandfather left*.
 
-Areas, subtypes, catalogue attributes, dispositions and wants each answer one fixed question. Your
+Areas, subtypes, catalogue attributes and dispositions each answer one fixed question. Your
 own reason for putting things together is not one of them, and that is what a tag is for: a short
 word you define once, hang on things, and find them by later.
 

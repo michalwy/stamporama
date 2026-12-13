@@ -73,9 +73,9 @@ const NOT_A_LOT = new Set(["purchase", "selection-count", "selection-refs"]);
  * **The order's own reads always go** — its bar, its chips, its flat list are made of every lot,
  * the touched one included — and so do the selection's count and its tally of refs.
  *
- * **An open card's rows go too, touched or not**, because a row speaks about more than its own
- * copy: the want marker counts the other copies of the stamp, wherever they sit, and the set
- * completeness counts the checklist's for-sale copies across the collection. Those two reads only
+ * **An open card's rows go too, touched or not**, because a card speaks about more than its own
+ * copies: the set completeness counts the checklist's for-sale copies across the collection, and
+ * the rows are re-read with it rather than trusted to be about one lot alone. Those two reads only
  * run while a card is open, so this costs what the collector has open, never what the order holds.
  */
 export function staleAfterWrite(

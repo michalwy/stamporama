@@ -249,7 +249,7 @@ export function tradeRow(row: TradeListRow, path: string): AgentTradeRow {
  *
  * **The two sides carry different payloads because they *are* different things** (ADR-0039 §1): a
  * give line names a **concrete copy** the collection holds, with a number and a filing place, while
- * a receive line names a `Want`-shaped key — stamp × condition × certificate × format — describing
+ * a receive line names a key — stamp × condition × certificate × format — describing
  * material in nobody's inventory. Rendering the second as a copy row would print an empty copy
  * number and five blank slots and call that consistency.
  *

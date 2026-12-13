@@ -40,10 +40,9 @@ Each physical copy a collector owns is a separate item (no quantity field — se
 4. **Purchases** — what was bought, where, for how much, in what condition
 5. **Sales** — what was sold, where listed, final price, profit/loss, and the conversation with the buyer (ADR-0073); a sale the buyer never paid for is cancelled and kept as a record that counts nowhere (ADR-0082);
    an offer prepared for one buyer is a **proposal**, its lots ordinary offers on a Direct platform (ADR-0075) — or a Facebook post not yet up made into one, sharing the post's lots (#2602), sent to them as photos, a document or live link, and a message
-6. **Stamp hunting** — want list, auction tracking, price history. A want is an **acceptance
-   criterion, not a disposition** (ADR-0032): a stamp plus what would satisfy it, on condition,
-   certificate and format, where an empty set means "any". It closes only when the collector says
-   so, at intake. Auction tracking is a **bidding
+6. **Stamp hunting** — collecting goals, auction tracking, price history. What is looked for is
+   what a collecting goal still misses or holds below its standard (item 2, ADR-0087); the want
+   list that used to record it stamp by stamp is retired (ADR-0088). Auction tracking is a **bidding
    watchlist with a fork at the end** (ADR-0021): lots being bid on, each resolved as won or lost.
    A won settlement is transcribed into a purchase; a lost lot's final price is what feeds price
    history. Market data is a by-product of bidding, not a register to populate.

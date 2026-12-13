@@ -72,7 +72,7 @@ function colorParam(params: ParsedParams): TagColor | null {
   return color !== null && isTagColor(color) ? color : null;
 }
 
-const COUNTS_DESCRIPTION = "Whether stamps of this issue format count towards the series, as the switch on *Settings → Issue formats* says. Left out of a new one, it is true. False for a piece a catalogue prices as a whole, such as an FDC or postal stationery: still held, wanted individually, valued and offered, but outside an issue's completeness and set prices, complete sets and whole-set wants and album pages.";
+const COUNTS_DESCRIPTION = "Whether stamps of this issue format count towards the series, as the switch on *Settings → Issue formats* says. Left out of a new one, it is true. False for a piece a catalogue prices as a whole, such as an FDC or postal stationery: still held, valued and offered, but outside an issue's completeness and set prices, complete sets and album pages.";
 
 const COLOR_DESCRIPTION = `The chip's colour, one of the palette's hues: ${ISSUE_FORMAT_COLORS.join(", ")}. Left out, the chip is neutral.`;
 

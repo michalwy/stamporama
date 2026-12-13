@@ -10,7 +10,7 @@ Stamporama helps you manage your stamp collection, track trades and purchases, h
 - **Collection** — condition, acquisition details, storage locations, photos, duplicates for trade or sale
 - **Trading** — agree on scope, track progress with other collectors
 - **Purchases & Sales** — what you bought and sold, prices, profit/loss
-- **Stamp hunting** — want list, auction tracking, price history
+- **Stamp hunting** — collecting goals, auction tracking, price history
 - **Integrations** — Collnect, Delcampe
 
 ## Self-hosting

@@ -430,7 +430,7 @@ export async function reorderTradeColnectListsAction(
 // ── Lines (#637) ─────────────────────────────────────────────────────────────────────────────────
 //
 // Two shapes, because the sides are two shapes: the give side takes a list of copy ids from a
-// checkbox picker, the receive side takes `Want`'s key from a form. Everything they appear to
+// checkbox picker, the receive side takes a description key (stamp, condition, certificate, format) from a form. Everything they appear to
 // enforce — the `agreed` lock, what may be promised, which side may be restated — lives in
 // `lib/trade-lines.ts`.
 

@@ -21,6 +21,19 @@ import type {
   ConditionPriorityVocabularyEntry,
 } from "./vocabulary";
 
+/**
+ * How the two **null** values of a stated line are spelled: no certificate, and a single.
+ *
+ * A null `certificateStatusId` is *no certificate* (#515) and a null `formatId` is the single
+ * (ADR-0020); neither has a dictionary row, so neither has a name to send back.
+ *
+ * **The parentheses are load-bearing.** Nothing stops a collector naming a certificate status
+ * literally `No certificate`, and a bare word would then be indistinguishable from that row's own
+ * name. A parenthesised phrase is not a name any of these dictionaries can hold.
+ */
+export const NO_CERTIFICATE = "(no certificate)";
+export const SINGLE_FORMAT = "(single)";
+
 /** The dictionaries a goal's ids are read through — the vocabulary the agent was told to send. */
 export interface GoalNames {
   readonly conditions: ReadonlyMap<string, string>;

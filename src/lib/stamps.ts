@@ -60,7 +60,6 @@ import {
 import { compareCatalogSortKeys } from "./catalog-sort-key";
 import { recomputeStampSortKeys } from "./catalog-sort-key-recompute";
 import { makeFormatFactorLookup, makeFormatFactorResolver } from "./format-pricing";
-import { loadStampWantSummaries, type StampWantSummary } from "./wants";
 import { orderTagSummaries, TAG_SUMMARY_SELECT, type TagSummary } from "./tags";
 import { tagFilterWhere, type TagFilterMode } from "./tag-filter";
 import {
@@ -494,9 +493,6 @@ export interface StampListItem {
   /** Copies that might be this stamp — one of several candidates across variant trees (#1651) —
    *  counted apart from both figures above. */
   possibleCopies: number;
-  /** The open wants recorded for this stamp (#532), or null for none — the catalogue row's *this
-   *  is still being looked for* marker. */
-  wants: StampWantSummary | null;
   /** The collector's own labels on this stamp (#152), in the dictionary's own alphabetical order.
    *  Empty is the normal case. Nothing is inherited: a tag on the parent stamp or on the issue is
    *  not reported here. */
@@ -620,7 +616,6 @@ function toStampListItem(
   displayFormatId: string | null,
   factorFor: (areaId: string | null, issueId: string | null) => number | null,
   copyCounts: StampCopyCountMaps,
-  wantsByStamp: Map<string, StampWantSummary>,
   /** Whether a membership lists its issue's specialised checklists too (#1617). */
   includeSpecialised: boolean
 ): StampListItem {
@@ -709,7 +704,6 @@ function toStampListItem(
     copies: copyCounts.direct.get(stamp.id) ?? NO_COPIES,
     variantCopies: copyCounts.variant.get(stamp.id) ?? NO_COPIES,
     possibleCopies: copyCounts.possible.get(stamp.id) ?? 0,
-    wants: wantsByStamp.get(stamp.id) ?? null,
     tags: orderTagSummaries(stamp.tags),
     attributes: stampAttributeLabels(stamp),
     issueFormat: stampIssueFormatLabel(stamp),
@@ -730,12 +724,11 @@ async function buildStampListItems(
   displayFormatId: string | null,
   includeSpecialised: boolean
 ): Promise<StampListItem[]> {
-  const [latestYearByName, factorFor, copyCounts, wantsByStamp] = await Promise.all([
+  const [latestYearByName, factorFor, copyCounts] = await Promise.all([
     getLatestEditionYearByName(collectionId),
     makeFormatFactorResolver(collectionId, displayFormatId, displayConditionId),
     // Only the page's stamps (#348) — this funnel is reached with the rows already sliced.
     loadStampCopyCounts(collectionId, stamps.map((s) => s.id)),
-    loadStampWantSummaries(collectionId, stamps.map((s) => s.id)),
   ]);
   const items = stamps.map((s) =>
     toStampListItem(
@@ -747,7 +740,6 @@ async function buildStampListItems(
       displayFormatId,
       factorFor,
       copyCounts,
-      wantsByStamp,
       includeSpecialised
     )
   );

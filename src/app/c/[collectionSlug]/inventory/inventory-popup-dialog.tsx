@@ -82,7 +82,7 @@ export function InventoryPopupDialog({
   const [dispositions, setDispositions] = useState<DispositionKey[]>([]);
   // A `MultiSelectFilter` owns its own Escape (#361) and is not a layer, so while one is open the
   // dialog must stop taking the key — otherwise one press closes the menu *and* the popup under it.
-  // One boolean for all of them, the call `want-acceptance-fields` makes: the dialog only cares
+  // One boolean for all of them: the dialog only cares
   // whether something is stacked above it, and opening one menu closes the last on its own
   // outside-click listener, so two are never open at once.
   const [menuOpen, setMenuOpen] = useState(false);

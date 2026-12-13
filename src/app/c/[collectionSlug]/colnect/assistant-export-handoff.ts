@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // separate element for the reason that one was: two answers on one node would overwrite each other,
 // and a refresh is routinely asked for while a run is still going.
 //
-// **The file does not come back through here.** A Wish export is tens of megabytes and this screen
+// **The file does not come back through here.** An export can be tens of megabytes and this screen
 // has no use for the bytes; what it wants refreshed is the *snapshot*. So the extension posts the
 // file to this instance itself, over its own bearer token, and it is imported through the exact path
 // a hand-picked file takes (#685). What lands on the node is a sentence and three counts.

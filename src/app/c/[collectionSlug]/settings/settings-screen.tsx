@@ -42,7 +42,6 @@ import { AttributeDictionaryPanel } from "./attributes-panel";
 import { IssueFormatsPanel } from "./issue-formats-panel";
 import { StampSizePresetsPanel } from "./stamp-size-presets-panel";
 import { TagsPanel } from "./tags-panel";
-import { AcceptanceProfilesPanel } from "./acceptance-profiles-panel";
 import { ConditionPrioritiesPanel } from "./condition-priorities-panel";
 import { DuplicatesPanel } from "./duplicates-panel";
 import { ValuationMethodPanel } from "./valuation-method-panel";
@@ -307,7 +306,7 @@ function SettingsScreenBody(props: SettingsScreenProps) {
     // entry like Formats says the same word as its first tab.
     const root = target.kind === "part" ? frameRef.current : bodyRef.current;
     if (!root) return;
-    // A page that reads its data after mounting (Acceptance profiles, Corner ornaments) shows its
+    // A page that reads its data after mounting (Condition priorities, Corner ornaments) shows its
     // fields a moment late, so the field is looked for on each frame for a couple of seconds
     // rather than once.
     let frame = 0;
@@ -1061,11 +1060,6 @@ function SettingsEntryBody({
           platform={modulePlatforms[DIRECT_PLATFORM_MODULE]}
         />
       );
-    case "acceptance":
-      // Written entirely in the Catalog group's three vocabularies — condition, certificate, format
-      // (#533) — and it reads its own list client-side, being the same query the want form's picker
-      // reads.
-      return <AcceptanceProfilesPanel collectionId={collectionId} />;
     case "condition-priorities":
       // Reads its own list client-side (#3125), being the same query the Goals screen's preset
       // picker reads.

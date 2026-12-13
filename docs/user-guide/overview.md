@@ -178,9 +178,6 @@ most recent day is shown.
   closest to done. Opens that checklist's issue.
 - **Growth** — copies and issues added per month over the last year, derived from when they were
   recorded. Opens the Copies list, newest first.
-- **Open wants** — open wants that nothing you hold satisfies yet, with their catalogue value as
-  the size of the gap. A want whose satisfying copy is already ordered or in transit is counted
-  as *on the way*. Opens the Want list.
 
 The tiles show the collection as it stands right now; the value-over-time chart is the one place on
 the screen that looks back.

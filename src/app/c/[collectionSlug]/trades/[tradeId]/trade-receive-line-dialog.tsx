@@ -51,8 +51,8 @@ import { formControl } from "@/app/control-style";
 // to file a stamp first — would break the flow at exactly the wrong moment, halfway through typing
 // out what somebody is offering you.
 //
-// Beside the stamp: condition, certificate status, format and quantity — the same key `Want` uses
-// (ADR-0032), nullable members and all. A blank certificate **is** *no certificate* (ADR-0006 §2)
+// Beside the stamp: condition, certificate status, format and quantity, nullable
+// members and all. A blank certificate **is** *no certificate* (ADR-0006 §2)
 // and a blank format **is** the single (ADR-0020); neither is an unanswered question.
 //
 // What can be picked is a stamp **or a whole checklist**. A partner offering "Michel 1–12, complete"
@@ -351,8 +351,8 @@ export function TradeReceiveLineDialog({
           </div>
 
           <p style={NOTE}>
-            This is what the partner is offering, described the way your want list describes a
-            stamp — nothing is created in your collection by writing it down. Quantity is how many
+            This is what the partner is offering, described by stamp, condition, certificate
+            and format — nothing is created in your collection by writing it down. Quantity is how many
             of {checklist ? "each" : "these"} are coming; two of the same stamp at the same condition
             can equally be two lines.
           </p>

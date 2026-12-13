@@ -4,7 +4,6 @@ import { prisma } from "../../src/lib/db";
 import { createItem, listItemsPaginated } from "../../src/lib/items";
 import { listStampsPaginated } from "../../src/lib/stamps";
 import { listIssuesPaginated } from "../../src/lib/issues";
-import { listWantsPaginated } from "../../src/lib/wants";
 import { listAuctionSales } from "../../src/lib/auctions";
 import { readItemFilters } from "../../src/app/api/collections/[collectionId]/items/item-filters";
 import type { CopySearchField } from "../../src/lib/copy-search-fields";
@@ -22,7 +21,6 @@ describe("a search in double quotes matches exactly", () => {
   const copies: Record<string, string> = {};
   const stamps: Record<string, string> = {};
   const issues: Record<string, string> = {};
-  const wants: Record<string, string> = {};
 
   before(async () => {
     userId = (
@@ -72,9 +70,6 @@ describe("a search in double quotes matches exactly", () => {
           },
         })
       ).id;
-      wants[number] = (
-        await prisma.want.create({ data: { collectionId, stampId: stamps[number] } })
-      ).id;
     }
 
     // Two copies filed under refs one of which is the other's prefix.
@@ -106,7 +101,6 @@ describe("a search in double quotes matches exactly", () => {
     await prisma.auctionSale.deleteMany({ where: { collectionId } });
     await prisma.platform.deleteMany({ where: { collectionId } });
     await prisma.contact.deleteMany({ where: { collectionId } });
-    await prisma.want.deleteMany({ where: { collectionId } });
     await prisma.item.deleteMany({ where: { collectionId } });
     await prisma.location.deleteMany({ where: { collectionId } });
     await prisma.stamp.deleteMany({ where: { collectionId } });
@@ -180,18 +174,6 @@ describe("a search in double quotes matches exactly", () => {
         .sort();
     assert.deepEqual(await found("issue 200"), [issues["200"]]);
     assert.deepEqual(await found("200", { searchCatalogNumber: "200" }), [issues["200"]]);
-  });
-
-  it("Wants: a quoted catalogue number finds that stamp's want only", async () => {
-    const { items } = await listWantsPaginated(userId, collectionId, {
-      search: "200",
-      searchExact: true,
-      searchFields: ["catalogNumber"],
-    });
-    assert.deepEqual(
-      items.map((w) => w.id),
-      [wants["200"]]
-    );
   });
 
   it("auction sales: a quoted name is that name, not a longer one", async () => {

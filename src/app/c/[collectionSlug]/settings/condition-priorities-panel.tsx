@@ -40,7 +40,7 @@ import { PresetTiersEditor } from "./preset-tiers-editor";
 // tier down a copy is held only until a better one turns up. A collecting goal names one preset;
 // the preset itself says nothing until a goal does.
 //
-// Unlike an acceptance profile, a preset is **pointed at, not copied**: editing one changes what
+// A preset is **pointed at, not copied**: editing one changes what
 // every goal that names it reads, at once, and one that a goal names cannot be deleted. Both are
 // said where they matter — in the list's hint and on the Delete button.
 

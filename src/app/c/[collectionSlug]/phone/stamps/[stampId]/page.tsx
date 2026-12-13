@@ -22,8 +22,6 @@ import {
   phoneValueLabel,
   sortByValueAxes,
 } from "@/lib/phone-stamp-view";
-import { wantAxisTexts } from "@/lib/want-axes";
-import { WANT_PRIORITY_LABEL } from "@/lib/want-rules";
 import { CATALOG_PRICE_MARK_LABEL } from "@/lib/catalog-price-mark";
 import { moneyPrimaryText, moneySecondaryText } from "@/app/stamp-display";
 import { PhoneScreen, PHONE_TAP_TARGET, phoneRow } from "@/app/phone-screen";
@@ -124,11 +122,11 @@ function ValueLine({ label, amount, note }: { label: string; amount: string; not
 
 /**
  * One stamp on the phone (#2003, ADR-0072): at a fair, with the stamp in hand — do I have it, how
- * many and in what state, is it on my wants, what is it worth. One column read top to bottom, not
- * the desk page's cards: the picture, the copies, the wants, the value.
+ * many and in what state, do my goals ask for it, what is it worth. One column read top to bottom,
+ * not the desk page's cards: the picture, the copies, the goals, the value.
  *
  * **Read only**: nothing here writes. Every figure is the desk's own, read through the same reads its
- * stamp page, Copies card, Wants card, Catalog prices card and Valuation dialog use
+ * stamp page, Copies card, Catalog prices card and Valuation dialog use
  * (`getPhoneStamp`), and every section that has nothing says so rather than leaving a gap.
  */
 export default async function PhoneStampPage({ params }: PhoneStampPageProps) {
@@ -170,7 +168,6 @@ export default async function PhoneStampPage({ params }: PhoneStampPageProps) {
   // One rule with the stamp rows' thumbnails (#2075): the stamp's own, else its copies'.
   const pictures = phoneStampPictures(stamp.photos, data.copyPhotos.photos);
 
-  const openWants = data.wants.filter((w) => w.closedAt === null);
   const price = stamp.mainCatalogPrice;
   const market = sortByValueAxes(data.market.values);
   const catalogue = sortByValueAxes(data.catalogueCells);
@@ -234,8 +231,7 @@ export default async function PhoneStampPage({ params }: PhoneStampPageProps) {
       {/* Where the stamp stands in the collecting goals (#3129): per goal, missing / held and
           looking for better / fine / held without the required certificate, what would be better,
           and what certificate the goal asks for at this stamp's value before anything is bought.
-          Absent when no goal covers the stamp. *Wants* stays as it is below: goals do not read
-          wants. */}
+          Absent when no goal covers the stamp. */}
       {goalSections.length > 0 && (
         <Section title="Goals">
           <Rows
@@ -279,36 +275,6 @@ export default async function PhoneStampPage({ params }: PhoneStampPageProps) {
           />
         </Section>
       )}
-
-      <Section title="Wants">
-        {data.wants.length === 0 ? (
-          <p style={PLAIN}>Not on your wants.</p>
-        ) : (
-          <>
-            <p style={{ ...PLAIN, fontWeight: 600 }}>
-              {openWants.length > 0 ? "Wanted" : "Not wanted any more — every want is closed"}
-            </p>
-            <Rows
-              rows={data.wants.map((want) => {
-                const axes = wantAxisTexts(want, data.dictionaries);
-                const open = want.closedAt === null;
-                return (
-                  <>
-                    <span style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem", opacity: open ? 1 : 0.6 }}>
-                      <span style={CHIP}>{axes.condition}</span>
-                      <span style={CHIP}>{axes.certificate}</span>
-                      <span style={CHIP}>{axes.format}</span>
-                      <span style={CHIP}>{WANT_PRIORITY_LABEL[want.priority]} priority</span>
-                      {!open && <span style={CHIP}>Closed</span>}
-                    </span>
-                    {want.notes && <span style={MUTED}>{want.notes}</span>}
-                  </>
-                );
-              })}
-            />
-          </>
-        )}
-      </Section>
 
       <Section title="Market value">
         {market.length === 0 ? (

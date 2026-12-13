@@ -9,7 +9,7 @@ import { phoneGoalSections } from "./phone-goal-view";
 
 // What the collecting goals say about the stamps a search found (#3131) — carried by the search
 // endpoint the browser extension's **Find in Stamporama** window reads, so the window can lead with
-// the stamps a goal is still looking for, beside the wanted ones.
+// the stamps a goal is still looking for.
 //
 // **Nothing is decided here, and nothing in the extension.** The statuses are the desk's goal marks
 // (`getGoalMarks`, #3128) and the certificate rule is read at the goal's own values (#3124) —
@@ -18,7 +18,7 @@ import { phoneGoalSections } from "./phone-goal-view";
 // an extension older than this field ignores it, and one newer than an instance without it shows
 // no goal rows.
 
-/** One goal's say about a found stamp, in words — ids are dropped at the boundary, as a want's are. */
+/** One goal's say about a found stamp, in words — ids are dropped at the boundary. */
 export interface CollectionSearchGoal {
   goalName: string;
   /** *missing*, *below_line*, *without_certificate* or *fine* — the window lists the first three. */

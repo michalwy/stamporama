@@ -17,15 +17,12 @@ export interface SubtypeLabel {
   isDefault: boolean;
 }
 
-export type WantPriority = "high" | "normal" | "low";
-
 /**
  * One value of an axis — a condition, a certificate status, a format — said twice.
  *
- * `abbr` is what the chip reads and `name` what its hover says. A want accepting four conditions is
- * four chips on one row, and four spelled-out names is a paragraph; but an abbreviation is only a
- * handle for someone who already knows the dictionary, and this window is read against a listing
- * written in somebody else's words.
+ * `abbr` is what the chip reads and `name` what its hover says: an abbreviation is only a handle
+ * for someone who already knows the dictionary, and this window is read against a listing written
+ * in somebody else's words.
  */
 export interface SearchAxisValue {
   abbr: string;
@@ -37,26 +34,6 @@ export interface SearchAxisValue {
 export interface SearchCatalogLabel {
   label: string;
   isPrimary: boolean;
-}
-
-/** One open want, per axis (#532) — *which* condition is wanted is most of the answer at an
- *  auction. An **empty** axis is not an omission: it means the want takes anything on that axis
- *  (ADR-0032 §1), which is why the row draws an *Any …* chip rather than nothing.
- *  `here` and `coming` are **this want's** own copies, not the stamp's: a mint-only want reads zero
- *  while a used copy sits in the drawer, and both are true. */
-export interface SearchWant {
-  conditions: SearchAxisValue[];
-  certificates: SearchAxisValue[];
-  formats: SearchAxisValue[];
-  priority: WantPriority;
-  here: number;
-  coming: number;
-}
-
-export interface SearchWants {
-  openCount: number;
-  topPriority: WantPriority;
-  wants: SearchWant[];
 }
 
 /**
@@ -97,10 +74,6 @@ export interface SearchStamp {
   /** Copies held under its variant descendants — why an umbrella with pieces filed one level down
    *  does not read as *not held*. */
   variantCopies: number;
-  /** The open wants (#532), or null when there are none — the figure the window is opened for.
-   *  Holding a copy does not close a want, so *held* and *wanted* are independent answers, and the
-   *  second is the one that decides a bid. */
-  wants: SearchWants | null;
   /** What the collecting goals say about the stamp (#3131), one entry per goal that covers it.
    *  **Absent from an instance older than the goals**, empty when no goal covers the stamp — both
    *  read as *no goal rows*, and the window is then exactly what it was. */
@@ -156,32 +129,12 @@ export function isEmptyAnswer(answer: SearchAnswer): boolean {
 }
 
 /**
- * One row per open want (#529): the **Wants** section is the first thing in the window, so a want is
- * a row of its own rather than a chip hanging off a stamp. A stamp wanted in two conditions is two
- * decisions, and collapsing them to *2 open* would hide the very fact the section exists to state.
- *
- * The stamp travels beside its want, because the row still has to say what it is about.
- */
-export interface WantedRow {
-  stamp: SearchStamp;
-  want: SearchWant;
-}
-
-/** Every open want across the matched stamps, most urgent first, each still carrying its stamp. */
-export function wantedRows(stamps: readonly SearchStamp[]): WantedRow[] {
-  const rank: Record<WantPriority, number> = { high: 0, normal: 1, low: 2 };
-  return stamps
-    .flatMap((stamp) => (stamp.wants?.wants ?? []).map((want) => ({ stamp, want })))
-    .sort((a, b) => rank[a.want.priority] - rank[b.want.priority]);
-}
-
-/**
  * One row of the **goals** section (#3131): a stamp a collecting goal is still looking for — missing
- * from it, held below its line, or held without the certificate it asks for. Its own row, beside
- * the want rows and never merged with them: a goal is the whole range collected and the standard
- * it is held to, a want is one stamp looked for, and neither reads the other.
+ * from it, held below its line, or held without the certificate it asks for. The section is the
+ * first thing in the window, so a goal's say is a row of its own rather than a chip hanging off a
+ * stamp, and the stamp travels beside it because the row still has to say what it is about.
  *
- * A stamp in two goals that both look for it is two rows, as a stamp wanted twice is.
+ * A stamp in two goals that both look for it is two rows: two goals are two decisions.
  */
 export interface GoalRow {
   stamp: SearchStamp;
@@ -207,13 +160,13 @@ export function goalRows(stamps: readonly SearchStamp[]): GoalRow[] {
 }
 
 /**
- * The stamps left for the **Stamps** section: those no row above already leads with — not on the
- * want list, and looked for by no goal. A stamp in a section above is not repeated under *Stamps*,
- * which would make that section a highlight rather than an answer.
+ * The stamps left for the **Stamps** section: those no goal row above already leads with. A stamp
+ * in the section above is not repeated under *Stamps*, which would make that section a highlight
+ * rather than an answer.
  */
 export function plainStamps(stamps: readonly SearchStamp[]): SearchStamp[] {
   const led = new Set(goalRows(stamps).map((row) => row.stamp.stampId));
-  return stamps.filter((stamp) => !stamp.wants && !led.has(stamp.stampId));
+  return stamps.filter((stamp) => !led.has(stamp.stampId));
 }
 
 /** What the goal row's chip says, by status — short; the row's lines spell it out. */
@@ -227,64 +180,6 @@ export const GOAL_STATUS_LABEL: Record<(typeof GOAL_ROW_STATUSES)[number], strin
 export function goalStatusLabel(status: string): string {
   return (GOAL_STATUS_LABEL as Record<string, string>)[status] ?? status;
 }
-
-/** One chip of a want's acceptance, and which axis it belongs to — the row tints the three
- *  differently, so a run of six chips still reads as three answers rather than one list. */
-export interface WantAxisChip extends SearchAxisValue {
-  axis: "condition" | "certificate" | "format";
-}
-
-/**
- * What is actually being looked for, as the chips the row draws.
- *
- * Stated rather than counted, because *which* condition is wanted is the answer at an auction:
- * `MNH · Single` is a decision, `1 want` is a prompt to go and look it up. Chips rather than a
- * sentence for the reason the app's own want row uses them — a want accepting three conditions and
- * two certificates reads as five values, not as one string with commas inside commas.
- *
- * Every axis contributes **something**, an empty one an *Any …* chip: a blank axis and an
- * unanswered one look identical and mean opposite things (ADR-0032 §1), and at an auction "takes
- * any certificate" is the fact that decides the bid.
- */
-export function wantAxisChips(want: SearchWant): WantAxisChip[] {
-  return [
-    ...axisChips(want.conditions, "condition", "Any cond.", "Any condition"),
-    ...axisChips(want.certificates, "certificate", "Any cert.", "Any certificate"),
-    ...axisChips(want.formats, "format", "Any format", "Any format"),
-  ];
-}
-
-function axisChips(
-  values: readonly SearchAxisValue[],
-  axis: WantAxisChip["axis"],
-  anyAbbr: string,
-  anyName: string
-): WantAxisChip[] {
-  if (values.length === 0) return [{ abbr: anyAbbr, name: anyName, axis }];
-  return values.map((v) => ({ ...v, axis }));
-}
-
-/**
- * What is already answering this want, said only when something is: copies that would satisfy it,
- * and copies on their way to it.
- *
- * *Coming* is the one that stops a second purchase of something already ordered; *here* is the
- * upgrade case — a want left open beside a copy that satisfies it on paper is a want for a better
- * one. Empty when neither is true, so the ordinary row stays quiet.
- */
-export function wantProgressLabel(want: SearchWant): string {
-  const parts: string[] = [];
-  if (want.here > 0) parts.push(`${want.here} already answer${want.here === 1 ? "s" : ""} it`);
-  if (want.coming > 0) parts.push(`${want.coming} on the way`);
-  return parts.join(" · ");
-}
-
-/** The priority as the chip says it. */
-export const WANT_PRIORITY_LABEL: Record<WantPriority, string> = {
-  high: "High priority",
-  normal: "Wanted",
-  low: "Low priority",
-};
 
 /** One disposition chip: the app's own label, and the token its colour is keyed off. */
 export interface CopyDisposition {

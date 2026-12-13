@@ -62,7 +62,6 @@ import {
   ConditionChip,
 } from "@/app/c/[collectionSlug]/shared/dictionary-chip";
 import { ROW_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
-import { WantChip } from "@/app/c/[collectionSlug]/wants/want-chip";
 import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
 import { buildAreaPath } from "@/app/c/[collectionSlug]/shared/area-helpers";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
@@ -131,7 +130,7 @@ const MULTI_STAMP_CHIP: React.CSSProperties = {
 };
 
 const MULTI_STAMP_HINT =
-  "This piece carries more than one stamp, so it is a copy of none of them: it counts towards no stamp and closes no want. It is still an ordinary copy for offers, sales, trades and storage.";
+  "This piece carries more than one stamp, so it is a copy of none of them: it counts towards no stamp. It is still an ordinary copy for offers, sales, trades and storage.";
 
 const CARRIED_DETAIL: React.CSSProperties = {
   fontSize: "0.75rem",
@@ -1085,21 +1084,8 @@ export function InventoryItemRow({
                 searchQuery={colnectSearchQueryFor(primaryCN ?? secondaryCNs[0], vendorMap)}
               />
               <SubtypeChip subtype={item.subtype} />
-              {/* Whether this stamp is wanted, and whether **this copy** would satisfy one (#532). On a
-                  purchase order being sorted that is the question the row exists to answer; on the
-                  Copies list it is the upgrade signal, since holding a copy never closes a want. */}
-              <WantChip
-                collectionId={collectionId}
-                wants={item.wants}
-                copy={{
-                  stampId: item.stampId,
-                  conditionId: item.conditionId,
-                  certificateStatusId: item.certificateStatusId,
-                  formatId: item.formatId,
-                }}
-              />
               {/* Where the stamp stands in the collecting goals, ringed when **this copy** is the
-                  one a goal reads (#3128) — beside the want chip, never summed with it. */}
+                  one a goal reads (#3128). */}
               <GoalMark collectionId={collectionId} stampId={item.stampId} itemId={item.id} />
               {!hasCatalog && !item.stampName && (
                 <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>(stamp)</span>

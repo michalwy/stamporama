@@ -42,8 +42,8 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
   `getOverviewValue` and `getOverviewProgress` in `src/lib/overview.ts`, one API route each under
   `overview/holdings|value|progress` so each section loads and skeletons on its own — are compositions of
   reads that already exist (`getHoldingsValuation`, `offersSummary`, `auctionLotExposure`,
-  `realizedProfit`, `summarizePurchaseReturn`, `listIssueGroupCompleteness`,
-  `wantCatalogRange` via `openWantGapSummary`), never re-derived arithmetic. The tile arithmetic that is new (growth series, checklist tally,
+  `realizedProfit`, `summarizePurchaseReturn`, `listIssueGroupCompleteness`),
+  never re-derived arithmetic. The tile arithmetic that is new (growth series, checklist tally,
   area rollup, purchase classification) is pure in `src/lib/overview-rules.ts`, unit-tested
   without Prisma.
 
@@ -173,11 +173,8 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
   replaced (`rollUpAreaCoverage`, #651/#1330) is gone, with its tests; areas no goal covers have no
   completeness here either.
 
-- **A want gap is judged by `wantMatchesCopy`**, not by openness alone: `openWantGapSummary`
-  (`wants.ts`) counts an open want as a gap only when no counted copy in hand (held **or**
-  `to_sort` — the want chip's own fold) satisfies the acceptance, and reports satisfying copies
-  already ordered/in transit as *on the way* rather than pretending the gap is untouched
-  (ADR-0032 §7's reasoning). Only the gap wants are priced, one `loadCatalogRanges` pass.
+- **The *Open wants* tile is gone** (#3133; ADR-0088), with the want list. Nothing replaced it: what
+  a goal is still missing is read on the Goals screen.
 
 - **Growth is event dates, no new storage** (#397): `Item.createdAt` / `Issue.createdAt` bucketed
   by UTC month in SQL (`date_trunc`), the window filled with zero months by the pure

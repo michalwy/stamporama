@@ -852,22 +852,10 @@ ahead overnight — the **Duplicate** chip on the lots screen holds the same set
 the same rule, so they cannot disagree; only the amber-strength collisions reach the chip and the
 panel, since a standing filter cannot afford the quieter kind.
 
-### Lines you are looking for
-
-A line whose stamp is on your [want list](wants.md) carries a **crosshair chip**. Hover it for every
-open want on that stamp; click it to open the want list for that stamp in a new tab.
-
-When the line's own **condition, certificate and format** would satisfy one of those wants, the chip
-is **ringed** and the panel marks which want — the sharper question, and the one worth answering
-ninety seconds before a lot closes: not "I collect this stamp" but "this is the one I am after".
-The judgement is the same one Stamporama makes when the copy actually arrives, so a lot marked as
-matching will greet you with that want at intake.
-
 ### What your goals say about a line
 
 When one of your [collecting goals](collecting-goals.md) covers a line's stamp, the line carries a
-**goal chip** beside the want chip. The two are separate on purpose: goals do not look at your want
-list.
+**goal chip**.
 
 While the line's condition is still open (*MNH or MH*, or unknown), the chip is the stamp's own goal
 mark — *Missing*, *Below line*, *Fine* — because nothing can be said yet about this particular piece.

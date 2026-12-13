@@ -18,7 +18,7 @@ import {
   ConditionChip,
 } from "@/app/c/[collectionSlug]/shared/dictionary-chip";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
-import { COPY_BUCKET_COLOR } from "@/app/c/[collectionSlug]/wants/want-copy-counts";
+import { COPY_BUCKET_COLOR } from "@/app/c/[collectionSlug]/shared/copy-bucket-color";
 import { HeldCopyPageLink } from "./held-copy-page-link";
 
 /** How many thumbnails the line draws before *+N more* takes over. */

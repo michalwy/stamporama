@@ -17,7 +17,7 @@ import {
 import { getIssueListItem, listIssueMembers } from "../../src/lib/issues";
 import { getIssueCompleteness } from "../../src/lib/checklist-completeness";
 import { getSpanningChecklistOverview } from "../../src/lib/spanning-checklists";
-import { previewIssueMissingWants } from "../../src/lib/wants";
+import { getIssueChecklistGaps } from "../../src/lib/checklist-gaps";
 import { createAlbum, gatherAlbumEntries, getAlbumEntries } from "../../src/lib/albums";
 import { loadPoolChecklists } from "../../src/lib/lot-builder";
 import { getStampListItem } from "../../src/lib/stamps";
@@ -27,7 +27,7 @@ import { getStampListItem } from "../../src/lib/stamps";
 // What is pinned: a checklist is standard unless made otherwise; every read that lists, offers or
 // counts checklists leaves the specialised ones out unless asked to include them — an issue's list,
 // the issue row's badge and count, the stamp tree (a stamp on none but a specialised one is *not on a
-// checklist*), the completeness grid, the want-list gap, the stamp's own memberships, the
+// checklist*), the completeness grid, the checklist gaps, the stamp's own memberships, the
 // spanning-checklist screen and its run picker, an album's gathering and the bulk-offer pool — while a
 // checklist named by id answers whatever its kind; a save that could not see the specialised ones
 // leaves a stamp's places on them alone; a reorder of the visible ones keeps the hidden ones where
@@ -201,13 +201,13 @@ describe("specialised checklists (#1617)", () => {
     );
   });
 
-  it("offers the want-list gap of the specialised checklists only when they are included", async () => {
-    const off = await previewIssueMissingWants(userId, collectionId, issueId, undefined, null, false);
+  it("names the gap of the specialised checklists only when they are included", async () => {
+    const off = await getIssueChecklistGaps(userId, collectionId, issueId, false);
     assert.deepEqual(
       off.map((g) => g.checklistId),
       [basicId]
     );
-    const on = await previewIssueMissingWants(userId, collectionId, issueId, undefined, null, true);
+    const on = await getIssueChecklistGaps(userId, collectionId, issueId, true);
     assert.deepEqual(
       on.map((g) => [g.checklistId, g.kind]),
       [

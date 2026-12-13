@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
+import { syncedColnectListWhere } from "./colnect-list-sync";
 import {
   colnectExportedAtDate,
   readColnectList,
@@ -40,7 +41,7 @@ import {
 // file the collector opened in a spreadsheet is still a list, and refusing it over a header that no
 // longer matches would refuse the wrong thing.
 
-/** How many rows go in one `createMany`. A Wish export runs to 25,000 rows and a single statement
+/** How many rows go in one `createMany`. An export can run to 25,000 rows and a single statement
  *  carrying all of them is a multi-megabyte query; chunking keeps each one ordinary. */
 const INSERT_CHUNK = 2_000;
 
@@ -133,7 +134,7 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
  *  have parked would put a snapshot behind a screen that does not list it. */
 async function readTargets(collectionId: string): Promise<ColnectListImportTarget[]> {
   const rows = await prisma.colnectListMapping.findMany({
-    where: { collectionId, enabled: true },
+    where: syncedColnectListWhere(collectionId),
     orderBy: { lt: "asc" },
     select: {
       lt: true,
@@ -237,11 +238,11 @@ export async function importColnectListSnapshot(
 ): Promise<ColnectListImportResult> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const mapping = await prisma.colnectListMapping.findUnique({
-    where: { collectionId_lt: { collectionId, lt: input.lt } },
-    select: { id: true, label: true, enabled: true, snapshot: { select: { id: true } } },
+  const mapping = await prisma.colnectListMapping.findFirst({
+    where: syncedColnectListWhere(collectionId, input.lt),
+    select: { id: true, label: true, snapshot: { select: { id: true } } },
   });
-  if (!mapping || !mapping.enabled) {
+  if (!mapping) {
     throw new ColnectListImportError("That Colnect list is not set up for sync.");
   }
 
