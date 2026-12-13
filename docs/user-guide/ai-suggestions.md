@@ -50,9 +50,15 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
 
 Open a tile from **Card scans** and its suggestions are already in **✦ It could be**, best guess
 first. Each row the AI filled has a violet edge, a word for how sure it is — *most likely*,
-*possible*, *less likely* — and one short line on what it saw. Press a row to identify the tile as
-that stamp: the usual *Set condition* step follows, exactly as for any row of the list. Rows you add
-yourself look as they always did.
+*possible*, *less likely* — and what it saw, in two lines with **more** to read the rest. Press a row
+to identify the tile as that stamp: the usual *Set condition* step follows, exactly as for any row of
+the list. Rows you add yourself look the same, without the violet edge and the reason.
+
+Each row shows the catalogue picture large, the date and the stamp's own number on its first line,
+the main catalogue's number as a chip with the other catalogues' numbers beside it as plain text
+(hover them for the whole run), and **compare** and **✕** as two small buttons in its corner. The
+list keeps a fixed height and scrolls inside, so a long list never pushes *Just identified* off the
+column.
 
 Under the rows, one quiet line says who suggested them, how soon after the cut and what the read
 cost, with **Suggest again**. Suggesting again replaces only the AI's rows: the ones you added stay,

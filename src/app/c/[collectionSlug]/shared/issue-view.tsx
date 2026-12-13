@@ -13,6 +13,7 @@ import type {
   IssueChecklistTotals,
 } from "@/lib/issues";
 import type { AreaCatalogEntry } from "@/lib/areas";
+import { formatStampCN } from "@/lib/area-vendor";
 import type { TagColorTokens } from "@/lib/tag-colors";
 import { Tooltip } from "./tooltip";
 import {
@@ -344,6 +345,39 @@ export function StampTitle({ node }: { node: StampNodeData }) {
   );
 }
 
+/** The other catalogues' numbers as one muted run of text (#3189) — `Mi·PL 1318 · Yt·PL 1184` —
+ * for {@link StampDetailLine}'s compact form. It is the one item on that line allowed to shrink, so
+ * it ends in an ellipsis before anything else gives way; the tooltip holds the whole run. */
+function SecondaryNumbersRun({
+  numbers,
+  vendorMap,
+}: {
+  numbers: readonly { catalogVendorId: string; number: string }[];
+  vendorMap: VendorMap;
+}) {
+  if (numbers.length === 0) return null;
+  const text = numbers
+    .map((cn) => formatStampCN(cn.number, vendorMap.get(cn.catalogVendorId)))
+    .join(" · ");
+  return (
+    <Tooltip content={text} style={{ flex: "0 1 auto", minWidth: 0, display: "flex" }}>
+      <span
+        style={{
+          minWidth: 0,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          fontFamily: "monospace",
+          fontSize: "0.75rem",
+          color: "var(--color-text-muted)",
+        }}
+      >
+        {text}
+      </span>
+    </Tooltip>
+  );
+}
+
 /** Stamp detail line: the stamp's short number (#1574), its catalog-number chips (muted when the
  * stamp is on no checklist of the issue, #531) and the main catalog price. Never empty — every stamp
  * has a number, which is drawn first, where an issue row draws the issue's. */
@@ -354,6 +388,7 @@ export function StampDetailLine({
   primaryVendorId,
   onSetPrice,
   onOpenCopies,
+  compact = false,
 }: {
   node: StampNodeData;
   vendorMap: VendorMap;
@@ -367,6 +402,12 @@ export function StampDetailLine({
   onOpenCopies?: () => void;
   /** Resolves the copy chip's panel and the goal mark against the collection's dictionaries. */
   collectionId: string;
+  /** One line that never wraps (#3189), for a row with little width and a lot to say — the
+   * identify dialog's *It could be* list: the stamp's own number is left to the caller (which draws
+   * it on the title line), and the other catalogues' numbers are one muted run of text that gives
+   * way first, ending in an ellipsis, with the whole run in its tooltip. The main catalogue's chip
+   * keeps its place, since it is what the row is read by. */
+  compact?: boolean;
 }) {
   const primaryCN = primaryVendorId
     ? node.catalogNumbers.find((cn) => cn.catalogVendorId === primaryVendorId) ?? null
@@ -380,11 +421,12 @@ export function StampDetailLine({
         display: "flex",
         alignItems: "center",
         gap: "0.3rem",
-        marginTop: "0.45rem",
-        flexWrap: "wrap",
+        marginTop: compact ? "0.3rem" : "0.45rem",
+        flexWrap: compact ? "nowrap" : "wrap",
+        minWidth: 0,
       }}
     >
-      <EntityNoChip entity="stamp" no={node.stampNo} prefix="st" />
+      {!compact && <EntityNoChip entity="stamp" no={node.stampNo} prefix="st" />}
       {primaryCN && (
         <CatalogNumberChip
           number={primaryCN.number}
@@ -392,14 +434,18 @@ export function StampDetailLine({
           style={notRequired ? STAMP_MUTED_PRIMARY_CHIP : STAMP_PRIMARY_CHIP}
         />
       )}
-      {secondaryCNs.map((cn) => (
-        <CatalogNumberChip
-          key={cn.catalogVendorId}
-          number={cn.number}
-          vendor={vendorMap.get(cn.catalogVendorId)}
-          style={STAMP_SECONDARY_CHIP}
-        />
-      ))}
+      {compact ? (
+        <SecondaryNumbersRun numbers={secondaryCNs} vendorMap={vendorMap} />
+      ) : (
+        secondaryCNs.map((cn) => (
+          <CatalogNumberChip
+            key={cn.catalogVendorId}
+            number={cn.number}
+            vendor={vendorMap.get(cn.catalogVendorId)}
+            style={STAMP_SECONDARY_CHIP}
+          />
+        ))
+      )}
       <IssueFormatChip collectionId={collectionId} issueFormatId={node.issueFormatId} />
       <ColnectChip
         colnectId={node.colnectId}

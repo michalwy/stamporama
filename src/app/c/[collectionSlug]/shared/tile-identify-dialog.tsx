@@ -2,7 +2,15 @@
 
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import { isSelectableTile } from "@/lib/scan-tile-selection";
-import { useCallback, useEffect, useState, useTransition, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useTransition,
+  type CSSProperties,
+} from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { baseBtn } from "@/app/button-style";
@@ -59,6 +67,7 @@ import {
 } from "./reference-compare-dialog";
 import { orderedCatalogLabels } from "@/app/c/[collectionSlug]/inventory/stamp-picker-shared";
 import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
+import { EntityNoChip } from "@/app/c/[collectionSlug]/shared/entity-no-chip";
 import { useIssueMembers } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
 import {
   StampDetailLine,
@@ -790,7 +799,11 @@ export function TileIdentifyDialog({
 
         <div
           style={{
-            width: hasPictures ? "24rem" : "100%",
+            // 32 rem, not 24 (#3189): the *It could be* rows hold a picture to compare against, a
+            // catalogue number line and the AI's reason, and at 24 rem every one of them was
+            // squeezed — chips wrapping three deep and the reason cut mid-sentence. The viewer
+            // gives up the 8 rem, and still takes everything else the window has.
+            width: hasPictures ? "32rem" : "100%",
             flexShrink: 0,
             overflowY: "auto",
             display: "flex",
@@ -1587,7 +1600,22 @@ function CandidateShortlist({
         />
       )}
 
-      {candidates.map(({ candidate: c, onCount }) => (
+      {/* **A list of fixed height that scrolls inside** (#3189): about three rows, so a long
+          shortlist never pushes *Just identified* and the copy list below it off the column. */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "0.5rem",
+          maxHeight: "24rem",
+          overflowY: "auto",
+          padding: "0.5rem",
+          borderRadius: "0.5rem",
+          border: "1px solid var(--color-border)",
+          background: "var(--color-bg-page)",
+        }}
+      >
+        {candidates.map(({ candidate: c, onCount }) => (
         <CandidateRow
           key={c.stampId}
           collectionId={collectionId}
@@ -1618,7 +1646,8 @@ function CandidateShortlist({
           // A stamp on no issue has no tree to read its references from.
           onCompare={onCompare && c.issueId ? () => onCompare(c.stampId) : undefined}
         />
-      ))}
+        ))}
+      </div>
 
       {aiState.kind !== "none" && aiState.kind !== "reading" && aiLine}
       {add}
@@ -1818,9 +1847,36 @@ function CandidateRow({
       {AI_LIKELIHOOD_TEXT[ai.likelihood]}
     </span>
   );
+  /** The AI's reason, **two lines and then *more*** (#3189): the sentence says why this stamp and
+   * not its neighbour, so cutting it mid-word at a fixed height hid exactly the part that decides.
+   * Clamped by default so three suggestions still fit the list's height; unfolded in place. */
+  const [reasonOpen, setReasonOpen] = useState(false);
+  const [reasonClipped, setReasonClipped] = useState(false);
+  const reasonRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    // Measured only while clamped: unfolded, the text is as tall as it is, and *less* is what is
+    // offered — which needs the clamped answer to still stand.
+    if (reasonOpen) return;
+    const el = reasonRef.current;
+    setReasonClipped(!!el && el.scrollHeight > el.clientHeight + 1);
+  }, [ai?.reason, node, reasonOpen]);
   const reason = ai?.reason ? (
     <span
-      style={{ display: "block", marginTop: "0.15rem", fontSize: "0.75rem", color: "var(--color-text-muted)" }}
+      ref={reasonRef}
+      style={{
+        marginTop: "0.3rem",
+        fontSize: "0.75rem",
+        lineHeight: 1.45,
+        color: "var(--color-text-muted)",
+        ...(reasonOpen
+          ? { display: "block" }
+          : {
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }),
+      }}
     >
       {ai.reason}
     </span>
@@ -1832,7 +1888,7 @@ function CandidateRow({
   const marks =
     perforation === "unknown" && watermark === "unknown" ? null : (
       <span
-        style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem", marginTop: "0.2rem" }}
+        style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem", marginTop: "0.3rem" }}
       >
         {perforation !== "unknown" && candidate.perforation && (
           <MeasuredMark
@@ -1847,9 +1903,72 @@ function CandidateRow({
       </span>
     );
 
+  /** The title line: date and name, how the row came to be here, how sure the AI was — and the
+   * stamp's own number on the right, taken off the numbers line so that line has room (#3189).
+   * The right padding keeps it clear of the two small buttons laid over the row's corner. */
+  const titleLine = (
+    <span
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "0.4rem",
+        minWidth: 0,
+        paddingRight: ROW_CORNER_ROOM,
+      }}
+    >
+      <span
+        style={{
+          minWidth: 0,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {node ? <StampTitle node={node} /> : label}
+        {candidate.unknownVariant && (
+          <span style={{ color: "var(--color-text-muted)" }}> — unknown variant</span>
+        )}
+        {partial && <span style={{ color: "var(--color-text-muted)" }}> — {partial}</span>}
+      </span>
+      {likelihood}
+      {node && (
+        <span style={{ marginLeft: "auto", flexShrink: 0, display: "inline-flex" }}>
+          <EntityNoChip entity="stamp" no={node.stampNo} prefix="st" />
+        </span>
+      )}
+    </span>
+  );
+
+  const cornerBtn: CSSProperties = {
+    width: "1.75rem",
+    height: "1.625rem",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 0,
+    borderRadius: "0.3125rem",
+    border: "1px solid var(--color-border)",
+    background: "var(--color-bg-page)",
+    color: "var(--color-text-muted)",
+  };
+
   return (
-    <div style={{ display: "flex", alignItems: "stretch", gap: "0.25rem" }}>
-      <Tooltip content="Identify this tile as this stamp" align="start" style={{ flex: 1, minWidth: 0 }}>
+    // **One card, its buttons in the corner** (#3189). *Compare* and *Rule out* used to be two
+    // full-height columns beside the row, which took ~5 rem off every row's text and are now two
+    // small buttons over its top-right corner. They are the card's siblings of the row's own button,
+    // never inside it: a button inside a button is not a button.
+    <div
+      style={{
+        position: "relative",
+        borderRadius: "0.4375rem",
+        border: "1px solid var(--color-border)",
+        // The AI's rows carry a violet edge, so whose row it is reads at a glance (#3181).
+        ...(ai && { borderLeft: "3px solid var(--color-tag-violet)" }),
+        background: "var(--color-bg-elevated)",
+        opacity: disabled ? 0.6 : 1,
+      }}
+    >
+      <Tooltip content="Identify this tile as this stamp" align="start" style={{ display: "block" }}>
         <button
           type="button"
           onClick={() =>
@@ -1865,105 +1984,118 @@ function CandidateRow({
           }
           disabled={disabled || !canIdentify}
           style={{
+            display: "block",
             width: "100%",
             textAlign: "left",
-            padding: "0.4rem 0.625rem 0.5rem",
-            borderRadius: "0.375rem",
-            border: "1px solid var(--color-border)",
-            // The AI's rows carry a violet edge, so whose row it is reads at a glance (#3181).
-            ...(ai && { borderLeft: "3px solid var(--color-tag-violet)" }),
-            background: "var(--color-bg-elevated)",
+            padding: `0.625rem ${ROW_PAD_X}`,
+            border: "none",
+            borderRadius: "0.4375rem",
+            background: "transparent",
             color: "var(--color-text-primary)",
             font: "inherit",
             fontSize: "0.8125rem",
             cursor: disabled || !canIdentify ? "not-allowed" : "pointer",
-            opacity: disabled ? 0.6 : 1,
           }}
         >
-          {node ? (
-            <div style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem" }}>
-              {/* The catalogue photo is the whole reason this row is not a line of text: it is what
-                  the piece in the tweezers is held against. Not a button of its own here — the row
-                  is one, and a lightbox inside it would be a click that does not identify. */}
-              <PhotoThumb collectionId={collectionId} photos={node.photos} reserveWhenEmpty />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  <StampTitle node={node} />
-                  {candidate.unknownVariant && (
-                    <span style={{ color: "var(--color-text-muted)" }}> — unknown variant</span>
-                  )}
-                  {partial && (
-                    <span style={{ color: "var(--color-text-muted)" }}> — {partial}</span>
-                  )}
-                  {likelihood}
-                </span>
-                <StampDetailLine collectionId={collectionId}
+          <span style={{ display: "flex", alignItems: "flex-start", gap: ROW_THUMB_GAP }}>
+            {/* The catalogue photo is the whole reason this row is not a line of text: it is what
+                the piece in the tweezers is held against — so it is drawn large (#3189). Not a
+                button of its own here — the row is one, and a lightbox inside it would be a click
+                that does not identify. Until the issue's tree arrives the slot is held empty, so
+                the row does not jump when it does. */}
+            {node ? (
+              <PhotoThumb
+                collectionId={collectionId}
+                photos={node.photos}
+                reserveWhenEmpty
+                size={ROW_THUMB}
+              />
+            ) : candidate.issueId ? (
+              <PhotoThumb collectionId={collectionId} photos={[]} reserveWhenEmpty size={ROW_THUMB} />
+            ) : null}
+            <span style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
+              {titleLine}
+              {node && (
+                <StampDetailLine
+                  collectionId={collectionId}
                   node={node}
                   vendorMap={vendorMap}
                   primaryVendorId={primaryVendorId}
+                  compact
                 />
-                {reason}
-                {marks}
-              </div>
-            </div>
-          ) : (
-            <>
-              {label}
-              {partial && <span style={{ color: "var(--color-text-muted)" }}> — {partial}</span>}
-              {likelihood}
-              {reason}
+              )}
               {marks}
-            </>
-          )}
+              {reason}
+            </span>
+          </span>
         </button>
       </Tooltip>
-      {/* The piece beside this possibility's references and its children's (#1005) — the forgeries
-          among them. Its own button, like ruling out: the row's press identifies. */}
-      {onCompare && (
-        <Tooltip content="Compare the piece with this stamp's reference photos and those of every stamp under it">
-          <button
-            type="button"
-            onClick={onCompare}
-            aria-label={`Compare with the references of ${label}`}
-            style={{
-              padding: "0 0.5rem",
-              height: "100%",
-              borderRadius: "0.375rem",
-              border: "1px solid var(--color-border)",
-              background: "var(--color-bg-elevated)",
-              color: "var(--color-text-muted)",
-              cursor: "pointer",
-            }}
-          >
-            <Icon name="compare" size="sm" />
-          </button>
-        </Tooltip>
-      )}
-      {/* Ruling one out is the ordinary progress of the work parking exists for, so it costs
-          exactly what adding it did — and it is a button of its own rather than a menu, there
-          being one thing to do to a possibility that is no longer one. */}
-      <Tooltip content="Rule this one out">
+      {/* *more* / *less* under the reason — outside the row's button for the same reason as the
+          corner buttons, and offered only where the two lines actually cut something. */}
+      {reason && (reasonClipped || reasonOpen) && (
         <button
           type="button"
-          onClick={onRemove}
-          disabled={disabled}
-          aria-label={`Rule out ${label}`}
+          onClick={() => setReasonOpen((o) => !o)}
           style={{
-            padding: "0 0.5rem",
-            height: "100%",
-            borderRadius: "0.375rem",
-            border: "1px solid var(--color-border)",
-            background: "var(--color-bg-elevated)",
-            color: "var(--color-text-muted)",
-            cursor: disabled ? "not-allowed" : "pointer",
+            ...aiLinkStyle,
+            display: "block",
+            fontSize: "0.75rem",
+            margin: `-0.5rem 0 0.5rem ${node || candidate.issueId ? ROW_TEXT_INSET : ROW_PAD_X}`,
           }}
         >
-          <Icon name="close" size="sm" />
+          {reasonOpen ? "less" : "more"}
         </button>
-      </Tooltip>
+      )}
+      <span
+        style={{
+          position: "absolute",
+          top: "0.5rem",
+          right: "0.5rem",
+          display: "flex",
+          gap: "0.25rem",
+        }}
+      >
+        {/* The piece beside this possibility's references and its children's (#1005) — the
+            forgeries among them. Its own button, like ruling out: the row's press identifies. */}
+        {onCompare && (
+          <Tooltip content="Compare the piece with this stamp's reference photos and those of every stamp under it">
+            <button
+              type="button"
+              onClick={onCompare}
+              aria-label={`Compare with the references of ${label}`}
+              style={{ ...cornerBtn, cursor: "pointer" }}
+            >
+              <Icon name="compare" size="sm" />
+            </button>
+          </Tooltip>
+        )}
+        {/* Ruling one out is the ordinary progress of the work parking exists for, so it costs
+            exactly what adding it did — and it is a button of its own rather than a menu, there
+            being one thing to do to a possibility that is no longer one. */}
+        <Tooltip content="Rule this one out">
+          <button
+            type="button"
+            onClick={onRemove}
+            disabled={disabled}
+            aria-label={`Rule out ${label}`}
+            style={{ ...cornerBtn, cursor: disabled ? "not-allowed" : "pointer" }}
+          >
+            <Icon name="close" size="sm" />
+          </button>
+        </Tooltip>
+      </span>
     </div>
   );
 }
+
+/** The *It could be* row's geometry (#3189), named once because the *more* link under the reason
+ * lines up with the text column by adding them up. */
+const ROW_PAD_X = "0.75rem";
+const ROW_THUMB = "5rem";
+const ROW_THUMB_GAP = "0.75rem";
+const ROW_TEXT_INSET = `calc(${ROW_PAD_X} + ${ROW_THUMB} + ${ROW_THUMB_GAP})`;
+/** Room on the title line for the two corner buttons (2 × 1.75 rem and the gap between them). */
+const ROW_CORNER_ROOM = "4rem";
 
 /** The shortlist as it stands, under the piece in the picker's aside (#607) — what makes a chooser
  * that stays open legible: a pick lands here, so the next one reads as *and this one* rather than as
