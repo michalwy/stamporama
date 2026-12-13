@@ -114,17 +114,30 @@ export interface Operation {
   readonly handler: (context: OperationContext, params: ParsedParams) => Promise<unknown>;
 }
 
+/** One picture of an {@link ImageAnswer}: its bytes, base64, and a short line naming it, when the
+ *  answer carries several (#3158). */
+export interface AnswerPicture {
+  readonly mimeType: string;
+  /** The picture's bytes, base64. */
+  readonly data: string;
+  readonly label?: string;
+}
+
 /**
- * An answer that **is a picture** (#2727): what `get_feedback_attachment` hands an agent so the
- * model can look at a screenshot rather than be told where one is. MCP draws it as a text block
- * carrying `caption` as JSON followed by an image block (`mcp.ts`). Only the administrator's tools
- * answer with one, and they are not on `/api/v1`, so the REST dispatcher never meets it.
+ * An answer that **is a picture** (#2727), or a few (#3158): what `get_feedback_attachment` hands an
+ * agent so the model can look at a screenshot rather than be told where one is, and what the scan-tile
+ * reads hand it so it can look at a tile and at the stamps it could be. MCP draws it as a text block
+ * carrying `caption` as JSON followed by an image block per picture, each after its `label` when it
+ * has one (`mcp.ts`). `/api/v1` answers it as JSON — the caption's fields and `pictures` — through
+ * `toJSON`, which is what `NextResponse.json` calls.
  */
 export class ImageAnswer {
   constructor(
     readonly caption: Readonly<Record<string, unknown>>,
-    readonly mimeType: string,
-    /** The picture's bytes, base64. */
-    readonly data: string
+    readonly pictures: readonly AnswerPicture[]
   ) {}
+
+  toJSON(): Record<string, unknown> {
+    return { ...this.caption, pictures: this.pictures };
+  }
 }

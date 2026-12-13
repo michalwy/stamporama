@@ -32,7 +32,7 @@ the same heading in the history.
 
 ## The conventions, and the constraint they all come from
 
-- **The agent's context window is the binding constraint**, and every convention follows from it: flat, short fields (never a screen's payload shape); **a hard default limit with a cursor on every list** (`DEFAULT_LIST_LIMIT` 25, `MAX_LIST_LIMIT` 100, above it refused, not clamped); **every list states the full `total`** (the match count); the cursor is the next offset as a decimal string; **photos are URLs, never bytes** (`agentPhotoUrl`, one spelling); **an error carries a stable code, one English sentence saying what to do next, and `accepted` values** where a closed set rejected it — throw `ApiError` (`errors.ts`), internal messages are not relayed; **an undeclared query parameter is rejected**, naming the declared ones.
+- **The agent's context window is the binding constraint**, and every convention follows from it: flat, short fields (never a screen's payload shape); **a hard default limit with a cursor on every list** (`DEFAULT_LIST_LIMIT` 25, `MAX_LIST_LIMIT` 100, above it refused, not clamped); **every list states the full `total`** (the match count); the cursor is the next offset as a decimal string; **photos are URLs, never bytes** (`agentPhotoUrl`, one spelling) — but for the scan-tile reads' pictures (#3158, *Card-scan tiles and their shortlist*); **an error carries a stable code, one English sentence saying what to do next, and `accepted` values** where a closed set rejected it — throw `ApiError` (`errors.ts`), internal messages are not relayed; **an undeclared query parameter is rejected**, naming the declared ones.
 
 ## Authentication
 
@@ -229,6 +229,15 @@ the same heading in the history.
 - **The collector confirms**: the row chip is drawn by the shared `InventoryItemRow` (Copies list and purchase screen) and the copy page; the Copies list's *To review · API* filter (`toReview`) and *Confirm reviewed* selection action, and the copy page's *Confirm review*, call `confirmCopyApiReviews` — still the only writer that clears a copy's marker (`REVIEW_CLEARERS`).
 - **Tests**: `tests/integration/agent-api-copy-edits.test.ts`, `tests/unit/agent-api-copy-edits.test.ts`.
 
+## Card-scan tiles and their shortlist (#3158)
+
+- **The owner opened the tiles to the assistant on 2026-12-13** (recorded in #3158): reads with the picture, and the tile's shortlist (#607, *It could be*) — **never an identification**. `list_scan_tiles`, `get_scan_tile_image`, `get_stamp_images`, `check_tile_shortlists` (read); `add_tile_candidates`, `remove_tile_candidates` (write). Server side `operations/scan-tiles.ts`, pure side `scan-tile-reads.ts`, picture reading `src/lib/agent-pictures.ts`.
+- **States are the screen's words**: `waiting`, `set_aside`, `identified`, `discarded` (`AGENT_TILE_STATES`); the list defaults to `open`. `boxMm` is the cut box at the sheet's profile (else the collection default), turned with the side, one decimal — the cut, not the stamp's edges.
+- **The pictures travel as bytes** — the one exception to *photos are URLs*, because a chat client cannot fetch the photo route with the collection's credential. `ImageAnswer` carries a list of pictures (each with an optional `label`); MCP draws the caption then an image block per picture, REST answers `{...caption, pictures}` (`toJSON`). A tile's picture is the tile's `Photo`, or on an identified tile the same row on the copy (`scanSheetId` = the tile's sheet); a stamp's is its first by `sortPhotos`. Reduced to WebP past the requested edge (tile 200–1568, default 1000; stamp 100–800, default 400, at most 8 stamps).
+- **The shortlist writes are the screen's** `addTileCandidate` / `removeTileCandidate`, one stamp at a time in the order named (read back by `createdAt`); refused on an identified or discarded tile and on another collection's stamp. Nothing marks a candidate as the assistant's — a shortlist is a working note, deleted when the tile is identified.
+- **The accuracy pilot** (`check_tile_shortlists`, POST because an entry's stamps are comma-separated): entries `tile_id=…; stamps=…` (≤ 50, ≤ 10 stamps) on identified tiles; `exactRank` against the copy's stamp or its candidate set (#1651), `treeRank` against the same variant tree (roots by `parentId`); totals top 1/3/5 with percent. The answer is revealed only after scoring; `list_scan_tiles` gives `identifiedAs` only with `with_answers`.
+- **Tests**: `tests/integration/agent-api-scan-tiles.test.ts`, `tests/unit/agent-api-scan-tile-reads.test.ts`.
+
 ## Stamp sizes and presets
 
 - **Stamp sizes and presets** (#1415): `list_size_presets`, `get_stamp_size`, `preview_stamp_size_apply` (read); `create_size_preset` / `update_size_preset` (Settings rules, #804), `set_stamp_size` (the album editor's one-box write, #1309), `apply_stamp_size` (the apply dialog's write, to an issue, checklist or list) (write).
@@ -364,7 +373,7 @@ the same heading in the history.
 
 ## The administrator's tools are a second list (#2720)
 
-- **The administrator's tools are a second list** (#2720): `ADMIN_OPERATIONS` (`agent-api/admin-registry.ts`) is **not** part of `OPERATIONS` — `list_feedback`, `get_feedback`, `get_feedback_attachment` (#2727), `update_feedback` are about the **instance**, while `OPERATIONS` is the per-collection contract. Served on **`/api/mcp` only** (`operationsForMcpCaller`), to an administrator account only, never in the OpenAPI document. `get_feedback_attachment` is the one operation that answers with a picture (`ImageAnswer`).
+- **The administrator's tools are a second list** (#2720): `ADMIN_OPERATIONS` (`agent-api/admin-registry.ts`) is **not** part of `OPERATIONS` — `list_feedback`, `get_feedback`, `get_feedback_attachment` (#2727), `update_feedback` are about the **instance**, while `OPERATIONS` is the per-collection contract. Served on **`/api/mcp` only** (`operationsForMcpCaller`), to an administrator account only, never in the OpenAPI document. `get_feedback_attachment` answers with a picture (`ImageAnswer`), as the scan-tile reads do since #3158.
 
 ## What is deliberately absent
 
@@ -380,6 +389,7 @@ the same heading in the history.
   - **The agent never deletes an area** (#1539), **nor shipping or packing data** (#1910: no carrier, service, option, supply or use, no purchase supply line corrected or removed).
   - **The agent never deletes a sale or moves one** (#1949): no sale or line removed, no status, header, price, set choice, packing, shipping or share link changed.
   - **The agent never hands a proposal to the buyer** (#2303): no marking sent, declining, or making / changing / revoking the buyer's link; reading the message does not count.
+  - **The agent never identifies, discards, sets aside or puts back a scan tile** (#3158): it reads tiles and writes their shortlist only (*Card-scan tiles and their shortlist*).
   - **The agent never deletes a want** (#2981): it creates, edits, closes and reopens them, and wants what issues are missing (*Writing wants*).
   - **Conversation entries are deleted** (#2149), and so is a file attached to one (#2150); **price observations are deleted** (#1635) — market facts the assistant records.
 - Do not add a publish-shaped, send-shaped, bid-shaped or copy-touching operation beyond #2551's three lot-copy writes and #2985's two copy edits, an auction write beyond #1627's five and #1628's outcome, nor one that deletes a size preset, an area or a sale, moves a sale through payment and shipping, or deletes, moves or reorders an issue or a stamp beyond the exceptions above — **without the collector's decision**.

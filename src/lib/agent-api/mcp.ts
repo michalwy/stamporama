@@ -566,7 +566,10 @@ function toolResult(value: unknown): Record<string, unknown> {
     return {
       content: [
         { type: "text", text: JSON.stringify(value.caption) },
-        { type: "image", data: value.data, mimeType: value.mimeType },
+        ...value.pictures.flatMap((picture) => [
+          ...(picture.label ? [{ type: "text", text: picture.label }] : []),
+          { type: "image", data: picture.data, mimeType: picture.mimeType },
+        ]),
       ],
     };
   }
