@@ -35,6 +35,11 @@ export interface AiUsageMonth {
   /** Tile reads that month (checks are not tiles). */
   tiles: number;
   spentMicroUsd: number;
+  /** Of those reads, the tiles the collector has identified since, and how the AI fared on them
+   *  (#3182): its first row was the stamp, or the stamp was somewhere on its list. */
+  identified: number;
+  firstRight: number;
+  onList: number;
 }
 
 /** Everything the page shows. Carries **no secret**: this crosses to the browser. */
@@ -62,18 +67,28 @@ const DEFAULTS = {
   monthlyLimitCents: 500,
 };
 
+function emptyMonth(month: string): AiUsageMonth {
+  return { month, tiles: 0, spentMicroUsd: 0, identified: 0, firstRight: 0, onList: 0 };
+}
+
 async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMonth[]> {
   const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 12, 1));
   const rows = await prisma.aiUsage.findMany({
     where: { collectionId, createdAt: { gte: since } },
-    select: { createdAt: true, costMicroUsd: true, purpose: true },
+    select: { createdAt: true, costMicroUsd: true, purpose: true, outcome: true },
   });
   const months = new Map<string, AiUsageMonth>();
   for (const r of rows) {
     const key = monthKeyUtc(r.createdAt);
-    const m = months.get(key) ?? { month: key, tiles: 0, spentMicroUsd: 0 };
+    const m = months.get(key) ?? emptyMonth(key);
     m.spentMicroUsd += r.costMicroUsd;
     if (r.purpose === "suggest") m.tiles += 1;
+    // Counted in the month of the read, so a month's tiles and its hit rate are the same reads.
+    if (r.outcome) {
+      m.identified += 1;
+      if (r.outcome === "first") m.firstRight += 1;
+      if (r.outcome === "first" || r.outcome === "listed") m.onList += 1;
+    }
     months.set(key, m);
   }
   return [...months.values()].sort((a, b) => b.month.localeCompare(a.month));
@@ -90,7 +105,7 @@ export async function getAiSuggestionStatus(
     usageByMonth(collectionId, now),
   ]);
   const thisKey = monthKeyUtc(monthStartUtc(now));
-  const thisMonth = months.find((m) => m.month === thisKey) ?? { month: thisKey, tiles: 0, spentMicroUsd: 0 };
+  const thisMonth = months.find((m) => m.month === thisKey) ?? emptyMonth(thisKey);
   const problem =
     row?.keyProblem && (AI_KEY_PROBLEMS as readonly string[]).includes(row.keyProblem)
       ? (row.keyProblem as AiKeyProblem)

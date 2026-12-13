@@ -48,6 +48,7 @@ import {
   proposeCutAction,
   recutBatchAction,
   removeBackScanAction,
+  requestWaitingSuggestionsAction,
   setBackTurnoverAction,
   setBatchKindAction,
   setBatchLabelAction,
@@ -122,6 +123,15 @@ import {
 import { useInvalidateInventory } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
 import type { CollectionAreaData } from "@/lib/areas";
 import { candidateLabel, candidateShortLabel } from "@/lib/tile-candidates";
+import {
+  batchAiChipText,
+  batchAiSummary,
+  suggestCostText,
+  tileAiBadgeText,
+  waitsForAi,
+  type StripTileAi,
+  type TileAiSettings,
+} from "@/lib/ai-suggestions/tile-ai";
 import { identifyHistory, type IdentifyHistoryAnswers } from "@/lib/tile-identify-history";
 import {
   ScanCutEditor,
@@ -1133,6 +1143,16 @@ export function ScansCard({
     });
   };
 
+  /** *Suggest for waiting tiles* (#3182): the card's tiles still without a shortlist go to the AI. */
+  const suggestWaiting = (tileIds: string[]) => {
+    setError(null);
+    startTransition(async () => {
+      const result = await requestWaitingSuggestionsAction(tileIds);
+      if (result.status === "error") setError(result.message);
+      else refresh();
+    });
+  };
+
   /**
    * Say what kind of card this batch is (#1195).
    *
@@ -1735,6 +1755,8 @@ export function ScansCard({
             })
           }
           onRename={(label) => rename(batch.batchNo, label)}
+          ai={data?.ai ?? null}
+          onSuggestWaiting={suggestWaiting}
           onSetKind={(kind) => changeKind(batch, kind)}
           onPair={pair}
           onMark={markTiles}
@@ -2589,6 +2611,8 @@ function BatchSection({
   onRemoveBack,
   onReplaceBack,
   onRename,
+  ai,
+  onSuggestWaiting,
   onSetKind,
   onPair,
   onMark,
@@ -2656,6 +2680,10 @@ function BatchSection({
   onReplaceBack: (file: File) => void;
   /** Name this card, or clear its name (#587). */
   onRename: (label: string) => void;
+  /** The collection's AI suggestions (#3182), or null when it has never set them up. */
+  ai: TileAiSettings | null;
+  /** Send these tiles — the card's still waiting for a shortlist — to the AI. */
+  onSuggestWaiting: (tileIds: string[]) => void;
   /** Say what kind of card this is (#1195). On a batch already cut, the parent confirms and re-cuts;
    * this only reports the press. */
   onSetKind: (kind: SheetKind) => void;
@@ -2727,6 +2755,13 @@ function BatchSection({
   const canRecut = hasOpenTile && !scansPurged;
   /** The file picker behind *Replace back scan…* in the Back scan menu (#1915, #3004). */
   const replaceBackInput = useRef<HTMLInputElement>(null);
+  // **The AI's reads** (#3182), over every tile of the card like the counts beside them: the chip
+  // says how far the card's shortlists are, and the menu what is still waiting for one.
+  const aiOn = ai != null && ai.hasKey && ai.enabled;
+  const aiTiles = batch.tiles.map((t) => ({ id: t.id, strip: stripTileAi(t) }));
+  const aiSummary = batchAiSummary(aiTiles.map((t) => t.strip));
+  const aiChip = batchAiChipText(aiSummary);
+  const aiWaitingIds = aiOn ? aiTiles.filter((t) => waitsForAi(t.strip)).map((t) => t.id) : [];
 
   const editorSheet = (sheet: ScanSheetData): ScanCutEditorSheet =>
     editorSheetOf(batch, sheet);
@@ -2869,6 +2904,7 @@ function BatchSection({
               that changed is that the scan itself is not. */}
           {scansPurged && " · scan deleted"}
         </span>
+        {aiChip && <BatchAiChip text={aiChip} />}
         <span style={{ flex: 1 }} />
 
         {/* **This card's fronts or backs** (#2350) — the section's switch, for one card. Greyed out
@@ -3035,8 +3071,24 @@ function BatchSection({
           <RowActionsMenu
             ariaLabel={`More actions for batch ${batch.batchNo}`}
             actions={[
+              // **Suggest for waiting tiles** (#3182): an older card, or one cut while suggestions
+              // were off, read in one go. Only with suggestions on and a tile waiting; the hint is
+              // what it will cost, so the press is never a surprise on the bill.
+              ...(aiWaitingIds.length > 0 && ai
+                ? [
+                    {
+                      key: "ai-suggest",
+                      label: `Suggest for waiting tiles (${aiWaitingIds.length})`,
+                      icon: "aiSuggestion" as const,
+                      disabled: busy,
+                      hint: `${suggestCostText(aiWaitingIds.length, ai.model)} · stamps you ruled out stay ruled out`,
+                      onSelect: () => onSuggestWaiting(aiWaitingIds),
+                    },
+                  ]
+                : []),
               {
                 key: "recut",
+                separatorBefore: aiWaitingIds.length > 0 && ai != null,
                 label: "Re-cut…",
                 icon: "refresh",
                 disabled: busy || !canRecut,
@@ -4203,6 +4255,7 @@ function TileCell({
   // front of a tile with no back (#2350).
   const picture = stripPicture(tile, side);
   const photoId = picture.photoId;
+  const aiBadge = tileAiBadgeText(stripTileAi(tile));
 
   const style: React.CSSProperties = {
     display: "block",
@@ -4315,8 +4368,14 @@ function TileCell({
           color: "var(--color-text-muted)",
         }}
       >
-        <span style={{ fontWeight: 600, color: "var(--color-text-secondary)", fontVariantNumeric: "tabular-nums" }}>
-          {tile.position + 1}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", minWidth: 0 }}>
+          <span style={{ fontWeight: 600, color: "var(--color-text-secondary)", fontVariantNumeric: "tabular-nums" }}>
+            {tile.position + 1}
+          </span>
+          {/* **What the AI made of it** (#3182): how many stamps are on its shortlist, or *none
+              fits* — read across the strip, it says which squares already have an answer waiting
+              in their dialog. Only on a tile still waiting; a settled one says what it became. */}
+          {aiBadge && <TileAiBadge text={aiBadge} />}
         </span>
         {tile.state === "consumed" ? (
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -4781,6 +4840,61 @@ function useStuck(stickyTop: number) {
  * `aria-hidden`: the cell's `title` already names the outcome in words, and a screen reader reading
  * "became copy #42" does not also need "check".
  */
+/** A tile as the AI's card strip counts it (#3182). */
+function stripTileAi(tile: ScanTileData): StripTileAi {
+  return {
+    state: tile.state,
+    hasFront: tile.frontPhotoId != null,
+    aiStatus: tile.aiSuggestion?.status ?? null,
+    aiRows: tile.candidates.filter((c) => c.ai != null).length,
+  };
+}
+
+/** The batch header's ✦ chip (#3182): *34 of 34 suggested*, *reading 12 of 34…*. */
+function BatchAiChip({ text }: { text: string }) {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "0.25rem",
+        padding: "0.05rem 0.45rem",
+        borderRadius: "999px",
+        border: "1px solid var(--color-tag-violet-border)",
+        background: "var(--color-tag-violet-soft)",
+        color: "var(--color-tag-violet)",
+        fontSize: "0.75rem",
+        fontWeight: 600,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <Icon name="aiSuggestion" size="sm" />
+      {text}
+    </span>
+  );
+}
+
+/** A waiting tile's ✦ count on its label row (#3182). */
+function TileAiBadge({ text }: { text: string }) {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "0.15rem",
+        color: "var(--color-tag-violet)",
+        fontWeight: 600,
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+      }}
+    >
+      <span aria-hidden>✦</span>
+      {text}
+    </span>
+  );
+}
+
 function TileStateBadge({ state, chrome }: { state: ScanTileData["state"]; chrome: ScanTileChrome }) {
   // The third mark (#597) is **parked**, and it is drawn like the other two rather than as a
   // variation of either: filled, so it reads as something that was decided, in the *this is waiting

@@ -1,0 +1,44 @@
+import "server-only";
+import { prisma } from "../db";
+import { readOutcome } from "./shortlist-rules";
+
+/**
+ * Note how the collector's identification of a tile compared with the AI's last read of it (#3182),
+ * on that read's ledger row — the ledger, not the tile, so the hit rate outlives the card scans
+ * being deleted. Called on every identification (a new copy, a copy assigned, keep or swap, several
+ * tiles as one piece) and again when one is corrected, which is the collector saying what the piece
+ * really is. A tile never read to the end — no read, one in line, failed — has nothing to compare.
+ *
+ * Bookkeeping, never a reason for an identification to fail: an error is logged and swallowed.
+ */
+export async function recordReadOutcome(tileId: string, itemId: string): Promise<void> {
+  try {
+    const read = await prisma.scanTileSuggestion.findUnique({
+      where: { tileId },
+      select: { status: true, suggestedStampIds: true },
+    });
+    if (!read || (read.status !== "done" && read.status !== "nothing")) return;
+    const ledger = await prisma.aiUsage.findFirst({
+      where: { tileId, purpose: "suggest" },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    if (!ledger) return;
+    const item = await prisma.item.findUnique({
+      where: { id: itemId },
+      select: {
+        stamp: { select: { id: true, parentId: true } },
+        stamps: { select: { stamp: { select: { id: true, parentId: true } } } },
+      },
+    });
+    if (!item) return;
+    const pieces = item.stamps.length > 0 ? item.stamps.map((s) => s.stamp) : [item.stamp];
+    const outcome = readOutcome(
+      read.suggestedStampIds,
+      pieces.map((s) => ({ stampId: s.id, parentId: s.parentId }))
+    );
+    await prisma.aiUsage.update({ where: { id: ledger.id }, data: { outcome } });
+  } catch (err) {
+    console.error(`[ai-suggestions] noting the outcome of tile ${tileId} failed`, err);
+  }
+}

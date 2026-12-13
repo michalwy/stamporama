@@ -129,7 +129,13 @@ describe("what the model is told and given", () => {
 });
 
 describe("what the tile dialog says", () => {
-  const settings: TileAiSettings = { enabled: true, hasKey: true, runWhen: "after_cut", monthlyLimitCents: 500 };
+  const settings: TileAiSettings = {
+    enabled: true,
+    hasKey: true,
+    runWhen: "after_cut",
+    monthlyLimitCents: 500,
+    model: "claude-haiku-5-5",
+  };
   const read = (over: Partial<TileAiRead> = {}): TileAiRead => ({
     status: "done",
     blockedReason: null,

@@ -98,6 +98,22 @@ tile opened in the dialog jumps the queue; only a tile still waiting is ever sen
 discarded or set aside meanwhile is skipped; a read blocked by the switch, the limit or a refused key is paused and resumes when that
 changes; a busy provider is asked again a minute later, three times at most.
 
+### 8. The hit rate is kept on the ledger, scored on the collector's own picks (#3182)
+
+Every identification of a tile (all of them pass through `consumeTile`) and every correction of one
+scores the tile's **last** finished read against the stamps the copy holds: `first`, `listed` or
+`missed`, written as `outcome` on that read's `ai_usage` row. A suggestion is right when it is one of
+the piece's stamps or the umbrella of one of them — the model is told to name the main stamp when
+the picture cannot settle a variant — and a suggested variant is right only as itself. The settings
+page counts the outcomes by the month of the read, beside that month's tiles and spend.
+
+On the ledger rather than on `scan_tile_suggestion`, because deleting card scans deletes the tiles
+and their reads, and the ledger row survives that (`tileId` is set null). The read keeps
+`suggestedStampIds` because the tile's AI rows are gone by the time it is identified.
+
+Considered and rejected: scoring against the AI rows still on the tile — the collector's ✕ would
+then improve the score it is meant to measure.
+
 ## Consequences
 
 - A third party receives tile pictures and catalogue data when — and only when — the collector

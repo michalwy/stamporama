@@ -137,7 +137,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
 
   /** Claim the next tile and read it, as the worker would. */
   async function workNext() {
-    const row = await claimNextSuggestion();
+    const row = await claimNextSuggestion(new Date(), collectionId);
     assert.ok(row, "nothing was queued");
     await runSuggestion(row);
     return row;
@@ -284,7 +284,13 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
 
   it("draws the read on the card: AI rows first, with likelihood and reason, and the read's state", async () => {
     const scans = await listScans(userId, { purchaseId });
-    assert.deepEqual(scans.ai, { enabled: true, hasKey: true, runWhen: "after_cut", monthlyLimitCents: 500 });
+    assert.deepEqual(scans.ai, {
+      enabled: true,
+      hasKey: true,
+      runWhen: "after_cut",
+      monthlyLimitCents: 500,
+      model: "claude-haiku-5-5",
+    });
     const tile = scans.batches.flatMap((b) => b.tiles).find((t) => t.id === tileIds[0])!;
     assert.equal(tile.aiSuggestion?.status, "done");
     assert.equal(tile.aiSuggestion?.trigger, "cut");
@@ -382,7 +388,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     assert.ok(later.notBefore && later.notBefore.getTime() > Date.now());
     assert.equal(later.attempts, 1);
     // Not claimed again before its time.
-    const next = await claimNextSuggestion();
+    const next = await claimNextSuggestion(new Date(), collectionId);
     assert.notEqual(next?.tileId, tileIds[1]);
     if (next) await prisma.scanTileSuggestion.update({ where: { tileId: next.tileId }, data: { status: "queued" } });
   });
@@ -428,7 +434,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
 
   it("puts a read a restart left running back in line", async () => {
     await requestTileSuggestions(userId, [tileIds[1]]);
-    const row = await claimNextSuggestion();
+    const row = await claimNextSuggestion(new Date(), collectionId);
     assert.equal(row?.tileId, tileIds[1]);
     assert.equal((await suggestion(tileIds[1])).status, "running");
     assert.equal(await requeueStalledSuggestions(), 1);
