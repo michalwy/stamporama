@@ -85,6 +85,7 @@ import {
 } from "@/lib/stamp-tree-selection";
 import { ListFilterSidebar } from "@/app/c/[collectionSlug]/shared/list-filter-sidebar";
 import { useListAreaYearFilter } from "@/app/c/[collectionSlug]/shared/use-list-area-year-filter";
+import { useGoalFilter } from "@/app/c/[collectionSlug]/goals/goal-filter-control";
 import { useCatalogSearchScope } from "@/app/c/[collectionSlug]/shared/catalog-search-scope";
 import {
   ListToolbar,
@@ -194,6 +195,8 @@ export function IssuesListPanel({
   // it names one, the per-collection memory fills in otherwise, and whichever answered is mirrored
   // back into both — the precedence and the two mirrors are `use-list-area-year-filter.ts`.
   const { filterAreaId, year } = useListAreaYearFilter(collectionId, areas);
+  // The Goal filter (#3128): in the address beside area and year, never remembered.
+  const { goal } = useGoalFilter(collectionId);
 
   // Whether a selected area brings its sub-areas with it is the collector's choice (#385); the
   // toggle lives in the area sidebar and the resolution is shared so every list agrees.
@@ -285,13 +288,14 @@ export function IssuesListPanel({
       catalogScope: sentCatalogScope,
       ...tagFilter,
       issueFormatIds,
+      goal,
       year: year || undefined,
       displayConditionId: displayConditionId || undefined,
       displayFormatId: displayFormatId || undefined,
       sortBy,
       sortDir,
     }),
-    [filterAreaIds, search, parsedSearch, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, tagFilter, issueFormatIds, year, displayConditionId, displayFormatId, sortBy, sortDir]
+    [goal, filterAreaIds, search, parsedSearch, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, tagFilter, issueFormatIds, year, displayConditionId, displayFormatId, sortBy, sortDir]
   );
 
   // The half of the filter set a stamp *inside* an issue can satisfy (#631). Handed to every row so
@@ -323,8 +327,9 @@ export function IssuesListPanel({
       catalogScope: sentCatalogScope,
       ...tagFilter,
       issueFormatIds,
+      goal,
     }),
-    [filterAreaIds, search, parsedSearch, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, tagFilter, issueFormatIds]
+    [goal, filterAreaIds, search, parsedSearch, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, tagFilter, issueFormatIds]
   );
 
   const { data: yearFacets, isLoading: yearsLoading } = useIssueYears(
@@ -346,8 +351,9 @@ export function IssuesListPanel({
       ...tagFilter,
       issueFormatIds,
       year: year || undefined,
+      goal,
     }),
-    [search, parsedSearch, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, tagFilter, issueFormatIds, year]
+    [goal, search, parsedSearch, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, tagFilter, issueFormatIds, year]
   );
 
   const { data: areaFacets } = useIssueAreaFacets(collectionId, areaFacetFilters);
@@ -623,6 +629,7 @@ export function IssuesListPanel({
       }}
     >
       <ListFilterSidebar
+        goalFilterCollectionId={collectionId}
         areas={areas}
         filterAreaId={filterAreaId}
         onNavigateArea={handleNavigateFilter}

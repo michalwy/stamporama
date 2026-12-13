@@ -1,4 +1,6 @@
 import "server-only";
+import { goalFilterStampIds } from "./collecting-goal-filter";
+import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { searchTextFilter } from "./search-fields";
 import {
   assertIssueFormatInCollection,
@@ -834,8 +836,22 @@ export interface StampListFilterOpts {
    *  ({@link STAMP_CHILD_ACTS_AS_VARIANT}) — and `false` every other stamp. Omitted is no narrowing.
    *  No screen sends it. */
   hasVariants?: boolean;
+  /** The Goal filter (#3128): only the stamps that are positions of this goal reading this status.
+   *  Resolved inside each read (`goalFilterStampIds`), so the list and both facet rails agree. */
+  goal?: GoalFilter;
+  /** The stamps {@link goal} keeps — set by the reads themselves, never by a caller. */
+  goalStampIds?: string[];
 }
 
+
+/** The filters with the Goal filter (#3128) resolved to the stamps it keeps; untouched without one. */
+async function withGoalStamps<T extends Pick<StampListFilterOpts, "goal" | "goalStampIds">>(
+  collectionId: string,
+  opts: T
+): Promise<T> {
+  if (!opts.goal) return opts;
+  return { ...opts, goalStampIds: await goalFilterStampIds(collectionId, opts.goal) };
+}
 
 /** Build the Prisma `where` for the stamp list from the active filters.
  *  Reused by the paginated list and the year-facet aggregation; the latter
@@ -851,6 +867,10 @@ function buildStampListWhere(collectionId: string, opts: StampListFilterOpts): a
 
   if (opts.issueId) {
     conditions.push({ issueMemberships: { some: { issueId: opts.issueId } } });
+  }
+
+  if (opts.goalStampIds) {
+    conditions.push({ id: { in: opts.goalStampIds } });
   }
 
   if (opts.search) {
@@ -962,7 +982,7 @@ export async function listStampYearFacets(
   opts: Omit<StampListFilterOpts, "year" | "offset" | "pageSize" | "sortBy" | "sortDir" | "displayConditionId">
 ): Promise<StampYearFacet[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const where = buildStampListWhere(collectionId, opts);
+  const where = buildStampListWhere(collectionId, await withGoalStamps(collectionId, opts));
   const groups = await prisma.stamp.groupBy({
     by: ["issuedYear"],
     where,
@@ -1004,7 +1024,7 @@ export async function listStampAreaFacets(
   await assertCollectionOwner(ownerId, collectionId);
   const groups = await prisma.stampCollectionArea.groupBy({
     by: ["collectionAreaId"],
-    where: { stamp: buildStampListWhere(collectionId, opts) },
+    where: { stamp: buildStampListWhere(collectionId, await withGoalStamps(collectionId, opts)) },
     _count: { _all: true },
   });
   return groups.map((g) => ({ areaId: g.collectionAreaId, count: g._count._all }));
@@ -1029,7 +1049,7 @@ export async function listStampsPaginated(
   // "first format" row to fall back to.
   const displayFormatId = opts.displayFormatId ?? null;
 
-  const where = buildStampListWhere(collectionId, opts);
+  const where = buildStampListWhere(collectionId, await withGoalStamps(collectionId, opts));
 
   // The primary catalog number is the implicit secondary (tiebreaker) sort key everywhere (#181),
   // served by the denormalized `primaryCatalogSortKey` column (ADR-0014). Number-less rows sort
@@ -1128,7 +1148,7 @@ export async function countStamps(
   opts: StampListFilterOpts
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.stamp.count({ where: buildStampListWhere(collectionId, opts) });
+  return prisma.stamp.count({ where: buildStampListWhere(collectionId, await withGoalStamps(collectionId, opts)) });
 }
 
 /**

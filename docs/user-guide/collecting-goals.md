@@ -112,8 +112,66 @@ you save:
   of a goal held only outside it), *To certify* (copies in the collection whose value calls for a
   certificate they lack) and a hint on the stacks of the duplicate review. See *What your goals
   suggest about your stock* in [Inventory](inventory.md).
+- **On the Goals screen** — the board: under each goal, how many of its positions are *fine*,
+  *below the line*, *without the required certificate* and *missing*. See *The goal board* below.
+- **On the lists** — a *Goal* filter on Copies, Stamps, Issues and Completeness, and a goal mark on
+  every stamp and copy a goal covers. See *Narrowing a list to a goal* and *The goal mark* below.
 - **On the Goals screen** — above the list, how many copies marked *In collection* belong to no
   goal: either a goal is missing, or the copies belong in stock. The link opens the copies in the
   collection; nothing is changed for you.
 - **On a copy** — the *Keep this one* marker (see [Inventory](inventory.md)).
 
+## The goal board
+
+On the Goals screen every goal carries four figures, counted over its positions — the stamps its
+counted checklists name inside its scope:
+
+- **fine** — you hold a copy that is good enough, with the certificate its value calls for (or you
+  marked the copy *Keep this one*);
+- **below the line** — you hold a copy, in a condition under the goal's *good enough* line: held,
+  and still looking for better;
+- **without the required certificate** — you hold a copy whose value calls for a certificate it
+  does not have;
+- **missing** — nothing in the collection fills the position. A copy in a condition the goal's
+  priorities leave out does not fill it.
+
+A position is read from its best copy, and a copy with the certificate asked for always ranks above
+one without. Click a figure to open the Stamps list narrowed to exactly those stamps; *of N
+positions* opens all of them. A paused goal keeps its figures here.
+
+## Narrowing a list to a goal
+
+Copies, Stamps, Issues and Completeness have a **Goal** choice at the top of the area panel, shown
+once you have a goal. Pick a goal, and optionally a status — *Any status*, *Missing*, *Below the
+line*, *Without the required certificate*, *Fine*:
+
+- **Stamps** lists the goal's positions with that status.
+- **Issues** lists the issues that hold one of them.
+- **Copies** lists the copies of those stamps, a variant's copy included when it fills the
+  position. The other filters keep working: add *In collection* to see the copies the goal reads,
+  or leave it off to find a copy in stock for a missing position.
+- **Completeness** counts only the checklists the goal counts, and on them only those positions.
+  The goal's own choice of basic and specialised checklists is used here, whatever the *Show
+  specialised checklists* switch says; which copies count is still the screen's conditions and
+  chips.
+
+The figures on the board and these lists are one reading, so a figure of 14 opens 14 stamps. The
+choice lives in the address like area and year, is not saved in a filter preset, and is not
+carried from one list to the next. Area and years narrow further beside it.
+
+## The goal mark
+
+Beside the want chip, a stamp or copy that a goal covers carries a **goal mark**: *Fine*, *Below
+line*, *No cert.* or *Missing* — the worst of its goals when several cover it, with `+1` for each
+further goal. It appears on the Stamps list, in the issue tree, on the Copies list and on the
+stamp's and the copy's pages. A stamp no goal has a position for carries no mark, and a collection
+without goals shows none anywhere.
+
+Hover it for each goal's say: the copy that serves the goal, the tier it holds in the goal's
+condition priorities, what would be better (for a missing stamp, what the goal is looking for), and
+what the goal's certificate rule asks at this value. On a copy's row the mark is ringed when **that
+copy** is the one the goal reads; otherwise the panel names the copy that is. Clicking the mark
+opens the goal's stamps with that status in a new tab.
+
+The goal mark and the want chip are separate on purpose: goals do not read your want list, and
+neither figure is added to the other.

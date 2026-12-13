@@ -1,6 +1,8 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { prisma } from "./db";
+import { goalFilterChecklistMembers } from "./collecting-goal-filter";
+import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { COUNTED_COPY_WHERE } from "./checklist-completeness";
 import { loadChecklistVariantRollup, rollUpCounts } from "./checklist-variant-rollup";
 import { asChecklistKind, shownChecklistWhere, type ChecklistKind } from "./checklist-kind";
@@ -43,6 +45,13 @@ export interface CompletenessScope {
   dispositions: CompletenessDispositionChip[];
   /** Whether specialised checklists are counted too (#1617). */
   includeSpecialised: boolean;
+  /**
+   * The Goal filter (#3128): only the checklists the goal counts, and on each only the members
+   * that are positions of the goal reading the chosen status. **The goal's own kinds decide which
+   * checklists**, not {@link includeSpecialised} — a goal never reads the per-browser switch — and
+   * which copies count stays the screen's own choice of conditions and chips.
+   */
+  goal?: GoalFilter;
 }
 
 /** One incomplete checklist, as the screen lists it. */
@@ -72,10 +81,11 @@ export async function getCompletenessReport(
 ): Promise<CompletenessReport> {
   await assertCollectionOwner(ownerId, collectionId);
 
+  const kept = await goalFilterChecklistMembers(collectionId, scope.goal);
   const checklists = await prisma.checklist.findMany({
     where: {
       collectionId,
-      ...shownChecklistWhere(scope.includeSpecialised),
+      ...(kept ? { id: { in: [...kept.keys()] } } : shownChecklistWhere(scope.includeSpecialised)),
       issueId: { not: null },
       issue: issueWhere(scope),
     },
@@ -95,7 +105,16 @@ export async function getCompletenessReport(
 
   const rows = checklists.flatMap((c) => {
     if (!c.issue) return [];
-    const members = new Set(c.stamps.map((s) => s.stampId));
+    // Under a Goal filter only the positions it keeps are counted. What is held is still worked out
+    // over the whole membership first — which member a variant's copy fills is the checklist's
+    // question (#661) — and narrowed afterwards, as the goal itself reads it.
+    const keptHere = kept?.get(c.id);
+    const members = new Set(
+      c.stamps.map((s) => s.stampId).filter((id) => !keptHere || keptHere.has(id))
+    );
+    const heldHere = held.get(c.id);
+    let owned = 0;
+    for (const id of heldHere ?? []) if (members.has(id)) owned += 1;
     return [
       {
         checklistId: c.id,
@@ -105,7 +124,7 @@ export async function getCompletenessReport(
         issueNo: c.issue.issueNo,
         issueName: c.issue.name,
         issueYear: c.issue.year,
-        owned: held.get(c.id)?.size ?? 0,
+        owned,
         requiredCount: members.size,
       },
     ];
@@ -122,7 +141,7 @@ export async function getChecklistMissingStamps(
   ownerId: string,
   collectionId: string,
   checklistId: string,
-  scope: Pick<CompletenessScope, "conditionIds" | "dispositions">
+  scope: Pick<CompletenessScope, "conditionIds" | "dispositions" | "goal">
 ): Promise<string[]> {
   await assertCollectionOwner(ownerId, collectionId);
   const checklist = await prisma.checklist.findFirst({
@@ -155,7 +174,11 @@ export async function getChecklistMissingStamps(
         scope
       )
     ).get(checklistId) ?? new Set<string>();
-  const missing = checklist.stamps.filter((s) => !held.has(s.stampId));
+  // Under a Goal filter (#3128), only the positions it keeps on this checklist.
+  const kept = (await goalFilterChecklistMembers(collectionId, scope.goal))?.get(checklistId);
+  const missing = checklist.stamps.filter(
+    (s) => !held.has(s.stampId) && (!scope.goal || (kept?.has(s.stampId) ?? false))
+  );
   if (missing.length === 0) return [];
 
   const [areas, prefixByIssue] = await Promise.all([

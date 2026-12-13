@@ -43,6 +43,7 @@ import { buildLocationTree } from "@/app/location-tree-select";
 import { ConfirmDialog } from "@/app/dialog-shell";
 import { ListFilterSidebar } from "@/app/c/[collectionSlug]/shared/list-filter-sidebar";
 import { useListAreaYearFilter } from "@/app/c/[collectionSlug]/shared/use-list-area-year-filter";
+import { useGoalFilter } from "@/app/c/[collectionSlug]/goals/goal-filter-control";
 import { usePersistedCollectionValue } from "@/app/c/[collectionSlug]/shared/use-persisted-collection-value";
 import { usePersistedFilterParams } from "@/app/c/[collectionSlug]/shared/use-persisted-filter-params";
 import { resolveAreaFilterIds } from "@/app/c/[collectionSlug]/shared/area-helpers";
@@ -379,6 +380,8 @@ export function InventoryListPanel({
   // it names something rather than dropping it as an area the collection does not have.
   const railAreas = useMemo(() => [...areas, { id: NO_AREA }], [areas]);
   const { filterAreaId, year: railYear } = useListAreaYearFilter(collectionId, railAreas);
+  // The Goal filter (#3128): in the address beside area and year, never remembered.
+  const { goal } = useGoalFilter(collectionId);
   // A decade (#1401): the collection structure screen opens the year dimension by decade, and its
   // count links here narrowed to the same ten years. Its own parameter rather than a spelling of the
   // shared `year`, which the Stamps and Wants lists read from the same memory and could not honour;
@@ -644,6 +647,7 @@ export function InventoryListPanel({
       locationId: locationId || undefined,
       locationExact: locationId && !includeSubLocations ? true : undefined,
       year: issueId ? undefined : year || undefined,
+      goal,
       inCollection: activeDispositions.has("inCollection") || undefined,
       forSale: activeDispositions.has("forSale") || undefined,
       forTrade: activeDispositions.has("forTrade") || undefined,
@@ -665,7 +669,7 @@ export function InventoryListPanel({
       sortBy,
       sortDir,
     }),
-    [filterAreaIds, issueId, search, parsedCatalog, sentCatalogScope, narrowedSearchFields, conditionIds, certificateStatusIds, formatIds, subtypeIds, issueFormatIds, tagIds, tagMode, faultIds, locationId, includeSubLocations, year, activeDispositions, noPhotos, withPhotos, missingCatalogValue, variantToSettle, toReview, notOnOpenOffer, notOfferedPlatformId, excludedPlatformId, deliveryStates, includeGone, includeDisposed, multiStamp, complete, held, heldAxes, sortBy, sortDir]
+    [goal, filterAreaIds, issueId, search, parsedCatalog, sentCatalogScope, narrowedSearchFields, conditionIds, certificateStatusIds, formatIds, subtypeIds, issueFormatIds, tagIds, tagMode, faultIds, locationId, includeSubLocations, year, activeDispositions, noPhotos, withPhotos, missingCatalogValue, variantToSettle, toReview, notOnOpenOffer, notOfferedPlatformId, excludedPlatformId, deliveryStates, includeGone, includeDisposed, multiStamp, complete, held, heldAxes, sortBy, sortDir]
   );
 
   const yearFacetFilters: InventoryYearFacetFilters = useMemo(
@@ -687,6 +691,7 @@ export function InventoryListPanel({
       faultIds: faultIds.length > 0 ? faultIds : undefined,
       locationId: locationId || undefined,
       locationExact: locationId && !includeSubLocations ? true : undefined,
+      goal,
       inCollection: activeDispositions.has("inCollection") || undefined,
       forSale: activeDispositions.has("forSale") || undefined,
       forTrade: activeDispositions.has("forTrade") || undefined,
@@ -706,7 +711,7 @@ export function InventoryListPanel({
       held,
       heldAxes,
     }),
-    [filterAreaIds, search, parsedCatalog, sentCatalogScope, narrowedSearchFields, conditionIds, certificateStatusIds, formatIds, subtypeIds, issueFormatIds, tagIds, tagMode, faultIds, locationId, includeSubLocations, activeDispositions, noPhotos, withPhotos, missingCatalogValue, variantToSettle, toReview, notOnOpenOffer, notOfferedPlatformId, excludedPlatformId, deliveryStates, includeGone, includeDisposed, multiStamp, complete, held, heldAxes]
+    [goal, filterAreaIds, search, parsedCatalog, sentCatalogScope, narrowedSearchFields, conditionIds, certificateStatusIds, formatIds, subtypeIds, issueFormatIds, tagIds, tagMode, faultIds, locationId, includeSubLocations, activeDispositions, noPhotos, withPhotos, missingCatalogValue, variantToSettle, toReview, notOnOpenOffer, notOfferedPlatformId, excludedPlatformId, deliveryStates, includeGone, includeDisposed, multiStamp, complete, held, heldAxes]
   );
 
   const { data: yearFacets, isLoading: yearsLoading } = useItemYears(
@@ -1509,6 +1514,7 @@ export function InventoryListPanel({
         }}
       >
         <ListFilterSidebar
+          goalFilterCollectionId={collectionId}
           areas={areas}
           filterAreaId={filterAreaId}
           onNavigateArea={handleNavigateFilter}

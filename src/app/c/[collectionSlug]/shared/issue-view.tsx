@@ -32,6 +32,7 @@ import { ColnectChip, colnectSearchQueryFor } from "./colnect-chip";
 import { SubtypeChip } from "./subtype-chip";
 import { CopyCountBadge } from "./copy-count-badge";
 import { WantChip } from "@/app/c/[collectionSlug]/wants/want-chip";
+import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
 import { TagChips } from "./tag-chip";
 import { FilterChip } from "./filter-chip";
 import { filterStampTreeBy, filterStampTreeByChecklists } from "@/lib/stamp-tree-filter";
@@ -416,6 +417,9 @@ export function StampDetailLine({
       {/* Beside the copies held: what the collection has of this stamp, and what it is still
           after (#532). */}
       <WantChip collectionId={collectionId} wants={node.wants} />
+      {/* Where the stamp stands in the collecting goals (#3128) — beside the want chip, never
+          summed with it. */}
+      <GoalMark collectionId={collectionId} stampId={node.stampId} />
       {/* The collector's own labels on this stamp (#152) — its own rows, never the issue's and
           never its parent's. */}
       <TagChips tags={node.tags} />

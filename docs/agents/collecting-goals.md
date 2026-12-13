@@ -33,6 +33,7 @@ Each rule has one pure module (no Prisma, `test:unit`); a screen calls it and ne
 | Scope: lines, *except* lines, years, which checklist kinds apply to a stamp | `collecting-goal-scope-rules.ts` |
 | Positions: what a goal consists of, which a copy answers, the finest | `collecting-goal-position-rules.ts` |
 | Judging: the certificate step then the tier, a position's status, comparing two copies, *keep this one* | `collecting-goal-judging-rules.ts` |
+| The mark of a position (the copy serving it, the tier held, what would be better), the board's figures, the Goal filter's status choice and its URL parameters | `collecting-goal-mark-rules.ts` |
 
 Storage is `condition-presets.ts` and `collecting-goals.ts` (owner-checked, a name clash and a
 preset in use are their own errors); the server actions are `actions/condition-presets.ts` and
@@ -179,3 +180,54 @@ Paused goals are left out of the first two unless `includePaused` is passed.
   goal's scope and answers no goal's position — paused goals included; null with no goal. Shown on
   the Goals screen as a count with a link to the copies in the collection.
 
+## The board, the Goal filter and the goal mark (#3128)
+
+One reading three ways: all three are `positionStatus` over the same copies filed by the same
+rule (`readGoalsWhole` / `readGoalsForStamps`), so a figure and the list it opens agree **by
+construction**. Do not compute a status anywhere else.
+
+- **The board** — `getGoalBoard` (every goal, paused included, the copies read once for all):
+  positions and the four figures (`boardCounts`). Drawn on each row of the Goals screen
+  (`GoalBoardFigures`, `goals/goals-panel.tsx`); a figure links to the Stamps list with
+  `goalListHref`, which sets area and year to `all` outright — the lists remember the last area
+  and year, and a figure counted over the whole goal must open the whole goal.
+- **The Goal filter** — `goal` and `goalStatus` in the address (`GOAL_PARAM`,
+  `GOAL_STATUS_PARAM`, `readGoalFilter`), beside the rail's area and year and, like them, not part
+  of a saved filter preset (#2535). **Not remembered** between lists. The control heads the area
+  panel (`goals/goal-filter-control.tsx`, `ListFilterSidebar`'s `goalFilterCollectionId`) and is
+  absent while the collection has no goal.
+  - **Resolved inside each read, never by a route**: `collecting-goal-filter.ts` turns the filter
+    into stamp ids — `withGoalStamps` in `stamps.ts` and `issues.ts`, `withGoalFilter` (first of
+    `withDerivedFilters`) in `items.ts`, `goalFilterChecklistMembers` in `completeness-screen.ts`
+    — so rows, counts, facets and select-all narrow identically. It loads
+    `collecting-goal-reads.ts` **on demand** (`await import`): that module reads through
+    `stamps.ts`, `pricing.ts` and `replacements.ts`, and a static import from the lists' modules
+    would close the circle at module load.
+  - **Stamps**: the positions. **Issues**: issues holding one, as a member or on a checklist of
+    their own. **Copies**: the copies of the stamps that fill a kept position — the position and
+    the variants under it whose copy answers it (`goalFilterCopyStampIds`) — a narrowing by the
+    copy's stamp, so every other filter keeps working beside it (*In collection* gives the copies
+    the goal reads). **Completeness**: only the checklists the goal counts and on each only the
+    kept positions; **the goal's kinds decide, not the specialised switch**, and which copies count
+    stays the screen's own conditions and chips — held is worked out over the whole membership
+    first (#661) and narrowed afterwards.
+  - A goal of another collection, or one deleted since the link was made, keeps **nothing**; it
+    never falls back to every stamp. A paused goal still answers.
+  - Known limit: the filter is an id list in `IN (…)`. A goal of tens of thousands of positions
+    under *any* or *missing* is a large list; if that becomes slow, move the scope predicate into
+    SQL rather than adding a cache.
+- **The goal mark** — `GoalMark` (`goals/goal-mark.tsx`), drawn **beside** `WantChip` and never
+  merged or summed with it: Stamps rows, the issue tree, Copies rows and duplicate stacks, the
+  stamp's and the copy's pages. `getGoalMarks` reads active goals only, per stamp at the **finest**
+  position its copy answers; `goalMarkReading` gives the status, the serving copy (`servingCopy`:
+  standing, then tier, then the oldest; every format together), the tier, what would be better and
+  the certificate requirement at this value.
+  - **One read for the rows on screen**: the component's loader gathers the stamps asked for
+    within `GATHER_MS` into one `getGoalMarksAction` call. Never add a per-row read, and do not
+    put the mark into the lists' own row reads — a list without goals must cost what it did.
+  - Keyed under `["inventory", collectionId, "goal-marks", …]`, so whatever refreshes the Copies
+    list refreshes the marks; the goals query's `dataUpdatedAt` is in the key, so an edited goal
+    does too. With no active goal nothing is asked.
+  - On a copy's row pass `itemId`: the chip is ringed when that copy is the one serving a goal.
+  - New surfaces that list stamps or copies (the phone #3129, auction and trade lines #3130, the
+    extension #3131) reuse `GoalMark` / `getGoalMarks`; they do not restate the reading.

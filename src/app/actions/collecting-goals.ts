@@ -19,8 +19,12 @@ import {
 } from "@/lib/collecting-goals";
 import {
   countCollectionCopiesOutsideGoals,
+  getGoalBoard,
+  getGoalMarks,
   getGoalScopeCounters,
   getIntakeGoalHints,
+  type GoalBoardRow,
+  type GoalMarks,
   type GoalScopeCounters,
   type IntakeGoalHints,
 } from "@/lib/collecting-goal-reads";
@@ -243,4 +247,23 @@ export async function getStackGoalBestsAction(
 ): Promise<Record<string, StackGoalBest[]>> {
   const session = await getSession();
   return getStackGoalBests(session.user.id, collectionId, stacks);
+}
+
+/** The goal board (#3128): each goal's four figures over its positions. */
+export async function getGoalBoardAction(collectionId: string): Promise<GoalBoardRow[]> {
+  const session = await getSession();
+  return getGoalBoard(session.user.id, collectionId);
+}
+
+/** How many stamps one call of {@link getGoalMarksAction} reads — a page of rows and its variants. */
+const GOAL_MARKS_LIMIT = 2000;
+
+/**
+ * The goal marks of the stamps on screen (#3128) — one batched read for all of them, asked by the
+ * rows' shared loader (`goal-mark.tsx`), never one per row.
+ */
+export async function getGoalMarksAction(collectionId: string, stampIds: string[]): Promise<GoalMarks> {
+  const session = await getSession();
+  const ids = [...new Set(stampIds.filter((id) => typeof id === "string" && id !== ""))];
+  return getGoalMarks(session.user.id, collectionId, ids.slice(0, GOAL_MARKS_LIMIT));
 }

@@ -63,6 +63,7 @@ import {
 } from "@/app/c/[collectionSlug]/shared/dictionary-chip";
 import { ROW_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
 import { WantChip } from "@/app/c/[collectionSlug]/wants/want-chip";
+import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
 import { buildAreaPath } from "@/app/c/[collectionSlug]/shared/area-helpers";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
 import { buildLocationPath } from "@/app/c/[collectionSlug]/shared/location-helpers";
@@ -1097,6 +1098,9 @@ export function InventoryItemRow({
                   formatId: item.formatId,
                 }}
               />
+              {/* Where the stamp stands in the collecting goals, ringed when **this copy** is the
+                  one a goal reads (#3128) — beside the want chip, never summed with it. */}
+              <GoalMark collectionId={collectionId} stampId={item.stampId} itemId={item.id} />
               {!hasCatalog && !item.stampName && (
                 <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>(stamp)</span>
               )}

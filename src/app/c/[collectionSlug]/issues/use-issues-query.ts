@@ -10,6 +10,7 @@ import { CATALOG_SCOPE_PARAM } from "@/lib/catalog-search-scope";
 import type { IssueListItem, IssueSortBy, StampNodeData, YearFacet } from "@/lib/issues";
 import type { AreaFacet } from "@/lib/area-facets";
 import { appendTagFilterParams, type TagFilterOpts } from "@/lib/tag-filter";
+import { appendGoalFilterParams, type GoalFilter } from "@/lib/collecting-goal-mark-rules";
 import { appendIssueFormatParam } from "@/lib/issue-format-filter";
 import { SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
 import type { IssueSearchField } from "@/lib/issue-search-fields";
@@ -47,6 +48,8 @@ export interface IssueListFilters extends IssueListScope {
 
 /** Filters that affect the year facet counts (everything except year itself). */
 export interface IssueYearFacetFilters extends TagFilterOpts {
+  /** The Goal filter (#3128), beside area and years. */
+  goal?: GoalFilter;
   /** The issue format filter (#2440): issues holding a stamp in one of these. */
   issueFormatIds?: string[];
   areaIds?: string[];
@@ -63,6 +66,8 @@ export interface IssueYearFacetFilters extends TagFilterOpts {
 /** Filters that affect the area facet counts (#843) — everything except the area selection itself,
  *  which is why `year` is in here and out of {@link IssueYearFacetFilters}. */
 export interface IssueAreaFacetFilters extends TagFilterOpts {
+  /** The Goal filter (#3128), beside area and years. */
+  goal?: GoalFilter;
   /** The issue format filter (#2440): issues holding a stamp in one of these. */
   issueFormatIds?: string[];
   search?: string;
@@ -162,6 +167,7 @@ export function useIssueYears(
       if (filters.catalogNumber) params.set("catalogNumber", filters.catalogNumber);
       if (filters.catalogScope) params.set(CATALOG_SCOPE_PARAM, filters.catalogScope.join(","));
       appendTagFilterParams(params, filters);
+      if (filters.goal) appendGoalFilterParams(params, filters.goal);
       appendIssueFormatParam(params, filters.issueFormatIds);
       const res = await fetch(
         `/api/collections/${collectionId}/issues/years?${params.toString()}`
@@ -191,6 +197,7 @@ export function useIssueAreaFacets(
       if (filters.catalogNumber) params.set("catalogNumber", filters.catalogNumber);
       if (filters.catalogScope) params.set(CATALOG_SCOPE_PARAM, filters.catalogScope.join(","));
       appendTagFilterParams(params, filters);
+      if (filters.goal) appendGoalFilterParams(params, filters.goal);
       appendIssueFormatParam(params, filters.issueFormatIds);
       if (filters.year) params.set("year", filters.year);
       const res = await fetch(

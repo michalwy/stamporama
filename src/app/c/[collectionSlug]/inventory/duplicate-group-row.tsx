@@ -18,6 +18,7 @@ import {
 } from "@/app/c/[collectionSlug]/shared/colnect-chip";
 import { SubtypeChip } from "@/app/c/[collectionSlug]/shared/subtype-chip";
 import { WantChip } from "@/app/c/[collectionSlug]/wants/want-chip";
+import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
 import { buildAreaPath } from "@/app/c/[collectionSlug]/shared/area-helpers";
 import {
   InventoryCopyList,
@@ -317,6 +318,9 @@ export function DuplicateGroupRow({
                   : undefined
               }
             />
+            {/* Where the stamp stands in the collecting goals (#3128) — the stack's stamp, not one
+                copy of it: the rows inside say which copy a goal reads. */}
+            <GoalMark collectionId={collectionId} stampId={group.stampId} />
             {group.unknownVariant && (
               <Tooltip content="These copies link to the base stamp; the specific variant is unknown.">
                 <span

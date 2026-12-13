@@ -1,5 +1,6 @@
 "use client";
 
+import { appendGoalFilterParams, type GoalFilter } from "@/lib/collecting-goal-mark-rules";
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CATALOG_SCOPE_PARAM } from "@/lib/catalog-search-scope";
 import { useCatalogSearchScope } from "@/app/c/[collectionSlug]/shared/catalog-search-scope";
@@ -59,6 +60,9 @@ interface IssueGroupsPage {
 }
 
 export interface InventoryItemFilters extends TagFilterOpts, FaultFilterOpts {
+  /** The Goal filter (#3128), beside area and years: the copies of the stamps filling a position
+   *  of this goal that reads this status. */
+  goal?: GoalFilter;
   /** The conditions in scope (#425) — an OR, absent meaning every condition. A list because the
    * filter is a multi-select; a duplicate group addressing its members passes the single condition
    * it grouped on through the same field. */
@@ -172,6 +176,8 @@ export interface InventoryItemFilters extends TagFilterOpts, FaultFilterOpts {
 
 /** Filters that affect the year facet counts (everything except year itself). */
 export interface InventoryYearFacetFilters extends TagFilterOpts, FaultFilterOpts {
+  /** The Goal filter (#3128), beside area and years. */
+  goal?: GoalFilter;
   conditionIds?: string[];
   certificateStatusIds?: string[];
   formatIds?: string[];
@@ -291,6 +297,7 @@ export function itemFilterParams(filters: InventoryItemFilters): URLSearchParams
   if (filters.locationRef) params.set("locationRef", filters.locationRef);
   if (filters.year) params.set("year", filters.year);
   if (filters.inCollection) params.set("inCollection", "true");
+  if (filters.goal) appendGoalFilterParams(params, filters.goal);
   if (filters.forSale) params.set("forSale", "true");
   if (filters.forTrade) params.set("forTrade", "true");
   if (filters.noPhotos) params.set("noPhotos", "true");
@@ -578,6 +585,7 @@ export function useHoldingsValuation(
 ) {
   return useQuery<HoldingsSummary>({
     queryKey: ["inventory", collectionId, "valuation", {
+      goal: filters.goal,
       conditionIds: filters.conditionIds,
       certificateStatusIds: filters.certificateStatusIds,
       formatIds: filters.formatIds,
@@ -638,6 +646,7 @@ export function useHoldingsValuation(
       if (filters.locationExact) params.set("locationExact", "true");
       if (filters.year) params.set("year", filters.year);
       if (filters.inCollection) params.set("inCollection", "true");
+  if (filters.goal) appendGoalFilterParams(params, filters.goal);
       if (filters.forSale) params.set("forSale", "true");
       if (filters.forTrade) params.set("forTrade", "true");
       if (filters.noPhotos) params.set("noPhotos", "true");
@@ -700,6 +709,7 @@ export function useItemYears(
       if (filters.locationId) params.set("locationId", filters.locationId);
       if (filters.locationExact) params.set("locationExact", "true");
       if (filters.inCollection) params.set("inCollection", "true");
+  if (filters.goal) appendGoalFilterParams(params, filters.goal);
       if (filters.forSale) params.set("forSale", "true");
       if (filters.forTrade) params.set("forTrade", "true");
       if (filters.noPhotos) params.set("noPhotos", "true");

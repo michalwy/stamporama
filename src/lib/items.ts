@@ -7,6 +7,8 @@ import {
 } from "./piece-valuation";
 import { catalogVendorWhere } from "./catalog-search-scope";
 import "server-only";
+import { goalFilterCopyStamps } from "./collecting-goal-filter";
+import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import type { ApiReviewMark, StoredApiReview } from "./auction-review";
 import { readCopyApiReview } from "./copy-review";
@@ -1194,6 +1196,11 @@ const FIRST_ISSUE_MEMBERSHIP = { orderBy: { issueId: "asc" }, take: 1 } as const
 export type ItemSortBy = CopyListSortKey;
 
 export interface ItemListFiltersPaginated extends Omit<ItemListFilters, "conditionId"> {
+  /** The Goal filter (#3128): only the copies of the stamps that fill a position of this goal
+   *  reading this status — the position itself and the variants under it. A narrowing by the copy's
+   *  stamp, like area and years, so every other filter keeps working beside it; resolved inside the
+   *  reads ({@link withDerivedFilters}), so the list, its counts, the facets and select-all agree. */
+  goal?: GoalFilter;
   /** Restrict to copies in any of these conditions (#425) — an **OR**, empty/absent meaning every
    *  condition. A list rather than the single id the axis used to carry, because the question the
    *  Copies list asks of it is routinely "the mint grades" rather than one grade; a duplicate group
@@ -1896,9 +1903,34 @@ async function withDerivedFilters(
     await withHeldFilter(
       collectionId,
       filters,
-      await withValuationFilter(collectionId, filters, baseWhere)
+      await withValuationFilter(
+        collectionId,
+        filters,
+        await withGoalFilter(collectionId, filters, baseWhere)
+      )
     )
   );
+}
+
+/**
+ * The Goal filter's narrowing (#3128): of the copies `where` lets through, those of the stamps that
+ * fill a position the filter keeps. Returns `where` untouched when the filter is off.
+ *
+ * It comes **first** of the derived filters, being a narrowing by the copy's stamp like the area
+ * and years it sits beside: *Held* and *Complete* are then judged over the goal's copies. A copy
+ * whose candidates span variant trees is certainly none of them (#1651) and no goal reads it, so
+ * it is left out as the filters naming a stamp leave it out.
+ */
+async function withGoalFilter(
+  collectionId: string,
+  filters: Pick<ItemListFiltersPaginated, "goal">,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  where: any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<any> {
+  const stampIds = await goalFilterCopyStamps(collectionId, filters.goal);
+  if (!stampIds) return where;
+  return { AND: [where, { stampId: { in: stampIds } }, NOT_ACROSS_TREES] };
 }
 
 /**
@@ -1931,7 +1963,11 @@ async function withHeldFilter(
     ? await withValuationFilter(
         collectionId,
         scope,
-        buildItemWhere(collectionId, scope, await resolveLocationScope(collectionId, scope))
+        await withGoalFilter(
+          collectionId,
+          scope,
+          buildItemWhere(collectionId, scope, await resolveLocationScope(collectionId, scope))
+        )
       )
     : where;
   const counted = await prisma.item.findMany({

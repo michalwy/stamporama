@@ -39,6 +39,10 @@ import { generatedAmount, roundAmount } from "@/lib/decimal-input";
 import { AREA_FILTER_PARAM, YEAR_FILTER_PARAM } from "@/lib/list-area-year-filter";
 import { buildAreaPath, flattenAreaTree } from "@/app/c/[collectionSlug]/shared/area-helpers";
 import { exactCopiesListHref } from "@/app/c/[collectionSlug]/inventory/copies-list-filters";
+import type { GoalBoardRow } from "@/lib/collecting-goal-reads";
+import type { PositionStatus } from "@/lib/collecting-goal-judging-rules";
+import { goalListHref } from "@/lib/collecting-goal-mark-rules";
+import { GOAL_STATUS_TONE } from "./goal-mark";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/shared/use-certificate-statuses";
@@ -165,6 +169,16 @@ function Goals({ collectionId, collectionSlug, baseCurrency, areas }: GoalsPanel
     },
   });
 
+  // The board (#3128): each goal's four figures. Keyed under the goals too.
+  const { data: board } = useQuery<GoalBoardRow[]>({
+    queryKey: [...collectingGoalsKey(collectionId), "board"],
+    queryFn: async () => {
+      const { getGoalBoardAction } = await import("@/app/actions/collecting-goals");
+      return getGoalBoardAction(collectionId);
+    },
+  });
+  const boardOf = (goalId: string) => board?.find((row) => row.goalId === goalId);
+
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: collectingGoalsKey(collectionId) });
     // A preset's row counts the goals that name it, and refuses its delete by them.
@@ -263,6 +277,11 @@ function Goals({ collectionId, collectionSlug, baseCurrency, areas }: GoalsPanel
                     <span style={{ ...MUTED, display: "block" }}>
                       {ladderSummary(goal.ladder, statusName, amount)}
                     </span>
+                    <GoalBoardFigures
+                      collectionSlug={collectionSlug}
+                      goalId={goal.id}
+                      row={boardOf(goal.id)}
+                    />
                   </span>
                   {goal.paused && <RowTag>Paused</RowTag>}
                 </ListRow>
@@ -342,6 +361,89 @@ function Goals({ collectionId, collectionSlug, baseCurrency, areas }: GoalsPanel
         }
       />
     </>
+  );
+}
+
+// ── The board ────────────────────────────────────────────────────────────────
+
+/** The board's figures in the order a goal is read: what is done, what is held and could be better,
+ *  what is held without its certificate, what is not held. */
+const BOARD_ORDER: readonly PositionStatus[] = ["fine", "below_line", "without_certificate", "missing"];
+
+const BOARD_LABEL: Record<PositionStatus, string> = {
+  fine: "fine",
+  below_line: "below the line",
+  without_certificate: "without the required certificate",
+  missing: "missing",
+};
+
+/**
+ * **A goal's four figures** (#3128) — how many of its positions read *fine*, *below the line*,
+ * *without the required certificate* and *missing* — each a link to the Stamps list narrowed to
+ * that goal and status, which is counted by the same reading and so lists exactly that many stamps.
+ *
+ * Nothing while the figures load, and a plain sentence for a goal with no position at all: a goal
+ * whose scope no counted checklist reaches has nothing to measure, which is worth saying.
+ */
+function GoalBoardFigures({
+  collectionSlug,
+  goalId,
+  row,
+}: {
+  collectionSlug: string;
+  goalId: string;
+  row: GoalBoardRow | undefined;
+}) {
+  if (!row) return null;
+  if (row.positions === 0) {
+    return (
+      <span style={{ ...MUTED, display: "block", marginTop: "0.25rem" }}>
+        No positions yet: no counted checklist names a stamp in this scope.
+      </span>
+    );
+  }
+  return (
+    <span
+      data-testid="goal-board"
+      style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.375rem" }}
+    >
+      {BOARD_ORDER.map((status) => {
+        const tone = GOAL_STATUS_TONE[status];
+        return (
+          <Link
+            key={status}
+            href={goalListHref(`/c/${collectionSlug}/stamps`, { goalId, status })}
+            data-goal-status={status}
+            aria-label={`${row.counts[status]} ${BOARD_LABEL[status]} — open these stamps`}
+            // The row around this selects the goal on a click of its own.
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              display: "inline-flex",
+              alignItems: "baseline",
+              gap: "0.25rem",
+              padding: "0.05rem 0.4rem",
+              borderRadius: "0.3rem",
+              border: `1px ${status === "missing" ? "dashed" : "solid"} ${tone.border}`,
+              background: tone.background,
+              color: tone.color,
+              fontSize: "0.75rem",
+              textDecoration: "none",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <strong style={{ fontVariantNumeric: "tabular-nums" }}>{row.counts[status]}</strong>
+            {BOARD_LABEL[status]}
+          </Link>
+        );
+      })}
+      <Link
+        href={goalListHref(`/c/${collectionSlug}/stamps`, { goalId, status: "any" })}
+        onClick={(e) => e.stopPropagation()}
+        style={{ ...MUTED, alignSelf: "center", textDecoration: "none" }}
+      >
+        of {row.positions} {row.positions === 1 ? "position" : "positions"}
+      </Link>
+    </span>
   );
 }
 

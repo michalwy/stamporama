@@ -71,6 +71,9 @@ interface AreaFilterSidebarProps {
   filterAreaId: string | null;
   onNavigate: (areaId: string | null) => void;
   extraEntry?: AreaExtraEntry;
+  /** A control drawn at the head of the panel, above the area search — the list screens' Goal
+   *  filter (#3128), which narrows beside area and years and so sits with them. */
+  header?: React.ReactNode;
   /**
    * Per-area row counts (#843), each area's **own** rows — the roll-up onto parents happens here,
    * following the subtree-scope toggle. Counted against every filter on the screen except the area
@@ -106,6 +109,7 @@ export function AreaFilterSidebar({
   extraEntry,
   counts,
   quickAddCollectionId,
+  header,
 }: AreaFilterSidebarProps) {
   const router = useRouter();
   const [addingArea, setAddingArea] = useState(false);
@@ -257,6 +261,8 @@ export function AreaFilterSidebar({
         expandedWidth="22rem"
         subheader={
           areas.length > 0 ? (
+            <>
+            {header}
             <div
               style={{
                 padding: "0.4rem 0.75rem",
@@ -286,7 +292,10 @@ export function AreaFilterSidebar({
                 }}
               />
             </div>
-          ) : undefined
+            </>
+          ) : (
+            header
+          )
         }
         headerAction={
           quickAddCollectionId ? (

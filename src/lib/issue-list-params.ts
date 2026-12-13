@@ -1,5 +1,12 @@
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "./catalog-search-scope";
 import { readYearFilter } from "./list-area-year-filter";
+import {
+  appendGoalFilterParams,
+  GOAL_PARAM,
+  GOAL_STATUS_PARAM,
+  readGoalFilter,
+  type GoalFilter,
+} from "./collecting-goal-mark-rules";
 import { appendTagFilterParams, tagFilterFromParams, type TagFilterOpts } from "./tag-filter";
 import {
   appendIssueFormatParam,
@@ -37,6 +44,8 @@ export interface IssueListScope extends TagFilterOpts {
   issueFormatIds?: string[];
   /** One year, "none", or a span (#2258), as the year rail writes it. */
   year?: string;
+  /** The Goal filter (#3128), beside the rail's area and years. */
+  goal?: GoalFilter;
 }
 
 /** The narrowing read back, in the shape `IssueListFilterOpts` takes it. */
@@ -54,6 +63,7 @@ export interface IssueListScopeOpts extends TagFilterOpts {
   year?: number | "none";
   yearFrom?: number;
   yearTo?: number;
+  goal?: GoalFilter;
 }
 
 /** Writes the list's narrowing onto `params`. */
@@ -69,6 +79,7 @@ export function appendIssueListScopeParams(params: URLSearchParams, scope: Issue
   appendTagFilterParams(params, scope);
   appendIssueFormatParam(params, scope.issueFormatIds);
   if (scope.year) params.set("year", scope.year);
+  if (scope.goal) appendGoalFilterParams(params, scope.goal);
 }
 
 /** Reads the list's narrowing off a query string — the inverse of {@link appendIssueListScopeParams}. */
@@ -87,5 +98,6 @@ export function readIssueListScopeParams(sp: URLSearchParams): IssueListScopeOpt
     ...tagFilterFromParams(sp),
     issueFormatIds: parseIssueFormatIds(sp.get(ISSUE_FORMAT_FILTER_PARAM)),
     ...readYearFilter(sp.get("year")),
+    goal: readGoalFilter(sp.get(GOAL_PARAM), sp.get(GOAL_STATUS_PARAM)),
   };
 }
