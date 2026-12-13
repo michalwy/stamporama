@@ -50,8 +50,8 @@ import {
 //    on the page, as JSON in a hidden element, together with this instance's own origin and
 //    collection. The extension reads that on a toolbar-icon click (activeTab) and exchanges the code
 //    for a token, so nothing is ever typed. Because the payload is served by the instance, its
-//    `apiBaseUrl` is necessarily correct — which is also what tells a dev server apart from the
-//    Raspberry Pi without anyone having to remember which is which.
+//    `apiBaseUrl` is necessarily correct — which is also what tells a dev server apart from a
+//    production instance without anyone having to remember which is which.
 // 2. **A token by hand** — for a script, curl, or a browser without the extension.
 //
 // Since #707 a token also says **how far it reaches** (`read` / `read_write`) and **what it is

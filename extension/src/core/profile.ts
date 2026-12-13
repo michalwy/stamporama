@@ -1,6 +1,6 @@
 // Connection profiles (#251): the named Stamporama instances + collections this extension can talk
 // to, which one is active, and the token each authenticates with. The target is never inferred — a
-// dev server and the Raspberry Pi are driven from the same browser on the same colnect.com origin, so
+// dev server and a production instance are driven from the same browser on the same colnect.com origin, so
 // it has to be an explicit, visible choice.
 //
 // Stored in chrome.storage.local as two keys: the list and the active id. The id exists so renaming a
@@ -123,7 +123,7 @@ export function profileSubtitle(p: Profile): string {
 // ── Colours ──────────────────────────────────────────────────────────────────
 // Every profile carries a colour so the active target is recognisable at a glance — the point of the
 // always-visible badge is that PROD is unmistakable. The colour is *derived*, not configured: hashed
-// from the target (instance + collection), so the same Raspberry Pi always looks the same, and
+// from the target (instance + collection), so the same instance always looks the same, and
 // de-collided across the stored set so no two profiles share a colour.
 
 /** Hues far enough apart to tell apart at dot size. Red is left out: it would read as a warning. */

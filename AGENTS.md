@@ -98,14 +98,9 @@ wrong, and search it for the issue number the rule names (#2979). Do not restate
 
 ## Infrastructure changes
 
-Do not change hosting, DNS, access rules or the servers this app runs on yourself: the owner manages
-them in a separate private repository, `michalwy/homelab` (the owner, 2026-11-30). When this app
-needs such a change, open an issue there with the **"Infra request"** issue template (title prefix
-`[infra] `, label `infra-request`) — or, if you cannot reach that repository, report the request to
-the project conversation — and carry on with what you can do without it.
-Keep every detail in that issue, never in this public repository: no addresses, ports,
-hostnames, network layout or access details in code, docs, issues, pull requests or commit messages
-here. Never put secrets in the issue.
+Deployment and infrastructure are managed outside this repository; if a change needs
+infrastructure work (ports, environment variables, secrets, domains), describe it in the pull
+request and ask the maintainer (#3152).
 
 ## Topic Map
 
