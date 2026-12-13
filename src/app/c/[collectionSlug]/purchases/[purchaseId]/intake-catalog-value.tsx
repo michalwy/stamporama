@@ -364,6 +364,7 @@ export function IntakeCatalogValueField({
           values={onFile}
           previous={previous}
           primaryCatalogNameId={target.catalogNameId}
+          currentEditionYear={target.editionYear}
           currency={target.currency}
           subject={subject}
           conditionChosen={conditionId !== ""}
