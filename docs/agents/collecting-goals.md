@@ -123,3 +123,35 @@ Paused goals are left out of the first two unless `includePaused` is passed.
   react-query keys `collectingGoalsKey` / `conditionPresetsKey` — invalidate both after a write to
   either list: a goal's row names its preset and a preset's row counts its goals).
 - **The goal's checklist ticks never read the *Show specialised checklists* cookie** (ADR-0031 §11).
+
+## The hint at intake (#3126)
+
+- **One pure function decides it**: `goalHint` (`collecting-goal-hint-rules.ts`) over the rules of
+  #3124, for **one goal at the finest position** the stamp answers (`positionIds[0]`), and
+  `goalHintText` writes it. A screen draws the answer; it never restates an outcome. The table of
+  outcomes is in the tests, row by row (`tests/unit/collecting-goal-hint-rules.test.ts`).
+- **One read per step or run**: `getIntakeGoalHints(owner, collection, stampIds)` — the goals that
+  speak, each stamp's value **in every condition** (so the hint follows the pick without another
+  read), the catalogue's currency and rate (so a figure typed in the step counts before it is
+  saved), and the held copies of the position with `hasFaults`. Empty after one query when the
+  collection has no goal. Client side: `useIntakeGoalHints` (key `goalHintsKey`), drawn by
+  `IntakeGoalHintLines` (`purchases/[purchaseId]/intake-goal-hints.tsx`).
+- **What is compared**: the best held copy of the piece's own format (`bestCopy`); copies already
+  the old side of an open pair are not read at all; a copy another row of the pass replaces is
+  passed as `beingReplaced`; **the other rows of the same stamp already marked *In collection*
+  stand as held copies** with no `itemId` (the best of the batch), once they have a condition.
+- **The buttons are the form's own.** *To collection* turns the *In collection* chip on
+  (`toggleIdentifyDisposition`); *Replace #N* calls the form's `chooseReplaces` — the value the
+  *Replaces* button holds, written as the same pair on submit; with several replaceable copies it
+  opens that button's picker (`ReplacesButton.openSignal`); *Compare* opens the existing comparison.
+  *Replace* is offered only against a copy the picker offers (`replaceable`: a saved copy of the
+  very stamp in hand, and the form has a *Replaces* button) and only when the swap worsens no other
+  goal the stamp has a position in (`others`). ***Keep mine*** is the one write of its own:
+  `setItemKeepThisOneAction` on the held copy, then the hints are re-read.
+- **Nothing is written by a hint that is only shown**, the remembered disposition is not touched,
+  and wants are not read.
+- **The threshold value of the piece**: the figure typed in the step × the catalogue's rate while no
+  certificate is chosen (the field is the price *with* the chosen certificate otherwise), else the
+  value on file for the picked condition (`incomingThresholdValue`). A run row reads the value on
+  file.
+

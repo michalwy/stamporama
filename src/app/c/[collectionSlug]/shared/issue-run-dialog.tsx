@@ -107,6 +107,11 @@ import { HeldCopiesCompareDialog } from "@/app/c/[collectionSlug]/purchases/[pur
 import { compareLocation, entriesAsSummaries } from "@/lib/held-copies";
 import { buildLocationPath } from "@/lib/location-path";
 import { IntakeHoldingsLine } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-holdings-line";
+import {
+  IntakeGoalHintLines,
+  goalsAskCertificate,
+  useIntakeGoalHints,
+} from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-goal-hints";
 import { ReplacesButton } from "@/app/c/[collectionSlug]/inventory/replacements/replaces-field";
 import { REPLACING_DISPOSITION } from "@/lib/replacement-rules";
 import { CREATE_LINK_STYLE, ROW_CHIP } from "./chip-styles";
@@ -656,6 +661,33 @@ export function IssueRunDialog({
   const withoutCondition = assignments.filter(
     (_, i) => !resolved[i].conditionId,
   );
+  // What the collecting goals say about each row (#3126): **one read for the whole run**, worked
+  // out per row from its own answers. Nothing is read past one query while no goal covers a stamp.
+  const { data: goalHints } = useIntakeGoalHints(
+    collectionId,
+    assignments.flatMap((a) => (a.stampId ? [a.stampId] : [])),
+  );
+  const pieceFormat = (formatId: string) =>
+    formats.some((f) => f.id === formatId && f.pieceKind !== null);
+  /** A row as the hint reads it. The value a threshold is compared with is the one on file — a
+   *  figure typed in the row counts once it is saved. */
+  const hintFormOf = (i: number) => ({
+    conditionId: resolved[i].conditionId,
+    certificateStatusId: resolved[i].certificateStatusId,
+    formatId: resolved[i].formatId,
+    hasFaults: faultsOf(inRun[i]).length > 0,
+  });
+  // A goal asks some row for a certificate at its value: the run's certificate field is shown
+  // outright rather than folded under *More details* (this amends #3017).
+  const certificateAsked = assignments.some(
+    (a, i) =>
+      !pieceFormat(resolved[i].formatId) &&
+      goalsAskCertificate(goalHints, a.stampId, hintFormOf(i)),
+  );
+  /** The hint's *Replace…* on a row with several replaceable copies: that row's own picker. */
+  const [replacesOpenSignals, setReplacesOpenSignals] = useState<
+    ReadonlyMap<string, number>
+  >(new Map());
 
   // ── Catalogue values (#1220's scope change, #593's rules) ───────────────────────────────────
   /** The umbrellas the run lands on, each read as the variant grid's own subtree (#2161) — the tree
@@ -1538,6 +1570,7 @@ export function IssueRunDialog({
                   )
                 }
                 defaultOpen={runMoreDetails !== null}
+                forceOpen={certificateAsked}
                 gap="0.625rem"
               >
                 <div style={THREE_COLUMNS}>
@@ -2126,6 +2159,59 @@ export function IssueRunDialog({
                             onCompare={() => setComparingId(a.tileId)}
                             inRun
                           />
+                          {/* What the goals say about this row (#3126). Not for a format of a
+                              piece kind: a piece has no condition and fills no position. */}
+                          {!pieceFormat(d.formatId) && (
+                          <IntakeGoalHintLines
+                            collectionId={collectionId}
+                            hints={goalHints}
+                            stampId={a.stampId}
+                            conditions={conditions}
+                            form={hintFormOf(i)}
+                            // The other rows of the same stamp already going to the collection:
+                            // the best of the batch is what a row is compared with.
+                            batch={assignments.flatMap((other, j) =>
+                              j !== i &&
+                              other.stampId === a.stampId &&
+                              resolved[j].disposition.inCollection &&
+                              !pieceFormat(resolved[j].formatId)
+                                ? [hintFormOf(j)]
+                                : [],
+                            )}
+                            canReplace
+                            inCollection={d.disposition.inCollection}
+                            replacesItemId={replacesOf(a.tileId, a.stampId)}
+                            takenItemIds={assignments.flatMap((other, j) => {
+                              const taken =
+                                j !== i ? replacesOf(other.tileId, other.stampId) : null;
+                              return taken ? [taken] : [];
+                            })}
+                            inRun
+                            onToCollection={() =>
+                              setOwn(
+                                a.tileId,
+                                "disposition",
+                                toggleIdentifyDisposition(
+                                  d.disposition,
+                                  "inCollection",
+                                  true,
+                                ),
+                              )
+                            }
+                            onReplace={(itemId) =>
+                              chooseReplaces(a.tileId, a.stampId as string, itemId)
+                            }
+                            onChooseReplace={() =>
+                              setReplacesOpenSignals((prev) =>
+                                new Map(prev).set(
+                                  a.tileId,
+                                  (prev.get(a.tileId) ?? 0) + 1,
+                                ),
+                              )
+                            }
+                            onCompare={() => setComparingId(a.tileId)}
+                          />
+                          )}
                         </div>
                         <span
                           style={{
@@ -2160,6 +2246,7 @@ export function IssueRunDialog({
                             value={replacesOf(a.tileId, a.stampId)}
                             disabled={isPending}
                             tabIndex={-1}
+                            openSignal={replacesOpenSignals.get(a.tileId)}
                             onChange={(itemId) =>
                               chooseReplaces(
                                 a.tileId,

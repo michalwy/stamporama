@@ -323,10 +323,28 @@ export async function getGoalThresholdValues(
   collectionId: string,
   subjects: readonly ThresholdSubject[]
 ): Promise<Map<string, number | null>> {
+  return (await loadThresholdValues(ownerId, collectionId, subjects)).values;
+}
+
+/** The catalogue a stamp's threshold value is read from: its currency, and what one unit of it is
+ *  in the collection's base currency — null when the rate could not be had. */
+interface ThresholdCatalogue {
+  currency: string;
+  rate: number | null;
+}
+
+/** {@link getGoalThresholdValues}, with the catalogue each stamp's figures came from — what turns a
+ *  figure typed in the *Set condition* step into the same base-currency value before it is saved. */
+async function loadThresholdValues(
+  ownerId: string,
+  collectionId: string,
+  subjects: readonly ThresholdSubject[]
+): Promise<{ values: Map<string, number | null>; catalogues: Map<string, ThresholdCatalogue> }> {
   const values = new Map<string, number | null>();
+  const catalogues = new Map<string, ThresholdCatalogue>();
   const unique = new Map<string, ThresholdSubject>();
   for (const s of subjects) unique.set(thresholdKey(s.stampId, s.conditionId), s);
-  if (unique.size === 0) return values;
+  if (unique.size === 0) return { values, catalogues };
 
   const { catalogs, rows } = await getBulkQuickCatalogPriceContext(
     ownerId,
@@ -341,16 +359,18 @@ export async function getGoalThresholdValues(
     const catalogNameId = row.primaryCatalogNameId;
     const recorded = catalogNameId ? row.amounts[catalogNameId] : undefined;
     const currency = catalogNameId ? currencyOf.get(catalogNameId) : undefined;
-    // A mark (`-`, `?`) is the catalogue saying it gives no price: no value.
-    if (!recorded || !currency || !/^\d+(\.\d+)?$/.test(recorded)) continue;
+    if (!currency) continue;
     const rate = currency === baseCurrency ? 1 : (rates.get(currency) ?? null);
+    catalogues.set(row.stampId, { currency, rate });
+    // A mark (`-`, `?`) is the catalogue saying it gives no price: no value.
+    if (!recorded || !/^\d+(\.\d+)?$/.test(recorded)) continue;
     if (rate === null) continue;
     values.set(
       thresholdKey(row.stampId, row.conditionId),
       Math.round(Number(recorded) * rate * 100) / 100
     );
   }
-  return values;
+  return { values, catalogues };
 }
 
 // ── The copies held for a position ───────────────────────────────────────────
@@ -944,5 +964,136 @@ export async function getGoalScopeCounters(
         noYear: line.yearFrom === null && line.yearTo === null ? null : noYear,
       };
     }),
+  };
+}
+
+// ── What the intake hint reads (#3126) ───────────────────────────────────────
+
+/** A copy held for a position, as the intake hint compares the copy in hand with it. */
+export interface IntakeHintCopy {
+  itemId: string;
+  itemNo: number;
+  stampId: string;
+  conditionId: string | null;
+  certificateStatusId: string | null;
+  formatId: string | null;
+  keepThisOne: boolean;
+  candidateSet: boolean;
+  /** The value its own certificate requirement was read at; null is *not checked*. */
+  value: number | null;
+  hasFaults: boolean;
+}
+
+/** One stamp asked about, for the hints of every goal that has a position for it. */
+export interface IntakeHintStamp {
+  /** The stamp's threshold value by condition, in base currency; null is no price. Every condition
+   *  a copy can be in is here, so the hint follows the condition as it is picked. */
+  values: Record<string, number | null>;
+  /** The catalogue those values come from: its currency and one unit of it in base currency — so a
+   *  figure typed in the step counts before it is saved. Null with no primary catalogue. */
+  catalogue: { currency: string; rate: number | null } | null;
+  /** One entry per goal with a position a copy of this stamp answers, in the goals' own order. */
+  goals: {
+    goalId: string;
+    /** The finest position a copy of the stamp answers — where the hint is worked out. */
+    positionId: string;
+    /** The copies held for that position, oldest first. A copy being replaced is not among them. */
+    copies: IntakeHintCopy[];
+  }[];
+}
+
+/** Everything the intake hint needs for the stamps of a step or a run, in one answer. */
+export interface IntakeGoalHints {
+  /** The currency the thresholds and values are in; empty while no goal speaks. */
+  baseCurrency: string;
+  /** The goals that speak about at least one stamp asked, with what a copy is judged against. */
+  goals: { id: string; name: string; standard: GoalStandard }[];
+  /** By stamp id; a stamp no goal has a position for is absent. */
+  stamps: Record<string, IntakeHintStamp>;
+}
+
+/**
+ * **What the goal hint at intake reads** — batched over the stamps of a step or a whole run, never
+ * per row. Paused goals say nothing. The hint itself is worked out in the browser, live, by
+ * `goalHint` (`collecting-goal-hint-rules.ts`) from this and from what the form holds.
+ *
+ * With no goal defined the answer is empty after one query, and intake stays exactly as it was.
+ * Reading it writes nothing.
+ */
+export async function getIntakeGoalHints(
+  ownerId: string,
+  collectionId: string,
+  stampIds: readonly string[]
+): Promise<IntakeGoalHints> {
+  const readings = await readGoalsForStamps(ownerId, collectionId, stampIds);
+  const empty: IntakeGoalHints = { baseCurrency: "", goals: [], stamps: {} };
+  if (readings.goals.length === 0) return empty;
+
+  const stamps: Record<string, IntakeHintStamp> = {};
+  const speaking = new Set<string>();
+  const copyIds = new Set<string>();
+  for (const [stampId, coverage] of readings.byStamp) {
+    const goals: IntakeHintStamp["goals"] = [];
+    for (const c of coverage) {
+      const positionId = c.positionIds[0];
+      if (!positionId) continue;
+      const copies = readings.positions.get(c.goalId)?.get(positionId)?.copies ?? [];
+      for (const copy of copies) copyIds.add(copy.itemId);
+      speaking.add(c.goalId);
+      goals.push({
+        goalId: c.goalId,
+        positionId,
+        copies: copies.map((copy) => ({
+          itemId: copy.itemId,
+          itemNo: copy.itemNo,
+          stampId: copy.stampId,
+          conditionId: copy.conditionId,
+          certificateStatusId: copy.certificateStatusId,
+          formatId: copy.formatId,
+          keepThisOne: copy.keepThisOne,
+          candidateSet: copy.candidateSet,
+          value: copy.value,
+          hasFaults: false,
+        })),
+      });
+    }
+    if (goals.length > 0) stamps[stampId] = { values: {}, catalogue: null, goals };
+  }
+  const covered = Object.keys(stamps);
+  if (covered.length === 0) return empty;
+
+  const [conditions, faulty] = await Promise.all([
+    prisma.stampCondition.findMany({
+      where: { collectionId, priceOnly: false },
+      select: { id: true },
+    }),
+    copyIds.size === 0
+      ? []
+      : prisma.itemFault.findMany({
+          where: { itemId: { in: [...copyIds] } },
+          select: { itemId: true },
+          distinct: ["itemId"],
+        }),
+  ]);
+  const { values, catalogues } = await loadThresholdValues(
+    ownerId,
+    collectionId,
+    covered.flatMap((stampId) => conditions.map((c) => ({ stampId, conditionId: c.id })))
+  );
+  const withFaults = new Set(faulty.map((f) => f.itemId));
+  for (const stampId of covered) {
+    const stamp = stamps[stampId];
+    for (const c of conditions) stamp.values[c.id] = values.get(thresholdKey(stampId, c.id)) ?? null;
+    stamp.catalogue = catalogues.get(stampId) ?? null;
+    for (const goal of stamp.goals) {
+      for (const copy of goal.copies) copy.hasFaults = withFaults.has(copy.itemId);
+    }
+  }
+  return {
+    baseCurrency: await getCollectionBaseCurrency(collectionId),
+    goals: readings.goals
+      .filter((g) => speaking.has(g.id))
+      .map((g) => ({ id: g.id, name: g.name, standard: g.standard })),
+    stamps,
   };
 }

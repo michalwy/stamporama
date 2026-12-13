@@ -17,7 +17,12 @@ import {
   type CollectingGoalData,
   type CollectingGoalInput,
 } from "@/lib/collecting-goals";
-import { getGoalScopeCounters, type GoalScopeCounters } from "@/lib/collecting-goal-reads";
+import {
+  getGoalScopeCounters,
+  getIntakeGoalHints,
+  type GoalScopeCounters,
+  type IntakeGoalHints,
+} from "@/lib/collecting-goal-reads";
 
 // Server actions for collecting goals (#3124; ADR-0087) and for the copy's *keep this one* marker.
 //
@@ -160,4 +165,16 @@ export async function getGoalScopeCountersAction(
     const state = toErrorState(err, "Could not count this scope.");
     return { status: "error", message: state.status === "error" ? state.message : "" };
   }
+}
+
+/**
+ * What the goal hint at intake reads (#3126), for the stamps of a step or a whole run at once. Empty
+ * while no goal is defined. Reading it writes nothing.
+ */
+export async function getIntakeGoalHintsAction(
+  collectionId: string,
+  stampIds: string[]
+): Promise<IntakeGoalHints> {
+  const session = await getSession();
+  return getIntakeGoalHints(session.user.id, collectionId, stampIds);
 }

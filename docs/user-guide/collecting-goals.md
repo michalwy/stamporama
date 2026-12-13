@@ -101,3 +101,11 @@ you save:
   and the tiers.
 - Deleting a **certificate status** deletes the requirement rows that ask for it; the confirmation
   names the goals and the values.
+
+## Where a goal speaks
+
+- **When you take a copy in** — under the *You hold* line of the *Set condition* step and on every
+  row of a run: whether the stamp is missing, whether the piece is better than what you hold, and
+  whether its value calls for a certificate. See *What your goals say* in
+  [Purchases](purchases.md).
+
