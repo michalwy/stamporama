@@ -2,6 +2,7 @@ import type { CertificateRequirement } from "./collecting-goal-certificate-rules
 import {
   judgeCopy,
   positionStatus,
+  ranksAbove,
   type CopyJudgement,
   type GoalCopy,
   type GoalStandard,
@@ -112,17 +113,15 @@ export interface MarkCopy extends GoalCopy {
   itemNo: number;
 }
 
-const STANDING_ORDER = { without_certificate: 1, below_line: 2, fine: 3 } as const;
-
 /**
- * **The copy that serves a position**: of the copies that count, the one whose standing the
- * position reads — the highest standing first (*fine*, *below the line*, *without the required
- * certificate*), then the higher tier, then the first given (the oldest). One copy, whatever its
- * format: a position is a stamp, and a stamp held as a block is held.
+ * **The copy that serves a position**: of the copies that count, the best by the goal's one ranking
+ * (`ranksAbove`) — a copy marked *keep this one* first, then the higher tier, then, within a tier,
+ * the copy that meets the certificate requirement — and then the first given (the oldest). One copy,
+ * whatever its format: a position is a stamp, and a stamp held as a block is held. Its standing is
+ * the position's status (`positionStatus`, the same order).
  *
- * A copy marked *keep this one* reads *fine* and so serves ahead of any copy that is not; among
- * *fine* copies the tier still decides, and a kept copy whose condition the goal's list leaves out
- * has no tier and comes after those that have one.
+ * A kept copy whose condition the goal's list leaves out has no tier and comes after the kept copies
+ * that have one.
  */
 export function servingCopy<T extends GoalCopy>(
   standard: GoalStandard,
@@ -132,17 +131,9 @@ export function servingCopy<T extends GoalCopy>(
   for (const copy of copies) {
     const judgement = judgeCopy(standard, copy);
     if (!judgement.counts || judgement.standing === null) continue;
-    if (best === null || before(judgement, best.judgement)) best = { copy, judgement };
+    if (best === null || ranksAbove(judgement, best.judgement)) best = { copy, judgement };
   }
   return best;
-}
-
-function before(a: CopyJudgement, b: CopyJudgement): boolean {
-  const sa = STANDING_ORDER[a.standing ?? "without_certificate"];
-  const sb = STANDING_ORDER[b.standing ?? "without_certificate"];
-  if (sa !== sb) return sa > sb;
-  if (a.tier !== null && b.tier !== null) return a.tier < b.tier;
-  return a.tier !== null && b.tier === null;
 }
 
 /** What the mark says of one position of one goal. */

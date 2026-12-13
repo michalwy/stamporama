@@ -73,7 +73,9 @@ With a goal selected:
   value is the stamp's catalogue value in the copy's condition, without a certificate, in the
   collection's base currency. Several statuses on one row mean any of them. A status asked for from
   a higher value also satisfies the rows below it. Below the lowest value nothing is required, and a
-  stamp with no catalogue value is *not checked* rather than failed.
+  stamp with no catalogue value is *not checked* rather than failed. A stamp whose variants carry
+  the prices and it none of its own (an umbrella) is valued at its cheapest variant in that
+  condition.
 - **Copy requirements from another goal** replaces the rows with another goal's; they are yours to
   change afterwards, and nothing is saved until you press Save.
 
@@ -147,8 +149,10 @@ counted checklists name inside its scope:
 - **missing** — nothing in the collection fills the position. A copy in a condition the goal's
   priorities leave out does not fill it.
 
-A position is read from its best copy, and a copy with the certificate asked for always ranks above
-one without. Click a figure to open the Stamps list narrowed to exactly those stamps; *of N
+A position is read from its best copy. The condition ranks first: a copy in a finer condition is the
+better one even when it lacks the certificate its value calls for — the position then reads *without
+the required certificate*, and the copy is on *To certify*. Between copies of the same tier, the one
+with the certificate asked for ranks above. A copy you marked *Keep this one* ranks above the rest. Click a figure to open the Stamps list narrowed to exactly those stamps; *of N
 positions* opens all of them. A paused goal keeps its figures here.
 
 ## Narrowing a list to a goal

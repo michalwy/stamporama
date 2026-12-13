@@ -1,10 +1,14 @@
 // How a copy is judged in a collecting goal (#3124; ADR-0087 §7, §9) — the pure rules. No Prisma,
 // no I/O.
 //
-// **Two steps, in this order.** First the certificate requirement, at the catalogue value of the
-// stamp in the copy's own condition (`collecting-goal-certificate-rules.ts`); then the condition
-// tier on the goal's preset (`condition-preset-rules.ts`). A copy that meets the requirement always
-// beats one that does not, and within each of the two groups the tier decides.
+// **Two readings of one copy.** The certificate requirement, at the catalogue value of the stamp in
+// the copy's own condition (`collecting-goal-certificate-rules.ts`), and the condition tier on the
+// goal's preset (`condition-preset-rules.ts`). **Two copies are ranked by the tier first**: a copy in
+// a finer condition ranks above a worse one even when it lacks the certificate its value calls for —
+// it is the copy to keep and to have certified, and it goes on *To certify* (the owner, 2026-12-13,
+// #3145, amending rule 2 of #3123). **Within one tier the certificate decides**: a copy that meets the
+// requirement beats one that lacks it. Every reader that ranks copies asks {@link ranksAbove} or
+// {@link compareCopies}; none restates the order.
 //
 // Everything here is derived from the copy as it stands and the goal as it stands: nothing is
 // stored, so an edit to a preset, a ladder or a copy changes the answer at once.
@@ -91,10 +95,11 @@ export interface CopyJudgement {
 }
 
 /**
- * Judge one copy: the certificate step first, then the tier.
+ * Judge one copy: how it stands on its own.
  *
  * - *without the required certificate* — a certificate is required at the copy's value and the copy
- *   has none that meets it. It still counts; it loses to every copy that meets the requirement.
+ *   has none that meets it. It still counts; within its tier it loses to every copy that meets the
+ *   requirement, and above it nothing changes (#3145).
  * - *below the line* — the requirement is met (or there is none, or it could not be checked) and
  *   the condition is below the preset's *good enough* line: held, looking for better.
  * - *fine* — otherwise; and always for a copy marked *keep this one*.
@@ -125,33 +130,51 @@ export function judgeCopy(standard: GoalStandard, copy: GoalCopy): CopyJudgement
   return { counts, offList, tier, belowLine, certificate, lacksCertificate, kept, standing };
 }
 
-const STATUS_ORDER: Record<PositionStatus, number> = {
-  missing: 0,
-  without_certificate: 1,
-  below_line: 2,
-  fine: 3,
-};
+/**
+ * **Whether one judged copy ranks above another** in a goal — the one order every reader that ranks
+ * copies uses (the position's status, the copy serving it, the stock suggestions, the duplicate
+ * review's hint):
+ *
+ * 1. A copy marked *keep this one* ranks above every copy that is not.
+ * 2. **The tier**: the higher tier ranks above, whatever the certificate step says — a finer copy
+ *    lacking its certificate stands above a worse one that needs none (#3145). Between two kept
+ *    copies, one whose condition is off the list (no tier) comes after one with a tier.
+ * 3. **The certificate step**, within one tier (or with no preset, where there is no tier): a copy
+ *    that meets the requirement — or has none to meet, or could not be checked — ranks above one
+ *    that lacks it. A kept copy is never held to it.
+ *
+ * Strict: two copies of equal rank are neither above the other, so a caller keeps the first given.
+ */
+export function ranksAbove(a: CopyJudgement, b: CopyJudgement): boolean {
+  if (a.kept !== b.kept) return a.kept;
+  if (a.tier !== b.tier) {
+    if (a.tier !== null && b.tier !== null) return a.tier < b.tier;
+    if (a.kept) return a.tier !== null;
+  }
+  if (!a.kept && a.lacksCertificate !== b.lacksCertificate) return !a.lacksCertificate;
+  return false;
+}
 
 /**
- * What a position reads from the copies held for it: the standing of the **best** of them.
+ * What a position reads from the copies held for it: the standing of the **best** of them, by
+ * {@link ranksAbove}. *Missing* when none counts.
  *
- * *Missing* when none counts. Because a copy that meets the certificate requirement beats one that
- * does not, one copy below the line with the requirement met reads *below the line* even beside a
- * top-tier copy without its certificate — and the standings are ordered so that the best copy's is
- * simply the highest: *fine*, *below the line*, *without the required certificate*.
+ * The best copy is the tier's first, so a top-tier copy without its certificate beside a copy below
+ * the line that needs none reads *without the required certificate* — the remedy is to certify the
+ * finer copy (#3145). Within one tier a copy that meets the requirement wins, and the position reads
+ * its standing.
  *
  * The copies of every format are read together: a position is a stamp, and a stamp held as a block
  * is held. Which copy is *better* is a different question, and that one is asked within a format
  * ({@link compareCopies}).
  */
 export function positionStatus(judgements: readonly CopyJudgement[]): PositionStatus {
-  let best: PositionStatus = "missing";
+  let best: CopyJudgement | null = null;
   for (const judgement of judgements) {
-    if (judgement.standing && STATUS_ORDER[judgement.standing] > STATUS_ORDER[best]) {
-      best = judgement.standing;
-    }
+    if (judgement.standing === null) continue;
+    if (best === null || ranksAbove(judgement, best)) best = judgement;
   }
-  return best;
+  return best?.standing ?? "missing";
 }
 
 /** How one copy stands against another in a goal. */
@@ -169,12 +192,13 @@ export type CopyComparison =
  * 1. Copies of **different formats are not compared** — a block is neither a better nor a worse
  *    single — and neither is a copy with a candidate set.
  * 2. With a preset, a copy whose condition is **off the list** is not compared.
- * 3. **The certificate step**: a copy that meets the requirement (or has none to meet, or whose
- *    requirement could not be checked) beats one that lacks a required certificate — whatever their
- *    tiers.
- * 4. **The tier**: within the same group the higher tier is better and the same tier is *same*. A
- *    stronger certificate at the same tier is still *same* — a remark for the screen, not a reason
- *    to replace. With no preset there is no tier, so two copies of one group are *same*.
+ * 3. **The tier**: the higher tier is better, whatever the certificate step says — a finer copy
+ *    lacking its certificate is better than a worse one that needs none (#3145).
+ * 4. **The certificate step**, within one tier (or with no preset, where there is no tier): a copy
+ *    that meets the requirement (or has none to meet, or whose requirement could not be checked)
+ *    beats one that lacks a required certificate.
+ * 5. Otherwise *same*. A stronger certificate at the same tier is still *same* — a remark for the
+ *    screen, not a reason to replace.
  *
  * The *keep this one* marker is not read here — it does not make a copy better; see
  * {@link worthReplacing}.
@@ -185,13 +209,13 @@ export function compareCopies(standard: GoalStandard, a: GoalCopy, b: GoalCopy):
   const judgedA = judgeCopy(standard, { ...a, keepThisOne: false });
   const judgedB = judgeCopy(standard, { ...b, keepThisOne: false });
   if (judgedA.offList || judgedB.offList) return { result: "not_comparable", reason: "off_list" };
+  if (judgedA.tier !== null && judgedB.tier !== null && judgedA.tier !== judgedB.tier) {
+    return { result: judgedA.tier < judgedB.tier ? "better" : "worse", by: "tier" };
+  }
   if (judgedA.lacksCertificate !== judgedB.lacksCertificate) {
     return { result: judgedA.lacksCertificate ? "worse" : "better", by: "certificate" };
   }
-  if (judgedA.tier === null || judgedB.tier === null || judgedA.tier === judgedB.tier) {
-    return { result: "same" };
-  }
-  return { result: judgedA.tier < judgedB.tier ? "better" : "worse", by: "tier" };
+  return { result: "same" };
 }
 
 /**

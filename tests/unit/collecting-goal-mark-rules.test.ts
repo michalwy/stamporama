@@ -153,11 +153,11 @@ describe("goalMarkReading — a kept copy", () => {
 });
 
 describe("servingCopy — the one copy a position reads", () => {
-  it("is the copy of the highest standing, whatever the tiers", () => {
+  it("is the copy of the highest tier, with or without its certificate (#3145)", () => {
     const top = copy({ conditionId: "mnh", value: 800 }); // lacks its certificate
     const lower = copy({ conditionId: "u" }); // below the line, nothing required
-    assert.equal(servingCopy(standard, [top, lower])?.copy, lower);
-    assert.equal(goalMarkReading(standard, [top, lower]).status, "below_line");
+    assert.equal(servingCopy(standard, [top, lower])?.copy, top);
+    assert.equal(goalMarkReading(standard, [top, lower]).status, "without_certificate");
   });
 
   it("is the higher tier among copies of one standing, and the oldest among equals", () => {
@@ -173,13 +173,16 @@ describe("servingCopy — the one copy a position reads", () => {
     assert.equal(servingCopy(standard, [single, block])?.copy, block);
   });
 
-  it("puts a kept copy ahead of one that is not fine, and a listed fine copy ahead of a kept one off the list", () => {
+  it("puts a kept copy ahead of every copy not kept, and a kept one with a tier ahead of one off the list", () => {
     const keptUsed = copy({ conditionId: "u", keepThisOne: true });
     const lacking = copy({ conditionId: "mnh", value: 800 });
     assert.equal(servingCopy(standard, [lacking, keptUsed])?.copy, keptUsed);
+    // With the tier ranked first (#3145), a kept copy goes first outright: any other place for it
+    // would make the order circular.
     const keptOff = copy({ conditionId: "fdc", keepThisOne: true });
     const fine = copy({ conditionId: "mh" });
-    assert.equal(servingCopy(standard, [keptOff, fine])?.copy, fine);
+    assert.equal(servingCopy(standard, [fine, keptOff])?.copy, keptOff);
+    assert.equal(servingCopy(standard, [keptOff, keptUsed])?.copy, keptUsed);
   });
 
   it("is nobody when no copy counts", () => {

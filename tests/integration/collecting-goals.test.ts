@@ -950,6 +950,25 @@ describe("collecting goals — the reads (#3124)", () => {
     assert.deepEqual([...(await getGoalThresholdValues(userId, d.collectionId, []))], []);
   });
 
+  it("values an umbrella with no price of its own at its cheapest variant (#3145)", async () => {
+    // 226 has no price; its variant 226y is worth 1,400 PLN in MNH (the test above).
+    const umbrella = async (conditionId: string) =>
+      (await getGoalThresholdValues(userId, d.collectionId, [{ stampId: s226, conditionId }])).get(
+        thresholdKey(s226, conditionId)
+      );
+    assert.equal(await umbrella(d.mnh), 1400);
+    // A cheaper variant is the value.
+    await quickSetCatalogPrices(userId, s226x, d.mnh, null, [{ catalogNameId, amount: 100 }]);
+    assert.equal(await umbrella(d.mnh), 400);
+    // No variant priced in that condition: still not checked.
+    assert.equal(await umbrella(d.used), null);
+    // The umbrella's own price, once there is one, is the value.
+    await quickSetCatalogPrices(userId, s226, d.mnh, null, [{ catalogNameId, amount: 500 }]);
+    assert.equal(await umbrella(d.mnh), 2000);
+    await prisma.stampCatalogPrice.deleteMany({ where: { stampId: { in: [s226, s226x] } } });
+    assert.equal(await umbrella(d.mnh), 1400);
+  });
+
   it("judges the held copies against the goal: the certificate, then the tier, then keep this one", async () => {
     const presetId = await createConditionPreset(userId, d.collectionId, {
       name: "Mint only",

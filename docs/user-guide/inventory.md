@@ -766,7 +766,9 @@ open the screen — nothing in them is stored — so a row disappears as soon as
 
 - **A better copy outside the collection.** A copy you hold for sale, for trade or undecided ranks
   above the copy of the same stamp in the collection — a higher tier of the goal's condition
-  priorities, or it has the certificate the goal requires and the collection copy does not.
+  priorities, or, in the same tier, it has the certificate the goal requires and the collection copy
+  does not. A copy in a worse condition is never proposed for its certificate: a finer copy in the
+  collection that lacks one goes on *To certify* instead.
   **Replace #123** records the replacement exactly as the *Replaces* button does when you identify
   a piece, and marks the better copy *In collection* (and nothing else). Nothing moves: the pair
   joins the open replacements above, and the old copy stays where it lies until you settle it.

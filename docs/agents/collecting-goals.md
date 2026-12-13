@@ -32,7 +32,7 @@ Each rule has one pure module (no Prisma, `test:unit`); a screen calls it and ne
 | The ladder: the step a value reaches, whether a status meets it, *not checked* | `collecting-goal-certificate-rules.ts` |
 | Scope: lines, *except* lines, years, which checklist kinds apply to a stamp | `collecting-goal-scope-rules.ts` |
 | Positions: what a goal consists of, which a copy answers, the finest | `collecting-goal-position-rules.ts` |
-| Judging: the certificate step then the tier, a position's status, comparing two copies, *keep this one* | `collecting-goal-judging-rules.ts` |
+| Judging: the tier then the certificate step (`ranksAbove`), a position's status, comparing two copies, *keep this one* | `collecting-goal-judging-rules.ts` |
 | The mark of a position (the copy serving it, the tier held, what would be better), the board's figures, the Goal filter's status choice and its URL parameters | `collecting-goal-mark-rules.ts` |
 
 Storage is `condition-presets.ts` and `collecting-goals.ts` (owner-checked, a name clash and a
@@ -62,12 +62,19 @@ preset in use are their own errors); the server actions are `actions/condition-p
   is `getGoalThresholdValues`: the stamp's catalogue value in the copy's condition, **without a
   certificate, as a single**, primary catalogue's latest edition, in base currency — read through
   `getBulkQuickCatalogPriceContext`, the reader behind the *Set condition* field (#593). Do not write
-  a second reader. No value is *not checked*, never zero, and never held against a copy.
-- **Judging.** The certificate step, then the tier: a copy that meets the requirement beats one that
-  does not, whatever their tiers. Copies of different formats, a copy with a candidate set, and a
-  condition off the list are **not compared**. A position reads *missing*, *without the required
-  certificate*, *below the line* or *fine*, from the best copy of any format. A copy off the list
-  does not fill the position (it is returned, flagged `offList`).
+  a second reader. **An umbrella with no price of its own** takes the lowest of its variants' values
+  in that condition (variant edges only, `umbrellaVariantValues`; #3145). No value is *not checked*,
+  never zero, and never held against a copy.
+- **Judging.** **The tier first, then the certificate step within a tier** (the owner, 2026-12-13,
+  #3145, amending rule 2 of #3123): a finer copy lacking its certificate ranks above a worse one,
+  reads *without the required certificate* and is on *To certify*. A *keep this one* copy ranks
+  above every copy not kept. **One order, `ranksAbove`** (`collecting-goal-judging-rules.ts`): the
+  position's status, `servingCopy`, the stock suggestions and `rankedBest` all ask it, and
+  `compareCopies` states it per format — never restate it. Copies of different formats, a copy with
+  a candidate set, and a condition off the list are **not compared**. A position reads *missing*,
+  *without the required certificate*, *below the line* or *fine*, from the best copy of any format.
+  A copy off the list does not fill the position (it is returned, flagged `offList`). Taking a
+  suggested replacement does not touch the replaced copy's offers (confirmed, #3145).
 - ***Keep this one*** is `Item.keepThisOne`: the copy reads *fine*, and gets no replacement proposal
   and no *To certify* entry, in every goal. Set with `setItemKeepThisOne`.
 - **Held in the collection** (`loadHeldCopies`): `anyHeldCopiesWhere`'s exclusions, *In collection*,

@@ -157,22 +157,36 @@ shows.
 
 **No value reads *requirement not checked*, never zero** — no primary catalogue, nothing recorded
 in that condition, a mark saying the catalogue gives no price (#1615), or no rate to the base
-currency. *(this ADR)* An umbrella with no price of its own reads *not checked* too: the field
-behind the read offers the variant grid there rather than one figure, and the rollup to the cheapest
-variant (#238) is a valuation, not a quotation.
+currency. **An umbrella with no price of its own** in the condition takes the **lowest of its
+variants' values** in that condition, each read the same way — as an unsettled copy under an
+umbrella takes the lowest of the main type and its variants (#2873). *(Amended 2026-12-13, the
+owner, #3145: this ADR first read such an umbrella as *not checked*, and a goal's ladder then never
+spoke about stamps whose variants are priced.)* Only variant edges are walked (ADR-0010 §3); with no
+variant priced either, the umbrella is *not checked*.
 
 Rejected: certificates inside the condition list as *condition + certificate* pairs (the list grows
 to conditions × statuses, and cheap stamps are forever below the first entry).
 
-### 7. A copy is judged in two steps: the certificate, then the tier
+### 7. A copy is judged on two readings, and ranked by the tier first
 
-1. **The certificate requirement** at the copy's value (§6).
-2. **The tier** of its condition on the goal's preset (§2).
+1. **The tier** of its condition on the goal's preset (§2).
+2. **The certificate requirement** at the copy's value (§6).
 
-**A copy that meets the requirement always beats one that does not**; within each of the two groups
-the tier decides. A copy without the required certificate **still counts** — the stamp is not
-missing — and reads as its own status, because the remedy is often expertising the copy held rather
-than replacing it.
+**Two copies are ranked by the tier first; within one tier, a copy that meets the requirement beats
+one that does not.** A copy in a finer condition that lacks the certificate its value calls for
+therefore ranks **above** a worse copy — it is the copy to keep and to have certified, and it goes on
+*To certify*. *(Amended 2026-12-13, the owner, #3145. This section first put the certificate step
+before the tier, as rule 2 of #3123 reads to the letter — "always loses to a copy that meets the
+requirement" — which ranked a finer copy lacking its certificate below a worse one needing none.)*
+The tier first, for every pair, is also what keeps the order transitive: a rule ranking the finer
+copy above a worse one *needing none* but below a worse one *certified* would go round in a circle
+(finer › worse-needing-none › worse-certified-at-a-lower-tier › finer). A copy without the required
+certificate **still counts** — the stamp is not missing — and reads as its own status, because the
+remedy is often expertising the copy held rather than replacing it.
+
+**A copy marked *keep this one* ranks above every copy that is not** (amended with the above): with
+the tier first, any other place for a kept copy — which reads *fine* whatever its tier — would make
+the order circular. Between kept copies the tier decides, one off the list (no tier) last.
 
 A position reads, from the best copy held for it: ***missing***, ***without the required
 certificate***, ***below the line*** or ***fine***.
@@ -193,6 +207,9 @@ Settled here *(this ADR)*, as the readings the rules need:
   as a block is held.
 - A **stronger certificate at the same tier** is of equal standing: a remark for a screen, not a
   reason to replace. Faults do not move a tier.
+- **Taking a suggested replacement does not touch the replaced copy's sale offers** (the owner,
+  2026-12-13, #3145, confirming what #3127 built): recording the pair and the copies' dispositions is
+  all it writes.
 
 The rules are pure, in `collecting-goal-judging-rules.ts`.
 
