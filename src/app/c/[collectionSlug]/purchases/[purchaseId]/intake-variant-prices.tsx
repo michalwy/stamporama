@@ -34,9 +34,15 @@ import {
   shownCellAmount,
   summarizeUmbrellaCell,
   variantDescendantMap,
+  unsettledRowStampId,
   variantPriceCellKey,
+  type UmbrellaCellSummary,
 } from "@/lib/variant-price-cells";
-import type { VariantPriceGridData, VariantPriceScope } from "@/lib/variant-prices";
+import type {
+  VariantPriceGridData,
+  VariantPriceRow,
+  VariantPriceScope,
+} from "@/lib/variant-prices";
 
 /**
  * *An umbrella's variant prices, in the identification step itself* (#1337) — the section that
@@ -57,7 +63,10 @@ import type { VariantPriceGridData, VariantPriceScope } from "@/lib/variant-pric
  * remembered per collection, so a run of umbrellas does not cost a click each.
  *
  * **Umbrella rows are not editable** — the stamp being identified and any intermediate umbrella
- * below it. Their value follows from their variants; the unlock that records an umbrella's own
+ * below it. An umbrella that **can also be the main type** (#2873) is the exception (#3202): its own
+ * row is the main type's price, drawn with a field and labelled *main type*, above its *unsettled*
+ * row, and the heading then shows the main type's price — what the copy, filed as the main type by
+ * default, is worth — and counts the main type with the variants. Their value follows from their variants; the unlock that records an umbrella's own
  * override (#616) stays in the full grid, which the heading still opens for every other condition,
  * certificate and format.
  *
@@ -339,11 +348,13 @@ export const IntakeVariantPricesSection = forwardRef<
   }, [grid, takeFocus]);
 
   const rows = grid?.rows ?? [];
+  /** The umbrella's own row when it can also be the main type (#2873) — drawn, with a field. */
+  const mainTypeRow = rows.find((r) => r.stampId === stampId && r.mainType) ?? null;
   const firstEditable = rows.find((r) => r.identified)?.stampId ?? null;
   const cellErrors = axes
     ? rows.flatMap((r) => {
         const message = errors.get(keyOf(r.stampId, axes));
-        return message ? [{ label: r.label, message }] : [];
+        return message ? [{ label: rowName(r), message }] : [];
       })
     : [];
 
@@ -395,9 +406,10 @@ export const IntakeVariantPricesSection = forwardRef<
                   "no value yet"
                 )}
                 {" · "}
+                {/* The main type counts with the variants (#3202), so the noun covers both. */}
                 {summary.unpricedCount === 0
-                  ? `all ${summary.variantCount} variant${summary.variantCount === 1 ? "" : "s"} priced`
-                  : `${summary.unpricedCount} of ${summary.variantCount} variant${summary.variantCount === 1 ? "" : "s"} unpriced`}
+                  ? `all ${summary.variantCount} ${typeNoun(summary)} priced`
+                  : `${summary.unpricedCount} of ${summary.variantCount} ${typeNoun(summary)} unpriced`}
                 {edition && axes && " · "}
               </span>
               {/* The catalogue the prices are typed from, in the heading rather than a line of its
@@ -432,8 +444,10 @@ export const IntakeVariantPricesSection = forwardRef<
         </span>
         {/* How the section works, in an ⓘ rather than a paragraph under the list (#2894). */}
         <InfoHint>
-          This stamp&apos;s value is the lowest of its variants&apos;. Each price is saved as you leave
-          its field
+          {mainTypeRow
+            ? "This stamp can also be the main type: a copy identified as it is the main type and is worth the main type's price. The unsettled price is for a copy not yet settled between the main type and its variants; left empty, such a copy is worth the lowest of them."
+            : "This stamp's value is the lowest of its variants'."}{" "}
+          Each price is saved as you leave its field
           {pinnedOpen ? "." : ", even if you don't finish identifying."}
           {axes?.formatId
             ? " Dashed fields show the value derived from the single's price by this format's multiplier — nothing is stored until you type over one."
@@ -460,8 +474,9 @@ export const IntakeVariantPricesSection = forwardRef<
             <div style={SCROLL_BOX}>
               <table style={{ borderCollapse: "collapse", width: "100%", fontSize: "0.8125rem" }}>
                 <tbody>
-                  {/* The umbrella itself is not a row (#2894): its value is the heading's. */}
-                  {rows.filter((row) => row.stampId !== stampId).map((row) => {
+                  {/* The umbrella itself is not a row (#2894): its value is the heading's —
+                      unless it can also be the main type, whose price is typed on it (#3202). */}
+                  {rows.filter((row) => row.stampId !== stampId || row.mainType).map((row) => {
                     const key = axes ? keyOf(row.stampId, axes) : "";
                     const value = values.get(key) ?? "";
                     return (
@@ -470,6 +485,7 @@ export const IntakeVariantPricesSection = forwardRef<
                           <span style={{ paddingLeft: `${Math.max(0, row.depth - 1) * 1.1}rem` }}>
                             <span style={{ fontWeight: 500 }}>{row.label}</span>
                             {row.name && <span style={MUTED}> {row.name}</span>}
+                            {row.mainType && <span style={MUTED}> main type</span>}
                             {!row.identified && (
                               <span style={{ ...MUTED, fontStyle: "italic" }}> umbrella</span>
                             )}
@@ -494,7 +510,7 @@ export const IntakeVariantPricesSection = forwardRef<
                               kind="amount"
                               priceMark
                               ref={row.stampId === firstEditable ? firstInput : undefined}
-                              aria-label={`${row.label} ${subjectLabel}`}
+                              aria-label={`${rowName(row)} ${subjectLabel}`}
                               value={value}
                               disabled={disabled || !axes}
                               placeholder={(axes && derivedFor(row.stampId, axes)) ?? ""}
@@ -543,6 +559,21 @@ export const IntakeVariantPricesSection = forwardRef<
     </div>
   );
 });
+
+/** A row as its field is named: the main type's and the unsettled row share the umbrella's number
+ *  (#2873), so each says which it is (#3202). */
+function rowName(row: VariantPriceRow): string {
+  if (row.mainType) return `${row.label} main type`;
+  if (unsettledRowStampId(row.stampId) !== null) return `${row.label} unsettled`;
+  return row.label;
+}
+
+/** What the heading's count is of: variants, or types once the main type counts with them (#3202). */
+function typeNoun(summary: UmbrellaCellSummary): string {
+  const one = summary.variantCount === 1;
+  if (summary.mainType) return one ? "type" : "types";
+  return one ? "variant" : "variants";
+}
 
 /** An umbrella's cell: the figure recorded on it plainly, else its rollup `≈`-prefixed (#627). */
 function UmbrellaCell({ own, rolled }: { own: string; rolled: string | null }) {

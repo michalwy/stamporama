@@ -2579,6 +2579,14 @@ a **Variant prices** section with a price field for each variant, right there in
 - **Full grid…** in the heading opens the [variant price grid](variant-prices.md) for the same tree,
   for pricing other conditions, certificates and formats, or for recording a price on the umbrella
   itself. What you save there shows up in the section when you close it.
+- **A stamp that can also be the main type** (its *Can also be the main type* box ticked, see
+  [Inventory](inventory.md#an-umbrella-that-is-also-the-main-type)) is different: the tile becomes a
+  copy of the main type, so the stamp gets a row of its own, labelled **main type**, for the main
+  type's price, above a row labelled **unsettled** for a copy not yet settled between the main type
+  and its variants. The heading then shows the **main type's price** (plainly, never a `≈` rollup)
+  and counts the main type with the variants, for example *0.50 PLN · all 2 types priced*. The same
+  **main type** row appears under such a stamp's row in a run of tiles identified as a set, and in
+  the full grid.
 - The same applies when several tiles are identified as one stamp. A stamp without variants keeps
   the single field. In a run of tiles identified as a set, a tile on an umbrella asks for its
   variants' prices under its own row — see *Catalogue values while the catalogue is open* in

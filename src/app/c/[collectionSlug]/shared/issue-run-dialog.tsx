@@ -754,11 +754,12 @@ export function IssueRunDialog({
   const rereadValues = () => setRunValues(refreshRunValues);
   const treeOf = runValues.trees;
   /** Every stamp under an umbrella, in tree order — empty while its tree is being read, so the row
-   * asks for nothing meanwhile rather than for a price of the umbrella. */
+   * asks for nothing meanwhile rather than for a price of the umbrella. An umbrella that can also be
+   * the main type asks for the main type's price first, on its own row of the tree (#3202). */
   const variantsOf: RunVariantsOf = (stampId) => {
     if (!isUmbrella(stampId)) return null;
     return (treeOf.get(stampId) ?? [])
-      .filter((r) => r.stampId !== stampId)
+      .filter((r) => r.stampId !== stampId || r.mainType)
       .map((r) => ({ stampId: r.stampId, identified: r.identified }));
   };
   /** The prices this run can record — one per stamp × condition × certificate, never per tile, and
@@ -2115,7 +2116,7 @@ export function IssueRunDialog({
                             umbrellaValue(id, a.stampId as string, d)
                           }
                           labelOf={(row) =>
-                            `#${i + 1} ${row.label} ${subjectLabel} catalog value`
+                            `#${i + 1} ${row.label}${row.mainType ? " main type" : ""} ${subjectLabel} catalog value`
                           }
                           fieldProps={fieldProps}
                           onFullGrid={() =>
@@ -3273,6 +3274,12 @@ function RunVariantPrices({
                   <span style={{ color: "var(--color-text-muted)" }}>
                     {" "}
                     {row.name}
+                  </span>
+                )}
+                {row.mainType && (
+                  <span style={{ color: "var(--color-text-muted)" }}>
+                    {" "}
+                    main type
                   </span>
                 )}
                 {!row.identified && (
