@@ -31,7 +31,11 @@ Each physical copy a collector owns is a separate item (no quantity field — se
 ## Planned Feature Areas
 
 1. **Catalog** — stamps by catalog number, series, topic, country/area
-2. **Collection** — ownership, condition, acquisition, duplicates for trade/sale
+2. **Collection** — ownership, condition, acquisition, duplicates for trade/sale. **Collecting
+   goals** (ADR-0087) say what is collected and to what standard — areas with year ranges read
+   through the checklists already kept, the collector's own order of conditions, and certificate
+   requirements that start at a value — and what is missing, below the standard or without its
+   certificate is derived from that rule and the copies held, never stored per stamp.
 3. **Trading** — scope agreement and progress tracking with other collectors
 4. **Purchases** — what was bought, where, for how much, in what condition
 5. **Sales** — what was sold, where listed, final price, profit/loss, and the conversation with the buyer (ADR-0073); a sale the buyer never paid for is cancelled and kept as a record that counts nowhere (ADR-0082);

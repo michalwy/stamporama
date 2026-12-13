@@ -196,6 +196,9 @@ model Collection {
   checklists      Checklist[]
   wants           Want[]
   acceptanceProfiles AcceptanceProfile[]
+  // Condition priorities and collecting goals (#3124; ADR-0087).
+  conditionPresets ConditionPreset[]
+  collectingGoals  CollectingGoal[]
   collageTemplates CollageTemplate[]
   refCardTemplates RefCardTemplate[]
   refSchemes       RefScheme[]
@@ -317,6 +320,8 @@ model StampCondition {
   platformCategoryLessons PlatformCategoryLesson[]
   wantAcceptance WantCondition[]
   profileAcceptance AcceptanceProfileCondition[]
+  /** The condition priority presets that rank this condition (#3124). */
+  presetEntries  ConditionPresetEntry[]
   /** The condition half of a hand-picked listing variant — the cheapest variant is a per-condition
    *  answer, so overriding it is too. See {@link OfferListedVariant}. */
   offerListedVariants OfferListedVariant[]
@@ -508,6 +513,8 @@ model CertificateStatus {
   translations  CertificateStatusTranslation[]
   wantAcceptance WantCertificateStatus[]
   profileAcceptance AcceptanceProfileCertificateStatus[]
+  /** The steps of collecting goals' certificate ladders that name this status (#3124). */
+  goalCertSteps CollectingGoalCertStep[]
   tradeLines    TradeLine[]
   /** Tiles marked with this certificate before they were identified (#1550). */
   scanTileMarks ScanTile[]
@@ -3643,6 +3650,8 @@ model CollectionArea {
   platformCategoryLessons PlatformCategoryLesson[]
   valueSnapshots         CollectionAreaValueSnapshot[]
   overviewChoices        CollectionOverviewArea[]
+  /** The scope lines of collecting goals that name this area with its sub-areas (#3124). */
+  goalScopes             CollectingGoalScope[]
 
   @@index([primaryCatalogVendorId])
   @@map("collection_area")
@@ -4016,6 +4025,11 @@ model Item {
   // before (the owner, 2026-12-07); a copy filed under such an umbrella afterwards starts true. Written
   // with the leading entry by `src/lib/item-stamps.ts`.
   asMainType          Boolean  @default(false)
+  // *Keep this one* (#3124; ADR-0087 §9): the collector's word that this copy stays as it is. In
+  // every collecting goal it reads *fine* — no replacement is proposed against it and it is not on
+  // the *To certify* list — whatever its condition tier or certificate. The only exception to a
+  // goal's rules, set and cleared by hand (`collecting-goals.ts`), never derived.
+  keepThisOne         Boolean  @default(false)
   notes               String?
   // Physical storage: at most one assignable `Location` per copy, plus an optional
   // free-text identifier within that location (e.g. a page/pocket ref like `A234`),
@@ -8570,6 +8584,142 @@ model AcceptanceProfileFormat {
   @@index([profileId])
   @@index([formatId])
   @@map("acceptance_profile_format")
+}
+
+// A **condition priority preset** (#3124; ADR-0087) — the collector's own ranking of the collection's
+// conditions, named and reusable: *MNH, then MH or MNG, then U*. It is the one place a condition is
+// better than another, and only because the collector said so: nothing here or anywhere else is
+// derived from `StampCondition.sortOrder` (ADR-0032 §2 stands for everything outside a preset).
+//
+// The ranking is `ConditionPresetEntry` rows: **equal `rank` is one tier**, a lower rank is a higher
+// tier. `goodEnoughRank` is the *good enough* line — the rank of the last tier at or above it: a copy
+// in a tier at or above the line is *held, not looking*, one below is *held, looking for better*.
+// Null is the default, **after the last tier**: every condition on the list is good enough.
+//
+// **Referenced, never seeded** — the opposite of `AcceptanceProfile` (ADR-0032 §9), and safe for the
+// reason that one was not: a goal names its preset and everything that follows is derived on read,
+// so editing a preset rewrites nothing. A preset a goal names cannot be deleted (`NoAction` on
+// `CollectingGoal.presetId`, and `condition-presets.ts` says which goals).
+model ConditionPreset {
+  id             String   @id @default(cuid())
+  collectionId   String
+  name           String
+  /** Display order in Settings and in the goal editor's picker, dragged rather than typed. */
+  sortOrder      Int      @default(0)
+  /** The rank of the last tier that is good enough; null = after the last tier. */
+  goodEnoughRank Int?
+  createdAt      DateTime @default(now())
+
+  collection Collection             @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  entries    ConditionPresetEntry[]
+  goals      CollectingGoal[]
+
+  @@unique([collectionId, name])
+  @@index([collectionId, sortOrder])
+  @@map("condition_preset")
+}
+
+// One condition on a preset. A condition appears at most once per preset (the key), a price-only
+// condition (#2374) never, and a condition the preset does not list is **not comparable** in a goal
+// that names it. Deleting the condition takes its entries with it.
+model ConditionPresetEntry {
+  presetId    String
+  conditionId String
+  /** The tier: 0 is the highest, and entries of equal rank are of equal standing. */
+  rank        Int
+
+  preset    ConditionPreset @relation(fields: [presetId], references: [id], onDelete: Cascade)
+  condition StampCondition  @relation(fields: [conditionId], references: [id], onDelete: Cascade)
+
+  @@id([presetId, conditionId])
+  @@index([conditionId])
+  @@map("condition_preset_entry")
+}
+
+// A **collecting goal** (#3124; ADR-0087; nav label *Goals*) — what the collector collects and to
+// what standard: scope lines, the kinds of checklists it counts, a condition priority preset and a
+// certificate ladder. Everything a goal says about a stamp or a copy is **derived on read**: it
+// writes no wants, assigns no copies and closes nothing, so one copy can serve several goals and an
+// edit applies at once.
+//
+// - `presetId` null is *collected, no condition preference*: every condition is as good as another.
+// - `countStandard` / `countSpecialised` are the kinds of checklists whose stamps are the goal's
+//   positions (ADR-0031 §11) — stored here, so the per-browser *Show specialised checklists* switch
+//   is never read. At least one (CHECK); a scope line may state its own.
+// - `paused` keeps the goal and silences it.
+model CollectingGoal {
+  id               String   @id @default(cuid())
+  collectionId     String
+  name             String
+  sortOrder        Int      @default(0)
+  presetId         String?
+  countStandard    Boolean  @default(true)
+  countSpecialised Boolean  @default(false)
+  paused           Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  collection Collection               @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  /** `NoAction`: a preset in use cannot be deleted, while a whole collection, which cascades to
+   *  both in one statement, still deletes (`ScanningProfile`'s reason). */
+  preset     ConditionPreset?         @relation(fields: [presetId], references: [id], onDelete: NoAction)
+  scopes     CollectingGoalScope[]
+  certSteps  CollectingGoalCertStep[]
+
+  @@unique([collectionId, name])
+  @@index([collectionId, sortOrder])
+  @@index([presetId])
+  @@map("collecting_goal")
+}
+
+// One **scope line** of a goal: an area with its sub-areas and an optional span of years, both ends
+// included and either open. A stamp belongs to the line when any of its area links lies in the
+// area's subtree and its own `issuedYear` is inside the span — a stamp with no year only when the
+// line names no years (`collecting-goal-scope-rules.ts`, the Copies and Stamps lists' predicate).
+// A goal's scope is its lines minus its `isExcept` lines, which always win; one area may carry
+// several lines, and their order means nothing (`sortOrder` only keeps the editor's).
+//
+// `countStandard` / `countSpecialised` are the line's own choice of checklist kinds, both null for
+// *as the goal*; an *except* line has none (CHECK) — it removes a stamp whole. Deleting the area
+// takes its lines with it.
+model CollectingGoalScope {
+  id               String   @id @default(cuid())
+  goalId           String
+  collectionAreaId String
+  yearFrom         Int?
+  yearTo           Int?
+  isExcept         Boolean  @default(false)
+  countStandard    Boolean?
+  countSpecialised Boolean?
+  sortOrder        Int      @default(0)
+
+  goal           CollectingGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+
+  @@index([goalId])
+  @@index([collectionAreaId])
+  @@map("collecting_goal_scope")
+}
+
+// One row of a goal's **certificate ladder**: *from this value, this certificate status*. The value
+// is the stamp's catalogue value in the copy's condition, without a certificate, in the collection's
+// base currency (`collecting-goal-reads.ts`). Rows sharing a `minValue` are one step and mean any of
+// their statuses; a status from a higher step satisfies every lower one, a status on no step
+// satisfies none, and below the lowest step nothing is required
+// (`collecting-goal-certificate-rules.ts`). Nothing is read from the order of the certificate
+// statuses. Deleting the status takes its rows with it.
+model CollectingGoalCertStep {
+  id                  String  @id @default(cuid())
+  goalId              String
+  minValue            Decimal @db.Decimal(10, 2)
+  certificateStatusId String
+
+  goal              CollectingGoal    @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  certificateStatus CertificateStatus @relation(fields: [certificateStatusId], references: [id], onDelete: Cascade)
+
+  // Named: the default name is longer than PostgreSQL keeps.
+  @@unique([goalId, minValue, certificateStatusId], map: "collecting_goal_cert_step_unique")
+  @@index([certificateStatusId])
+  @@map("collecting_goal_cert_step")
 }
 
 model ExchangeRate {

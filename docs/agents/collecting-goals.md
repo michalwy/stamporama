@@ -1,0 +1,91 @@
+# Collecting Goals, Condition Priorities and Certificate Ladders
+
+What the collector collects and to what standard, read live — the model, the rules and the reads
+(#3124; [ADR-0087](../decisions/0087-collecting-goals.md); the owner's decisions are in #3123). The
+screens are the later issues of the milestone *Collecting goals*; add their rules here as they land.
+
+## What it is
+
+- **A collecting goal (nav label *Goals*) is a rule, and everything it says is derived.** Stored:
+  the goal (`CollectingGoal`), its scope lines (`CollectingGoalScope`), its certificate ladder
+  (`CollectingGoalCertStep`), and the reusable **condition priority presets** it may name
+  (`ConditionPreset`, `ConditionPresetEntry`). **A goal writes nothing but itself** — no want, no copy
+  assignment, no stored status, nothing to close — so an edit applies at once, one copy serves
+  several goals, and **a collection with no goal reads exactly as before** (every read loads the
+  goals first and stops with none). A paused goal says nothing on any screen but its own.
+- **Goals never read or write wants**, and nothing new is built on wants (the owner, 2026-12-13).
+  Retiring the want list is #3133 and needs his three guardrail decisions recorded there first.
+- **The per-browser *Show specialised checklists* switch is never read** in this area: a goal counts
+  by the kinds stored on it and on its lines.
+- **Nothing is derived from `StampCondition.sortOrder` or from the order of certificate statuses.** A
+  ranking exists only on a preset and only inside a goal that names it; **no global *best first*
+  order of copies is built from presets** (ADR-0087 §10, amending ADR-0032 §2).
+
+## Where each rule lives
+
+Each rule has one pure module (no Prisma, `test:unit`); a screen calls it and never restates it.
+
+| Rule | Module |
+| --- | --- |
+| Tiers, ties, the *good enough* line, comparing two conditions, *not comparable* off the list | `condition-preset-rules.ts` |
+| The ladder: the step a value reaches, whether a status meets it, *not checked* | `collecting-goal-certificate-rules.ts` |
+| Scope: lines, *except* lines, years, which checklist kinds apply to a stamp | `collecting-goal-scope-rules.ts` |
+| Positions: what a goal consists of, which a copy answers, the finest | `collecting-goal-position-rules.ts` |
+| Judging: the certificate step then the tier, a position's status, comparing two copies, *keep this one* | `collecting-goal-judging-rules.ts` |
+
+Storage is `condition-presets.ts` and `collecting-goals.ts` (owner-checked, a name clash and a
+preset in use are their own errors); the server actions are `actions/condition-presets.ts` and
+`actions/collecting-goals.ts`; the reads are `collecting-goal-reads.ts`.
+
+## The rules, briefly
+
+- **Preset.** Equal `rank` is one tier; a condition off the list has **no** tier and is **not
+  comparable**; a price-only condition (#2374) is refused, and a condition on a preset cannot be made
+  one (`conditionRecordUses`). `goodEnoughRank` null is the default — after the last tier. **A preset
+  a goal names cannot be deleted** (paused goals included; the foreign key is `NO ACTION` so a whole
+  collection still deletes).
+- **Scope.** A stamp is in a line when **any** of its area links is in the line's area subtree and
+  its **own issued year** is in the span — the list filters' predicate (`list-area-year-filter.ts`,
+  `areaSubtreeIds`), never a second one. No year matches only a line with no years. An *except* line
+  always wins. Checklist kinds: the line's own or the goal's; several matching lines add up.
+- **Positions.** A position is a stamp a counted checklist names, in scope. **Count exactly as
+  Completeness does**: ask each checklist with its whole counting membership
+  (`COUNTING_CHECKLIST_MEMBER`), take `satisfiedMember` along the copy's variant chain, and only then
+  ask the goal whether that checklist counts for that stamp. Never narrow a membership to the goal
+  before `satisfiedMember` — it would let a copy fill a stamp above a member the checklist names.
+  One stamp on several counted checklists is one position; a stamp on none has none and is never
+  *missing*.
+- **Ladder.** A status from the step reached or a higher one meets it; a status on no step and no
+  certificate meet nothing; below the lowest threshold nothing is required. **The value compared**
+  is `getGoalThresholdValues`: the stamp's catalogue value in the copy's condition, **without a
+  certificate, as a single**, primary catalogue's latest edition, in base currency — read through
+  `getBulkQuickCatalogPriceContext`, the reader behind the *Set condition* field (#593). Do not write
+  a second reader. No value is *not checked*, never zero, and never held against a copy.
+- **Judging.** The certificate step, then the tier: a copy that meets the requirement beats one that
+  does not, whatever their tiers. Copies of different formats, a copy with a candidate set, and a
+  condition off the list are **not compared**. A position reads *missing*, *without the required
+  certificate*, *below the line* or *fine*, from the best copy of any format. A copy off the list
+  does not fill the position (it is returned, flagged `offList`).
+- ***Keep this one*** is `Item.keepThisOne`: the copy reads *fine*, and gets no replacement proposal
+  and no *To certify* entry, in every goal. Set with `setItemKeepThisOne`.
+- **Held in the collection** (`loadHeldCopies`): `anyHeldCopiesWhere`'s exclusions, *In collection*,
+  `delivered` or `to_sort`, and not the old side of an open replacement pair — after
+  `closeMootReplacements`. A copy on its way is not held for a goal.
+
+## The reads
+
+All in `collecting-goal-reads.ts`, **batched over the stamps asked for — never a query per stamp**.
+Ask once for a whole page of rows and index the answer.
+
+- `getGoalsCoveringStamps(owner, collection, stampIds)` — per stamp, the goals with something to
+  say: `inScope`, and `positionIds`, the positions a copy of that stamp answers, **finest first**.
+- `readGoalsForStamps(…)` — the same, plus each of those positions' status and held copies, judged.
+  What a hint, a mark or a list row needs.
+- `getGoalPositions(owner, goalId)` / `readGoal(owner, goalId)` — a whole goal: its positions, and
+  with `readGoal` their statuses and copies. `readGoal` starts from the copies held, not from the
+  positions.
+- `getHeldCopiesForPositions(owner, goalId, positionIds)` — the copies for given positions.
+- `getGoalThresholdValues(owner, collection, [{ stampId, conditionId }])` — the values, keyed by
+  `thresholdKey`.
+
+Paused goals are left out of the first two unless `includePaused` is passed.

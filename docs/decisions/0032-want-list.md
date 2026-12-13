@@ -4,6 +4,10 @@
 
 Accepted
 
+**Amended by [ADR-0087](0087-collecting-goals.md)** (#3124, the owner's decisions of 2026-12-13 in
+#3123): §2, §5, §6 and §9 each carry a note. The want list itself is unchanged — collecting goals
+neither read nor write wants.
+
 ## Context
 
 The collection records what is held. It records nothing about what is being **looked for** — the
@@ -43,6 +47,11 @@ separate "upgrade" entity to keep honest.
 
 ### 2. "At least X" is not expressible, and that is deliberate
 
+> **Amended by [ADR-0087](0087-collecting-goals.md) §2 and §10.** A ranking of conditions now exists
+> — but only where the collector stated one (a *condition priority preset*) and only inside a
+> collecting goal that names it. Everything below still holds for a want's acceptance and for every
+> surface outside a goal: nothing is derived from `StampCondition.sortOrder`.
+
 `StampCondition` is a **user-defined dictionary** whose `sortOrder` is display order, not quality.
 `U` and `MNG` are not two points on one scale — cancellation and gum are different axes — and `CTO`
 / `FDC` are on no scale at all. Any "minimum quality" rule would invent an ordering the dictionary
@@ -73,6 +82,9 @@ is a fact about the data rather than an inconsistency.
 second column can disagree with the first.
 
 ### 5. A want carries a priority and **no price at all**
+
+> **Amended by [ADR-0087](0087-collecting-goals.md) §6 and §10.** A collecting goal's certificate
+> ladder carries amounts — typed once, as one rule per goal. A want still carries none.
 
 `priority` is `high | normal | low` — what to chase first when a dealer's list is long. It is not a
 queue position: several wants share a priority and nothing orders within one.
@@ -212,6 +224,10 @@ they can never be computed over different sets.
 
 ### 6. Completeness targets are a generator, not a source
 
+> **Amended by [ADR-0087](0087-collecting-goals.md) §1 and §10.** A collecting goal *is* a live
+> source: what is missing in it is derived on read and never written as wants. The generator below
+> is unchanged, and goals do not use it.
+
 Deriving the want list from gaps in a checklist (ADR-0031) was considered and rejected. A checklist
 says **what belongs to a set**; a want says **what I would buy and on what terms**. A gap is an
 *observation*, not an intent — it carries no acceptance criteria and no priority.
@@ -342,6 +358,10 @@ No Prisma, no I/O, so the intake review and any later consumer cannot disagree a
 satisfy" means.
 
 ### 9. A named acceptance profile is **seeded**, never referenced
+
+> **Amended by [ADR-0087](0087-collecting-goals.md) §10.** A collecting goal *references* its
+> condition priority preset, which is safe there because nothing is written from a preset. An
+> acceptance profile is still seeded, for the reasons below.
 
 (#533, added after the plain form had been used.)
 

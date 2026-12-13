@@ -281,6 +281,8 @@ export async function conditionRecordUses(conditionId: string): Promise<Conditio
     prisma.scanTile.count({ where: { markConditionId: conditionId } }),
     prisma.colnectConditionMapping.count({ where: { stampConditionId: conditionId } }),
     prisma.platformCategoryLesson.count({ where }),
+    // A preset ranks copies' conditions (#3124), so a price column only is never on one.
+    prisma.conditionPresetEntry.count({ where }),
   ]);
   return CONDITION_RECORD_KINDS.map(([, kind], i) => ({ kind, count: counts[i] })).filter((u) => u.count > 0);
 }
