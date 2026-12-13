@@ -9225,6 +9225,8 @@ model AgentImport {
   uploadedAt   DateTime?
   previewedAt  DateTime?
   appliedAt    DateTime?
+  /** When a revert (#3111) finished putting back what the apply wrote. */
+  revertedAt   DateTime?
   createdAt    DateTime  @default(now())
 
   collection Collection       @relation(fields: [collectionId], references: [id], onDelete: Cascade)
@@ -9244,6 +9246,11 @@ model AgentImport {
 // leaves a row alone whose target has changed since. `outcome` is what the apply did with the row —
 // `written`, `unchanged`, `changed_since_preview` or `refused` — and is what makes a second apply
 // write nothing. `detail` is the row as the result file shows it, as JSON text.
+//
+// A revert (#3111) walks the rows the apply wrote, from the last line back, and puts back what each
+// row's payload says its target held before; a checklist row's payload also carries the checklist
+// as the write left it (`after`), which the revert compares against. `revertOutcome` makes a second
+// revert write nothing.
 model AgentImportRow {
   importId      String
   /** The row's line in the uploaded file, counted from 1. */
@@ -9256,6 +9263,10 @@ model AgentImportRow {
   payload       String?
   outcome       String?
   outcomeReason String?
+  /** What a revert (#3111) did with a row the apply wrote — `reverted`, `unchanged`,
+   *  `changed_since_import` or `refused` — and why; null until a revert reaches it. */
+  revertOutcome String?
+  revertReason  String?
 
   import AgentImport @relation(fields: [importId], references: [id], onDelete: Cascade)
 

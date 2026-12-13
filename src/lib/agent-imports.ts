@@ -5,6 +5,7 @@ import type { AgentFileLinkRefusal } from "./agent-file-link-rules";
 import {
   IMPORT_ABANDONED_AFTER_MS,
   IMPORT_BUSY_MS,
+  IMPORT_REVERTIBLE_MS,
   MAX_IMPORT_PROBLEMS,
   readImportLinkSpec,
   type ImportFileRow,
@@ -30,26 +31,51 @@ const ROW_BATCH = 1_000;
 /** The statuses of an import nothing was written from: it may be swept, and re-previewed. */
 const UNAPPLIED: ImportStatus[] = ["awaiting_upload", "uploaded", "previewed"];
 
+/** The statuses of an import something may have been written from (#3111). */
+const WRITTEN_FROM: ImportStatus[] = ["applying", "applied", "reverting", "reverted"];
+
 export interface AgentImportRecord {
   readonly id: string;
   readonly kind: string;
   readonly status: string;
   readonly rowCount: number;
+  readonly appliedAt: Date | null;
+  readonly createdAt: Date;
 }
 
-const IMPORT_SELECT = { id: true, kind: true, status: true, rowCount: true } as const;
+const IMPORT_SELECT = { id: true, kind: true, status: true, rowCount: true, appliedAt: true, createdAt: true } as const;
 
 /**
- * Make an import that waits for its file.
- *
- * Imports never applied are deleted on the way once they are a week old, as dead file links are
- * swept by the next mint: an abandoned import is up to ten thousand rows nobody will read again.
- * One that was applied, even in part, is kept — its rows say what each write replaced.
+ * Delete the imports nobody can use any more: one never applied a week after it was made, as dead
+ * file links are swept by the next mint — an abandoned import is up to ten thousand rows nobody will
+ * read again — and one that was applied once it can no longer be reverted (#3111; the owner,
+ * 2026-12-13): seven days after its apply finished, or after it was made where its apply never
+ * finished. Its rows say what each write replaced, and past that they are not kept.
+ */
+export async function sweepAgentImports(now: Date = new Date()): Promise<void> {
+  const revertCutoff = new Date(now.getTime() - IMPORT_REVERTIBLE_MS);
+  await prisma.agentImport.deleteMany({
+    where: {
+      OR: [
+        { status: { in: UNAPPLIED }, createdAt: { lt: new Date(now.getTime() - IMPORT_ABANDONED_AFTER_MS) } },
+        { status: { in: WRITTEN_FROM }, appliedAt: { lt: revertCutoff } },
+        { status: { in: WRITTEN_FROM }, appliedAt: null, createdAt: { lt: revertCutoff } },
+      ],
+    },
+  });
+}
+
+/** Delete one import of this collection — one past its time to be reverted (#3111). */
+export async function deleteAgentImport(collectionId: string, importId: string): Promise<void> {
+  await prisma.agentImport.deleteMany({ where: { id: importId, collectionId } });
+}
+
+/**
+ * Make an import that waits for its file — sweeping on the way the imports nobody can use any more
+ * ({@link sweepAgentImports}).
  */
 export async function createAgentImport(collectionId: string, kind: ImportKind, now: Date = new Date()): Promise<string> {
-  await prisma.agentImport.deleteMany({
-    where: { status: { in: UNAPPLIED }, createdAt: { lt: new Date(now.getTime() - IMPORT_ABANDONED_AFTER_MS) } },
-  });
+  await sweepAgentImports(now);
   const created = await prisma.agentImport.create({ data: { collectionId, kind }, select: { id: true } });
   return created.id;
 }
@@ -133,7 +159,7 @@ export async function holdAgentImport(
 /** Let go of an import, leaving it at `status` when the work moved it on. */
 export async function releaseAgentImport(
   importId: string,
-  moved: { readonly status?: ImportStatus; readonly previewedAt?: Date; readonly appliedAt?: Date } = {}
+  moved: { readonly status?: ImportStatus; readonly previewedAt?: Date; readonly appliedAt?: Date; readonly revertedAt?: Date } = {}
 ): Promise<void> {
   await prisma.agentImport.update({ where: { id: importId }, data: { busyUntil: null, ...moved } });
 }
@@ -179,22 +205,35 @@ export async function storeAgentImportVerdicts(
   );
 }
 
-/** How many of the import's rows carry each verdict, and each outcome. */
+/** How many of the import's rows carry each verdict, each outcome, and — of the rows the apply
+ *  wrote — each revert outcome (#3111). */
 export async function countAgentImportRows(importId: string): Promise<{
   statuses: { value: string | null; count: number }[];
   outcomes: { value: string | null; count: number }[];
+  reverts: { value: string | null; count: number }[];
 }> {
-  const [statuses, outcomes] = await Promise.all([
+  const [statuses, outcomes, reverts] = await Promise.all([
     prisma.agentImportRow.groupBy({ by: ["status"], where: { importId }, _count: { _all: true } }),
     prisma.agentImportRow.groupBy({ by: ["outcome"], where: { importId, status: "write" }, _count: { _all: true } }),
+    prisma.agentImportRow.groupBy({ by: ["revertOutcome"], where: { importId, outcome: "written" }, _count: { _all: true } }),
   ]);
   return {
     statuses: statuses.map((row) => ({ value: row.status, count: row._count._all })),
     outcomes: outcomes.map((row) => ({ value: row.outcome, count: row._count._all })),
+    reverts: reverts.map((row) => ({ value: row.revertOutcome, count: row._count._all })),
   };
 }
 
-const STORED_ROW_SELECT = { line: true, status: true, reason: true, detail: true, outcome: true, outcomeReason: true } as const;
+const STORED_ROW_SELECT = {
+  line: true,
+  status: true,
+  reason: true,
+  detail: true,
+  outcome: true,
+  outcomeReason: true,
+  revertOutcome: true,
+  revertReason: true,
+} as const;
 
 /** The first rows the preview would not write, in the order of the file. */
 export async function firstAgentImportProblems(importId: string): Promise<StoredImportRow[]> {
@@ -216,6 +255,52 @@ export async function firstAgentImportApplyProblems(importId: string): Promise<S
   });
 }
 
+/** The first rows the revert did not put back, in the order of the file (#3111). */
+export async function firstAgentImportRevertProblems(importId: string): Promise<StoredImportRow[]> {
+  return prisma.agentImportRow.findMany({
+    where: { importId, outcome: "written", revertOutcome: { in: ["changed_since_import", "refused"] } },
+    select: STORED_ROW_SELECT,
+    orderBy: { line: "asc" },
+    take: MAX_IMPORT_PROBLEMS,
+  });
+}
+
+/**
+ * The next rows the apply wrote that no revert has reached — **from the last line back** (#3111):
+ * rows were applied in the order of the file and a later row saw what an earlier one wrote, so they
+ * are undone the other way round, a renumbered run from its near end.
+ */
+export async function nextAgentImportReverts(
+  importId: string,
+  take: number
+): Promise<{ line: number; payload: string | null; detail: string | null }[]> {
+  return prisma.agentImportRow.findMany({
+    where: { importId, outcome: "written", revertOutcome: null },
+    select: { line: true, payload: true, detail: true },
+    orderBy: { line: "desc" },
+    take,
+  });
+}
+
+/**
+ * Record what a revert did with one row — only where nothing is recorded yet, as an apply's outcome
+ * is — and say whether this call recorded it. `db` is a transaction where the row's own writes run
+ * in one, so that a row answered for meanwhile takes its writes back with it.
+ */
+export async function recordAgentImportRevert(
+  importId: string,
+  line: number,
+  outcome: string,
+  reason: string | null,
+  db: Pick<DbTransaction, "agentImportRow"> = prisma
+): Promise<boolean> {
+  const recorded = await db.agentImportRow.updateMany({
+    where: { importId, line, outcome: "written", revertOutcome: null },
+    data: { revertOutcome: outcome, revertReason: reason },
+  });
+  return recorded.count === 1;
+}
+
 /** The next rows the preview meant to write that no apply has reached, in the order of the file. */
 export async function nextAgentImportWrites(
   importId: string,
@@ -235,7 +320,8 @@ export async function nextAgentImportWrites(
  * transaction where the row's own writes run in one (#3109): the record is then there exactly when
  * they are, and a caller that learns the row was answered already can give its writes up. `detail`
  * replaces the row's stored detail in the same statement (#3110) — the detail with the ids of what
- * the row created.
+ * the row created — and `payload` its stored payload (#3111): the payload with what a revert reads,
+ * the checklist as the row left it.
  */
 export async function recordAgentImportOutcome(
   importId: string,
@@ -243,11 +329,12 @@ export async function recordAgentImportOutcome(
   outcome: string,
   outcomeReason: string | null,
   db: Pick<DbTransaction, "agentImportRow"> = prisma,
-  detail?: string
+  detail?: string,
+  payload?: string
 ): Promise<boolean> {
   const recorded = await db.agentImportRow.updateMany({
     where: { importId, line, outcome: null },
-    data: { outcome, outcomeReason, ...(detail !== undefined ? { detail } : {}) },
+    data: { outcome, outcomeReason, ...(detail !== undefined ? { detail } : {}), ...(payload !== undefined ? { payload } : {}) },
   });
   return recorded.count === 1;
 }

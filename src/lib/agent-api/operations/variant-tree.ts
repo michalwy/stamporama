@@ -375,3 +375,52 @@ export const deleteStampOperation: Operation = {
   },
   handler: async (context, params) => deleteStampFromParams(context, params),
 };
+
+// ── Taking back the stamps a file import created (#3111) ──────────────────
+
+/**
+ * Why the stamps a file import's row created may not be deleted by the import's revert, or null when
+ * they may: each one still here is held on `delete_stamp`'s list — copies, offers, wants, auction
+ * lot lines, price observations, trade lines — and so is one with a variant the import did not
+ * create. The owner's rule (2026-12-13, #3111): a revert deletes what the import created, never
+ * anything that has since gained copies. The sentence names the first stamps held.
+ */
+export async function importedStampsHeldMessage(context: OperationContext, stampIds: readonly string[]): Promise<string | null> {
+  const stamps = await prisma.stamp.findMany({
+    where: { id: { in: [...stampIds] }, collectionId: context.collectionId },
+    select: { id: true, stampNo: true, parentId: true },
+  });
+  const createdNos = new Set(stamps.map((stamp) => stamp.stampNo));
+  const labels = await loadStampLabels(context, stamps.map((stamp) => stamp.id));
+  const messages: string[] = [];
+  for (const stamp of stamps) {
+    const holders = await loadVariantHolders(context, stamp.id);
+    const own: VariantHolders = { ...holders, variantNos: holders.variantNos.filter((no) => !createdNos.has(no)) };
+    const named = spoken(treeStamp(labels, stamp.id));
+    const message = stamp.parentId === null ? baseStampHeldMessage(named, own) : variantHeldMessage(named, own);
+    if (message) messages.push(message);
+    if (messages.length === 3) break;
+  }
+  return messages.length > 0 ? messages.join(" ") : null;
+}
+
+/**
+ * Delete the stamps a file import's row created, for its revert (#3111) — the stamp delete dialog's
+ * own write, as `delete_stamp` makes it, a variant before the stamp it is filed under. The caller
+ * has checked {@link importedStampsHeldMessage} first; `reparent` brings up rather than takes a
+ * variant added between that check and this write.
+ */
+export async function deleteImportedStamps(context: OperationContext, stampIds: readonly string[]): Promise<void> {
+  const stamps = await prisma.stamp.findMany({
+    where: { id: { in: [...stampIds] }, collectionId: context.collectionId },
+    select: { id: true, parentId: true },
+  });
+  const parentOf = new Map(stamps.map((stamp) => [stamp.id, stamp.parentId]));
+  const depth = (id: string): number => {
+    let level = 0;
+    for (let parent = parentOf.get(id); parent && parentOf.has(parent); parent = parentOf.get(parent)) level += 1;
+    return level;
+  };
+  const deepestFirst = [...stamps].sort((a, b) => depth(b.id) - depth(a.id));
+  for (const stamp of deepestFirst) await deleteStamp(context.ownerId, stamp.id, "reparent");
+}

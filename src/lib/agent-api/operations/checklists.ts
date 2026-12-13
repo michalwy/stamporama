@@ -38,8 +38,8 @@ import { invalidRequest, isApiError, notFound } from "../errors";
 import { listResponse, parseListWindow, type ListResponse } from "../list";
 import { optionalBoolean, optionalString, parseParameters, requiredString, stringList } from "../params";
 import { checkBatchSize, countStatuses, parseLineFields, refused, type BatchRefusal } from "../batch";
-import { runChecklistUpdates, type ChecklistUpdateOutcome, type ChecklistUpdatesResult } from "../../checklist-updates";
-import { checklistRefusalSentence, type ChecklistUpdate } from "../../checklist-update-rules";
+import { readChecklistState, runChecklistUpdates, type ChecklistUpdateOutcome, type ChecklistUpdatesResult } from "../../checklist-updates";
+import { checklistRefusalSentence, type ChecklistState, type ChecklistUpdate } from "../../checklist-update-rules";
 import type { ChecklistKind } from "../../checklist-kind";
 import type { TranslationValueMap } from "../../translations";
 import { resolveCatalogStrings } from "./catalog";
@@ -795,6 +795,30 @@ export async function deleteChecklistFromParams(
   const stampsKept = await prisma.checklistStamp.count({ where: { checklistId: checklist.id } });
   await deleteChecklist(context.ownerId, checklist.id);
   return { deleted: { checklistId: checklist.id, name: checklist.name }, stampsKept };
+}
+
+/**
+ * A checklist a file import wrote, as the import keeps it and its revert (#3111) reads it back: its
+ * name, type, translated names and stamps in order — or null when it is gone. `tx` is the apply's
+ * writing transaction, so the state kept is the one the row's own writes left.
+ */
+export async function checklistImportState(
+  context: OperationContext,
+  checklistId: string,
+  tx?: DbTransaction
+): Promise<ChecklistState | null> {
+  return readChecklistState(tx ?? prisma, context.collectionId, checklistId);
+}
+
+/**
+ * A checklist a file import created, deleted by the import's revert (#3111) — on `delete_checklist`'s
+ * rule: one an album prints is refused, with the albums named, and stays.
+ */
+export async function deleteImportedChecklist(context: OperationContext, checklistId: string): Promise<void> {
+  const checklist = await loadChecklist(context, checklistId);
+  const usage = await getChecklistUsage(context.ownerId, checklist.id);
+  if (usage.albums.length > 0) throw checklistInUse(checklist.name, usage.albums);
+  await deleteChecklist(context.ownerId, checklist.id);
 }
 
 export const deleteChecklistOperation: Operation = {

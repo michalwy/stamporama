@@ -62,6 +62,12 @@ export interface ChecklistChangeUpdate {
    * itself — an entry with only this names nothing to change.
    */
   readonly expect?: ChecklistState;
+  /**
+   * The order the checklist's stamps must read in once the entry is written (#3111) — a file
+   * import's revert putting a checklist back as it was, since a `set` keeps the places of the stamps
+   * that stay. Not a change in itself, like {@link expect}.
+   */
+  readonly order?: readonly string[];
 }
 
 export type ChecklistUpdate = ChecklistCreateUpdate | ChecklistChangeUpdate;

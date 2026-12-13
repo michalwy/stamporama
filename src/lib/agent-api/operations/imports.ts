@@ -6,16 +6,21 @@ import { mintAgentFileLink } from "../../agent-file-links";
 import {
   countAgentImportRows,
   createAgentImport,
+  deleteAgentImport,
   findAgentImport,
   firstAgentImportApplyProblems,
   firstAgentImportProblems,
+  firstAgentImportRevertProblems,
   holdAgentImport,
   loadAgentImportLines,
+  nextAgentImportReverts,
   nextAgentImportWrites,
   readAgentImportRows,
   recordAgentImportOutcome,
+  recordAgentImportRevert,
   releaseAgentImport,
   storeAgentImportVerdicts,
+  sweepAgentImports,
   type AgentImportRecord,
 } from "../../agent-imports";
 import { catalogPriceMarkOf } from "../../catalog-price-mark";
@@ -27,6 +32,10 @@ import type { ColnectIdHolder } from "../colnect-ids";
 import { invalidRequest, isApiError, notFound } from "../errors";
 import {
   IMPORT_APPLY_BUDGET_MS,
+  IMPORT_REVERT_BUDGET_MS,
+  IMPORT_REVERT_OUTCOMES,
+  IMPORT_REVERTIBLE_STATUSES,
+  IMPORT_ROW_NOT_REVERTIBLE,
   IMPORT_KINDS,
   IMPORT_KIND_TOOL,
   IMPORT_MAX_ROWS,
@@ -37,6 +46,7 @@ import {
   MAX_IMPORT_PROBLEMS,
   MAX_IMPORT_ROWS,
   catalogNumberImportConflict,
+  changedSinceImport,
   changedSincePreview,
   checklistChangedSincePreview,
   checklistRowSpelling,
@@ -49,6 +59,11 @@ import {
   importCurrencyMismatch,
   importDetailWithMade,
   importListStampText,
+  importMadeIds,
+  importRevertProblem,
+  importRevertStep,
+  importRevertSteps,
+  importRevertibleUntil,
   importProblem,
   importResultLine,
   importStampRefsDisagree,
@@ -77,6 +92,7 @@ import {
   type AgentImportApply,
   type AgentImportCreated,
   type AgentImportPreview,
+  type AgentImportRevert,
   type CatalogNumbersPayload,
   type ChecklistImportRow,
   type ChecklistPayload,
@@ -85,6 +101,7 @@ import {
   type ImportKind,
   type ImportListStamp,
   type ImportOutcome,
+  type ImportRevertOutcome,
   type ImportRowVerdict,
   type ImportStampRef,
   type ImportWarning,
@@ -102,10 +119,19 @@ import {
   untranslatableTargets,
   type TranslationTarget,
 } from "../translations";
-import { checklistRefusalSentence, type ChecklistUpdate, type ChecklistUpdateRefusal } from "../../checklist-update-rules";
+import {
+  checklistRefusalSentence,
+  sameChecklistState,
+  type ChecklistState,
+  type ChecklistUpdate,
+  type ChecklistUpdateRefusal,
+} from "../../checklist-update-rules";
+import type { TranslationValueMap } from "../../translations";
 import {
   applyChecklistImportRow,
+  checklistImportState,
   checklistUpdateOf,
+  deleteImportedChecklist,
   previewChecklistImportRows,
   readChecklistUpdateFields,
   type ReadChecklistEntry,
@@ -117,6 +143,7 @@ import {
   loadCatalogueWorld,
   planIssueCreation,
   readStampCatalogNumbers,
+  restoreStampCatalogNumbers,
   writeStampCatalogNumbers,
   type CatalogueWorld,
   type IssueCreationPlan,
@@ -124,7 +151,9 @@ import {
 import { UNSETTLED_NEEDS_MAIN_TYPE, loadAxes, loadEditions, mainTypeUmbrellaIds, saveCatalogPriceCell } from "./catalog-prices";
 import { writeStampColnectId } from "./colnect-ids";
 import { loadStampLabels, type StampLabel } from "./stamp-refs";
-import { readTranslationLanguage, readTranslationTexts, writeTranslationText } from "./translations";
+import { readTranslationLanguage, readTranslationTexts, restoreTranslationText, writeTranslationText } from "./translations";
+import { checkImportedIssueRevert, deleteRevertedIssue } from "./issue-tree";
+import { deleteImportedStamps, importedStampsHeldMessage } from "./variant-tree";
 import type { Operation, OperationContext, ParsedParams } from "../types";
 
 // Thousands of changes sent as a file (#3108): `create_import`, `preview_import`, `apply_import`.
@@ -954,7 +983,13 @@ export async function applyChecklistRow(
       // A checklist the row made is named in the row's detail from here on (#3110).
       const made = written.status === "created" && written.checklistId ? { checklistId: written.checklistId } : null;
       const detail = made ? importDetailWithMade(row.detail, made) : undefined;
-      if (!(await recordAgentImportOutcome(importId, row.line, applied.outcome, applied.reason ?? null, tx, detail))) {
+      // And the checklist as the row's write left it is kept beside the write, for a revert (#3111).
+      let kept: string | undefined;
+      if (applied.outcome === "written" && written.status !== "refused" && written.checklistId) {
+        const after = await checklistImportState(context, written.checklistId, tx);
+        if (after) kept = JSON.stringify({ ...payload, after, checklistId: written.checklistId } satisfies ChecklistPayload);
+      }
+      if (!(await recordAgentImportOutcome(importId, row.line, applied.outcome, applied.reason ?? null, tx, detail, kept))) {
         throw new RowAnsweredAlready();
       }
       recorded = applied;
@@ -1215,6 +1250,281 @@ async function applyTranslation(
   }
 }
 
+// -- Reverting an import (#3111) ------------------------------------------------------------------
+//
+// **A revert is the apply turned round, a row at a time, from the last line back.** Each row the
+// apply wrote kept what its target held before (`payload.before`, `numbers[].before`) or, for a row
+// that created something, what it made (`issueId` and `stampIds`, `checklistId`) and — for a
+// checklist — the checklist as the write left it (`after`). A target that still holds what the
+// import wrote is put back through its tool's own write; one that holds what it held before is
+// `unchanged`; one that holds anything else was changed after the import and is left alone
+// (`changed_since_import`), as the apply leaves a row changed since its preview. **What a row
+// created is deleted** — the owner's decision (2026-12-13): a revert is whole — **but never
+// anything that has since gained copies** (or any other record `delete_stamp` refuses a stamp for):
+// that row is `refused`, reported, and stays as it is.
+
+/** What the revert did with a row. */
+interface Reverted {
+  readonly outcome: ImportRevertOutcome;
+  readonly reason?: string;
+}
+
+const UNREADABLE_RECORD: Reverted = {
+  outcome: "refused",
+  reason: "What the import kept of this row could not be read back, so nothing of it was put back. Change it back with its own tool.",
+};
+
+const STAMP_GONE_SINCE: Reverted = {
+  outcome: "changed_since_import",
+  reason: "The stamp is no longer in this collection, so the row was left alone.",
+};
+
+/** A write's failure as the row's revert outcome, as {@link failedWrite} is the apply's. */
+function failedRevert(err: unknown, tool: string): Reverted {
+  if (isApiError(err)) return { outcome: "refused", reason: err.message };
+  console.error(`[api/v1] revert_import ${tool} row failed`, err);
+  return {
+    outcome: "refused",
+    reason: `Putting it back failed inside Stamporama and nothing of it was changed. Change it back with \`${tool}\`; if that fails too, report it.`,
+  };
+}
+
+async function revertColnectId(context: OperationContext, payload: ColnectIdPayload | null): Promise<Reverted> {
+  if (!payload) return UNREADABLE_RECORD;
+  const stamp = await prisma.stamp.findFirst({
+    where: { id: payload.stampId, collectionId: context.collectionId },
+    select: { colnectId: true },
+  });
+  if (!stamp) return STAMP_GONE_SINCE;
+  const step = importRevertStep({ now: stamp.colnectId, written: payload.colnectId, original: payload.before });
+  if (step === "unchanged") return { outcome: "unchanged" };
+  if (step === "changed_since_import") {
+    return { outcome: step, reason: changedSinceImport("The stamp's Colnect ID", payload.colnectId, stamp.colnectId) };
+  }
+  try {
+    // An ID the stamp had before that another stamp holds now is `set_stamp_colnect_ids`' refusal.
+    await writeStampColnectId(context, payload.stampId, payload.before);
+    return { outcome: "reverted" };
+  } catch (err) {
+    return failedRevert(err, IMPORT_KIND_TOOL.colnect_ids);
+  }
+}
+
+async function revertCatalogNumbers(context: OperationContext, payload: CatalogNumbersPayload | null): Promise<Reverted> {
+  if (!payload) return UNREADABLE_RECORD;
+  const stamp = await prisma.stamp.findFirst({
+    where: { id: payload.stampId, collectionId: context.collectionId },
+    select: { catalogNumbers: { select: { catalogVendorId: true, number: true } } },
+  });
+  if (!stamp) return STAMP_GONE_SINCE;
+  const now = new Map(stamp.catalogNumbers.map((number) => [number.catalogVendorId, number.number.trim()]));
+  const targets = payload.numbers.map((number) => ({
+    now: now.get(number.catalogVendorId) ?? null,
+    written: number.number,
+    original: number.before,
+  }));
+  const step = importRevertSteps(targets);
+  if (step === "unchanged") return { outcome: "unchanged" };
+  if (step === "changed_since_import") {
+    const moved = targets.find((target) => target.now !== target.original && target.now !== target.written)!;
+    return { outcome: step, reason: changedSinceImport("The stamp's catalogue number", moved.written, moved.now) };
+  }
+  try {
+    const restored = await restoreStampCatalogNumbers(
+      context,
+      payload.stampId,
+      payload.numbers.map((number) => ({ catalogVendorId: number.catalogVendorId, number: number.before }))
+    );
+    return { outcome: restored === "written" ? "reverted" : "unchanged" };
+  } catch (err) {
+    return failedRevert(err, IMPORT_KIND_TOOL.catalog_numbers);
+  }
+}
+
+async function revertPrice(context: OperationContext, payload: PricePayload | null): Promise<Reverted> {
+  if (!payload) return UNREADABLE_RECORD;
+  const stamp = await prisma.stamp.findFirst({ where: { id: payload.stampId, collectionId: context.collectionId }, select: { id: true } });
+  if (!stamp) return STAMP_GONE_SINCE;
+  const where = {
+    stampId: payload.stampId,
+    catalogEditionId: payload.editionId,
+    conditionId: payload.conditionId,
+    certificateStatusId: payload.certificateStatusId,
+    formatId: payload.formatId,
+  };
+  const select = { price: true, mark: true } as const;
+  const cell = payload.unsettled
+    ? await prisma.stampUnsettledPrice.findFirst({ where, select })
+    : await prisma.stampCatalogPrice.findFirst({ where, select });
+  const now = cell ? cellText(cell) : null;
+  const step = importRevertStep({ now, written: payload.text, original: payload.before });
+  if (step === "unchanged") return { outcome: "unchanged" };
+  if (step === "changed_since_import") return { outcome: step, reason: changedSinceImport("The cell", payload.text, now) };
+  try {
+    // A cell that held nothing before is emptied, as `clear_catalog_prices` empties one.
+    await saveCatalogPriceCell(context, {
+      stampId: payload.stampId,
+      catalogEditionId: payload.editionId,
+      conditionId: payload.conditionId,
+      certificateStatusId: payload.certificateStatusId,
+      formatId: payload.formatId,
+      unsettled: payload.unsettled,
+      amount: payload.before === null ? null : priceAmountOf(payload.before),
+    });
+    return { outcome: "reverted" };
+  } catch (err) {
+    if (!isApiError(err)) console.error("[api/v1] revert_import set_catalog_prices row failed", err);
+    return { outcome: "refused", reason: "The price could not be put back. Nothing changed in this cell." };
+  }
+}
+
+async function revertTranslation(
+  context: OperationContext,
+  languages: Map<string, CheckedLanguage>,
+  payload: TranslationPayload | null
+): Promise<Reverted> {
+  if (!payload) return UNREADABLE_RECORD;
+  let target: TranslationTarget;
+  try {
+    target = parseTranslationKey(payload.key, "key");
+  } catch {
+    return UNREADABLE_RECORD;
+  }
+  const language = await checkedLanguage(context, languages, payload.language);
+  if (typeof language !== "string") return { outcome: "refused", reason: language.reason };
+  const found = (await readTranslationTexts(context, language, [target])).get(payload.key);
+  if (!found) return { outcome: "changed_since_import", reason: TEXT_GONE.reason };
+  const step = importRevertStep({ now: found.current, written: payload.text, original: payload.before });
+  if (step === "unchanged") return { outcome: "unchanged" };
+  if (step === "changed_since_import") {
+    return { outcome: step, reason: changedSinceImport("The translation", payload.text, found.current) };
+  }
+  try {
+    await restoreTranslationText(context, target, language, payload.before);
+    return { outcome: "reverted" };
+  } catch (err) {
+    return failedRevert(err, IMPORT_KIND_TOOL.translations);
+  }
+}
+
+/** The translated names that put `after`'s back to `before`'s: each language of either, its name
+ *  as it was — a language that had none losing the one the import gave it. */
+function namesBack(after: ChecklistState["names"], before: ChecklistState["names"]): TranslationValueMap | undefined {
+  const languages = [...new Set([...Object.keys(after), ...Object.keys(before)])].filter((language) => after[language] !== before[language]);
+  if (languages.length === 0) return undefined;
+  return Object.fromEntries(languages.map((language) => [language, { name: before[language] ?? null }]));
+}
+
+/** The revert is recorded in the transaction that puts the checklist back, as the apply is; a row
+ *  answered for meanwhile takes this call's writes back with it. */
+class RevertAnsweredAlready extends Error {}
+
+/**
+ * One `checklists` row reverted. A checklist the row created is deleted while it is still as the
+ * row left it — on `delete_checklist`'s rule, so one an album prints stays. A checklist the row
+ * changed is put back — its name, type, translated names and stamps in their order — through the
+ * many-checklists core, carrying the checklist as the row left it (`expect`), so one changed since is
+ * refused by the core itself; the revert is recorded in that transaction.
+ */
+export async function revertChecklistRow(
+  context: OperationContext,
+  importId: string,
+  row: { readonly line: number },
+  payload: ChecklistPayload | null
+): Promise<Reverted> {
+  if (!payload) return UNREADABLE_RECORD;
+  const { update, after } = payload;
+  const checklistId = update.kind === "change" ? update.checklistId : payload.checklistId;
+  if (!after || !checklistId) return { outcome: "refused", reason: IMPORT_ROW_NOT_REVERTIBLE };
+  const name = after.name;
+  const now = await checklistImportState(context, checklistId);
+
+  if (update.kind === "create") {
+    if (!now) return { outcome: "unchanged" };
+    if (!sameChecklistState(now, after)) return { outcome: "changed_since_import", reason: checklistChangedSinceImport(name) };
+    try {
+      await deleteImportedChecklist(context, checklistId);
+      return { outcome: "reverted" };
+    } catch (err) {
+      return failedRevert(err, "delete_checklist");
+    }
+  }
+
+  const before = update.expect!;
+  if (!now) return { outcome: "changed_since_import", reason: "The checklist is no longer in this collection, so the row was left alone." };
+  if (sameChecklistState(now, before)) return { outcome: "unchanged" };
+  if (!sameChecklistState(now, after)) return { outcome: "changed_since_import", reason: checklistChangedSinceImport(name) };
+  const names = namesBack(after.names, before.names);
+  const back: ChecklistUpdate = {
+    kind: "change",
+    checklistId,
+    expect: after,
+    ...(before.name !== after.name ? { name: before.name } : {}),
+    ...(before.type !== after.type ? { type: before.type } : {}),
+    ...(names ? { translations: names } : {}),
+    set: before.stampIds,
+    order: before.stampIds,
+  };
+  try {
+    let recorded: Reverted | null = null;
+    const outcome = await applyChecklistImportRow(context, back, async (tx, written) => {
+      if (written.status === "refused") return;
+      if (!(await recordAgentImportRevert(importId, row.line, "reverted", null, tx))) throw new RevertAnsweredAlready();
+      recorded = { outcome: "reverted" };
+    });
+    if (recorded) return recorded;
+    if (outcome.status !== "refused") return { outcome: "reverted" };
+    if (outcome.refusal.code === "changed" || outcome.refusal.code === "unknown_checklist") {
+      return { outcome: "changed_since_import", reason: checklistChangedSinceImport(name) };
+    }
+    const labels = await labelsOf(context, [...refusalStampIds(outcome.refusal)]);
+    return {
+      outcome: "refused",
+      reason: checklistRowSpelling(checklistRefusalSentence(outcome.refusal, (stampId) => stampLabelText(labels, stampId))),
+    };
+  } catch (err) {
+    if (err instanceof RevertAnsweredAlready) return { outcome: "unchanged" };
+    return failedRevert(err, IMPORT_KIND_TOOL.checklists);
+  }
+}
+
+function checklistChangedSinceImport(name: string): string {
+  return `"${name}" is not as the import left it: its name, type, translated names or stamps have changed since, so the row was left alone.`;
+}
+
+/**
+ * One `issues` row reverted: the issue it created is deleted with the stamps it made — the owner's
+ * full revert — unless the collector has worked on it since in a way a delete would undo (a stamp
+ * the import did not create, or one of its stamps filed elsewhere: `changed_since_import`), or a
+ * stamp it made is held by a copy or any other record `delete_stamp` refuses one for, or an album
+ * prints its checklist (`refused`). Nothing is deleted until every check has passed.
+ */
+async function revertIssueRow(context: OperationContext, row: { readonly detail: string | null }): Promise<Reverted> {
+  const made = importMadeIds(row.detail);
+  if (!made.issueId || !made.stampIds) return { outcome: "refused", reason: IMPORT_ROW_NOT_REVERTIBLE };
+  const check = await checkImportedIssueRevert(context, made.issueId, made.stampIds);
+  if (check.state === "changed") return { outcome: "changed_since_import", reason: check.reason };
+  if (check.state === "refused") return { outcome: "refused", reason: check.reason };
+  const left = await prisma.stamp.count({ where: { id: { in: made.stampIds }, collectionId: context.collectionId } });
+  if (check.state === "gone") {
+    return left === 0
+      ? { outcome: "unchanged" }
+      : {
+          outcome: "changed_since_import",
+          reason: "The issue is no longer in this collection, but stamps the import created with it are, so the row was left alone.",
+        };
+  }
+  const held = await importedStampsHeldMessage(context, made.stampIds);
+  if (held) return { outcome: "refused", reason: held };
+  try {
+    await deleteImportedStamps(context, made.stampIds);
+    await deleteRevertedIssue(context, made.issueId);
+    return { outcome: "reverted" };
+  } catch (err) {
+    return failedRevert(err, "delete_issue");
+  }
+}
+
 // -- The three operations -------------------------------------------------------------------------
 
 const PREVIEWERS: Record<ImportKind, (context: OperationContext, lines: readonly ImportFileRow[]) => Promise<PreviewOutput>> = {
@@ -1304,7 +1614,7 @@ async function previewImport(context: OperationContext, params: ParsedParams): P
       "No file has reached this import yet. Send the file to the `uploadUrl` that `create_import` answered — `curl -T changes.jsonl \"<uploadUrl>\"` — and preview again; if that link has run out, start a new import."
     );
   }
-  if (found.status === "applying" || found.status === "applied") {
+  if (found.status === "applying" || found.status === "applied" || found.status === "reverting" || found.status === "reverted") {
     throw invalidRequest(
       "This import has been applied, so its preview stands as it is: `apply_import` answers what was written. Rows it left out go in a new import."
     );
@@ -1323,13 +1633,15 @@ async function previewImport(context: OperationContext, params: ParsedParams): P
 }
 
 async function applyAnswer(context: OperationContext, found: { id: string; kind: ImportKind }): Promise<AgentImportApply> {
-  const [{ outcomes }, problems, link] = await Promise.all([
+  const [{ outcomes }, problems, link, record] = await Promise.all([
     countAgentImportRows(found.id),
     firstAgentImportApplyProblems(found.id),
     resultLink(context, found.id),
+    findAgentImport(context.collectionId, found.id),
   ]);
   const counts = countImportRows(outcomes, IMPORT_OUTCOMES);
   const remaining = outcomes.find((row) => row.value === null)?.count ?? 0;
+  const revertible = record !== null && counts.written > 0 && (record.status === "applying" || record.status === "applied");
   return {
     importId: found.id,
     kind: found.kind,
@@ -1341,6 +1653,7 @@ async function applyAnswer(context: OperationContext, found: { id: string; kind:
     remaining,
     problemCount: counts.changed_since_preview + counts.refused,
     problems: problems.map(importApplyProblem),
+    ...(revertible ? { revertibleUntil: importRevertibleUntil(record).toISOString() } : {}),
     ...link,
   };
 }
@@ -1365,6 +1678,11 @@ export async function applyImportRows(
     );
   }
   if (found.status === "applied") return applyAnswer(context, found);
+  if (found.status === "reverting" || found.status === "reverted") {
+    throw invalidRequest(
+      "This import has been reverted, so nothing more of it is written. `revert_import` answers what was put back; to write these rows after all, start a new import."
+    );
+  }
   if (!(await holdAgentImport(context.collectionId, found.id, ["previewed", "applying"]))) throw invalidRequest(BUSY);
 
   const started = Date.now();
@@ -1412,6 +1730,99 @@ export async function applyImportRows(
     await releaseAgentImport(found.id, finished ? { status: "applied", appliedAt: new Date() } : {});
   }
   return applyAnswer(context, found);
+}
+
+async function revertAnswer(context: OperationContext, found: { id: string; kind: ImportKind }): Promise<AgentImportRevert> {
+  const [{ reverts }, problems, link] = await Promise.all([
+    countAgentImportRows(found.id),
+    firstAgentImportRevertProblems(found.id),
+    resultLink(context, found.id),
+  ]);
+  const counts = countImportRows(reverts, IMPORT_REVERT_OUTCOMES);
+  const remaining = reverts.find((row) => row.value === null)?.count ?? 0;
+  return {
+    importId: found.id,
+    kind: found.kind,
+    complete: remaining === 0,
+    reverted: counts.reverted,
+    unchanged: counts.unchanged,
+    changedSinceImport: counts.changed_since_import,
+    refused: counts.refused,
+    remaining,
+    problemCount: counts.changed_since_import + counts.refused,
+    problems: problems.map(importRevertProblem),
+    ...link,
+  };
+}
+
+/**
+ * `revert_import`'s work (#3111), with the time it may take stated — the operation gives it
+ * {@link IMPORT_REVERT_BUDGET_MS}. The rows the apply wrote are put back from the last line to the
+ * first; the time is looked at after each row, so a call always gets at least one row further. From
+ * the first call on, the import is being reverted: `apply_import` writes nothing more of it, and an
+ * apply that had not finished stops where it was.
+ */
+export async function revertImportRows(
+  context: OperationContext,
+  importId: string,
+  budgetMs: number = IMPORT_REVERT_BUDGET_MS,
+  now: Date = new Date()
+): Promise<AgentImportRevert> {
+  const found = await loadImport(context, Object.freeze({ import_id: importId }));
+  if (found.status === "awaiting_upload" || found.status === "uploaded" || found.status === "previewed") {
+    throw invalidRequest("Nothing of this import has been applied, so there is nothing to revert. An import never applied is simply left alone.");
+  }
+  if (importRevertibleUntil(found) <= now) {
+    // Past its seven days (the owner, 2026-12-13): its record goes, as the next sweep would take it.
+    await deleteAgentImport(context.collectionId, found.id);
+    throw invalidRequest(
+      "This import was applied more than 7 days ago, so it can no longer be reverted and its record has been deleted. Change what it wrote back with the tools that write it."
+    );
+  }
+  await sweepAgentImports(now);
+  if (found.status === "reverted") return revertAnswer(context, found);
+  if (!(await holdAgentImport(context.collectionId, found.id, IMPORT_REVERTIBLE_STATUSES))) throw invalidRequest(BUSY);
+
+  const started = Date.now();
+  let finished = false;
+  try {
+    await prisma.agentImport.update({ where: { id: found.id }, data: { status: "reverting" } });
+    const languages = new Map<string, CheckedLanguage>();
+    let inTime = true;
+    while (inTime) {
+      const rows = await nextAgentImportReverts(found.id, APPLY_BATCH);
+      if (rows.length === 0) {
+        finished = true;
+        break;
+      }
+      for (const row of rows) {
+        const payload = parsePayload(row.payload);
+        let reverted: Reverted;
+        if (found.kind === "colnect_ids") {
+          reverted = await revertColnectId(context, readColnectIdPayload(payload));
+        } else if (found.kind === "catalog_numbers") {
+          reverted = await revertCatalogNumbers(context, readCatalogNumbersPayload(payload));
+        } else if (found.kind === "checklists") {
+          reverted = await revertChecklistRow(context, found.id, row, readChecklistPayload(payload));
+        } else if (found.kind === "issues") {
+          reverted = await revertIssueRow(context, row);
+        } else if (found.kind === "translations") {
+          reverted = await revertTranslation(context, languages, readTranslationPayload(payload));
+        } else {
+          reverted = await revertPrice(context, readPricePayload(payload));
+        }
+        await recordAgentImportRevert(found.id, row.line, reverted.outcome, reverted.reason ?? null);
+        if (Date.now() - started >= budgetMs) {
+          inTime = false;
+          break;
+        }
+      }
+    }
+    if (!finished) finished = (await nextAgentImportReverts(found.id, 1)).length === 0;
+  } finally {
+    await releaseAgentImport(found.id, finished ? { status: "reverted", revertedAt: new Date() } : {});
+  }
+  return revertAnswer(context, found);
 }
 
 /** Every row of an import with its verdict and its outcome, a page of lines at a time — the file a
@@ -1486,4 +1897,19 @@ export const applyImportOperation: Operation = {
     description: `\`importId\`, \`kind\` and \`complete\` — false while rows are still waiting, with their number in \`remaining\`; the counts so far over every call: \`written\`, \`unchanged\` (the stamp already held the value when the apply reached the row), \`changedSincePreview\` and \`refused\`; \`problemCount\` and \`problems\` — the first ${MAX_IMPORT_PROBLEMS} rows not written, each with its \`line\`, its \`outcome\` and the \`reason\`; and \`resultUrl\`, a one-time address (until \`resultExpiresAt\`) of the result file, now with each row's \`outcome\`.`,
   },
   handler: async (context, params) => applyImportRows(context, requiredString(params, "import_id")),
+};
+
+export const revertImportOperation: Operation = {
+  name: "revert_import",
+  method: "POST",
+  path: "/imports/{import_id}/revert",
+  description:
+    "Undo an applied import: put back what `apply_import` wrote, row by row, from what the import kept of each row before it wrote — the last line first, each through its tool's own write. A Colnect ID, a catalogue number, a price or a translation goes back to what it was, and one that was empty is emptied again; a checklist the import changed gets back its name, type, translated names and stamps in their order; **what the import created is deleted**: a new checklist, and a new issue with the stamps it made. A row whose target has been changed since the import is not touched and is answered `changed_since_import`. A created stamp that has since gained a copy — or an offer, a want, an auction lot line, a price observation, a trade line or a variant of its own — is not deleted: its row is `refused` and the issue stays with all its stamps; so is a checklist an album prints. Neither stops the others. An import can be reverted for 7 days after it was applied; after that its record is deleted and this answers that it can no longer be reverted. The call works for about twenty seconds and then answers: while `complete` is false, call it again to go on. A row is never put back twice — calling again after `complete` answers the same counts — and once a revert has started, `apply_import` writes nothing more of the import. Show the collector what the import wrote before reverting it. Nothing is sent to Colnect or any other service.",
+  writes: true,
+  parameters: [IMPORT_ID_PARAMETER],
+  result: {
+    kind: "object",
+    description: `\`importId\`, \`kind\` and \`complete\` — false while written rows are still waiting, with their number in \`remaining\`; the counts so far over every call, of the rows the apply wrote: \`reverted\`, \`unchanged\` (the target already held again what it held before), \`changedSinceImport\` and \`refused\`; \`problemCount\` and \`problems\` — the first ${MAX_IMPORT_PROBLEMS} rows not put back, each with its \`line\`, its \`outcome\` and the \`reason\`; and \`resultUrl\`, a one-time address (until \`resultExpiresAt\`) of the result file, now with each written row's \`revertOutcome\` and \`revertReason\`.`,
+  },
+  handler: async (context, params) => revertImportRows(context, requiredString(params, "import_id")),
 };

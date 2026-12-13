@@ -694,6 +694,25 @@ stamps off a checklist, as the assistant can; it never deletes a checklist. A fi
 writes translations and removes none. A file needs a **read and write**
 token. Nothing is sent to Colnect: an item-ID is recorded on your stamp, as always.
 
+**Undoing a file.** For **7 days** after a file was applied, the assistant can **revert** it: every
+line it wrote is put back as it was before — a Colnect item-ID, a catalogue number, a price or a
+translation goes back to what it was, and one that was empty is emptied again; a checklist it
+changed gets back its name, its names in other languages, its stamps and their order; and **what
+the file created is deleted** — a new checklist, a new issue with the stamps it made. The lines are
+undone from the last to the first. Two things are never undone:
+
+- **Anything you changed since.** A line whose stamp, number, price, checklist or translation is no
+  longer what the file wrote is left alone and reported as *changed since the import*, so a revert
+  never throws away your later work. An issue the file created that has since gained a stamp of
+  yours counts as changed in the same way.
+- **A stamp that has since gained a copy.** A new issue is deleted only together with every stamp it
+  made, and only when none of them has a copy — or an offer, a want, an auction lot, a price
+  observation or a trade line. Otherwise that line is refused with the reason, and the issue stays
+  whole. A checklist printed in an album is not deleted either.
+
+After 7 days the file's record is deleted and it can no longer be reverted. Once a revert has
+started, nothing more of that file is written.
+
 **It never creates a stamp you already have.** A catalogue number that is already in your collection
 — the same catalogue and the same prefix, so `Mi·SP 1` and `Mi·PL 1` still count as two — is refused,
 and the assistant is told which stamp has it. That holds even when your **Duplicates** setting only

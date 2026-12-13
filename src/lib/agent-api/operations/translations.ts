@@ -525,6 +525,21 @@ export async function writeTranslationText(
   });
 }
 
+/**
+ * One translation put back as a file import's revert finds it recorded (#3111): the text it had
+ * before the import, or — where it had none — no translation, as a blank field of the translation
+ * editors leaves none. `set_translations` itself never takes one off; only the revert of a write an
+ * import made does, on the owner's decision (2026-12-13) that a revert undoes the import whole.
+ */
+export async function restoreTranslationText(
+  context: OperationContext,
+  target: TranslationTarget,
+  language: string,
+  text: string | null
+): Promise<void> {
+  await writeTranslationText(context, target, language, text ?? "");
+}
+
 async function writeTranslations(context: OperationContext, params: ParsedParams): Promise<AgentTranslationWrite> {
   const language = await collectionLanguage(context, requiredString(params, "language"));
   const entries = parseTranslationEntries(stringList(params, "translations"), "translations");
