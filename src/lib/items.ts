@@ -2113,6 +2113,9 @@ export interface ItemListItem {
   inCollection: boolean;
   forSale: boolean;
   forTrade: boolean;
+  /** *Keep this one* (ADR-0087 §9): the collecting goals never propose replacing this copy and
+   *  never list it under *To certify*. Set from the copy's page, its form and the goals' hints. */
+  keepThisOne: boolean;
   /** Platforms this copy is never to be listed on (#506) — the collector's own decision, not a
    * property of the goods. Ids only: the row resolves the names from the collection's contacts,
    * exactly as it resolves locations. */
@@ -2250,6 +2253,7 @@ const ITEM_LIST_SELECT = {
   inCollection: true,
   forSale: true,
   forTrade: true,
+  keepThisOne: true,
   lotId: true,
   lot: {
     select: {
@@ -2548,6 +2552,7 @@ function toItemListItem(
     inCollection: row.inCollection,
     forSale: row.forSale,
     forTrade: row.forTrade,
+    keepThisOne: row.keepThisOne,
     excludedPlatformIds: row.platformExclusions.map((e) => e.platformId),
     promisedTo: tradeMark(row, "promised"),
     // The third exit path (#644), read off the very line that hides this copy from every held count

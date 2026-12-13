@@ -200,6 +200,24 @@ function toCopy(
   };
 }
 
+/**
+ * The copies named, as a pair's copy is drawn — for a list that is not of pairs but shows copies
+ * the same way (the goals' suggestions, #3127). Scoped to the collection; an id from elsewhere, or
+ * of a copy since deleted, is simply absent. The caller has authorised the collection.
+ */
+export async function loadReplacementCopies(
+  collectionId: string,
+  itemIds: readonly string[]
+): Promise<Map<string, ReplacementCopyData>> {
+  const ids = [...new Set(itemIds)];
+  if (ids.length === 0) return new Map();
+  const [rows, locations] = await Promise.all([
+    prisma.item.findMany({ where: { id: { in: ids }, collectionId }, select: COPY_SELECT }),
+    loadLocations(prisma, collectionId),
+  ]);
+  return new Map(rows.map((row) => [row.id, toCopy(row, locations)!]));
+}
+
 function toPair(
   row: PairRow,
   locations: { id: string; name: string; parentId: string | null }[]

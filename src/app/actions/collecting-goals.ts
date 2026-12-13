@@ -18,11 +18,21 @@ import {
   type CollectingGoalInput,
 } from "@/lib/collecting-goals";
 import {
+  countCollectionCopiesOutsideGoals,
   getGoalScopeCounters,
   getIntakeGoalHints,
   type GoalScopeCounters,
   type IntakeGoalHints,
 } from "@/lib/collecting-goal-reads";
+import {
+  acceptGoalReplacement,
+  getGoalWorklists,
+  getStackGoalBests,
+  moveCopyToCollection,
+  type GoalWorklists,
+  type StackGoalBest,
+} from "@/lib/collecting-goal-worklists";
+import { ReplacementError } from "@/lib/replacements";
 
 // Server actions for collecting goals (#3124; ADR-0087) and for the copy's *keep this one* marker.
 //
@@ -177,4 +187,60 @@ export async function getIntakeGoalHintsAction(
 ): Promise<IntakeGoalHints> {
   const session = await getSession();
   return getIntakeGoalHints(session.user.id, collectionId, stampIds);
+}
+
+// ── The stock work lists (#3127) ─────────────────────────────────────────────
+
+/** *Suggested* and *To certify* on Replacements — derived on every read. */
+export async function getGoalWorklistsAction(collectionId: string): Promise<GoalWorklists> {
+  const session = await getSession();
+  return getGoalWorklists(session.user.id, collectionId);
+}
+
+/** Take a suggested replacement: the pair the *Replaces* button records, and *In collection* alone
+ *  on the copy from stock. */
+export async function acceptGoalReplacementAction(
+  collectionId: string,
+  newItemId: string,
+  oldItemId: string
+): Promise<CollectingGoalActionState> {
+  const session = await getSession();
+  try {
+    await acceptGoalReplacement(session.user.id, collectionId, { newItemId, oldItemId });
+    return { status: "success" };
+  } catch (e) {
+    return {
+      status: "error",
+      message: e instanceof ReplacementError ? e.message : "Failed to record the replacement. Please try again.",
+    };
+  }
+}
+
+/** Move a copy from stock into the collection — *In collection* alone. */
+export async function moveCopyToCollectionAction(
+  collectionId: string,
+  itemId: string
+): Promise<CollectingGoalActionState> {
+  const session = await getSession();
+  try {
+    await moveCopyToCollection(session.user.id, collectionId, itemId);
+    return { status: "success" };
+  } catch {
+    return { status: "error", message: "Failed to move the copy. Please try again." };
+  }
+}
+
+/** How many *In collection* copies belong to no goal; null while there is no goal. */
+export async function countCollectionCopiesOutsideGoalsAction(collectionId: string): Promise<number | null> {
+  const session = await getSession();
+  return countCollectionCopiesOutsideGoals(session.user.id, collectionId);
+}
+
+/** Which copies the goals rank best in each stack of the duplicate review — a hint only. */
+export async function getStackGoalBestsAction(
+  collectionId: string,
+  stacks: { key: string; itemIds: string[] }[]
+): Promise<Record<string, StackGoalBest[]>> {
+  const session = await getSession();
+  return getStackGoalBests(session.user.id, collectionId, stacks);
 }

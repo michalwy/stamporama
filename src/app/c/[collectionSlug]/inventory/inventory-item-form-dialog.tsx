@@ -273,6 +273,7 @@ export function InventoryItemFormDialog({
       allPlatforms.filter((p) => p.enabled || (item?.excludedPlatformIds ?? []).includes(p.id)),
     [allPlatforms, item?.excludedPlatformIds]
   );
+  const [keepThisOne, setKeepThisOne] = useState(item?.keepThisOne ?? false);
   const [disposition, setDisposition] = useState<Record<DispositionKey, boolean>>(
     item
       ? { inCollection: item.inCollection, forSale: item.forSale, forTrade: item.forTrade }
@@ -1009,6 +1010,34 @@ export function InventoryItemFormDialog({
                 }
                 disabled={isPending}
               />
+              {/* *Keep this one* (#3127; ADR-0087 §9): a marker on a held copy, so on the edit
+                  form only — and offered for a copy in the collection, or to clear one set. */}
+              {item && (disposition.inCollection || keepThisOne) && (
+                <div>
+                  <input type="hidden" name="keepThisOneField" value="1" />
+                  <input type="hidden" name="keepThisOne" value={keepThisOne ? "true" : "false"} />
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                      fontSize: "0.875rem",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={keepThisOne}
+                      disabled={isPending}
+                      onChange={(e) => setKeepThisOne(e.target.checked)}
+                    />
+                    Keep this one
+                  </label>
+                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+                    Your collecting goals never propose replacing this copy and never list it
+                    under To certify.
+                  </div>
+                </div>
+              )}
 
               {/* Platforms this copy is never listed on (#506). The whole set is edited
                   here, unlike the list's row and bulk entries, which turn one platform on or off —

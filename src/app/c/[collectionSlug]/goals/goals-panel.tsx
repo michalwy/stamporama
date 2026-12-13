@@ -38,6 +38,7 @@ import type { ConditionPresetData } from "@/lib/condition-presets";
 import { generatedAmount, roundAmount } from "@/lib/decimal-input";
 import { AREA_FILTER_PARAM, YEAR_FILTER_PARAM } from "@/lib/list-area-year-filter";
 import { buildAreaPath, flattenAreaTree } from "@/app/c/[collectionSlug]/shared/area-helpers";
+import { exactCopiesListHref } from "@/app/c/[collectionSlug]/inventory/copies-list-filters";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/shared/use-certificate-statuses";
@@ -155,6 +156,14 @@ function Goals({ collectionId, collectionSlug, baseCurrency, areas }: GoalsPanel
   const { data: statuses } = useCollectionCertificateStatuses(collectionId);
   const [isPausing, startPause] = useTransition();
   const [pauseError, setPauseError] = useState<string | null>(null);
+  // Keyed under the goals, so every save, pause and delete re-counts it.
+  const { data: outsideGoals } = useQuery<number | null>({
+    queryKey: [...collectingGoalsKey(collectionId), "outside"],
+    queryFn: async () => {
+      const { countCollectionCopiesOutsideGoalsAction } = await import("@/app/actions/collecting-goals");
+      return countCollectionCopiesOutsideGoalsAction(collectionId);
+    },
+  });
 
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: collectingGoalsKey(collectionId) });
@@ -207,6 +216,27 @@ function Goals({ collectionId, collectionSlug, baseCurrency, areas }: GoalsPanel
           &nbsp;Add goal
         </DialogPrimaryButton>
       </div>
+      {/* Copies in the collection that belong to no goal (#3127): they point at a goal that is
+          missing, or at a copy that belongs in stock. A count and a way to the copies — nothing
+          is changed by it. */}
+      {outsideGoals !== null && outsideGoals !== undefined && outsideGoals > 0 && (
+        <p
+          data-testid="copies-outside-goals"
+          style={{ margin: "0 0 1rem", fontSize: "0.875rem", color: "var(--color-text-secondary)" }}
+        >
+          <strong style={{ color: "var(--color-text-primary)", fontVariantNumeric: "tabular-nums" }}>
+            {outsideGoals}
+          </strong>{" "}
+          {outsideGoals === 1 ? "copy" : "copies"} in the collection {outsideGoals === 1 ? "belongs" : "belong"} to
+          no goal — a goal may be missing, or {outsideGoals === 1 ? "it belongs" : "they belong"} in stock.{" "}
+          <Link
+            href={exactCopiesListHref(`/c/${collectionSlug}`, { inCollection: "true" })}
+            style={{ color: "var(--color-accent)" }}
+          >
+            Open the copies in the collection
+          </Link>
+        </p>
+      )}
       <ListDetail
         wide
         list={

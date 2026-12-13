@@ -31,6 +31,7 @@ import type { StampConditionData } from "@/lib/conditions";
 import { ReplacementCopy } from "./replacement-copy";
 import { replacementKeys } from "./record-replacement-dialog";
 import { DuplicateReview } from "./duplicate-review";
+import { GoalWorklistSections } from "./goal-worklists";
 
 const CARD: CSSProperties = {
   border: "1px solid var(--color-border)",
@@ -69,6 +70,9 @@ const PAIR_ROW: CSSProperties = {
  * **The open pairs** are listed in the order the old copies lie in storage, so the list is the round
  * to take them out in. *Done* on a pair — or on the ticked pairs — puts each old copy on the current
  * card, out of the collection and for sale.
+ *
+ * **Suggested** and **To certify** (#3127) are what the collecting goals make of the stock already
+ * held — derived, never stored; a suggested replacement taken becomes a pair in the list above.
  *
  * **The duplicate review** (#1938) is the second way in: the stamps held in the collection more than
  * once, where picking the copy to keep records the rest as pairs in the list above.
@@ -358,6 +362,9 @@ export function ReplacementsPanel({
           ))
         )}
       </section>
+
+      {/* What the collecting goals make of the stock (#3127) — nothing while no goal is defined. */}
+      <GoalWorklistSections collectionId={collectionId} collectionSlug={collectionSlug} />
 
       <DuplicateReview
         collectionId={collectionId}

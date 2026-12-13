@@ -12,6 +12,7 @@ import {
   type GoalStandard,
   type PositionStatus,
 } from "./collecting-goal-judging-rules";
+import type { CopyPlace } from "./collecting-goal-suggestion-rules";
 import {
   goalPositions,
   positionsAnswered,
@@ -671,6 +672,112 @@ export async function readGoalsForStamps(
     positions.set(goal.id, readings);
   }
   return { goals, byStamp, positions };
+}
+
+// ── The stock against the goals ──────────────────────────────────────────────
+
+/** A copy in hand filed for a goal, with where it stands (#3127). */
+export interface GoalStockCopy extends GoalHeldCopy {
+  place: CopyPlace;
+}
+
+/** Every copy in hand read against the collection's goals. */
+export interface GoalsStockReading {
+  /** The goals that speak — paused ones left out — in their own order. */
+  goals: LoadedGoal[];
+  /** Per goal, each position some copy in hand answers, with those copies oldest first — in the
+   *  collection, outside it, or on their way out of it. A position nothing is held for is absent. */
+  positions: Map<string, Map<string, GoalStockCopy[]>>;
+}
+
+/**
+ * **The collection's copies in hand, filed under the positions they answer in every goal** — what
+ * the stock work lists are derived from (#3127). It starts from the copies, as `readGoal` does, and
+ * reads those **outside the collection** too: held as `anyHeldCopiesWhere` counts them, delivered
+ * or being sorted. A copy that is the old side of an open pair is filed as *being replaced*.
+ *
+ * A fixed handful of queries whatever the collection holds; empty after one when it has no goal.
+ */
+export async function readGoalsStock(ownerId: string, collectionId: string): Promise<GoalsStockReading> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const goals = await loadGoals(collectionId);
+  if (goals.length === 0) return { goals, positions: new Map() };
+
+  await closeMootReplacements(prisma, collectionId);
+  const rows = await prisma.item.findMany({
+    where: { ...anyHeldCopiesWhere(collectionId), deliveryState: { in: ["delivered", "to_sort"] } },
+    orderBy: [{ itemNo: "asc" }],
+    select: {
+      ...HELD_COPY_SELECT,
+      inCollection: true,
+      replacedBy: { where: { status: "open" }, select: { id: true }, take: 1 },
+    },
+  });
+  const placeOf = new Map<string, CopyPlace>(
+    rows.map((row) => [
+      row.id,
+      !row.inCollection ? "stock" : row.replacedBy.length > 0 ? "being_replaced" : "collection",
+    ])
+  );
+  const answers = await loadAnswers(
+    collectionId,
+    goals,
+    rows.map((row) => row.stampId)
+  );
+  const filed = await fileCopies(ownerId, collectionId, goals, rows, answers, null);
+  const positions = new Map<string, Map<string, GoalStockCopy[]>>();
+  for (const [goalId, byPosition] of filed) {
+    const placed = new Map<string, GoalStockCopy[]>();
+    for (const [positionId, copies] of byPosition) {
+      placed.set(
+        positionId,
+        copies.map((copy) => ({ ...copy, place: placeOf.get(copy.itemId) ?? "stock" }))
+      );
+    }
+    positions.set(goalId, placed);
+  }
+  return { goals, positions };
+}
+
+/**
+ * How many copies marked *In collection* **belong to no goal** — their stamp is inside no goal's
+ * scope and answers no goal's position, paused goals included (a paused goal still says what is
+ * collected). They point at a goal that is missing, or at a copy that belongs in stock. Null while
+ * the collection has no goal: there is nothing to belong to.
+ */
+export async function countCollectionCopiesOutsideGoals(
+  ownerId: string,
+  collectionId: string
+): Promise<number | null> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const goals = await loadGoals(collectionId, { includePaused: true });
+  if (goals.length === 0) return null;
+  const copies = await prisma.item.findMany({
+    where: {
+      ...anyHeldCopiesWhere(collectionId),
+      inCollection: true,
+      deliveryState: { in: ["delivered", "to_sort"] },
+    },
+    select: { stampId: true },
+  });
+  const answers = await loadAnswers(
+    collectionId,
+    goals,
+    copies.map((c) => c.stampId)
+  );
+  const belongs = new Map<string, boolean>();
+  let outside = 0;
+  for (const { stampId } of copies) {
+    let known = belongs.get(stampId);
+    if (known === undefined) {
+      known = goals.some(
+        (goal) => answers.inScope(goal.id, stampId) || answers.positions(goal.id, stampId).length > 0
+      );
+      belongs.set(stampId, known);
+    }
+    if (!known) outside += 1;
+  }
+  return outside;
 }
 
 // ── A goal's positions ───────────────────────────────────────────────────────

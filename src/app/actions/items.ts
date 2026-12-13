@@ -18,6 +18,7 @@ import {
   setItemPlatformExclusion,
 } from "@/lib/items";
 import { setCopyStamp } from "@/lib/item-candidates";
+import { setItemKeepThisOne } from "@/lib/collecting-goals";
 import type { ItemListItem, ItemStampsRead } from "@/lib/items";
 import type { ItemStampEntryInput } from "@/lib/item-stamps";
 import { parseItemStampEntries } from "@/lib/item-stamp-entries";
@@ -493,6 +494,10 @@ export async function updateItemAction(
     }
     await applyTypedTags(session.user.id, itemId, formData, "edit");
     await applyChosenFaults(session.user.id, itemId, formData, "edit");
+    // *Keep this one* (#3127), when the form showed its tick box — absent leaves the marker alone.
+    if (formData.has("keepThisOneField")) {
+      await setItemKeepThisOne(session.user.id, itemId, bool(formData, "keepThisOne"));
+    }
     // Turning a copy to `delivered` is the moment it reaches the collector's hands, whichever route
     // it took to get here — bought at auction, settled into a purchase, sorted out of a box. That
     // is the arrival the want review belongs to, and this is the edit that performs it.

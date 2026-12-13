@@ -736,6 +736,52 @@ mint and a used copy you keep on purpose are not offered as duplicates. The area
 and the condition filter narrow the review the way they narrow the Copies list; the area is the one
 every list shares. The biggest stacks come first.
 
+If you have [collecting goals](collecting-goals.md), a copy a goal ranks above the others of its
+stack carries the line *Best for the goal “…”*. It is a hint: **Keep this**, **Keep all** and the
+*Split by* switches work exactly as before, and a goal that does not tell the copies apart says
+nothing.
+
+### What your goals suggest about your stock
+
+Once you have [collecting goals](collecting-goals.md), the Replacements screen gains two lists
+between the open replacements and the duplicate review. Both are worked out afresh every time you
+open the screen — nothing in them is stored — so a row disappears as soon as you act on it.
+
+**Suggested** holds two kinds of row, each signed with the goal (or goals) it comes from:
+
+- **A better copy outside the collection.** A copy you hold for sale, for trade or undecided ranks
+  above the copy of the same stamp in the collection — a higher tier of the goal's condition
+  priorities, or it has the certificate the goal requires and the collection copy does not.
+  **Replace #123** records the replacement exactly as the *Replaces* button does when you identify
+  a piece, and marks the better copy *In collection* (and nothing else). Nothing moves: the pair
+  joins the open replacements above, and the old copy stays where it lies until you settle it.
+  **Keep mine** marks the copy in the collection *keep this one* instead, and it is never proposed
+  for replacement again.
+- **A stamp held only outside the collection.** A goal has a position for the stamp and nothing in
+  the collection fills it, but you hold a copy in stock. **To collection** marks the best such copy
+  *In collection*; where it lies is not changed.
+
+Copies are compared only within the same format (a block never replaces a single), a condition you
+left off the goal's condition priorities is not ranked, and nothing is suggested that would make
+another of your goals worse.
+
+**To certify** is a work list for expertising, not a replacement list: the copies in the collection
+whose stamp's catalogue value, in the copy's condition, reaches a threshold of a goal's certificate
+rules, and that have no certificate meeting it. Each row gives the value, what the goal requires
+and from which value, the most valuable first. A copy marked *keep this one* is never listed. A
+copy whose stamp has no catalogue value in its condition cannot be checked: it is not listed and is
+counted apart as *Not checked* under the list.
+
+With no goal defined neither list is shown, and the screen is as it always was.
+
+### Keep this one
+
+**Keep this one** is a marker on a copy that tells your goals to leave it alone: it reads *fine* in
+every goal whatever its condition, is never proposed for replacement, and is never listed under *To
+certify*. Set it for the copy your grandfather gave you. You can set and clear it from the chip on
+the copy's own page, from the tick box under *Disposition* in the copy's form (offered for a copy
+in the collection), and with **Keep mine** wherever a goal proposes replacing the copy.
+
 ### Settling replacements
 
 **Inventory → Replacements** lists the open replacements, each with both copies' pictures side by

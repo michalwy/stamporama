@@ -2,8 +2,10 @@
 
 import { useCallback, useMemo, useState, useTransition, type CSSProperties } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { DialogSecondaryButton } from "@/app/dialog-shell";
+import { Icon } from "@/app/icons";
+import type { StackGoalBest } from "@/lib/collecting-goal-worklists";
 import { useToast } from "@/app/toast-provider";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { StampConditionData } from "@/lib/conditions";
@@ -143,6 +145,22 @@ export function DuplicateReview({
   });
   const stacks = useMemo(() => query.data?.pages.flatMap((p) => p.stacks) ?? [], [query.data]);
   const total = query.data?.pages[0]?.total;
+
+  // Which copy of each stack a collecting goal ranks best (#3127): one read for the stacks on
+  // screen, keyed under the review so every write that refreshes it refreshes the hint. Nothing
+  // comes back while no goal is defined, and the review is as it was.
+  const stackCopies = useMemo(
+    () => stacks.map((s) => ({ key: s.key, itemIds: s.copies.map((c) => c.id) })),
+    [stacks]
+  );
+  const { data: goalBests } = useQuery<Record<string, StackGoalBest[]>>({
+    queryKey: [...replacementKeys(collectionId).all, "goal-bests", stackCopies],
+    queryFn: async () => {
+      const { getStackGoalBestsAction } = await import("@/app/actions/collecting-goals");
+      return getStackGoalBestsAction(collectionId, stackCopies);
+    },
+    enabled: stackCopies.length > 0,
+  });
 
   const [isPending, startTransition] = useTransition();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -369,6 +387,26 @@ export function DuplicateReview({
                             </span>
                           )}
                         </div>
+                        {/* Which copy a collecting goal ranks best (#3127) — a hint: the choice
+                            and *Keep all* stay the collector's. */}
+                        {(goalBests?.[stack.key] ?? [])
+                          .filter((best) => best.itemIds.includes(copy.id))
+                          .map((best) => (
+                            <span
+                              key={best.goal.id}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "0.25rem",
+                                fontSize: "0.75rem",
+                                fontWeight: 600,
+                                color: "var(--color-disposition-collection)",
+                              }}
+                            >
+                              <Icon name="goals" size="xs" />
+                              Best for the goal “{best.goal.name}”
+                            </span>
+                          ))}
                       </div>
                     ))}
                   </div>
