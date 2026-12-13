@@ -39,6 +39,8 @@ import { AuctionLotCatalogValuesDialog } from "../../auction-lot-catalog-values-
 import { FillCatalogueValuesButton } from "../../fill-catalogue-values-button";
 import type { AuctionLotDetailView } from "../../use-auctions-query";
 import { AuctionLotLineRow } from "./auction-lot-line-row";
+import { useLineGoals } from "@/app/c/[collectionSlug]/goals/goal-line-mark";
+import type { IntakeGoalHints } from "@/lib/collecting-goal-reads";
 import { InventoryPopupDialog } from "@/app/c/[collectionSlug]/inventory/inventory-popup-dialog";
 import { Icon, type IconName } from "@/app/icons";
 import { useCollectionTags } from "@/app/c/[collectionSlug]/shared/use-tags";
@@ -134,6 +136,8 @@ const MUTED_BOX: React.CSSProperties = {
 /** Everything a line row and the quick-price dialog need, resolved once for the whole screen. */
 interface LineCtx {
   collectionId: string;
+  /** What the collecting goals say about the stamps of the sale's lines (#3130), read once. */
+  goalHints: IntakeGoalHints | undefined;
   areas: CollectionAreaData[];
   issueHeaderById: Record<string, IssueHeader>;
   primaryVendorByArea: Map<string, string | null>;
@@ -221,6 +225,7 @@ function LineRows({
             key={line.id}
             collectionId={ctx.collectionId}
             line={line}
+            goalHints={ctx.goalHints}
             areas={ctx.areas}
             primaryVendorId={primaryVendorId}
             vendorMap={vendorMap}
@@ -582,6 +587,8 @@ function LotCard({
 interface AuctionLotCardsViewProps {
   collectionId: string;
   collectionSlug: string;
+  /** The sale on screen — what the goals' read for its lines is keyed by (#3130). */
+  saleId: string;
   /** The parcel's lots, already narrowed by the status chips above — **not** by *not described*,
    * which is this toolbar's own filter and is applied here so its chip can still count what it
    * would hide. */
@@ -627,6 +634,7 @@ interface AuctionLotCardsViewProps {
 export function AuctionLotCardsView({
   collectionId,
   collectionSlug,
+  saleId,
   lots,
   parcelLots,
   askedForLotId,
@@ -740,8 +748,17 @@ export function AuctionLotCardsView({
     });
   }
 
+  // What the collecting goals say about the lines (#3130): one read for the whole sale, asked
+  // again when the set of stamps on its lines changes. Nothing is asked with no active goal.
+  const lineStampSignature = useMemo(
+    () => [...new Set(parcelLots.flatMap((lot) => lot.lines.map((line) => line.stampId)))].sort().join(","),
+    [parcelLots]
+  );
+  const lineGoals = useLineGoals(collectionId, { kind: "auction-sale", id: saleId }, lineStampSignature);
+
   const ctx: LineCtx = {
     collectionId,
+    goalHints: lineGoals.data,
     areas,
     issueHeaderById,
     primaryVendorByArea,

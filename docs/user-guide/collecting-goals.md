@@ -119,6 +119,9 @@ you save:
 - **On the Goals screen** — above the list, how many copies marked *In collection* belong to no
   goal: either a goal is missing, or the copies belong in stock. The link opens the copies in the
   collection; nothing is changed for you.
+- **Before you buy or swap** — on the lines of an auction lot and on the receive side of a trade:
+  whether the line would fill a gap or beat the copy you hold, and whether it has the certificate
+  the goal asks for. See *What your goals say about a line* in [Auctions](auctions.md).
 - **On the phone** — the same answer on a search hit, a browsed stamp and the stamp's screen, with
   what the goal's certificate thresholds ask for per condition before you buy. See *What your goals
   say* in [Stamporama on a phone](phone.md).

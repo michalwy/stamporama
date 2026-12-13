@@ -30,6 +30,7 @@ import { TradeColnectImportDialog } from "./trade-colnect-import-dialog";
 import { TradeSectionColnectLists } from "./trade-section-colnect-lists";
 import { TradeCandidatesDialog } from "./trade-candidates-dialog";
 import type { TradeCandidateRead } from "@/lib/trade-candidates";
+import type { IntakeGoalHints } from "@/lib/collecting-goal-reads";
 import { TradeReceiveLineDialog } from "./trade-receive-line-dialog";
 import { TradeLineValueDialog } from "./trade-line-value-dialog";
 import {
@@ -111,6 +112,7 @@ export function TradeSectionCard({
   section,
   signals,
   candidates,
+  goalHints,
   actions,
   rule,
   balance,
@@ -142,6 +144,9 @@ export function TradeSectionCard({
   /** How many other copies would answer each give line exactly (#657), by line id. Passed whole for
    *  `signals`' reason — one read about one trade, and each row looks up its own key. */
   candidates: TradeCandidateRead | undefined;
+  /** What the collecting goals say about the trade's receive stamps (#3130) — one read for the
+   *  trade, made by the panel and passed whole, like `signals`. */
+  goalHints?: IntakeGoalHints;
   /** What is waiting on this trade (#663), counted per column — the number on each side's *Needs
    *  action* toggle. Passed whole for `signals`' reason: it arrives as one read about one trade, and
    *  each column simply looks up its own key. Absent while the header read is in flight, which the
@@ -407,6 +412,7 @@ export function TradeSectionCard({
             collectionId={collectionId}
             collectionSlug={collectionSlug}
             signals={signals}
+            goalHints={goalHints}
             // The receive side has none by construction — the partner's material is in nobody's
             // inventory — and the row asks anyway rather than the prop being made give-only.
             candidates={candidates}

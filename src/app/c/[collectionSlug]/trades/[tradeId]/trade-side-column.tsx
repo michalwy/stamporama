@@ -20,6 +20,7 @@ import { useMeasuredHeight } from "@/app/c/[collectionSlug]/shared/sticky-header
 import type { AreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
 import { deleteTradeLineAction, type TradeActionState } from "@/app/actions/trades";
 import { TradeReceiveLineRow } from "./trade-receive-line-row";
+import type { IntakeGoalHints } from "@/lib/collecting-goal-reads";
 import { useTradeLines } from "./use-trade-detail-query";
 import type { TradeReceiveLineData } from "@/lib/trade-lines";
 import type { QuickPriceTarget } from "./trade-quick-price";
@@ -490,6 +491,7 @@ export function TradeSideRows({
   collectionSlug,
   signals: signalIndex,
   candidates,
+  goalHints,
   isPending,
   areas,
   locations,
@@ -517,6 +519,10 @@ export function TradeSideRows({
    *  `signals`' reason: it arrives as one read about one trade, and a row simply looks up its own
    *  key. Absent while the header read is in flight, and empty from `agreed` on. */
   candidates: TradeCandidateRead | undefined;
+  /** What the collecting goals say about the trade's receive stamps (#3130), passed whole for
+   *  `signals`' reason: one read about one trade, and a receive row looks its own stamp up. The
+   *  give side needs none — its rows are copies, which carry the goal mark themselves. */
+  goalHints?: IntakeGoalHints;
   isPending: boolean;
   areas: CollectionAreaData[];
   locations: LocationData[];
@@ -716,6 +722,7 @@ export function TradeSideRows({
                 <TradeReceiveLineRow
                   collectionId={collectionId}
                   line={item.line}
+                  goalHints={goalHints}
                   areas={areas}
                   vendorMaps={vendorMaps}
                   baseCurrency={baseCurrency}

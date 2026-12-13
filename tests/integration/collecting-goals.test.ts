@@ -61,6 +61,11 @@ import {
 } from "../../src/lib/stamps";
 import type { GoalFilterStatus } from "../../src/lib/collecting-goal-mark-rules";
 import { getPhoneGoalMarks, getPhoneStampGoals } from "../../src/lib/phone-goals";
+import { getAuctionSaleLineGoals, getTradeReceiveLineGoals } from "../../src/lib/collecting-goal-line-reads";
+import { goalLineAnswer, goalLineReadings } from "../../src/lib/collecting-goal-line-rules";
+import { createAuctionLot, createAuctionSale } from "../../src/lib/auctions";
+import { createTrade } from "../../src/lib/trades";
+import { addTradeGiveLines, addTradeReceiveLines } from "../../src/lib/trade-lines";
 
 // Collecting goals (#3124; ADR-0087): the storage of presets and goals, the cascades and refusals
 // around them, and the batched reads — which must count a position exactly as Completeness counts
@@ -1432,7 +1437,12 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     );
   });
 
-  after(async () => cleanupUser(userId));
+  after(async () => {
+    // An auction sale's and a trade's lines hold their stamps (`Restrict`): they go first.
+    await prisma.auctionSale.deleteMany({ where: { collectionId: d.collectionId } });
+    await prisma.trade.deleteMany({ where: { collectionId: d.collectionId } });
+    await cleanupUser(userId);
+  });
 
   const stampsOf = async (status: GoalFilterStatus) =>
     (await listStampsPaginated(userId, d.collectionId, { goal: { goalId, status }, pageSize: 200 })).items
@@ -1637,6 +1647,116 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     assert.deepEqual(await stampsOf("fine"), sorted([p1, p1x, p2]));
     await updateConditionPreset(userId, presetId, { name: "Mint first", tiers: [[d.mnh], [d.mh], [d.used]], goodEnoughTiers: 2 });
     assert.deepEqual(await stampsOf("below_line"), [p2]);
+  });
+
+  it("reads the goals for an auction sale's lines and a trade's receive lines in one pass each (#3130)", async () => {
+    const { collectionId } = d;
+    const sellerId = (await prisma.contact.create({ data: { collectionId, name: "Philkam", seller: true } })).id;
+    const platformId = (await prisma.platform.create({ data: { collectionId, name: "Allegro" } })).id;
+    const saleId = await createAuctionSale(userId, collectionId, {
+      sellerId,
+      platformId,
+      name: "Parcel",
+      url: null,
+      endsAt: null,
+      currency: "PLN",
+      shippingCost: null,
+      premiumPercent: null,
+      premiumFixed: null,
+    });
+    const lotId = await createAuctionLot(userId, collectionId, {
+      auctionSaleId: saleId,
+      lotNo: "1",
+      url: null,
+      title: "A lot",
+      endsAt: new Date(Date.now() + 3_600_000),
+      startingPrice: null,
+      currentBid: null,
+      myBid: null,
+      maxBid: null,
+      notes: null,
+    });
+    const lotLine = (stampId: string, conditionId: string | null, certificateStatusId: string | null = null) =>
+      prisma.auctionLotLine.create({ data: { auctionLotId: lotId, stampId, conditionId, certificateStatusId } });
+    await lotLine(p4, d.mnh);
+    await lotLine(p2, d.mnh);
+    await lotLine(p2, d.used);
+    await lotLine(p5, d.mnh, d.guarantee);
+    await lotLine(p5, d.mnh);
+    await lotLine(p3, d.mnh);
+    await lotLine(g1, d.mnh);
+    // Not settled (#1623): no condition yet.
+    await lotLine(p4, null);
+
+    const sale = await getAuctionSaleLineGoals(userId, collectionId, saleId);
+    // One answer for the sale, keyed by stamp; the German stamp is in no goal and is absent.
+    assert.deepEqual(Object.keys(sale.stamps).sort(), sorted([p2, p3, p4, p5]));
+    assert.equal(sale.baseCurrency, "PLN");
+    const say = (hints: typeof sale, stampId: string, conditionId: string, certificateStatusId: string | null = null) =>
+      goalLineReadings(hints, stampId, { conditionId, certificateStatusId, formatId: null }).map((r) => [
+        r.verdict,
+        r.certificate,
+      ]);
+    // p4 is held only in stock: the line would fill the position.
+    // The goal has a ladder and these stamps no price: the requirement is stated as not checked.
+    assert.deepEqual(say(sale, p4, d.mnh), [["fills", "not_checked"]]);
+    // p2 is held used, below the line: mint ranks above it, used is the same tier.
+    assert.deepEqual(say(sale, p2, d.mnh), [["better", "not_checked"]]);
+    assert.deepEqual(say(sale, p2, d.used), [["same", "not_checked"]]);
+    // p5 is worth 1,400 PLN mint and held without the guarantee the goal asks from 1,000: a line
+    // stating the guarantee meets the requirement and ranks above; one without it does neither.
+    assert.deepEqual(say(sale, p5, d.mnh, d.guarantee), [["better", "met"]]);
+    assert.deepEqual(say(sale, p5, d.mnh), [["same", "unmet"]]);
+    // p3 is held as a first day cover, off the goal's list: not compared.
+    assert.deepEqual(say(sale, p3, d.mnh), [["not_compared", "not_checked"]]);
+    assert.deepEqual(say(sale, g1, d.mnh), []);
+    // The line with no condition is answered by the stamp's own mark — the desk's.
+    assert.deepEqual(goalLineAnswer(sale, p4, { conditionId: null, certificateStatusId: null, formatId: null }), {
+      by: "stamp",
+    });
+    assert.equal((await getGoalMarks(userId, collectionId, [p4])).byStamp[p4][0].status, "missing");
+
+    // A trade: two receive lines; the give side is not read.
+    const trade = await createTrade(userId, collectionId, {
+      partnerId: null,
+      partnerName: "Karel",
+      currency: "PLN",
+      notes: null,
+      catalogVendorId: null,
+      balanceByValue: false,
+      countTolerance: 0,
+      valueTolerancePct: 0,
+      ownValueWarnPct: 25,
+    });
+    const sectionId = trade.sections[0].id;
+    const receive = (stampId: string, conditionId: string) =>
+      addTradeReceiveLines(userId, sectionId, { stampId, conditionId, certificateStatusId: null, formatId: null, quantity: 2 });
+    await receive(p4, d.mnh);
+    await receive(p2, d.mh);
+    await receive(g1, d.mnh);
+    await addTradeGiveLines(userId, sectionId, [stock4]);
+    const coming = await getTradeReceiveLineGoals(userId, collectionId, trade.id);
+    assert.deepEqual(Object.keys(coming.stamps).sort(), sorted([p2, p4]));
+    assert.deepEqual(say(coming, p4, d.mnh), [["fills", "not_checked"]]);
+    assert.deepEqual(say(coming, p2, d.mh), [["better", "not_checked"]]);
+
+    // Scoped to the collection and its owner: anyone else, or another collection, reads nothing.
+    const strangerId = await seedUser("board-stranger");
+    const elsewhere = await seedCollection(strangerId, "board-stranger", "PLN");
+    const nothing = { baseCurrency: "", goals: [], stamps: {} };
+    assert.deepEqual(await getAuctionSaleLineGoals(strangerId, collectionId, saleId), nothing);
+    assert.deepEqual(await getAuctionSaleLineGoals(strangerId, elsewhere.collectionId, saleId), nothing);
+    assert.deepEqual(await getAuctionSaleLineGoals(userId, elsewhere.collectionId, saleId), nothing);
+    assert.deepEqual(await getTradeReceiveLineGoals(strangerId, collectionId, trade.id), nothing);
+    assert.deepEqual(await getTradeReceiveLineGoals(userId, elsewhere.collectionId, trade.id), nothing);
+    assert.deepEqual(await getAuctionSaleLineGoals(userId, collectionId, "no-such-sale"), nothing);
+    await cleanupUser(strangerId);
+
+    // A paused goal says nothing about a line either; with no active goal the answer is empty.
+    await setCollectingGoalPaused(userId, goalId, true);
+    assert.deepEqual(await getAuctionSaleLineGoals(userId, collectionId, saleId), nothing);
+    assert.deepEqual(await getTradeReceiveLineGoals(userId, collectionId, trade.id), nothing);
+    await setCollectingGoalPaused(userId, goalId, false);
   });
 
   it("gives the phone the desk's own marks, and the certificate rule's values (#3129)", async () => {

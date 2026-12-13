@@ -45,6 +45,7 @@ import { useInvalidateTrades } from "../use-trades-query";
 import { useTradeBalance, useTradeDetail, useInvalidateTradeDetail } from "./use-trade-detail-query";
 import { TradeBalanceSummary } from "./trade-balance-panel";
 import { TradeSectionCard } from "./trade-section-card";
+import { useLineGoals } from "@/app/c/[collectionSlug]/goals/goal-line-mark";
 import { TradeSectionDialog } from "./trade-section-dialog";
 import { TradeShareDialog } from "./trade-share-dialog";
 import { TradeSignalsSummary } from "./trade-signals-summary";
@@ -208,7 +209,12 @@ export function TradeDetailPanel({
   const [actionError, setActionError] = useState<string | undefined>();
   const { invalidateTrade } = useInvalidateTradeDetail();
   const { invalidatePartners } = useInvalidateTrades();
-  const { data, isLoading } = useTradeDetail(collectionId, tradeId);
+  const { data, isLoading, dataUpdatedAt } = useTradeDetail(collectionId, tradeId);
+  // What the collecting goals say about the receive lines (#3130): one read for the trade, keyed
+  // by stamp. The header read's own update time is its version — a line added or changed anywhere
+  // on the screen invalidates the header, and the goals are then read again. Nothing is asked with
+  // no active goal.
+  const lineGoals = useLineGoals(collectionId, { kind: "trade-receive", id: tradeId }, dataUpdatedAt);
   // **Its own query, deliberately.** Valuing every line of both sides against two catalogues is a
   // heavier question than "what are the terms", and the header has no business waiting on it — so
   // the figures arrive under the card rather than holding it back. Same `trades` key, so a line
@@ -586,6 +592,7 @@ export function TradeDetailPanel({
             section={section}
             signals={signals}
             candidates={data?.candidates}
+            goalHints={lineGoals.data}
             actions={data?.actions}
             rule={resolveBalanceRule(rule, section)}
             balance={balance?.sections.find((b) => b.sectionId === section.id)}

@@ -863,6 +863,35 @@ ninety seconds before a lot closes: not "I collect this stamp" but "this is the 
 The judgement is the same one Stamporama makes when the copy actually arrives, so a lot marked as
 matching will greet you with that want at intake.
 
+### What your goals say about a line
+
+When one of your [collecting goals](collecting-goals.md) covers a line's stamp, the line carries a
+**goal chip** beside the want chip. The two are separate on purpose: goals do not look at your want
+list.
+
+While the line's condition is still open (*MNH or MH*, or unknown), the chip is the stamp's own goal
+mark — *Missing*, *Below line*, *Fine* — because nothing can be said yet about this particular piece.
+
+Once the line has a condition, the chip answers for **this line**:
+
+- **Fills gap** — the goal has no copy of this stamp; this line would be the first.
+- **Better** — it would rank above the copy you hold.
+- **Same tier** — it stands where the copy you hold stands.
+- **Held better** — the copy you hold ranks above it.
+- **Kept copy** — it would rank above your copy, but you marked that copy *Keep this one*, so the
+  goal is not looking.
+- **Compare** / **Off list** — the goal cannot rank the two: the line's condition (or your copy's) is
+  not on the goal's condition priorities, or the formats differ.
+
+When the goal has certificate thresholds and the stamp's catalogue value in the line's condition
+reaches one, the chip adds **cert. needed** — the line states no certificate that counts — or
+**cert. ok**. A copy lacking a certificate its value calls for ranks below one that has what is asked
+of it, so *Held better · cert. needed* can appear on a line in a finer condition than your copy.
+
+Hover the chip for each goal's sentence: which copy the line was compared with, what the goal
+requires from which value, and the catalogue value used. The chip is information only — it changes
+no ceiling, recommendation or figure.
+
 ### Lines you already have
 
 A line whose stamp you already have carries a green **held** chip: *held 2* for two copies in the

@@ -661,6 +661,7 @@ export function AuctionSaleDetailPanel({
         <AuctionLotCardsView
           collectionId={collectionId}
           collectionSlug={collectionSlug}
+          saleId={sale.id}
           lots={visibleLots}
           parcelLots={sale.lots}
           askedForLotId={askedForLotId}

@@ -306,6 +306,13 @@ certificate and format a want is judged on. It is the most useful thing the app 
 negotiating: this is one you have been looking for. (The give side carries the chip too, where it
 means the other thing — a copy you already hold never closes a want, so there it reads as an upgrade.)
 
+Beside it, a receive line carries the **goal chip** when one of your
+[collecting goals](collecting-goals.md) covers the stamp: *Fills gap*, *Better*, *Same tier*, *Held
+better*, with *cert. needed* or *cert. ok* when the goal asks for a certificate at the stamp's value
+— the same chip, read the same way, as on an auction lot's lines (see *What your goals say about a
+line* in [Auctions](auctions.md)). The give side carries the stamp's goal mark instead, since those
+are copies you hold. The chip changes nothing in the balance.
+
 ### Importing a Colnect list
 
 A Colnect exchange starts as two lists: your partner exports theirs and sends it, you export your

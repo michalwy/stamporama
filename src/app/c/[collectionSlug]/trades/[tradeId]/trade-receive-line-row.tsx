@@ -24,6 +24,8 @@ import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import type { AreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
 import type { TradeLineSignals } from "@/lib/trade-line-signals";
 import { WantChip } from "@/app/c/[collectionSlug]/wants/want-chip";
+import { GoalLineMark } from "@/app/c/[collectionSlug]/goals/goal-line-mark";
+import type { IntakeGoalHints } from "@/lib/collecting-goal-reads";
 import { TradeLineSignalMarks, withTradeLineSignalActions } from "./trade-line-signal-marks";
 
 // One line of the **receive** side (#637), in the same visual language as the auction composition
@@ -69,6 +71,7 @@ const AREA_CHIP: React.CSSProperties = {
 export function TradeReceiveLineRow({
   collectionId,
   line,
+  goalHints,
   areas,
   vendorMaps,
   isLast,
@@ -84,6 +87,9 @@ export function TradeReceiveLineRow({
   /** For the collection-scoped photo route. */
   collectionId: string;
   line: TradeReceiveLineData;
+  /** What the collecting goals say about the trade's receive stamps (#3130) — one read for the
+   *  trade (`useLineGoals`), looked up by the row. Absent with no goal. */
+  goalHints?: IntakeGoalHints;
   areas: CollectionAreaData[];
   vendorMaps: AreaVendorMaps;
   isLast: boolean;
@@ -251,6 +257,20 @@ export function TradeReceiveLineRow({
             wants={line.wants}
             copy={{
               stampId: line.stampId,
+              conditionId: line.conditionId,
+              certificateStatusId: line.certificateStatusId,
+              formatId: line.formatId,
+            }}
+          />
+          {/* What the collecting goals say about **this line** (#3130), beside the want chip and
+              never merged with it: whether it would fill a missing position or rank above the copy
+              held, and whether what it states meets the goal's certificate requirement. The give
+              side carries the stamp's goal mark through `InventoryItemRow` (#3128). */}
+          <GoalLineMark
+            collectionId={collectionId}
+            hints={goalHints}
+            stampId={line.stampId}
+            line={{
               conditionId: line.conditionId,
               certificateStatusId: line.certificateStatusId,
               formatId: line.formatId,
