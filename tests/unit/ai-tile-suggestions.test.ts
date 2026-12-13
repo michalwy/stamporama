@@ -3,11 +3,16 @@ import assert from "node:assert/strict";
 import {
   AI_SYSTEM_PROMPT,
   AI_TOOLS,
+  AI_BROWSE_STAMPS_PER_ISSUE,
   MAX_AI_CANDIDATES,
+  MAX_AI_TURNS,
   MAX_REASON_CHARS,
+  areaPathsInOrder,
+  browseIssueLine,
   checkShortlist,
   maxTileCostMicroUsd,
   normalizeRef,
+  resolveAreaPath,
   tileIntroText,
 } from "../../src/lib/ai-suggestions/shortlist-rules";
 import {
@@ -101,7 +106,7 @@ describe("the model's answer is checked against what it was shown", () => {
 });
 
 describe("what the model is told and given", () => {
-  it("is fixed text with the pilot's lessons, and three tools of which only the answer is strict", () => {
+  it("is fixed text with the pilot's lessons, and four tools of which only the answer is strict", () => {
     assert.match(AI_SYSTEM_PROMPT, /main stamp/);
     assert.match(AI_SYSTEM_PROMPT, /lowest face value first/);
     assert.match(AI_SYSTEM_PROMPT, /never invent a catalogue number/);
@@ -109,16 +114,29 @@ describe("what the model is told and given", () => {
       AI_TOOLS.map((t) => [t.name, t.strict ?? false]),
       [
         ["search_catalogue", false],
+        ["browse_issues", false],
         ["view_stamps", false],
         ["submit_shortlist", true],
       ]
     );
   });
 
+  it("sends the model to the issues of the likely years when words find nothing (#3187)", () => {
+    assert.match(AI_SYSTEM_PROMPT, /likely years/);
+    assert.match(AI_SYSTEM_PROMPT, /catalogued only under an issue title/);
+    assert.match(AI_SYSTEM_PROMPT, /browse_issues/);
+    assert.match(AI_SYSTEM_PROMPT, /search an issue's name/);
+    const browse = AI_TOOLS.find((t) => t.name === "browse_issues");
+    assert.deepEqual(browse?.input_schema.required, ["area"]);
+    // Browse, look, search one issue, look again, and still a turn to answer.
+    assert.equal(MAX_AI_TURNS, 8);
+  });
+
   it("states the measured cut and the catalogue's areas", () => {
-    const text = tileIntroText({ boxMm: { width: 22.4, height: 26.6 }, areas: ["Poland", "Danzig"] });
+    const text = tileIntroText({ boxMm: { width: 22.4, height: 26.6 }, areas: ["Europe › Poland", "Europe › Danzig"] });
     assert.match(text, /about 22 × 27 mm/);
-    assert.match(text, /Poland; Danzig/);
+    assert.match(text, /Europe › Poland; Europe › Danzig/);
+    assert.match(text, /by its last part/);
     assert.match(tileIntroText({ boxMm: null, areas: [] }), /No measured size/);
   });
 
@@ -222,5 +240,82 @@ describe("what the tile dialog says", () => {
     assert.equal(asAiSuggestionStatus("weird"), "failed");
     assert.equal(asAiSuggestionTrigger("asked"), "asked");
     assert.equal(asAiSuggestionTrigger("weird"), "cut");
+  });
+});
+
+describe("areas as paths, and browsing issues (#3187)", () => {
+  const areas = [
+    { id: "eu", name: "Europe", parentId: null, position: 1 },
+    { id: "zz", name: "Zanzibar", parentId: null, position: 2 },
+    { id: "pl", name: "Poland", parentId: "eu", position: 1 },
+    { id: "de", name: "Germany", parentId: "eu", position: 2 },
+    { id: "pl2", name: "Second Republic", parentId: "pl", position: 2 },
+    { id: "pl1", name: "Kingdom of Poland", parentId: "pl", position: 1 },
+    { id: "plo", name: "Officials", parentId: "pl", position: 3 },
+    { id: "deo", name: "Officials", parentId: "de", position: 1 },
+    { id: "lost", name: "Orphan", parentId: "gone", position: 1 },
+  ];
+
+  it("names every area by its path, in the catalogue's own order, not the alphabet's", () => {
+    assert.deepEqual(
+      areaPathsInOrder(areas).map((a) => a.path),
+      [
+        "Europe",
+        "Europe › Poland",
+        "Europe › Poland › Kingdom of Poland",
+        "Europe › Poland › Second Republic",
+        "Europe › Poland › Officials",
+        "Europe › Germany",
+        "Europe › Germany › Officials",
+        // Its parent is not among them: read as a root rather than lost.
+        "Orphan",
+        "Zanzibar",
+      ]
+    );
+    assert.equal(areaPathsInOrder(areas, 3).length, 3);
+  });
+
+  it("reads an area by its whole path or a last part that names one area only", () => {
+    const paths = areaPathsInOrder(areas);
+    assert.equal(resolveAreaPath("Europe › Poland › Second Republic", paths), "pl2");
+    assert.equal(resolveAreaPath("second republic", paths), "pl2");
+    assert.equal(resolveAreaPath("Poland > Officials", paths), "plo");
+    assert.equal(resolveAreaPath("Poland", paths), "pl");
+    // Two areas end so: the words go to the operation as written, which says what it accepts.
+    assert.equal(resolveAreaPath("Officials", paths), null);
+    assert.equal(resolveAreaPath("Atlantis", paths), null);
+    assert.equal(resolveAreaPath("  ", paths), null);
+  });
+
+  it("prints an issue with its first main stamps by ref, flags the ones with no picture, and counts the rest", () => {
+    const line = browseIssueLine({
+      issueNo: 806,
+      year: 1920,
+      area: "Second Republic",
+      name: "Issue for the entire Territory after Currency Unification",
+      catalogRanges: ["Fi·PL 97–101"],
+      mainStamps: [
+        { stampNo: 351, catalogNumbers: ["Fi·PL 97"], picture: true },
+        { stampNo: 358, catalogNumbers: ["Fi·PL 100"], picture: false },
+      ],
+      variants: 8,
+    });
+    assert.equal(
+      line,
+      "#806 · 1920 · Second Republic · Issue for the entire Territory after Currency Unification · Fi·PL 97–101 · " +
+        "2 stamps: st 351 (Fi·PL 97), st 358 (Fi·PL 100, no picture) · 8 variants"
+    );
+    const many = browseIssueLine({
+      issueNo: 1,
+      catalogRanges: [],
+      mainStamps: Array.from({ length: AI_BROWSE_STAMPS_PER_ISSUE + 3 }, (_, i) => ({
+        stampNo: i + 1,
+        catalogNumbers: [],
+        picture: true,
+      })),
+      variants: 1,
+    });
+    assert.match(many, /^#1 · \(no name\) · 9 stamps: st 1, st 2, st 3, st 4, st 5, st 6 and 3 more · 1 variant$/);
+    assert.match(browseIssueLine({ issueNo: 2, name: "Empty", catalogRanges: [], mainStamps: [], variants: 0 }), /Empty · no stamps$/);
   });
 });

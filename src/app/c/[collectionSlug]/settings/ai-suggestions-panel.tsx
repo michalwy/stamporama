@@ -258,9 +258,9 @@ export function AiSuggestionsPanel({
           tooltip="Anthropic does not train its models on data sent through the API."
         >
           <p style={helpTextStyle}>
-            The tile&rsquo;s picture, the numbers and names of the catalogue stamps its searches
-            find, and the photos of at most 10 of them are sent. Nothing about buyers, prices, sales
-            or your copies.
+            The tile&rsquo;s picture, your catalogue&rsquo;s areas, the numbers and names of the
+            stamps and issues its searches find, and the photos of at most 10 stamps are sent.
+            Nothing about buyers, prices, sales or your copies.
           </p>
         </SettingsFieldCard>
 

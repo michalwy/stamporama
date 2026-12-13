@@ -28,9 +28,9 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
 ## The settings
 
 - **Suggestions** — on or off. Off keeps the key but sends nothing.
-- **Provider** — Anthropic (Claude). What is sent: the tile's picture; the numbers, names, areas
-  and issues of the stamps of your catalogue its searches find; and the catalogue photos of at most
-  ten of them. Nothing about buyers, prices, sales or your copies is sent. Anthropic does not train
+- **Provider** — Anthropic (Claude). What is sent: the tile's picture; your catalogue's areas; the
+  numbers, names, areas and issues of the stamps of your catalogue its searches find, and the issues
+  it browses; and the catalogue photos of at most ten stamps. Nothing about buyers, prices, sales or your copies is sent. Anthropic does not train
   its models on data sent through the API.
 - **Model** — *Claude Haiku 5.5*, about 1.30 USD per 1000 tiles, is the one to start with. *Claude
   Sonnet 5.5*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough.
@@ -59,10 +59,14 @@ cost, with **Suggest again**. Suggesting again replaces only the AI's rows: the 
 and a stamp you ruled out with **✕** is never suggested again for that tile (adding it back yourself
 takes the ruling out back).
 
-How the AI works: it reads the picture, searches **your** catalogue the way you would — a word of the
-name, a face value, an area, a span of years — and compares the likely stamps with their catalogue
-photos. It can only suggest stamps its searches found; a number it made up is dropped before it
-reaches the tile. When the picture cannot tell a variant apart (perforation, watermark, paper,
+How the AI works: it reads the picture — country, value, inscriptions, design, colour and the likely
+years — and searches **your** catalogue the way you would: a word of the name, a face value, an area,
+a span of years. Many older stamps are catalogued only under an issue title that says nothing of the
+design (*Issue for the entire Territory after Currency Unification* for the 1920 horseman), so when
+words find nothing it browses the issues of the country in the likely years, looks at their first
+stamps, and searches the likely issue for the rest. Then it compares the likely stamps with their
+catalogue photos. It can only suggest stamps its searches and browsing showed it; a number it made
+up is dropped before it reaches the tile. When the picture cannot tell a variant apart (perforation, watermark, paper,
 shade), the main stamp comes first; on a cover, the stamp of the lowest value.
 
 What you may see instead:
@@ -71,8 +75,9 @@ What you may see instead:
   next, ahead of the rest of the card, and the rows appear within seconds.
 - **✦ Suggest what it could be** — a tile that was never read: an older card cut before suggestions
   were on, or every tile when *When* is *Only when I press Suggest*.
-- **No stamp in your catalogue fits** — with what the AI read off the piece, so you know what to
-  add. Add the issue to the catalogue, then **Suggest again**.
+- **No stamp in your catalogue fits** — with what the AI read off the piece and its likely years, so
+  you know what to add. If the stamp is not in your catalogue, add the issue, then **Suggest again**.
+  If it is, a catalogue photo of the stamp helps the AI recognise it next time.
 - **AI suggestions are paused: this month's limit … is reached** — nothing is sent until the next
   month or until you raise the limit; the waiting tiles are read then.
 - **AI suggestions are not working: …** — the key was refused or the account has no credit. The rest
