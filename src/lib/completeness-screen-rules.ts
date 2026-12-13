@@ -13,6 +13,8 @@ import type { PositionStatus } from "./collecting-goal-judging-rules";
 
 /** The address-bar name of the line chosen; the goal is the lists' own `goal` (`GOAL_PARAM`). */
 export const COMPLETENESS_LINE_PARAM = "line";
+/** The goal's format row counted (#3173), beside the line; absent is every row. */
+export const COMPLETENESS_FORMAT_PARAM = "format";
 
 /** One position as the screen counts it. */
 export interface CountedPosition {
@@ -135,6 +137,15 @@ export function chosenGoalId(
 
 /** The line the screen narrows to: one of the goal's own lines that is not an *except* line, or
  *  null for the whole goal (also when the address names a line the goal does not have). */
+/** The format row asked, when it is one of the goal's rows (#3173); anything else is every row. */
+export function chosenFormatRowId(
+  rows: readonly { id: string }[] | null,
+  asked: string | null | undefined
+): string | null {
+  if (!asked || rows === null) return null;
+  return rows.some((r) => r.id === asked) ? asked : null;
+}
+
 export function chosenLineId(
   lines: readonly { id: string; except: boolean }[],
   asked: string | null | undefined

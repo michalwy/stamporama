@@ -178,6 +178,9 @@ export interface CollectingGoalScopeLine {
   readonly except?: true;
   /** The line's own choice of checklist kinds, where it differs from the goal's. */
   readonly checklistKinds?: readonly string[];
+  /** The line's own choice of the goal's format rows, by their names in the goal's `formats`,
+   *  where it differs from the goal's (#3173). */
+  readonly formats?: readonly string[];
 }
 
 /**
@@ -200,6 +203,10 @@ export interface CollectingGoalVocabularyEntry extends VocabularyEntry {
    *  which certificate is asked for, lowest threshold first — the set's ladder where the goal names
    *  one, else its own. Empty asks for none. */
   readonly certificateLadder: readonly { readonly fromValue: string; readonly certificates: readonly string[] }[];
+  /** The formats the goal collects, as **rows** (#3173): each row is a position of its own for
+   *  every stamp, filled by a copy in any of its formats (`(single)` is the single). Absent on a goal
+   *  that collects any format — one position per stamp, every format filling it. */
+  readonly formats?: readonly { readonly id: string; readonly name: string; readonly formats: readonly string[] }[];
 }
 
 /**

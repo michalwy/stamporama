@@ -14,12 +14,16 @@ import {
   type CertStepRow,
 } from "./collecting-goal-certificate-rules";
 import type { PositionStatus } from "./collecting-goal-judging-rules";
-import { worstStatus } from "./collecting-goal-mark-rules";
+import { goalMarkRowSuffix, worstStatus } from "./collecting-goal-mark-rules";
 
 /** One goal's say about a stamp, as the desk's mark reads it (`StampGoalMark`'s fields). */
 export interface PhoneGoalMarkSource {
   goalId: string;
   goalName: string;
+  /** The goal's format row the mark is read in (#3173) — its name and short name; null or absent
+   *  under *Any format*. */
+  rowName?: string | null;
+  rowShortName?: string | null;
   status: PositionStatus;
   servingItemNo: number | null;
   kept: boolean;
@@ -79,21 +83,35 @@ export interface PhoneGoalRowMark {
 /**
  * **The chip on a search hit or a browsed stamp**: `Goal: missing`, `Goal: looking for better`,
  * `Goal: no certificate`, `Goal: fine` — with several goals the status furthest from fine and how
- * many goals there are. Null when no goal has a position for the stamp: no chip.
+ * many goals there are. Null when no goal has a position for the stamp: no chip. A goal collecting
+ * by format has a mark per row (#3173): it counts once, and the chip names the rows reading the
+ * status when not all of them do — `Goal: missing (pair)`.
  */
-export function phoneGoalRowMark(marks: readonly Pick<PhoneGoalMarkSource, "status">[]): PhoneGoalRowMark | null {
+export function phoneGoalRowMark(
+  marks: readonly (Pick<PhoneGoalMarkSource, "status"> &
+    Partial<Pick<PhoneGoalMarkSource, "goalId" | "rowShortName">>)[]
+): PhoneGoalRowMark | null {
   const status = worstStatus(marks.map((m) => m.status));
   if (status === null) return null;
+  const goals = new Set(marks.map((m, i) => m.goalId ?? String(i))).size;
+  const suffix = goalMarkRowSuffix(
+    marks.map((m) => ({ status: m.status, rowShortName: m.rowShortName ?? null })),
+    status
+  );
+  const word = `${ROW_WORD[status]}${suffix ? ` (${suffix})` : ""}`;
   return {
-    text: marks.length === 1 ? `Goal: ${ROW_WORD[status]}` : `${marks.length} goals: ${ROW_WORD[status]}`,
+    text: goals === 1 ? `Goal: ${word}` : `${goals} goals: ${word}`,
     status,
   };
 }
 
-/** One goal on the stamp's screen. */
+/** One goal on the stamp's screen — one per format row, for a goal collecting by format. */
 export interface PhoneGoalSection {
   goalId: string;
   goalName: string;
+  /** The format row the section reads (#3173): `Horizontal pair or Vertical pair`; null under *Any
+   *  format*. */
+  rowName: string | null;
   status: PositionStatus;
   /** The status in words. */
   headline: string;
@@ -179,6 +197,7 @@ export function phoneGoalSections(
     return {
       goalId: mark.goalId,
       goalName: mark.goalName,
+      rowName: mark.rowName ?? null,
       status: mark.status,
       headline: PHONE_GOAL_STATUS[mark.status],
       lines,

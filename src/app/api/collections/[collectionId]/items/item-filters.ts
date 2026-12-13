@@ -7,7 +7,7 @@ import { asMultiStampFilter, asPieceFilter } from "@/lib/multi-stamp";
 import { asCompletenessFilter } from "@/lib/completeness-filter";
 import { asHeldFilter, readHeldSplit } from "@/lib/held-filter";
 import { readYearFilter } from "@/lib/list-area-year-filter";
-import { GOAL_PARAM, GOAL_STATUS_PARAM, readGoalFilter } from "@/lib/collecting-goal-mark-rules";
+import { readGoalFilterParams } from "@/lib/collecting-goal-mark-rules";
 import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
 import { COPY_SEARCH_FIELD_KEYS } from "@/lib/copy-search-fields";
 import { isHoldingState, type HoldingState } from "@/lib/copy-card-states";
@@ -91,7 +91,7 @@ export function readItemFilters(sp: URLSearchParams): ItemListFiltersPaginated {
     // reads the year with.
     ...readYearFilter(sp.get("year")),
     // The Goal filter (#3128), beside the rail's area and years.
-    goal: readGoalFilter(sp.get(GOAL_PARAM), sp.get(GOAL_STATUS_PARAM)),
+    goal: readGoalFilterParams(sp),
     inCollection: boolParam(sp.get("inCollection")),
     forSale: boolParam(sp.get("forSale")),
     forTrade: boolParam(sp.get("forTrade")),

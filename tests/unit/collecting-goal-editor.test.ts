@@ -30,12 +30,14 @@ const line = (over: Partial<GoalDraft["lines"][number]> = {}): GoalDraft["lines"
   years: "",
   except: false,
   kinds: null,
+  formatRows: null,
   ...over,
 });
 
 const draft = (over: Partial<GoalDraft> = {}): GoalDraft => ({
   presetId: null,
   kinds: ["standard"],
+  formats: null,
   lines: [line()],
   certSource: "none",
   certPresetId: null,
@@ -48,6 +50,7 @@ describe("goalDraft", () => {
     assert.deepEqual(goalDraft(null), {
       presetId: null,
       kinds: ["standard"],
+      formats: null,
       lines: [],
       certSource: "none",
       certPresetId: null,
@@ -109,11 +112,11 @@ describe("draftScope", () => {
     assert.ok(read.ok);
     assert.deepEqual(read.value.checklistKinds, ["standard", "specialised"]);
     assert.deepEqual(read.value.lines, [
-      { areaId: "pl", yearFrom: 1918, yearTo: 1939, except: false, checklistKinds: null },
-      { areaId: "pl", yearFrom: 1920, yearTo: 1929, except: false, checklistKinds: null },
+      { areaId: "pl", yearFrom: 1918, yearTo: 1939, except: false, checklistKinds: null, formatRows: null },
+      { areaId: "pl", yearFrom: 1920, yearTo: 1929, except: false, checklistKinds: null, formatRows: null },
       // An except line carries no checklist choice of its own.
-      { areaId: "pl", yearFrom: null, yearTo: 1918, except: true, checklistKinds: null },
-      { areaId: "pl", yearFrom: null, yearTo: null, except: false, checklistKinds: ["specialised"] },
+      { areaId: "pl", yearFrom: null, yearTo: 1918, except: true, checklistKinds: null, formatRows: null },
+      { areaId: "pl", yearFrom: null, yearTo: null, except: false, checklistKinds: ["specialised"], formatRows: null },
     ]);
   });
 
@@ -171,8 +174,9 @@ describe("draftLadder / draftInput", () => {
       name: "Poland",
       presetId: "p1",
       checklistKinds: ["standard"],
-      lines: [{ areaId: "pl", yearFrom: null, yearTo: null, except: false, checklistKinds: null }],
+      lines: [{ areaId: "pl", yearFrom: null, yearTo: null, except: false, checklistKinds: null, formatRows: null }],
       certPresetId: null,
+      formats: null,
       ladder: [],
     });
   });
@@ -188,7 +192,8 @@ describe("draftLadder / draftInput", () => {
     assert.deepEqual(carried, {
       presetId: null,
       kinds: ["standard", "specialised"],
-      lines: [{ areaId: "pl", years: "1928", except: false, kinds: null }],
+      formats: null,
+      lines: [{ areaId: "pl", years: "1928", except: false, kinds: null, formatRows: null }],
       certSource: "own",
       certPresetId: null,
       ladder: [{ minValue: "10", certificateStatusIds: ["a", "b"] }],
@@ -242,6 +247,46 @@ describe("draftLadder / draftInput", () => {
       draftFingerprint(draft({ certSource: "own", ladder: rows })),
       draftFingerprint(draft({ certSource: "set", certPresetId: "s1", ladder: rows }))
     );
+  });
+});
+
+describe("a draft's formats (#3173)", () => {
+  const rows = [
+    { key: "r1", stored: true, formatIds: [null, "margin"] },
+    { key: "new-2", stored: false, formatIds: ["hpair", "vpair"] },
+  ];
+
+  it("opens a stored goal's rows by their ids, and its lines' own choice", () => {
+    const d = goalDraft({
+      presetId: null,
+      checklistKinds: ["standard"],
+      formats: [{ id: "r1", formatIds: [null] }],
+      lines: [{ id: "l1", areaId: "pl", yearFrom: null, yearTo: null, except: false, checklistKinds: null, formatRowIds: ["r1"] }],
+      certPresetId: null,
+      ladder: [],
+    });
+    assert.deepEqual(d.formats, [{ key: "r1", stored: true, formatIds: [null] }]);
+    assert.deepEqual(d.lines[0].formatRows, ["r1"]);
+  });
+
+  it("hands in the rows — a stored row with its id — and a line's rows as positions", () => {
+    const read = draftScope(draft({ formats: rows, lines: [line({ formatRows: ["new-2"] }), line()] }));
+    assert.ok(read.ok);
+    assert.deepEqual(read.value.formats, [{ id: "r1", formatIds: [null, "margin"] }, { formatIds: ["hpair", "vpair"] }]);
+    assert.deepEqual(read.value.lines.map((l) => l.formatRows), [[1], null]);
+  });
+
+  it("drops a line's choice under Any format and on an except line, and refuses an empty one", () => {
+    const any = draftScope(draft({ lines: [line({ formatRows: ["r1"] })] }));
+    assert.ok(any.ok);
+    assert.equal(any.value.lines[0].formatRows, null);
+    const except = draftScope(draft({ formats: rows, lines: [line({ except: true, formatRows: ["r1"] })] }));
+    assert.ok(except.ok);
+    assert.equal(except.value.lines[0].formatRows, null);
+    assert.equal(draftScope(draft({ formats: rows, lines: [line({ formatRows: [] })] })).ok, false);
+    // A row removed since: the line's choice of it is gone, and nothing else is left.
+    assert.equal(draftScope(draft({ formats: rows, lines: [line({ formatRows: ["gone"] })] })).ok, false);
+    assert.equal(draftScope(draft({ formats: [] })).ok, false, "In these formats needs a row");
   });
 });
 

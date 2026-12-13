@@ -14,6 +14,7 @@ import type { CollectionAreaData } from "@/lib/areas";
 import type { CollectingGoalData } from "@/lib/collecting-goals";
 import type { GoalBoardRow } from "@/lib/collecting-goal-reads";
 import { goalStandardSummary } from "@/lib/collecting-goal-summaries";
+import { formatRowShortName, SINGLE_FORMAT_NAME, type FormatId } from "@/lib/collecting-goal-format-rules";
 import { exactCopiesListHref } from "@/app/c/[collectionSlug]/inventory/copies-list-filters";
 import { RowActionsMenu } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { ROW_OPEN_STYLE, RowTitleLink, useRowOpen } from "@/app/c/[collectionSlug]/shared/row-open";
@@ -26,6 +27,7 @@ import {
   type DragList,
 } from "@/app/c/[collectionSlug]/shared/reorder-list";
 import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/shared/use-certificate-statuses";
+import { useCollectionFormats } from "@/app/c/[collectionSlug]/shared/use-display-format";
 import {
   collectingGoalsKey,
   conditionPresetsKey,
@@ -41,6 +43,18 @@ import { GoalDeleteDialog, GoalFormDialog } from "./goal-form-dialog";
 // row's `⋮` or the page's *Edit* (the owner, 2026-12-13). The order is the collector's, dragged.
 
 const MUTED: CSSProperties = { fontSize: "0.8125rem", color: "var(--color-text-muted)" };
+
+/** The small tag beside a goal's name naming its format rows (#3173). */
+const FORMAT_TAG: CSSProperties = {
+  fontSize: "0.6875rem",
+  fontWeight: 500,
+  padding: "0.0625rem 0.5rem",
+  borderRadius: "0.375rem",
+  border: "1px solid var(--color-border)",
+  color: "var(--color-text-secondary)",
+  background: "var(--color-bg-page)",
+  whiteSpace: "nowrap",
+};
 
 /** The name a goal's condition preset goes by on its row. */
 export function presetLabel(presets: readonly { id: string; name: string }[] | undefined, presetId: string | null) {
@@ -86,6 +100,9 @@ export function GoalsPanel({ collectionId, collectionSlug, baseCurrency, areas }
   const { data: goals } = useCollectingGoals(collectionId);
   const { data: presets } = useConditionPresets(collectionId);
   const { data: statuses } = useCollectionCertificateStatuses(collectionId);
+  const { data: formats } = useCollectionFormats(collectionId);
+  const formatName = (id: FormatId) =>
+    id === null ? SINGLE_FORMAT_NAME : ((formats ?? []).find((f) => f.id === id)?.name ?? "…");
   const { data: board } = useGoalBoard(collectionId);
   const refresh = useGoalsRefresh(collectionId);
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
@@ -219,6 +236,11 @@ export function GoalsPanel({ collectionId, collectionSlug, baseCurrency, areas }
                 drag={drag}
                 collectionSlug={collectionSlug}
                 standard={goalStandardSummary(goal, presetLabel(presets, goal.presetId))}
+                formatTag={
+                  goal.formats === null || goal.formats.length === 0
+                    ? null
+                    : goal.formats.map((r) => formatRowShortName(r, formatName)).join(" · ")
+                }
                 board={board?.find((row) => row.goalId === goal.id)}
                 onEdit={() => {
                   setError(null);
@@ -277,6 +299,7 @@ function GoalRow({
   drag,
   collectionSlug,
   standard,
+  formatTag,
   board,
   onEdit,
   onTogglePause,
@@ -288,6 +311,8 @@ function GoalRow({
   drag: DragList | null;
   collectionSlug: string;
   standard: string[];
+  /** The short names of a goal's format rows — *Single · Pair* (#3173); null under *Any format*. */
+  formatTag: string | null;
   board: GoalBoardRow | undefined;
   onEdit: () => void;
   onTogglePause: () => void;
@@ -331,6 +356,11 @@ function GoalRow({
           >
             {goal.name}
           </RowTitleLink>
+          {formatTag && (
+            <span data-testid="goal-format-tag" style={FORMAT_TAG}>
+              {formatTag}
+            </span>
+          )}
           {goal.paused && (
             <span
               style={{

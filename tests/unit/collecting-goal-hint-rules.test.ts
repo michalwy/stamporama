@@ -355,7 +355,7 @@ describe("the piece as a form holds it (#3126)", () => {
   const stamp = {
     values: { mnh: 400, u: null },
     catalogue: { currency: "EUR", rate: 4 },
-    goals: [{ goalId: "g", positionId: "s", copies: [] }],
+    goals: [{ goalId: "g", positionId: "s", rows: [null], copies: [] }],
   };
   const form = (over: Partial<HintForm> = {}): HintForm => ({
     conditionId: "mnh",
@@ -387,7 +387,8 @@ describe("the piece as a form holds it (#3126)", () => {
   it("says when a goal over the stamp asks for a certificate at that value", () => {
     const hints = (value: GoalStandard) => ({
       baseCurrency: "PLN",
-      goals: [{ id: "g", name: "Goal", standard: value }],
+      goals: [{ id: "g", name: "Goal", standard: value, rowNames: {} }],
+      formatNames: {},
       stamps: { s: stamp },
     });
     // 400 is under the first step at 500; a typed 300 EUR comes to 1,200.

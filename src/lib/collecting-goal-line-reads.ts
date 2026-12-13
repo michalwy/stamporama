@@ -13,7 +13,7 @@ import { getIntakeGoalHints, type IntakeGoalHints } from "./collecting-goal-read
 // Scoped to the owner's collection: a sale or a trade of another collection, or one that is not the
 // caller's, gives the empty answer — never another collection's goals or copies.
 
-const EMPTY: IntakeGoalHints = { baseCurrency: "", goals: [], stamps: {} };
+const EMPTY: IntakeGoalHints = { baseCurrency: "", goals: [], formatNames: {}, stamps: {} };
 
 /** The goals' say for every stamp on the lines of the sale's lots. */
 export async function getAuctionSaleLineGoals(

@@ -248,19 +248,22 @@ export async function updateStampFormat(
  * column only because a carrier says two things about format at once.
  */
 export async function isFormatInUse(formatId: string): Promise<boolean> {
-  const [prices, unsettled, items, components] = await Promise.all([
+  const [prices, unsettled, items, components, goals] = await Promise.all([
     prisma.stampCatalogPrice.count({ where: { formatId } }),
     // An umbrella's unsettled prices (#2873) are catalogue prices too.
     prisma.stampUnsettledPrice.count({ where: { formatId } }),
     prisma.item.count({ where: { formatId } }),
     prisma.itemStamp.count({ where: { formatId } }),
+    // A format a collecting goal collects (#3173): deleting it would leave a format row that no
+    // copy can fill, so the goal is edited first.
+    prisma.collectingGoalFormat.count({ where: { formatId } }),
   ]);
-  return prices > 0 || unsettled > 0 || items > 0 || components > 0;
+  return prices > 0 || unsettled > 0 || items > 0 || components > 0 || goals > 0;
 }
 
 export class FormatInUseError extends Error {
   constructor() {
-    super("Format is in use by catalog prices or copies.");
+    super("Format is in use by catalog prices, copies or collecting goals.");
     this.name = "FormatInUseError";
   }
 }

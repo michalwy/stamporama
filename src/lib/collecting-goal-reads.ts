@@ -26,12 +26,24 @@ import {
 } from "./collecting-goal-mark-rules";
 import type { CopyPlace } from "./collecting-goal-suggestion-rules";
 import {
+  formatRowName,
+  formatRowOf,
+  formatRowShortName,
+  lineFormatRows,
+  positionKey,
+  SINGLE_FORMAT_NAME,
+  type FormatId,
+  type FormatRowId,
+  type GoalFormats,
+} from "./collecting-goal-format-rules";
+import {
   goalPositions,
   positionsAnswered,
   type CountedChecklist,
 } from "./collecting-goal-position-rules";
 import {
   checklistKindsFor,
+  formatRowsFor,
   lineHolds,
   normalizeChecklistKinds,
   normalizeScopeLine,
@@ -68,6 +80,10 @@ import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
 //   checklist counts for that stamp.
 // - **The per-browser *Show specialised checklists* switch is never read.** A goal counts by the
 //   kinds stored on it and on its lines.
+// - **A position is a stamp in a format row** (#3173): under *Any format* one position per stamp,
+//   read from the copies of every format; with format rows one position per row that applies to
+//   the stamp (its lines' choice), read from the copies of that row's formats only. Every reading
+//   carries its `rowId` — null under *Any format* — so a goal without rows reads exactly as before.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
   const col = await prisma.collection.findUnique({
@@ -94,6 +110,10 @@ export interface LoadedGoal {
   scope: ResolvedGoalScope;
   /** What a copy is judged against. */
   standard: GoalStandard;
+  /** The goal's formats (#3173): null is *Any format*; otherwise its rows, in order. */
+  formats: GoalFormats;
+  /** Each row's names — *Horizontal pair or Vertical pair*, and *Pair* for a chip. */
+  rowNames: Map<string, { name: string; shortName: string }>;
 }
 
 const LOADED_GOAL_SELECT = {
@@ -128,25 +148,46 @@ async function loadGoals(
     select: LOADED_GOAL_SELECT,
   });
   if (rows.length === 0) return [];
-  const areas = await prisma.collectionArea.findMany({
-    where: { collectionId },
-    select: { id: true, parentId: true },
-  });
+  const [areas, formatNames] = await Promise.all([
+    prisma.collectionArea.findMany({
+      where: { collectionId },
+      select: { id: true, parentId: true },
+    }),
+    rows.some((row) => row.byFormat)
+      ? prisma.stampFormat.findMany({ where: { collectionId }, select: { id: true, name: true } })
+      : [],
+  ]);
+  const nameOf = formatNameOf(formatNames);
   return rows.map((row) => {
     const ladderRows = goalLadderRows(row);
+    const scope = resolveGoalScope(goalScope(row), areas);
     return {
       id: row.id,
       name: row.name,
       paused: row.paused,
       preset: row.preset ? { id: row.preset.id, name: row.preset.name } : null,
       ladder: ladderSteps(ladderRows),
-      scope: resolveGoalScope(goalScope(row), areas),
+      scope,
       standard: {
         preset: row.preset ? presetRanking(row.preset) : null,
         ladder: ladderRows,
+        formats: scope.formats,
       },
+      formats: scope.formats,
+      rowNames: new Map(
+        (scope.formats ?? []).map((r) => [
+          r.id,
+          { name: formatRowName(r, nameOf), shortName: formatRowShortName(r, nameOf) },
+        ])
+      ),
     };
   });
+}
+
+/** A format by its name, the single as *Single* (ADR-0020). */
+function formatNameOf(formats: readonly { id: string; name: string }[]): (id: FormatId) => string {
+  const names = new Map(formats.map((f) => [f.id, f.name]));
+  return (id) => (id === null ? SINGLE_FORMAT_NAME : (names.get(id) ?? "…"));
 }
 
 // ── Which positions a copy of a stamp answers ────────────────────────────────
@@ -189,6 +230,19 @@ function kindsOfIn(scope: ResolvedGoalScope, stamps: ReadonlyMap<string, ScopeSt
   };
 }
 
+/** The format rows that apply to each stamp in one goal (#3173), worked out once per stamp. */
+function rowsOfIn(scope: ResolvedGoalScope, stamps: ReadonlyMap<string, ScopeStamp>) {
+  const memo = new Map<string, FormatRowId[]>();
+  return (stampId: string): FormatRowId[] => {
+    let rows = memo.get(stampId);
+    if (!rows) {
+      rows = formatRowsFor(scope, stamps.get(stampId) ?? NOWHERE);
+      memo.set(stampId, rows);
+    }
+    return rows;
+  };
+}
+
 /** All the positions read of a goal: which one it is, and its scope — a saved goal, or the scope an
  *  editor is still holding (#3125). */
 type ScopedGoal = Pick<LoadedGoal, "id" | "scope">;
@@ -201,12 +255,16 @@ interface GoalAnswers {
   inScope(goalId: string, stampId: string): boolean;
   /** The counted checklists that make `positionId` a position of the goal. */
   checklistIds(goalId: string, positionId: string): string[];
+  /** The format rows that apply to a stamp in the goal (#3173) — `[null]` under *Any format*, empty
+   *  outside the scope. Asked of a position's stamp: that is where its lines are. */
+  rows(goalId: string, stampId: string): FormatRowId[];
 }
 
 const NO_ANSWERS: GoalAnswers = {
   positions: () => [],
   inScope: () => false,
   checklistIds: () => [],
+  rows: () => [],
 };
 
 /**
@@ -273,7 +331,11 @@ async function loadAnswers(
   const perGoal = new Map(
     goals.map((goal) => [
       goal.id,
-      { kindsOf: kindsOfIn(goal.scope, stamps), positions: new Map<string, string[]>() },
+      {
+        kindsOf: kindsOfIn(goal.scope, stamps),
+        rowsOf: rowsOfIn(goal.scope, stamps),
+        positions: new Map<string, string[]>(),
+      },
     ])
   );
 
@@ -299,6 +361,9 @@ async function loadAnswers(
       return [...(naming.get(positionId) ?? [])].filter((id) =>
         kindsHere.includes(checklists.get(id)!.kind)
       );
+    },
+    rows(goalId, stampId) {
+      return perGoal.get(goalId)?.rowsOf(stampId) ?? [];
     },
   };
 }
@@ -493,6 +558,9 @@ export interface GoalHeldCopy {
   value: number | null;
   /** How the copy stands in this goal. */
   judgement: CopyJudgement;
+  /** The goal's format row the copy's format is in (#3173): null under *Any format*, undefined when
+   *  the goal collects that format in no row. */
+  rowId: FormatRowId | undefined;
 }
 
 const HELD_COPY_SELECT = {
@@ -553,6 +621,8 @@ async function loadHeldCopies(
 export interface GoalPositionReading {
   /** The position: a stamp a counted checklist names. */
   stampId: string;
+  /** In which format row (#3173): null is the one position of an *Any format* goal. */
+  rowId: FormatRowId;
   /** The counted checklists naming it — one position however many. */
   checklistIds: string[];
   /** *Missing*, *without the required certificate*, *below the line* or *fine*. */
@@ -560,7 +630,7 @@ export interface GoalPositionReading {
   /**
    * Every held copy that answers the position, oldest first — those that do not count included (a
    * condition off the preset's list), so a screen can say *not on this goal's list* rather than
-   * show nothing.
+   * show nothing. With format rows, the copies of this row's formats only.
    */
   copies: GoalHeldCopy[];
 }
@@ -613,6 +683,7 @@ async function fileCopies(
         candidateSet,
         value,
         judgement: judgeCopy(goal.standard, { ...copy, value, candidateSet }),
+        rowId: formatRowOf(goal.formats, copy.formatId),
       };
       for (const positionId of positions) {
         if (wantedHere && !wantedHere.has(positionId)) continue;
@@ -626,18 +697,27 @@ async function fileCopies(
   return filed;
 }
 
-function readPosition(
+/**
+ * A position read in each format row that applies to it (#3173): one reading per row, from the
+ * copies of that row's formats — under *Any format* the one row `null`, from every copy. Copies in
+ * a format no applying row holds are in no reading.
+ */
+function readPositionRows(
   positionId: string,
+  rows: readonly FormatRowId[],
   checklistIds: string[],
   copies: GoalHeldCopy[] | undefined
-): GoalPositionReading {
-  const held = copies ?? [];
-  return {
-    stampId: positionId,
-    checklistIds,
-    status: positionStatus(held.map((c) => c.judgement)),
-    copies: held,
-  };
+): GoalPositionReading[] {
+  return rows.map((rowId) => {
+    const held = (copies ?? []).filter((c) => c.rowId === rowId);
+    return {
+      stampId: positionId,
+      rowId,
+      checklistIds,
+      status: positionStatus(held.map((c) => c.judgement)),
+      copies: held,
+    };
+  });
 }
 
 // ── The goals that cover a stamp ─────────────────────────────────────────────
@@ -704,8 +784,13 @@ export async function getGoalsCoveringStamps(
 
 /** {@link GoalsCoveringStamps} with what is held for every position named in it. */
 export interface GoalStampReadings extends GoalsCoveringStamps {
-  /** Per goal, each position some stamp asked answers, with its status and held copies. */
-  positions: Map<string, Map<string, GoalPositionReading>>;
+  /** Per goal, each position some stamp asked answers, read in every format row that applies to it
+   *  (#3173) — one reading under *Any format* — with its status and held copies. */
+  positions: Map<string, Map<string, GoalPositionReading[]>>;
+  /** Per goal collecting by format, the copies filed under a position in a format none of the rows
+   *  applying there holds (#3173) — held, and counted by no reading of that goal. A position with
+   *  none is absent, and so is every goal of *Any format*. */
+  outside: Map<string, Map<string, GoalHeldCopy[]>>;
 }
 
 /**
@@ -738,10 +823,11 @@ export async function readGoalsForStamps(
       }
     }
   }
-  const positions = new Map<string, Map<string, GoalPositionReading>>();
+  const positions = new Map<string, Map<string, GoalPositionReading[]>>();
+  const outside = new Map<string, Map<string, GoalHeldCopy[]>>();
   if (allPositions.size === 0) {
     for (const goal of goals) positions.set(goal.id, new Map());
-    return { goals, byStamp, positions };
+    return { goals, byStamp, positions, outside };
   }
 
   const descendants = await buildDescendantMap(collectionId, allPositions);
@@ -756,20 +842,23 @@ export async function readGoalsForStamps(
   const filed = await fileCopies(ownerId, collectionId, goals, copies, copyAnswers, wanted);
 
   for (const goal of goals) {
-    const readings = new Map<string, GoalPositionReading>();
+    const readings = new Map<string, GoalPositionReading[]>();
+    const elsewhere = new Map<string, GoalHeldCopy[]>();
     for (const positionId of wanted.get(goal.id)!) {
+      const rows = answers.rows(goal.id, positionId);
+      const copies = filed.get(goal.id)?.get(positionId);
       readings.set(
         positionId,
-        readPosition(
-          positionId,
-          answers.checklistIds(goal.id, positionId),
-          filed.get(goal.id)?.get(positionId)
-        )
+        readPositionRows(positionId, rows, answers.checklistIds(goal.id, positionId), copies)
       );
+      if (goal.formats === null) continue;
+      const other = (copies ?? []).filter((c) => c.rowId === undefined || !rows.includes(c.rowId));
+      if (other.length > 0) elsewhere.set(positionId, other);
     }
     positions.set(goal.id, readings);
+    if (elsewhere.size > 0) outside.set(goal.id, elsewhere);
   }
-  return { goals, byStamp, positions };
+  return { goals, byStamp, positions, outside };
 }
 
 // ── The stock against the goals ──────────────────────────────────────────────
@@ -784,7 +873,9 @@ export interface GoalsStockReading {
   /** The goals that speak — paused ones left out — in their own order. */
   goals: LoadedGoal[];
   /** Per goal, each position some copy in hand answers, with those copies oldest first — in the
-   *  collection, outside it, or on their way out of it. A position nothing is held for is absent. */
+   *  collection, outside it, or on their way out of it. A position nothing is held for is absent.
+   *  Keyed by `positionKey` (#3173): the stamp under *Any format*, the stamp in one format row
+   *  otherwise — each row's copies apart, and a copy in a format no applying row holds in none. */
   positions: Map<string, Map<string, GoalStockCopy[]>>;
 }
 
@@ -827,10 +918,14 @@ export async function readGoalsStock(ownerId: string, collectionId: string): Pro
   for (const [goalId, byPosition] of filed) {
     const placed = new Map<string, GoalStockCopy[]>();
     for (const [positionId, copies] of byPosition) {
-      placed.set(
-        positionId,
-        copies.map((copy) => ({ ...copy, place: placeOf.get(copy.itemId) ?? "stock" }))
-      );
+      for (const rowId of answers.rows(goalId, positionId)) {
+        const inRow = copies.filter((copy) => copy.rowId === rowId);
+        if (inRow.length === 0) continue;
+        placed.set(
+          positionKey(positionId, rowId),
+          inRow.map((copy) => ({ ...copy, place: placeOf.get(copy.itemId) ?? "stock" }))
+        );
+      }
     }
     positions.set(goalId, placed);
   }
@@ -842,6 +937,10 @@ export async function readGoalsStock(ownerId: string, collectionId: string): Pro
  * scope and answers no goal's position, paused goals included (a paused goal still says what is
  * collected). They point at a goal that is missing, or at a copy that belongs in stock. Null while
  * the collection has no goal: there is nothing to belong to.
+ *
+ * A goal collecting by format (#3173) holds a copy only in a format one of its rows applying there
+ * collects: a block in a goal of singles and pairs belongs to that goal no more than a stamp
+ * outside its scope does.
  */
 export async function countCollectionCopiesOutsideGoals(
   ownerId: string,
@@ -856,7 +955,7 @@ export async function countCollectionCopiesOutsideGoals(
       inCollection: true,
       deliveryState: { in: ["delivered", "to_sort"] },
     },
-    select: { stampId: true },
+    select: { stampId: true, formatId: true },
   });
   const answers = await loadAnswers(
     collectionId,
@@ -865,17 +964,29 @@ export async function countCollectionCopiesOutsideGoals(
   );
   const belongs = new Map<string, boolean>();
   let outside = 0;
-  for (const { stampId } of copies) {
-    let known = belongs.get(stampId);
+  for (const { stampId, formatId } of copies) {
+    const key = `${stampId}|${formatId ?? ""}`;
+    let known = belongs.get(key);
     if (known === undefined) {
-      known = goals.some(
-        (goal) => answers.inScope(goal.id, stampId) || answers.positions(goal.id, stampId).length > 0
-      );
-      belongs.set(stampId, known);
+      known = goals.some((goal) => goalHoldsCopy(goal, answers, stampId, formatId));
+      belongs.set(key, known);
     }
     if (!known) outside += 1;
   }
   return outside;
+}
+
+/** Whether a copy of a stamp, in a format, is one the goal collects: the stamp is in its scope or
+ *  answers a position, in a format one of the rows applying there holds (#3173). */
+function goalHoldsCopy(goal: LoadedGoal, answers: GoalAnswers, stampId: string, formatId: FormatId): boolean {
+  const positions = answers.positions(goal.id, stampId);
+  const inScope = answers.inScope(goal.id, stampId);
+  if (!inScope && positions.length === 0) return false;
+  if (goal.formats === null) return true;
+  const rowId = formatRowOf(goal.formats, formatId);
+  if (rowId === undefined) return false;
+  if (inScope && answers.rows(goal.id, stampId).includes(rowId)) return true;
+  return positions.some((positionId) => answers.rows(goal.id, positionId).includes(rowId));
 }
 
 // ── A goal's positions ───────────────────────────────────────────────────────
@@ -892,15 +1003,23 @@ async function loadOwnedGoal(ownerId: string, goalId: string): Promise<{ collect
   return { collectionId: row.collectionId, goal };
 }
 
+/** A stamp that is a position of a goal: the checklists naming it, and the format rows it is a
+ *  position in (#3173) — `[null]` under *Any format*. */
+interface PositionEntry {
+  checklistIds: string[];
+  rows: FormatRowId[];
+}
+
 /**
  * The positions of one goal: every stamp inside its scope that a checklist of a kind applying to it
- * names — each once, with the checklists naming it. One query, narrowed in the database to the
- * areas the goal's lines reach; the years and the *except* lines are the rules' to apply.
+ * names — each once, with the checklists naming it and the format rows applying to it. One query,
+ * narrowed in the database to the areas the goal's lines reach; the years and the *except* lines
+ * are the rules' to apply.
  */
 async function loadGoalPositions(
   collectionId: string,
   scope: ResolvedGoalScope
-): Promise<Map<string, string[]>> {
+): Promise<Map<string, PositionEntry>> {
   const kinds = scopeChecklistKinds(scope);
   const areaIds = scopeAreaIds(scope);
   if (kinds.length === 0 || areaIds.length === 0) return new Map();
@@ -942,7 +1061,12 @@ async function loadGoalPositions(
     }
     checklist.members.add(m.stampId);
   }
-  return goalPositions([...checklists.values()], kindsOfIn(scope, stamps));
+  const rowsOf = rowsOfIn(scope, stamps);
+  const out = new Map<string, PositionEntry>();
+  for (const [stampId, checklistIds] of goalPositions([...checklists.values()], kindsOfIn(scope, stamps))) {
+    out.set(stampId, { checklistIds, rows: rowsOf(stampId) });
+  }
+  return out;
 }
 
 /** One position of a goal: the stamp, and the counted checklists that name it. */
@@ -952,15 +1076,17 @@ export interface GoalPosition {
 }
 
 /**
- * **A goal's positions** — what it consists of. A paused goal answers too: its own screen shows it.
+ * **A goal's positions** — what it consists of: each stamp once, however many format rows it is a
+ * position in (#3173). A paused goal answers too: its own screen shows it.
  */
 export async function getGoalPositions(ownerId: string, goalId: string): Promise<GoalPosition[]> {
   const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
   const positions = await loadGoalPositions(collectionId, goal.scope);
-  return [...positions].map(([stampId, checklistIds]) => ({ stampId, checklistIds }));
+  return [...positions].map(([stampId, { checklistIds }]) => ({ stampId, checklistIds }));
 }
 
-/** A goal with every one of its positions read. */
+/** A goal with every one of its positions read — a stamp once per format row it is a position in
+ *  (#3173). */
 export interface GoalReading {
   goal: LoadedGoal;
   positions: GoalPositionReading[];
@@ -989,7 +1115,7 @@ async function readGoalsWhole(
   collectionId: string,
   goals: readonly LoadedGoal[]
 ): Promise<Map<string, GoalPositionReading[]>> {
-  const positions = new Map<string, Map<string, string[]>>();
+  const positions = new Map<string, Map<string, PositionEntry>>();
   for (const goal of goals) {
     positions.set(goal.id, await loadGoalPositions(collectionId, goal.scope));
   }
@@ -1007,8 +1133,8 @@ async function readGoalsWhole(
       const byPosition = filed.get(goal.id) ?? new Map<string, GoalHeldCopy[]>();
       out.set(
         goal.id,
-        [...positions.get(goal.id)!].map(([stampId, checklistIds]) =>
-          readPosition(stampId, checklistIds, byPosition.get(stampId))
+        [...positions.get(goal.id)!].flatMap(([stampId, { checklistIds, rows }]) =>
+          readPositionRows(stampId, rows, checklistIds, byPosition.get(stampId))
         )
       );
     }
@@ -1035,40 +1161,50 @@ export interface GoalCompletenessReading {
  *
  * Null when the goal is not one of this collection's, or the line is not one of the goal's own
  * (an *except* line is not a part of the goal to count). A paused goal answers: it is its own screen.
+ *
+ * A goal collecting by format (#3173) is read per row: `rowId` keeps one row's positions; a line
+ * with its own formats keeps only the rows it ticks. Under *Any format* there is the one row, null.
  */
 export async function readGoalCompleteness(
   ownerId: string,
   collectionId: string,
   goalId: string,
-  lineId: string | null = null
+  lineId: string | null = null,
+  rowId?: string
 ): Promise<GoalCompletenessReading | null> {
   await assertCollectionOwner(ownerId, collectionId);
   const [goal] = await loadGoals(collectionId, { goalIds: [goalId], includePaused: true });
   if (!goal) return null;
   const line = lineId === null ? null : (goal.scope.lines.find((l) => l.id === lineId && !l.except) ?? null);
   if (lineId !== null && line === null) return null;
-  const positions = (await readGoalsWhole(ownerId, collectionId, [goal])).get(goal.id) ?? [];
+  if (rowId !== undefined && !(goal.formats ?? []).some((row) => row.id === rowId)) return null;
+  const all = (await readGoalsWhole(ownerId, collectionId, [goal])).get(goal.id) ?? [];
+  const positions = rowId === undefined ? all : all.filter((p) => p.rowId === rowId);
   if (!line) return { goal, line, positions };
   const stamps = await loadScopeStamps(
     collectionId,
     positions.map((p) => p.stampId)
   );
+  const lineRows = lineFormatRows(goal.formats, line.formatRowIds ?? null);
   return {
     goal,
     line,
-    positions: positions.filter((p) => lineHolds(line, stamps.get(p.stampId) ?? NOWHERE)),
+    positions: positions.filter(
+      (p) => lineRows.includes(p.rowId) && lineHolds(line, stamps.get(p.stampId) ?? NOWHERE)
+    ),
   };
 }
 
 /**
  * **The copies held for the positions asked**, in one goal: each position's status and its copies,
- * judged. A stamp asked that is not a position of the goal is left out of the answer.
+ * judged — read in every format row applying to it (#3173), one reading under *Any format*. A stamp
+ * asked that is not a position of the goal is left out of the answer.
  */
 export async function getHeldCopiesForPositions(
   ownerId: string,
   goalId: string,
   positionIds: readonly string[]
-): Promise<Map<string, GoalPositionReading>> {
+): Promise<Map<string, GoalPositionReading[]>> {
   const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
   return heldCopiesForPositions(ownerId, collectionId, goal, positionIds);
 }
@@ -1078,9 +1214,9 @@ async function heldCopiesForPositions(
   collectionId: string,
   goal: LoadedGoal,
   positionIds: readonly string[]
-): Promise<Map<string, GoalPositionReading>> {
+): Promise<Map<string, GoalPositionReading[]>> {
   const asked = [...new Set(positionIds)];
-  const readings = new Map<string, GoalPositionReading>();
+  const readings = new Map<string, GoalPositionReading[]>();
   if (asked.length === 0) return readings;
 
   // A position is a stamp that answers for itself: a copy on it fills it through a counted
@@ -1103,8 +1239,9 @@ async function heldCopiesForPositions(
   for (const positionId of positions) {
     readings.set(
       positionId,
-      readPosition(
+      readPositionRows(
         positionId,
+        own.rows(goal.id, positionId),
         own.checklistIds(goal.id, positionId),
         filed.get(goal.id)?.get(positionId)
       )
@@ -1124,8 +1261,9 @@ export interface GoalPositionMarks {
   goal: LoadedGoal;
   /** The currency the thresholds and values are in. */
   baseCurrency: string;
-  /** By position; a stamp asked that is not a position of the goal is absent. */
-  marks: Map<string, GoalPositionMark>;
+  /** By position, one per format row applying to it (#3173); a stamp asked that is not a position
+   *  of the goal is absent. */
+  marks: Map<string, GoalPositionMark[]>;
 }
 
 /**
@@ -1144,9 +1282,12 @@ export async function getGoalPositionMarks(
     heldCopiesForPositions(ownerId, collectionId, goal, positionIds),
     getCollectionBaseCurrency(collectionId),
   ]);
-  const marks = new Map<string, GoalPositionMark>();
-  for (const [positionId, reading] of readings) {
-    marks.set(positionId, { reading, mark: goalMarkReading(goal.standard, reading.copies) });
+  const marks = new Map<string, GoalPositionMark[]>();
+  for (const [positionId, rows] of readings) {
+    marks.set(
+      positionId,
+      rows.map((reading) => ({ reading, mark: goalMarkReading(goal.standard, reading.copies) }))
+    );
   }
   return { goal, baseCurrency, marks };
 }
@@ -1170,8 +1311,11 @@ export interface GoalScopeLineCounters {
 
 /** What the goal editor is told about the scope it is holding. */
 export interface GoalScopeCounters {
-  /** How many positions the goal has — what `getGoalPositions` would list. */
+  /** How many positions the goal has: a stamp once in each format row that applies to it (#3173),
+   *  once under *Any format* — what the board counts. */
   positions: number;
+  /** How many stamps those positions are of — `positions` under *Any format*. */
+  stamps: number;
   /** The stamps in scope that answer no position, each once whatever lines hold it. */
   uncounted: number;
   lines: GoalScopeLineCounters[];
@@ -1206,13 +1350,30 @@ export async function getGoalScopeCounters(
       yearTo: number | null;
       except: boolean;
       checklistKinds: readonly string[] | null;
+      /** The line's own format rows, by index into `formats` (#3173); null or absent is the goal's. */
+      formatRows?: readonly number[] | null;
     }[];
+    /** The goal's format rows as the editor holds them; null or absent is *Any format*. Only how
+     *  many there are and which a line ticks count here. */
+    formats?: readonly unknown[] | null;
   }
 ): Promise<GoalScopeCounters> {
   await assertCollectionOwner(ownerId, collectionId);
+  const formats: GoalFormats = input.formats
+    ? input.formats.map((_, i) => ({ id: `row-${i}`, formatIds: [] }))
+    : null;
   const scope: GoalScope = {
     checklistKinds: normalizeChecklistKinds(input.checklistKinds),
-    lines: input.lines.map(normalizeScopeLine),
+    lines: input.lines.map((line) =>
+      normalizeScopeLine({
+        ...line,
+        formatRowIds:
+          formats === null || line.formatRows == null
+            ? null
+            : line.formatRows.filter((i) => i >= 0 && i < formats.length).map((i) => `row-${i}`),
+      })
+    ),
+    formats,
   };
   const areas = await prisma.collectionArea.findMany({
     where: { collectionId },
@@ -1226,6 +1387,7 @@ export async function getGoalScopeCounters(
   if (reached.size === 0) {
     return {
       positions: 0,
+      stamps: 0,
       uncounted: 0,
       lines: resolved.lines.map((line) => ({
         uncounted: 0,
@@ -1266,8 +1428,11 @@ export async function getGoalScopeCounters(
     for (const id of asked) if (answers.positions(goal.id, id).length === 0) uncounted.add(id);
   }
 
+  let positionCount = 0;
+  for (const { rows: positionRows } of positions.values()) positionCount += positionRows.length;
   return {
-    positions: positions.size,
+    positions: positionCount,
+    stamps: positions.size,
     uncounted: uncounted.size,
     lines: resolved.lines.map((line) => {
       let lineUncounted = 0;
@@ -1315,7 +1480,10 @@ export interface IntakeHintStamp {
     goalId: string;
     /** The finest position a copy of the stamp answers — where the hint is worked out. */
     positionId: string;
-    /** The copies held for that position, oldest first. A copy being replaced is not among them. */
+    /** The goal's format rows that apply there (#3173) — `[null]` under *Any format*. */
+    rows: FormatRowId[];
+    /** The copies held for that position, oldest first — of every row that applies; the hint
+     *  compares a piece with those of its own row. A copy being replaced is not among them. */
     copies: IntakeHintCopy[];
   }[];
 }
@@ -1324,8 +1492,12 @@ export interface IntakeHintStamp {
 export interface IntakeGoalHints {
   /** The currency the thresholds and values are in; empty while no goal speaks. */
   baseCurrency: string;
-  /** The goals that speak about at least one stamp asked, with what a copy is judged against. */
-  goals: { id: string; name: string; standard: GoalStandard }[];
+  /** The goals that speak about at least one stamp asked, with what a copy is judged against —
+   *  its format rows included (`standard.formats`, #3173) — and each row's short name: `Pair`. */
+  goals: { id: string; name: string; standard: GoalStandard; rowNames: Record<string, string> }[];
+  /** The collection's formats by name, for the words of a hint — empty while no goal collects by
+   *  format. A single is *Single*. */
+  formatNames: Record<string, string>;
   /** By stamp id; a stamp no goal has a position for is absent. */
   stamps: Record<string, IntakeHintStamp>;
 }
@@ -1344,7 +1516,7 @@ export async function getIntakeGoalHints(
   stampIds: readonly string[]
 ): Promise<IntakeGoalHints> {
   const readings = await readGoalsForStamps(ownerId, collectionId, stampIds);
-  const empty: IntakeGoalHints = { baseCurrency: "", goals: [], stamps: {} };
+  const empty: IntakeGoalHints = { baseCurrency: "", goals: [], formatNames: {}, stamps: {} };
   if (readings.goals.length === 0) return empty;
 
   const stamps: Record<string, IntakeHintStamp> = {};
@@ -1355,12 +1527,14 @@ export async function getIntakeGoalHints(
     for (const c of coverage) {
       const positionId = c.positionIds[0];
       if (!positionId) continue;
-      const copies = readings.positions.get(c.goalId)?.get(positionId)?.copies ?? [];
+      const rowReadings = readings.positions.get(c.goalId)?.get(positionId) ?? [];
+      const copies = rowReadings.flatMap((reading) => reading.copies);
       for (const copy of copies) copyIds.add(copy.itemId);
       speaking.add(c.goalId);
       goals.push({
         goalId: c.goalId,
         positionId,
+        rows: rowReadings.map((reading) => reading.rowId),
         copies: copies.map((copy) => ({
           itemId: copy.itemId,
           itemNo: copy.itemNo,
@@ -1380,7 +1554,8 @@ export async function getIntakeGoalHints(
   const covered = Object.keys(stamps);
   if (covered.length === 0) return empty;
 
-  const [conditions, faulty] = await Promise.all([
+  const byFormat = readings.goals.some((g) => speaking.has(g.id) && g.formats !== null);
+  const [conditions, faulty, formats] = await Promise.all([
     prisma.stampCondition.findMany({
       where: { collectionId, priceOnly: false },
       select: { id: true },
@@ -1392,6 +1567,9 @@ export async function getIntakeGoalHints(
           select: { itemId: true },
           distinct: ["itemId"],
         }),
+    byFormat
+      ? prisma.stampFormat.findMany({ where: { collectionId }, select: { id: true, name: true } })
+      : [],
   ]);
   const { values, catalogues } = await loadThresholdValues(
     ownerId,
@@ -1411,7 +1589,13 @@ export async function getIntakeGoalHints(
     baseCurrency: await getCollectionBaseCurrency(collectionId),
     goals: readings.goals
       .filter((g) => speaking.has(g.id))
-      .map((g) => ({ id: g.id, name: g.name, standard: g.standard })),
+      .map((g) => ({
+        id: g.id,
+        name: g.name,
+        standard: g.standard,
+        rowNames: Object.fromEntries([...g.rowNames].map(([id, n]) => [id, n.shortName])),
+      })),
+    formatNames: Object.fromEntries(formats.map((f) => [f.id, f.name])),
     stamps,
   };
 }
@@ -1427,7 +1611,13 @@ export async function getIntakeGoalHints(
 export interface GoalBoardRow {
   goalId: string;
   positions: number;
+  /** The stamps those positions are of: as many as positions under *Any format*, fewer once a stamp
+   *  is collected in two format rows (#3173). */
+  stamps: number;
   counts: GoalBoardCounts;
+  /** A goal collecting by format (#3173): each of its rows with its own figures, in the goal's
+   *  order; empty under *Any format*. */
+  rows: { rowId: string; positions: number; counts: GoalBoardCounts }[];
 }
 
 /**
@@ -1444,28 +1634,55 @@ export async function getGoalBoard(ownerId: string, collectionId: string): Promi
     return {
       goalId: goal.id,
       positions: positions.length,
+      stamps: new Set(positions.map((p) => p.stampId)).size,
       counts: boardCounts(positions.map((p) => p.status)),
+      rows: (goal.formats ?? []).map((row) => {
+        const inRow = positions.filter((p) => p.rowId === row.id);
+        return { rowId: row.id, positions: inRow.length, counts: boardCounts(inRow.map((p) => p.status)) };
+      }),
     };
   });
 }
 
+/** A position a Goal filter keeps, in the format row it keeps it in (#3173; null under *Any
+ *  format*). A stamp kept in two rows is here twice. */
+export interface GoalFilterPosition extends GoalPosition {
+  rowId: FormatRowId;
+}
+
 /**
  * **The positions a Goal filter keeps**: the goal's positions reading the chosen status, each with
- * the counted checklists naming it — or all of them under *any*, which needs no copy read.
+ * the counted checklists naming it — or all of them under *any*, which needs no copy read. A goal
+ * collecting by format reads each row apart (#3173): the filter's `row` keeps that row's positions
+ * only; without one, a stamp is kept in each row that reads the status.
  *
  * Ownership is the caller's to assert, as it is on the lists' own `where` builders: this is called
  * from inside them. A goal of another collection — or one deleted since the link was made — keeps
- * nothing. A paused goal still answers: its figures on the Goals screen open these lists.
+ * nothing, and so does a row the goal no longer has. A paused goal still answers: its figures on
+ * the Goals screen open these lists.
  */
 export async function goalFilterPositions(
   collectionId: string,
   filter: GoalFilter
-): Promise<GoalPosition[]> {
+): Promise<GoalFilterPosition[]> {
   const [goal] = await loadGoals(collectionId, { goalIds: [filter.goalId], includePaused: true });
   if (!goal) return [];
+  return filterPositionsOf(collectionId, goal, filter);
+}
+
+async function filterPositionsOf(
+  collectionId: string,
+  goal: LoadedGoal,
+  filter: GoalFilter
+): Promise<GoalFilterPosition[]> {
+  const row = filter.row;
+  if (row !== undefined && !(goal.formats ?? []).some((r) => r.id === row)) return [];
+  const inRow = (rowId: FormatRowId) => row === undefined || rowId === row;
   if (filter.status === "any") {
     const positions = await loadGoalPositions(collectionId, goal.scope);
-    return [...positions].map(([stampId, checklistIds]) => ({ stampId, checklistIds }));
+    return [...positions].flatMap(([stampId, { checklistIds, rows }]) =>
+      rows.filter(inRow).map((rowId) => ({ stampId, checklistIds, rowId }))
+    );
   }
   const collection = await prisma.collection.findUnique({
     where: { id: collectionId },
@@ -1474,31 +1691,55 @@ export async function goalFilterPositions(
   if (!collection) return [];
   const read = await readGoalsWhole(collection.ownerId, collectionId, [goal]);
   return (read.get(goal.id) ?? [])
-    .filter((p) => matchesGoalFilter(filter.status, p.status))
-    .map((p) => ({ stampId: p.stampId, checklistIds: p.checklistIds }));
+    .filter((p) => inRow(p.rowId) && matchesGoalFilter(filter.status, p.status))
+    .map((p) => ({ stampId: p.stampId, checklistIds: p.checklistIds, rowId: p.rowId }));
+}
+
+/** What a Goal filter keeps on the Copies list, one entry per format row (#3173): the copies of
+ *  these stamps in these formats — every format (null) under *Any format*. */
+export interface GoalFilterCopies {
+  stampIds: string[];
+  /** The formats of the row; a single is null inside the list. Null is every format. */
+  formatIds: (string | null)[] | null;
 }
 
 /**
- * **The stamps whose copies a Goal filter keeps** on the Copies list: the positions kept and every
+ * **The copies a Goal filter keeps** on the Copies list: those of the positions kept and of every
  * stamp under them whose copy answers one of those positions — a copy of a variant fills the
- * position above it, unless a nearer member of the checklist takes it (`positionsAnswered`).
+ * position above it, unless a nearer member of the checklist takes it (`positionsAnswered`). A goal
+ * collecting by format keeps, per row, only the copies in that row's formats (#3173): a block is
+ * not a copy of a goal of singles and pairs.
  */
 export async function goalFilterCopyStampIds(
   collectionId: string,
   filter: GoalFilter
-): Promise<string[]> {
-  const positions = await goalFilterPositions(collectionId, filter);
-  if (positions.length === 0) return [];
+): Promise<GoalFilterCopies[]> {
   const [goal] = await loadGoals(collectionId, { goalIds: [filter.goalId], includePaused: true });
   if (!goal) return [];
-  const kept = new Set(positions.map((p) => p.stampId));
-  const descendants = await buildDescendantMap(collectionId, kept);
-  const candidates = new Set(kept);
+  const positions = await filterPositionsOf(collectionId, goal, filter);
+  if (positions.length === 0) return [];
+  const keptByRow = new Map<FormatRowId, Set<string>>();
+  for (const p of positions) {
+    const kept = keptByRow.get(p.rowId);
+    if (kept) kept.add(p.stampId);
+    else keptByRow.set(p.rowId, new Set([p.stampId]));
+  }
+  const all = new Set(positions.map((p) => p.stampId));
+  const descendants = await buildDescendantMap(collectionId, all);
+  const candidates = new Set(all);
   for (const set of descendants.values()) for (const id of set) candidates.add(id);
   const answers = await loadAnswers(collectionId, [goal], candidates);
-  return [...candidates].filter((id) =>
-    answers.positions(goal.id, id).some((positionId) => kept.has(positionId))
-  );
+  const out: GoalFilterCopies[] = [];
+  for (const [rowId, kept] of keptByRow) {
+    const row = rowId === null ? null : (goal.formats ?? []).find((r) => r.id === rowId);
+    out.push({
+      stampIds: [...candidates].filter((id) =>
+        answers.positions(goal.id, id).some((positionId) => kept.has(positionId))
+      ),
+      formatIds: row ? [...row.formatIds] : null,
+    });
+  }
+  return out;
 }
 
 /** What one goal says of one stamp on a list row — {@link GoalMarkReading}, with the names a
@@ -1510,6 +1751,19 @@ export interface StampGoalMark {
   presetName: string | null;
   /** The position the stamp's copy answers: the stamp itself, or the one above a variant. */
   positionId: string;
+  /**
+   * The goal's format row this mark is read in (#3173): null under *Any format*, where one mark
+   * speaks for every format. A goal collecting by format gives one mark per row that applies to the
+   * stamp, in the goal's own order — `Missing: pair` beside `Fine: single`.
+   */
+  rowId: string | null;
+  /** The row's name — `Horizontal pair or Vertical pair` — and its short name — `Pair`; null under
+   *  *Any format*. */
+  rowName: string | null;
+  rowShortName: string | null;
+  /** The formats the row holds — a copy on a list row reads the mark of its own format's row; null
+   *  is every format (*Any format*). A single is null inside the list. */
+  rowFormatIds: (string | null)[] | null;
   status: PositionStatus;
   /** The copy serving the goal at this position; null when it is missing. */
   servingItemId: string | null;
@@ -1523,11 +1777,23 @@ export interface StampGoalMark {
   value: number | null;
 }
 
+/** A copy held for a goal's position in a format the goal does not collect there (#3173): the
+ *  mark's panel names it, so a block in a goal of singles and pairs is not simply unaccounted for. */
+export interface GoalMarkOtherFormat {
+  goalId: string;
+  itemId: string;
+  itemNo: number;
+  formatId: string | null;
+}
+
 /** The goal marks of the stamps asked, keyed by stamp. A stamp no active goal has a position for
  *  is left out — no mark. */
 export interface GoalMarks {
   baseCurrency: string;
   byStamp: Record<string, StampGoalMark[]>;
+  /** Per stamp, the copies held for a goal collecting by format in a format it does not collect
+   *  there; a stamp with none is absent. */
+  otherFormats: Record<string, GoalMarkOtherFormat[]>;
 }
 
 /**
@@ -1545,33 +1811,51 @@ export async function getGoalMarks(
 ): Promise<GoalMarks> {
   const read = await readGoalsForStamps(ownerId, collectionId, stampIds);
   const byStamp: Record<string, StampGoalMark[]> = {};
-  if (read.goals.length === 0) return { baseCurrency: "", byStamp };
+  const otherFormats: Record<string, GoalMarkOtherFormat[]> = {};
+  if (read.goals.length === 0) return { baseCurrency: "", byStamp, otherFormats };
   const goals = new Map(read.goals.map((g) => [g.id, g]));
   for (const [stampId, coverage] of read.byStamp) {
     const marks: StampGoalMark[] = [];
+    const other: GoalMarkOtherFormat[] = [];
     for (const c of coverage) {
       const goal = goals.get(c.goalId);
       const positionId = c.positionIds[0];
       if (!goal || positionId === undefined) continue;
-      const copies = read.positions.get(goal.id)?.get(positionId)?.copies ?? [];
-      const mark = goalMarkReading(goal.standard, copies);
-      marks.push({
-        goalId: goal.id,
-        goalName: goal.name,
-        presetName: goal.preset?.name ?? null,
-        positionId,
-        status: mark.status,
-        servingItemId: mark.serving?.itemId ?? null,
-        servingItemNo: mark.serving?.itemNo ?? null,
-        kept: mark.kept,
-        conditionId: mark.conditionId,
-        tier: mark.tier,
-        betterConditionIds: mark.betterConditionIds,
-        certificate: mark.certificate,
-        value: mark.value,
-      });
+      for (const reading of read.positions.get(goal.id)?.get(positionId) ?? []) {
+        marks.push(stampGoalMark(goal, positionId, reading));
+      }
+      for (const copy of read.outside.get(goal.id)?.get(positionId) ?? []) {
+        other.push({ goalId: goal.id, itemId: copy.itemId, itemNo: copy.itemNo, formatId: copy.formatId });
+      }
     }
     if (marks.length > 0) byStamp[stampId] = marks;
+    if (other.length > 0) otherFormats[stampId] = other;
   }
-  return { baseCurrency: await getCollectionBaseCurrency(collectionId), byStamp };
+  return { baseCurrency: await getCollectionBaseCurrency(collectionId), byStamp, otherFormats };
+}
+
+/** One goal's mark of one position in one format row. */
+function stampGoalMark(goal: LoadedGoal, positionId: string, reading: GoalPositionReading): StampGoalMark {
+  const mark = goalMarkReading(goal.standard, reading.copies);
+  const row = reading.rowId === null ? null : (goal.formats ?? []).find((r) => r.id === reading.rowId);
+  const names = reading.rowId === null ? undefined : goal.rowNames.get(reading.rowId);
+  return {
+    goalId: goal.id,
+    goalName: goal.name,
+    presetName: goal.preset?.name ?? null,
+    positionId,
+    rowId: reading.rowId,
+    rowName: names?.name ?? null,
+    rowShortName: names?.shortName ?? null,
+    rowFormatIds: row ? [...row.formatIds] : null,
+    status: mark.status,
+    servingItemId: mark.serving?.itemId ?? null,
+    servingItemNo: mark.serving?.itemNo ?? null,
+    kept: mark.kept,
+    conditionId: mark.conditionId,
+    tier: mark.tier,
+    betterConditionIds: mark.betterConditionIds,
+    certificate: mark.certificate,
+    value: mark.value,
+  };
 }

@@ -24,12 +24,16 @@ export type GoalFilterStatus = "any" | PositionStatus;
 export interface GoalFilter {
   goalId: string;
   status: GoalFilterStatus;
+  /** One of the goal's format rows (#3173): the positions of that row only. Absent is every row —
+   *  and the only reading of a goal of *Any format*. */
+  row?: string;
 }
 
 /** The URL parameters the lists carry the filter in — beside `areaId` and `year`, and like them
  *  not part of a saved filter preset (#2535). */
 export const GOAL_PARAM = "goal";
 export const GOAL_STATUS_PARAM = "goalStatus";
+export const GOAL_FORMAT_PARAM = "goalFormat";
 
 export const GOAL_FILTER_STATUSES: readonly GoalFilterStatus[] = [
   "any",
@@ -54,10 +58,16 @@ export function asGoalFilterStatus(value: string | null | undefined): GoalFilter
 /** The filter a request carries, or undefined for none. An unknown status reads *any*. */
 export function readGoalFilter(
   goalId: string | null | undefined,
-  status?: string | null
+  status?: string | null,
+  row?: string | null
 ): GoalFilter | undefined {
   if (!goalId) return undefined;
-  return { goalId, status: asGoalFilterStatus(status) };
+  return { goalId, status: asGoalFilterStatus(status), ...(row ? { row } : {}) };
+}
+
+/** {@link readGoalFilter} over a request's parameters: `goal`, `goalStatus` and `goalFormat`. */
+export function readGoalFilterParams(params: { get(name: string): string | null }): GoalFilter | undefined {
+  return readGoalFilter(params.get(GOAL_PARAM), params.get(GOAL_STATUS_PARAM), params.get(GOAL_FORMAT_PARAM));
 }
 
 /** Whether a position reading `status` is one the filter keeps. */
@@ -65,14 +75,16 @@ export function matchesGoalFilter(filter: GoalFilterStatus, status: PositionStat
   return filter === "any" || filter === status;
 }
 
-/** Writes the filter onto `params` — `goal=…` and, for a status, `goalStatus=…` — or clears both
- *  when there is none. The inverse of {@link readGoalFilter}. */
+/** Writes the filter onto `params` — `goal=…`, for a status `goalStatus=…`, for a format row
+ *  `goalFormat=…` — or clears them all when there is none. The inverse of {@link readGoalFilter}. */
 export function appendGoalFilterParams(params: URLSearchParams, filter: GoalFilter | undefined): void {
   params.delete(GOAL_PARAM);
   params.delete(GOAL_STATUS_PARAM);
+  params.delete(GOAL_FORMAT_PARAM);
   if (!filter) return;
   params.set(GOAL_PARAM, filter.goalId);
   if (filter.status !== "any") params.set(GOAL_STATUS_PARAM, filter.status);
+  if (filter.row) params.set(GOAL_FORMAT_PARAM, filter.row);
 }
 
 /** The query string of a list narrowed to a goal: `goal=…` and, for a status, `goalStatus=…`. */
@@ -91,6 +103,26 @@ export function goalListHref(listPath: string, filter: GoalFilter): string {
   const params = new URLSearchParams({ areaId: "all", year: "all" });
   appendGoalFilterParams(params, filter);
   return `${listPath}?${params.toString()}`;
+}
+
+/**
+ * Which format rows a chip names beside its status (#3173): when a goal collecting by format reads
+ * the status in some of its rows and not in all — *Missing: pair* — the short names of those rows,
+ * lower case; null when every mark reads it, or one of them is of *Any format*, which needs no name.
+ */
+export function goalMarkRowSuffix(
+  marks: readonly { status: PositionStatus; rowShortName: string | null }[],
+  status: PositionStatus
+): string | null {
+  const atStatus = marks.filter((m) => m.status === status);
+  if (atStatus.length === marks.length) return null;
+  const rows: string[] = [];
+  for (const mark of atStatus) {
+    if (mark.rowShortName === null) return null;
+    const name = mark.rowShortName.toLowerCase();
+    if (!rows.includes(name)) rows.push(name);
+  }
+  return rows.length > 0 ? rows.join(", ") : null;
 }
 
 // ── The board ────────────────────────────────────────────────────────────────

@@ -25,9 +25,15 @@ export const BOARD_LABEL: Record<PositionStatus, string> = {
 
 const MUTED: CSSProperties = { fontSize: "0.8125rem", color: "var(--color-text-muted)" };
 
-/** Where a figure goes: the Stamps list, narrowed to the goal and the status. */
-export function boardFigureHref(collectionSlug: string, goalId: string, status: PositionStatus | "any"): string {
-  return goalListHref(`/c/${collectionSlug}/stamps`, { goalId, status });
+/** Where a figure goes: the Stamps list, narrowed to the goal and the status — and to one format
+ *  row of a goal collecting by format, for a row's own figure (#3173). */
+export function boardFigureHref(
+  collectionSlug: string,
+  goalId: string,
+  status: PositionStatus | "any",
+  row?: string
+): string {
+  return goalListHref(`/c/${collectionSlug}/stamps`, { goalId, status, ...(row ? { row } : {}) });
 }
 
 /** A goal whose scope no counted checklist reaches has nothing to measure, which is worth saying. */
@@ -169,6 +175,120 @@ export function GoalProgressTiles({
           />
         ))}
       </div>
+    </div>
+  );
+}
+
+/** The figures' short labels, where a row of *By format* has less room than the tiles. */
+const SHORT_LABEL: Record<PositionStatus, string> = {
+  fine: "fine",
+  below_line: "below",
+  without_certificate: "no cert.",
+  missing: "missing",
+};
+
+/**
+ * **By format** on the goal page (#3173): each format row of a goal collecting by format, with its
+ * own positions, a bar of its shares and its four figures — each a link to the Stamps list narrowed
+ * to the goal, the status and the row. Nothing under *Any format*.
+ */
+export function GoalFormatProgress({
+  collectionSlug,
+  goalId,
+  row,
+  rowNames,
+}: {
+  collectionSlug: string;
+  goalId: string;
+  row: GoalBoardRow;
+  /** Each row's name, by its id: its formats joined with "or". */
+  rowNames: ReadonlyMap<string, string>;
+}) {
+  if (row.rows.length === 0) return null;
+  return (
+    <div data-testid="goal-format-progress" style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+      <p
+        style={{
+          fontSize: "0.6875rem",
+          fontWeight: 600,
+          textTransform: "uppercase",
+          letterSpacing: "0.05em",
+          color: "var(--color-text-muted)",
+          margin: 0,
+        }}
+      >
+        By format
+      </p>
+      {row.rows.map((r) => (
+        <div
+          key={r.rowId}
+          data-testid="goal-format-row-progress"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "minmax(10rem, 16rem) minmax(4rem, 1fr) auto",
+            alignItems: "center",
+            gap: "1rem",
+          }}
+        >
+          <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+            <strong style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--color-text-primary)" }}>
+              {rowNames.get(r.rowId) ?? "…"}
+            </strong>
+            <span style={MUTED}>
+              {r.positions} {r.positions === 1 ? "position" : "positions"}
+            </span>
+          </span>
+          <span
+            aria-hidden
+            style={{
+              display: "flex",
+              height: "0.375rem",
+              borderRadius: "999px",
+              overflow: "hidden",
+              background: "var(--color-bg-muted)",
+            }}
+          >
+            {BOARD_ORDER.filter((status) => status !== "missing").map((status) => (
+              <span
+                key={status}
+                style={{
+                  width: `${r.positions === 0 ? 0 : (r.counts[status] / r.positions) * 100}%`,
+                  background: GOAL_STATUS_TONE[status].color,
+                }}
+              />
+            ))}
+          </span>
+          <span style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem" }}>
+            {BOARD_ORDER.map((status) => {
+              const tone = GOAL_STATUS_TONE[status];
+              return (
+                <Link
+                  key={status}
+                  href={boardFigureHref(collectionSlug, goalId, status, r.rowId)}
+                  data-goal-status={status}
+                  aria-label={`${r.counts[status]} ${BOARD_LABEL[status]} in ${rowNames.get(r.rowId) ?? "this format"} — open these stamps`}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "baseline",
+                    gap: "0.25rem",
+                    padding: "0.05rem 0.4rem",
+                    borderRadius: "0.3rem",
+                    border: `1px ${status === "missing" ? "dashed" : "solid"} ${tone.border}`,
+                    background: tone.background,
+                    color: tone.color,
+                    fontSize: "0.75rem",
+                    textDecoration: "none",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <strong style={{ fontVariantNumeric: "tabular-nums" }}>{r.counts[status]}</strong>
+                  {SHORT_LABEL[status]}
+                </Link>
+              );
+            })}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }

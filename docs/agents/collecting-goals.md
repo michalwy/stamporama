@@ -36,6 +36,7 @@ Each rule has one pure module (no Prisma, `test:unit`); a screen calls it and ne
 | Positions: what a goal consists of, which a copy answers, the finest | `collecting-goal-position-rules.ts` |
 | Judging: the tier then the certificate step (`ranksAbove`), a position's status, comparing two copies, *keep this one* | `collecting-goal-judging-rules.ts` |
 | The mark of a position (the copy serving it, the tier held, what would be better), the board's figures, the Goal filter's status choice and its URL parameters | `collecting-goal-mark-rules.ts` |
+| Formats (#3173): the row a copy's format fills, a line's rows, comparing only within a row, a row's name and short name, a position's key | `collecting-goal-format-rules.ts` |
 
 Storage is `condition-presets.ts` and `collecting-goals.ts` (owner-checked, a name clash and a
 preset in use are their own errors); the server actions are `actions/condition-presets.ts` and
@@ -323,3 +324,29 @@ construction**. Do not compute a status anywhere else.
   (`stamporama:facets-goals-only`) that narrows what the facets **draw**, never the list, and never
   hides a selected area or year. With marks drawn the counts take one width so the marks align (the
   owner, 2026-12-13).
+
+## Formats as a second axis (#3173)
+
+- **A goal is *Any format* (`formats` null, `byFormat` false) or a list of format rows**; each row
+  is a position of its own per stamp, filled by any of its formats (`CollectingGoalFormatRow`,
+  `CollectingGoalFormat`; the single is `formatId` null). A format is in one row at most (the
+  migration's `NULLS NOT DISTINCT` index; `normalizeFormatRows`), a piece format never, and a format
+  a goal collects cannot be deleted (`isFormatInUse`). Row ids survive an edit when handed back, so
+  a link narrowed to a row (`goalFormat`, `GOAL_FORMAT_PARAM`) stays good.
+- **A position is a stamp in a row**: `positionKey(stampId, rowId)`; `rowId` null under *Any
+  format*. `formatRowOf(formats, formatId)` is the row a copy fills — `undefined` when the goal does
+  not collect that format, which is how a block in a goal of singles and pairs is left out.
+  `formatRowsFor(scope, stamp)` is the rows applying to a stamp: the union of its lines' choices
+  (`lineFormatRows`; *as the goal* is every row).
+- **Compare only within a row** (`sameFormatClass`): `compareCopies`, `bestCopy`, the replacement
+  pairs and the duplicate stacks' best are per row; under *Any format* still per format, as before.
+- **Every read is per row**: `readGoalsForStamps().positions` maps a position to one reading per
+  row and `.outside` keeps the copies in no applying row; the board carries `stamps` and `rows`;
+  `goalFilterPositions` / `goalFilterCopyWhere` narrow to a row; the marks carry `rowId`,
+  `rowName`, `rowShortName`, `rowFormatIds`, and `otherFormats` per stamp (the copy row's grey *Not
+  this goal's format*); `goalMarkRowSuffix` names rows on a chip (*Missing: pair*) only when the
+  rows read differently. Completeness takes a row (`format` in the address; every row when absent).
+- **The certificate threshold of any format is the single's value** (the owner, 2026-12-13).
+- **Agent API**: the vocabulary's `formats` rows (`name` is the formats joined with " or ", the
+  single spelled `(single)`), `list_goal_positions` and `get_completeness_report` take `format`
+  (`resolveGoalRow`: required for a goal with two rows or more, refused on *Any format*).

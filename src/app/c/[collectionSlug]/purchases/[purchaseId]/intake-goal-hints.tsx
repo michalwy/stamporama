@@ -12,6 +12,7 @@ import {
   type HintForm,
   type HintHeldCopy,
 } from "@/lib/collecting-goal-hint-rules";
+import { hintFormatNames } from "@/lib/collecting-goal-line-rules";
 import { generatedAmount, roundAmount } from "@/lib/decimal-input";
 import { formatItemNo } from "@/lib/item-number";
 import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/shared/use-certificate-statuses";
@@ -71,6 +72,7 @@ const KIND_COLOR: Record<GoalHint["kind"], string> = {
   worse: "var(--color-text-muted)",
   not_comparable: "var(--color-text-secondary)",
   no_condition: "var(--color-text-secondary)",
+  format_not_collected: "var(--color-text-muted)",
 };
 
 export function IntakeGoalHintLines({
@@ -134,6 +136,7 @@ export function IntakeGoalHintLines({
     certificateStatus: (id: string) => (certificateStatuses ?? []).find((s) => s.id === id)?.name ?? "a certificate",
     amount: (value: number) => `${generatedAmount(roundAmount(value))} ${hints.baseCurrency}`,
     itemNo: (itemNo: number) => formatItemNo(itemNo),
+    ...hintFormatNames(hints),
   };
   const incoming = {
     conditionId: form.conditionId || null,
@@ -197,6 +200,7 @@ export function IntakeGoalHintLines({
               const g = hints.goals.find((x) => x.id === other.goalId);
               return g ? [{ name: g.name, standard: g.standard }] : [];
             }),
+          rows: entry.rows,
         });
         const text = goalHintText(hint, incoming, names);
         const action = hint.action;

@@ -11,10 +11,12 @@
 // split*): the reads are in `operations/goals.ts`.
 
 import type { CertificateRequirement, LadderStep } from "../collecting-goal-certificate-rules";
+import { formatRowName, type GoalFormatRow } from "../collecting-goal-format-rules";
 import type { GoalLineReading, GoalLineVerdict } from "../collecting-goal-line-rules";
 import type { PositionStatus } from "../collecting-goal-judging-rules";
 import { roundAmount } from "../decimal-input";
 import { catalogLabels, compact } from "./collection-reads";
+import { invalidRequest } from "./errors";
 import type { CatalogLabelRow } from "./collection-reads";
 import type {
   CollectingGoalVocabularyEntry,
@@ -101,14 +103,27 @@ export interface CollectingGoalRow {
     readonly yearTo: number | null;
     readonly except: boolean;
     readonly checklistKinds: readonly string[] | null;
+    /** The line's own format rows by id (#3173); null is *as the goal*. */
+    readonly formatRowIds?: readonly string[] | null;
   }[];
   readonly ladder: readonly LadderStep[];
+  /** The goal's format rows (#3173); null is *Any format*. */
+  readonly formats?: readonly GoalFormatRow[] | null;
 }
 
 export interface CollectingGoalNames {
   readonly presets: ReadonlyMap<string, string>;
   readonly areas: ReadonlyMap<string, string>;
   readonly certificateStatuses: ReadonlyMap<string, string>;
+  /** The collection's formats by id; a single has no row and is `(single)`. */
+  readonly formats?: ReadonlyMap<string, string>;
+}
+
+/** A goal's format row by its name — the formats it holds joined with *or*: `Horizontal pair or
+ *  Vertical pair`; a single is {@link SINGLE_FORMAT}, as everywhere on this surface (#3173). What
+ *  `list_goal_positions`' `format` takes. */
+export function goalRowName(row: GoalFormatRow, formats: ReadonlyMap<string, string> | undefined): string {
+  return formatRowName(row, (id) => (id === null ? SINGLE_FORMAT : (formats?.get(id) ?? id)));
 }
 
 /**
@@ -120,6 +135,8 @@ export function collectingGoalEntry(
   row: CollectingGoalRow,
   names: CollectingGoalNames
 ): CollectingGoalVocabularyEntry {
+  const rows = row.formats ?? null;
+  const rowName = new Map((rows ?? []).map((r) => [r.id, goalRowName(r, names.formats)]));
   return compact({
     id: row.id,
     name: row.name,
@@ -135,14 +152,64 @@ export function collectingGoalEntry(
         yearTo: line.yearTo ?? undefined,
         except: line.except ? (true as const) : undefined,
         checklistKinds: line.checklistKinds === null ? undefined : [...line.checklistKinds],
+        formats:
+          rows === null || line.formatRowIds == null
+            ? undefined
+            : line.formatRowIds.flatMap((id) => (rowName.has(id) ? [rowName.get(id)!] : [])),
       })
     ),
     certificateRequirements: row.certPresetName ?? undefined,
+    formats:
+      rows === null
+        ? undefined
+        : rows.map((r) => ({
+            id: r.id,
+            name: rowName.get(r.id)!,
+            formats: r.formatIds.map((id) => (id === null ? SINGLE_FORMAT : named(names.formats ?? new Map(), id))),
+          })),
     certificateLadder: row.ladder.map((step) => ({
       fromValue: goalAmount(step.minValue),
       certificates: step.certificateStatusIds.map((id) => named(names.certificateStatuses, id)),
     })),
   });
+}
+
+/**
+ * **The format row a read of a goal is narrowed to** (#3173). A goal of *Any format* has one
+ * reading per stamp and takes no `format`. A goal collecting by format reads each row apart: `format`
+ * names one — by its id, by its name in the vocabulary (`Horizontal pair or Vertical pair`), or by
+ * any format in it (`Vertical pair`, `(single)`) — and may be left out only when the goal has a
+ * single row. The refusals list the rows' names, so the agent corrects itself in one turn.
+ */
+export function resolveGoalRow(
+  goal: { readonly name: string; readonly formats: readonly GoalFormatRow[] | null },
+  value: string | null,
+  formats: ReadonlyMap<string, string>
+): GoalFormatRow | null {
+  const rows = goal.formats;
+  if (rows === null) {
+    if (value === null) return null;
+    throw invalidRequest(`The goal “${goal.name}” collects any format: leave out \`format\`.`);
+  }
+  const names = rows.map((row) => goalRowName(row, formats));
+  if (value === null) {
+    if (rows.length === 1) return rows[0];
+    throw invalidRequest(
+      `The goal “${goal.name}” collects by format, each row apart: name one in \`format\`.`,
+      names
+    );
+  }
+  const wanted = value.trim().toLocaleLowerCase();
+  const formatName = (id: string | null) => (id === null ? SINGLE_FORMAT : (formats.get(id) ?? id));
+  const row =
+    rows.find((r) => r.id === value.trim()) ??
+    rows.find((r, i) => names[i].toLocaleLowerCase() === wanted) ??
+    rows.find((r) => r.formatIds.some((id) => formatName(id).toLocaleLowerCase() === wanted)) ??
+    (wanted === "single" ? rows.find((r) => r.formatIds.includes(null)) : undefined);
+  if (!row) {
+    throw invalidRequest(`The goal “${goal.name}” has no format row “${value.trim()}”.`, names);
+  }
+  return row;
 }
 
 // ── The certificate requirement ──────────────────────────────────────────────
@@ -186,6 +253,10 @@ export interface GoalMarkRow {
   readonly goalId: string;
   readonly goalName: string;
   readonly positionId: string;
+  /** The goal's format row the mark is read in, by name; null under *Any format* (#3173). */
+  readonly rowName: string | null;
+  /** The formats of that row — a single is null inside the list; null is every format. */
+  readonly rowFormatIds: readonly (string | null)[] | null;
   readonly status: PositionStatus;
   readonly servingItemId: string | null;
   readonly servingItemNo: number | null;
@@ -200,6 +271,10 @@ export interface GoalMarkRow {
 export interface AgentStampGoal {
   readonly goalId: string;
   readonly goal: string;
+  /** The goal's format row the status is read in — `Horizontal pair or Vertical pair` — on a goal
+   *  that collects by format (#3173), which says one entry per row applying to the stamp. Absent
+   *  under *Any format*, where one entry speaks for every format. */
+  readonly format?: string;
   /** `missing`, `below_line`, `without_certificate` or `fine`. */
   readonly status: PositionStatus;
   /** The position a copy of this stamp answers when that is **another stamp** — the one above a
@@ -223,6 +298,7 @@ export function stampGoal(stampId: string, mark: GoalMarkRow, names: GoalNames):
   return compact({
     goalId: mark.goalId,
     goal: mark.goalName,
+    format: mark.rowName ?? undefined,
     status: mark.status,
     positionStampId: mark.positionId === stampId ? undefined : mark.positionId,
     servingCopyId: mark.servingItemId ?? undefined,
@@ -241,6 +317,15 @@ export interface AgentCopyGoal extends Omit<AgentStampGoal, "servingCopyId" | "s
   /** Another copy serves it. Absent when this one does, and while the position is missing. */
   readonly servingCopyId?: string;
   readonly servingItemNo?: number;
+}
+
+/**
+ * Whether a goal's mark speaks for a copy: under *Any format* every mark does; a goal collecting by
+ * format speaks for a copy only in the row its format is in (#3173) — a block says nothing of a
+ * goal of singles and pairs, as a copy outside its scope says nothing.
+ */
+export function markSpeaksForCopy(mark: Pick<GoalMarkRow, "rowFormatIds">, formatId: string | null): boolean {
+  return mark.rowFormatIds === null || mark.rowFormatIds.includes(formatId);
 }
 
 export function copyGoal(copy: { readonly id: string; readonly stampId: string }, mark: GoalMarkRow, names: GoalNames): AgentCopyGoal {
@@ -431,9 +516,17 @@ export function goalToCertify(
  * What taking the material would do at the goal's position — the intake hint's outcomes (#3126):
  * `fills` a missing position; `better` than the best copy held; the `same` tier; `lower` than the
  * copy held; `kept` — it would rank above the copy held, which is marked *keep this one*, so the
- * goal looks for nothing; `not_compared` — see `reason`.
+ * goal looks for nothing; `not_compared` — see `reason`; `format_not_collected` — the goal has
+ * format rows and collects the stamp in none holding the stated format (#3173).
  */
-export type AgentGoalOutcome = "fills" | "better" | "same" | "lower" | "kept" | "not_compared";
+export type AgentGoalOutcome =
+  | "fills"
+  | "better"
+  | "same"
+  | "lower"
+  | "kept"
+  | "not_compared"
+  | "format_not_collected";
 
 const OUTCOME: Record<GoalLineVerdict, AgentGoalOutcome> = {
   fills: "fills",
@@ -442,6 +535,7 @@ const OUTCOME: Record<GoalLineVerdict, AgentGoalOutcome> = {
   worse: "lower",
   kept: "kept",
   not_compared: "not_compared",
+  not_collected: "format_not_collected",
 };
 
 /** Why two copies are not compared, in the agent's words. */

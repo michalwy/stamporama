@@ -7,6 +7,7 @@ import {
   goalLineAnswer,
   goalLineChipText,
   goalLineText,
+  hintFormatNames,
   loudestLineReading,
   type GoalLine,
   type GoalLineReading,
@@ -76,6 +77,7 @@ const VERDICT_COLOR: Record<GoalLineVerdict, string> = {
   same: "var(--color-text-secondary)",
   kept: "var(--color-text-secondary)",
   worse: "var(--color-text-muted)",
+  not_collected: "var(--color-text-muted)",
 };
 
 const HEADING: React.CSSProperties = {
@@ -109,6 +111,7 @@ export function GoalLineMark({
     <LineMark
       collectionId={collectionId}
       baseCurrency={hints.baseCurrency}
+      formatNames={hintFormatNames(hints)}
       readings={answer.readings}
       line={answer.line}
     />
@@ -118,11 +121,13 @@ export function GoalLineMark({
 function LineMark({
   collectionId,
   baseCurrency,
+  formatNames,
   readings,
   line,
 }: {
   collectionId: string;
   baseCurrency: string;
+  formatNames: ReturnType<typeof hintFormatNames>;
   readings: GoalLineReading[];
   line: GoalLine;
 }) {
@@ -139,6 +144,7 @@ function LineMark({
     certificateStatus: (id: string) => certificateStatuses?.find((x) => x.id === id)?.name ?? "a certificate",
     amount: (value: number) => `${generatedAmount(roundAmount(value))} ${baseCurrency}`,
     itemNo: (itemNo: number) => formatItemNo(itemNo),
+    ...formatNames,
   };
   const texts = readings.map((reading) => ({ reading, text: goalLineText(reading, line, names) }));
   const shownText = texts.find((t) => t.reading === shown)?.text;

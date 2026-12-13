@@ -10,6 +10,13 @@ import {
   type LadderStepInput,
 } from "./collecting-goal-certificate-rules";
 import {
+  GoalFormatsError,
+  normalizeFormatRows,
+  type FormatId,
+  type GoalFormatRow,
+} from "./collecting-goal-format-rules";
+import {
+  GoalScopeError,
   normalizeChecklistKinds,
   normalizeScopeLine,
   type GoalScope,
@@ -75,6 +82,12 @@ export interface CollectingGoalData {
   /** The certificate ladder the goal reads — its set's, or its own — lowest threshold first, in the
    *  collection's base currency. */
   ladder: LadderStep[];
+  /**
+   * The goal's formats (#3173): null is *Any format*; otherwise its format rows in order, each a
+   * position of its own per stamp (`formatIds` null is the single). A line's own choice is its
+   * `formatRowIds`.
+   */
+  formats: GoalFormatRow[] | null;
 }
 
 /** What an editor hands in: the whole goal, lines and ladder included. */
@@ -90,11 +103,19 @@ export interface CollectingGoalInput {
     yearTo: number | null;
     except: boolean;
     checklistKinds: readonly string[] | null;
+    /** The line's own format rows, as **positions in `formats`**; null or absent is *as the goal*.
+     *  Not read under *Any format*. */
+    formatRows?: readonly number[] | null;
   }[];
   /** The certificate requirement set (#3171). Absent or null: the goal's own `ladder`. With a set,
    *  `ladder` is ignored and the goal keeps no rows of its own. */
   certPresetId?: string | null;
   ladder: readonly LadderStepInput[];
+  /**
+   * The goal's format rows (#3173), in order; null or absent is *Any format*. A row handed back
+   * with the `id` it was read with keeps it, so a link narrowed to that row stays good.
+   */
+  formats?: readonly { id?: string; formatIds: readonly FormatId[] }[] | null;
 }
 
 const LADDER_ORDER = [
@@ -119,6 +140,16 @@ export const GOAL_SELECT = {
       isExcept: true,
       countStandard: true,
       countSpecialised: true,
+      ownFormats: true,
+      formatRows: { select: { rowId: true } },
+    },
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+  },
+  byFormat: true,
+  formatRows: {
+    select: {
+      id: true,
+      formats: { select: { formatId: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
     },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
   },
@@ -157,10 +188,24 @@ export function goalLadderRows(row: Pick<GoalRow, "certSteps" | "certPreset">): 
   }));
 }
 
+/**
+ * A stored goal's formats as the rules read them (#3173): null while it is not `byFormat`; else its
+ * rows, **a row left with no format** — its formats deleted since — **read as no row**.
+ */
+export function goalFormats(row: Pick<GoalRow, "byFormat" | "formatRows">): GoalFormatRow[] | null {
+  if (!row.byFormat) return null;
+  return row.formatRows
+    .map((r) => ({ id: r.id, formatIds: r.formats.map((f) => f.formatId) }))
+    .filter((r) => r.formatIds.length > 0);
+}
+
 /** A stored goal's scope as the rules read it. */
-export function goalScope(row: Pick<GoalRow, "countStandard" | "countSpecialised" | "scopes">): GoalScope {
+export function goalScope(
+  row: Pick<GoalRow, "countStandard" | "countSpecialised" | "scopes" | "byFormat" | "formatRows">
+): GoalScope {
   return {
     checklistKinds: kindsOf(row.countStandard, row.countSpecialised),
+    formats: goalFormats(row),
     lines: row.scopes.map(toLineData),
   };
 }
@@ -177,6 +222,7 @@ function toLineData(scope: GoalRow["scopes"][number]): CollectingGoalLineData {
       scope.countStandard === null || scope.countSpecialised === null
         ? null
         : kindsOf(scope.countStandard, scope.countSpecialised),
+    formatRowIds: scope.ownFormats ? scope.formatRows.map((link) => link.rowId) : null,
   };
 }
 
@@ -191,6 +237,7 @@ export function toGoalData(row: GoalRow): CollectingGoalData {
     certPresetId: row.certPresetId,
     certPresetName: row.certPreset?.name ?? null,
     ladder: ladderSteps(goalLadderRows(row)),
+    formats: goalFormats(row),
   };
 }
 
@@ -224,10 +271,13 @@ interface ValidatedGoal {
   name: string;
   presetId: string | null;
   checklistKinds: ChecklistKind[];
-  lines: GoalScopeLine[];
+  /** Each line with its own format rows as positions in `formats`, or null for *as the goal*. */
+  lines: (GoalScopeLine & { formatRowIndexes: number[] | null })[];
   certPresetId: string | null;
   /** The goal's own rows: none when it names a set. */
   ladder: CertStepRow[];
+  /** Null is *Any format*. */
+  formats: { id?: string; formatIds: FormatId[] }[] | null;
 }
 
 /**
@@ -240,9 +290,26 @@ async function validateGoal(collectionId: string, input: CollectingGoalInput): P
   const name = input.name.trim();
   if (!name) throw new Error("Name is required.");
   const checklistKinds = normalizeChecklistKinds(input.checklistKinds);
-  const lines = input.lines.map(normalizeScopeLine);
   const certPresetId = input.certPresetId || null;
   const ladder = certPresetId ? [] : normalizeLadder(input.ladder);
+  const formats = await validateFormats(collectionId, input.formats ?? null);
+  const lines = input.lines.map((line) => {
+    // Under *Any format* a line has no format choice to keep; with rows it names them by position.
+    const own = formats === null ? null : (line.formatRows ?? null);
+    if (own !== null && own.some((i) => !Number.isInteger(i) || i < 0 || i >= formats!.length)) {
+      throw new GoalScopeError("A line names a format row the goal does not have.");
+    }
+    const normalized = normalizeScopeLine({
+      ...line,
+      formatRowIds: own === null ? null : own.map(String),
+    });
+    return {
+      ...normalized,
+      formatRowIndexes: normalized.formatRowIds === null || normalized.formatRowIds === undefined
+        ? null
+        : normalized.formatRowIds.map(Number),
+    };
+  });
 
   const areaIds = [...new Set(lines.map((l) => l.areaId))];
   const statusIds = [...new Set(ladder.map((r) => r.certificateStatusId))];
@@ -264,7 +331,29 @@ async function validateGoal(collectionId: string, input: CollectingGoalInput): P
   if (statuses !== statusIds.length) {
     throw new Error("A certificate status is not in this collection.");
   }
-  return { name, presetId: input.presetId || null, checklistKinds, lines, certPresetId, ladder };
+  return { name, presetId: input.presetId || null, checklistKinds, lines, certPresetId, ladder, formats };
+}
+
+/**
+ * The format rows handed in (#3173), checked against the collection: every format is this
+ * collection's and has no piece kind (a piece counts towards no stamp, #2383), each at most once in
+ * the goal (`normalizeFormatRows`). Null is *Any format*.
+ */
+async function validateFormats(
+  collectionId: string,
+  rows: CollectingGoalInput["formats"] | null
+): Promise<ValidatedGoal["formats"]> {
+  if (rows === null || rows === undefined) return null;
+  if (rows.length === 0) throw new GoalFormatsError("Add a format row, or choose Any format.");
+  const named = [...new Set(rows.flatMap((r) => r.formatIds).filter((id): id is string => id !== null))];
+  const usable = named.length
+    ? await prisma.stampFormat.findMany({
+        where: { collectionId, id: { in: named }, pieceKind: null },
+        select: { id: true },
+      })
+    : [];
+  const normalized = normalizeFormatRows(rows, new Set(usable.map((f) => f.id)));
+  return normalized.map((row, i) => ({ id: rows[i].id, formatIds: row.formatIds }));
 }
 
 function kindFlags(kinds: readonly ChecklistKind[]) {
@@ -274,14 +363,53 @@ function kindFlags(kinds: readonly ChecklistKind[]) {
   };
 }
 
-/** The lines and the ladder written as one replacement: the editor owns both and hands them back
- *  whole. */
+/**
+ * The format rows written (#3173): rows handed back with an id of this goal keep it, the others are
+ * created, and rows not handed back are deleted with their links. Returns the rows' ids in the order
+ * given — what the lines' choices are written against.
+ */
+async function writeFormatRows(
+  tx: DbTransaction,
+  goalId: string,
+  formats: ValidatedGoal["formats"]
+): Promise<string[]> {
+  await tx.collectingGoalFormat.deleteMany({ where: { goalId } });
+  const rows = formats ?? [];
+  const existing = new Set(
+    (await tx.collectingGoalFormatRow.findMany({ where: { goalId }, select: { id: true } })).map((r) => r.id)
+  );
+  const kept = new Set(rows.map((r) => r.id).filter((id): id is string => !!id && existing.has(id)));
+  await tx.collectingGoalFormatRow.deleteMany({ where: { goalId, id: { notIn: [...kept] } } });
+  const ids: string[] = [];
+  for (const [i, row] of rows.entries()) {
+    if (row.id && kept.has(row.id)) {
+      await tx.collectingGoalFormatRow.update({ where: { id: row.id }, data: { sortOrder: i } });
+      ids.push(row.id);
+    } else {
+      const created = await tx.collectingGoalFormatRow.create({
+        data: { goalId, sortOrder: i },
+        select: { id: true },
+      });
+      ids.push(created.id);
+    }
+  }
+  const entries = rows.flatMap((row, i) =>
+    row.formatIds.map((formatId, j) => ({ goalId, rowId: ids[i], formatId, sortOrder: j }))
+  );
+  if (entries.length > 0) await tx.collectingGoalFormat.createMany({ data: entries });
+  return ids;
+}
+
+/** The lines, the ladder and the format rows written as one replacement: the editor owns them and
+ *  hands them back whole. */
 async function writeGoalRows(tx: DbTransaction, goalId: string, goal: ValidatedGoal): Promise<void> {
   await tx.collectingGoalScope.deleteMany({ where: { goalId } });
   await tx.collectingGoalCertStep.deleteMany({ where: { goalId } });
-  if (goal.lines.length > 0) {
-    await tx.collectingGoalScope.createMany({
-      data: goal.lines.map((line, i) => ({
+  const rowIds = await writeFormatRows(tx, goalId, goal.formats);
+  for (const [i, line] of goal.lines.entries()) {
+    const own = goal.formats === null ? null : line.formatRowIndexes;
+    await tx.collectingGoalScope.create({
+      data: {
         goalId,
         collectionAreaId: line.areaId,
         yearFrom: line.yearFrom,
@@ -290,8 +418,12 @@ async function writeGoalRows(tx: DbTransaction, goalId: string, goal: ValidatedG
         ...(line.checklistKinds === null
           ? { countStandard: null, countSpecialised: null }
           : kindFlags(line.checklistKinds)),
+        ownFormats: own !== null,
+        ...(own !== null
+          ? { formatRows: { create: own.map((index) => ({ rowId: rowIds[index] })) } }
+          : {}),
         sortOrder: i,
-      })),
+      },
     });
   }
   if (goal.ladder.length > 0) {
@@ -332,6 +464,7 @@ export async function createCollectingGoal(
           presetId: goal.presetId,
           certPresetId: goal.certPresetId,
           ...kindFlags(goal.checklistKinds),
+          byFormat: goal.formats !== null,
           paused: input.paused ?? false,
         },
         select: { id: true },
@@ -368,6 +501,7 @@ export async function updateCollectingGoal(
           presetId: goal.presetId,
           certPresetId: goal.certPresetId,
           ...kindFlags(goal.checklistKinds),
+          byFormat: goal.formats !== null,
           ...(input.paused !== undefined ? { paused: input.paused } : {}),
         },
       });

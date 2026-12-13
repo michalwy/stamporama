@@ -171,7 +171,7 @@ export async function setItemKeepThisOneAction(
  */
 export async function getGoalScopeCountersAction(
   collectionId: string,
-  scope: Pick<CollectingGoalInput, "checklistKinds" | "lines">
+  scope: Pick<CollectingGoalInput, "checklistKinds" | "lines" | "formats">
 ): Promise<{ status: "ok"; counters: GoalScopeCounters } | { status: "error"; message: string }> {
   const session = await getSession();
   try {

@@ -845,6 +845,7 @@ describe("collecting goals — the reads (#3124)", () => {
       // line without years holds the undated stamp, so it has no *no year* figure.
       assert.deepEqual(await count(["standard"], [line()]), {
         positions: 3,
+        stamps: 3,
         uncounted: 2,
         lines: [{ uncounted: 2, noYear: null }],
       });
@@ -857,6 +858,7 @@ describe("collecting goals — the reads (#3124)", () => {
       // no specialised checklist, nor is the stray stamp; the undated stamp falls outside the years.
       assert.deepEqual(await count(["specialised"], [line({ yearFrom: 1925, yearTo: 1925 })]), {
         positions: 3,
+        stamps: 3,
         uncounted: 2,
         lines: [{ uncounted: 2, noYear: 1 }],
       });
@@ -865,6 +867,7 @@ describe("collecting goals — the reads (#3124)", () => {
       // undated stamp, and says so.
       assert.deepEqual(await count(["standard"], [line(), line({ yearFrom: 1950, yearTo: 1950, except: true })]), {
         positions: 2,
+        stamps: 2,
         uncounted: 2,
         lines: [
           { uncounted: 2, noYear: null },
@@ -878,6 +881,7 @@ describe("collecting goals — the reads (#3124)", () => {
         await count(["standard"], [line(), line({ yearFrom: 1925, yearTo: 1925 }), line({ areaId: d.germany, checklistKinds: ["specialised"] })]),
         {
           positions: 3,
+          stamps: 3,
           uncounted: 3,
           lines: [
             { uncounted: 2, noYear: null },
@@ -890,7 +894,7 @@ describe("collecting goals — the reads (#3124)", () => {
       // The parent area reaches its sub-areas.
       assert.equal((await count(["standard"], [line({ areaId: d.europe })])).positions, 4);
       // No line yet: nothing to count.
-      assert.deepEqual(await count(["standard"], []), { positions: 0, uncounted: 0, lines: [] });
+      assert.deepEqual(await count(["standard"], []), { positions: 0, stamps: 0, uncounted: 0, lines: [] });
 
       // What cannot be saved is refused in the same words, and another collector's collection is
       // not counted at all.
@@ -1023,16 +1027,18 @@ describe("collecting goals — the reads (#3124)", () => {
     const readings = await readGoalsForStamps(userId, d.collectionId, [s226y, s300]);
     const both = readings.positions.get(polandBoth)!;
     assert.deepEqual([...both.keys()].sort(), [s226, s226y, s300].sort());
-    assert.equal(both.get(s226)?.status, "fine");
-    assert.deepEqual(both.get(s226)?.copies.map((c) => c.itemId), [copy226y]);
-    assert.deepEqual(both.get(s226)?.checklistIds, [listStandard]);
-    assert.equal(both.get(s300)?.status, "missing");
+    // A goal of *Any format* reads each position once, in the one row null (#3173).
+    assert.deepEqual(both.get(s226)?.map((r) => r.rowId), [null]);
+    assert.equal(both.get(s226)?.[0].status, "fine");
+    assert.deepEqual(both.get(s226)?.[0].copies.map((c) => c.itemId), [copy226y]);
+    assert.deepEqual(both.get(s226)?.[0].checklistIds, [listStandard]);
+    assert.equal(both.get(s300)?.[0].status, "missing");
     assert.deepEqual([...readings.positions.get(polandStandard)!.keys()], [s226]);
 
     const held = await getHeldCopiesForPositions(userId, polandStandard, [s226, s227, s226y, s300]);
     // 226y is no position of a goal counting standard checklists only, and 300 is outside its years.
     assert.deepEqual([...held.keys()].sort(), [s226, s227].sort());
-    assert.deepEqual(held.get(s227)?.copies.map((c) => c.itemId), [copy227]);
+    assert.deepEqual(held.get(s227)?.[0].copies.map((c) => c.itemId), [copy227]);
 
     for (const id of [polandStandard, polandBoth, paused]) await deleteCollectingGoal(userId, id);
   });
@@ -1044,7 +1050,7 @@ describe("collecting goals — the reads (#3124)", () => {
       goalInput(d, { name: "Held", lines: [{ areaId: d.poland, yearFrom: null, yearTo: null, except: false, checklistKinds: null }] })
     );
     const heldFor = async (positionId: string) =>
-      (await getHeldCopiesForPositions(userId, goalId, [positionId])).get(positionId)!;
+      (await getHeldCopiesForPositions(userId, goalId, [positionId])).get(positionId)![0];
 
     // On its way: listed by *You hold*, not yet held for the goal.
     const coming = await createItem(userId, d.collectionId, {
@@ -1146,7 +1152,7 @@ describe("collecting goals — the reads (#3124)", () => {
       })
     );
     const position = async (stampId: string) =>
-      (await getHeldCopiesForPositions(userId, goalId, [stampId])).get(stampId)!;
+      (await getHeldCopiesForPositions(userId, goalId, [stampId])).get(stampId)![0];
 
     // 226y MNH is worth 1,400 PLN and has no certificate: the 226 it fills lacks the required one.
     let p226 = await position(s226);
@@ -1193,6 +1199,7 @@ describe("collecting goals — the reads (#3124)", () => {
     assert.deepEqual(await getIntakeGoalHints(userId, d.collectionId, asked), {
       baseCurrency: "",
       goals: [],
+      formatNames: {},
       stamps: {},
     });
 
@@ -1649,7 +1656,13 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     // The variant is a position through the specialised list only.
     assert.deepEqual(reading.positions.find((p) => p.stampId === p1x)?.checklistIds, [papers]);
     assert.deepEqual(await getGoalBoard(userId, d.collectionId), [
-      { goalId, positions: 6, counts: { fine: 2, below_line: 1, without_certificate: 1, missing: 2 } },
+      {
+        goalId,
+        positions: 6,
+        stamps: 6,
+        counts: { fine: 2, below_line: 1, without_certificate: 1, missing: 2 },
+        rows: [],
+      },
     ]);
     await assert.rejects(() => getGoalBoard("someone-else", d.collectionId), DENIED);
   });
@@ -1969,7 +1982,7 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     // Scoped to the collection and its owner: anyone else, or another collection, reads nothing.
     const strangerId = await seedUser("board-stranger");
     const elsewhere = await seedCollection(strangerId, "board-stranger", "PLN");
-    const nothing = { baseCurrency: "", goals: [], stamps: {} };
+    const nothing = { baseCurrency: "", goals: [], formatNames: {}, stamps: {} };
     assert.deepEqual(await getAuctionSaleLineGoals(strangerId, collectionId, saleId), nothing);
     assert.deepEqual(await getAuctionSaleLineGoals(strangerId, elsewhere.collectionId, saleId), nothing);
     assert.deepEqual(await getAuctionSaleLineGoals(userId, elsewhere.collectionId, saleId), nothing);
@@ -2119,7 +2132,7 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
 
     await deleteCollectingGoal(userId, goalId);
     assert.deepEqual(await getGoalBoard(userId, d.collectionId), []);
-    assert.deepEqual(await getGoalMarks(userId, d.collectionId, [p1, p2, p3]), { baseCurrency: "", byStamp: {} });
+    assert.deepEqual(await getGoalMarks(userId, d.collectionId, [p1, p2, p3]), { baseCurrency: "", byStamp: {}, otherFormats: {} });
     assert.equal(await countStamps(userId, d.collectionId, {}), all);
   });
 });

@@ -57,8 +57,9 @@ const hints = (
   values: Record<string, number | null> = { mnh: 100, mh: 60, u: 20 }
 ): IntakeGoalHints => ({
   baseCurrency: "PLN",
-  goals: [{ id: "g1", name: "Poland 1918–1939", standard }],
-  stamps: { s1: { values, catalogue: null, goals: [{ goalId: "g1", positionId: "s1", copies }] } },
+  goals: [{ id: "g1", name: "Poland 1918–1939", standard, rowNames: {} }],
+  formatNames: {},
+  stamps: { s1: { values, catalogue: null, goals: [{ goalId: "g1", positionId: "s1", rows: [null], copies }] } },
 });
 
 const line = (over: Partial<GoalLine> = {}): GoalLine => ({
@@ -170,7 +171,7 @@ describe("a line with a settled condition", () => {
   it("says nothing for a stamp in no goal, or before the read has answered", () => {
     assert.deepEqual(goalLineReadings(hints([]), "other-stamp", line()), []);
     assert.deepEqual(goalLineReadings(undefined, "s1", line()), []);
-    assert.deepEqual(goalLineReadings({ baseCurrency: "", goals: [], stamps: {} }, "s1", line()), []);
+    assert.deepEqual(goalLineReadings({ baseCurrency: "", goals: [], formatNames: {}, stamps: {} }, "s1", line()), []);
     assert.equal(loudestLineReading([]), null);
   });
 
@@ -190,16 +191,17 @@ describe("a line with a settled condition", () => {
     const two: IntakeGoalHints = {
       baseCurrency: "PLN",
       goals: [
-        { id: "g2", name: "Everything", standard: { preset: null, ladder: [] } },
-        { id: "g1", name: "Poland 1918–1939", standard },
+        { id: "g2", name: "Everything", standard: { preset: null, ladder: [] }, rowNames: {} },
+        { id: "g1", name: "Poland 1918–1939", standard, rowNames: {} },
       ],
+      formatNames: {},
       stamps: {
         s1: {
           values: { mnh: 600 },
           catalogue: null,
           goals: [
-            { goalId: "g2", positionId: "s1", copies: [copy({ conditionId: "u" })] },
-            { goalId: "g1", positionId: "s1", copies: [copy({ conditionId: "u" })] },
+            { goalId: "g2", positionId: "s1", rows: [null], copies: [copy({ conditionId: "u" })] },
+            { goalId: "g1", positionId: "s1", rows: [null], copies: [copy({ conditionId: "u" })] },
           ],
         },
       },
@@ -218,16 +220,17 @@ describe("a line with a settled condition", () => {
     const both: IntakeGoalHints = {
       baseCurrency: "PLN",
       goals: [
-        { id: "g2", name: "Everything", standard: { preset: null, ladder: [] } },
-        { id: "g1", name: "Poland 1918–1939", standard },
+        { id: "g2", name: "Everything", standard: { preset: null, ladder: [] }, rowNames: {} },
+        { id: "g1", name: "Poland 1918–1939", standard, rowNames: {} },
       ],
+      formatNames: {},
       stamps: {
         s1: {
           values: { mnh: 1400 },
           catalogue: null,
           goals: [
-            { goalId: "g2", positionId: "s1", copies: [] },
-            { goalId: "g1", positionId: "s1", copies: [] },
+            { goalId: "g2", positionId: "s1", rows: [null], copies: [] },
+            { goalId: "g1", positionId: "s1", rows: [null], copies: [] },
           ],
         },
       },

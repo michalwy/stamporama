@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { readYearFilter } from "@/lib/list-area-year-filter";
 import { listIssueAreaFacets } from "@/lib/issues";
-import { GOAL_PARAM, GOAL_STATUS_PARAM, readGoalFilter } from "@/lib/collecting-goal-mark-rules";
+import { readGoalFilterParams } from "@/lib/collecting-goal-mark-rules";
 import { tagFilterFromParams } from "@/lib/tag-filter";
 import { ISSUE_FORMAT_FILTER_PARAM, parseIssueFormatIds } from "@/lib/issue-format-filter";
 import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
@@ -48,7 +48,7 @@ export async function GET(
       // facet rails narrow by it and their counts answer for it.
       ...tagFilterFromParams(sp),
       // The Goal filter (#3128), beside the rail's area and years.
-      goal: readGoalFilter(sp.get(GOAL_PARAM), sp.get(GOAL_STATUS_PARAM)),
+      goal: readGoalFilterParams(sp),
       // The issue format (#2440): issues holding a stamp in one of the ticked formats.
       issueFormatIds: parseIssueFormatIds(sp.get(ISSUE_FORMAT_FILTER_PARAM)),
     });
