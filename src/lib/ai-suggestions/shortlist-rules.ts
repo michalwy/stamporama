@@ -213,3 +213,30 @@ export function tileIntroText(input: {
 
 export const LAST_TURN_TEXT =
   "That was your last look. Call submit_shortlist now with what you have — an empty list if nothing fits.";
+
+// ── The hit rate (#3182) ─────────────────────────────────────────────────────────────────────────
+
+/** How the collector's identification of a tile compared with the AI's read of it: the first row
+ *  was right, a later row was, or the right stamp was not on the list (or nothing fitted). */
+export const AI_OUTCOMES = ["first", "listed", "missed"] as const;
+export type AiOutcome = (typeof AI_OUTCOMES)[number];
+
+/**
+ * The outcome of one read, against the stamps the piece was identified as. A suggestion is right
+ * when it is one of those stamps, or the umbrella one of them is a variant of: the model is told to
+ * name the main stamp when the picture cannot settle a variant, so naming it is not a miss. A
+ * suggested variant is right only as itself — the collector picking its umbrella or a sibling says
+ * that variant was not it. A piece of several stamps is matched by any of them.
+ */
+export function readOutcome(
+  suggested: readonly string[],
+  picked: readonly { stampId: string; parentId: string | null }[]
+): AiOutcome {
+  const right = new Set<string>();
+  for (const p of picked) {
+    right.add(p.stampId);
+    if (p.parentId) right.add(p.parentId);
+  }
+  if (suggested.length > 0 && right.has(suggested[0])) return "first";
+  return suggested.some((id) => right.has(id)) ? "listed" : "missed";
+}

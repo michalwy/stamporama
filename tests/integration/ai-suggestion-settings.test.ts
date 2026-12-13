@@ -229,7 +229,9 @@ describe("AI suggestions settings (#3180)", () => {
     assert.equal(status.thisMonth.month, "2026-12");
     assert.equal(status.thisMonth.tiles, 1);
     assert.equal(status.thisMonth.spentMicroUsd, 1_000_000);
-    assert.deepEqual(status.earlierMonths, [{ month: "2026-11", tiles: 1, spentMicroUsd: 5_000_000 }]);
+    assert.deepEqual(status.earlierMonths, [
+      { month: "2026-11", tiles: 1, spentMicroUsd: 5_000_000, identified: 0, firstRight: 0, onList: 0 },
+    ]);
   });
 
   it("writes a tile read to the ledger at the model's price", async () => {

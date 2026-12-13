@@ -23,7 +23,7 @@ import {
   formatUsd,
   parseLimitUsd,
 } from "@/lib/ai-suggestions/models";
-import { aiSwitchStatusText } from "@/lib/ai-suggestions/status-text";
+import { aiHitRate, aiSwitchStatusText } from "@/lib/ai-suggestions/status-text";
 import { SettingsFieldCard, SettingsFieldGrid } from "./settings-field-grid";
 
 // Settings → System → AI suggestions (#3180; ADR-0089; the owner's approved mockup, section 4).
@@ -190,6 +190,7 @@ export function AiSuggestionsPanel({
 
   const model = AI_MODELS.find((m) => m.id === status.model) ?? AI_MODELS[0];
   const spent = status.thisMonth.spentMicroUsd;
+  const thisMonthHits = aiHitRate(status.thisMonth);
 
   const keyField = (
     <div style={{ display: "grid", gap: "0.5rem" }}>
@@ -422,6 +423,18 @@ export function AiSuggestionsPanel({
               {formatUsd(spent)} of {(status.monthlyLimitCents / 100).toFixed(2)} USD ·{" "}
               {status.thisMonth.tiles} {status.thisMonth.tiles === 1 ? "tile" : "tiles"}
             </p>
+            {/* **The hit rate** (#3182), measured on the collector's own picks: what says whether the
+                cheaper model is good enough. Only once a tile read this month has been identified. */}
+            {thisMonthHits && (
+              <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
+                Your picks against the AI: the first suggestion was right on{" "}
+                <b>
+                  {thisMonthHits.firstRight} of {thisMonthHits.identified}
+                </b>{" "}
+                identified {thisMonthHits.identified === 1 ? "tile" : "tiles"} ({thisMonthHits.firstPct}), the
+                right stamp was on the list on <b>{thisMonthHits.onList}</b> ({thisMonthHits.onListPct}).
+              </p>
+            )}
             {status.earlierMonths.length > 0 && (
               <table style={{ borderCollapse: "collapse", fontSize: "0.8125rem", width: "100%" }}>
                 <thead>
@@ -429,6 +442,7 @@ export function AiSuggestionsPanel({
                     <th style={{ fontWeight: 500, padding: "0.25rem 0" }}>Earlier</th>
                     <th style={{ fontWeight: 500, padding: "0.25rem 0", textAlign: "right" }}>Tiles</th>
                     <th style={{ fontWeight: 500, padding: "0.25rem 0", textAlign: "right" }}>Spent</th>
+                    <th style={{ fontWeight: 500, padding: "0.25rem 0", textAlign: "right" }}>First right</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -437,6 +451,9 @@ export function AiSuggestionsPanel({
                       <td style={{ padding: "0.25rem 0" }}>{monthLabel(m.month, mounted)}</td>
                       <td style={{ padding: "0.25rem 0", textAlign: "right" }}>{m.tiles}</td>
                       <td style={{ padding: "0.25rem 0", textAlign: "right" }}>{formatUsd(m.spentMicroUsd)} USD</td>
+                      <td style={{ padding: "0.25rem 0", textAlign: "right" }}>
+                        {aiHitRate(m)?.firstPct ?? "—"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

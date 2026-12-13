@@ -44,10 +44,19 @@ interface ClaimedRow {
 }
 
 /** Take the next tile in line: the highest priority, then the longest waiting. */
-export async function claimNextSuggestion(now = new Date()): Promise<ClaimedRow | null> {
+export async function claimNextSuggestion(
+  now = new Date(),
+  /** One collection's queue only — the integration suites', which share one database and run side
+   *  by side. The worker takes the next tile of every collection. */
+  collectionId?: string
+): Promise<ClaimedRow | null> {
   for (;;) {
     const next = await prisma.scanTileSuggestion.findFirst({
-      where: { status: "queued", OR: [{ notBefore: null }, { notBefore: { lte: now } }] },
+      where: {
+        status: "queued",
+        OR: [{ notBefore: null }, { notBefore: { lte: now } }],
+        ...(collectionId ? { collectionId } : {}),
+      },
       orderBy: [{ priority: "desc" }, { queuedAt: "asc" }],
       select: { tileId: true, collectionId: true, trigger: true, attempts: true },
     });

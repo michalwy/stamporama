@@ -9,7 +9,7 @@ import {
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
-import { bumpTileSuggestion, requestTileSuggestions } from "@/lib/ai-suggestions/requests";
+import { bumpTileSuggestion, requestTileSuggestions, requestWaitingSuggestions } from "@/lib/ai-suggestions/requests";
 import { auth } from "@/lib/auth";
 import {
   commitCut,
@@ -703,6 +703,20 @@ export async function requestTileSuggestionsAction(tileIds: string[]): Promise<S
   const session = await getSession();
   try {
     await requestTileSuggestions(session.user.id, tileIds);
+    return { status: "success" };
+  } catch (e) {
+    return {
+      status: "error",
+      message: e instanceof Error ? e.message : "Failed to ask for suggestions. Please try again.",
+    };
+  }
+}
+
+/** *Suggest for waiting tiles* on a card (#3182): the card's tiles still without a shortlist. */
+export async function requestWaitingSuggestionsAction(tileIds: string[]): Promise<ScanActionState> {
+  const session = await getSession();
+  try {
+    await requestWaitingSuggestions(session.user.id, tileIds);
     return { status: "success" };
   } catch (e) {
     return {

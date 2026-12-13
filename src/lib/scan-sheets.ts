@@ -3375,11 +3375,17 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
 
   const ai = await prisma.aiSuggestionSettings.findUnique({
     where: { collectionId: owner.collectionId },
-    select: { enabled: true, apiKeySealed: true, runWhen: true, monthlyLimitCents: true },
+    select: { enabled: true, apiKeySealed: true, runWhen: true, monthlyLimitCents: true, model: true },
   });
   return {
     ai: ai
-      ? { enabled: ai.enabled, hasKey: ai.apiKeySealed !== null, runWhen: ai.runWhen, monthlyLimitCents: ai.monthlyLimitCents }
+      ? {
+          enabled: ai.enabled,
+          hasKey: ai.apiKeySealed !== null,
+          runWhen: ai.runWhen,
+          monthlyLimitCents: ai.monthlyLimitCents,
+          model: ai.model,
+        }
       : null,
     batches: [...batches.values()].sort((a, b) => a.batchNo - b.batchNo),
     uploads: await listScanUploadCards(purchaseId),

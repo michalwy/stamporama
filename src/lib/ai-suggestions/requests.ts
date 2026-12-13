@@ -2,13 +2,40 @@ import "server-only";
 import { prisma } from "../db";
 import { ScanAuthError, ScanValidationError, assertScanCollectionOwner } from "../scan-sheets";
 import { kickAiSuggestions } from "./queue";
+import { asAiSuggestionStatus, waitsForAi } from "./tile-ai";
 
 // What the collector asks for from the tile dialog (#3181): read this tile now — the first time on a
 // collection that reads on demand, or again — and, when a tile still waiting in the card's queue is
-// opened, read it next.
+// opened, read it next. And from the card's menu (#3182): read every tile of the card still waiting.
 
 /** A tile the collector asked about goes ahead of the card's queue. */
 const ASKED_PRIORITY = 10;
+/** A card the collector asked for goes ahead of the cards read after their cut, behind a tile. */
+const CARD_PRIORITY = 5;
+
+function queuedRow(trigger: "asked" | "card", now: Date) {
+  return {
+    status: "queued",
+    trigger,
+    priority: trigger === "asked" ? ASKED_PRIORITY : CARD_PRIORITY,
+    queuedAt: now,
+    notBefore: null,
+    startedAt: null,
+    finishedAt: null,
+    attempts: 0,
+    error: null,
+    blockedReason: null,
+  };
+}
+
+async function assertAiReady(collectionId: string): Promise<void> {
+  const settings = await prisma.aiSuggestionSettings.findUnique({
+    where: { collectionId },
+    select: { enabled: true, apiKeySealed: true },
+  });
+  if (!settings?.apiKeySealed) throw new ScanValidationError("Add an API key in Settings → AI suggestions first.");
+  if (!settings.enabled) throw new ScanValidationError("Switch AI suggestions on in Settings → AI suggestions first.");
+}
 
 /**
  * Put tiles in line to be read, ahead of the card's queue. A tile being read right now is left to
@@ -35,27 +62,11 @@ export async function requestTileSuggestions(
     if (tile.state !== "unidentified") throw new ScanValidationError("That tile has already been settled.");
     if (!tile.frontSheetId) throw new ScanValidationError("This tile has no front picture to read.");
   }
-  const settings = await prisma.aiSuggestionSettings.findUnique({
-    where: { collectionId: collectionIds[0] },
-    select: { enabled: true, apiKeySealed: true },
-  });
-  if (!settings?.apiKeySealed) throw new ScanValidationError("Add an API key in Settings → AI suggestions first.");
-  if (!settings.enabled) throw new ScanValidationError("Switch AI suggestions on in Settings → AI suggestions first.");
+  await assertAiReady(collectionIds[0]);
 
   for (const tile of tiles) {
     if (tile.aiSuggestion?.status === "running") continue;
-    const queued = {
-      status: "queued",
-      trigger: "asked",
-      priority: ASKED_PRIORITY,
-      queuedAt: now,
-      notBefore: null,
-      startedAt: null,
-      finishedAt: null,
-      attempts: 0,
-      error: null,
-      blockedReason: null,
-    };
+    const queued = queuedRow("asked", now);
     await prisma.scanTileSuggestion.upsert({
       where: { tileId: tile.id },
       create: { tileId: tile.id, collectionId: tile.collectionId, ...queued },
@@ -75,4 +86,48 @@ export async function bumpTileSuggestion(ownerId: string, tileId: string): Promi
     data: { priority: ASKED_PRIORITY },
   });
   if (bumped.count > 0) kickAiSuggestions();
+}
+
+/**
+ * *Suggest for waiting tiles* on a card (#3182): put in line every tile of `tileIds` that is still
+ * waiting for a shortlist — never read, failed, paused or skipped. The rest are passed over rather
+ * than refused: the card's list was drawn a moment ago, and a tile identified or read since is the
+ * collector's work going on, not a mistake. Tiles the collector ruled stamps out on keep them out,
+ * because a read never suggests a ruled-out stamp. Returns how many were put in line.
+ */
+export async function requestWaitingSuggestions(
+  ownerId: string,
+  tileIds: string[],
+  now = new Date()
+): Promise<number> {
+  const ids = [...new Set(tileIds)];
+  if (ids.length === 0) return 0;
+  const tiles = await prisma.scanTile.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, collectionId: true, state: true, frontSheetId: true, aiSuggestion: { select: { status: true } } },
+  });
+  if (tiles.length !== ids.length) throw new ScanAuthError("Tile not found or access denied.");
+  const collectionIds = [...new Set(tiles.map((t) => t.collectionId))];
+  for (const collectionId of collectionIds) await assertScanCollectionOwner(ownerId, collectionId);
+  await assertAiReady(collectionIds[0]);
+
+  const waiting = tiles.filter((t) =>
+    waitsForAi({
+      state: t.state,
+      hasFront: t.frontSheetId != null,
+      aiStatus: t.aiSuggestion ? asAiSuggestionStatus(t.aiSuggestion.status) : null,
+      aiRows: 0,
+    })
+  );
+  for (const [i, tile] of waiting.entries()) {
+    // A millisecond apart, so the card is read in the order its tiles were given — the strip's.
+    const queued = queuedRow("card", new Date(now.getTime() + i));
+    await prisma.scanTileSuggestion.upsert({
+      where: { tileId: tile.id },
+      create: { tileId: tile.id, collectionId: tile.collectionId, ...queued },
+      update: queued,
+    });
+  }
+  if (waiting.length > 0) kickAiSuggestions();
+  return waiting.length;
 }

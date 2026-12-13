@@ -41,7 +41,10 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
   month's spend reaches it, suggestions pause until the 1st of the next month or until you raise it.
   Months are calendar months in UTC.
 - **This month** — what has been spent against the limit and how many tiles were read, with earlier
-  months below.
+  months below. Once you have identified some of the tiles read that month, it also says how the AI
+  did on your own picks: *the first suggestion was right on 551 of 598 identified tiles (92%), the
+  right stamp was on the list on 587 (98%)*. The *First right* column gives the same first figure
+  for earlier months. This is what tells you whether the cheaper model is good enough.
 
 ## On the tile
 
@@ -79,6 +82,31 @@ Only a tile still waiting to be identified is ever sent. A tile you set aside ke
 it had and is not read again; putting it (or a discarded one) back in the queue forgets its
 suggestions and what you ruled out, as it forgets the rest of the shortlist, and offers *Suggest*
 again.
+
+## On the card
+
+In **Card scans**, a card whose tiles have been read shows a chip beside its counts:
+**✦ 34 of 34 suggested**, or **✦ reading 12 of 34…** while the AI is still at it (and *· paused*
+when the monthly limit or the key stopped it). Each waiting tile says on its label row how many
+stamps are on its AI shortlist — **✦ 3** — or **✦ none fits**, so you can see at a glance which
+squares already have an answer waiting in their dialog.
+
+The card's **⋮** menu has **Suggest for waiting tiles (N)**, with what it will about cost for the
+model you chose (*About 0.04 USD with Haiku 5.5*). It reads, in one go, the card's tiles that have
+no AI shortlist yet — an older card, one cut while suggestions were off, or tiles whose read failed.
+Tiles already read, identified, discarded or set aside are not sent, and a stamp you ruled out stays
+ruled out.
+
+## How the hit rate is measured
+
+When you identify a tile the AI read — by any way of identifying it, including several tiles at once,
+keeping or swapping a piece, or a cover of several stamps — the app notes whether you picked the
+AI's first row, another of its rows, or a stamp that was not on its list. Correcting the
+identification afterwards notes it again. Naming the main stamp counts as right when you pick one of
+its variants, since the AI is told to name the main stamp when the picture cannot settle the
+variant; a cover counts when the AI named any of its stamps. Only the last read of a tile counts,
+and a tile whose read never finished is left out. The figures are kept with the month's spend, so
+deleting card scans later does not change them.
 
 ## When the key stops working
 

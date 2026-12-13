@@ -38,3 +38,19 @@ export function aiSwitchStatusText(s: AiStatusFacts): string {
       return "On.";
   }
 }
+
+/** A month's hit rate (#3182) as the page prints it, or null when no tile read that month has been
+ *  identified yet. Percentages are whole, rounded. */
+export interface AiHitRate {
+  identified: number;
+  firstRight: number;
+  onList: number;
+  firstPct: string;
+  onListPct: string;
+}
+
+export function aiHitRate(m: { identified: number; firstRight: number; onList: number }): AiHitRate | null {
+  if (m.identified <= 0) return null;
+  const pct = (n: number) => `${Math.round((100 * n) / m.identified)}%`;
+  return { ...m, firstPct: pct(m.firstRight), onListPct: pct(m.onList) };
+}

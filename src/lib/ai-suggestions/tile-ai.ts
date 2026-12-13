@@ -1,5 +1,5 @@
 /**
- * What the tile dialog and the card strip say about a tile's AI read (#3181; ADR-0089): the
+ * What the tile dialog and the card strip say about a tile's AI read (#3181, #3182; ADR-0089): the
  * likelihood words, the read's states, and the sentences for them. Pure and small, because the
  * client draws them — the instructions and tools the model is given live in `shortlist-rules.ts`.
  */
@@ -82,6 +82,8 @@ export interface TileAiSettings {
   hasKey: boolean;
   runWhen: string;
   monthlyLimitCents: number;
+  /** The model a read is made with — what the card menu's cost estimate is priced at (#3182). */
+  model: string;
 }
 
 /** A tile's AI read as the card screen reads it. */
@@ -150,4 +152,101 @@ export function aiShortlistState(input: {
     default:
       return { kind: "failed", text: `The AI could not suggest anything. ${read.error ?? ""}`.trim() };
   }
+}
+
+// ── The card strip (#3182) ───────────────────────────────────────────────────────────────────────
+
+/** One tile as the card strip counts it. */
+export interface StripTileAi {
+  state: string;
+  /** Whether the tile has a front picture to read. */
+  hasFront: boolean;
+  /** Its read's state, or null when it was never read. */
+  aiStatus: AiSuggestionStatus | null;
+  /** How many AI rows its shortlist holds now — fewer than the read gave once some are ruled out. */
+  aiRows: number;
+}
+
+function isReading(status: AiSuggestionStatus | null): boolean {
+  return status === "queued" || status === "running";
+}
+
+function isRead(status: AiSuggestionStatus | null): boolean {
+  return status === "done" || status === "nothing";
+}
+
+/**
+ * Whether *Suggest for waiting tiles* sends this tile: one still waiting, with a front, that has no
+ * shortlist from the AI and is not in line for one — never read, read too late to count (skipped),
+ * failed, or paused. A tile the collector identified, discarded or set aside is never sent (#3181).
+ */
+export function waitsForAi(tile: StripTileAi): boolean {
+  return tile.state === "unidentified" && tile.hasFront && !isRead(tile.aiStatus) && !isReading(tile.aiStatus);
+}
+
+/** What a card says about its tiles' reads, in the batch header. */
+export interface BatchAiSummary {
+  /** The tiles the chip counts: every one read, and every one still waiting that could be. */
+  total: number;
+  /** Read: a shortlist, or *none fits*. A tile identified since still counts — it was suggested. */
+  suggested: number;
+  /** In line or being read now. */
+  reading: number;
+  /** Waiting on the collector: the limit, the key, or the switch. */
+  paused: number;
+  /** What *Suggest for waiting tiles* would send. */
+  waiting: number;
+  /** Whether any tile on the card has been sent at all — the chip stays away until one has. */
+  started: boolean;
+}
+
+export function batchAiSummary(tiles: readonly StripTileAi[]): BatchAiSummary {
+  const sum: BatchAiSummary = { total: 0, suggested: 0, reading: 0, paused: 0, waiting: 0, started: false };
+  for (const t of tiles) {
+    if (t.aiStatus !== null && t.aiStatus !== "skipped") sum.started = true;
+    if (isRead(t.aiStatus)) {
+      sum.total += 1;
+      sum.suggested += 1;
+      continue;
+    }
+    // A settled tile that was never read to the end is not one the AI owes anything.
+    if (t.state !== "unidentified" || !t.hasFront) continue;
+    sum.total += 1;
+    if (isReading(t.aiStatus)) sum.reading += 1;
+    else {
+      sum.waiting += 1;
+      if (t.aiStatus === "paused") sum.paused += 1;
+    }
+  }
+  return sum;
+}
+
+/** The batch header's chip (after ✦), or null when the card has nothing to say about the AI. */
+export function batchAiChipText(sum: BatchAiSummary): string | null {
+  if (!sum.started || sum.total === 0) return null;
+  if (sum.reading > 0) return `reading ${sum.suggested} of ${sum.total}…`;
+  const text = `${sum.suggested} of ${sum.total} suggested`;
+  return sum.paused > 0 ? `${text} · paused` : text;
+}
+
+/** What a waiting tile's label row says about its read (after ✦): the number of stamps on its AI
+ *  shortlist, *none fits*, or `…` while it is read. Null on a settled or set-aside tile — those say
+ *  what became of them instead — and on one with nothing to show. */
+export function tileAiBadgeText(tile: StripTileAi): string | null {
+  if (tile.state !== "unidentified") return null;
+  if (isReading(tile.aiStatus)) return "…";
+  if (tile.aiStatus === "nothing") return "none fits";
+  if (tile.aiStatus === "done" && tile.aiRows > 0) return String(tile.aiRows);
+  return null;
+}
+
+/**
+ * The card menu's estimate for reading `tiles` tiles, from the pilot's per-1000 figure: *About 0.04
+ * USD with Haiku 5.5*. Rounded to the cent, and never below one — an estimate of nothing would read
+ * as free.
+ */
+export function suggestCostText(tiles: number, modelId: string): string {
+  const model = aiModel(modelId);
+  const usd = Math.max(0.01, Math.round((tiles * model.per1000TilesUsd) / 10) / 100);
+  return `About ${usd.toFixed(2)} USD with ${model.label.replace(/^Claude /, "")}`;
 }

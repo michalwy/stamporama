@@ -20,6 +20,7 @@ import {
   type ScanOwner,
 } from "./scan-sheets";
 import { conflictingPhotoRoles, photoRolesPresent } from "./tile-photo-roles";
+import { recordReadOutcome } from "./ai-suggestions/outcome";
 import type { ArrivingCopy } from "./arriving-copy";
 import type { TileOwnAnswer } from "./tile-marks";
 import type { FaultEntry } from "./fault-entry";
@@ -893,6 +894,8 @@ export async function reidentifyTileCopy(
   }, { source: "scan" });
   if (input.stampPhotoTileId === undefined) await seedStampImage(ownerId, item.id);
   if (stampPhotoFrom) await giveStampTilePhoto(ownerId, stampPhotoFrom);
+  // A correction says what the piece really is, so the AI's read is scored again against it (#3182).
+  await recordReadOutcome(tile.id, item.id);
   return { itemId: item.id, itemNo: item.itemNo };
 }
 
@@ -1199,6 +1202,8 @@ async function consumeTile(tileId: string, itemId: string): Promise<void> {
     });
   });
   await stampBatchIfFinished(tile, tile.batchNo);
+  // Every identification passes here, so this is where the AI's read of the tile is scored (#3182).
+  await recordReadOutcome(tileId, itemId);
 }
 
 /**
