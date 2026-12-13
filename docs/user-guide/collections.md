@@ -134,7 +134,7 @@ it serves:
   Delcampe, Facebook and Philasearch.
 - **Intake** — [Condition priorities](collecting-goals.md#condition-priorities), Bid recommendation and Auction reminder.
 - **Partners** — Colnect.
-- **System** — Assistant & API, [Email](email.md).
+- **System** — Assistant & API, [AI suggestions](ai-suggestions.md), [Email](email.md).
 
 Every group is always open; on a short window the list scrolls on its own. The running app version
 is the last line under it.

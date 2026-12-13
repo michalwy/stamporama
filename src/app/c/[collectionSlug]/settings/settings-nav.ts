@@ -72,6 +72,7 @@ export type SettingsEntryKey =
   | "auction-reminder"
   | "colnect"
   | "assistant"
+  | "ai-suggestions"
   | "email";
 
 export interface SettingsEntry {
@@ -362,6 +363,14 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
     group: "system",
     label: "Assistant & API",
     hint: "Connect the browser extension, and the tokens the API and the MCP server accept.",
+  },
+  // AI suggestions for card-scan tiles (#3180; ADR-0089): the collector's own API key, the model and
+  // the monthly limit. System's, beside the assistant: it is a connection to an outside service.
+  {
+    key: "ai-suggestions",
+    group: "system",
+    label: "AI suggestions",
+    hint: "An AI model suggests what a card-scan tile could be. It only fills It could be; you still pick.",
   },
   // Mail to the collector (#1372; ADR-0060). Read-only here: the provider is chosen at deployment.
   {

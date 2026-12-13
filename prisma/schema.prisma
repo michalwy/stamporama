@@ -257,6 +257,9 @@ model Collection {
   agentFileLinks AgentFileLink[]
   agentImports   AgentImport[]
   assistantRegistrationCodes AssistantRegistrationCode[]
+  // AI suggestions for card-scan tiles (#3180; ADR-0089): the switch, the sealed key, the limit.
+  aiSuggestionSettings AiSuggestionSettings?
+  aiUsage              AiUsage[]
   allegroConnection AllegroConnection?
   allegroSyncState  AllegroSyncState?
   allegroOrders     AllegroOrder[]
@@ -2470,6 +2473,67 @@ model AllegroConnection {
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
 
   @@map("allegro_connection")
+}
+
+// Settings → AI suggestions (#3180; ADR-0089): one row per collection, absent until the collector
+// first saves the page. Holds the one secret this feature has — the collector's own Anthropic API
+// key, `sealSecret()` output and never plaintext — and is the only row anything opens it from.
+model AiSuggestionSettings {
+  collectionId String  @id
+  /** Off by default: without a key and the switch, the app looks exactly as it did. */
+  enabled      Boolean @default(false)
+  /** `sealSecret()` of the API key. Never sent to the browser, not even masked. */
+  apiKeySealed String?
+  keyAddedAt   DateTime?
+  /** The last call the provider accepted with this key (a Check or a suggestion). */
+  keyWorkedAt  DateTime?
+  /**
+   * Why the provider last refused the key, from `AI_KEY_PROBLEMS` (`refused`, `billing`), with when.
+   * Latched so that every later tile does not ask again only to be told the same; cleared by a call
+   * that works or a new key.
+   */
+  keyProblem   String?
+  keyProblemAt DateTime?
+  /** A model id from `AI_MODELS`. */
+  model        String  @default("claude-haiku-5-5")
+  /** `after_cut` (read every tile as soon as its card is cut) or `on_demand`. */
+  runWhen      String  @default("after_cut")
+  /** What a calendar month (UTC) may spend, in US cents. The owner's starting limit: 5 USD. */
+  monthlyLimitCents Int @default(500)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@map("ai_suggestion_settings")
+}
+
+// What the provider was paid for (#3180; ADR-0089): one row per call that was billed — a key check,
+// or one tile read (every turn of that read summed into one row, so "tiles read" is a row count).
+// The ledger the monthly limit is checked against, so it is written whatever happens to the tile.
+model AiUsage {
+  id           String   @id @default(cuid())
+  collectionId String
+  createdAt    DateTime @default(now())
+  /** `check` or `suggest`. */
+  purpose      String
+  model        String
+  inputTokens      Int
+  outputTokens     Int
+  cacheReadTokens  Int @default(0)
+  cacheWriteTokens Int @default(0)
+  /** What it cost at `AI_MODELS`' prices when it was made, in millionths of a US dollar. */
+  costMicroUsd Int
+  /** The tile read, for a suggestion. `SetNull`: money spent stays spent when the tile goes. */
+  tileId       String?
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  tile       ScanTile?  @relation(fields: [tileId], references: [id], onDelete: SetNull)
+
+  @@index([collectionId, createdAt])
+  @@index([tileId])
+  @@map("ai_usage")
 }
 
 // Where the Allegro sold-listing sync has got to (#467; ADR-0024). One row per collection, beside
@@ -4879,6 +4943,8 @@ model ScanTile {
   /** The shortlist a parked tile carries (#607): what this piece could be, kept so the return
    * sitting does not repeat the narrowing that discovered the picture cannot settle it. */
   candidates ScanTileCandidate[]
+  /** What reading this tile with AI cost (#3180), kept when the tile goes. */
+  aiUsage    AiUsage[]
   /** The faults marked on the tile before it is identified (#1558) — the third part of the mark
    * above, and seeding the identification dialogs the same way. */
   markFaults ScanTileFault[]

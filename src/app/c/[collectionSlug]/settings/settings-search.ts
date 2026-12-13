@@ -179,6 +179,13 @@ export const SETTINGS_FIELDS: Readonly<Record<SettingsEntryKey, readonly Setting
     { label: "Assistant tokens" },
     { label: "Collection ID" },
   ],
+  "ai-suggestions": [
+    { label: "API key", words: ["anthropic", "claude"] },
+    { label: "Model", words: ["haiku", "sonnet"] },
+    { label: "When" },
+    { label: "Monthly limit", words: ["spend", "cost"] },
+    { label: "This month", words: ["usage"] },
+  ],
   email: [
     { label: "Provider" },
     { label: "Sent from" },

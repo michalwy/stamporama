@@ -66,6 +66,7 @@ import { AlbumTemplatesPanel } from "./album-templates-panel";
 import { AlbumOrnamentsPanel } from "./album-ornaments-panel";
 import { AssistantPanel } from "./assistant-panel";
 import { EmailPanel } from "./email-panel";
+import { AiSuggestionsPanel } from "./ai-suggestions-panel";
 import { AuctionReminderPanel } from "./auction-reminder-panel";
 import { BuyerMessagesPanel } from "./buyer-messages-panel";
 import type { DuplicateCatalogMode } from "@/lib/duplicate-catalog";
@@ -75,6 +76,7 @@ import type { ColnectMappingData, ColnectConditionMappingData } from "@/lib/coln
 import type { ColnectListMappingData } from "@/lib/colnect-list-sync";
 import type { AssistantTokenData } from "@/lib/api-tokens";
 import type { OAuthGrantData } from "@/lib/oauth-server";
+import type { AiSuggestionStatus } from "@/lib/ai-suggestions/settings";
 import type { MailSettings } from "@/lib/mail/messages";
 import type { AuctionReminderSettings } from "@/lib/auction-reminder";
 import type { BuyerInvitationTemplates } from "@/lib/buyer-invitation-rules";
@@ -188,6 +190,8 @@ interface SettingsScreenProps {
   /** Email (#1372): the instance's mail provider as a summary — never its key — and this
    * collection's undelivered mail. */
   mailSettings: MailSettings;
+  /** AI suggestions (#3180): the switch, model, limit and month's usage — never the key. */
+  aiSuggestions: AiSuggestionStatus;
   /** The morning auction reminder (#1373): on or off, its hour and zone, and whether the instance
    * can send mail at all. */
   auctionReminder: AuctionReminderSettings;
@@ -806,6 +810,7 @@ function SettingsEntryBody({
   accountCollections,
   mcpUrl,
   mailSettings,
+  aiSuggestions,
   auctionReminder,
   buyerInvitationTemplates,
   bidFloorPercent,
@@ -1109,6 +1114,8 @@ function SettingsEntryBody({
           mcpUrl={mcpUrl}
         />
       );
+    case "ai-suggestions":
+      return <AiSuggestionsPanel collectionId={collectionId} initialStatus={aiSuggestions} />;
     case "email":
       return <EmailPanel collectionId={collectionId} settings={mailSettings} />;
     default: {

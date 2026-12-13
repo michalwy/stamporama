@@ -1,0 +1,179 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import Anthropic from "@anthropic-ai/sdk";
+import {
+  AI_MODELS,
+  DEFAULT_AI_MODEL,
+  aiModel,
+  formatCents,
+  formatUsd,
+  monthKeyUtc,
+  monthStartUtc,
+  nextMonthStartUtc,
+  parseLimitUsd,
+  requestCostMicroUsd,
+  withinMonthlyLimit,
+} from "../../src/lib/ai-suggestions/models";
+import { classifyAiError } from "../../src/lib/ai-suggestions/provider-errors";
+import { aiPageState, aiSwitchStatusText } from "../../src/lib/ai-suggestions/status-text";
+
+// The figures the monthly limit is checked with (#3180; ADR-0089). The ledger is what stops the
+// spending, so where it is wrong it must be wrong on the side of stopping early: these pin the
+// prices, the rounding and the month the spend is summed over.
+
+const usage = (input: number, output: number, cacheRead = 0, cacheWrite = 0) => ({
+  inputTokens: input,
+  outputTokens: output,
+  cacheReadTokens: cacheRead,
+  cacheWriteTokens: cacheWrite,
+});
+
+describe("AI models offered (#3180)", () => {
+  it("starts with Haiku 5.5, the owner's choice, and offers Sonnet 5.5", () => {
+    assert.equal(DEFAULT_AI_MODEL, "claude-haiku-5-5");
+    assert.deepEqual(
+      AI_MODELS.map((m) => m.id),
+      ["claude-haiku-5-5", "claude-sonnet-5-5"]
+    );
+  });
+
+  it("falls back to the default for an id it does not offer", () => {
+    assert.equal(aiModel("claude-unknown").id, DEFAULT_AI_MODEL);
+  });
+});
+
+describe("the cost of a request (#3180)", () => {
+  it("prices Haiku 5.5 at 0.10 / 0.50 USD per million tokens", () => {
+    // 100K input + 100K output = 0.01 + 0.05 USD = 60,000 micro-dollars (a prompt of exactly 100K
+    // is still the ordinary price).
+    assert.equal(requestCostMicroUsd("claude-haiku-5-5", usage(100_000, 100_000)), 60_000);
+  });
+
+  it("prices cache reads and writes at their own rates", () => {
+    // Haiku: reads 0.01, writes 0.125 per million.
+    assert.equal(requestCostMicroUsd("claude-haiku-5-5", usage(0, 0, 100_000, 0)), 1000);
+    assert.equal(requestCostMicroUsd("claude-haiku-5-5", usage(0, 0, 0, 100_000)), 12_500);
+  });
+
+  it("prices Sonnet 5.5 at 2 / 10 USD per million tokens", () => {
+    assert.equal(requestCostMicroUsd("claude-sonnet-5-5", usage(1000, 100)), 2000 + 1000);
+  });
+
+  it("rounds up, so a call of a few tokens is never free in the ledger", () => {
+    // 3 input tokens on Haiku = 0.3 micro-dollars.
+    assert.equal(requestCostMicroUsd("claude-haiku-5-5", usage(3, 0)), 1);
+    assert.equal(requestCostMicroUsd("claude-haiku-5-5", usage(0, 0)), 0);
+  });
+
+  it("bills a prompt over 100K tokens on Haiku at the long-prompt price", () => {
+    // 200K input at 0.50 + 1000 output at 2.50 per million.
+    assert.equal(requestCostMicroUsd("claude-haiku-5-5", usage(200_000, 1000)), 100_000 + 2500);
+  });
+});
+
+describe("the month the spend is summed over (#3180)", () => {
+  it("is the UTC calendar month", () => {
+    const late = new Date("2026-12-31T23:30:00Z");
+    assert.equal(monthStartUtc(late).toISOString(), "2026-12-01T00:00:00.000Z");
+    assert.equal(nextMonthStartUtc(late).toISOString(), "2027-01-01T00:00:00.000Z");
+    assert.equal(monthKeyUtc(late), "2026-12");
+    assert.equal(monthKeyUtc(new Date("2027-01-01T00:00:00Z")), "2027-01");
+  });
+});
+
+describe("the monthly limit (#3180)", () => {
+  it("leaves room under the limit", () => {
+    assert.equal(withinMonthlyLimit(4_999_999, 500), true);
+  });
+
+  it("counts reaching the limit as over it", () => {
+    assert.equal(withinMonthlyLimit(5_000_000, 500), false);
+    assert.equal(withinMonthlyLimit(5_000_001, 500), false);
+  });
+
+  it("allows nothing at a limit of zero", () => {
+    assert.equal(withinMonthlyLimit(0, 0), false);
+  });
+});
+
+describe("amounts on the page (#3180)", () => {
+  it("parses a limit typed with a comma or a point", () => {
+    assert.equal(parseLimitUsd("5"), 500);
+    assert.equal(parseLimitUsd("5.00"), 500);
+    assert.equal(parseLimitUsd(" 12,5 "), 1250);
+    assert.equal(parseLimitUsd("0"), 0);
+    assert.equal(parseLimitUsd("-1"), null);
+    assert.equal(parseLimitUsd("five"), null);
+    assert.equal(parseLimitUsd(""), null);
+  });
+
+  it("shows a spend in dollars, rounding a started cent up", () => {
+    assert.equal(formatUsd(840_000), "0.84");
+    assert.equal(formatUsd(1), "0.01");
+    assert.equal(formatUsd(0), "0.00");
+  });
+
+  it("shows a tile's cost in cents", () => {
+    assert.equal(formatCents(1000), "0.1 ¢");
+    assert.equal(formatCents(20_000), "2 ¢");
+    assert.equal(formatCents(100), "< 0.1 ¢");
+  });
+});
+
+describe("what a failed provider call means (#3180)", () => {
+  const headers = new Headers();
+
+  it("reads a 401 or 403 as a refused key", () => {
+    assert.equal(classifyAiError(new Anthropic.AuthenticationError(401, {}, "no", headers)).kind, "refused");
+    assert.equal(classifyAiError(new Anthropic.PermissionDeniedError(403, {}, "no", headers)).kind, "refused");
+  });
+
+  it("reads a 402 as an account with no credit", () => {
+    assert.equal(classifyAiError(new Anthropic.PaymentRequiredError(402, {}, "no", headers)).kind, "billing");
+  });
+
+  it("reads a busy, failing or unreachable provider as unavailable", () => {
+    assert.equal(classifyAiError(new Anthropic.RateLimitError(429, {}, "slow", headers)).kind, "unavailable");
+    assert.equal(classifyAiError(new Anthropic.InternalServerError(500, {}, "oops", headers)).kind, "unavailable");
+    assert.equal(classifyAiError(new Anthropic.APIConnectionError({ message: "down" })).kind, "unavailable");
+  });
+
+  it("reads anything else as a failed request, and never repeats the provider's text", () => {
+    const failure = classifyAiError(new Anthropic.BadRequestError(400, {}, "secret detail", headers));
+    assert.equal(failure.kind, "failed");
+    assert.doesNotMatch(failure.message, /secret detail/);
+    assert.equal(classifyAiError(new Error("boom")).kind, "failed");
+  });
+});
+
+describe("what the settings page says (#3180)", () => {
+  const base = {
+    enabled: true,
+    hasKey: true,
+    keyProblem: null,
+    monthlyLimitCents: 500,
+    thisMonth: { spentMicroUsd: 840_000 },
+  } as const;
+
+  it("asks for a key when there is none, whatever else is set", () => {
+    assert.equal(aiPageState({ ...base, hasKey: false }), "no_key");
+    assert.equal(aiSwitchStatusText({ ...base, hasKey: false }), "Off until you add your own API key.");
+  });
+
+  it("says off, on, paused at the limit, and not working with the provider's reason", () => {
+    assert.equal(aiSwitchStatusText({ ...base, enabled: false }), "Off.");
+    assert.equal(aiSwitchStatusText(base), "On.");
+    assert.equal(
+      aiSwitchStatusText({ ...base, thisMonth: { spentMicroUsd: 5_000_000 } }),
+      "Paused: this month's limit is reached."
+    );
+    assert.equal(
+      aiSwitchStatusText({ ...base, keyProblem: "refused" }),
+      "Not working: the provider refused the API key."
+    );
+    assert.equal(
+      aiSwitchStatusText({ ...base, keyProblem: "billing" }),
+      "Not working: the provider account has no credit left."
+    );
+  });
+});

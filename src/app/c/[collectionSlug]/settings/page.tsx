@@ -22,6 +22,7 @@ import { getColnectMappings, getColnectConditionMappings } from "@/lib/colnect";
 import { getColnectListMappings } from "@/lib/colnect-list-sync";
 import { getAllegroConnectionStatus } from "@/lib/allegro-connection";
 import { getMailSettings } from "@/lib/mail/messages";
+import { getAiSuggestionStatus } from "@/lib/ai-suggestions/settings";
 import { getAuctionReminderSettings } from "@/lib/auction-reminder";
 import { readBuyerInvitationTemplates } from "@/lib/buyer-invitation-templates";
 import { getValuationMethodRoles } from "@/lib/valuation-methods";
@@ -126,6 +127,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
     storageCache,
     titleLanguages,
     mailSettings,
+    aiSuggestions,
     auctionReminder,
     valuationMethodRoles,
     buyerInvitationTemplates,
@@ -170,6 +172,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
     getStorageCacheStatus(session.user.id, collection.id),
     getCollectionTitleLanguages(session.user.id, collection.id),
     getMailSettings(session.user.id, collection.id),
+    getAiSuggestionStatus(session.user.id, collection.id),
     getAuctionReminderSettings(session.user.id, collection.id),
     getValuationMethodRoles(session.user.id, collection.id),
     readBuyerInvitationTemplates(session.user.id, collection.id),
@@ -248,6 +251,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
           accountCollections={accountCollections.map(({ id, name }) => ({ id, name }))}
           mcpUrl={baseUrl ? mcpResourceUrl(baseUrl) : null}
           mailSettings={mailSettings}
+          aiSuggestions={aiSuggestions}
           auctionReminder={auctionReminder}
           buyerInvitationTemplates={buyerInvitationTemplates}
           duplicateCatalogMode={collection.duplicateCatalogMode === "block" ? "block" : "warn"}

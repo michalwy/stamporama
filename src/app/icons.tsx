@@ -144,6 +144,7 @@ import {
   Highlighter,
   SquarePlus,
   SquareSplitHorizontal,
+  Sparkles,
   Stamp,
   Star,
   StickyNote,
@@ -369,6 +370,9 @@ const GLYPHS = {
   // Markers — an icon that says something about the thing beside it.
   warning: TriangleAlert,
   suggestion: Lightbulb,
+  /** A suggestion made by the AI model (#3180, #3181): its rows on a tile's shortlist, the
+   *  AI suggestions settings page. Never on anything the collector wrote themselves. */
+  aiSuggestion: Sparkles,
   /** First place among the other sellers on a marketplace (#3099): a live offer's price review line. */
   firstPlace: Medal,
   /** A price set by a pricing strategy (#3099), against `edit`'s price typed by hand. */
