@@ -80,7 +80,15 @@ const LABEL: React.CSSProperties = {
  * goal**, so a collection without goals keeps the rail it had. A paused goal is offered too — it
  * says nothing on the rows, but its positions can still be looked at.
  */
-export function GoalFilterControl({ collectionId }: { collectionId: string }) {
+export function GoalFilterControl({
+  collectionId,
+  footer,
+}: {
+  collectionId: string;
+  /** Drawn under the selects, inside the same block — the facets' *Only areas and years in goals*
+   *  switch (#3169). */
+  footer?: React.ReactNode;
+}) {
   const { data: goals } = useCollectingGoals(collectionId);
   const { goal, setGoal } = useGoalFilter(collectionId);
   if (!goals || goals.length === 0) return null;
@@ -128,6 +136,7 @@ export function GoalFilterControl({ collectionId }: { collectionId: string }) {
           ))}
         </select>
       )}
+      {footer}
     </div>
   );
 }

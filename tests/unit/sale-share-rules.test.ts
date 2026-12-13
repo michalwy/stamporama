@@ -90,7 +90,7 @@ describe("the buyer's link (#699)", () => {
     });
   });
 
-  describe("the deadline (#3157, #3165)", () => {
+  describe("the deadline (#3157, #3169)", () => {
     // 17 December 2026, 00:39 UTC — a Thursday in Warsaw, still a Wednesday in New York.
     const closes = Date.UTC(2026, 11, 17, 0, 39);
     // ICU writes a narrow no-break space before *AM* in some versions and a plain one in others.

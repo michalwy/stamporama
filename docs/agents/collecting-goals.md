@@ -278,3 +278,24 @@ construction**. Do not compute a status anywhere else.
   neither, the first goal, whole. Null from the reads for a goal or line not the collection's.
 - Scope lines carry their `id` (`GoalScopeLine.id`); the agent vocabulary publishes it as
   `lineId` on each `scope` entry, which is what `line` takes.
+
+## Goals on the side facets (#3169)
+
+- **Pure rules**: `collecting-goal-facet-rules.ts` — `speakingGoals` (the goal chosen in the Goal
+  filter, paused or not, else every active goal), `areaGoalMarks` (from the lines and the tree
+  only: *full* = the area and everything under it wholly in one goal for every year; *part* =
+  anything less, parents of a goal's area included; an `own` reading beside the `subtree` one for
+  the *this area only* scope), `goalAreaIdsToShow`, `countGoalMark` / `goalYearsToShow` for years.
+- **Year marks are counted, not derived**: the Stamps, Issues and Copies year facets carry
+  `goalCount`, the rows of the year inside a speaking goal's scope — `speakingGoalScopes` and the
+  scope written as a `where` (`collecting-goal-facet-where.ts`: `stampInGoalScopeWhere`,
+  `issueInGoalScopeWhere` — an issue by its own area and year), the Copies list by `stampInScope` in
+  memory. Absent while no goal speaks, and then nothing is drawn or narrowed. Do not derive a
+  year's mark from the lines: an every-year line would light every year.
+- **Client**: `useGoalFacets` / `GoalFacetMarkIcon` / `GoalsOnlyToggle`
+  (`goals/goal-facet-marks.tsx`), wired in `ListFilterSidebar` — `goalFilterCollectionId` brings
+  them with the Goal filter, `goalMarksCollectionId` alone on the pickers (area marks only; their
+  year facets are counted in the browser). *Only areas and years in goals* is a per-browser flag
+  (`stamporama:facets-goals-only`) that narrows what the facets **draw**, never the list, and never
+  hides a selected area or year. With marks drawn the counts take one width so the marks align (the
+  owner, 2026-12-13).

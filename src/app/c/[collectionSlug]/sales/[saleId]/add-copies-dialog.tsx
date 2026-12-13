@@ -215,6 +215,7 @@ export function AddCopiesDialog({
           selectedYear={year}
           onSelectYear={setYear}
           quickAddCollectionId={collectionId}
+          goalMarksCollectionId={collectionId}
         />
         <div
           style={{

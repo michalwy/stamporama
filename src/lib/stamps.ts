@@ -1,5 +1,6 @@
 import "server-only";
 import { goalFilterStampIds } from "./collecting-goal-filter";
+import { speakingGoalScopes, stampInGoalScopeWhere } from "./collecting-goal-facet-where";
 import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { searchTextFilter } from "./search-fields";
 import {
@@ -963,6 +964,9 @@ export interface StampYearFacet {
   /** null represents the "No year" bucket. */
   year: number | null;
   count: number;
+  /** Of `count`, the stamps inside a speaking collecting goal's scope (#3169); absent while no
+   *  goal speaks. */
+  goalCount?: number;
 }
 
 /** Distinct issued years present in the stamp list for the given filters (year
@@ -975,13 +979,33 @@ export async function listStampYearFacets(
 ): Promise<StampYearFacet[]> {
   await assertCollectionOwner(ownerId, collectionId);
   const where = buildStampListWhere(collectionId, await withGoalStamps(collectionId, opts));
-  const groups = await prisma.stamp.groupBy({
-    by: ["issuedYear"],
-    where,
-    _count: { _all: true },
-  });
+  const [groups, scopes] = await Promise.all([
+    prisma.stamp.groupBy({
+      by: ["issuedYear"],
+      where,
+      _count: { _all: true },
+    }),
+    speakingGoalScopes(collectionId, opts.goal?.goalId),
+  ]);
+  // The rows of each year inside a speaking goal's scope (#3169) — only while one speaks.
+  const inGoals =
+    scopes.length === 0
+      ? null
+      : new Map(
+          (
+            await prisma.stamp.groupBy({
+              by: ["issuedYear"],
+              where: { AND: [where, stampInGoalScopeWhere(scopes)] },
+              _count: { _all: true },
+            })
+          ).map((g) => [g.issuedYear, g._count._all] as const)
+        );
   return groups
-    .map((g) => ({ year: g.issuedYear, count: g._count._all }))
+    .map((g) => ({
+      year: g.issuedYear,
+      count: g._count._all,
+      ...(inGoals ? { goalCount: inGoals.get(g.issuedYear) ?? 0 } : {}),
+    }))
     .sort((a, b) => {
       // Oldest first (#703): the facet is a timeline of the collection, and a collector scanning it
       // for a period reads it the way the album is arranged. "No year" stays last either way — it is

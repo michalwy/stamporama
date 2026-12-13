@@ -1,5 +1,6 @@
 import "server-only";
 import { goalFilterStampIds } from "./collecting-goal-filter";
+import { issueInGoalScopeWhere, speakingGoalScopes } from "./collecting-goal-facet-where";
 import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { searchTextFilter } from "./search-fields";
 import { catalogVendorWhere } from "./catalog-search-scope";
@@ -1343,6 +1344,9 @@ export interface YearFacet {
   /** null represents the "No year" bucket. */
   year: number | null;
   count: number;
+  /** Of `count`, the issues inside a speaking collecting goal's scope (#3169); absent while no
+   *  goal speaks. */
+  goalCount?: number;
 }
 
 /** Distinct years present in the issue list for the given filters (year filter
@@ -1355,13 +1359,33 @@ export async function listIssueYearFacets(
 ): Promise<YearFacet[]> {
   await assertCollectionOwner(ownerId, collectionId);
   const where = buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts));
-  const groups = await prisma.issue.groupBy({
-    by: ["year"],
-    where,
-    _count: { _all: true },
-  });
+  const [groups, scopes] = await Promise.all([
+    prisma.issue.groupBy({
+      by: ["year"],
+      where,
+      _count: { _all: true },
+    }),
+    speakingGoalScopes(collectionId, opts.goal?.goalId),
+  ]);
+  // The issues of each year inside a speaking goal's scope (#3169) — only while one speaks.
+  const inGoals =
+    scopes.length === 0
+      ? null
+      : new Map(
+          (
+            await prisma.issue.groupBy({
+              by: ["year"],
+              where: { AND: [where, issueInGoalScopeWhere(scopes)] },
+              _count: { _all: true },
+            })
+          ).map((g) => [g.year, g._count._all] as const)
+        );
   return groups
-    .map((g) => ({ year: g.year, count: g._count._all }))
+    .map((g) => ({
+      year: g.year,
+      count: g._count._all,
+      ...(inGoals ? { goalCount: inGoals.get(g.year) ?? 0 } : {}),
+    }))
     .sort((a, b) => {
       // Oldest first (#703): the facet is a timeline of the collection, and a collector scanning it
       // for a period reads it the way the album is arranged. "No year" stays last either way — it is

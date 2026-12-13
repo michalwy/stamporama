@@ -210,7 +210,7 @@ export function formatSaleChoiceCountdown(msLeft: number, language?: string | nu
 /**
  * When the buyer's choice closes, as the *Time left to choose* box writes it: the weekday and the
  * day, then the time apart, joined by a comma, and the time zone it is written in after the time
- * (*Thursday, December 17, 2026, 5:00 PM GMT+1*; #2910, #3157, #3165). Run together, as `dateStyle` +
+ * (*Thursday, December 17, 2026, 5:00 PM GMT+1*; #2910, #3157, #3169). Run together, as `dateStyle` +
  * `timeStyle` give them in several languages, the time reads like part of the date. In `timeZone`, the
  * runtime's own when left out (the buyer's browser once hydrated); the zone's name is the page
  * language's own short one (*CET* in Polish, *MEZ* in German, *GMT+1* in English).

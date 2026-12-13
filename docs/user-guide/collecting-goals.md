@@ -120,6 +120,9 @@ you save:
   rules; completeness exists only for goals. See [Completeness](collections.md#completeness).
 - **On the lists** — a *Goal* filter on Copies, Stamps and Issues, and a goal mark on
   every stamp and copy a goal covers. See *Narrowing a list to a goal* and *The goal mark* below.
+- **On the area tree and the year column** beside the lists and in the copy and stamp pickers —
+  a ◎ on the areas and years your goals cover, and a switch to show only those. See *Goals on the
+  area and year filters* below.
 - **On the Goals screen** — above the list, how many copies marked *In collection* belong to no
   goal: either a goal is missing, or the copies belong in stock. The link opens the copies in the
   collection; nothing is changed for you.
@@ -172,6 +175,32 @@ line*, *Without the required certificate*, *Fine*:
 The figures on the board and these lists are one reading, so a figure of 14 opens 14 stamps. The
 choice lives in the address like area and year, is not saved in a filter preset, and is not
 carried from one list to the next. Area and years narrow further beside it.
+
+## Goals on the area and year filters
+
+The area tree and the year column beside Copies, Stamps and Issues show what your goals cover
+with a **◎** before a row's count:
+
+- **solid** — the area, with everything under it, is wholly in a goal (every year, nothing taken
+  out by an *except* line); or every stamp, copy or issue listed under that year is in a goal;
+- **faint** — partly: only some years, only some areas under it, a piece taken out by an *except*
+  line, or for a year only some of what is listed. The parents of a goal's area carry the faint mark,
+  so you can find the goal's areas in a closed tree.
+
+Hover a mark for the detail: the goal and its years for an area, *38 of 119 in goals* for a year.
+With *this area only* chosen beside the tree, an area's mark speaks for the stamps filed on that
+area alone, as its count does. The year marks follow what the list shows, so a goal of every year
+in one country marks only the years that country's stamps have.
+
+**Only areas and years in goals**, under the *Goal* choice, narrows both columns to what your
+goals cover: the tree keeps the goals' areas and the areas leading to them, the year column the
+years with something in a goal (it says *Goal years only*). It changes what the two columns show,
+not the list — use the *Goal* choice to narrow the list. What you have selected stays visible. The
+switch is remembered in this browser.
+
+The marks speak for every active goal, or for the one goal picked in the *Goal* choice. Without
+an active goal nothing is drawn. The copy and stamp pickers show the area marks and the switch; their
+year column has no marks.
 
 ## The goal mark
 

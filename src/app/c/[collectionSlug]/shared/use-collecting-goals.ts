@@ -21,9 +21,10 @@ export function conditionPresetsKey(collectionId: string) {
   return ["condition-presets", collectionId] as const;
 }
 
-export function useCollectingGoals(collectionId: string) {
+export function useCollectingGoals(collectionId: string, enabled = true) {
   return useQuery<CollectingGoalData[]>({
     queryKey: collectingGoalsKey(collectionId),
+    enabled,
     queryFn: async () => {
       const { getCollectingGoalsAction } = await import("@/app/actions/collecting-goals");
       return getCollectingGoalsAction(collectionId);

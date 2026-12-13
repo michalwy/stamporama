@@ -14,6 +14,12 @@ import { useEscapeLayer } from "@/app/escape-stack";
 import { SubtreeScopeToggle, useSubtreeScope } from "./subtree-scope";
 import { QuickAddAreaDialog } from "./quick-add-area-dialog";
 import { Icon } from "@/app/icons";
+import {
+  areaGoalText,
+  goalAreaIdsToShow,
+  type AreaGoalMarks,
+} from "@/lib/collecting-goal-facet-rules";
+import { GoalFacetMarkIcon } from "@/app/c/[collectionSlug]/goals/goal-facet-marks";
 
 const STORAGE_KEY = "stamporama:area-tree-collapsed";
 
@@ -100,6 +106,12 @@ interface AreaFilterSidebarProps {
    * refresh is the arrangement that produced #918.
    */
   quickAddCollectionId?: string;
+  /** What the collecting goals cover (#3169), drawn as a ◎ before each row's count — the area with
+   *  everything under it, or the area alone, following the subtree scope as the counts do. */
+  goalMarks?: AreaGoalMarks;
+  /** *Only areas and years in goals*: the tree keeps the areas a goal reaches, the parents leading
+   *  to them, and the selected area. It narrows what is drawn, never the selection. */
+  goalsOnly?: boolean;
 }
 
 export function AreaFilterSidebar({
@@ -110,18 +122,29 @@ export function AreaFilterSidebar({
   counts,
   quickAddCollectionId,
   header,
+  goalMarks,
+  goalsOnly = false,
 }: AreaFilterSidebarProps) {
   const router = useRouter();
   const [addingArea, setAddingArea] = useState(false);
-  const flatTree = useMemo(() => flattenAreaTree(areas), [areas]);
+
+  // The areas drawn (#3169): every one, or under *Only areas and years in goals* those a goal reaches
+  // with the path to them and to the selection. Selection, scope and quick-add keep reading `areas`.
+  const shownAreas = useMemo(() => {
+    if (!goalsOnly || !goalMarks) return areas;
+    const show = goalAreaIdsToShow(areas, goalMarks.subtree, filterAreaId);
+    return areas.filter((a) => show.has(a.id));
+  }, [areas, goalsOnly, goalMarks, filterAreaId]);
+
+  const flatTree = useMemo(() => flattenAreaTree(shownAreas), [shownAreas]);
 
   const parentIds = useMemo(() => {
     const set = new Set<string>();
-    for (const a of areas) {
+    for (const a of shownAreas) {
       if (a.parentId) set.add(a.parentId);
     }
     return set;
-  }, [areas]);
+  }, [shownAreas]);
 
   // null until localStorage has been read on the client (see server snapshot).
   const collapsedRaw = useSyncExternalStore(
@@ -167,13 +190,13 @@ export function AreaFilterSidebar({
     const hidden = new Set<string>();
     for (const { area } of flatTree) {
       if (collapsed.has(area.id)) {
-        for (const id of getDescendantIds(areas, area.id)) {
+        for (const id of getDescendantIds(shownAreas, area.id)) {
           hidden.add(id);
         }
       }
     }
     return flatTree.filter(({ area }) => !hidden.has(area.id));
-  }, [flatTree, collapsed, areas]);
+  }, [flatTree, collapsed, shownAreas]);
 
   // The scope the selection actually filters by (#385) — also what the in-scope shading below
   // marks, so the tree shows the same set the list is showing.
@@ -201,15 +224,15 @@ export function AreaFilterSidebar({
   // never unticks anything (`ui-patterns.md`).
   const [query, setQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
-  const search = useMemo(() => searchAreas(areas, query), [areas, query]);
+  const search = useMemo(() => searchAreas(shownAreas, query), [shownAreas, query]);
 
   // Under a search the collapsed branches are ignored — a match inside one would otherwise be
   // found and not shown — and the tree is re-flattened over what is drawn, so the guide rails join
   // the rows that are actually on screen rather than siblings the search has hidden.
   const drawnTree = useMemo(
     () =>
-      search ? flattenAreaTree(areas.filter((a) => search.shownIds.has(a.id))) : visibleTree,
-    [search, areas, visibleTree]
+      search ? flattenAreaTree(shownAreas.filter((a) => search.shownIds.has(a.id))) : visibleTree,
+    [search, shownAreas, visibleTree]
   );
 
   // The arrow keys walk the **matches**, in the order they are drawn; the dimmed ancestors are
@@ -466,6 +489,10 @@ export function AreaFilterSidebar({
           // `undefined` — this screen supplies no facet — is not the same claim as `0`, and only
           // the second one gets a number drawn.
           const rowCount = countByArea?.get(area.id);
+          // The goal mark (#3169), read as the count is: with everything under the area, or alone.
+          const goalMark = goalMarks
+            ? (includeDescendants ? goalMarks.subtree : goalMarks.own).get(area.id)
+            : undefined;
 
           return (
             <button
@@ -602,12 +629,20 @@ export function AreaFilterSidebar({
                     rule of its own: a long area name still wraps exactly as it did as a bare text
                     node, rather than being truncated to make room for a number. */}
                 <span style={{ minWidth: 0 }}>{area.name}</span>
+                {goalMark && (
+                  <span style={{ marginLeft: "auto", paddingLeft: "0.5rem", display: "inline-flex" }}>
+                    <GoalFacetMarkIcon mark={goalMark.mark} hint={areaGoalText(area.name, goalMark)} />
+                  </span>
+                )}
                 {rowCount !== undefined && (
                   <span
                     style={{
-                      marginLeft: "auto",
+                      marginLeft: goalMark ? undefined : "auto",
                       paddingLeft: "0.5rem",
                       flexShrink: 0,
+                      // With goal marks drawn (#3169) every count takes one width, right-aligned, so
+                      // the marks before them stand in one column whatever the number of digits.
+                      ...(goalMarks ? { minWidth: "3.25rem", textAlign: "right" as const } : {}),
                       fontSize: "0.75rem",
                       fontWeight: 400,
                       color: "var(--color-text-muted)",

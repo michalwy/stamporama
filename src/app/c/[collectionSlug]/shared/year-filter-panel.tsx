@@ -17,6 +17,13 @@ import {
   yearSelects,
   type YearSelection,
 } from "@/lib/list-area-year-filter";
+import {
+  countGoalMark,
+  countGoalText,
+  goalYearsToShow,
+  yearFacetsCountGoals,
+} from "@/lib/collecting-goal-facet-rules";
+import { GoalFacetMarkIcon } from "@/app/c/[collectionSlug]/goals/goal-facet-marks";
 
 const STORAGE_KEY = "stamporama:year-filter-collapsed";
 /**
@@ -30,6 +37,9 @@ export interface YearFacet {
   /** null represents the "No year" bucket. */
   year: number | null;
   count: number;
+  /** Of `count`, the rows inside a speaking collecting goal's scope (#3169) — drawn as the goal
+   *  mark. Absent while no goal speaks, or on a screen whose facets do not count goals. */
+  goalCount?: number;
 }
 
 interface YearFilterPanelProps {
@@ -49,6 +59,20 @@ interface YearFilterPanelProps {
    * decade rows can mark and open it as they do a span picked on the rail (#2553).
    */
   span?: { label: string; from: number; to: number } | null;
+  /** *Only areas and years in goals* (#3169): keep the years with rows in a goal, and the selected
+   *  ones. Has no effect while the facets carry no goal figures. */
+  goalsOnly?: boolean;
+}
+
+/** The goal mark beside a count (#3169), or nothing. */
+function YearGoalMark({ count, goalCount }: { count: number; goalCount: number | undefined }) {
+  const mark = countGoalMark(count, goalCount);
+  if (!mark || goalCount === undefined) return null;
+  return (
+    <span style={{ marginLeft: "auto", display: "inline-flex" }}>
+      <GoalFacetMarkIcon mark={mark} hint={countGoalText(count, goalCount)} />
+    </span>
+  );
 }
 
 /** The selection value a facet maps to in the URL. */
@@ -94,6 +118,14 @@ const COUNT_STYLE: React.CSSProperties = {
   fontWeight: 400,
   color: "var(--color-text-muted)",
   fontVariantNumeric: "tabular-nums",
+};
+
+/** With goal marks drawn (#3169) the counts take one width, right-aligned, so the marks before them
+ *  stand in one column whatever the number of digits. */
+const ALIGNED_COUNT_STYLE: React.CSSProperties = {
+  ...COUNT_STYLE,
+  minWidth: "2.5rem",
+  textAlign: "right",
 };
 
 const FIELD_STYLE: React.CSSProperties = {
@@ -177,6 +209,7 @@ export function YearFilterPanel({
   selectedYear,
   onSelect,
   span,
+  goalsOnly = false,
 }: YearFilterPanelProps) {
   const selection = readYearSelection(selectedYear);
   const range = selection.kind === "range" ? selection : null;
@@ -223,7 +256,23 @@ export function YearFilterPanel({
     selection.kind === "all" && span
       ? ({ kind: "range", from: span.from, to: span.to } as const)
       : selection;
-  const grouped = useMemo(() => groupYearsByDecade(facets ?? []), [facets]);
+  // Under *Only areas and years in goals* (#3169) the column keeps the years with rows in a goal and
+  // whatever is selected — the rail's own selection or a span put in force instead.
+  const countsGoals = yearFacetsCountGoals(facets);
+  const narrowed = goalsOnly && countsGoals;
+  const grouped = useMemo(() => {
+    const all = facets ?? [];
+    if (!narrowed) return groupYearsByDecade(all);
+    const picked = readYearSelection(selectedYear);
+    return groupYearsByDecade(
+      goalYearsToShow(all, (year) => {
+        if (selectedYear === facetValue(year)) return true;
+        if (year === null) return false;
+        if (picked.kind !== "all" && yearSelects(selectedYear, year)) return true;
+        return !!span && year >= span.from && year <= span.to;
+      })
+    );
+  }, [narrowed, facets, selectedYear, span]);
 
   // Which decades are open (#2553). The collector's own opening and closing is remembered per
   // browser; on top of it, **the decades the selection falls in are drawn open** — after a reload,
@@ -296,7 +345,8 @@ export function YearFilterPanel({
         }}
       >
         <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
-        <span style={COUNT_STYLE}>{facet.count}</span>
+        <YearGoalMark count={facet.count} goalCount={facet.goalCount} />
+        <span style={countsGoals ? ALIGNED_COUNT_STYLE : COUNT_STYLE}>{facet.count}</span>
       </button>
     );
   };
@@ -404,6 +454,23 @@ export function YearFilterPanel({
         </div>
       )}
 
+      {narrowed && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.35rem",
+            padding: "0.35rem 1rem",
+            borderBottom: "1px solid var(--color-border)",
+            fontSize: "0.75rem",
+            color: "var(--color-accent)",
+          }}
+        >
+          <Icon name="goals" size="sm" />
+          Goal years only
+        </div>
+      )}
+
       {isLoading && (
         <div
           style={{
@@ -492,7 +559,13 @@ export function YearFilterPanel({
                   <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
                     {name}
                   </span>
-                  <span style={COUNT_STYLE}>{decade.count}</span>
+                  {countsGoals && (
+                    <YearGoalMark
+                      count={decade.count}
+                      goalCount={decade.years.reduce((sum, y) => sum + (y.goalCount ?? 0), 0)}
+                    />
+                  )}
+                  <span style={countsGoals ? ALIGNED_COUNT_STYLE : COUNT_STYLE}>{decade.count}</span>
                 </button>
               </div>
               {isOpen && decade.years.map((facet) => yearRow(facet, true))}
@@ -502,7 +575,7 @@ export function YearFilterPanel({
 
       {!isLoading && grouped.noYear && yearRow(grouped.noYear, false)}
 
-      {!isLoading && (facets ?? []).length === 0 && (
+      {!isLoading && grouped.decades.length === 0 && !grouped.noYear && (
         <div
           style={{
             padding: "0.75rem 1rem",
