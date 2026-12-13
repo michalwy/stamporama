@@ -69,7 +69,7 @@ describe("settings navigation (#1469)", () => {
       ],
       ["Intake", ["Condition priorities", "Certificate requirements", "Bid recommendation", "Auction reminder"]],
       ["Partners", ["Colnect"]],
-      ["System", ["Assistant & API", "Email"]],
+      ["System", ["Assistant & API", "AI suggestions", "Email"]],
     ]);
   });
 

@@ -1,0 +1,252 @@
+import "server-only";
+import { prisma } from "../db";
+import { SECRET_KEY_ENV, SecretKeyMissingError, sealSecret, secretKeyConfigured } from "../secret-box";
+import {
+  AI_KEY_PROBLEMS,
+  type AiKeyProblem,
+  type AiRunWhen,
+  DEFAULT_AI_MODEL,
+  isAiModel,
+  isAiRunWhen,
+  monthKeyUtc,
+  monthStartUtc,
+} from "./models";
+import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage, tokenUsageOf } from "./access";
+
+// Settings → AI suggestions (#3180; ADR-0089): what the page shows and what it may change.
+//
+// The key is **write-only**, the Allegro client secret's rule (ADR-0023): it crosses from the browser
+// to the server once, is sealed before it is stored, and nothing here ever returns it — not masked,
+// not its last four characters. The status says only *that* a key is saved and how it last fared.
+
+async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
+  const collection = await prisma.collection.findFirst({
+    where: { id: collectionId, ownerId },
+    select: { id: true },
+  });
+  if (!collection) throw new Error("Collection not found");
+}
+
+/** One month of the ledger. */
+export interface AiUsageMonth {
+  /** `2026-12`. */
+  month: string;
+  /** Tile reads that month (checks are not tiles). */
+  tiles: number;
+  spentMicroUsd: number;
+}
+
+/** Everything the page shows. Carries **no secret**: this crosses to the browser. */
+export interface AiSuggestionStatus {
+  enabled: boolean;
+  hasKey: boolean;
+  keyAddedAt: string | null;
+  keyWorkedAt: string | null;
+  keyProblem: AiKeyProblem | null;
+  keyProblemAt: string | null;
+  model: string;
+  runWhen: AiRunWhen;
+  monthlyLimitCents: number;
+  /** Whether the instance can seal a key at all (`STAMPORAMA_SECRET_KEY`). */
+  secretKeyConfigured: boolean;
+  thisMonth: AiUsageMonth;
+  /** Earlier months with any usage, newest first, at most twelve. */
+  earlierMonths: AiUsageMonth[];
+}
+
+const DEFAULTS = {
+  enabled: false,
+  model: DEFAULT_AI_MODEL,
+  runWhen: "after_cut" as AiRunWhen,
+  monthlyLimitCents: 500,
+};
+
+async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMonth[]> {
+  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 12, 1));
+  const rows = await prisma.aiUsage.findMany({
+    where: { collectionId, createdAt: { gte: since } },
+    select: { createdAt: true, costMicroUsd: true, purpose: true },
+  });
+  const months = new Map<string, AiUsageMonth>();
+  for (const r of rows) {
+    const key = monthKeyUtc(r.createdAt);
+    const m = months.get(key) ?? { month: key, tiles: 0, spentMicroUsd: 0 };
+    m.spentMicroUsd += r.costMicroUsd;
+    if (r.purpose === "suggest") m.tiles += 1;
+    months.set(key, m);
+  }
+  return [...months.values()].sort((a, b) => b.month.localeCompare(a.month));
+}
+
+export async function getAiSuggestionStatus(
+  ownerId: string,
+  collectionId: string,
+  now = new Date()
+): Promise<AiSuggestionStatus> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const [row, months] = await Promise.all([
+    prisma.aiSuggestionSettings.findUnique({ where: { collectionId } }),
+    usageByMonth(collectionId, now),
+  ]);
+  const thisKey = monthKeyUtc(monthStartUtc(now));
+  const thisMonth = months.find((m) => m.month === thisKey) ?? { month: thisKey, tiles: 0, spentMicroUsd: 0 };
+  const problem =
+    row?.keyProblem && (AI_KEY_PROBLEMS as readonly string[]).includes(row.keyProblem)
+      ? (row.keyProblem as AiKeyProblem)
+      : null;
+  return {
+    enabled: row?.enabled ?? DEFAULTS.enabled,
+    hasKey: Boolean(row?.apiKeySealed),
+    keyAddedAt: row?.keyAddedAt?.toISOString() ?? null,
+    keyWorkedAt: row?.keyWorkedAt?.toISOString() ?? null,
+    keyProblem: problem,
+    keyProblemAt: row?.keyProblemAt?.toISOString() ?? null,
+    model: row && isAiModel(row.model) ? row.model : DEFAULTS.model,
+    runWhen: row && isAiRunWhen(row.runWhen) ? row.runWhen : DEFAULTS.runWhen,
+    monthlyLimitCents: row?.monthlyLimitCents ?? DEFAULTS.monthlyLimitCents,
+    secretKeyConfigured: secretKeyConfigured(),
+    thisMonth,
+    earlierMonths: months.filter((m) => m.month !== thisKey).slice(0, 12),
+  };
+}
+
+/** Reject what is plainly not an API key before it is sealed: blank, or text with spaces in it. The
+ *  provider's own answer to the check is what says whether it is a working one. */
+function cleanApiKey(raw: string): string {
+  const key = raw.trim();
+  if (!key) throw new Error("Paste the API key.");
+  if (/\s/.test(key) || key.length < 20 || key.length > 400) {
+    throw new Error("That does not look like an API key. Copy it again from the Anthropic Console.");
+  }
+  return key;
+}
+
+/**
+ * Save (or replace) the API key, sealed. A first key also switches suggestions **on** — adding a
+ * key is the collector saying they want them — while replacing one leaves the switch as it was. A
+ * new key clears what was known about the old one: when it worked, and why it was refused.
+ */
+export async function saveAiApiKey(
+  ownerId: string,
+  collectionId: string,
+  rawKey: string,
+  now = new Date()
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const key = cleanApiKey(rawKey);
+  if (!secretKeyConfigured()) {
+    throw new SecretKeyMissingError(
+      `${SECRET_KEY_ENV} is not set. It is required to store an API key; generate one with \`openssl rand -base64 32\` and restart.`
+    );
+  }
+  const sealed = sealSecret(key);
+  const existing = await prisma.aiSuggestionSettings.findUnique({
+    where: { collectionId },
+    select: { apiKeySealed: true },
+  });
+  const fresh = { apiKeySealed: sealed, keyAddedAt: now, keyWorkedAt: null, keyProblem: null, keyProblemAt: null };
+  await prisma.aiSuggestionSettings.upsert({
+    where: { collectionId },
+    create: { collectionId, ...fresh, enabled: true },
+    update: existing?.apiKeySealed ? fresh : { ...fresh, enabled: true },
+  });
+}
+
+/** Forget the key and switch suggestions off. The ledger stays: money spent stays spent. */
+export async function removeAiApiKey(ownerId: string, collectionId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  await prisma.aiSuggestionSettings.updateMany({
+    where: { collectionId },
+    data: {
+      apiKeySealed: null,
+      enabled: false,
+      keyAddedAt: null,
+      keyWorkedAt: null,
+      keyProblem: null,
+      keyProblemAt: null,
+    },
+  });
+}
+
+export interface AiSuggestionSettingsInput {
+  enabled?: boolean;
+  model?: string;
+  runWhen?: string;
+  monthlyLimitCents?: number;
+}
+
+/** Change the switch, the model, when tiles are read, or the monthly limit. */
+export async function updateAiSuggestionSettings(
+  ownerId: string,
+  collectionId: string,
+  input: AiSuggestionSettingsInput
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const data: { enabled?: boolean; model?: string; runWhen?: string; monthlyLimitCents?: number } = {};
+  if (input.model !== undefined) {
+    if (!isAiModel(input.model)) throw new Error("Choose one of the offered models.");
+    data.model = input.model;
+  }
+  if (input.runWhen !== undefined) {
+    if (!isAiRunWhen(input.runWhen)) throw new Error("Choose when tiles are read.");
+    data.runWhen = input.runWhen;
+  }
+  if (input.monthlyLimitCents !== undefined) {
+    const cents = input.monthlyLimitCents;
+    if (!Number.isInteger(cents) || cents < 0 || cents > 100_000_000) {
+      throw new Error("The monthly limit must be an amount of 0 or more.");
+    }
+    data.monthlyLimitCents = cents;
+  }
+  if (input.enabled !== undefined) data.enabled = input.enabled;
+  if (data.enabled) {
+    const row = await prisma.aiSuggestionSettings.findUnique({
+      where: { collectionId },
+      select: { apiKeySealed: true },
+    });
+    if (!row?.apiKeySealed) throw new Error("Add an API key first.");
+  }
+  await prisma.aiSuggestionSettings.upsert({
+    where: { collectionId },
+    create: { collectionId, ...data },
+    update: data,
+  });
+}
+
+export type AiKeyCheckResult = { ok: true } | { ok: false; kind: string; message: string };
+
+/**
+ * Check the saved key with the smallest real request there is: a few tokens to the chosen model.
+ * Unlike listing models, a message is refused for an empty balance too, which is the other way a
+ * key stops working. Its cost goes to the ledger like any other call.
+ */
+export async function checkAiApiKey(
+  ownerId: string,
+  collectionId: string,
+  now = new Date()
+): Promise<AiKeyCheckResult> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const access = await openAiAccess(collectionId, "check", now);
+  if (!access.ok) {
+    return access.reason === "secret_key_missing"
+      ? { ok: false, kind: "failed", message: `${SECRET_KEY_ENV} is not set on this instance.` }
+      : { ok: false, kind: "failed", message: "Add an API key first." };
+  }
+  try {
+    const response = await access.client.messages.create({
+      model: access.model,
+      max_tokens: 16,
+      messages: [{ role: "user", content: "Reply with the word ok." }],
+    });
+    await recordAiUsage(collectionId, {
+      purpose: "check",
+      model: access.model,
+      usage: tokenUsageOf(response.usage),
+    });
+    await noteAiKeyWorked(collectionId, now);
+    return { ok: true };
+  } catch (err) {
+    const failure = await noteAiFailure(collectionId, err, now);
+    return { ok: false, kind: failure.kind, message: failure.message };
+  }
+}

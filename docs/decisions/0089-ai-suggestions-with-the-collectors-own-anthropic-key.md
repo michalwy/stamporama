@@ -1,0 +1,85 @@
+# ADR-0089: AI Suggestions Call Anthropic With the Collector's Own Key, Sealed, Under a Monthly Limit
+
+## Status
+
+Accepted, implemented in #3180 (settings, key, limit, ledger); #3181 (the tile shortlist) and #3182
+(card counts, hit rate) build on it. Decided by the owner on 2026-12-13 after the assistant pilot of
+#3158. It adds **one runtime dependency** (`@anthropic-ai/sdk`), **two tables** and one migration that
+touches nothing existing.
+
+## Context
+
+Identifying card-scan tiles is the slowest step after a scan. In the #3158 pilot a model reading a
+tile against the collection's own catalogue, through the agent API, put the right stamp in a
+five-row shortlist on every one of 36 tiles (tree top-1 97%, exact top-1 89%). The collector
+identifies right after uploading scans, so the shortlist is worth most when it is **already there**
+when a tile is opened — which an assistant in another window cannot do, and the app itself can.
+
+That means the app calls a model provider on its own, for the first time. Three questions follow:
+whose account pays, where its credential lives, and what stops the bill.
+
+## Decision
+
+### 1. Anthropic's Messages API, through the official SDK
+
+The provider is Anthropic, called with `@anthropic-ai/sdk` (pinned exactly, as every dependency
+here is). The SDK is the official client: typed requests and errors, retries with backoff on 429 and
+5xx, timeouts. A hand-written `fetch` client would re-implement exactly those and drift from the
+API. Models offered: **Claude Haiku 5.5** (the default, about 1.30 USD per 1000 tiles) and **Claude
+Sonnet 5.5** (about 25 USD), the owner's choice to start cheap and move up only if the measured hit
+rate asks for it (#3182). Ordinary requests, several tiles in parallel; no overnight Batch API — the
+collector identifies minutes after the cut, not the next morning (owner, 2026-12-13).
+
+### 2. The collector's own key, in Settings, sealed
+
+The key is the collector's own, created in the Anthropic Console, and the bill is theirs. It is
+entered on **Settings → System → AI suggestions** and stored in `AiSuggestionSettings.apiKeySealed`
+by `sealSecret()` under `STAMPORAMA_SECRET_KEY` — the Allegro client secret's mechanism
+(ADR-0023), not a deployment variable (owner, 2026-12-13: a key changed in Settings needs no
+change on the host). The rules are ADR-0023's:
+
+- **write-only**: the key crosses from the browser once; no status, action or page returns it, not
+  masked, not its last characters;
+- **opened in one place**: `src/lib/ai-suggestions/access.ts` is the only module that calls
+  `openSecret` on it, and only to build a client for a call about to be made;
+- **per collection**, as every setting is.
+
+Without a key the page offers *Add a key* and the rest of the app looks exactly as it did.
+
+### 3. What is sent, and what never is
+
+A tile read sends the tile's picture and, for at most about ten candidate stamps of the collection's
+own catalogue, their catalogue photos, numbers and names. **Never** anything about buyers,
+contacts, prices, sales, purchases or the collector's copies. The settings page says so in one
+line. Anthropic does not train on API data.
+
+### 4. A monthly limit checked before every call, and a ledger it is checked against
+
+Every billed call writes one `AiUsage` row — a key check, or one tile read with all its turns
+summed — with its token counts and its cost at the list prices in `models.ts`, in micro-dollars,
+rounded up. Before a call, the month's sum (UTC calendar month, the provider's own billing period)
+is compared with `monthlyLimitCents`; **at** the limit is over it. The starting limit is **5 USD**
+(owner, 2026-12-13), editable on the page. It is the app's own fence; the collector is told to set
+a spending limit in the Console as well, which the provider enforces whatever this app does.
+
+### 5. A refused key is latched, a busy provider is not
+
+Failures are classified by the SDK's typed errors, never by message text: 401/403 is `refused`,
+402 is `billing`; both are latched on the settings row so the queue stops at once instead of asking
+again per tile, and cleared by a call that works or a new key. 429, 5xx and connection failures are
+`unavailable` and latch nothing.
+
+### 6. The AI writes the shortlist and nothing else
+
+What a read produces goes into the existing *It could be* list (`ScanTileCandidate`), marked as the
+AI's; identifying stays the collector's click (#3181). Not for AI here, by the 2026-12-13 analysis
+the owner agreed to: prices, offer texts sent to marketplaces, and verdicts on variants, watermarks
+or forgeries.
+
+## Consequences
+
+- A third party receives tile pictures and catalogue data when — and only when — the collector
+  adds a key and leaves the switch on.
+- The instance needs outbound HTTPS to the provider; nothing else in its deployment changes.
+- Prices in `models.ts` are list prices copied by hand; when the provider changes them the ledger
+  is wrong until they are updated, which is why the Console's own limit is recommended beside ours.
