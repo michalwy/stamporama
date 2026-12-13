@@ -10,8 +10,8 @@ import {
   type GoalStandard,
 } from "../../src/lib/collecting-goal-judging-rules";
 
-// How a copy is judged in a collecting goal (#3124; ADR-0087 §7, §9): the certificate step before
-// the tier, formats apart, and the *keep this one* marker.
+// How a copy is judged in a collecting goal (#3124; ADR-0087 §7, §9): the tier before the
+// certificate step (#3145), formats apart, and the *keep this one* marker.
 
 /** MNH › MH = MNG › U with the line after the second tier; from 200 a guarantee, from 1,000 a photo
  *  certificate. */
@@ -131,11 +131,22 @@ describe("a position's status", () => {
     assert.equal(status(copy({ value: 350 })), "without_certificate");
   });
 
-  it("puts a copy that meets the requirement before a higher tier that does not", () => {
+  it("reads the finer copy lacking its certificate, not a worse one that needs none (#3145)", () => {
     // MNH at 350 with no certificate; U at 40, where nothing is required.
-    assert.equal(status(copy({ value: 350 }), copy({ conditionId: "u", value: 40 })), "below_line");
+    assert.equal(status(copy({ value: 350 }), copy({ conditionId: "u", value: 40 })), "without_certificate");
     assert.equal(
       status(copy({ value: 350 }), copy({ conditionId: "mh", value: 250, certificateStatusId: "guarantee" })),
+      "without_certificate"
+    );
+  });
+
+  it("reads the copy that meets the requirement within one tier", () => {
+    // MH and MNG share a tier: the certified MNG is the best of the two.
+    assert.equal(
+      status(
+        copy({ conditionId: "mh", value: 350 }),
+        copy({ conditionId: "mng", value: 300, certificateStatusId: "guarantee" })
+      ),
       "fine"
     );
   });
@@ -167,17 +178,30 @@ describe("comparing two copies", () => {
     });
   });
 
-  it("puts the certificate step before the tier", () => {
-    // U with nothing required beats MNH that lacks its certificate — and the other way round loses.
+  it("puts the tier before the certificate step (#3145)", () => {
+    // MNH lacking its certificate beats U, of which none is asked — and the other way round loses.
     const lacking = copy({ value: 350 });
     const meeting = copy({ conditionId: "u", value: 40 });
-    assert.deepEqual(compareCopies(goal, meeting, lacking), { result: "better", by: "certificate" });
-    assert.deepEqual(compareCopies(goal, lacking, meeting), { result: "worse", by: "certificate" });
-    // Both lacking: the tier decides within the group.
+    assert.deepEqual(compareCopies(goal, lacking, meeting), { result: "better", by: "tier" });
+    assert.deepEqual(compareCopies(goal, meeting, lacking), { result: "worse", by: "tier" });
+    // Even against a worse copy that has its certificate.
+    const certified = copy({ conditionId: "u", value: 300, certificateStatusId: "guarantee" });
+    assert.deepEqual(compareCopies(goal, lacking, certified), { result: "better", by: "tier" });
+    // Both lacking: the tier decides.
     assert.deepEqual(compareCopies(goal, copy({ value: 350 }), copy({ conditionId: "u", value: 300 })), {
       result: "better",
       by: "tier",
     });
+  });
+
+  it("decides by the certificate step within one tier", () => {
+    const lacking = copy({ conditionId: "mh", value: 350 });
+    const meeting = copy({ conditionId: "mng", value: 300, certificateStatusId: "guarantee" });
+    assert.deepEqual(compareCopies(goal, meeting, lacking), { result: "better", by: "certificate" });
+    assert.deepEqual(compareCopies(goal, lacking, meeting), { result: "worse", by: "certificate" });
+    // A copy whose value asks for nothing meets the requirement too.
+    const none = copy({ conditionId: "mng", value: 40 });
+    assert.deepEqual(compareCopies(goal, none, lacking), { result: "better", by: "certificate" });
   });
 
   it("does not let a stronger certificate at the same tier be better", () => {
@@ -238,9 +262,11 @@ describe("what is worth replacing", () => {
     const block = copy({ formatId: "block4" });
     const lacking = copy({ value: 350 });
     const picked = bestCopy(goal, [u, mh, mng, fdc, block, lacking], null);
-    // MH and MNG are one tier: the first given stays. MNH without its certificate loses to both.
-    assert.equal(picked.best, mh);
+    // MNH ranks first even without its certificate (#3145).
+    assert.equal(picked.best, lacking);
     assert.deepEqual(picked.notCompared, [fdc]);
+    // MH and MNG are one tier: the first given stays.
+    assert.equal(bestCopy(goal, [u, mh, mng], null).best, mh);
     assert.equal(bestCopy(goal, [u, mh, block], "block4").best, block);
     assert.equal(bestCopy(goal, [u, mh], "block4").best, null);
   });

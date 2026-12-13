@@ -174,14 +174,15 @@ describe("a line with a settled condition", () => {
     assert.equal(loudestLineReading([]), null);
   });
 
-  it("ranks a line lacking its certificate below a held copy of which none is asked", () => {
-    // The certificate step comes before the tier (#3123, rule 2): mint at 1,400 without the photo
-    // certificate loses to the used copy held, which at its own value needs none.
+  it("ranks a finer line lacking its certificate above a held copy of which none is asked", () => {
+    // The tier comes before the certificate step (#3145): mint at 1,400 without the photo
+    // certificate beats the used copy held, which at its own value needs none — and says the
+    // certificate is still needed.
     const h = hints([copy({ conditionId: "u", value: 20 })], { mnh: 1400, mh: 600, u: 20 });
     const { reading, chip } = read(h, line());
-    assert.equal(reading.verdict, "worse");
+    assert.equal(reading.verdict, "better");
     assert.equal(reading.certificate, "unmet");
-    assert.equal(chip, "Held better · cert. needed");
+    assert.equal(chip, "Better · cert. needed");
   });
 
   it("gives each goal its own reading, and the chip the loudest", () => {

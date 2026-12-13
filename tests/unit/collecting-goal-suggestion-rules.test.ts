@@ -235,10 +235,15 @@ describe("rankedBest — the hint on a stack of duplicates", () => {
     assert.deepEqual(rankedBest(standard, [a]), []);
   });
 
-  it("puts the certificate first, and leaves out what the goal does not rank", () => {
+  it("puts the tier first, the certificate within a tier, and leaves out what the goal does not rank", () => {
+    // A finer copy without its certificate ranks above a worse one with it (#3145).
     const bare = held({ conditionId: "mnh", value: 600 });
-    const certified = held({ conditionId: "u", value: 600, certificateStatusId: "gw" });
-    assert.deepEqual(ids(rankedBest(standard, [bare, certified])), [certified.itemId]);
+    const certifiedU = held({ conditionId: "u", value: 600, certificateStatusId: "gw" });
+    assert.deepEqual(ids(rankedBest(standard, [bare, certifiedU])), [bare.itemId]);
+    // In one tier the certified copy ranks above.
+    const bareMh = held({ conditionId: "mh", value: 600 });
+    const certified = held({ conditionId: "mng", value: 600, certificateStatusId: "gw" });
+    assert.deepEqual(ids(rankedBest(standard, [bareMh, certified])), [certified.itemId]);
     const offList = held({ conditionId: "fdc" });
     const undecided = held({ conditionId: "mnh", candidateSet: true });
     const used = held({ conditionId: "u" });

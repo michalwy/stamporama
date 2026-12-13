@@ -2610,8 +2610,9 @@ condition, certificate, format, faults and catalogue value:
   it on Replacements), and **Keep mine**, which marks #123 *keep this one* so it is never proposed
   for replacement again. When several of your copies could be replaced, the button opens the usual
   picker instead.
-- *better than #123: has the required certificate* — your copy lacks the certificate the goal asks
-  for at this value, and the piece has it.
+- *better than #123: has the required certificate* — the two are of the same tier, your copy lacks
+  the certificate the goal asks for at this value, and the piece has it. A piece in a worse
+  condition never beats a finer copy for its certificate: the finer copy is the one to certify.
 - *same tier as #123*, with a remark when one of the two has faults or the piece has the stronger
   certificate — with **Compare**.
 - *you hold a better one: #123 (MNH)* — nothing to do.

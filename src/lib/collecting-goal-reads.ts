@@ -49,6 +49,7 @@ import { COUNTING_CHECKLIST_MEMBER, COUNTS_TOWARDS_SERIES_STAMP } from "./issue-
 import { buildDescendantMap, getCollectionBaseCurrency, safeRateMap } from "./pricing";
 import { closeMootReplacements } from "./replacements";
 import { getBulkQuickCatalogPriceContext } from "./stamps";
+import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
 
 // What the collecting goals say about stamps and copies (#3124; ADR-0087 §5–§8) — the reads. Nothing
 // here is stored: every answer is worked out from the goals as they stand, the checklists as they
@@ -327,9 +328,14 @@ export function thresholdKey(stampId: string, conditionId: string): string {
  * figure here is the figure that field shows for the same stamp and condition with no certificate
  * chosen, in base currency. Value modifiers, the format and a copy's fault discount do not move it.
  *
- * Null is *no value*: no primary catalogue, nothing recorded in that condition, a mark saying the
- * catalogue gives no price (#1615), or a rate that could not be had. It reads *requirement not
- * checked* and is never taken for zero.
+ * **An umbrella with no price of its own** in the condition — a stamp whose variants are what the
+ * catalogue prices (ADR-0010 §3) — takes the **lowest** of its variants' values in that condition,
+ * each read the same way, as an unsettled copy under an umbrella takes the lowest of the main type
+ * and its variants (#2873; the owner, 2026-12-13, #3145).
+ *
+ * Null is *no value*: no primary catalogue, nothing recorded in that condition (nor on any variant
+ * of an umbrella), a mark saying the catalogue gives no price (#1615), or a rate that could not be
+ * had. It reads *requirement not checked* and is never taken for zero.
  */
 export async function getGoalThresholdValues(
   ownerId: string,
@@ -349,6 +355,87 @@ interface ThresholdCatalogue {
 /** {@link getGoalThresholdValues}, with the catalogue each stamp's figures came from — what turns a
  *  figure typed in the *Set condition* step into the same base-currency value before it is saved. */
 async function loadThresholdValues(
+  ownerId: string,
+  collectionId: string,
+  subjects: readonly ThresholdSubject[]
+): Promise<{ values: Map<string, number | null>; catalogues: Map<string, ThresholdCatalogue> }> {
+  const own = await loadOwnThresholdValues(ownerId, collectionId, subjects);
+  const unpriced = new Set(
+    [...own.values].filter(([, value]) => value === null).map(([key]) => key)
+  );
+  if (unpriced.size === 0) return own;
+  const fromVariants = await umbrellaVariantValues(
+    ownerId,
+    collectionId,
+    subjects.filter((s) => unpriced.has(thresholdKey(s.stampId, s.conditionId)))
+  );
+  for (const [key, value] of fromVariants) own.values.set(key, value);
+  return own;
+}
+
+/**
+ * For the stamps asked that are **umbrellas** — with variant children, at any depth along variant
+ * edges (ADR-0010 §3; a distinct entry below is its own thing and is not walked) — the lowest value
+ * of their variants in each condition asked, each read by {@link loadOwnThresholdValues}. A stamp
+ * with no variant, or whose variants have no value in that condition, is absent. Three queries:
+ * the subtrees, their variant flags, and the variants' values.
+ */
+async function umbrellaVariantValues(
+  ownerId: string,
+  collectionId: string,
+  subjects: readonly ThresholdSubject[]
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (subjects.length === 0) return out;
+  const roots = new Set(subjects.map((s) => s.stampId));
+  const descendants = await buildDescendantMap(collectionId, roots);
+  if (descendants.size === 0) return out;
+
+  const ids = new Set(roots);
+  for (const set of descendants.values()) for (const id of set) ids.add(id);
+  const rows = await prisma.stamp.findMany({
+    where: { collectionId, id: { in: [...ids] } },
+    select: { id: true, parentId: true, ...VARIANT_FLAG_SELECT },
+  });
+  const parentOf = new Map(rows.map((r) => [r.id, r.parentId]));
+  const isVariant = new Map(rows.map((r) => [r.id, childIsVariant(r)]));
+
+  /** Whether `id` hangs under `root` by variant edges only. */
+  const variantOf = (id: string, root: string): boolean => {
+    let cursor: string | null = id;
+    for (let depth = 0; cursor !== null && cursor !== root && depth < 16; depth += 1) {
+      if (isVariant.get(cursor) !== true) return false;
+      cursor = parentOf.get(cursor) ?? null;
+    }
+    return cursor === root;
+  };
+  const variantsOf = new Map<string, string[]>();
+  for (const [root, set] of descendants) {
+    const variants = [...set].filter((id) => variantOf(id, root));
+    if (variants.length > 0) variantsOf.set(root, variants);
+  }
+  if (variantsOf.size === 0) return out;
+
+  const asked: ThresholdSubject[] = [];
+  for (const s of subjects) {
+    for (const variantId of variantsOf.get(s.stampId) ?? []) {
+      asked.push({ stampId: variantId, conditionId: s.conditionId });
+    }
+  }
+  const { values } = await loadOwnThresholdValues(ownerId, collectionId, asked);
+  for (const s of subjects) {
+    let lowest: number | null = null;
+    for (const variantId of variantsOf.get(s.stampId) ?? []) {
+      const value = values.get(thresholdKey(variantId, s.conditionId)) ?? null;
+      if (value !== null && (lowest === null || value < lowest)) lowest = value;
+    }
+    if (lowest !== null) out.set(thresholdKey(s.stampId, s.conditionId), lowest);
+  }
+  return out;
+}
+
+/** The stamps' own catalogue values — no umbrella fallback. */
+async function loadOwnThresholdValues(
   ownerId: string,
   collectionId: string,
   subjects: readonly ThresholdSubject[]

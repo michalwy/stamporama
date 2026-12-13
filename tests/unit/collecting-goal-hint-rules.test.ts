@@ -109,15 +109,24 @@ describe("goalHint — the table of #3126", () => {
     assert.equal(said(goalHint({ standard, incoming: met, held: [] }), met).certificate, null);
   });
 
-  it("the held copy lacks the required certificate and the incoming one has it", () => {
-    // Held: MNH without a certificate at 1,200. Incoming: used, with the photo certificate — the
-    // certificate step is decided before the tier.
-    const i = incoming({ conditionId: "u", value: 1200, certificateStatusId: "photo" });
-    const hint = goalHint({ standard, incoming: i, held: [c123({ conditionId: "mnh", value: 1200 })] });
+  it("the held copy lacks the required certificate and the incoming one has it, in one tier", () => {
+    // Held: MH without a certificate at 1,200. Incoming: MNG (the same tier), with the photo
+    // certificate — within a tier the certificate step decides.
+    const i = incoming({ conditionId: "mng", value: 1200, certificateStatusId: "photo" });
+    const hint = goalHint({ standard, incoming: i, held: [c123({ conditionId: "mh", value: 1200 })] });
     assert.equal(hint.kind, "better");
     assert.equal(hint.by, "certificate");
     assert.deepEqual(hint.action, { kind: "replace", itemId: "c123", choose: false });
     assert.equal(said(hint, i).line, "better than #123: has the required certificate");
+  });
+
+  it("a worse condition with the certificate does not beat a finer one without it (#3145)", () => {
+    // Held: MNH without a certificate at 1,200. Incoming: used, with the photo certificate — the
+    // tier is decided before the certificate step: certify the copy held instead.
+    const i = incoming({ conditionId: "u", value: 1200, certificateStatusId: "photo" });
+    const hint = goalHint({ standard, incoming: i, held: [c123({ conditionId: "mnh", value: 1200 })] });
+    assert.equal(hint.kind, "worse");
+    assert.equal(hint.by, "tier");
   });
 
   it("same tier: a remark on faults or on a stronger certificate, compare", () => {

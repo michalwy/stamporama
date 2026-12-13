@@ -3,6 +3,7 @@ import {
   bestCopy,
   compareCopies,
   judgeCopy,
+  ranksAbove,
   type GoalCopy,
   type GoalStandard,
 } from "./collecting-goal-judging-rules";
@@ -36,7 +37,8 @@ export interface ReplaceSuggestion<T extends PlacedCopy = PlacedCopy> {
   newCopy: T;
   /** The copy in the collection it is better than. */
   oldCopy: T;
-  /** What makes it better: it meets the certificate requirement the held one lacks, or its tier. */
+  /** What makes it better: its tier, or — in the same tier — the certificate requirement the held
+   *  one lacks. */
   by: "certificate" | "tier";
 }
 
@@ -46,14 +48,15 @@ export interface PositionSuggestions<T extends PlacedCopy = PlacedCopy> {
   toCollection: T | null;
 }
 
-/** `a` before `b` when it stands better in the goal: the certificate step, then the tier, then the
- *  order given (the oldest first). Formats are not told apart here — any of them fills a position. */
+/** `a` before `b` when it stands better in the goal — the goal's one ranking (`ranksAbove`): the
+ *  tier, then the certificate step within a tier (#3145), then the order given (the oldest first).
+ *  The *keep this one* marker is not read: it does not make a copy better. Formats are not told
+ *  apart here — any of them fills a position. */
 function standsBefore(standard: GoalStandard, a: GoalCopy, b: GoalCopy): boolean {
-  const ja = judgeCopy(standard, { ...a, keepThisOne: false });
-  const jb = judgeCopy(standard, { ...b, keepThisOne: false });
-  if (ja.lacksCertificate !== jb.lacksCertificate) return !ja.lacksCertificate;
-  if (ja.tier !== null && jb.tier !== null && ja.tier !== jb.tier) return ja.tier < jb.tier;
-  return false;
+  return ranksAbove(
+    judgeCopy(standard, { ...a, keepThisOne: false }),
+    judgeCopy(standard, { ...b, keepThisOne: false })
+  );
 }
 
 /** The first of `copies` no other stands before. */
