@@ -71,6 +71,7 @@ import {
 } from "./tile-turn";
 import { VARIANT_FLAG_SELECT } from "./variant-classification";
 import { enqueueAfterCut } from "./ai-suggestions/queue";
+import { readProgress } from "./ai-suggestions/progress";
 import {
   asBackTurnover,
   isBackTurnover,
@@ -3046,6 +3047,127 @@ export async function listSheetsToCut(
 }
 
 /**
+ * What a tile's shortlist and AI read are drawn from — read with the order's tiles by `listScans`,
+ * and alone, for a few tiles, by `tileAiReads` while the dialog follows a read (#3191). One select
+ * and one mapping, so the two never answer the same question two ways.
+ */
+const TILE_AI_SELECT = {
+  // The shortlist a parked tile carries (#607), with everything the *use the parent instead*
+  // correction needs to decide itself and then name the parent: the variant flags
+  // (`VARIANT_FLAG_SELECT`) and the parent node. Resolved into `TileCandidate` by the pure
+  // module, so the effective-flag order is stated once.
+  candidates: {
+    select: {
+      stamp: {
+        select: {
+          id: true,
+          name: true,
+          catalogNumbers: { select: { number: true } },
+          // What a measured perforation and a picked watermark are compared against (#740).
+          // Read with the shortlist rather than fetched when a reading is taken: the answer
+          // is wanted the moment the drag is released, and a card of forty tiles has already
+          // paid for this row.
+          perforation: true,
+          watermarkId: true,
+          watermark: { select: { name: true } },
+          ...VARIANT_FLAG_SELECT,
+          parent: {
+            select: { id: true, name: true, catalogNumbers: { select: { number: true } } },
+          },
+          // The issue the candidate is reported under — the **first** membership, the same
+          // one-issue-per-stamp rule the copies list and the issue groups follow, ordered so
+          // it is one answer rather than whatever the database hands back. The screen draws a
+          // candidate as the picker's own row, and that row is fetched per issue and
+          // formatted per area.
+          issueMemberships: {
+            orderBy: { issueId: "asc" },
+            take: 1,
+            select: { issue: { select: { id: true, collectionAreaId: true } } },
+          },
+          // Whether the candidate is itself an umbrella — picking it would mean *this stamp,
+          // variant unknown*, which the row says exactly as the picker's does.
+          variants: { select: VARIANT_FLAG_SELECT },
+        },
+      },
+      // Who put the row there (#3181): the AI's rows carry their likelihood, reason and rank.
+      source: true,
+      rank: true,
+      likelihood: true,
+      reason: true,
+    },
+    // The AI's rows in its own order, then the collector's in the order they were added.
+    orderBy: [{ rank: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+  },
+  // The tile's AI read (#3181), drawn on the dialog's shortlist: waiting, reading, done or why not.
+  aiSuggestion: {
+    select: {
+      status: true,
+      blockedReason: true,
+      trigger: true,
+      model: true,
+      costMicroUsd: true,
+      readout: true,
+      error: true,
+      queuedAt: true,
+      finishedAt: true,
+    },
+  },
+} satisfies Prisma.ScanTileSelect;
+
+/** A tile's shortlist and AI read as the screen takes them, with what the read is doing right now
+ *  while it runs (#3191). */
+function tileAiFields(
+  tileId: string,
+  t: Prisma.ScanTileGetPayload<{ select: typeof TILE_AI_SELECT }>
+): Pick<ScanTileData, "candidates" | "aiSuggestion"> {
+  const reading = t.aiSuggestion?.status === "queued" || t.aiSuggestion?.status === "running";
+  return {
+    candidates: t.candidates.map((c) => ({ ...toTileCandidate(c.stamp), ai: tileCandidateAi(c) })),
+    aiSuggestion: t.aiSuggestion
+      ? {
+          status: asAiSuggestionStatus(t.aiSuggestion.status),
+          blockedReason: t.aiSuggestion.blockedReason,
+          trigger: asAiSuggestionTrigger(t.aiSuggestion.trigger),
+          model: t.aiSuggestion.model,
+          costMicroUsd: t.aiSuggestion.costMicroUsd,
+          readout: t.aiSuggestion.readout,
+          error: t.aiSuggestion.error,
+          queuedAt: t.aiSuggestion.queuedAt.toISOString(),
+          finishedAt: t.aiSuggestion.finishedAt?.toISOString() ?? null,
+          progress: reading ? readProgress(tileId) : null,
+        }
+      : null,
+  };
+}
+
+/** At most this many tiles in one `tileAiReads` — a ticked run is a few dozen at the very most. */
+export const MAX_FOLLOWED_TILES = 60;
+
+/**
+ * The shortlist and AI read of a few tiles of an order (#3191): what the tile dialog asks for every
+ * second while its tiles are being read, instead of the whole order — a card of forty tiles and the
+ * order's every other card are not what it is waiting on. Tiles of another order, or another
+ * collector's, are simply not in the answer.
+ */
+export async function tileAiReads(
+  ownerId: string,
+  ref: ScanOwnerRef,
+  tileIds: readonly string[]
+): Promise<{ tiles: TileAiReadsRow[] }> {
+  const owner = await assertScanOwner(ownerId, ref);
+  const ids = [...new Set(tileIds)].slice(0, MAX_FOLLOWED_TILES);
+  if (ids.length === 0) return { tiles: [] };
+  const rows = await prisma.scanTile.findMany({
+    where: { ...scanOwnerWhere(owner), id: { in: ids } },
+    select: { id: true, ...TILE_AI_SELECT },
+  });
+  return { tiles: rows.map((t) => ({ id: t.id, ...tileAiFields(t.id, t) })) };
+}
+
+/** One tile's part of `tileAiReads`. */
+export type TileAiReadsRow = { id: string } & Pick<ScanTileData, "candidates" | "aiSuggestion">;
+
+/**
  * Every batch of one owner, **oldest first** (#1826) — the shape the Card scans section renders and
  * the review editor reloads a previous cut from. A stack of cards is scanned in order and worked
  * through in the same order, so the card added last is the one at the bottom.
@@ -3118,66 +3240,7 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
         markFaults: MARK_FAULTS_SELECT,
         markTags: MARK_TAGS_SELECT,
         photos: { select: { id: true, role: true } },
-        // The shortlist a parked tile carries (#607), with everything the *use the parent instead*
-        // correction needs to decide itself and then name the parent: the variant flags
-        // (`VARIANT_FLAG_SELECT`) and the parent node. Resolved into `TileCandidate` by the pure
-        // module, so the effective-flag order is stated once.
-        candidates: {
-          select: {
-            stamp: {
-              select: {
-                id: true,
-                name: true,
-                catalogNumbers: { select: { number: true } },
-                // What a measured perforation and a picked watermark are compared against (#740).
-                // Read with the shortlist rather than fetched when a reading is taken: the answer
-                // is wanted the moment the drag is released, and a card of forty tiles has already
-                // paid for this row.
-                perforation: true,
-                watermarkId: true,
-                watermark: { select: { name: true } },
-                ...VARIANT_FLAG_SELECT,
-                parent: {
-                  select: { id: true, name: true, catalogNumbers: { select: { number: true } } },
-                },
-                // The issue the candidate is reported under — the **first** membership, the same
-                // one-issue-per-stamp rule the copies list and the issue groups follow, ordered so
-                // it is one answer rather than whatever the database hands back. The screen draws a
-                // candidate as the picker's own row, and that row is fetched per issue and
-                // formatted per area.
-                issueMemberships: {
-                  orderBy: { issueId: "asc" },
-                  take: 1,
-                  select: { issue: { select: { id: true, collectionAreaId: true } } },
-                },
-                // Whether the candidate is itself an umbrella — picking it would mean *this stamp,
-                // variant unknown*, which the row says exactly as the picker's does.
-                variants: { select: VARIANT_FLAG_SELECT },
-              },
-            },
-            // Who put the row there (#3181): the AI's rows carry their likelihood, reason and rank.
-            source: true,
-            rank: true,
-            likelihood: true,
-            reason: true,
-          },
-          // The AI's rows in its own order, then the collector's in the order they were added.
-          orderBy: [{ rank: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
-        },
-        // The tile's AI read (#3181), drawn on the dialog's shortlist: waiting, reading, done or why not.
-        aiSuggestion: {
-          select: {
-            status: true,
-            blockedReason: true,
-            trigger: true,
-            model: true,
-            costMicroUsd: true,
-            readout: true,
-            error: true,
-            queuedAt: true,
-            finishedAt: true,
-          },
-        },
+        ...TILE_AI_SELECT,
         item: {
           select: {
             id: true,
@@ -3308,20 +3371,7 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
       note: t.note,
       mark: tileMark(t),
       markedAt: tileMark(t) && t.markedAt ? t.markedAt.toISOString() : null,
-      candidates: t.candidates.map((c) => ({ ...toTileCandidate(c.stamp), ai: tileCandidateAi(c) })),
-      aiSuggestion: t.aiSuggestion
-        ? {
-            status: asAiSuggestionStatus(t.aiSuggestion.status),
-            blockedReason: t.aiSuggestion.blockedReason,
-            trigger: asAiSuggestionTrigger(t.aiSuggestion.trigger),
-            model: t.aiSuggestion.model,
-            costMicroUsd: t.aiSuggestion.costMicroUsd,
-            readout: t.aiSuggestion.readout,
-            error: t.aiSuggestion.error,
-            queuedAt: t.aiSuggestion.queuedAt.toISOString(),
-            finishedAt: t.aiSuggestion.finishedAt?.toISOString() ?? null,
-          }
-        : null,
+      ...tileAiFields(t.id, t),
       item: t.item
         ? {
             id: t.item.id,

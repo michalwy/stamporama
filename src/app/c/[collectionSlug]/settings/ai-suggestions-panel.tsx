@@ -23,7 +23,7 @@ import {
   formatUsd,
   parseLimitUsd,
 } from "@/lib/ai-suggestions/models";
-import { aiHitRate, aiSwitchStatusText } from "@/lib/ai-suggestions/status-text";
+import { aiHitRate, aiSwitchStatusText, aiTypicalReadText } from "@/lib/ai-suggestions/status-text";
 import { SettingsFieldCard, SettingsFieldGrid } from "./settings-field-grid";
 
 // Settings → System → AI suggestions (#3180; ADR-0089; the owner's approved mockup, section 4).
@@ -191,6 +191,8 @@ export function AiSuggestionsPanel({
   const model = AI_MODELS.find((m) => m.id === status.model) ?? AI_MODELS[0];
   const spent = status.thisMonth.spentMicroUsd;
   const thisMonthHits = aiHitRate(status.thisMonth);
+  /** What a read typically takes this month (#3191) — the time a press of *Suggest* waits. */
+  const typicalRead = aiTypicalReadText(status.thisMonth.typicalReadMs);
 
   const keyField = (
     <div style={{ display: "grid", gap: "0.5rem" }}>
@@ -422,6 +424,7 @@ export function AiSuggestionsPanel({
             <p style={{ margin: 0, fontSize: "0.9375rem", color: "var(--color-text-primary)" }}>
               {formatUsd(spent)} of {(status.monthlyLimitCents / 100).toFixed(2)} USD ·{" "}
               {status.thisMonth.tiles} {status.thisMonth.tiles === 1 ? "tile" : "tiles"}
+              {typicalRead && <> · {typicalRead}</>}
             </p>
             {/* **The hit rate** (#3182), measured on the collector's own picks: what says whether the
                 cheaper model is good enough. Only once a tile read this month has been identified. */}

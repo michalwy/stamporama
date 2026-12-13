@@ -25,9 +25,15 @@ export const MAX_AI_AREAS = 400;
  *  the photos of at most ten stamps leave for one tile. */
 export const AI_VIEW_STAMPS = 6;
 export const AI_VIEW_STAMPS_PER_TILE = 10;
+/** A search that finds this many stamps or fewer brings their catalogue pictures with it (#3191),
+ *  within the same allowance: the model would look at them next, and that look was a turn. */
+export const AI_SEARCH_PICTURES = 3;
 /** The longest edge of the tile's picture, and of a catalogue picture, sent to the model. */
 export const AI_TILE_EDGE = 800;
 export const AI_STAMP_EDGE = 300;
+/** Between the parts of an area's path — the separator the app prints everywhere. */
+const PATH_SEPARATOR = " › ";
+
 /** The longest a reason may be on the screen. */
 export const MAX_REASON_CHARS = 160;
 export const MAX_READOUT_CHARS = 300;
@@ -53,8 +59,10 @@ How to work:
 1. Read the picture: country, kind (postage, official, postage due, airmail, charity…), face value and currency, inscriptions, design, main colour, any overprint — and the likely years, from the design, the printing, the currency and the inscriptions. A measured size, when given, is the cut around the piece, so a little larger than the stamp.
 2. Search the collector's catalogue with search_catalogue: by an inscription or design word, a face value, a catalogue number, an area and a span of years. Only stamps a search or a browse returns exist; never invent a catalogue number.
 3. Many stamps, older ones above all, are catalogued only under an issue title that says nothing of the design. When a search by words finds nothing, or finds too many, browse the issues of the country in the likely years with browse_issues, look at the first stamps of the likely issues, and search an issue's name to see all of its stamps.
-4. Look at the catalogue pictures of the likely ones with view_stamps and compare them with the piece.
+4. Look at the catalogue pictures of the likely ones with view_stamps and compare them with the piece. A search that finds three stamps or fewer brings their pictures with it.
 5. Call submit_shortlist once, with at most five stamps, best first.
+
+Work in as few rounds as you can: every round is a wait for the collector. Make the calls that do not depend on each other together, in one turn — a search by an inscription beside a search by area and years, a search beside a browse — and look at every likely stamp in one view_stamps call.
 
 Rules for the shortlist:
 - Only stamps you were shown by search_catalogue or browse_issues, named by their ref.
@@ -74,7 +82,7 @@ export interface AiToolDefinition {
 export const SEARCH_TOOL: AiToolDefinition = {
   name: "search_catalogue",
   description:
-    "Search the collector's catalogue. Every argument narrows; give at least one. Answers up to 20 stamps, each with its ref (st 123), catalogue numbers, name, year, area and issue, and which stamp it is a variant of.",
+    "Search the collector's catalogue. Every argument narrows; give at least one. Answers up to 20 stamps, each with its ref (st 123), catalogue numbers, name, year, area and issue, and which stamp it is a variant of. When it finds three stamps or fewer, their catalogue pictures come with the answer.",
   input_schema: {
     type: "object",
     properties: {
@@ -225,22 +233,85 @@ export function checkShortlist(
   return { rows, readout, dropped };
 }
 
-/** The first message: the piece, and what the app knows about it. */
-export function tileIntroText(input: {
-  boxMm: { width: number; height: number } | null;
-  areas: readonly string[];
-}): string {
+/**
+ * The catalogue's areas, the first block of the first message (#3191). The same for every tile of a
+ * collection, so it ends in a cache breakpoint of its own and the provider serves it, with the
+ * instructions before it, from its cache from the second tile on.
+ */
+export function tileAreasText(areas: readonly string[]): string {
+  return areas.length > 0
+    ? `The catalogue's areas, each under the one it belongs to (name one as written or by its last part; an area takes in the areas under it): ${areas.join("; ")}.`
+    : "The catalogue has no areas.";
+}
+
+/** The rest of the first message: the piece, and what the app knows about it. */
+export function tileIntroText(input: { boxMm: { width: number; height: number } | null }): string {
   const lines = [
     "Here is the piece.",
     input.boxMm
       ? `Measured cut: about ${input.boxMm.width.toFixed(0)} × ${input.boxMm.height.toFixed(0)} mm (a little larger than the stamp).`
       : "No measured size.",
-    input.areas.length > 0
-      ? `The catalogue's areas, each under the one it belongs to (name one as written or by its last part; an area takes in the areas under it): ${input.areas.join("; ")}.`
-      : "The catalogue has no areas.",
     "Find which stamps of the catalogue it could be, then call submit_shortlist.",
   ];
   return lines.join("\n");
+}
+
+// ── What a read is doing (#3191) ─────────────────────────────────────────────────────────────────
+
+/** The line before the model has asked for anything: it is reading the picture. */
+export const READING_PICTURE_TEXT = "reading the picture…";
+const MAX_PROGRESS_CHARS = 140;
+
+function yearsText(from: unknown, to: unknown): string | null {
+  const a = Number.isInteger(from) ? (from as number) : null;
+  const b = Number.isInteger(to) ? (to as number) : null;
+  if (a !== null && b !== null) return a === b ? String(a) : `${a}–${b}`;
+  if (a !== null) return `from ${a}`;
+  if (b !== null) return `up to ${b}`;
+  return null;
+}
+
+/** An area as the model named it, by its last two parts: the country and the period, which is what
+ *  the collector reads it by. */
+function areaText(value: unknown): string | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  const parts = value
+    .split(/\s*(?:›|>)\s*/)
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+  return parts.slice(-2).join(PATH_SEPARATOR) || null;
+}
+
+/** One tool call as the collector reads it, or null for the answer itself. */
+function toolCallText(call: { name: string; input: unknown }): string | null {
+  const input = (call.input && typeof call.input === "object" ? call.input : {}) as Record<string, unknown>;
+  const where = [areaText(input.area), yearsText(input.year_from, input.year_to)].filter((p): p is string => p !== null).join(", ");
+  switch (call.name) {
+    case SEARCH_TOOL.name: {
+      const text = typeof input.text === "string" && input.text.trim() !== "" ? `“${clip(input.text, 30)}”` : null;
+      if (text) return where ? `searching ${text} in ${where}` : `searching ${text}`;
+      return where ? `searching ${where}` : "searching the catalogue";
+    }
+    case BROWSE_TOOL.name:
+      return where ? `browsing the issues of ${where}` : "browsing the issues";
+    case VIEW_TOOL.name: {
+      const n = Math.min(Array.isArray(input.refs) ? input.refs.length : 0, AI_VIEW_STAMPS);
+      return n > 0 ? `comparing ${n} catalogue ${n === 1 ? "picture" : "pictures"}` : "comparing catalogue pictures";
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * What a read is doing, from the calls the model just made (#3191): *searching “uhlan” in Poland ›
+ * Second Republic, 1919–1921; browsing the issues of Poland, 1919–1921…*. Calls made in one turn
+ * are joined, a repeat said once. Null when the turn asked for nothing to show.
+ */
+export function readProgressText(calls: readonly { name: string; input: unknown }[]): string | null {
+  const texts = [...new Set(calls.map(toolCallText).filter((t): t is string => t !== null))];
+  if (texts.length === 0) return null;
+  return `${clip(texts.join("; "), MAX_PROGRESS_CHARS - 1).replace(/…$/, "")}…`;
 }
 
 // ── Areas as paths (#3187) ───────────────────────────────────────────────────────────────────────
@@ -258,8 +329,6 @@ export interface AiAreaPath {
   /** `Europe › Poland › Second Republic` — the separator the app prints everywhere. */
   path: string;
 }
-
-const PATH_SEPARATOR = " › ";
 
 /**
  * Every area as its path from the root, in the catalogue's own order — a parent, then its children

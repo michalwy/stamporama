@@ -16,11 +16,12 @@ process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 import { prisma } from "../../src/lib/db";
 import { createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
-import { commitCut, listScans, uploadSheet } from "../../src/lib/scan-sheets";
+import { commitCut, listScans, tileAiReads, uploadSheet } from "../../src/lib/scan-sheets";
 import { addTileCandidate, discardTiles, parkTiles, removeTileCandidate, returnTilesToQueue } from "../../src/lib/scan-tiles";
 import type { Box } from "../../src/lib/scan-boxes";
 import { saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
 import { bumpTileSuggestion, requestTileSuggestions } from "../../src/lib/ai-suggestions/requests";
+import { clearReadProgress, readProgress, setReadProgress } from "../../src/lib/ai-suggestions/progress";
 import {
   claimNextSuggestion,
   requeueStalledSuggestions,
@@ -43,8 +44,13 @@ interface SentRequest {
     model: string;
     system: { type: string; text: string }[];
     tools: { name: string }[];
-    messages: { role: string; content: { type: string; text?: string; content?: unknown; source?: unknown }[] }[];
+    messages: {
+      role: string;
+      content: { type: string; text?: string; content?: unknown; source?: unknown; tool_use_id?: string; cache_control?: unknown }[];
+    }[];
   };
+  /** What `probe` said when the request was sent — what the read said it was doing (#3191). */
+  probed?: unknown;
 }
 let sent: SentRequest[] = [];
 
@@ -65,12 +71,15 @@ function message(content: unknown[], stopReason = "tool_use") {
 
 const toolUse = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
 
-/** Answer each request with the next of these, in order. */
-function stubProvider(answers: { status?: number; body: unknown; headers?: Record<string, string> }[]): void {
+/** Answer each request with the next of these, in order; `probe` is asked as each one is sent. */
+function stubProvider(
+  answers: { status?: number; body: unknown; headers?: Record<string, string> }[],
+  probe?: () => unknown
+): void {
   sent = [];
   let next = 0;
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-    sent.push({ body: JSON.parse(String(init?.body ?? "{}")) as SentRequest["body"] });
+    sent.push({ body: JSON.parse(String(init?.body ?? "{}")) as SentRequest["body"], probed: probe?.() });
     const answer = answers[Math.min(next++, answers.length - 1)];
     return new Response(JSON.stringify(answer.body), {
       status: answer.status ?? 200,
@@ -252,7 +261,11 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     );
     assert.match(first.system[0].text, /never invent a catalogue number/);
     assert.ok(first.messages[0].content.some((b) => b.type === "image"));
-    assert.match(String(first.messages[0].content[0].text), /Measured cut: about 5 × 8 mm/);
+    // The catalogue's areas open the first message in a block of their own, cached (#3191); the
+    // piece's own text after them.
+    assert.match(String(first.messages[0].content[0].text), /^The catalogue/);
+    assert.deepEqual(first.messages[0].content[0].cache_control, { type: "ephemeral" });
+    assert.match(String(first.messages[0].content[1].text), /Measured cut: about 5 × 8 mm/);
     // The search answered with the catalogue's own refs, and the look with what it has.
     assert.match(toolResults(sent[1]), new RegExp(`st ${umbrella.no}`));
     assert.match(toolResults(sent[1]), new RegExp(`variant of st ${umbrella.no}`));
@@ -419,6 +432,90 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     const read = await suggestion(tileIds[0]);
     assert.equal(read.status, "done");
     assert.match(read.readout ?? "", /1919–1920/);
+  });
+
+  it("follows a few tiles alone, with what each read is doing (#3191)", async () => {
+    // Tile 0 was read; tiles 1 and 2 still wait in the card's queue.
+    setReadProgress(tileIds[1], "searching “uhlan”…");
+    setReadProgress(tileIds[0], "a line left behind");
+    try {
+      const { tiles } = await tileAiReads(userId, { purchaseId }, [tileIds[0], tileIds[1], tileIds[1], "not-a-tile"]);
+      assert.deepEqual(tiles.map((t) => t.id).sort(), [tileIds[0], tileIds[1]].sort());
+      const waiting = tiles.find((t) => t.id === tileIds[1])!;
+      assert.equal(waiting.aiSuggestion?.status, "queued");
+      assert.equal(waiting.aiSuggestion?.progress, "searching “uhlan”…");
+      const read = tiles.find((t) => t.id === tileIds[0])!;
+      assert.equal(read.aiSuggestion?.status, "done");
+      assert.equal(read.aiSuggestion?.progress, null, "a read that ended says nothing of what it is doing");
+      // The same answer the order's own read gives for those tiles.
+      const all = (await listScans(userId, { purchaseId })).batches.flatMap((b) => b.tiles);
+      for (const t of tiles) {
+        const same = all.find((x) => x.id === t.id)!;
+        assert.deepEqual(t.candidates, same.candidates);
+        assert.deepEqual(t.aiSuggestion, same.aiSuggestion);
+      }
+      assert.deepEqual(await tileAiReads(userId, { purchaseId }, []), { tiles: [] });
+      await assert.rejects(tileAiReads("nobody", { purchaseId }, [tileIds[0]]));
+    } finally {
+      clearReadProgress(tileIds[0]);
+      clearReadProgress(tileIds[1]);
+    }
+  });
+
+  it("keeps a slot for an asked tile, answers a turn's calls side by side, and says what the read is doing (#3191)", async () => {
+    // The slot kept for asked tiles takes nothing of the card's queue.
+    assert.equal(await claimNextSuggestion(new Date(), collectionId, 10), null);
+    await requestTileSuggestions(userId, [tileIds[0]]);
+    const row = await claimNextSuggestion(new Date(), collectionId, 10);
+    assert.equal(row?.tileId, tileIds[0]);
+
+    stubProvider(
+      [
+        {
+          body: message([
+            toolUse("s1", "search_catalogue", { text: "Mi 301" }),
+            toolUse("b1", "browse_issues", { area: "Poland", year_from: 1919, year_to: 1921 }),
+          ]),
+        },
+        {
+          body: message([
+            toolUse("s2", "submit_shortlist", {
+              reads: "A bird.",
+              candidates: [{ ref: `st ${other.no}`, likelihood: "most_likely", reason: "Mi 301." }],
+            }),
+          ]),
+        },
+      ],
+      () => readProgress(tileIds[0])
+    );
+    await runSuggestion(row!);
+    // A search and a browse in one turn: both answered in the next request, in the model's order.
+    assert.equal(sent.length, 2);
+    const results = sent[1].body.messages.at(-1)!.content.filter((b) => b.type === "tool_result");
+    assert.deepEqual(
+      results.map((b) => b.tool_use_id),
+      ["s1", "b1"]
+    );
+    // The search found one stamp, so its picture came with it — here, that it has none.
+    const search = JSON.stringify(results[0].content);
+    assert.match(search, new RegExp(`st ${other.no}`));
+    assert.match(search, /Its catalogue picture:/);
+    assert.match(search, /no catalogue picture/);
+    assert.match(JSON.stringify(results[1].content), /#9806/);
+
+    // What the read said it was doing as each request went out, and nothing once it was done.
+    assert.deepEqual(
+      sent.map((r) => r.probed),
+      ["reading the picture…", "searching “Mi 301”; browsing the issues of Poland, 1919–1921…"]
+    );
+    assert.equal(readProgress(tileIds[0]), null);
+
+    // Its requests and its time on the ledger.
+    const usage = await prisma.aiUsage.findFirstOrThrow({ where: { tileId: tileIds[0] }, orderBy: { createdAt: "desc" } });
+    assert.equal(usage.turns, 2);
+    assert.ok(usage.durationMs !== null && usage.durationMs >= 0);
+    assert.equal((await suggestion(tileIds[0])).status, "done");
+    assert.ok((await shortlist(tileIds[0])).some((r) => r.stampId === other.id && r.source === "ai"));
   });
 
   it("refuses a suggestion for someone else's tile", async () => {

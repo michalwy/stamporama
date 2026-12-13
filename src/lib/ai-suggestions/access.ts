@@ -104,6 +104,9 @@ export async function recordAiUsage(
     /** The cost when the caller summed it request by request — a tile read is several requests, and
      *  each one is priced on its own prompt's size, so the sum of the tokens would misprice it. */
     costMicroUsd?: number;
+    /** A tile read's requests, and how long it took from the first to the answer (#3191). */
+    turns?: number;
+    durationMs?: number;
   }
 ): Promise<number> {
   const costMicroUsd = input.costMicroUsd ?? requestCostMicroUsd(input.model, input.usage);
@@ -118,6 +121,8 @@ export async function recordAiUsage(
       cacheWriteTokens: input.usage.cacheWriteTokens,
       costMicroUsd,
       tileId: input.tileId ?? null,
+      turns: input.turns ?? null,
+      durationMs: input.durationMs ?? null,
     },
   });
   return costMicroUsd;

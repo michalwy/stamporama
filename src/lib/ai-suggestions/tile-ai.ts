@@ -97,6 +97,9 @@ export interface TileAiRead {
   error: string | null;
   queuedAt: string;
   finishedAt: string | null;
+  /** While it is being read (#3191), what the read is doing right now — *searching “uhlan” in
+   *  Poland, 1919–1921…* — from the worker's own process; absent otherwise. */
+  progress?: string | null;
 }
 
 /** What the tile dialog's shortlist says about the AI (#3181), beside the rows themselves. */
@@ -105,7 +108,8 @@ export type AiShortlistState =
   | { kind: "none" }
   /** Never read: *✦ Suggest what it could be*. */
   | { kind: "offer" }
-  | { kind: "reading" }
+  /** Waiting or being read, with what the read is doing when the worker has said (#3191). */
+  | { kind: "reading"; progress?: string }
   /** Read: the quiet line under the AI rows, and *Suggest again*. */
   | { kind: "done"; meta: string }
   | { kind: "nothing"; readout: string | null; meta: string }
@@ -130,7 +134,7 @@ export function aiShortlistState(input: {
   if (tiles.length > 1) return tiles.some(reading) ? { kind: "reading" } : { kind: "offer" };
   const read = tiles[0].aiSuggestion;
   if (!read || read.status === "skipped") return { kind: "offer" };
-  if (reading(tiles[0])) return { kind: "reading" };
+  if (reading(tiles[0])) return read.progress ? { kind: "reading", progress: read.progress } : { kind: "reading" };
   const meta = () =>
     aiSuggestedByLine({
       model: read.model,

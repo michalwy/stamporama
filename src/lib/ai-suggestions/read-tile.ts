@@ -14,6 +14,7 @@ import { NO_TOKENS, addTokenUsage, requestCostMicroUsd, type AiTokenUsage } from
 import {
   AI_BROWSE_ISSUES,
   AI_BROWSE_STAMPS_PER_ISSUE,
+  AI_SEARCH_PICTURES,
   AI_SEARCH_ROWS,
   AI_STAMP_EDGE,
   AI_SYSTEM_PROMPT,
@@ -25,6 +26,7 @@ import {
   LAST_TURN_TEXT,
   MAX_AI_AREAS,
   MAX_AI_TURNS,
+  READING_PICTURE_TEXT,
   SEARCH_TOOL,
   SUBMIT_TOOL,
   VIEW_TOOL,
@@ -33,7 +35,9 @@ import {
   checkShortlist,
   maxTileCostMicroUsd,
   normalizeRef,
+  readProgressText,
   resolveAreaPath,
+  tileAreasText,
   tileIntroText,
   type AiAreaPath,
   type AiShortlistRow,
@@ -157,7 +161,18 @@ async function runSearch(state: ReadState, input: Record<string, unknown>): Prom
     lines.push(`${page.total} stamps match; these are the first ${page.items.length}. Narrow the search for the others.`);
   }
   if (hidden > 0) lines.push(`${hidden} the collector ruled out for this piece are left out.`);
-  return lines.join("\n");
+
+  // A narrow search brings its stamps' pictures (#3191): the look the model would ask for next,
+  // without a turn of its own. Only stamps not yet seen, and only while the tile's allowance lasts.
+  if (rows.length > AI_SEARCH_PICTURES) return lines.join("\n");
+  const { shown } = reservePictures(
+    state,
+    rows.map((row) => ({ ref: `st ${row.stampNo}`, stampId: row.stampId })),
+    { freshOnly: true }
+  );
+  if (shown.length === 0) return lines.join("\n");
+  lines.push(shown.length === 1 ? "Its catalogue picture:" : "Their catalogue pictures:");
+  return [{ type: "text", text: lines.join("\n") }, ...(await picturesOf(state, shown))];
 }
 
 /** An area as the model named it — a path from the list, or its last part — as the operations take
@@ -223,38 +238,37 @@ async function runBrowse(state: ReadState, input: Record<string, unknown>): Prom
   return lines.join("\n");
 }
 
-async function runView(state: ReadState, input: Record<string, unknown>): Promise<Anthropic.ToolResultBlockParam["content"]> {
-  const refs = Array.isArray(input.refs) ? input.refs.filter((r): r is string => typeof r === "string") : [];
-  const known: { ref: string; stampId: string }[] = [];
-  const unknown: string[] = [];
-  for (const ref of refs) {
-    const stampId = state.seen.get(normalizeRef(ref));
-    if (stampId && !known.some((k) => k.stampId === stampId)) known.push({ ref, stampId });
-    else if (!stampId) unknown.push(ref);
-  }
-  const content: (Anthropic.TextBlockParam | Anthropic.ImageBlockParam)[] = [];
-  if (unknown.length > 0) {
-    content.push({ type: "text", text: `Not from a search, so not shown: ${unknown.join(", ")}.` });
-  }
-  // A stamp already looked at is shown again without counting twice; a new one only while the
-  // tile's allowance lasts.
+interface PictureRef {
+  ref: string;
+  stampId: string;
+}
+
+/**
+ * Take room for these stamps' pictures against the tile's allowance (#3181: at most ten stamps'
+ * photos leave for one piece). A stamp already looked at is shown again without counting twice, a
+ * new one only while the allowance lasts; at most one look's worth at once. **Synchronous**, so
+ * calls answered side by side (#3191) never pass the allowance between them.
+ */
+function reservePictures(
+  state: ReadState,
+  wanted: readonly PictureRef[],
+  options: { freshOnly?: boolean } = {}
+): { shown: PictureRef[]; room: number } {
   const room = Math.max(0, AI_VIEW_STAMPS_PER_TILE - state.viewed.size);
-  const fresh = known.filter((k) => !state.viewed.has(k.stampId)).slice(0, room);
-  const shown = known.filter((k) => state.viewed.has(k.stampId) || fresh.includes(k)).slice(0, AI_VIEW_STAMPS);
-  if (known.length > shown.length) {
-    content.push({
-      type: "text",
-      text:
-        room === 0
-          ? `You have looked at the ${AI_VIEW_STAMPS_PER_TILE} stamps one piece allows. Answer from what you have seen.`
-          : `One look shows at most ${AI_VIEW_STAMPS} stamps; the rest were left out.`,
-    });
-  }
+  const fresh = wanted.filter((k) => !state.viewed.has(k.stampId)).slice(0, room);
+  const shown = (options.freshOnly ? fresh : wanted.filter((k) => state.viewed.has(k.stampId) || fresh.includes(k))).slice(
+    0,
+    AI_VIEW_STAMPS
+  );
   for (const k of shown) state.viewed.add(k.stampId);
-  if (shown.length === 0) {
-    if (content.length === 0) content.push({ type: "text", text: "Name the stamps to look at by their ref." });
-    return content;
-  }
+  return { shown, room };
+}
+
+/** The catalogue pictures of stamps already reserved, each under its ref. */
+async function picturesOf(
+  state: ReadState,
+  shown: readonly PictureRef[]
+): Promise<(Anthropic.TextBlockParam | Anthropic.ImageBlockParam)[]> {
   let answer: unknown;
   try {
     answer = await getStampImagesOperation.handler(state.context, {
@@ -262,10 +276,10 @@ async function runView(state: ReadState, input: Record<string, unknown>): Promis
       max_edge: AI_STAMP_EDGE,
     });
   } catch (err) {
-    content.push({ type: "text", text: refusalText(err) });
-    return content;
+    return [{ type: "text", text: refusalText(err) }];
   }
-  if (!(answer instanceof ImageAnswer)) return [...content, { type: "text", text: "No pictures." }];
+  if (!(answer instanceof ImageAnswer)) return [{ type: "text", text: "No pictures." }];
+  const content: (Anthropic.TextBlockParam | Anthropic.ImageBlockParam)[] = [];
   const stamps = (answer.caption.stamps ?? []) as { picture?: boolean }[];
   let next = 0;
   stamps.forEach((stamp, i) => {
@@ -285,6 +299,51 @@ async function runView(state: ReadState, input: Record<string, unknown>): Promis
   return content;
 }
 
+async function runView(state: ReadState, input: Record<string, unknown>): Promise<Anthropic.ToolResultBlockParam["content"]> {
+  const refs = Array.isArray(input.refs) ? input.refs.filter((r): r is string => typeof r === "string") : [];
+  const known: PictureRef[] = [];
+  const unknown: string[] = [];
+  for (const ref of refs) {
+    const stampId = state.seen.get(normalizeRef(ref));
+    if (stampId && !known.some((k) => k.stampId === stampId)) known.push({ ref, stampId });
+    else if (!stampId) unknown.push(ref);
+  }
+  const content: (Anthropic.TextBlockParam | Anthropic.ImageBlockParam)[] = [];
+  if (unknown.length > 0) {
+    content.push({ type: "text", text: `Not from a search, so not shown: ${unknown.join(", ")}.` });
+  }
+  const { shown, room } = reservePictures(state, known);
+  if (known.length > shown.length) {
+    content.push({
+      type: "text",
+      text:
+        room === 0
+          ? `You have looked at the ${AI_VIEW_STAMPS_PER_TILE} stamps one piece allows. Answer from what you have seen.`
+          : `One look shows at most ${AI_VIEW_STAMPS} stamps; the rest were left out.`,
+    });
+  }
+  if (shown.length === 0) {
+    if (content.length === 0) content.push({ type: "text", text: "Name the stamps to look at by their ref." });
+    return content;
+  }
+  return [...content, ...(await picturesOf(state, shown))];
+}
+
+/** Answer one tool call. */
+function runTool(state: ReadState, use: Anthropic.ToolUseBlock): Promise<Anthropic.ToolResultBlockParam["content"]> {
+  const args = (use.input && typeof use.input === "object" ? use.input : {}) as Record<string, unknown>;
+  switch (use.name) {
+    case SEARCH_TOOL.name:
+      return runSearch(state, args);
+    case BROWSE_TOOL.name:
+      return runBrowse(state, args);
+    case VIEW_TOOL.name:
+      return runView(state, args);
+    default:
+      return Promise.resolve(`There is no tool called ${use.name}.`);
+  }
+}
+
 /**
  * Read one tile. Never throws for the provider: a failed request comes back as `error`, with the
  * tokens spent before it, so the ledger is right whatever happened.
@@ -295,8 +354,14 @@ export async function readTile(input: {
   context: OperationContext;
   tileId: string;
   ruledOut: ReadonlySet<string>;
+  /** Told what the read is doing as it goes (#3191) — the line the tile dialog shows. */
+  onProgress?: (text: string) => void;
 }): Promise<TileRead> {
   const { client, model } = input;
+  const progress = (text: string | null) => {
+    if (text) input.onProgress?.(text);
+  };
+  progress(READING_PICTURE_TEXT);
   const areas = await areaPaths(input.context.collectionId);
   const state: ReadState = { context: input.context, areas, seen: new Map(), ruledOut: input.ruledOut, viewed: new Set() };
 
@@ -312,7 +377,9 @@ export async function readTile(input: {
   const boxMm = (tileAnswer.caption.boxMm ?? null) as { width: number; height: number } | null;
 
   // The instructions (and the tools before them) are the same for every tile, so they end in a cache
-  // breakpoint; the top-level one caches each turn of this tile's conversation for the next turn.
+  // breakpoint; so do the catalogue's areas, the same for every tile of the collection (#3191), which
+  // open the first message ahead of what is this tile's own. The top-level breakpoint caches each turn
+  // of this tile's conversation for the next turn. Three of the four a request may carry.
   const system: Anthropic.TextBlockParam[] = [
     { type: "text", text: AI_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
   ];
@@ -321,7 +388,8 @@ export async function readTile(input: {
     {
       role: "user",
       content: [
-        { type: "text", text: tileIntroText({ boxMm, areas: areas.map((a) => a.path) }) },
+        { type: "text", text: tileAreasText(areas.map((a) => a.path)), cache_control: { type: "ephemeral" } },
+        { type: "text", text: tileIntroText({ boxMm }) },
         {
           type: "image",
           source: { type: "base64", media_type: picture.mimeType as Anthropic.Base64ImageSource["media_type"], data: picture.data },
@@ -364,21 +432,16 @@ export async function readTile(input: {
     if (turn === MAX_AI_TURNS) break;
     if (costMicroUsd >= maxTileCostMicroUsd(model)) return done({ kind: "no_answer", why: "cost" });
 
-    // Every block back as it came — thinking included — and every tool call answered.
+    // Every block back as it came — thinking included — and every tool call answered, the calls of
+    // one turn side by side (#3191): each is a read of the database, and none waits on another.
     messages.push({ role: "assistant", content: response.content });
-    const reply: Anthropic.ContentBlockParam[] = [];
-    for (const use of uses) {
-      const args = (use.input && typeof use.input === "object" ? use.input : {}) as Record<string, unknown>;
-      const content =
-        use.name === SEARCH_TOOL.name
-          ? await runSearch(state, args)
-          : use.name === BROWSE_TOOL.name
-            ? await runBrowse(state, args)
-            : use.name === VIEW_TOOL.name
-              ? await runView(state, args)
-              : `There is no tool called ${use.name}.`;
-      reply.push({ type: "tool_result", tool_use_id: use.id, content });
-    }
+    progress(readProgressText(uses));
+    const answers = await Promise.all(uses.map((use) => runTool(state, use)));
+    const reply: Anthropic.ContentBlockParam[] = uses.map((use, i) => ({
+      type: "tool_result",
+      tool_use_id: use.id,
+      content: answers[i],
+    }));
     if (uses.length === 0) reply.push({ type: "text", text: "Answer with submit_shortlist." });
     if (turn === MAX_AI_TURNS - 1) reply.push({ type: "text", text: LAST_TURN_TEXT });
     messages.push({ role: "user", content: reply });

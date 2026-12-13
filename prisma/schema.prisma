@@ -2532,6 +2532,11 @@ model AiUsage {
    * `missed`; null until the tile is identified, and on a read that was not the tile's last. On the
    * ledger rather than the tile's read, so the hit rate outlives the card scans being deleted. */
   outcome      String?
+  /** A tile read's requests to the model, and how long it took from its first request to its
+   * answer, in milliseconds (#3191): what Settings' *typical read* is the median of. Null on a check,
+   * and on reads made before they were kept. */
+  turns        Int?
+  durationMs   Int?
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   tile       ScanTile?  @relation(fields: [tileId], references: [id], onDelete: SetNull)

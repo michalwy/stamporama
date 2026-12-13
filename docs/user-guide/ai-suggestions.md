@@ -40,8 +40,8 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
 - **Monthly limit** — in US dollars, 5.00 to start. It is checked before every tile: when this
   month's spend reaches it, suggestions pause until the 1st of the next month or until you raise it.
   Months are calendar months in UTC.
-- **This month** — what has been spent against the limit and how many tiles were read, with earlier
-  months below. Once you have identified some of the tiles read that month, it also says how the AI
+- **This month** — what has been spent against the limit and how many tiles were read, and how long a
+  read typically takes (*a read takes about 6.4 s*), with earlier months below. Once you have identified some of the tiles read that month, it also says how the AI
   did on your own picks: *the first suggestion was right on 551 of 598 identified tiles (92%), the
   right stamp was on the list on 587 (98%)*. The *First right* column gives the same first figure
   for earlier months. This is what tells you whether the cheaper model is good enough.
@@ -78,7 +78,10 @@ shade), the main stamp comes first; on a cover, the stamp of the lowest value.
 What you may see instead:
 
 - **✦ It could be — reading this tile…** — you opened a tile the AI has not got to yet. It is read
-  next, ahead of the rest of the card, and the rows appear within seconds.
+  next, ahead of the rest of the card (even while a whole card is being read), and the rows appear
+  within seconds. While it reads, the line says what it is doing — *reading the picture…*,
+  *searching “uhlan” in Poland, 1919–1921…*, *browsing the issues of Poland…*, *comparing 4
+  catalogue pictures…* — and the rows appear the moment it is done.
 - **✦ Suggest what it could be** — a tile that was never read: an older card cut before suggestions
   were on, or every tile when *When* is *Only when I press Suggest*.
 - **No stamp in your catalogue fits** — with what the AI read off the piece and its likely years, so

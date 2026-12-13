@@ -1,7 +1,8 @@
 import "server-only";
 import { prisma } from "../db";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./access";
-import { setAiSuggestionKick } from "./queue";
+import { clearReadProgress, setReadProgress } from "./progress";
+import { ASKED_PRIORITY, setAiSuggestionKick } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
 import { MAX_ATTEMPTS, RETRY_AFTER_MS, type AiBlockedReason, type AiShortlistRow } from "./shortlist-rules";
 
@@ -12,7 +13,8 @@ import { MAX_ATTEMPTS, RETRY_AFTER_MS, type AiBlockedReason, type AiShortlistRow
  * process started from `instrumentation-node.ts`, and a `kick` so a card's tiles start the moment
  * they are queued. **Four tiles at once**: a read is mostly waiting on the provider, not work here,
  * and four keeps a card of forty to a minute or two without asking the provider for more than an
- * ordinary account allows.
+ * ordinary account allows. **And one more, kept for a tile the collector asked about** (#3191): a
+ * press of *Suggest* never waits behind a card being read.
  *
  * Crash safety comes from the queue: a read left `running` by a restart is queued again at boot,
  * and applying a read replaces the tile's AI rows, so reading a tile twice never lists it twice.
@@ -22,6 +24,8 @@ const POLL_INTERVAL_MS = 3_000;
 /** Paused tiles are looked at this often: what unpauses them is a setting changed or a new month. */
 const RESUME_INTERVAL_MS = 30_000;
 const CONCURRENCY = 4;
+/** Slots beyond those, taken only by a tile the collector asked about (#3191). */
+const ASKED_SLOTS = 1;
 
 interface WorkerState {
   running: number;
@@ -48,7 +52,9 @@ export async function claimNextSuggestion(
   now = new Date(),
   /** One collection's queue only — the integration suites', which share one database and run side
    *  by side. The worker takes the next tile of every collection. */
-  collectionId?: string
+  collectionId?: string,
+  /** Only a tile of at least this priority — what the slot kept for asked tiles takes (#3191). */
+  minPriority?: number
 ): Promise<ClaimedRow | null> {
   for (;;) {
     const next = await prisma.scanTileSuggestion.findFirst({
@@ -56,6 +62,7 @@ export async function claimNextSuggestion(
         status: "queued",
         OR: [{ notBefore: null }, { notBefore: { lte: now } }],
         ...(collectionId ? { collectionId } : {}),
+        ...(minPriority !== undefined ? { priority: { gte: minPriority } } : {}),
       },
       orderBy: [{ priority: "desc" }, { queuedAt: "asc" }],
       select: { tileId: true, collectionId: true, trigger: true, attempts: true },
@@ -152,6 +159,14 @@ const NO_ANSWER_TEXT: Record<"turns" | "cost" | "refusal" | "cut_short", string>
 
 /** Read one claimed tile and record what came of it. Never throws for a tile's own trouble. */
 export async function runSuggestion(row: ClaimedRow): Promise<void> {
+  try {
+    await readAndRecord(row);
+  } finally {
+    clearReadProgress(row.tileId);
+  }
+}
+
+async function readAndRecord(row: ClaimedRow): Promise<void> {
   const access = await openAiAccess(row.collectionId, "suggest");
   if (!access.ok) {
     await finish(row.tileId, { status: "paused", blockedReason: access.reason });
@@ -172,6 +187,7 @@ export async function runSuggestion(row: ClaimedRow): Promise<void> {
   );
 
   let read: TileRead;
+  const started = Date.now();
   try {
     read = await readTile({
       client: access.client,
@@ -179,12 +195,19 @@ export async function runSuggestion(row: ClaimedRow): Promise<void> {
       context: { ownerId: tile.collection.ownerId, collectionId: row.collectionId },
       tileId: row.tileId,
       ruledOut,
+      onProgress: (text) => setReadProgress(row.tileId, text),
     });
   } catch (err) {
     console.error(`[ai-suggestions] reading tile ${row.tileId} failed`, err);
     await finish(row.tileId, { status: "failed", error: "The tile's picture could not be read." });
     return;
   }
+  // How long the read took, from its first request to its answer, and in how many requests (#3191):
+  // on the ledger, so Settings can say what a read typically takes, and in the log.
+  const durationMs = Date.now() - started;
+  console.log(
+    `[ai-suggestions] tile ${row.tileId}: ${read.result.kind}, ${read.turns} ${read.turns === 1 ? "turn" : "turns"}, ${(durationMs / 1000).toFixed(1)} s`
+  );
 
   if (read.turns > 0) {
     await recordAiUsage(row.collectionId, {
@@ -193,6 +216,8 @@ export async function runSuggestion(row: ClaimedRow): Promise<void> {
       usage: read.usage,
       tileId: row.tileId,
       costMicroUsd: read.costMicroUsd,
+      turns: read.turns,
+      durationMs,
     });
   }
   const spent = { model: access.model, costMicroUsd: read.costMicroUsd };
@@ -243,14 +268,20 @@ export async function requeueStalledSuggestions(): Promise<number> {
   return r.count;
 }
 
-/** Fill the free slots with claimed tiles; each slot takes the next tile when its own is read. */
+/**
+ * Fill the free slots with claimed tiles; each slot takes the next tile when its own is read. The
+ * ordinary slots take any tile, the highest priority first; the one past them takes only a tile the
+ * collector asked about (#3191), so a card of forty being read never keeps a press of *Suggest*
+ * waiting for a slot.
+ */
 async function drain(): Promise<void> {
   const s = state();
-  while (s.running < CONCURRENCY) {
+  while (s.running < CONCURRENCY + ASKED_SLOTS) {
+    const askedOnly = s.running >= CONCURRENCY;
     let row: ClaimedRow | null;
     s.running += 1;
     try {
-      row = await claimNextSuggestion();
+      row = await claimNextSuggestion(new Date(), undefined, askedOnly ? ASKED_PRIORITY : undefined);
     } catch (err) {
       s.running -= 1;
       console.error("[ai-suggestions] claiming the next tile failed", err);

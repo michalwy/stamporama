@@ -54,3 +54,19 @@ export function aiHitRate(m: { identified: number; firstRight: number; onList: n
   const pct = (n: number) => `${Math.round((100 * n) / m.identified)}%`;
   return { ...m, firstPct: pct(m.firstRight), onListPct: pct(m.onList) };
 }
+
+/** The middle of a month's read times (#3191), in whole milliseconds; null for none. */
+export function medianMs(durations: readonly number[]): number | null {
+  if (durations.length === 0) return null;
+  const sorted = [...durations].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return Math.round(sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+/** A month's typical read as the page prints it (#3191): `a read takes about 6.4 s`, whole seconds
+ *  from ten up; null before any read's time was kept. */
+export function aiTypicalReadText(ms: number | null): string | null {
+  if (ms === null) return null;
+  const s = ms / 1000;
+  return `a read takes about ${s < 10 ? s.toFixed(1) : Math.round(s)} s`;
+}
