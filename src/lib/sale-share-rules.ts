@@ -208,6 +208,21 @@ export function formatSaleChoiceCountdown(msLeft: number, language?: string | nu
 }
 
 /**
+ * When the buyer's choice closes, as the *Time left to choose* box writes it: the weekday and the
+ * day, then the time apart, joined by a comma (*Thursday, December 17, 2026, 1:39 AM*; #2910, #3157).
+ * Run together, as `dateStyle` + `timeStyle` give them in several languages, the time reads like part
+ * of the date. In `timeZone`, the runtime's own when left out (the buyer's browser once hydrated).
+ */
+export function formatSaleChoiceDeadline(closesAt: number, language: string, timeZone?: string): string {
+  const zone = timeZone ? { timeZone } : {};
+  const at = new Date(closesAt);
+  return `${new Intl.DateTimeFormat(language, { dateStyle: "full", ...zone }).format(at)}, ${new Intl.DateTimeFormat(
+    language,
+    { timeStyle: "short", ...zone }
+  ).format(at)}`;
+}
+
+/**
  * What one option is called on the buyer's page: its copies' own numbers, `#1234`, as the seller
  * sees them in the app (#2772), so a buyer can name the copy they mean in a question. A set of
  * several copies lists each, in the set's order.

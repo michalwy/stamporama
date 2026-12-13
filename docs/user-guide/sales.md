@@ -781,8 +781,8 @@ page's own *send a message* link.
 language of the copy-choice page has its own field; one left empty uses the built-in text, which the
 field shows greyed, and **Use the built-in text** brings a language back to it. A text is saved when
 you leave its field. Three placeholders are filled in when the message is written: `{link}` — the
-page's address; `{expires}` — when the link expires, written in the buyer's language (as the page's
-own countdown writes it, in your time zone), empty for a link without an expiry; and `{buyer}` — the
+page's address; `{expires}` — when the link expires, written in the buyer's language (the date and
+the time, without the weekday the page's own countdown adds, in your time zone), empty for a link without an expiry; and `{buyer}` — the
 buyer's name, empty when the sale has no buyer contact. Anything else in braces stays as you typed it,
 and the field warns about it. The message uses the expiry the link has **as saved** — an expiry typed
 into the dialog and not saved yet is not in it. A language the page has no words in uses your English
@@ -893,8 +893,8 @@ sides; measuring is for a mouse.
   one ([Platforms](platforms.md)). The longer explanations are behind each field's ⓘ.
 - **An expiry date gives the buyer a deadline, not a dead link.** While the choice is open, the
   buyer's page shows a *Time left to choose* box under the intro, with a quiet clock counting down every
-  second and a line saying until when the choice can be changed, with the date and time in the buyer's
-  own time zone. You pick the date and the time
+  second and a line saying until when the choice can be changed, with the weekday, the date and the time
+  in the buyer's own time zone. You pick the date and the time
   in your own time zone, and the choice closes at exactly that moment (a link saved before times
   could be picked keeps closing at the end of its day, UTC). When the clock runs out the page refreshes itself and the choice is locked,
   exactly as if you had locked it: the link still opens, the buyer still sees the copies they picked

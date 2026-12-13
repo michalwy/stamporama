@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/app/icons";
-import { formatSaleChoiceCountdown } from "@/lib/sale-share-rules";
+import { formatSaleChoiceCountdown, formatSaleChoiceDeadline } from "@/lib/sale-share-rules";
 import type { SaleShareLabels } from "@/lib/sale-share-labels";
 
 // **How long the buyer has left** (#2886). Shown while the choice is open and the seller gave the
@@ -67,12 +67,8 @@ export function ChoiceCountdown({
     return () => window.clearInterval(retry);
   }, [runOut, router]);
 
-  // The day and the time apart, joined by a comma (*10 grudnia 2026, 15:00*, #2910): run together, as
-  // `dateStyle` + `timeStyle` give them in several languages, the time reads like part of the date.
-  const zone = local ? {} : { timeZone: "UTC" };
-  const date = `${new Intl.DateTimeFormat(language, { dateStyle: "long", ...zone }).format(
-    new Date(closes)
-  )}, ${new Intl.DateTimeFormat(language, { timeStyle: "short", ...zone }).format(new Date(closes))}`;
+  // The first render in UTC, as the server draws it; the buyer's own zone once hydrated.
+  const date = formatSaleChoiceDeadline(closes, language, local ? undefined : "UTC");
 
   return (
     <div className="ss-countdown" role="timer" aria-live="off">
