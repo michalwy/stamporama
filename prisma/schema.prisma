@@ -260,6 +260,7 @@ model Collection {
   // AI suggestions for card-scan tiles (#3180; ADR-0089): the switch, the sealed key, the limit.
   aiSuggestionSettings AiSuggestionSettings?
   aiUsage              AiUsage[]
+  scanTileSuggestions  ScanTileSuggestion[]
   allegroConnection AllegroConnection?
   allegroSyncState  AllegroSyncState?
   allegroOrders     AllegroOrder[]
@@ -2527,6 +2528,10 @@ model AiUsage {
   costMicroUsd Int
   /** The tile read, for a suggestion. `SetNull`: money spent stays spent when the tile goes. */
   tileId       String?
+  /** How the collector's identification compared with this read (#3182): `first`, `listed` or
+   * `missed`; null until the tile is identified, and on a read that was not the tile's last. On the
+   * ledger rather than the tile's read, so the hit rate outlives the card scans being deleted. */
+  outcome      String?
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   tile       ScanTile?  @relation(fields: [tileId], references: [id], onDelete: SetNull)
@@ -3871,6 +3876,7 @@ model Stamp {
   photos             Photo[]
   translations       StampTranslation[]
   tileCandidates     ScanTileCandidate[]
+  tileRuledOut       ScanTileRuledOut[]
   /** Offers that hold this stamp as an umbrella and were told by hand which variant to list it
    *  under, and offers that named this stamp as that variant. See {@link OfferListedVariant}. */
   listedVariantUmbrellas OfferListedVariant[] @relation("OfferListedVariantUmbrella")
@@ -4945,6 +4951,9 @@ model ScanTile {
   candidates ScanTileCandidate[]
   /** What reading this tile with AI cost (#3180), kept when the tile goes. */
   aiUsage    AiUsage[]
+  /** The tile's AI read (#3181), and the stamps the collector ruled out for it. */
+  aiSuggestion ScanTileSuggestion?
+  ruledOut     ScanTileRuledOut[]
   /** The faults marked on the tile before it is identified (#1558) — the third part of the mark
    * above, and seeding the identification dialogs the same way. */
   markFaults ScanTileFault[]
@@ -5023,6 +5032,15 @@ model ScanTileCandidate {
   tileId    String
   stampId   String
   createdAt DateTime @default(now())
+  /** Who put it on the list (#3181): `manual` (the collector, or the assistant through the agent
+   * API, as before) or `ai` (the in-app AI suggestion). Only `ai` rows are replaced by a new read. */
+  source     String  @default("manual")
+  /** The AI's order, best first; null on a row the collector added. */
+  rank       Int?
+  /** The AI's word for how sure it is: `most_likely`, `possible` or `less_likely`. */
+  likelihood String?
+  /** The AI's one line on what it saw. */
+  reason     String?
 
   tile  ScanTile @relation(fields: [tileId], references: [id], onDelete: Cascade)
   /** `Cascade`: a stamp that has been deleted is no longer one of the possibilities, and a
@@ -5034,6 +5052,59 @@ model ScanTileCandidate {
   @@id([tileId, stampId])
   @@index([stampId])
   @@map("scan_tile_candidate")
+}
+
+// A tile's AI read (#3181; ADR-0089): the queue row the worker claims and the state the tile dialog
+// shows — queued, reading, done, nothing fits, failed, paused (and why), or skipped because the tile
+// was no longer open when its turn came. One per tile; a new read (Suggest again) reuses it.
+model ScanTileSuggestion {
+  tileId       String   @id
+  collectionId String
+  /** `queued`, `running`, `done`, `nothing`, `failed`, `paused` or `skipped`. */
+  status       String   @default("queued")
+  /** Why a `paused` read waits: `off`, `no_key`, `secret_key_missing`, `refused`, `billing`, `limit`. */
+  blockedReason String?
+  /** What asked for it: `cut` (read after the card was cut), `asked` (Suggest on the tile), `card`
+   * (Suggest for waiting tiles). */
+  trigger      String   @default("cut")
+  /** Higher first: a tile the collector opened or asked for goes ahead of a card's queue. */
+  priority     Int      @default(0)
+  queuedAt     DateTime @default(now())
+  /** Not before this: a provider that was busy is asked again a little later. */
+  notBefore    DateTime?
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  attempts     Int      @default(0)
+  model        String?
+  costMicroUsd Int      @default(0)
+  /** What the model read off the picture, said when nothing in the catalogue fits. */
+  readout      String?
+  error        String?
+  /** The stamps the last read suggested, best first — kept after the tile is identified, when its
+   * shortlist rows are gone, so the hit rate (#3182) can be measured. */
+  suggestedStampIds String[] @default([])
+
+  tile       ScanTile   @relation(fields: [tileId], references: [id], onDelete: Cascade)
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([status, priority, queuedAt])
+  @@index([collectionId, status])
+  @@map("scan_tile_suggestion")
+}
+
+// A stamp the collector ruled out for a tile (#3181): taken off its shortlist with ✕. A new AI read
+// never suggests it again for this tile; adding it back by hand lifts it.
+model ScanTileRuledOut {
+  tileId    String
+  stampId   String
+  createdAt DateTime @default(now())
+
+  tile  ScanTile @relation(fields: [tileId], references: [id], onDelete: Cascade)
+  stamp Stamp    @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([tileId, stampId])
+  @@index([stampId])
+  @@map("scan_tile_ruled_out")
 }
 
 // A card scan arriving in **parts** (#590) — the row that holds an upload together between the

@@ -1074,6 +1074,8 @@ export async function addTileCandidate(
       update: {},
     });
   }
+  // Listing a stamp again is taking back its ruling out (#3181): the AI may suggest it again.
+  await prisma.scanTileRuledOut.deleteMany({ where: { tileId: { in: tiles.map((t) => t.id) }, stampId } });
 }
 
 /** Take a stamp off a tile's shortlist. A possibility ruled out is the ordinary progress of the
@@ -1089,6 +1091,12 @@ export async function removeTileCandidate(
   // and a stamp left standing on one tile of five would be the shortlist disagreeing with itself.
   await prisma.scanTileCandidate.deleteMany({
     where: { tileId: { in: tiles.map((t) => t.id) }, stampId },
+  });
+  // And remembered as ruled out (#3181), so an AI read — the next one on this tile, or Suggest
+  // again — never puts it back. Only adding the stamp by hand takes it off this list.
+  await prisma.scanTileRuledOut.createMany({
+    data: tiles.map((t) => ({ tileId: t.id, stampId })),
+    skipDuplicates: true,
   });
 }
 
@@ -1157,6 +1165,9 @@ async function restoreTile(tile: ScanOwner & { id: string; batchNo: number }) {
   // what was written *about the doubt* is spent with it. A discard is the other case and keeps both,
   // being the only record of what a sight-unseen parcel held.
   await prisma.scanTileCandidate.deleteMany({ where: { tileId: tile.id } });
+  // The AI's read and the stamps ruled out are part of that doubt (#3181), and go with it.
+  await prisma.scanTileRuledOut.deleteMany({ where: { tileId: tile.id } });
+  await prisma.scanTileSuggestion.deleteMany({ where: { tileId: tile.id } });
   // The batch has something waiting again, so it is no longer finished with. Clearing this is what
   // keeps #578 from sweeping the original out from under a batch still being worked. A parked tile
   // never let it be stamped in the first place, so this is a no-op on that path and the guard on
@@ -1180,6 +1191,7 @@ async function consumeTile(tileId: string, itemId: string): Promise<void> {
     // standing beside it would be a second, staler account of the same question, and the first place
     // it would be read is the tile dialog of a piece that is already in the box.
     await tx.scanTileCandidate.deleteMany({ where: { tileId } });
+    await tx.scanTileRuledOut.deleteMany({ where: { tileId } });
     return tx.scanTile.update({
       where: { id: tileId },
       data: { state: "consumed", itemId },

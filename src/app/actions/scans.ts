@@ -9,6 +9,7 @@ import {
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
+import { bumpTileSuggestion, requestTileSuggestions } from "@/lib/ai-suggestions/requests";
 import { auth } from "@/lib/auth";
 import {
   commitCut,
@@ -694,6 +695,27 @@ export async function removeTileCandidateAction(
       message: e instanceof Error ? e.message : "Failed to remove the candidate. Please try again.",
     };
   }
+}
+
+/** Have the AI read these tiles now (#3181) — *Suggest what it could be* on a collection that reads
+ * on demand, or *Suggest again*. The read lands on the tiles' shortlists a few seconds later. */
+export async function requestTileSuggestionsAction(tileIds: string[]): Promise<ScanActionState> {
+  const session = await getSession();
+  try {
+    await requestTileSuggestions(session.user.id, tileIds);
+    return { status: "success" };
+  } catch (e) {
+    return {
+      status: "error",
+      message: e instanceof Error ? e.message : "Failed to ask for suggestions. Please try again.",
+    };
+  }
+}
+
+/** A tile still waiting in the card's AI queue was opened: read it next. Best-effort and silent. */
+export async function bumpTileSuggestionAction(tileId: string): Promise<void> {
+  const session = await getSession();
+  await bumpTileSuggestion(session.user.id, tileId).catch(() => {});
 }
 
 /** Put a discarded or parked tile back in the queue — a mis-clicked discard undone, or a parked

@@ -1,0 +1,446 @@
+import { describe, it, before, after, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import sharp from "sharp";
+
+// A key of this process's own, so the API key can be sealed, and a data directory for the tiles'
+// pictures. Before anything reads either.
+process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
+const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-ai-tiles-"));
+process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
+
+import { prisma } from "../../src/lib/db";
+import { createLot } from "../../src/lib/lots";
+import { createPurchase } from "../../src/lib/purchases";
+import { commitCut, listScans, uploadSheet } from "../../src/lib/scan-sheets";
+import { addTileCandidate, discardTiles, parkTiles, removeTileCandidate, returnTilesToQueue } from "../../src/lib/scan-tiles";
+import type { Box } from "../../src/lib/scan-boxes";
+import { saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
+import { bumpTileSuggestion, requestTileSuggestions } from "../../src/lib/ai-suggestions/requests";
+import {
+  claimNextSuggestion,
+  requeueStalledSuggestions,
+  resumePausedSuggestions,
+  runSuggestion,
+} from "../../src/lib/ai-suggestions/worker";
+
+// AI suggestions for card-scan tiles (#3181; ADR-0089): a front cut queues its tiles, the worker
+// reads one with the model's three tools, and the answer lands on the tile's *It could be* as AI
+// rows — checked against what the model was shown, never over a stamp the collector ruled out.
+//
+// Nothing reaches the provider: `globalThis.fetch` is replaced and answers turn by turn the way the
+// Messages API does, and every request it was sent is kept to be read.
+
+const KEY = "sk-ant-api03-test-key-0123456789abcdefghijklmnopqrstuvwxyz";
+const realFetch = globalThis.fetch;
+
+interface SentRequest {
+  body: {
+    model: string;
+    system: { type: string; text: string }[];
+    tools: { name: string }[];
+    messages: { role: string; content: { type: string; text?: string; content?: unknown; source?: unknown }[] }[];
+  };
+}
+let sent: SentRequest[] = [];
+
+const USAGE = { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+
+function message(content: unknown[], stopReason = "tool_use") {
+  return {
+    id: `msg_${sent.length}`,
+    type: "message",
+    role: "assistant",
+    model: "claude-haiku-5-5",
+    content,
+    stop_reason: stopReason,
+    stop_sequence: null,
+    usage: USAGE,
+  };
+}
+
+const toolUse = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
+
+/** Answer each request with the next of these, in order. */
+function stubProvider(answers: { status?: number; body: unknown; headers?: Record<string, string> }[]): void {
+  sent = [];
+  let next = 0;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    sent.push({ body: JSON.parse(String(init?.body ?? "{}")) as SentRequest["body"] });
+    const answer = answers[Math.min(next++, answers.length - 1)];
+    return new Response(JSON.stringify(answer.body), {
+      status: answer.status ?? 200,
+      headers: { "content-type": "application/json", "request-id": "req_test", ...answer.headers },
+    });
+  }) as typeof fetch;
+}
+
+/** The text of every tool result the app answered the model with in a request. */
+function toolResults(request: SentRequest): string {
+  return request.body.messages
+    .flatMap((m) => m.content)
+    .filter((block) => block.type === "tool_result")
+    .map((block) => JSON.stringify(block.content))
+    .join("\n");
+}
+
+describe("AI suggestions for card-scan tiles (#3181)", () => {
+  const ts = Date.now();
+  let userId: string;
+  let collectionId: string;
+  let purchaseId: string;
+  let tileIds: string[];
+  let umbrella: { id: string; no: number };
+  let variantA: { id: string; no: number };
+  let other: { id: string; no: number };
+
+  const BOXES: Box[] = [
+    { x: 50, y: 50, w: 236, h: 354 },
+    { x: 400, y: 50, w: 236, h: 354 },
+    { x: 750, y: 50, w: 236, h: 354 },
+  ];
+
+  async function card(): Promise<Buffer> {
+    return sharp({ create: { width: 1100, height: 500, channels: 3, background: { r: 0, g: 0, b: 0 } } })
+      .composite(
+        await Promise.all(
+          BOXES.map(async (box, i) => ({
+            input: await sharp({
+              create: { width: box.w, height: box.h, channels: 3, background: { r: 200 - i * 60, g: 60, b: 40 + i * 60 } },
+            })
+              .png()
+              .toBuffer(),
+            left: box.x,
+            top: box.y,
+          }))
+        )
+      )
+      .png()
+      .toBuffer();
+  }
+
+  async function suggestion(tileId: string) {
+    return prisma.scanTileSuggestion.findUniqueOrThrow({ where: { tileId } });
+  }
+
+  async function shortlist(tileId: string) {
+    return prisma.scanTileCandidate.findMany({
+      where: { tileId },
+      orderBy: [{ rank: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+      select: { stampId: true, source: true, rank: true, likelihood: true, reason: true },
+    });
+  }
+
+  /** Claim the next tile and read it, as the worker would. */
+  async function workNext() {
+    const row = await claimNextSuggestion();
+    assert.ok(row, "nothing was queued");
+    await runSuggestion(row);
+    return row;
+  }
+
+  before(async () => {
+    userId = `test-user-ai-tiles-${ts}`;
+    await prisma.user.create({
+      data: {
+        id: userId,
+        name: `Test ${userId}`,
+        email: `${userId}@example.com`,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    collectionId = (
+      await prisma.collection.create({
+        data: { slug: `col-ai-tiles-${ts}`, name: "AI tiles", baseCurrency: "EUR", ownerId: userId },
+      })
+    ).id;
+    const profile = await prisma.scanningProfile.create({ data: { collectionId, name: "Scanner", nominalDpi: 1200 } });
+    await prisma.collection.update({ where: { id: collectionId }, data: { defaultScanningProfileId: profile.id } });
+
+    const michel = await prisma.catalogVendor.create({ data: { collectionId, name: "Michel", abbreviation: "Mi" } });
+    const stamp = async (number: string, parentId: string | null = null) => {
+      const row = await prisma.stamp.create({
+        data: { collectionId, parentId, name: `Birds ${number}`, catalogNumbers: { create: { catalogVendorId: michel.id, number } } },
+        select: { id: true, stampNo: true },
+      });
+      return { id: row.id, no: row.stampNo };
+    };
+    umbrella = await stamp("300");
+    variantA = await stamp("300a", umbrella.id);
+    await stamp("300b", umbrella.id);
+    other = await stamp("301");
+
+    const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-12-01" });
+    purchaseId = purchase.id;
+    await createLot(userId, purchaseId, 100);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  after(async () => {
+    globalThis.fetch = realFetch;
+    await prisma.collection.deleteMany({ where: { ownerId: userId } });
+    await prisma.user.delete({ where: { id: userId } });
+    await rm(DATA_DIR, { recursive: true, force: true });
+  });
+
+  it("queues nothing on a cut while suggestions are off", async () => {
+    const sheet = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "front" });
+    await commitCut(userId, sheet.id, BOXES);
+    assert.equal(await prisma.scanTileSuggestion.count({ where: { collectionId } }), 0);
+    // That card's tiles are this test's; the next card is cut with suggestions on.
+    await prisma.scanTile.updateMany({ where: { purchaseId }, data: { state: "discarded" } });
+  });
+
+  it("queues a front cut's tiles in reading order once a key is saved", async () => {
+    stubProvider([{ body: message([{ type: "text", text: "ok" }], "end_turn") }]);
+    await saveAiApiKey(userId, collectionId, KEY);
+    globalThis.fetch = realFetch;
+    const sheet = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "front" });
+    await commitCut(userId, sheet.id, BOXES);
+    tileIds = (
+      await prisma.scanTile.findMany({
+        where: { purchaseId, frontSheetId: sheet.id },
+        orderBy: { position: "asc" },
+        select: { id: true },
+      })
+    ).map((t) => t.id);
+    const queued = await prisma.scanTileSuggestion.findMany({ where: { tileId: { in: tileIds } }, orderBy: { queuedAt: "asc" } });
+    assert.deepEqual(
+      queued.map((q) => q.tileId),
+      tileIds
+    );
+    assert.ok(queued.every((q) => q.status === "queued" && q.trigger === "cut"));
+  });
+
+  it("reads a tile with search, look and answer, and puts the answer on its shortlist", async () => {
+    stubProvider([
+      { body: message([toolUse("t1", "search_catalogue", { text: "Birds" })]) },
+      { body: message([toolUse("t2", "view_stamps", { refs: [`st ${umbrella.no}`, `st ${other.no}`] })]) },
+      {
+        body: message([
+          toolUse("t3", "submit_shortlist", {
+            reads: "A bird, red, no value.",
+            candidates: [
+              { ref: `ST${umbrella.no}`, likelihood: "most_likely", reason: "Same bird and frame." },
+              { ref: `st ${variantA.no}`, likelihood: "possible", reason: "Perforation would decide it." },
+              { ref: "st 999999", likelihood: "possible", reason: "Invented." },
+              { ref: `st ${other.no}`, likelihood: "less_likely", reason: "Similar frame." },
+            ],
+          }),
+        ]),
+      },
+    ]);
+    const row = await workNext();
+    assert.equal(row.tileId, tileIds[0]);
+    assert.equal(sent.length, 3);
+
+    // The first request: the instructions, the three tools, the tile's picture.
+    const first = sent[0].body;
+    assert.equal(first.model, "claude-haiku-5-5");
+    assert.deepEqual(
+      first.tools.map((t) => t.name),
+      ["search_catalogue", "view_stamps", "submit_shortlist"]
+    );
+    assert.match(first.system[0].text, /never invent a catalogue number/);
+    assert.ok(first.messages[0].content.some((b) => b.type === "image"));
+    assert.match(String(first.messages[0].content[0].text), /Measured cut: about 5 × 8 mm/);
+    // The search answered with the catalogue's own refs, and the look with what it has.
+    assert.match(toolResults(sent[1]), new RegExp(`st ${umbrella.no}`));
+    assert.match(toolResults(sent[1]), new RegExp(`variant of st ${umbrella.no}`));
+    assert.match(toolResults(sent[2]), /no catalogue picture/);
+
+    // The invented ref is dropped; the rest are AI rows in the model's order.
+    const rows = await shortlist(tileIds[0]);
+    assert.deepEqual(
+      rows.map((r) => [r.stampId, r.source, r.rank, r.likelihood]),
+      [
+        [umbrella.id, "ai", 1, "most_likely"],
+        [variantA.id, "ai", 2, "possible"],
+        [other.id, "ai", 3, "less_likely"],
+      ]
+    );
+    assert.equal(rows[0].reason, "Same bird and frame.");
+    const read = await suggestion(tileIds[0]);
+    assert.equal(read.status, "done");
+    assert.equal(read.readout, "A bird, red, no value.");
+    assert.deepEqual(read.suggestedStampIds, [umbrella.id, variantA.id, other.id]);
+    // Three requests of 1000 in and 100 out at Haiku's prices: 150 micro-dollars each.
+    assert.equal(read.costMicroUsd, 450);
+    const usage = await prisma.aiUsage.findMany({ where: { tileId: tileIds[0] } });
+    assert.equal(usage.length, 1);
+    assert.equal(usage[0].purpose, "suggest");
+    assert.equal(usage[0].costMicroUsd, 450);
+    assert.equal(usage[0].inputTokens, 3000);
+  });
+
+  it("draws the read on the card: AI rows first, with likelihood and reason, and the read's state", async () => {
+    const scans = await listScans(userId, { purchaseId });
+    assert.deepEqual(scans.ai, { enabled: true, hasKey: true, runWhen: "after_cut", monthlyLimitCents: 500 });
+    const tile = scans.batches.flatMap((b) => b.tiles).find((t) => t.id === tileIds[0])!;
+    assert.equal(tile.aiSuggestion?.status, "done");
+    assert.equal(tile.aiSuggestion?.trigger, "cut");
+    assert.deepEqual(tile.candidates[0].ai, { likelihood: "most_likely", reason: "Same bird and frame.", rank: 1 });
+    const waiting = scans.batches.flatMap((b) => b.tiles).find((t) => t.id === tileIds[1])!;
+    assert.equal(waiting.aiSuggestion?.status, "queued");
+  });
+
+  it("keeps a ruled-out stamp off the tile when it is suggested again, and the collector's own rows", async () => {
+    await removeTileCandidate(userId, [tileIds[0]], variantA.id);
+    assert.equal(await prisma.scanTileRuledOut.count({ where: { tileId: tileIds[0], stampId: variantA.id } }), 1);
+    // Taking the AI's top row off and putting it back by hand makes it the collector's row.
+    await removeTileCandidate(userId, [tileIds[0]], umbrella.id);
+    await addTileCandidate(userId, [tileIds[0]], umbrella.id);
+    assert.equal(await prisma.scanTileRuledOut.count({ where: { tileId: tileIds[0], stampId: umbrella.id } }), 0);
+
+    await requestTileSuggestions(userId, [tileIds[0]]);
+    const queued = await suggestion(tileIds[0]);
+    assert.equal(queued.status, "queued");
+    assert.equal(queued.trigger, "asked");
+    assert.equal(queued.priority, 10);
+
+    stubProvider([
+      { body: message([toolUse("t1", "search_catalogue", { text: "Birds" })]) },
+      {
+        body: message([
+          toolUse("t2", "submit_shortlist", {
+            reads: "A bird.",
+            candidates: [
+              { ref: `st ${variantA.no}`, likelihood: "most_likely", reason: "Ruled out already." },
+              { ref: `st ${umbrella.no}`, likelihood: "possible", reason: "Already listed by hand." },
+              { ref: `st ${other.no}`, likelihood: "possible", reason: "Frame." },
+            ],
+          }),
+        ]),
+      },
+    ]);
+    // Asked for, so ahead of the card's two waiting tiles.
+    const row = await workNext();
+    assert.equal(row.tileId, tileIds[0]);
+    // The search said a stamp was left out because it was ruled out.
+    assert.match(toolResults(sent[1]), /ruled out for this piece are left out/);
+    const rows = await shortlist(tileIds[0]);
+    assert.deepEqual(
+      rows.map((r) => [r.stampId, r.source]),
+      [
+        [other.id, "ai"],
+        [umbrella.id, "manual"],
+      ]
+    );
+    assert.equal((await suggestion(tileIds[0])).trigger, "asked");
+  });
+
+  it("refuses a suggestion for someone else's tile", async () => {
+    await assert.rejects(requestTileSuggestions("nobody", [tileIds[0]]), /not found or access denied/);
+    await assert.rejects(bumpTileSuggestion("nobody", tileIds[0]), /not found or access denied/);
+  });
+
+  it("pauses on the monthly limit without sending anything, and goes on when it is raised", async () => {
+    await updateAiSuggestionSettings(userId, collectionId, { monthlyLimitCents: 0 });
+    stubProvider([{ body: message([], "end_turn") }]);
+    const row = await workNext();
+    assert.equal(row.tileId, tileIds[1]);
+    assert.equal(sent.length, 0);
+    const paused = await suggestion(tileIds[1]);
+    assert.equal(paused.status, "paused");
+    assert.equal(paused.blockedReason, "limit");
+    assert.equal(await resumePausedSuggestions(), 0, "still over the limit");
+
+    await updateAiSuggestionSettings(userId, collectionId, { monthlyLimitCents: 500 });
+    assert.equal((await suggestion(tileIds[1])).status, "queued");
+  });
+
+  it("latches a refused key and pauses the tile on it", async () => {
+    stubProvider([{ status: 401, body: { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } } }]);
+    await workNext();
+    const paused = await suggestion(tileIds[1]);
+    assert.equal(paused.status, "paused");
+    assert.equal(paused.blockedReason, "refused");
+    const settings = await prisma.aiSuggestionSettings.findUniqueOrThrow({ where: { collectionId } });
+    assert.equal(settings.keyProblem, "refused");
+    // A new key clears the latch and puts the tile back in line.
+    stubProvider([{ body: message([{ type: "text", text: "ok" }], "end_turn") }]);
+    await saveAiApiKey(userId, collectionId, KEY);
+    assert.equal((await suggestion(tileIds[1])).status, "queued");
+  });
+
+  it("tries a busy provider again later, a few times", async () => {
+    stubProvider([
+      { status: 529, body: { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, headers: { "retry-after-ms": "1" } },
+    ]);
+    await workNext();
+    const later = await suggestion(tileIds[1]);
+    assert.equal(later.status, "queued");
+    assert.ok(later.notBefore && later.notBefore.getTime() > Date.now());
+    assert.equal(later.attempts, 1);
+    // Not claimed again before its time.
+    const next = await claimNextSuggestion();
+    assert.notEqual(next?.tileId, tileIds[1]);
+    if (next) await prisma.scanTileSuggestion.update({ where: { tileId: next.tileId }, data: { status: "queued" } });
+  });
+
+  it("goes past a tile settled or set aside since it was queued", async () => {
+    await discardTiles(userId, [tileIds[2]]);
+    await prisma.scanTileSuggestion.update({ where: { tileId: tileIds[1] }, data: { notBefore: null } });
+    await parkTiles(userId, [tileIds[1]]);
+    stubProvider([{ body: message([], "end_turn") }]);
+    await workNext();
+    await workNext();
+    assert.equal(sent.length, 0);
+    assert.equal((await suggestion(tileIds[1])).status, "skipped");
+    assert.equal((await suggestion(tileIds[2])).status, "skipped");
+  });
+
+  it("never sends a set-aside tile, even when asked; put back, it can be", async () => {
+    await assert.rejects(requestTileSuggestions(userId, [tileIds[1]]), /set-aside tile is not sent/);
+    await returnTilesToQueue(userId, [tileIds[1]]);
+    // Putting it back forgets the read it had.
+    assert.equal(await prisma.scanTileSuggestion.count({ where: { tileId: tileIds[1] } }), 0);
+    await requestTileSuggestions(userId, [tileIds[1]]);
+    stubProvider([
+      { body: message([toolUse("t1", "submit_shortlist", { reads: "A green parrot, 5 zł.", candidates: [] })]) },
+    ]);
+    await workNext();
+    const read = await suggestion(tileIds[1]);
+    assert.equal(read.status, "nothing");
+    assert.equal(read.readout, "A green parrot, 5 zł.");
+    assert.equal((await shortlist(tileIds[1])).length, 0);
+  });
+
+  it("forgets the read and the ruled-out stamps when a tile is put back", async () => {
+    await parkTiles(userId, [tileIds[1]]);
+    await returnTilesToQueue(userId, [tileIds[1]]);
+    assert.equal(await prisma.scanTileSuggestion.count({ where: { tileId: tileIds[1] } }), 0);
+    await removeTileCandidate(userId, [tileIds[1]], other.id);
+    assert.equal(await prisma.scanTileRuledOut.count({ where: { tileId: tileIds[1] } }), 1);
+    await parkTiles(userId, [tileIds[1]]);
+    await returnTilesToQueue(userId, [tileIds[1]]);
+    assert.equal(await prisma.scanTileRuledOut.count({ where: { tileId: tileIds[1] } }), 0);
+  });
+
+  it("puts a read a restart left running back in line", async () => {
+    await requestTileSuggestions(userId, [tileIds[1]]);
+    const row = await claimNextSuggestion();
+    assert.equal(row?.tileId, tileIds[1]);
+    assert.equal((await suggestion(tileIds[1])).status, "running");
+    assert.equal(await requeueStalledSuggestions(), 1);
+    assert.equal((await suggestion(tileIds[1])).status, "queued");
+    await prisma.scanTileSuggestion.deleteMany({ where: { tileId: tileIds[1] } });
+  });
+
+  it("queues nothing on a cut when tiles are read on demand", async () => {
+    await updateAiSuggestionSettings(userId, collectionId, { runWhen: "on_demand" });
+    const sheet = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "front" });
+    await commitCut(userId, sheet.id, BOXES);
+    const fresh = await prisma.scanTile.findMany({ where: { frontSheetId: sheet.id }, select: { id: true } });
+    assert.equal(await prisma.scanTileSuggestion.count({ where: { tileId: { in: fresh.map((t) => t.id) } } }), 0);
+  });
+});
