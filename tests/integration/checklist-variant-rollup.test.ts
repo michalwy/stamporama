@@ -5,7 +5,7 @@ import { getIssueCompleteness } from "../../src/lib/checklist-completeness";
 import { createItem, listIssueGroupCompleteness } from "../../src/lib/items";
 import { getLotSetCompleteness } from "../../src/lib/lot-set-completeness";
 import { createPurchase } from "../../src/lib/purchases";
-import { previewIssueMissingWants } from "../../src/lib/wants";
+import { getIssueChecklistGaps } from "../../src/lib/checklist-gaps";
 import { createLot } from "../../src/lib/lots";
 
 // Copies filed under a variant child count toward the umbrella the checklist names (#661).
@@ -251,18 +251,18 @@ describe("checklist completeness rolls variant children up (#661)", () => {
     );
   });
 
-  it("does not want a stamp the card calls held (#548's gap, same rollup)", async () => {
-    const gaps = await previewIssueMissingWants(userId, collectionId, issueId);
+  it("names no gap for a stamp the card calls held (the checklist gaps, same rollup)", async () => {
+    const gaps = await getIssueChecklistGaps(userId, collectionId, issueId, true);
     const gap = (id: string) => {
       const found = gaps.find((g) => g.checklistId === id);
-      assert.ok(found, "checklist missing from the want gap");
+      assert.ok(found, "checklist missing from the gaps");
       return found;
     };
     // `226` is held through its `226yw` copies and `227` outright: nothing to add.
     assert.deepEqual(gap(basicId).missingStampIds, []);
     // On the specialized list the copies answer as `226yw` themselves, so `226` is a real gap.
     assert.deepEqual(gap(specializedId).missingStampIds, [base]);
-    // A distinct-entry child is not a copy of its parent, so `228` is still wanted.
+    // A distinct-entry child is not a copy of its parent, so `228` is still missing.
     assert.deepEqual(gap(distinctId).missingStampIds, [distinctBase]);
   });
 

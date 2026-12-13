@@ -144,11 +144,11 @@
         font-size: 13px; font-weight: 600;
         color: var(--primary-on-panel); border-color: var(--primary-on-panel);
       }
-      /* Everything a row says about *its own* kind of entry: a want's acceptance, a copy's
-         condition. Separated from the identity above it, so the two are never read as one line. */
+      /* Everything a row says about *its own* kind of entry: a copy's condition, a stamp's
+         subtype. Separated from the identity above it, so the two are never read as one line. */
       .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; }
       /* An axis value as a short chip — `MNH`, `PC`, `Pair` — with the full name on hover. The three
-         axes are told apart by **shape, not colour**: colour already means priority on a want row
+         axes are told apart by **shape, not colour**: colour already means the status on a goal row
          and disposition on a copy row, and a third meaning on it would leave none of them readable.
          Condition is filled (it is the axis a bid is decided on), certificate outlined, format
          dashed. */
@@ -167,9 +167,9 @@
         background: var(--sunk); color: var(--muted); border: 1px solid var(--border);
       }
       .held.yes { color: var(--ok-on-panel); border-color: currentColor; }
-      /* The marks column: on a want row, the priority above what is already held; on a copy row, the
+      /* The marks column: on a goal row, the status above what is already held; on a copy row, the
          copy number above what the copy is for. Facts stacked rather than run together, because
-         holding a copy does not close a want, and a copy's number is not its disposition. */
+         holding a copy does not settle a goal, and a copy's number is not its disposition. */
       .marks { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
       /* Disposition chips wrap rather than stack: a copy is routinely both kept and for sale, and
          three stacked chips would make a copy row twice the height of a stamp row. */
@@ -183,22 +183,9 @@
       .disp.collection { color: var(--ok-on-panel); }
       .disp.sale { color: var(--primary-on-panel); }
       .disp.trade { color: var(--trade-on-panel); }
-      /* The priority chip, coloured by the want's own rank: amber for high (chasing this first is an
-         intention, not a fault), blue for normal, muted for low. */
-      .want {
-        font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
-        border: 1px solid currentColor; color: var(--muted); background: var(--sunk);
-        white-space: nowrap;
-      }
-      .want.high { color: var(--warn-on-panel); }
-      .want.normal { color: var(--primary-on-panel); }
-      /* A want row is edged in its priority, so the section reads as a list of decisions rather than
-         a list of rows that happen to be first. */
-      a.row.want-row { border-left: 4px solid var(--warn-on-panel); }
-      a.row.want-row.normal { border-left-color: var(--primary-on-panel); }
-      a.row.want-row.low { border-left-color: var(--border); }
-      /* A goal row (#3131): a stamp a collecting goal is still looking for. Edged like a want row,
-         in the collection's own green — it is the collection that is being filled — and its chip
+      /* A goal row (#3131): a stamp a collecting goal is still looking for. Edged in the
+         collection's own green — it is the collection that is being filled — so the section reads
+         as a list of decisions rather than a list of rows that happen to be first, and its chip
          dashed for a missing stamp, the outline of what is not there yet. */
       a.row.goal-row { border-left: 4px solid var(--ok-on-panel); }
       .goal {
@@ -209,7 +196,6 @@
       .goal.missing { border-style: dashed; }
       .goal.without_certificate { color: var(--warn-on-panel); }
       .goal-name { font-weight: 600; }
-      .lede { color: var(--muted); }
     </style>
   </head>
   <body>
@@ -237,20 +223,10 @@
       </form>
 
       <div class="status" id="status"></div>
-      <!-- Said before any row is read: whether anything here is on the want list. It is the reason
-           the window was opened, and it must not need scrolling to find. -->
-      <div class="status lede" id="lede" hidden></div>
-
-      <!-- First, always: what is still being looked for. It is the reason the window is opened, and
-           a want found by scrolling past the stamps is a want found too late. -->
-      <section id="wantsSection" hidden>
-        <h2>On your want list</h2>
-        <div class="rows" id="wants"></div>
-      </section>
-
-      <!-- Beside the wants, and never merged with them (#3131): the stamps a collecting goal is still
-           looking for — missing from it, or held and looked for in a better condition or with a
-           certificate. Absent when the instance sends no goal status, or no goal is looking. -->
+      <!-- First, always: what the collecting goals are still looking for (#3131) — missing from a
+           goal, or held and looked for in a better condition or with a certificate. It is the
+           reason the window is opened, and a row found by scrolling past the stamps is found too
+           late. Absent when the instance sends no goal status, or no goal is looking. -->
       <section id="goalsSection" hidden>
         <h2>Your goals are looking for</h2>
         <div class="rows" id="goals"></div>

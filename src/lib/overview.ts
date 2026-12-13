@@ -14,7 +14,6 @@ import { realizedProceedsByGroup, realizedProfit } from "./sales";
 import type { ProfitFigures } from "./sale-profit";
 import { SALE_CANCELLED } from "./sale-status";
 import { summarizePurchaseReturn, type PurchaseReturnCopy } from "./purchase-return";
-import { openWantGapSummary, type OpenWantGapSummary } from "./wants";
 import { readOverviewAreaIds } from "./overview-areas";
 import { costBasisCopyCount } from "./valuation";
 import {
@@ -319,7 +318,6 @@ export interface OverviewProgress {
   /** Copies and issues added per month, derived from creation dates with no new storage (#397's
    * "history is recorded, not reconstructed"). */
   growth: { months: GrowthMonth[] };
-  wants: OpenWantGapSummary;
 }
 
 export async function getOverviewProgress(
@@ -336,7 +334,7 @@ export async function getOverviewProgress(
     select: { id: true },
   });
 
-  const [completeness, growthMonths, wants, board, goals] = await Promise.all([
+  const [completeness, growthMonths, board, goals] = await Promise.all([
     // The held-copy scope the Copies screen defaults to — the tally counts what is actually held.
     listIssueGroupCompleteness(
       ownerId,
@@ -346,7 +344,6 @@ export async function getOverviewProgress(
       includeSpecialised
     ),
     growthSeries(collectionId),
-    openWantGapSummary(ownerId, collectionId),
     getGoalBoard(ownerId, collectionId),
     prisma.collectingGoal.findMany({
       where: { collectionId },
@@ -383,7 +380,6 @@ export async function getOverviewProgress(
     ),
     checklists: tallyChecklists(checklistRows),
     growth: { months: growthMonths },
-    wants,
   };
 }
 

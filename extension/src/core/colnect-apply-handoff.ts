@@ -36,9 +36,6 @@ export interface ApplyItem {
   /** What this side holds, a row per grade (#704). On an addition only, and empty where no grade can
    *  be stated — every copy in a condition this collection has never mapped (#404). */
   rows?: ApplyCondQty[];
-  /** A count to state where no grade can be: a stamp whose open wants name no single condition. It
-   *  goes against whatever grade Colnect's own entry already carries, leaving that grade alone. */
-  ungraded?: number;
 }
 
 /**
@@ -146,17 +143,12 @@ export function parseApplyHandoff(raw: string | null | undefined): ApplyHandoff 
           return [{ cond, qty }];
         })
       : [];
-    const ungraded =
-      typeof item.ungraded === "number" && Number.isInteger(item.ungraded) && item.ungraded > 0
-        ? item.ungraded
-        : undefined;
     return [
       {
         colnectId,
         direction,
         kind: typeof item.kind === "string" ? item.kind : "only-local",
         rows,
-        ...(ungraded === undefined ? {} : { ungraded }),
       },
     ];
   });

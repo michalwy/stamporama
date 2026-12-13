@@ -21,7 +21,7 @@ import {
 // what it says about stamps and copies is read, never stored, by `collecting-goal-reads.ts`; this
 // module only keeps the goal's own rows and answers for whose they are.
 //
-// A goal writes **nothing** besides itself: no wants, no copy assignments, no status. The one thing
+// A goal writes **nothing** besides itself: no copy assignments, no status. The one thing
 // kept on a copy is the collector's own *keep this one* marker, which is not a goal's.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
@@ -285,7 +285,7 @@ export async function createCollectingGoal(
   await assertCollectionOwner(ownerId, collectionId);
   const goal = await validateGoal(collectionId, input);
 
-  // New rows sort to the end; `createdAt` orders a tie (the acceptance profiles' reasoning).
+  // New rows sort to the end; `createdAt` orders a tie.
   const count = await prisma.collectingGoal.count({ where: { collectionId } });
   try {
     return await prisma.$transaction(async (tx) => {
@@ -369,8 +369,8 @@ export async function setCollectingGoalPaused(
   await prisma.collectingGoal.update({ where: { id: goalId }, data: { paused } });
 }
 
-/** Delete a goal with its lines and its ladder. Nothing else was ever written from it — no copy, no
- *  want and no replacement pair changes. */
+/** Delete a goal with its lines and its ladder. Nothing else was ever written from it — no copy and
+ *  no replacement pair changes. */
 export async function deleteCollectingGoal(ownerId: string, goalId: string): Promise<void> {
   const collectionId = await resolveGoalCollection(goalId);
   await assertCollectionOwner(ownerId, collectionId);

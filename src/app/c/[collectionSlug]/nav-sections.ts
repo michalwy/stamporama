@@ -32,7 +32,7 @@ export const SECTION_ROUTES: Record<SectionKey, string[]> = {
   catalog: ["/issues", "/stamps", "/checklists", "/areas"],
   collection: ["/inventory", "/completeness", "/goals", "/locations", "/albums"],
   selling: ["/offers", "/sales", "/supplies"],
-  buying: ["/wants", "/purchases", "/auctions"],
+  buying: ["/purchases", "/auctions"],
   partners: ["/trades", "/contacts", "/colnect"],
 };
 

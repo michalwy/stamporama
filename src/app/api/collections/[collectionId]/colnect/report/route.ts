@@ -12,7 +12,7 @@ import { isColnectListBucket } from "@/lib/colnect-list-sync-rules";
 
 // One page of the Colnect discrepancy report (#686), and the two facets beside it.
 //
-// The report is tens of thousands of rows on a Wish list, so every filter is a `WHERE` on the
+// The report can be tens of thousands of rows on a large list, so every filter is a `WHERE` on the
 // server and the screen scrolls it — the rule every large list in this app follows. The counts and
 // the countries ride on the same request rather than on two more: the screen draws all three at
 // once, and asking them separately would run the same comparison three times over 25,000 rows.

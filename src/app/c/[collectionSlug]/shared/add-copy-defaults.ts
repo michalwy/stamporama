@@ -46,22 +46,10 @@ export const LS_LAST_SUBTYPE = "stamporama:stamp:subtypeId";
 // catalogue that prints `88B T.I` prints it that way on every page. Stored only as `1`.
 export const LS_LAST_VARIANT_SPACE = "stamporama:stamp:variantSpace";
 
-// The last acceptance profile a want was saved on (#533), remembered per collection so a run of
-// wants entered at a fair is picked once and repeated. Its own `want` namespace for the reason the
-// subtype has one: this is a property of what is being *looked for*, not of a copy or a catalog
-// entry, and the screens have nothing else in common.
-export const LS_LAST_ACCEPTANCE_PROFILE = "stamporama:want:acceptanceProfileId";
-
-// The depth the last bulk *add missing to want list* run went after a set at (#1240) — main stamps
-// or variants. A collector who works at one depth works at it on every issue, so the dialog opens on
-// the last answer instead of asking it each time. Beside the profile, in the same namespace: both are
-// the shape of what a run of wants is looking for.
-export const LS_LAST_WANT_DEPTH = "stamporama:want:depth";
-
 // The ref-card format last printed (#569), remembered per collection so the collector's stationery
 // leads the next strip instead of being re-picked every time a box needs cards. Its own `refCards`
 // namespace for the reason the two above have one: this is a property of the *paper*, and the sheet
-// shares no screen with adding a copy or entering a want.
+// shares no screen with adding a copy.
 export const LS_LAST_REF_CARD_TEMPLATE = "stamporama:refCards:templateId";
 
 export function readLast(key: string, collectionId: string): string {

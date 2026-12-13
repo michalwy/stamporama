@@ -564,8 +564,8 @@ export async function renameChecklistIn(
 }
 
 /** Make a checklist standard or specialised (#1617) — its editor, the Checklists screen and the
- *  agent API. Nothing else about it changes: its stamps, its order and every album entry, series
- *  run and want built on it stay as they are. */
+ *  agent API. Nothing else about it changes: its stamps, its order and every album entry and series
+ *  run built on it stay as they are. */
 export async function setChecklistKind(
   ownerId: string,
   checklistId: string,

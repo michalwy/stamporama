@@ -33,8 +33,8 @@ Once inside a collection at `/c/[slug]`, the left sidebar shows:
   [Collection structure](overview.md#collection-structure), its breakdown, indented beneath it
 - Five **sections**, each one a heading you can fold away: **Catalog** (Issues, Stamps and the
   variant-price worklist under it, Checklists, then Areas), **Collection** (Inventory, Completeness, [Goals](collecting-goals.md), then
-  Locations and Albums), **Selling** (the Offers group, the Marketplaces group, Sales), **Intake** (Want list,
-  Intake documents, Auctions) and **Partners** (Trades, Contacts, Colnect — the screens that serve buying
+  Locations and Albums), **Selling** (the Offers group, the Marketplaces group, Sales), **Intake** (Intake
+  documents, Auctions) and **Partners** (Trades, Contacts, Colnect — the screens that serve buying
   and selling alike). A subject read through more than one screen carries the extra ones indented
   under it: **Stamps** and **Offers** are themselves the list you open every day,
   with **Variant prices** and the **Lot builder** / **Series from singles** / **Listing** beneath them,
@@ -132,7 +132,7 @@ it serves:
   templates.
 - **Selling** — Collage templates, Carriers, Packing supplies, Buyer messages, Platforms, Allegro,
   Delcampe, Facebook and Philasearch.
-- **Intake** — Acceptance profiles, [Condition priorities](collecting-goals.md#condition-priorities), Bid recommendation and Auction reminder.
+- **Intake** — [Condition priorities](collecting-goals.md#condition-priorities), Bid recommendation and Auction reminder.
 - **Partners** — Colnect.
 - **System** — Assistant & API, [Email](email.md).
 
@@ -181,7 +181,7 @@ setting, so it finds nothing here.
 
 The dictionaries in Settings — the **Catalog** group's Catalogs, Conditions, Certificate statuses,
 Formats (and its Multipliers), Subtypes, the four Attributes lists and Size presets, and beside them
-Scanners, Tags, Hawid stock, Corner ornaments, Carriers, Packing supplies, Acceptance profiles, Condition priorities and the token list on
+Scanners, Tags, Hawid stock, Corner ornaments, Carriers, Packing supplies, Condition priorities and the token list on
 Assistant & API — are a **list beside the selected row's detail**. The list is on the left; click a row and its fields open on the right, where
 you change them in place:
 
@@ -215,11 +215,11 @@ The **Issues**, **Stamps**, and **Copies** (inventory) lists share the same thre
   - **The years are grouped into decades** — *1940s*, *1950s* — each with the total of its years' counts, so a collection spanning eighty years shows nine rows rather than eighty. The **▸** arrow beside a decade opens it to show its years, indented under it with their own counts; the arrow again closes it. Only years that have items appear, and a decade with none is not shown. Decades start closed, except the one holding the year you have selected (or any part of the range): it is opened for you, and its name is marked to show the selection is inside. Which decades you have opened yourself is remembered in this browser between visits. **Clicking a decade's name selects the whole decade** — *1970s* gives 1970–1979, exactly as typing 1970 and 1979 into the **From** and **To** fields would — and the decade's row is then highlighted as a selected year is. Shift-clicking a decade's name stretches the range from the year already selected to the near end of that decade: from 1945, Shift-clicking *1970s* gives 1945–1970. **All years**, the **From** / **To** fields and **No year** stay outside the decades, at the top and bottom of the column.
   - **A range of years** — post-war Poland 1945–1960, the inter-war years — is chosen in either of two ways, and the two follow each other. **Shift-click** a second year to select every year between it and the year already selected; Shift-click again to move the far end. Or type into the **From** and **To** fields at the head of the column: the range is taken when you leave the field (Tab, Enter or a click elsewhere), and the column highlights the years inside it. Both ends are included, so 1945–1960 holds 1945 and 1960. One end may be left empty: **From 1945** alone means 1945 onwards, **To 1918** alone up to 1918. A range typed backwards is put the right way round. While a range is in force the column's head shows it (*1945–1960*, *1945 onwards*, *Up to 1918*) with **✕**, which clears it back to *All years* — as does clicking **All years**, and a plain click on any year narrows back to that one year. Items with **no year** are outside every range; **No year** is still selectable on its own. The list, its counts and the area tree's counts follow the range as they follow a single year, and a range is carried between lists, remembered and kept in the page URL exactly as a year is (below). On the issue list the year comes from the issue's year; on the stamp and copies lists it comes from each stamp's own issue year. The counts update as you change the area filter, search, or the other filters. Use the **◂** / **▸** toggle in the panel header to hide or show this column — the choice is remembered between visits.
 - **List** (right) — the issues, stamps, or copies themselves, with the toolbar for search, sort, and the list-specific filters above it.
-- **Goal** — once you have [collecting goals](collecting-goals.md), a **Goal** choice at the top of the area tree narrows the list to one goal's stamps, and optionally to those that are missing, below the line, without the required certificate or fine. It is kept in the page address beside area and year, is not part of a saved filter preset and is not carried from list to list. The stamps and copies a goal covers also carry a **goal mark** beside the want chip. See [Collecting goals](collecting-goals.md).
+- **Goal** — once you have [collecting goals](collecting-goals.md), a **Goal** choice at the top of the area tree narrows the list to one goal's stamps, and optionally to those that are missing, below the line, without the required certificate or fine. It is kept in the page address beside area and year, is not part of a saved filter preset and is not carried from list to list. The stamps and copies a goal covers also carry a **goal mark**. See [Collecting goals](collecting-goals.md).
 
-A **Search areas…** box sits under the area tree's header, above the tree. Typing narrows the tree to the areas whose name — or whose title name — contains what you typed, ignoring case and accents, so `gdansk` finds *Gdańsk* and `lodz` finds *Łódź*. Each match is shown under the branch it belongs to: the areas above it stay in the tree, **dimmed**, so you can see where it sits (and they can still be clicked). Collapsed branches open for the search and fold back when it is cleared. The **↑** / **↓** keys move through the matches — the one in hand is outlined, and the first match is in hand as soon as you type — and **Enter** selects it, exactly as clicking it would. **Esc** empties the box before it closes anything else, so inside a picker the first Esc clears the search and only the next one closes the picker. Searching never changes which area is selected: an area selected before you searched stays selected while the search hides it, and clearing the box brings the whole tree back with the same selection. The same box is on every area tree — the lists, the [Want list](wants.md), the pickers, the bulk listing workspace and the lot builder.
+A **Search areas…** box sits under the area tree's header, above the tree. Typing narrows the tree to the areas whose name — or whose title name — contains what you typed, ignoring case and accents, so `gdansk` finds *Gdańsk* and `lodz` finds *Łódź*. Each match is shown under the branch it belongs to: the areas above it stay in the tree, **dimmed**, so you can see where it sits (and they can still be clicked). Collapsed branches open for the search and fold back when it is cleared. The **↑** / **↓** keys move through the matches — the one in hand is outlined, and the first match is in hand as soon as you type — and **Enter** selects it, exactly as clicking it would. **Esc** empties the box before it closes anything else, so inside a picker the first Esc clears the search and only the next one closes the picker. Searching never changes which area is selected: an area selected before you searched stays selected while the search hides it, and clearing the box brings the whole tree back with the same selection. The same box is on every area tree — the lists, the pickers, the bulk listing workspace and the lot builder.
 
-The area tree's header carries a **＋** button: it opens the same **Add area** dialog the Areas screen uses, so a country or a period you have just realised is missing can be added without leaving the list. Whatever area is selected is pre-filled as the new area's **parent**, so with *Poland* selected the **＋** starts you on a sub-area of Poland; with **All areas** selected it starts a top-level area. Everything else in the dialog behaves exactly as it does on the Areas screen — the new area inherits the numbering and price sources of the parent you picked, and you can change the parent in the dialog itself. The new area appears in the tree straight away, and your current area selection is left alone: a brand-new area holds nothing, so jumping the list onto it would only empty the screen you were working in. The same **＋** is on the [Want list](wants.md) rail, and on the area tree inside the pickers — the **Browse…** stamp picker, **Add set** on an offer, **Add copies** on a trade and **Attach existing copies…** on a purchase lot — so a country you meet halfway through picking can be added there. The Add area dialog opens on top of the picker, **Esc** closes one of them at a time, and when it closes the picker is exactly as you left it: the same ticks, the same search and filters, the same scroll position. The **bulk listing workspace** and the **lot builder** do not have it — there the area tree narrows what you are working on rather than describing your collection.
+The area tree's header carries a **＋** button: it opens the same **Add area** dialog the Areas screen uses, so a country or a period you have just realised is missing can be added without leaving the list. Whatever area is selected is pre-filled as the new area's **parent**, so with *Poland* selected the **＋** starts you on a sub-area of Poland; with **All areas** selected it starts a top-level area. Everything else in the dialog behaves exactly as it does on the Areas screen — the new area inherits the numbering and price sources of the parent you picked, and you can change the parent in the dialog itself. The new area appears in the tree straight away, and your current area selection is left alone: a brand-new area holds nothing, so jumping the list onto it would only empty the screen you were working in. The same **＋** is on the area tree inside the pickers — the **Browse…** stamp picker, **Add set** on an offer, **Add copies** on a trade and **Attach existing copies…** on a purchase lot — so a country you meet halfway through picking can be added there. The Add area dialog opens on top of the picker, **Esc** closes one of them at a time, and when it closes the picker is exactly as you left it: the same ticks, the same search and filters, the same scroll position. The **bulk listing workspace** and the **lot builder** do not have it — there the area tree narrows what you are working on rather than describing your collection.
 
 Each issue also carries its own **number** (`#12`), shown at the start of its chip row. It is the
 collection's own sequential number for the issue — never reused — and typing `iss 12` in the
@@ -258,7 +258,7 @@ All filtering and sorting happens on the server, and the active area, year, sear
 
 ### Which catalogues a number is searched in
 
-A catalogue number is searched only in the catalogues **ticked beside the box**. On the **Issues** and **Stamps** lists that control sits in the **Catalog** filter, between the word *Catalog* and the number box; on every other list whose search box matches catalogue numbers — **Copies**, **Wants**, **Offers**, **Sales** — it sits after the box's own fields control while *Catalogue number* is one of the ticked fields. The pickers that find a stamp, an issue, a copy or an offer by its number carry it beside their search box too: the stamp search and **Browse…** when adding a copy, **Attach existing copies…** on a purchase lot, **Add set** on an offer, **Add copies** on a sale and on a trade, **Add to offer**, **Add a line** on a sale, the post's and the proposal's **Add lots**, and the sample-copy search of a title template.
+A catalogue number is searched only in the catalogues **ticked beside the box**. On the **Issues** and **Stamps** lists that control sits in the **Catalog** filter, between the word *Catalog* and the number box; on every other list whose search box matches catalogue numbers — **Copies**, **Offers**, **Sales** — it sits after the box's own fields control while *Catalogue number* is one of the ticked fields. The pickers that find a stamp, an issue, a copy or an offer by its number carry it beside their search box too: the stamp search and **Browse…** when adding a copy, **Attach existing copies…** on a purchase lot, **Add set** on an offer, **Add copies** on a sale and on a trade, **Add to offer**, **Add a line** on a sale, the post's and the proposal's **Add lots**, and the sample-copy search of a title template.
 
 The control lists every catalogue your areas use, each with its name and abbreviation (*Michel (Mi)*). **All are ticked to begin with**, and it reads **All catalogues**; untick the ones you do not search in and it names the ones left (*Mi, Fi*), drawn in the accent colour, so a search that finds nothing because of it shows why at a glance. **All catalogues** at the top of its list ticks them all again; **Only**, shown at the right of a catalogue as you point at it, ticks that catalogue alone and leaves the list open, and one always stays ticked. A catalogue an area takes up later starts ticked.
 
@@ -609,7 +609,7 @@ Stamps moved before this was so had stayed on their old issue's checklists, coun
 
 Sometimes a stamp turns out to be filed in the wrong place: it sits at the top level of its issue but is really a sub-variant of another stamp there, or it hangs under the wrong base. **Reassign to another parent…** in the stamp's **⋮** menu on the **Issues** list fixes that. Pick the stamp it should hang under from the issue's own tree — indented, so you can see the shape you are joining — or **No parent (top level)** to bring it back out.
 
-Only where the stamp sits changes. It keeps its catalog numbers, its name and its subtype, and every copy, want, offer and checklist entry that names it is untouched. Its own sub-stamps come with it, and it lands at the end of its new level, where you can drag it into place with **Reorder**.
+Only where the stamp sits changes. It keeps its catalog numbers, its name and its subtype, and every copy, offer and checklist entry that names it is untouched. Its own sub-stamps come with it, and it lands at the end of its new level, where you can drag it into place with **Reorder**.
 
 Two things it will not offer you: the stamp itself, and anything already hanging below it — a stamp cannot be filed under its own variant. A stamp with no subtype yet gets the collection's default one when it becomes a variant, since that is what any child stamp carries; one that already has a subtype keeps it.
 
@@ -792,24 +792,25 @@ saying *Stamp* leaves the stamp's issue format as it is.
 
 Colnect keeps four lists of its own — **Collection**, **Swap**, **Wish** and **Sell** — and an exchange usually starts from one of them: a possible partner opens your Swap list to see whether there is anything they want. That only works if the list still says what you actually hold for trade. Colnect offers no way to push your data there, but it does **export** a list as a CSV file, so keeping the two in step is a loop: export the list, load it here, look at what differs, and fix whichever side is wrong.
 
-The **List sync** tab of **Settings → Colnect** is where you say what each of those lists is supposed to mirror. Every one of the four is listed, whether or not you have set it up:
+The **List sync** tab of **Settings → Colnect** is where you say what each of those lists is supposed to mirror. Three of the four are listed, whether or not you have set them up — the **Wish** list is not synced:
 
 | Colnect list | Mirrors, by default | Source of truth |
 | --- | --- | --- |
 | Collection | Copies in the collection | Stamporama |
 | Swap | Copies for trade | Stamporama |
-| Wish | Open wants | Colnect |
 | Sell | Copies for sale | Stamporama |
 
-**Mirrors** is which of your own things the list stands for. The three copy predicates all count copies **in hand** — delivered and not disposed of — because a copy you have already sold is not on offer, and a Colnect list still naming it is exactly the discrepancy worth seeing. **Open wants** is the odd one out and is not about copies at all: it is your [wants](wants.md) that are still open.
+**Mirrors** is which of your own things the list stands for. The three predicates all count copies **in hand** — delivered and not disposed of — because a copy you have already sold is not on offer, and a Colnect list still naming it is exactly the discrepancy worth seeing.
 
-**Source of truth** is which side wins when the two disagree, and therefore what gets proposed about an item that is on Colnect but not here: with **Stamporama**, removing it there; with **Colnect**, adopting it here. Wish starts on **Colnect** on purpose — a wish list built up over years of clicking *I want this* runs to tens of thousands of entries against far fewer wants recorded here, and treating this side as right would open with a proposal to delete all of them.
+**Source of truth** is which side wins when the two disagree, and therefore what gets proposed about an item that is on Colnect but not here: with **Stamporama**, removing it there; with **Colnect**, flagging a copy you already hold so that this side matches — nothing is ever created here from a Colnect row.
+
+The **Wish** list stays on Colnect only. It used to mirror the want list, which [collecting goals](collecting-goals.md) replaced: a goal is a rule about a whole scope, not a list of stamps, so there is nothing here for Colnect's Wish list to be compared with. Stamporama no longer reads it, compares it or proposes changes to it, and what you keep there is yours to edit on Colnect.
 
 **Sync** switches a list on. A list left off is simply never compared, and switching it off later parks it without forgetting how you set it up. Each control saves on the spot, so there is nothing to submit, and the line above the lists counts how many are synced. A list switched on appears on the **[Colnect](colnect-lists.md)** screen, which is where the export is loaded and the differences are read.
 
 Comparison is by **[Colnect ID](#colnect-id)**: a stamp that carries one can be found in an export, and a stamp that does not is not comparable at all — it is neither a match nor a difference. Filling those IDs in is what the [Assistant](assistant.md) is for.
 
-Custom Colnect lists are not offered yet; the four standard ones are.
+Custom Colnect lists are not offered yet; the three standard ones above are.
 
 ## Connecting the browser extension
 
@@ -908,13 +909,13 @@ Every checklist has a **type**:
 - **Standard** — a set you collect in everyday work: a series, a series perforated and imperforate as two checklists. Every checklist you had before types existed is standard, and a new one is standard unless you choose otherwise.
 - **Specialised** — a finer goal, used mostly for building albums or completing a specialised collection: one checklist holding every colour variant of one particular stamp, say.
 
-Specialised checklists are many and rarely needed day to day, so **only standard checklists are shown and counted until you switch them on**. The switch is the **Show specialised checklists** chip, offered wherever checklists are listed or chosen — the **Issues** list's toolbar, the stamp picker, an issue's page and its checklists editor, the **Checklists** screen, **Add to checklist…**, **Add missing to want list…**, an album's **Entries**, the offer generator, the lot builder, **Series from singles** and the **Completeness** screen. It is **one setting**: turning it on or off in any of those places does it everywhere, and it is remembered for this collection in this browser.
+Specialised checklists are many and rarely needed day to day, so **only standard checklists are shown and counted until you switch them on**. The switch is the **Show specialised checklists** chip, offered wherever checklists are listed or chosen — the **Issues** list's toolbar, the stamp picker, an issue's page and its checklists editor, the **Checklists** screen, **Add to checklist…**, an album's **Entries**, the offer generator, the lot builder, **Series from singles** and the **Completeness** screen. It is **one setting**: turning it on or off in any of those places does it everywhere, and it is remembered for this collection in this browser.
 
-**With it off**, specialised checklists are absent everywhere checklists are listed, offered or counted: the issue rows' badges, totals and stamp chips, the tree's branches (a stamp that is only on specialised checklists sits under **Not on a checklist**), the issue page's cards and completeness grids, the set completeness on the **Copies** list and in a purchase, the **Overview**'s progress, the stamp form's **Counts towards** boxes, the run-of-tiles checklist choice, want-list gaps, the sets the offer generator, the lot builder and **Series from singles** build from, an album's **Gather new checklists**, the **Checklists** screen and the **Completeness** screen.
+**With it off**, specialised checklists are absent everywhere checklists are listed, offered or counted: the issue rows' badges, totals and stamp chips, the tree's branches (a stamp that is only on specialised checklists sits under **Not on a checklist**), the issue page's cards and completeness grids, the set completeness on the **Copies** list and in a purchase, the **Overview**'s progress, the stamp form's **Counts towards** boxes, the run-of-tiles checklist choice, the sets the offer generator, the lot builder and **Series from singles** build from, an album's **Gather new checklists**, the **Checklists** screen and the **Completeness** screen.
 
 **With it on**, they appear everywhere too, each marked with a small **specialised** badge — or *(specialised)* after its name where only text fits — so the two kinds stay apart.
 
-**What already uses a specialised checklist keeps working with the switch off.** An album entry built on one stays in its album and is printed, a run of tiles identified on one goes on, and the wants made from one stay on your want list. The entry's own screen names the checklist and marks it *specialised*. Saving a stamp while the switch is off leaves its places on specialised checklists exactly as they were — the form could not show them, so it does not change them.
+**What already uses a specialised checklist keeps working with the switch off.** An album entry built on one stays in its album and is printed, and a run of tiles identified on one goes on. The entry's own screen names the checklist and marks it *specialised*. Saving a stamp while the switch is off leaves its places on specialised checklists exactly as they were — the form could not show them, so it does not change them.
 
 You set the type when you add a checklist, beside its name, and can change it later: an issue's checklists editor shows the type under the name, and the checklist's **⋮** menu offers **Make specialised** or **Make standard** — in that editor and on the **Checklists** screen alike. Changing it moves nothing else: its stamps, its order and everything built on it stay as they are.
 
@@ -950,23 +951,6 @@ The **Add stamp** and **Edit stamp** dialogs carry a **Counts towards** list wit
 
 Leave every box clear for an extra the issue holds but no set counts.
 
-### Turning a checklist's gaps into wants
-
-A checklist says what belongs to a set; it does not say what you would buy or on what terms. The
-issue detail page's **Completeness** card carries **Add missing to want list…**, which creates one
-open entry on your [want list](wants.md) per checklist stamp you do not hold — at the depth you
-choose, main stamps or variants. It is a one-shot
-action, not a live link: changing the checklist afterwards leaves the want list alone. See
-[Filling the list from a checklist](wants.md#filling-the-list-from-a-checklist).
-
-The **Issue list** offers the same thing without opening the issue: **Add missing to want list…**
-in the row's ⋮ menu, or the want-list icon among its quick actions. On an issue with several
-checklists the dialog asks which of them you are shopping for, it asks whether you want **main
-stamps** or **variants**, it lets you state the **terms** and
-the **priority** the whole run is wanted on (MNH only, no certificate needed, high …), and it
-always says how many wants it will create before it writes anything. See
-[Straight from the Issue list](wants.md#straight-from-the-issue-list).
-
 ### Which checklists a stamp is on
 
 On the **Issues** list, when an issue carries **more than one** checklist, every stamp row of its expanded tree names the checklists that stamp is on, as small rounded chips right after its title — one per checklist, none for a stamp on none of them. Each checklist has **its own colour**, taken from its place in the issue's order of checklists, so it is the same colour every time you open the issue; the **Checklist** filter chips and the branch headings below wear the same colours. A long name is shortened on the chip; hover it for the whole name. An issue with a single checklist shows no such chips — they would say the same thing on every row. The **stamp picker** — the browser you reach from identifying a tile, a purchase order's intake or a lot's composition — names them on its stamp rows the same way.
@@ -985,7 +969,7 @@ A checklist's branch has its own **⋮** menu with the issue's actions that make
 - **Add stamp** and **Add stamp range…** add the new stamps to the issue **and to this checklist** (rather than the issue's first one).
 - **Add copy** offers only this checklist's stamps to pick from; **View copies** and **View offers** list the copies and offers of its stamps; **Show valuation** opens its own valuation.
 - **Price variants…** and **Edit catalog numbers…** open the grids over this checklist's stamps, with any stamp they hang under for context. **Price variants…** also brings each stamp's **variants**, at any depth, whether or not they are on the checklist — a stamp with variants takes its value from them, so without them it could not be priced. They are priced as on the issue's whole grid. Errors, plate flaws and other entries filed under a stamp are not variants and stay off unless the checklist lists them.
-- **Add missing to want list…** and **Apply size…** work on this checklist, as from the issue's checklists editor.
+- **Apply size…** works on this checklist, as from the issue's checklists editor.
 - The checklist's own: **Edit checklist…**, which opens the issue's checklists editor with this checklist picked — its name and translations, its type, its stamps and their order — and **Delete checklist**, which asks first and says what uses it.
 
 What belongs to the issue as a whole — moving or merging it, recomputing its declared range, its format multipliers, editing or deleting it, opening its page — stays on the issue's own row. While **Reorder** is on, the tree is shown whole, without branches.
@@ -1019,7 +1003,6 @@ Some sets are not one issue's: a thematic set, a definitive series printed over 
 - **Adding stamps.** On the **Issues** list, tick the stamps on the expanded trees — across as many issues and areas as you like — and choose **Add to checklist…** in the selection bar. Pick the checklist, or **New checklist…** to start one from the ticked stamps. Only the stamps you ticked join, **not the variants a tick brings along**: a copy of a variant already counts for the stamp it is a variant of, so the set lists `309` and a `309A` in your album fills it. Stamps already on the checklist are left where they are, and new ones go after them.
 - **Stamps and order…** in a row's **⋮** menu lists what is on the checklist, each stamp with its catalogue numbers and the issue it comes from. Drag the ⠿ grip to set the order the set reads in, or take a stamp off with **−**. Each change is saved as you make it.
 - Each row shows the checklist's **size**, how many **issues** it reaches, how **complete** it is (stamps held over stamps on it, in any condition, and how many complete sets) and its **catalogue value** — read exactly as an issue's checklist is. Each stamp is priced on the leading catalogue of **its own area**; when those catalogues are in different currencies, the total is given in your base currency.
-- **Add missing to want list…** is the same dialog an issue's checklist opens, for this one checklist. See [Filling the list from a checklist](wants.md#filling-the-list-from-a-checklist).
 - **Add to album…** puts the checklist into an [album](albums.md) as one card, at the end. An album gathers only its own area's checklists, so this is how one spanning issues gets in.
 - **Apply size…** writes a width and height onto every stamp on it, as from an issue's checklist.
 - **Delete** asks first and names the albums the checklist is in. The stamps stay in their issues.
@@ -1142,11 +1125,11 @@ A condition marked **Price column only** is therefore:
   price table, the **Price for** switcher on the Stamps and Issues lists, the format multipliers, and
   **filling one condition from another**, which works to and from it as for any condition;
 - **in no picker that sets a condition** — not in identification, a copy's **Edit** dialog, bulk edit,
-  wants, offers, acceptance profiles, trade or auction lines, marks on scan tiles, price
+  offers, trade or auction lines, marks on scan tiles, price
   observations, or the [Colnect condition mapping](#colnect-condition-mapping) — and not in the **Copies** list's
   condition filter, since no copy can have one.
 
-A condition that anything already uses — a copy, a want, an acceptance profile, a trade or auction
+A condition that anything already uses — a copy, a trade or auction
 line, an offer, a price observation, a marked scan tile, a Colnect mapping — **cannot be marked**: the
 save is refused and the message says what uses it and how many. Catalogue prices and multipliers do
 not count, since they are what a price column is for. Unticking the box is always allowed.
@@ -1206,27 +1189,6 @@ A condition and a certificate status each carry a **colour**, so the chips they 
 - The default conditions arrive **already coloured** — mint grades in green, teal and amber, used in blue, CTO in violet and FDC in orange — and existing collections were given the same colours, so nothing has to be set up before this is worth anything. Change any of them; they are ordinary conditions.
 - Adding a new condition or status offers the first colour nobody is using yet, so a growing list stays distinguishable without picking one each time.
 - The swatches are a fixed set of ten. The app decides what each one looks like on the light and the dark theme, which is what keeps your choice legible in both.
-
-## Acceptance profiles
-
-A [want](wants.md) records what you would accept — which conditions, which certificate statuses, which formats — and in practice you use the same two or three answers over and over. An **acceptance profile** is one of those answers with a name on it: *Any mint*, *Anything*, *A copy for the collection*. Manage them in **Settings → Acceptance profiles**, in the Intake group beside the auctions and wants they serve.
-
-The page is a [list beside the selected profile's detail](#pages-with-a-list).
-
-- **Add profile** opens a name and the same three acceptance fields the want form uses. Leaving an axis untouched means **any** — an empty selection is not a missing answer.
-- **Reorder** profiles by dragging rows; the order is the order they are offered in.
-- **Delete** one you no longer use, from its pane.
-
-Each row shows the profile's terms in full (`MNG, MH, MNH · Any certificate · Any format`), so you can check what *Any mint* actually says without opening it.
-
-**Applying a profile copies its terms** onto the want. It does not link the two. That means:
-
-- Editing or deleting a profile **never changes wants you have already saved** — including closed ones, whose terms are a record of a decision you made at the time, not a setting.
-- If you change your mind about what *Any mint* should mean, new wants pick up the new terms and old ones keep theirs. There is deliberately no switch that rewrites a hundred saved wants at once.
-
-The profile you last saved a want on is remembered per collection and leads the next **Add want**, so a run through a dealer's list is picked once — see [picking the terms in one go](wants.md#picking-the-terms-in-one-go).
-
-Nothing here is required. Until you add a profile, the **Profile** field does not appear on the want form at all and you pick the terms directly, exactly as before.
 
 ## Stamp subtypes
 
@@ -1510,7 +1472,7 @@ A stamp with an issue format shows its abbreviation — *Bl*, *MS*, *HBl* — as
 format's own colour, right after its catalogue numbers, with the full name on hover. It is on every
 row that shows the stamp or a copy of it: the Stamps list and each issue's stamp tree, the Copies
 list and its duplicate groups, the stamp pickers and copy pickers, offers, the Lot builder and
-Facebook posts, sales, trades, purchases, wants and auction lots, and the line at the top of the
+Facebook posts, sales, trades, purchases and auction lots, and the line at the top of the
 stamp's and the copy's own pages. A cover or other piece carrying
 [several stamps](inventory.md#covers-fragments-and-other-pieces-carrying-several-stamps) shows each
 stamp's own chip beside that stamp's number.
@@ -1541,11 +1503,11 @@ Each issue format has a **Counts towards the series** switch in **Settings → I
 off for *FDC* and *Postal stationery* and on for every other value. An entry whose issue format does
 not count:
 
-- **stays in its issue**, marked by its chip, and can be held, wanted on its own, valued and offered;
+- **stays in its issue**, marked by its chip, and can be held, valued and offered;
 - **is valued from its own catalogue prices** — with no price it has no value, and nothing is added up
   from the stamps of the issue;
 - **is left out of the series**: an issue with all its stamps and no FDC reads as complete, the set's
-  price does not include it, wanting the whole set does not want it, and it never makes or breaks a
+  price does not include it, and it never makes or breaks a
   complete set, Series from singles or free extras. Album pages built from a checklist do not print a
   box for it.
 
@@ -1564,8 +1526,7 @@ and miniature sheets* can all be asked.
   [several stamps](inventory.md#covers-fragments-and-other-pieces-carrying-several-stamps) matches
   when **any** of them does: a cover bearing a souvenir sheet is found by *Souvenir sheet*.
 - **Lists:** the Issues list (an issue is kept when it holds a stamp in a ticked format; its stamp
-  tree opens whole), the Stamps list, the Copies list and its Structure view, the Wants list (by the
-  wanted stamp) and the listing workspace (an offer is kept when every copy in it passes, as with the
+  tree opens whole), the Stamps list, the Copies list and its Structure view and the listing workspace (an offer is kept when every copy in it passes, as with the
   area and the year).
 - **Builders:** the [Lot builder](offers.md#building-a-bulk-lot), whose [saved
   criteria](offers.md#saved-criteria) remember it, and Series from singles.

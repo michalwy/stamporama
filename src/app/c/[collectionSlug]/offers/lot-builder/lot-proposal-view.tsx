@@ -47,7 +47,7 @@ import { Callout } from "./lot-builder-chrome";
 // lot is looking at the stamps — the collector is judging whether a copy is worth listing on its own
 // or worth burying in a hundred, and a line of text cannot be judged that way. It also silently
 // dropped everything the shared row already says and this pick turns on: the area, the issue, the
-// wants (#532), the delivery state, the *Promised · #N* trade chip, the storage location.
+// delivery state, the *Promised · #N* trade chip, the storage location.
 //
 // The screen's own two acts reach it through `actionsOverride`, the door the purchase intake and the
 // trade columns already use, and they are promoted onto the row by their keys (`pin` / `reject`,

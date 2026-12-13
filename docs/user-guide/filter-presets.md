@@ -1,6 +1,6 @@
 # Filter presets
 
-Every list with filters — Copies, Stamps, Issues, Wants, Offers, Proposals, Posts, Sales, Purchases,
+Every list with filters — Copies, Stamps, Issues, Offers, Proposals, Posts, Sales, Purchases,
 Trades, Contacts, the auction watchlist and settlements, and Packing supplies — can keep the way you
 have it set up under a name, and bring it back in one click. A preset of *for sale on Colnect, \*\*
 only, grouped by issue* is set up once and then picked in whatever area you are working.

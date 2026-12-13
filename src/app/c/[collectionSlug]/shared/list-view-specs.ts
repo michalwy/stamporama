@@ -31,8 +31,7 @@ function rememberedSet(keys: readonly string[], namespace: string): RememberedPa
  * among them, #1401) — which **no preset holds** (#2535): a preset applies to whatever area the
  * collector is in. They are parameters that are not view state, so a preset neither captures them nor
  * changes them when applied, and moving through them never marks a preset modified. The sub-area
- * switch goes with them and is in no spec's `stored`; the Wants list's area and year, kept in the
- * shared memory alone, likewise.
+ * switch goes with them and is in no spec's `stored`.
  */
 const LEFT_PANEL_PARAMS = ["areaId", "year", "decade"] as const;
 
@@ -120,16 +119,6 @@ export const ISSUES_VIEW: ListViewSpec = {
   remembered: sort("issues"),
   stored: [searchFields("issues-search-fields")],
   refs: CATALOGUE_REFS,
-};
-
-/** The Wants list keeps its filters as screen state (#844) — its status, priorities, conditions,
- *  issue formats and search are the control's `local` view. Its area and year live in the shared
- *  memory alone and belong to the left panel, which no preset holds (#2535). */
-export const WANTS_VIEW: ListViewSpec = {
-  list: "wants",
-  ignoreParams: LEFT_PANEL_PARAMS,
-  stored: [flag("groupByIssue", "stamporama:wants:groupByIssue:{c}"), searchFields("wants-search-fields")],
-  refs: { stampId: "stamp", conditionIds: "condition", issueFormatIds: "issueFormat" },
 };
 
 /** The offers list's status (#1229): one value, spelled `needsAction=1` or `state=…` in the URL. */

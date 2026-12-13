@@ -24,8 +24,7 @@ import { GoalMark } from "./goal-mark";
 
 /**
  * The **goal mark of a line that is not a copy yet** (#3130): a line of an auction lot, a line of
- * the receive side of a trade. Beside the want chip, never merged or summed with it — goals do not
- * read wants (#3123).
+ * the receive side of a trade.
  *
  * - **While the line's condition is not settled** (#1623) it is the stamp's own goal mark
  *   (`GoalMark`, #3128): *missing* / *below line* / *fine* — all that can be said of a stamp.
@@ -171,7 +170,7 @@ function LineMark({
       }
       maxWidth="24rem"
       align="start"
-      // The chip's own `flexShrink: 0` has to sit on the wrapper the tooltip inserts (`WantChip`).
+      // The chip's own `flexShrink: 0` has to sit on the wrapper the tooltip inserts.
       style={{ flexShrink: 0 }}
     >
       <span

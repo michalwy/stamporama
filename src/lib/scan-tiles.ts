@@ -20,7 +20,7 @@ import {
   type ScanOwner,
 } from "./scan-sheets";
 import { conflictingPhotoRoles, photoRolesPresent } from "./tile-photo-roles";
-import type { ArrivingCopy } from "./want-rules";
+import type { ArrivingCopy } from "./arriving-copy";
 import type { TileOwnAnswer } from "./tile-marks";
 import type { FaultEntry } from "./fault-entry";
 import type { ValueModifier } from "./valuation";
@@ -57,7 +57,7 @@ export type { IssueRunIdentification } from "./issue-run";
  *   sale already holds identified copies, because the contents were described in order to bid;
  *   those copies need **photographs, not identification**, and picking from named lines is less
  *   desk work than identifying from scratch. Settlement is deliberately not changed to produce tiles
- *   instead (see the issue): a tile has no stamp, so it can be counted against no want (ADR-0032),
+ *   instead (see the issue): a tile has no stamp, so it
  *   carries no catalogue price, so lot closing before arrival would be blocked, and the order's
  *   own catalogue-value bar would read zero until delivery.
  *
@@ -245,10 +245,7 @@ export async function identifyTileAsNewCopy(
  * copies **once** (`copies: N`) rather than called in a loop, which is also what makes the arrived
  * order rule, the format and the dispositions stay that function's.
  *
- * **Each outcome is the copy as `intakeStamps` returned it** (`ArrivingCopy`, #1262). Nothing reads
- * it as an arrival any more: a tile's copy lands `ordered` or `to_sort` and is reviewed when it is
- * stored (ADR-0032 §6b). Card scans, whose copies were created `delivered`, was the one screen that
- * put the review up from here, and it was retired onto opening balances (#1326).
+ * **Each outcome is the copy as `intakeStamps` returned it** (`ArrivingCopy`, #1262).
  */
 export async function identifyTilesAsNewCopies(
   ownerId: string,
@@ -614,7 +611,7 @@ export async function identifyTilesAsChecklistStamps(
     lotByAnswer.set(lotId, resolved);
   }
 
-  // What came back from each `intakeStamps`, which is what the want review reads (#1262).
+  // What came back from each `intakeStamps` (#1262).
   const outcomes: ArrivingCopy[] = [];
   for (const [i, tile] of tiles.entries()) {
     const a = answers[i];

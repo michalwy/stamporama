@@ -8,7 +8,7 @@ import type { QuickPriceSubject } from "@/app/c/[collectionSlug]/shared/quick-pr
 // The dialog prices a `stamp × condition × certificate` on the latest edition of every catalogue
 // active on the stamp's area (#147/#170), and its subject is the same shape whichever screen opened
 // it. Both trade rows can satisfy it — a give line through the copy it names, a receive line through
-// the want key it carries — and that they can is the reason the affordance is on both sides: what
+// the description it carries — and that they can is the reason the affordance is on both sides: what
 // the dialog writes is a price on the **stamp**, and a stamp is a stamp whether or not anybody owns
 // this one yet.
 //
@@ -31,7 +31,7 @@ export function giveQuickPriceTarget(copy: ItemListItem): QuickPriceTarget | nul
   return subject ? { subject, areaId: copy.areaId, issueId: copy.issueId } : null;
 }
 
-/** A receive line: the want key, spelled out. Every field the dialog shows is already on the row —
+/** A receive line: its description, spelled out. Every field the dialog shows is already on the row —
  *  it has to be, since the row draws them — so this is a rename, not a second read. */
 export function receiveQuickPriceTarget(line: TradeReceiveLineData): QuickPriceTarget {
   return {

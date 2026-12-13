@@ -6,8 +6,9 @@ import { NOT_PIECE_SQL } from "./multi-stamp";
 import { NOT_ACROSS_TREES_SQL } from "./candidate-set-predicates";
 import { AREA_PATH_SEPARATOR } from "./area-path";
 import { sortPhotos, type PhotoSummary } from "./photos";
+import { syncedColnectListWhere } from "./colnect-list-sync";
 import {
-  colnectListSourceShape,
+  colnectListSourceFlag,
   isColnectListDifferenceKind,
   type ColnectListBucket,
   type ColnectListDifferenceKind,
@@ -25,7 +26,7 @@ import {
 // need a fresh export.
 //
 // **It is one SQL query, not a diff in memory, because of the numbers.** The account read on
-// 2026-08-22 held Wish 25,145 against a few thousand local rows. Loading both sides per scroll page
+// 2026-08-22 held lists of 3,119 to 25,145 entries. Loading both sides per scroll page
 // would be megabytes a page for a screen the collector pages through; instead one query full-outer-
 // joins the two aggregates, buckets each row, applies the filters and returns the page — and two
 // more group the same shape for the bucket counts and the country facets. Only the page's local
@@ -39,10 +40,9 @@ import {
 //
 // **Grade is compared only where the local side agrees on one.** Colnect holds one grade per list
 // entry; this side holds N copies. Three copies — two MNH, one used — have no honest single answer,
-// and inventing a precedence rule would quietly under- or over-state what is on offer. The same
-// rule reads a want: a want naming three acceptable conditions states no grade, and a stamp whose
-// open wants disagree states none either. Where the local condition has no Colnect grade mapped
-// (#404) nothing is compared, since there is nothing to compare *with*.
+// and inventing a precedence rule would quietly under- or over-state what is on offer. Where the
+// local condition has no Colnect grade mapped (#404) nothing is compared, since there is nothing to
+// compare *with*.
 //
 // **`not-comparable` is a bucket and not a difference.** A local stamp with no `colnectId` was never
 // checked against anything. It carries no decision and no done mark either, and cannot: both are
@@ -80,20 +80,16 @@ export interface ColnectCondQtyRow {
 export interface ColnectLocalCondQty {
   /** A row per grade this side can state. Summed where two of its conditions mean one Colnect grade. */
   rows: ColnectCondQtyRow[];
-  /** Copies (or wants) whose condition this collection has never mapped (#404). Never written, and
-   *  reported instead — the collector's rule. */
+  /** Copies whose condition this collection has never mapped (#404). Never written, and reported
+   *  instead — the collector's rule. */
   unmapped: number;
-  /** Wants that name no single grade between them. The count is written against whatever grade
-   *  Colnect's entry already carries; the grade itself is left alone. */
-  ungraded: number;
 }
 
-/** One grouped row out of the two queries above, before it is folded into a {@link ColnectLocalCondQty}. */
+/** One grouped row of {@link readColnectLocalCondQty}'s query, before it is folded into a
+ *  {@link ColnectLocalCondQty}. */
 interface CondQtyRow {
   cid: string | null;
   colnect_value: string | null;
-  /** False only on a want-backed list, where the stamp's open wants name no single condition. */
-  agreed: boolean;
   qty: number;
 }
 
@@ -151,7 +147,7 @@ export interface ColnectReportRow {
   areaId: string | null;
   catalogNumbers: { catalogVendorId: string; number: string }[];
   photos: PhotoSummary[];
-  /** How many local rows qualify — copies in hand, or open wants. */
+  /** How many local rows qualify — copies in hand. */
   localQuantity: number | null;
   /** The one condition the local side agrees on, or null where it states none. */
   localConditionId: string | null;
@@ -166,8 +162,7 @@ export interface ColnectReportRow {
   candidateStampId: string | null;
   /**
    * How many copies the *set the predicate here* fix would flag: copies of {@link candidateStampId}
-   * in hand that do **not** carry the list's flag. Null for a want-backed list, where there is no
-   * flag to set on anything and the answer is a want to create (#688) rather than a fix.
+   * in hand that do **not** carry the list's flag. Null where it holds none.
    */
   candidateCopies: number | null;
 
@@ -217,7 +212,7 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
  *  report about the wrong list. */
 async function readMapping(collectionId: string, lt: number) {
   return prisma.colnectListMapping.findFirst({
-    where: { collectionId, lt, enabled: true },
+    where: syncedColnectListWhere(collectionId, lt),
     select: {
       id: true,
       label: true,
@@ -241,7 +236,7 @@ export async function getColnectReportLists(
 ): Promise<ColnectReportList[]> {
   await assertCollectionOwner(ownerId, collectionId);
   const rows = await prisma.colnectListMapping.findMany({
-    where: { collectionId, enabled: true },
+    where: syncedColnectListWhere(collectionId),
     orderBy: { lt: "asc" },
     select: {
       lt: true,
@@ -304,68 +299,32 @@ export async function readColnectLocalCondQty(
 
   const mapping = await readMapping(collectionId, lt);
   if (!mapping) return answer;
-  const shape = colnectListSourceShape(mapping.source as ColnectListSource);
+  const flag = Prisma.raw(`"${colnectListSourceFlag(mapping.source as ColnectListSource)}"`);
   const ids = [...new Set(colnectIds)];
 
-  const rows =
-    shape.kind === "copies"
-      ? await prisma.$queryRaw<CondQtyRow[]>`
-          SELECT NULLIF(TRIM(s."colnectId"), '') AS cid,
-                 m."colnectValue" AS colnect_value,
-                 TRUE AS agreed,
-                 COUNT(*)::int AS qty
-          FROM "item" i
-          JOIN "stamp" s ON s."id" = i."stampId"
-          LEFT JOIN "colnect_condition_mapping" m
-                 ON m."collectionId" = ${collectionId}
-                AND m."stampConditionId" = i."conditionId"
-          WHERE i."collectionId" = ${collectionId}
-            AND i.${Prisma.raw(`"${shape.flag}"`)} = TRUE
-            AND i."deliveryState" = 'delivered'
-            AND i."disposedAt" IS NULL
-            AND i.${Prisma.raw(NOT_PIECE_SQL)}
-            AND i.${Prisma.raw(NOT_ACROSS_TREES_SQL)}
-            AND NULLIF(TRIM(s."colnectId"), '') = ANY(${ids})
-          GROUP BY 1, 2`
-      : // A want states a grade only where it names exactly one acceptable condition, and a stamp's
-        // open wants only where they all do and all agree — `local_side`'s sentence, kept identical.
-        // `agreed` false is *this side names no single grade*, which is a different answer from an
-        // unmapped one and is acted on differently.
-        await prisma.$queryRaw<CondQtyRow[]>`
-          WITH per_stamp AS (
-            SELECT w."stampId" AS stamp_id,
-                   COUNT(DISTINCT w."id")::int AS qty,
-                   CASE
-                     WHEN COUNT(DISTINCT wc."conditionId") = 1
-                      AND COUNT(wc."conditionId") = COUNT(DISTINCT w."id")
-                     THEN MIN(wc."conditionId")
-                   END AS condition_id
-            FROM "want" w
-            LEFT JOIN "want_condition" wc ON wc."wantId" = w."id"
-            WHERE w."collectionId" = ${collectionId}
-              AND w."closedAt" IS NULL
-            GROUP BY w."stampId"
-          )
-          SELECT NULLIF(TRIM(s."colnectId"), '') AS cid,
-                 m."colnectValue" AS colnect_value,
-                 (p.condition_id IS NOT NULL) AS agreed,
-                 p.qty AS qty
-          FROM per_stamp p
-          JOIN "stamp" s ON s."id" = p.stamp_id
-          LEFT JOIN "colnect_condition_mapping" m
-                 ON m."collectionId" = ${collectionId}
-                AND m."stampConditionId" = p.condition_id
-          WHERE NULLIF(TRIM(s."colnectId"), '') = ANY(${ids})`;
+  const rows = await prisma.$queryRaw<CondQtyRow[]>`
+    SELECT NULLIF(TRIM(s."colnectId"), '') AS cid,
+           m."colnectValue" AS colnect_value,
+           COUNT(*)::int AS qty
+    FROM "item" i
+    JOIN "stamp" s ON s."id" = i."stampId"
+    LEFT JOIN "colnect_condition_mapping" m
+           ON m."collectionId" = ${collectionId}
+          AND m."stampConditionId" = i."conditionId"
+    WHERE i."collectionId" = ${collectionId}
+      AND i.${flag} = TRUE
+      AND i."deliveryState" = 'delivered'
+      AND i."disposedAt" IS NULL
+      AND i.${Prisma.raw(NOT_PIECE_SQL)}
+      AND i.${Prisma.raw(NOT_ACROSS_TREES_SQL)}
+      AND NULLIF(TRIM(s."colnectId"), '') = ANY(${ids})
+    GROUP BY 1, 2`;
 
   for (const row of rows) {
     if (!row.cid || row.qty <= 0) continue;
-    const held = answer.get(row.cid) ?? { rows: [], unmapped: 0, ungraded: 0 };
+    const held = answer.get(row.cid) ?? { rows: [], unmapped: 0 };
     const cond = row.colnect_value === null ? null : Number(row.colnect_value);
-    if (row.agreed === false) {
-      // The wants disagree. The count is still a fact and the grade is not, so the run states the
-      // one and leaves the other to whatever Colnect's entry already says.
-      held.ungraded += row.qty;
-    } else if (cond === null || !Number.isInteger(cond) || !isColnectConditionValue(String(cond))) {
+    if (cond === null || !Number.isInteger(cond) || !isColnectConditionValue(String(cond))) {
       held.unmapped += row.qty;
     } else {
       const existing = held.rows.find((r) => r.cond === cond);
@@ -382,45 +341,25 @@ export async function readColnectLocalCondQty(
  * The local side of the comparison: one row per stamp the list's predicate holds for, with how many
  * qualify and the one condition they agree on.
  *
- * Two shapes, because three of the four predicates count **copies** and the fourth counts **wants**
- * — a different table with a different idea of a grade. The copy predicates all mean *in hand*:
- * delivered and not disposed of, since a copy already sold is not on offer and a list still naming
- * it is the discrepancy rather than an input to it.
+ * Every predicate counts **copies**, and all of them mean *in hand*: delivered and not disposed of,
+ * since a copy already sold is not on offer and a list still naming it is the discrepancy rather
+ * than an input to it.
  */
 function localSide(collectionId: string, source: ColnectListSource): Prisma.Sql {
-  const shape = colnectListSourceShape(source);
-  if (shape.kind === "copies") {
-    // The flag comes from a closed vocabulary resolved above, never from a request.
-    const flag = Prisma.raw(`"${shape.flag}"`);
-    return Prisma.sql`
-      SELECT i."stampId" AS stamp_id,
-             COUNT(*)::int AS qty,
-             CASE WHEN COUNT(DISTINCT i."conditionId") = 1 THEN MIN(i."conditionId") END AS condition_id
-      FROM "item" i
-      WHERE i."collectionId" = ${collectionId}
-        AND i.${flag} = TRUE
-        AND i."deliveryState" = 'delivered'
-        AND i."disposedAt" IS NULL
-        AND i.${Prisma.raw(NOT_PIECE_SQL)}
-        AND i.${Prisma.raw(NOT_ACROSS_TREES_SQL)}
-      GROUP BY i."stampId"`;
-  }
-  // A want states a grade only when it names exactly one acceptable condition, and a stamp's open
-  // wants state one only when they all do and all agree. `COUNT(wc.…) = COUNT(DISTINCT w."id")`
-  // is that sentence: one condition row per want, no more and none missing.
+  // The flag comes from a closed vocabulary, never from a request.
+  const flag = Prisma.raw(`"${colnectListSourceFlag(source)}"`);
   return Prisma.sql`
-    SELECT w."stampId" AS stamp_id,
-           COUNT(DISTINCT w."id")::int AS qty,
-           CASE
-             WHEN COUNT(DISTINCT wc."conditionId") = 1
-              AND COUNT(wc."conditionId") = COUNT(DISTINCT w."id")
-             THEN MIN(wc."conditionId")
-           END AS condition_id
-    FROM "want" w
-    LEFT JOIN "want_condition" wc ON wc."wantId" = w."id"
-    WHERE w."collectionId" = ${collectionId}
-      AND w."closedAt" IS NULL
-    GROUP BY w."stampId"`;
+    SELECT i."stampId" AS stamp_id,
+           COUNT(*)::int AS qty,
+           CASE WHEN COUNT(DISTINCT i."conditionId") = 1 THEN MIN(i."conditionId") END AS condition_id
+    FROM "item" i
+    WHERE i."collectionId" = ${collectionId}
+      AND i.${flag} = TRUE
+      AND i."deliveryState" = 'delivered'
+      AND i."disposedAt" IS NULL
+      AND i.${Prisma.raw(NOT_PIECE_SQL)}
+      AND i.${Prisma.raw(NOT_ACROSS_TREES_SQL)}
+    GROUP BY i."stampId"`;
 }
 
 /**
@@ -436,23 +375,18 @@ function differences(input: {
   snapshotId: string;
   source: ColnectListSource;
 }): Prisma.Sql {
-  const shape = colnectListSourceShape(input.source);
   // What a *set the predicate here* fix (#687) would have to flag, per stamp: copies in hand that do
-  // not carry the list's flag. A want-backed list has no such thing — nothing carries a flag — so it
-  // contributes no rows and the column comes back null everywhere, which is the honest answer.
-  const candidateCopies =
-    shape.kind === "copies"
-      ? Prisma.sql`
-          SELECT i."stampId" AS stamp_id, COUNT(*)::int AS spare
-          FROM "item" i
-          WHERE i."collectionId" = ${input.collectionId}
-            AND i.${Prisma.raw(`"${shape.flag}"`)} = FALSE
-            AND i."deliveryState" = 'delivered'
-            AND i."disposedAt" IS NULL
-            AND i.${Prisma.raw(NOT_PIECE_SQL)}
-            AND i.${Prisma.raw(NOT_ACROSS_TREES_SQL)}
-          GROUP BY i."stampId"`
-      : Prisma.sql`SELECT NULL::text AS stamp_id, NULL::int AS spare WHERE FALSE`;
+  // not carry the list's flag.
+  const candidateCopies = Prisma.sql`
+    SELECT i."stampId" AS stamp_id, COUNT(*)::int AS spare
+    FROM "item" i
+    WHERE i."collectionId" = ${input.collectionId}
+      AND i.${Prisma.raw(`"${colnectListSourceFlag(input.source)}"`)} = FALSE
+      AND i."deliveryState" = 'delivered'
+      AND i."disposedAt" IS NULL
+      AND i.${Prisma.raw(NOT_PIECE_SQL)}
+      AND i.${Prisma.raw(NOT_ACROSS_TREES_SQL)}
+    GROUP BY i."stampId"`;
 
   return Prisma.sql`
     WITH RECURSIVE

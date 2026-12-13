@@ -12,10 +12,8 @@ import {
   type PhoneCopySource,
   type PhoneThumbSource,
 } from "../../src/lib/phone-stamp-view";
-import { wantAxisTexts } from "../../src/lib/want-axes";
 
-// The phone stamp screen (#2003, ADR-0072): its words for the desk's figures, and the one rule it
-// shares with the stamp page's Wants card.
+// The phone stamp screen (#2003, ADR-0072): its words for the desk's figures.
 
 describe("phoneStampPath", () => {
   it("puts a stamp's phone screen under the collection's phone path", () => {
@@ -148,38 +146,6 @@ describe("phoneMarketEvidence", () => {
   it("says the sample and the confidence in words", () => {
     assert.equal(phoneMarketEvidence(1, "low"), "1 result · low confidence");
     assert.equal(phoneMarketEvidence(7, "high"), "7 results · high confidence");
-  });
-});
-
-describe("wantAxisTexts", () => {
-  const dictionaries = {
-    conditions: [
-      { id: "mnh", name: "Mint never hinged", abbreviation: "MNH" },
-      { id: "u", name: "Used", abbreviation: "" },
-    ],
-    certificateStatuses: [{ id: "c", name: "Expertised" }],
-    formats: [{ id: "p", name: "Pair" }],
-  };
-
-  it("says 'any' out loud for an empty axis", () => {
-    assert.deepEqual(
-      wantAxisTexts({ conditionIds: [], certificateStatusIds: [], formatIds: [] }, dictionaries),
-      { condition: "Any condition", certificate: "Certificate: any", format: "Any format" }
-    );
-  });
-
-  it("names the members, null being each axis's own 'none'", () => {
-    assert.deepEqual(
-      wantAxisTexts(
-        { conditionIds: ["mnh", "u"], certificateStatusIds: [null, "c"], formatIds: [null, "p"] },
-        dictionaries
-      ),
-      {
-        condition: "MNH, Used",
-        certificate: "No certificate, Expertised",
-        format: "Single, Pair",
-      }
-    );
   });
 });
 

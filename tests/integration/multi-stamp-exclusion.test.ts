@@ -13,12 +13,7 @@ import {
 } from "../../src/lib/copy-counts";
 import { getIssueCompleteness } from "../../src/lib/checklist-completeness";
 import { getLotSetCompleteness } from "../../src/lib/lot-set-completeness";
-import {
-  createWantsForIssue,
-  findWantsSatisfiedBy,
-  loadWantCopyCounts,
-  listWantsPaginated,
-} from "../../src/lib/wants";
+import { getIssueChecklistGaps } from "../../src/lib/checklist-gaps";
 import { createPurchase } from "../../src/lib/purchases";
 import { createLot } from "../../src/lib/lots";
 
@@ -40,8 +35,7 @@ import { createLot } from "../../src/lib/lots";
 //     the counts of Mi 1 and Mi 2 either, whose figures stay at the one copy each genuinely has.
 //
 // So every figure below reads 1 for Mi 1, 1 for Mi 2 and nothing at all for Mi 3 — and Mi 3 is
-// therefore the stamp the want generator still finds missing, and the want a piece *bearing* it does
-// not close.
+// therefore the stamp the checklist's gap still names, a gap the piece *bearing* it does not close.
 
 const ts = Date.now();
 
@@ -170,7 +164,6 @@ describe("a multi-stamp copy is a copy of none of its stamps (#745)", () => {
   });
 
   after(async () => {
-    await prisma.want.deleteMany({ where: { collectionId } });
     await prisma.item.deleteMany({ where: { collectionId } });
     await prisma.purchaseLot.deleteMany({ where: { purchase: { collectionId } } });
     await prisma.purchase.deleteMany({ where: { collectionId } });
@@ -292,65 +285,22 @@ describe("a multi-stamp copy is a copy of none of its stamps (#745)", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Wants
+  // The checklist's gap
   // -------------------------------------------------------------------------
 
-  it("counts no copies against a want for a stamp only a carrier bears", async () => {
-    const counts = await loadWantCopyCounts(collectionId, [mi1, mi2, mi3]);
-    assert.equal(counts.get(mi1)?.held, 1);
-    assert.equal(counts.get(mi2)?.held, 1);
-    assert.equal(counts.get(mi3), undefined);
+  it("still names the stamp only a carrier bears as the checklist's gap", async () => {
+    const [basic] = await getIssueChecklistGaps(userId, collectionId, issueId, false);
+    assert.equal(basic.checklistId, checklistId);
+    assert.equal(basic.required, 3);
+    assert.deepEqual(basic.missingStampIds, [mi3], "Mi 1 and Mi 2 are held; Mi 3 is not");
   });
 
-  it("still generates the want the carrier looks like it should have closed", async () => {
-    const result = await createWantsForIssue(userId, collectionId, issueId, [checklistId]);
-    assert.equal(result.missing, 1, "Mi 1 and Mi 2 are held; Mi 3 is not");
-    assert.equal(result.created, 1);
-    const wants = await prisma.want.findMany({
-      where: { collectionId },
-      select: { stampId: true },
-    });
-    assert.deepEqual(
-      wants.map((want) => want.stampId),
-      [mi3]
-    );
-
-    // And the want's own badge says nothing is held of it, from the same predicate.
-    const { items } = await listWantsPaginated(userId, collectionId, {});
-    assert.equal(items.length, 1);
-    assert.deepEqual(items[0].copies, { held: 0, toSort: 0, ordered: 0, inTransit: 0 });
-  });
-
-  it("does not offer to close that want when the piece bearing the stamp arrives", async () => {
-    const arriving = {
-      itemId: carrierId,
-      itemNo: 3,
-      stampId: mi3,
-      conditionId,
-      certificateStatusId: null,
-      formatId: coverId,
-    };
-    assert.deepEqual(
-      await findWantsSatisfiedBy(userId, collectionId, [arriving]),
-      [],
-      "a cover franked with Mi 3 satisfies no want for Mi 3"
-    );
-
-    // The control, and the whole reason the previous assertion is not simply "wants never match":
-    // an ordinary copy of Mi 3, described identically, does answer the want.
+  it("closes that gap with an ordinary copy, so the rule is not simply that nothing does", async () => {
+    // The control, and the whole reason the previous assertion is not simply "the gap never
+    // closes": an ordinary copy of Mi 3 does answer it.
     const ordinary = await createItem(userId, collectionId, { stampId: mi3, conditionId });
-    const matches = await findWantsSatisfiedBy(userId, collectionId, [
-      {
-        itemId: ordinary.id,
-        itemNo: ordinary.itemNo,
-        stampId: mi3,
-        conditionId,
-        certificateStatusId: null,
-        formatId: null,
-      },
-    ]);
-    assert.equal(matches.length, 1);
-    assert.equal(matches[0].itemId, ordinary.id);
+    const [basic] = await getIssueChecklistGaps(userId, collectionId, issueId, false);
+    assert.deepEqual(basic.missingStampIds, []);
     await prisma.item.delete({ where: { id: ordinary.id } });
   });
 
@@ -377,6 +327,7 @@ describe("a multi-stamp copy is a copy of none of its stamps (#745)", () => {
       basic.rows.find((row) => row.disposition === "for_sale" && row.conditionId === null)?.owned,
       3
     );
-    assert.equal((await loadWantCopyCounts(collectionId, [mi3])).get(mi3)?.held, 1);
+    const [gap] = await getIssueChecklistGaps(userId, collectionId, issueId, false);
+    assert.deepEqual(gap.missingStampIds, [], "and the checklist's gap closes with it");
   });
 });

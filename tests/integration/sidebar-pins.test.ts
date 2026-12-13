@@ -119,8 +119,8 @@ describe("sidebar pins (#2504)", () => {
       ["/purchases", "/offers", "/sales"]
     );
     // A new pin goes last.
-    await pinToSidebar(userId, collectionId, screen("/wants"));
-    assert.equal((await listSidebarPins(userId, collectionId)).at(-1)?.target, "/wants");
+    await pinToSidebar(userId, collectionId, screen("/goals"));
+    assert.equal((await listSidebarPins(userId, collectionId)).at(-1)?.target, "/goals");
     await prisma.sidebarPin.deleteMany({ where: { collectionId } });
   });
 

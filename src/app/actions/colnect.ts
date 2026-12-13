@@ -17,13 +17,6 @@ import {
   setColnectReportIgnored,
   type ColnectReportList,
 } from "@/lib/colnect-list-report";
-import {
-  ColnectAdoptError,
-  applyColnectAdoption,
-  applyColnectAdoptionForRow,
-  previewColnectAdoption,
-  type ColnectAdoptPass,
-} from "@/lib/colnect-list-adopt";
 import type { ColnectReportFilters } from "@/lib/colnect-list-report";
 import {
   ColnectApplyError,
@@ -220,8 +213,7 @@ export async function previewColnectLocalFixAction(
   lt: number,
   colnectId: string,
   bucket: string,
-  fix: ColnectLocalFix,
-  colnectGrade: string | null
+  fix: ColnectLocalFix
 ): Promise<
   { status: "success"; preview: ColnectLocalFixPreview } | { status: "error"; message: string }
 > {
@@ -233,8 +225,7 @@ export async function previewColnectLocalFixAction(
       lt,
       colnectId,
       bucket,
-      fix,
-      colnectGrade
+      fix
     );
     return { status: "success", preview };
   } catch (err) {
@@ -254,8 +245,7 @@ export async function applyColnectLocalFixAction(
   lt: number,
   colnectId: string,
   bucket: string,
-  fix: ColnectLocalFix,
-  colnectGrade: string | null
+  fix: ColnectLocalFix
 ): Promise<{ status: "success"; changed: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
@@ -265,71 +255,12 @@ export async function applyColnectLocalFixAction(
       lt,
       colnectId,
       bucket,
-      fix,
-      colnectGrade
+      fix
     );
     return { status: "success", changed: result.changed };
   } catch (err) {
     if (err instanceof ColnectLocalFixError) return { status: "error", message: err.message };
     return { status: "error", message: "Failed to apply that fix. Please try again." };
-  }
-}
-
-type ColnectAdoptState =
-  | { status: "success"; pass: ColnectAdoptPass }
-  | { status: "error"; message: string };
-
-/**
- * What the next adoption pass would write, writing nothing (#688).
- *
- * The dialog renders this first and only then offers the run, because a wish list of twenty-five
- * thousand entries is not something to start blind: most of it will resolve to no stamp, and saying
- * so beforehand is the difference between a bulk action and a surprise.
- */
-export async function previewColnectAdoptionAction(
-  collectionId: string,
-  lt: number,
-  filters: ColnectReportFilters
-): Promise<ColnectAdoptState> {
-  const session = await getSession();
-  try {
-    return { status: "success", pass: await previewColnectAdoption(session.user.id, collectionId, lt, filters) };
-  } catch (err) {
-    if (err instanceof ColnectAdoptError) return { status: "error", message: err.message };
-    return { status: "error", message: "Could not work out what that would adopt." };
-  }
-}
-
-/** Adopt one pass of the Extra-on-Colnect bucket into wants (#688). */
-export async function applyColnectAdoptionAction(
-  collectionId: string,
-  lt: number,
-  filters: ColnectReportFilters
-): Promise<ColnectAdoptState> {
-  const session = await getSession();
-  try {
-    return { status: "success", pass: await applyColnectAdoption(session.user.id, collectionId, lt, filters) };
-  } catch (err) {
-    if (err instanceof ColnectAdoptError) return { status: "error", message: err.message };
-    return { status: "error", message: "The adoption failed. Please try again." };
-  }
-}
-
-/** Adopt one row from its own menu (#688) — the same resolution, narrowed to one Colnect id. */
-export async function adoptColnectRowAction(
-  collectionId: string,
-  lt: number,
-  colnectId: string
-): Promise<ColnectAdoptState> {
-  const session = await getSession();
-  try {
-    return {
-      status: "success",
-      pass: await applyColnectAdoptionForRow(session.user.id, collectionId, lt, colnectId),
-    };
-  } catch (err) {
-    if (err instanceof ColnectAdoptError) return { status: "error", message: err.message };
-    return { status: "error", message: "Could not add that to the want list. Please try again." };
   }
 }
 

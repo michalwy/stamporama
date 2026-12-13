@@ -6,8 +6,6 @@ import { listItemsPaginated } from "./items";
 import { STAMP_ISSUE_FORMAT_DISPLAY_SELECT, stampIssueFormatLabel } from "./stamp-issue-formats";
 import type { StampIssueFormatLabel } from "./stamp-issue-format-defaults";
 import { loadStampCopyCounts } from "./copy-counts";
-import { loadStampWantSummaries, type StampWantSummary } from "./wants";
-import type { WantPriority } from "./want-rules";
 import { formatCatalogNumber, parseCatalogSearch } from "./catalog-number";
 import { buildAreaPrefixNodes, effectivePrefixFor } from "./area-prefix";
 import { loadIssuePrefixMap } from "./issue-prefix";
@@ -34,35 +32,12 @@ import type { SubtypeLabel } from "./variant-classification";
 // An answer that named its own origin would be an answer that could point somewhere else.
 
 /**
- * One open want, as a row of this window states it.
+ * One value a copy's axis takes, said **twice**.
  *
- * The want list's own wording per axis (ADR-0032 §1: "any …" included, because a blank axis and an
- * unanswered one look identical and mean opposite things), because *which* condition is wanted is
- * most of the answer at an auction — a stamp held used and wanted mint is a stamp to bid on.
- *
- * The two figures are **per want**, not per stamp: `here` counts copies that would satisfy *this*
- * want and `coming` the ones already ordered or in transit for it, which is what stops a second
- * purchase of something already on its way. They are folded down from the app's four delivery
- * buckets — a copy arrived but unsorted counts as here, since it is in hand however unfiled.
- */
-export interface CollectionSearchWant {
-  conditions: CollectionSearchAxisValue[];
-  certificates: CollectionSearchAxisValue[];
-  formats: CollectionSearchAxisValue[];
-  priority: WantPriority;
-  here: number;
-  coming: number;
-}
-
-/**
- * One value an acceptance axis (or a copy's own axis) takes, said **twice**.
- *
- * `abbr` is what a chip reads — `MNH`, `PC`, `Pair` — because a want accepting four conditions and
- * two certificates is six chips on one row, and six spelled-out names is a paragraph. `name` is what
- * the chip's hover says, since an abbreviation is only a handle for a collector who already knows
- * the dictionary, and this window is read at an auction by someone comparing it against a listing
- * written in somebody else's words. A dictionary row with no abbreviation falls back to its name in
- * both, exactly as `loadStampWantSummaries` does.
+ * `abbr` is what a chip reads — `MNH`, `PC`, `Pair`. `name` is what the chip's hover says, since an
+ * abbreviation is only a handle for a collector who already knows the dictionary, and this window
+ * is read at an auction by someone comparing it against a listing written in somebody else's
+ * words. A dictionary row with no abbreviation falls back to its name in both.
  */
 export interface CollectionSearchAxisValue {
   abbr: string;
@@ -81,14 +56,6 @@ export interface CollectionSearchAxisValue {
 export interface CollectionSearchCatalogLabel {
   label: string;
   isPrimary: boolean;
-}
-
-/** What a stamp's open wants say, or null when none are open. */
-export interface CollectionSearchWants {
-  openCount: number;
-  /** The loudest of them — one row carries one chip however many wants sit behind it. */
-  topPriority: WantPriority;
-  wants: CollectionSearchWant[];
 }
 
 /** One stamp, with what the collection holds of it. */
@@ -121,16 +88,6 @@ export interface CollectionSearchStamp {
    *  shows, and the one that keeps an umbrella from reading as "not held" when the pieces are
    *  filed one level down. */
   variantCopies: number;
-  /**
-   * The open wants recorded for this stamp (#532), or null when there are none.
-   *
-   * The figure this window is most often opened for. Holding a copy does not close a want, so
-   * *held* and *wanted* are independent answers and the second is the one that decides a bid: a
-   * stamp already in the collection may be exactly what is still being looked for in another
-   * condition, and one held in quantity may be wanted by nobody. A count that only ever said how
-   * many are held would answer the easier half of the question.
-   */
-  wants: CollectionSearchWants | null;
   path: string;
 }
 
@@ -251,9 +208,8 @@ export async function searchCollection(
   // while its stamp matched nothing, and its row still wants the catalogue's picture.
   const photoStampIds = [...new Set([...stampIds, ...copyPage.items.map((i) => i.stampId)])];
 
-  const [counts, wants, catalog, axes, stampPhotos, stampNumbers] = await Promise.all([
+  const [counts, catalog, axes, stampPhotos, stampNumbers] = await Promise.all([
     loadStampCopyCounts(collectionId, stampIds),
-    loadStampWantSummaries(collectionId, stampIds),
     makeCatalogLabeller(collectionId, vendors),
     loadAxisDictionaries(collectionId),
     loadStampLeadPhotos(photoStampIds),
@@ -299,7 +255,6 @@ export async function searchCollection(
       isVariant: s.isVariant,
       copies: counts.direct.get(s.stampId)?.total ?? 0,
       variantCopies: counts.variant.get(s.stampId)?.total ?? 0,
-      wants: toSearchWants(wants.get(s.stampId), axes),
       path: `${base}/stamps/${s.stampId}`,
     })),
     issues: issueHits.map((i) => ({
@@ -377,82 +332,22 @@ function normalizePhotoRole(role: string | null): "front" | "back" | "main" | nu
   return role === "front" || role === "back" || role === "main" ? role : null;
 }
 
-/** What a copy's and a want's axis chips read, by id. Loaded whole — these are dictionaries of a
- *  handful of rows each, and a page of ten copies would otherwise be ten joins for two words. */
+/** What a copy's certificate chip reads, by id — the one axis the copies' read model carries only
+ *  the id of. Loaded whole: a dictionary of a handful of rows, and a page of ten copies would
+ *  otherwise be ten joins for two words. */
 interface AxisDictionaries {
-  condition: Map<string, CollectionSearchAxisValue>;
   certificate: Map<string, CollectionSearchAxisValue>;
-  format: Map<string, CollectionSearchAxisValue>;
 }
 
 async function loadAxisDictionaries(collectionId: string): Promise<AxisDictionaries> {
-  const [conditions, certificates, formats] = await Promise.all([
-    prisma.stampCondition.findMany({
-      where: { collectionId },
-      select: { id: true, name: true, abbreviation: true },
-    }),
-    prisma.certificateStatus.findMany({
-      where: { collectionId },
-      select: { id: true, name: true, abbreviation: true },
-    }),
-    prisma.stampFormat.findMany({
-      where: { collectionId },
-      select: { id: true, name: true, abbreviation: true },
-    }),
-  ]);
-  const index = (rows: { id: string; name: string; abbreviation: string | null }[]) =>
-    new Map(rows.map((r) => [r.id, { abbr: r.abbreviation || r.name, name: r.name }]));
+  const certificates = await prisma.certificateStatus.findMany({
+    where: { collectionId },
+    select: { id: true, name: true, abbreviation: true },
+  });
   return {
-    condition: index(conditions),
-    certificate: index(certificates),
-    format: index(formats),
-  };
-}
-
-/**
- * Narrow a catalogue row's want summary to what this window shows.
- *
- * The full summary carries the acceptance **ids** so a surface holding a concrete copy can ask
- * whether it would satisfy the want; nothing here holds one — the collector is looking at somebody
- * else's listing — so the words are kept and the ids are dropped rather than sent to a window that
- * could only mis-use them.
- */
-function toSearchWants(
-  summary: StampWantSummary | undefined,
-  axes: AxisDictionaries
-): CollectionSearchWants | null {
-  if (!summary || summary.openCount === 0) return null;
-  // The summary states each axis as prose (`"MNH, MH, MNG"`, `"Certificate: any"`) for the app's own
-  // popover; a row of chips needs the values apart, so they are rebuilt from the **ids** the same
-  // summary carries. An empty acceptance set stays an empty list rather than becoming an "any"
-  // label here: a blank axis and an unanswered one mean opposite things (ADR-0032 §1), and which
-  // words say so is the window's business.
-  const values = <T extends string | null>(
-    ids: readonly T[],
-    dictionary: Map<string, CollectionSearchAxisValue>,
-    noneLabel: string
-  ): CollectionSearchAxisValue[] =>
-    ids.map((id) =>
-      id === null
-        ? { abbr: noneLabel, name: noneLabel }
-        : (dictionary.get(id) ?? { abbr: "?", name: "?" })
-    );
-
-  return {
-    openCount: summary.openCount,
-    topPriority: summary.topPriority,
-    wants: summary.entries.map((entry) => ({
-      conditions: values(entry.acceptance.conditionIds, axes.condition, "None"),
-      // `null` is a member of these two rather than the absence of one (ADR-0032 §3): "no
-      // certificate" (ADR-0006 §2) and "single" (ADR-0020), neither of which is a dictionary row.
-      certificates: values(entry.acceptance.certificateStatusIds, axes.certificate, "No cert."),
-      formats: values(entry.acceptance.formatIds, axes.format, "Single"),
-      priority: entry.priority,
-      // `toSort` folds into *here*: a copy arrived but unfiled is one in hand, and the distinction
-      // the want list draws — sorted vs. on the desk — decides nothing while standing at an auction.
-      here: entry.copies.held + entry.copies.toSort,
-      coming: entry.copies.ordered + entry.copies.inTransit,
-    })),
+    certificate: new Map(
+      certificates.map((r) => [r.id, { abbr: r.abbreviation || r.name, name: r.name }])
+    ),
   };
 }
 

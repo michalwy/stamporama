@@ -106,7 +106,7 @@ To keep a combination of filters, sort and grouping you come back to — *PRL, f
 \*\* only, grouped by issue* — save it as a **preset** and bring it back in one click: see
 [Filter presets](filter-presets.md).
 
-The **area** and the **year** are shared with the Issues, Stamps and Wants lists, so arriving from
+The **area** and the **year** are shared with the Issues and Stamps lists, so arriving from
 one of those opens this one on the same country and year. When that happens the address bar is
 brought up to date with it, exactly as if you had picked them here — so refreshing the page keeps
 the filter, the back button steps through the selections you actually made, and the address can be
@@ -148,7 +148,7 @@ list comes back unfiltered next time too. It is only there to click while someth
 filtering, but its place on the row is held either way, so the first filter you switch on does not
 shunt the rest of the bar sideways.
 The **area** and the **year** are deliberately left as they are — those two are shared with the
-Stamps and Wants lists, and a reset here that quietly re-shaped those screens would be doing more
+Issues and Stamps lists, and a reset here that quietly re-shaped those screens would be doing more
 than it says. Clear them from the area panel (**All areas**) and the year panel.
 
 - **Area** — the panel on the left lists your collection's [areas](collections.md) as a
@@ -217,7 +217,7 @@ right, from *which copies* to *how they are shown*.
   `"#123"` is copy `#123`, as `#123` is. The quotes must hold the whole search: text only partly in
   quotes, or with an opening quote and no closing one, is searched as plain text, quotes included.
   Hovering the fields control beside the box says so. The same holds on every list whose search box
-  has that control — Stamps, Issues, Wants, Offers, Sales and the auction lots and sales — while the
+  has that control — Stamps, Issues, Offers, Sales and the auction lots and sales — while the
   pickers and quick-jump read quotes as ordinary characters.
 
   While *Catalogue number* is ticked, a second control after it picks **which catalogues** a
@@ -392,26 +392,13 @@ right, from *which copies* to *how they are shown*.
 The holdings summary totals follow whatever the filters are showing, so a filtered view
 tells you the catalog value and purchase cost of just those copies.
 
-## The want marker
-
-A copy whose stamp is on your [want list](wants.md) carries a **crosshair chip**. Click it for
-every open want on that stamp; the chip is **ringed** when this copy's own condition, certificate
-and format would satisfy one.
-
-Holding a copy never closes a want, so on this list the chip is usually the **upgrade** signal: you
-have one, and you are still after a better one. A grouped row carries it too — a group is one stamp
-at one condition, so the answer covers every copy in it.
-
-A piece carrying **several stamps** never carries the chip, even when one of its stamps is wanted: it
-would satisfy none of those wants, and you do not hold one of those stamps by holding it.
-
 ## The goal mark
 
 If you have [collecting goals](collecting-goals.md), a copy whose stamp a goal covers carries a
-**goal mark** beside the want chip: *Fine*, *Below line*, *No cert.* or *Missing*. Hover it for
+**goal mark**: *Fine*, *Below line*, *No cert.* or *Missing*. Hover it for
 each goal's say — the copy that serves the goal, the tier it holds, what would be better, and what
 the goal's certificate rule asks at this value. The mark is **ringed** when this copy is the one
-the goal reads. The two chips are separate: goals do not read your want list. See *The goal mark*
+the goal reads. See *The goal mark*
 in [Collecting goals](collecting-goals.md).
 
 The area panel also gains a **Goal** choice, which narrows the list to the copies of a goal's
@@ -964,7 +951,7 @@ laid out the same way.
      remembers its area, year, and search text, so it reopens on the same filter you left it
      on — and the remembered text is **selected** when it opens, so you can just start typing
      to replace it. Its area and year are **its own**, one for every place the picker opens: narrowing
-     the picker while identifying a card leaves the Issues, Stamps, Copies and Wants lists where they
+     the picker while identifying a card leaves the Issues, Stamps and Copies lists where they
      were, and narrowing a list leaves the picker alone. The filter also looks **inside** each issue: a term that matches a stamp's
      name or catalog number (but not the issue's own name) still surfaces that issue, opens it,
      and shows **only** the matching stamps — the rest of the tree is hidden, exactly as it is on
@@ -1051,10 +1038,6 @@ laid out the same way.
 6. Optionally add free-form **notes** (e.g. postmark type or a condition detail).
 7. Optionally attach **photos** — front, back, and titled extras. See [Photos](#photos).
 8. Click **Add copy**. Everything is saved together in one step.
-
-If the copy matches an open entry on your [want list](wants.md), Stamporama shows the
-matching wants right afterwards and lets you **close** each one, **narrow** it, or **leave it
-open**. Nothing is closed automatically — see [Taking a copy in](wants.md#taking-a-copy-in).
 
 > **Remembered defaults** — your last-used **condition**, **location**, and **disposition**
 > are remembered per collection and pre-filled the next time you add a copy — anywhere, whether
@@ -1344,12 +1327,11 @@ certified as a whole.
 - the copy-count badges beside its stamps on the Issues and Stamps lists do not count it;
 - an issue's **Completeness** card does not tick those stamps off, and a lot's set figure does not
   treat them as stock;
-- a **want** for one of them does not close, and the arrival review does not offer to close it;
 - a **Colnect list** comparison leaves it out entirely, on both the collection and swap/sell lists.
 
 The same holds for a cover carrying **one** stamp, on a format of kind *On cover* or *On piece*: it is
 counted towards none of that stamp's holdings either — not in the badges, *You hold*, the
-completeness card or the wants. A piece is not a copy of its stamps: you cannot supply Mi 200 off it,
+completeness card or a collecting goal. A piece is not a copy of its stamps: you cannot supply Mi 200 off it,
 because it will be sold whole. Its stamps are a **description** of the piece — searchable, listed,
 printed in listing texts — never a claim that you hold them.
 
@@ -1367,8 +1349,7 @@ same checkboxes, **⋮** menu and endless scrolling as every other copy. What se
 - the **catalog number of every stamp on it**, in your order, each followed by its format and
   quantity where they are not a plain single, once — never a count standing in for them;
 - the names of all its stamps as the row's title, and no issue date or series, since those belong to
-  one stamp rather than to the piece;
-- no [want marker](#the-want-marker).
+  one stamp rather than to the piece.
 
 The **search box** finds a piece by any stamp it carries, not only the first: type the third number
 on a cover and the cover comes up. The **Several stamps** filter on the toolbar narrows the list to
@@ -1390,7 +1371,7 @@ condition the method is told it is, under **Settings → Valuation methods**.
 **What kind of piece it is** comes from its format. Under **Settings → Formats**, give each format
 you use for pieces a **Kind**: *On cover* for *Cover*, *On piece* for a fragment, or *Neither*. A
 format with a kind has no prices of its own and is not a tab of the price grid: a cover's value is its
-method's. A want, an auction lot line or a trade line in such a format is valued the same way, as one
+method's. An auction lot line or a trade line in such a format is valued the same way, as one
 stamp once on a rate-correct cover. A piece whose format has neither kind — an FDC, for
 now — is valued as the sum of its stamps' used prices, whatever its method: no method reads a cover
 price off a format that does not say the piece is a cover, so to value it by one, give it a format of
@@ -2675,7 +2656,7 @@ Such a copy:
   these copies together with unknown-variant ones;
 - is valued at its **cheapest** possibility, shown as an estimate. On an offer it is listed under that
   cheapest stamp, and the listing text names the possibilities;
-- satisfies no want and is not offered for a trading partner's request for a stamp, since it might be
+- is not offered for a trading partner's request for a stamp, since it might be
   the other one. You can still put the copy itself into a trade;
 - when its possibilities share a stamp (*123aI or 123bI* share *123*), counts as an unknown-variant
   copy of that stamp. When they do not (*Mi 85 or Mi 101*), it counts towards no set's completeness

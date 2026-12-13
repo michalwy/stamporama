@@ -26,7 +26,6 @@ import {
   colnectSearchQueryFor,
 } from "@/app/c/[collectionSlug]/shared/colnect-chip";
 import { SubtypeChip } from "@/app/c/[collectionSlug]/shared/subtype-chip";
-import { WantChip } from "@/app/c/[collectionSlug]/wants/want-chip";
 import { GoalLineMark } from "@/app/c/[collectionSlug]/goals/goal-line-mark";
 import type { IntakeGoalHints } from "@/lib/collecting-goal-reads";
 import { LineHoldingsChip } from "../../line-holdings-chip";
@@ -386,30 +385,11 @@ export function AuctionLotLineRow({
               searchQuery={colnectSearchQueryFor(primaryCN ?? secondaryCNs[0], vendorMap)}
             />
             <SubtypeChip subtype={line.subtype} />
-            {/* Whether this is on the want list, and whether **this line** would satisfy one (#532).
-                The line names a concrete condition, certificate and format, so the chip can answer
-                the sharper question rather than only "the stamp is wanted" — which is the one worth
-                answering ninety seconds before a lot closes. */}
-            <WantChip
-              collectionId={collectionId}
-              wants={line.wants}
-              // Whether the line would satisfy a want needs its condition; while that is not
-              // settled (#1623) the chip answers only "the stamp is wanted".
-              copy={
-                line.conditionId === null
-                  ? undefined
-                  : {
-                      stampId: line.stampId,
-                      conditionId: line.conditionId,
-                      certificateStatusId: line.certificateStatusId,
-                      formatId: line.formatId,
-                    }
-              }
-            />
-            {/* What the collecting goals say (#3130), beside the want chip and never merged with
-                it: the stamp's own goal mark while the condition is open (#1623); once it is
-                settled, whether **this line** would fill a missing position or rank above the
-                copy held, and whether what it states meets the goal's certificate requirement. */}
+            {/* What the collecting goals say (#3130): the stamp's own goal mark while the
+                condition is open (#1623); once it is settled, whether **this line** would fill a
+                missing position or rank above the copy held, and whether what it states meets the
+                goal's certificate requirement — the question worth answering ninety seconds
+                before a lot closes. */}
             <GoalLineMark
               collectionId={collectionId}
               hints={goalHints}
@@ -420,8 +400,8 @@ export function AuctionLotLineRow({
                 formatId: line.formatId,
               }}
             />
-            {/* What you already have of the stamp, held and on the way (#2543) — beside the want,
-                the other half of *do I need this*. */}
+            {/* What you already have of the stamp, held and on the way (#2543) — beside the goal
+                mark, the other half of *do I need this*. */}
             <LineHoldingsChip holdings={line.holdings} onOpenCopies={onOpenCopies} />
             {!hasCatalog && !line.stampName && (
               <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>(stamp)</span>

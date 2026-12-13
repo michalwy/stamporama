@@ -51,7 +51,7 @@ interface TradesListPanelProps {
 /**
  * The trades list (#646; ADR-0039).
  *
- * Filtered and paged **on the server**, like purchases and unlike the want list: a trade holds tens
+ * Filtered and paged **on the server**, like purchases: a trade holds tens
  * of lines each and the list is meant to survive years of them.
  *
  * The status filter and the search live in the URL. One box carries **two meanings** — `#7` is the

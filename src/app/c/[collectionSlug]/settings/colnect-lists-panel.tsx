@@ -47,7 +47,7 @@ const fieldLabelStyle: React.CSSProperties = {
  * other direction, and the one that makes the sync loop possible at all: an export can only be
  * compared against something once the collector has said what that something is.
  *
- * All four lists are always shown, configured or not: the set is Colnect's and it is fixed, so there
+ * All three synced lists are always shown, configured or not: the set is fixed, so there
  * is nothing to add and nothing to delete — the same reason the condition panel lists every
  * condition. An untouched list renders its built-in defaults and is **off**; the first change to any
  * of its controls writes the row. There is no draft and no Save, so each control is one write.
@@ -95,7 +95,7 @@ export function ColnectListsPanel({
     <>
       <ListPane
         caption={`${mappings.filter((m) => m.enabled).length} of ${countLabel(mappings.length, "list", "lists")} synced`}
-        hint="Colnect keeps four lists of its own. Say what each of them mirrors here, and an export of that list can be compared against this collection. Source of truth is which side wins when the two disagree: with Stamporama, an item only on Colnect is proposed for removal there; with Colnect, it is proposed for adopting here. A list left unsynced is not compared."
+        hint="Three of Colnect's own lists can be kept in step with this collection: Collection, Swap and Sell. Say what each of them mirrors here, and an export of that list can be compared against this collection. Source of truth is which side wins when the two disagree: with Stamporama, an item only on Colnect is proposed for removal there; with Colnect, it is proposed for adopting here. A list left unsynced is not compared. Colnect's Wish list is not synced."
         error={error}
       />
 

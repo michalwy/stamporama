@@ -10,12 +10,13 @@ milestone *Collecting goals*; add their rules here as they land.
 - **A collecting goal (nav label *Goals*) is a rule, and everything it says is derived.** Stored:
   the goal (`CollectingGoal`), its scope lines (`CollectingGoalScope`), its certificate ladder
   (`CollectingGoalCertStep`), and the reusable **condition priority presets** it may name
-  (`ConditionPreset`, `ConditionPresetEntry`). **A goal writes nothing but itself** — no want, no copy
+  (`ConditionPreset`, `ConditionPresetEntry`). **A goal writes nothing but itself** — no copy
   assignment, no stored status, nothing to close — so an edit applies at once, one copy serves
   several goals, and **a collection with no goal reads exactly as before** (every read loads the
   goals first and stops with none). A paused goal says nothing on any screen but its own.
-- **Goals never read or write wants**, and nothing new is built on wants (the owner, 2026-12-13).
-  Retiring the want list is #3133 and needs his three guardrail decisions recorded there first.
+- **Goals replaced the want list**, which was retired in #3133 (the owner, 2026-12-13; ADR-0088):
+  no want, acceptance profile or Colnect Wish sync exists any more, and nothing here derives a list
+  of wanted stamps to store or to send anywhere.
 - **The per-browser *Show specialised checklists* switch is never read** in this area: a goal counts
   by the kinds stored on it and on its lines.
 - **Nothing is derived from `StampCondition.sortOrder` or from the order of certificate statuses.** A
@@ -156,8 +157,8 @@ Paused goals are left out of the first two unless `includePaused` is passed.
   very stamp in hand, and the form has a *Replaces* button) and only when the swap worsens no other
   goal the stamp has a position in (`others`). ***Keep mine*** is the one write of its own:
   `setItemKeepThisOneAction` on the held copy, then the hints are re-read.
-- **Nothing is written by a hint that is only shown**, the remembered disposition is not touched,
-  and wants are not read.
+- **Nothing is written by a hint that is only shown**, and the remembered disposition is not
+  touched.
 - **The threshold value of the piece**: the figure typed in the step × the catalogue's rate while no
   certificate is chosen (the field is the price *with* the chosen certificate otherwise), else the
   value on file for the picked condition (`incomingThresholdValue`). A run row reads the value on
@@ -182,7 +183,7 @@ Paused goals are left out of the first two unless `includePaused` is passed.
   is the dismissal, and it is the copy's marker.
 - **The writes are existing ones**: `acceptGoalReplacement` = `recordReplacement` (its refusals
   are the action's) then `updateItem` with `REPLACING_DISPOSITION`; `moveCopyToCollection` =
-  `updateItem` with the same three flags. Neither touches where a copy lies, an offer, or a want.
+  `updateItem` with the same three flags. Neither touches where a copy lies or an offer.
 - **`countCollectionCopiesOutsideGoals`**: copies marked *In collection* whose stamp is in no
   goal's scope and answers no goal's position — paused goals included; null with no goal. Shown on
   the Goals screen as a count with a link to the copies in the collection.
@@ -220,8 +221,7 @@ construction**. Do not compute a status anywhere else.
   - Known limit: the filter is an id list in `IN (…)`. A goal of tens of thousands of positions
     under *any* or *missing* is a large list; if that becomes slow, move the scope predicate into
     SQL rather than adding a cache.
-- **The goal mark** — `GoalMark` (`goals/goal-mark.tsx`), drawn **beside** `WantChip` and never
-  merged or summed with it: Stamps rows, the issue tree, Copies rows and duplicate stacks, the
+- **The goal mark** — `GoalMark` (`goals/goal-mark.tsx`): Stamps rows, the issue tree, Copies rows and duplicate stacks, the
   stamp's and the copy's pages. `getGoalMarks` reads active goals only, per stamp at the **finest**
   position its copy answers; `goalMarkReading` gives the status, the serving copy (`servingCopy`:
   standing, then tier, then the oldest; every format together), the tier, what would be better and

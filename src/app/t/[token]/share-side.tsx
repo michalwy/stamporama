@@ -29,7 +29,7 @@ import { LineCopyChoice } from "./share-choice";
 // The two sides are drawn by **one** component, unlike on the collector's screen where the give side
 // is a copy row and the receive side is its own. That asymmetry exists there because the two really
 // are different things to a collector — one is a copy with a number and a location, the other is a
-// want key. To the partner they are both simply stamps, and the payload has already been reduced to
+// description of one. To the partner they are both simply stamps, and the payload has already been reduced to
 // the fields they share (`readTradeShareView`).
 
 /** Money as the rest of the app prints it: a 2-dp figure with its currency code beside it. */

@@ -2,11 +2,16 @@
 
 ## Status
 
-Accepted
+**Superseded by [ADR-0088](0088-wants-retired.md)** (#3133, the owner's decision of 2026-12-13): the
+want list and the named acceptance profiles are removed, and the tables below are dropped. This
+text stays as the record of the model. Two of its rulings are not about the feature and still
+stand — §2 (conditions are not a quality scale) and §7's reading of delivery state (a copy still
+in the post is bought, not yet held) — and the stamp × condition × certificate ×
+format key it introduced is still what a trade's receive line and an auction lot line are written
+in.
 
-**Amended by [ADR-0087](0087-collecting-goals.md)** (#3124, the owner's decisions of 2026-12-13 in
-#3123): §2, §5, §6 and §9 each carry a note. The want list itself is unchanged — collecting goals
-neither read nor write wants.
+Before that: accepted, and **amended by [ADR-0087](0087-collecting-goals.md)** (#3124, the owner's decisions of 2026-12-13 in
+#3123): §2, §5, §6 and §9 each carry a note.
 
 ## Context
 

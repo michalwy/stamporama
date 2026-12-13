@@ -157,8 +157,6 @@ export function useAssistantApply() {
         kind: string;
         /** What this side holds, a row per grade (#704) — Colnect's own condition ids. */
         rows?: { cond: number; qty: number }[];
-        /** A count to state where no grade can be, against whatever grade Colnect's entry carries. */
-        ungraded?: number;
       }[];
     }) => {
       const requestId =

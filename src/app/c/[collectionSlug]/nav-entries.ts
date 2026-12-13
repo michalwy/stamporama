@@ -192,10 +192,6 @@ export const NAV_SECTIONS: Record<SectionKey, NavNode[]> = {
     { type: "item", screen: { path: "/supplies", label: "Packing supplies", icon: "parcel" } },
   ],
   buying: [
-    // Leads the section (#532): what is being looked for comes before what has been ordered. It is
-    // the screen opened *before* a fair or a dealer's list, whereas the intake documents are what is
-    // written up afterwards.
-    { type: "item", screen: { path: "/wants", label: "Want list", icon: "wants" } },
     // Intake documents, not Purchases (#1323): opening balances are listed here too, and they were
     // not bought. The address stays `/purchases`, which nobody reads.
     { type: "item", screen: { path: "/purchases", label: "Intake documents", icon: "purchases" } },

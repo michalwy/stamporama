@@ -14,7 +14,6 @@ import {
 const NOTHING: VariantHolders = {
   copyNos: [],
   offerNos: [],
-  wants: 0,
   auctionLines: 0,
   priceObservations: 0,
   tradeLines: 0,
@@ -31,7 +30,6 @@ describe("variantHeldMessage", () => {
     const message = variantHeldMessage("Mi 240a (st 12)", {
       copyNos: [7, 9],
       offerNos: [3],
-      wants: 1,
       auctionLines: 2,
       priceObservations: 1,
       tradeLines: 1,
@@ -42,7 +40,6 @@ describe("variantHeldMessage", () => {
     for (const part of [
       "2 copies (#7, #9)",
       "1 offer (#3)",
-      "1 want",
       "2 auction lot lines",
       "1 price observation",
       "1 trade line",
@@ -54,7 +51,7 @@ describe("variantHeldMessage", () => {
   });
 
   it("names a single holder alone", () => {
-    assert.deepEqual(variantHolderPhrases({ ...NOTHING, wants: 3 }), ["3 wants"]);
+    assert.deepEqual(variantHolderPhrases({ ...NOTHING, tradeLines: 3 }), ["3 trade lines"]);
   });
 });
 

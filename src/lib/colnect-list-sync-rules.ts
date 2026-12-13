@@ -16,12 +16,11 @@ export type ColnectListSource =
   /** Copies marked `forTrade`. */
   | "items_for_trade"
   /** Copies marked `forSale`. */
-  | "items_for_sale"
-  /** `Want` rows still open — `closedAt` null. */
-  | "wants_open";
+  | "items_for_sale";
 
 /** Which side wins when the two disagree, and therefore what the report proposes for an item
- *  present only on Colnect: remove it there (`local`), or adopt it here (`colnect`). */
+ *  present only on Colnect: remove it there (`local`), or adopt it here (`colnect`) — which, every
+ *  list standing for copies, is setting the list's flag on the copies already held. */
 export type ColnectListSourceOfTruth = "local" | "colnect";
 
 /**
@@ -50,10 +49,10 @@ export type ColnectListDifferenceKind =
  *
  * **`not-comparable` is separate on purpose.** A local stamp carrying no `colnectId` (#247) is
  * neither on both sides nor missing from one: nothing was ever checked. Filing it under *missing on
- * Colnect* would be the report asserting something it never verified, and would open the Wish list
- * with thousands of rows that are really a statement about the Assistant's backfill (#250) rather
- * than about the list. It is also why it can carry no decision and no done mark: both are keyed by
- * `colnectId`, and these rows have none.
+ * Colnect* would be the report asserting something it never verified, and would open a list with
+ * rows that are really a statement about the Assistant's backfill (#250) rather than about the
+ * list. It is also why it can carry no decision and no done mark: both are keyed by `colnectId`,
+ * and these rows have none.
  */
 export type ColnectListBucket = ColnectListDifferenceKind | "not-comparable";
 
@@ -72,9 +71,9 @@ export interface ColnectListSourceOption {
  * given away is not on offer, and a Swap list still naming it is exactly the discrepancy this whole
  * track exists to surface, not something to feed back into the comparison.
  *
- * Wants are the one non-copy predicate, and the reason the set is a list of named predicates rather
- * than a filter expression: a wish list is not a fact about copies at all, and any shape general
- * enough to cover both would be a query language in a settings row.
+ * Every predicate is about copies. The one that was not — open wants, behind Colnect's Wish list —
+ * went with the want list (#3133, ADR-0088): a mapping row still storing it is no longer a list
+ * this app syncs ({@link COLNECT_WISH_LIST}).
  */
 export const COLNECT_LIST_SOURCES: readonly ColnectListSourceOption[] = [
   {
@@ -91,11 +90,6 @@ export const COLNECT_LIST_SOURCES: readonly ColnectListSourceOption[] = [
     value: "items_for_sale",
     label: "Copies for sale",
     description: "Copies marked for sale, delivered and not disposed of.",
-  },
-  {
-    value: "wants_open",
-    label: "Open wants",
-    description: "Wants that are still open — nothing closed, and nothing about copies.",
   },
 ];
 
@@ -128,15 +122,13 @@ export interface ColnectStandardList {
 }
 
 /**
- * Colnect's four standard lists, in the order Settings shows them — Colnect's own `lt` order, which
- * is also collection-first and therefore the order a collector thinks about them in.
+ * The Colnect lists this app syncs, in the order Settings shows them — Colnect's own `lt` order,
+ * which is also collection-first and therefore the order a collector thinks about them in.
  *
- * **Wish defaults to `colnect` and the other three to `local`**, and that asymmetry is a fact about
- * the data rather than a preference. The account read on 2026-08-22 held Collection 5,346 · Wish
- * 25,145 · Swap 3,119 · Sell 3,419: the wish list is years of clicking *I want this* on Colnect
- * against far fewer `Want` rows here, so a `local` Wish would open with a report proposing to delete
- * twenty-five thousand things — formally correct, and useless (#688). The other three are
- * maintained here and exported there, so here is where they are right.
+ * All three default to `local`: they are maintained here and exported there, so here is where they
+ * are right.
+ *
+ * **Colnect's fourth standard list, Wish, is not here** ({@link COLNECT_WISH_LIST}).
  *
  * Custom lists (`custom_list__N`, numbers like 11, 15, 16) are deliberately absent: `lt` is a plain
  * integer and a mapping row for one needs no migration, but Colnect states no name for them
@@ -151,11 +143,20 @@ export const COLNECT_STANDARD_LISTS: readonly ColnectStandardList[] = [
     defaultSourceOfTruth: "local",
   },
   { lt: 3, label: "Swap", defaultSource: "items_for_trade", defaultSourceOfTruth: "local" },
-  { lt: 4, label: "Wish", defaultSource: "wants_open", defaultSourceOfTruth: "colnect" },
   { lt: 5, label: "Sell", defaultSource: "items_for_sale", defaultSourceOfTruth: "local" },
 ];
 
-/** The standard list with this id, or null when it is a custom one. */
+/**
+ * Colnect's own id of its **Wish** list, which this app no longer syncs (#3133, ADR-0088).
+ *
+ * The list mirrored open wants, and the want list is retired; nothing of ours stands behind it any
+ * more, so it is not read, compared or corrected, whatever a stored mapping row says. The id is
+ * named so that every read of a mapping can leave it out by the same word
+ * (`syncedColnectListWhere`). The list on Colnect itself is never touched.
+ */
+export const COLNECT_WISH_LIST = 4;
+
+/** The synced list with this id, or null when it is the Wish list or a custom one. */
 export function colnectStandardList(lt: number): ColnectStandardList | null {
   return COLNECT_STANDARD_LISTS.find((l) => l.lt === lt) ?? null;
 }
@@ -240,29 +241,25 @@ export function colnectListBucketLabel(value: string): string {
   return COLNECT_LIST_BUCKETS.find((b) => b.value === value)?.label ?? value;
 }
 
+/** The copy flag a predicate reads. */
+export type ColnectListSourceFlag = "inCollection" | "forTrade" | "forSale";
+
 /**
- * What a predicate is *made of*, which is the one thing the report has to know about it that
- * Settings does not: three of the four count **copies** and differ only in which flag, and the
- * fourth counts **wants** and is a different table entirely.
+ * Which flag on a copy a predicate reads — the one thing the report has to know about it that
+ * Settings does not: every predicate counts **copies** in hand, and they differ only in the flag.
  *
  * Kept here rather than in the query that uses it so the mapping from a stored string to a column
  * is asserted in `test:unit` — the query builds SQL from it, and a typo there is a wrong report
  * rather than an error.
  */
-export type ColnectListSourceShape =
-  | { kind: "copies"; flag: "inCollection" | "forTrade" | "forSale" }
-  | { kind: "wants" };
-
-export function colnectListSourceShape(source: ColnectListSource): ColnectListSourceShape {
+export function colnectListSourceFlag(source: ColnectListSource): ColnectListSourceFlag {
   switch (source) {
     case "items_in_collection":
-      return { kind: "copies", flag: "inCollection" };
+      return "inCollection";
     case "items_for_trade":
-      return { kind: "copies", flag: "forTrade" };
+      return "forTrade";
     case "items_for_sale":
-      return { kind: "copies", flag: "forSale" };
-    case "wants_open":
-      return { kind: "wants" };
+      return "forSale";
   }
 }
 
@@ -278,16 +275,14 @@ export function colnectListSourceLabel(value: string): string {
 /**
  * Which correction of **our own** side a report row admits.
  *
- * - `clear` — the predicate holds here and should not: unset the flag on every qualifying copy, or
- *   close every open want.
+ * - `clear` — the predicate holds here and should not: unset the flag on every qualifying copy.
  * - `set` — the predicate does not hold here and should: flag the copies in hand that lack it.
- * - `grade` — narrow every open want for the stamp to the one condition Colnect's grade maps to.
  *
  * The vocabulary lives here rather than beside the writes because the **menu** asks the question
  * first, in a client component, and a menu offering a fix the write then refuses is exactly the
  * drift one shared answer prevents. `colnect-list-fix.ts` performs them.
  */
-export type ColnectLocalFix = "clear" | "set" | "grade";
+export type ColnectLocalFix = "clear" | "set";
 
 /**
  * Which fixes a row admits, given the list it is on. Pure enough to be the single place the menu,
@@ -298,29 +293,26 @@ export type ColnectLocalFix = "clear" | "set" | "grade";
  *   • *Missing on Colnect* — the predicate holds here. Clearing it is always available: it is this
  *     side saying "no, that is out of date", which needs nobody's permission.
  *   • *Extra on Colnect* — the predicate does not hold here. Setting it is available only where the
- *     list is the side that wins, and (for copies) only where a copy exists to set it on; on a
- *     want-backed list the answer is a *want to create*, which is #688's and not a fix.
- *   • *Quantity* — nothing. See the module note.
- *   • *Grade* — a want's terms only.
+ *     list is the side that wins, and only where a copy exists to set it on.
+ *   • *Quantity* — nothing: a count of copies is corrected by adding or removing them, which is the
+ *     inventory screen's work.
+ *   • *Grade* — nothing: a copy's condition is a judgement about the piece in hand, and a list entry
+ *     is no evidence about it.
  *   • *Not comparable* — nothing was checked, so there is nothing to correct.
  */
 export function colnectLocalFixesFor(input: {
   bucket: ColnectListBucket;
-  source: ColnectListSource;
   sourceOfTruth: ColnectListSourceOfTruth;
   /** Copies in hand that do not carry the flag (`ColnectReportRow.candidateCopies`). */
   candidateCopies: number | null;
 }): ColnectLocalFix[] {
-  const shape = colnectListSourceShape(input.source);
   switch (input.bucket) {
     case "only-local":
       return ["clear"];
     case "only-colnect":
       if (input.sourceOfTruth !== "colnect") return [];
-      if (shape.kind === "wants") return [];
       return (input.candidateCopies ?? 0) > 0 ? ["set"] : [];
     case "grade":
-      return shape.kind === "wants" ? ["grade"] : [];
     case "quantity":
     case "not-comparable":
       return [];
@@ -334,14 +326,7 @@ export function colnectLocalFixesFor(input: {
  * four copies for trade has four flags to clear, and a menu entry saying "unflag this stamp" would
  * be describing something the app does not do. The dialog then names them one by one.
  */
-export function colnectLocalFixLabel(
-  fix: ColnectLocalFix,
-  source: ColnectListSource,
-  colnectGrade: string | null
-): string {
-  if (fix === "grade") {
-    return colnectGrade ? `Accept only ${colnectGrade}` : "Narrow to the listed grade";
-  }
+export function colnectLocalFixLabel(fix: ColnectLocalFix, source: ColnectListSource): string {
   switch (source) {
     case "items_in_collection":
       return fix === "clear" ? "Take these copies out of the collection" : "Put these copies in the collection";
@@ -349,41 +334,12 @@ export function colnectLocalFixLabel(
       return fix === "clear" ? "Stop offering these copies for trade" : "Offer these copies for trade";
     case "items_for_sale":
       return fix === "clear" ? "Stop offering these copies for sale" : "Offer these copies for sale";
-    case "wants_open":
-      return "Close the wants for this stamp";
   }
 }
 
 /** The one line under a fix's label, saying what it will and will not do. */
-export function colnectLocalFixHint(fix: ColnectLocalFix, source: ColnectListSource): string {
-  if (fix === "grade") {
-    return "Replaces what every open want for this stamp accepts. Nothing on Colnect changes.";
-  }
-  if (source === "wants_open") {
-    return "Closes every open want for this stamp. Nothing on Colnect changes.";
-  }
+export function colnectLocalFixHint(fix: ColnectLocalFix): string {
   return fix === "clear"
     ? "Only the copies still in hand that carry the flag. Nothing on Colnect changes."
     : "Only the copies already in hand — no copy is created. Nothing on Colnect changes.";
 }
-
-// ── Adopting Colnect's side into wants (#688) ────────────────────────────────
-
-/**
- * Whether a list admits the bulk adoption at all.
- *
- * Two conditions, both about meaning: a list whose **local** side wins proposes removal *there* for
- * an item only on Colnect, so adopting it here would be the opposite of what the mapping says; and a
- * list standing for copies has no want to create — its Colnect-only rows are #687's *set the flag*
- * fix, or nothing at all.
- *
- * Here rather than beside the adoption itself because the screen asks it first, to decide whether to
- * draw the button — a button drawn and then refused is worse than one that never appears.
- */
-export function colnectListAdmitsAdoption(input: {
-  source: ColnectListSource;
-  sourceOfTruth: ColnectListSourceOfTruth;
-}): boolean {
-  return input.sourceOfTruth === "colnect" && input.source === "wants_open";
-}
-

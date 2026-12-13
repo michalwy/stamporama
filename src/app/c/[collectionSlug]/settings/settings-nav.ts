@@ -66,7 +66,6 @@ export type SettingsEntryKey =
   | "facebook"
   | "philasearch"
   | "direct"
-  | "acceptance"
   | "condition-priorities"
   | "bids"
   | "auction-reminder"
@@ -314,15 +313,9 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
     hint: "The platform for selling straight to one person — what a proposal's lots are offered on.",
   },
 
-  {
-    key: "acceptance",
-    group: "buying",
-    label: "Acceptance profiles",
-    hint: "Named rules for which condition, certificate and format a want accepts.",
-  },
-  // What a collecting goal ranks the held copies by (#3125) — beside the acceptance profiles, the
-  // other named set of terms written in the conditions' vocabulary. The goals themselves are a
-  // screen of the Collection section; only the dictionary they point at is configuration.
+  // What a collecting goal ranks the held copies by (#3125) — a named set of terms written in the
+  // conditions' vocabulary. The goals themselves are a screen of the Collection section; only the
+  // dictionary they point at is configuration.
   {
     key: "condition-priorities",
     group: "buying",

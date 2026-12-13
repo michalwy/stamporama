@@ -13,7 +13,16 @@ import { countStamps, listStampsPaginated } from "../../stamps";
 import type { StampListFilterOpts } from "../../stamps";
 import { holding } from "../collection-reads";
 import { invalidRequest, notFound } from "../errors";
-import { copyGoal, goalMatch, goalMatchGoal, goalPosition, goalToCertify, stampGoal } from "../goal-reads";
+import {
+  NO_CERTIFICATE,
+  SINGLE_FORMAT,
+  copyGoal,
+  goalMatch,
+  goalMatchGoal,
+  goalPosition,
+  goalToCertify,
+  stampGoal,
+} from "../goal-reads";
 import type {
   AgentCopyGoal,
   AgentGoalMatch,
@@ -27,7 +36,6 @@ import type { ListResponse } from "../list";
 import { optionalString, requiredString, stringList } from "../params";
 import { resolveOptionalVocabularyValue, resolveVocabularyValue } from "../vocabulary";
 import type { CollectionVocabulary } from "../vocabulary";
-import { NO_CERTIFICATE, SINGLE_FORMAT } from "../want-reads";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
 import {
   candidateLabelsFor,
@@ -40,7 +48,7 @@ import { stampIdsFromRefs } from "./stamp-refs";
 import { readCollectionVocabulary } from "./vocabulary";
 
 // The collecting goals, read (#3132; ADR-0087) — *what am I missing*, *what would be an upgrade*,
-// *is this lot worth it*, answered from the goals rather than from the want list.
+// *is this lot worth it*, answered from the goals.
 //
 // ## What each of the issue's bullets became
 //
@@ -50,7 +58,7 @@ import { readCollectionVocabulary } from "./vocabulary";
 // | a stamp's and a copy's reads state the goal status | `goals` on `get_stamp`, `get_copy` and every `list_holdings` row — `loadGoalSayings` below |
 // | a goal's positions by status, paged | `list_goal_positions` |
 // | the *To certify* list | `list_goal_to_certify` |
-// | a match read in `match_wants`' shape | `match_goals` |
+// | a match read: stamps offered at one grade | `match_goals` |
 //
 // ## Nothing here writes, and nothing here decides
 //
@@ -67,9 +75,6 @@ import { readCollectionVocabulary } from "./vocabulary";
 //   and each position's copies are `getGoalPositionMarks`;
 // - *To certify* is the Replacements work list (`getGoalToCertifyList`, #3127), uncut;
 // - a match is the intake hint's rule fed a stated line (`goalLineReadings`, #3130).
-//
-// **Goals ignore wants and these reads do too** (the owner, 2026-12-13): nothing below reads or
-// writes a want, and nothing is merged into `list_wants` or `match_wants`.
 
 // ── Shared ───────────────────────────────────────────────────────────────────
 
@@ -239,7 +244,7 @@ export const listGoalPositionsOperation: Operation = {
   method: "GET",
   path: "/goals/positions",
   description:
-    "The positions of one collecting goal that read a given status — what the goal is still missing, what it holds below its good-enough line, what it holds without the certificate its value asks for, or what is fine. A position is a stamp one of the goal's counted checklists names; a goal is what the collector is building (areas, years, a condition priority preset, a certificate ladder — `collectingGoals` in `get_collection_vocabulary`). This is the operation for `what am I missing` and `what could I upgrade`: it answers from the goals, not from the want list, and the two are never merged.",
+    "The positions of one collecting goal that read a given status — what the goal is still missing, what it holds below its good-enough line, what it holds without the certificate its value asks for, or what is fine. A position is a stamp one of the goal's counted checklists names; a goal is what the collector is building (areas, years, a condition priority preset, a certificate ladder — `collectingGoals` in `get_collection_vocabulary`). This is the operation for `what am I missing` and `what could I upgrade`.",
   writes: false,
   parameters: [
     {
@@ -359,7 +364,7 @@ export const listGoalToCertifyOperation: Operation = {
 
 // ── match_goals ──────────────────────────────────────────────────────────────
 
-/** `match_wants`' own parameters: one grade for a batch of stamps (#712). */
+/** One grade for a batch of stamps. */
 const MATCH_PARAMETERS: readonly ParameterSpec[] = [
   {
     name: "stamp_ids",
@@ -430,7 +435,7 @@ export async function readGoalMatches(
   const line: GoalLine = { conditionId, certificateStatusId, formatId };
 
   const window = parseListWindow(params);
-  // Paged over the stamps asked about, as `match_wants` is: the caller chose the set.
+  // Paged over the stamps asked about: the caller chose the set.
   const asked = stampIds.slice(window.offset, window.offset + window.limit);
 
   const [stamps, hints, labelling] = await Promise.all([
@@ -456,8 +461,8 @@ export async function readGoalMatches(
   const found = new Map(stamps.map((stamp) => [stamp.id, stamp]));
   const unknown = asked.filter((id) => !found.has(id));
   if (unknown.length > 0) {
-    // `match_wants`' refusal and for its reason: a row missing from the answer would read as *in no
-    // goal*, which an agent cannot tell from a right answer.
+    // Refused rather than left out: a row missing from the answer would read as *in no goal*, which
+    // an agent cannot tell from a right answer.
     throw notFound(
       `${unknown.length === 1 ? "This stamp is" : `${unknown.length} of these stamps are`} not in this token's collection: ${unknown.slice(0, 5).join(", ")}. Resolve them with \`search_collection\` first.`
     );
@@ -515,7 +520,7 @@ export const matchGoalsOperation: Operation = {
   method: "GET",
   path: "/goals/matches",
   description:
-    "Given stamps a counterparty or a lot offers and the grade they are in, say what each would do for the collector's collecting goals — fill a missing position, be better than the copy held, be the same tier, be lower — and whether the certificate stated answers what the goal asks for at the stamp's value. It is the hint the app shows when a copy is taken in, asked before anything is bought. Goals and wants are separate: `match_wants` answers the want list, this answers the goals.",
+    "Given stamps a counterparty or a lot offers and the grade they are in, say what each would do for the collector's collecting goals — fill a missing position, be better than the copy held, be the same tier, be lower — and whether the certificate stated answers what the goal asks for at the stamp's value. It is the hint the app shows when a copy is taken in, asked before anything is bought.",
   writes: false,
   parameters: MATCH_PARAMETERS,
   result: {

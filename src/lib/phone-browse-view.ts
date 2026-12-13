@@ -3,8 +3,6 @@
 // desk's own (`phone-browse.ts`), and nothing here decides a figure, only how a level is laid out
 // and how a stamp's marks read.
 
-import type { WantPriority } from "./want-rules";
-
 /** An area as the browse reads it: the tree's own shape, in the desk's order. */
 export interface PhoneBrowseAreaSource {
   id: string;
@@ -138,7 +136,7 @@ export function phoneIssueStampRows<T extends PhoneIssueStampSource>(
   return out;
 }
 
-/** What a stamp in a browsed issue says at a glance: is it held, how many, is it wanted. */
+/** What a stamp in a browsed issue says at a glance: is it held, and how many. */
 export interface PhoneStampMarks {
   /** `2 held`, or `Not held` — the copies of this stamp exactly, as the desk's badge counts them. */
   held: string;
@@ -146,19 +144,12 @@ export interface PhoneStampMarks {
   isHeld: boolean;
   /** `3 more under its variants` — the desk's second figure beside the badge (#528), when there are any. */
   variants: string | null;
-  /** The open wants' loudest priority — the desk's want chip's colour — or null when not wanted. */
-  wanted: WantPriority | null;
 }
 
-export function phoneStampMarks(
-  copies: number,
-  variantCopies: number,
-  wants: { openCount: number; topPriority: WantPriority } | null
-): PhoneStampMarks {
+export function phoneStampMarks(copies: number, variantCopies: number): PhoneStampMarks {
   return {
     held: copies > 0 ? `${copies} held` : "Not held",
     isHeld: copies > 0,
     variants: variantCopies > 0 ? `${variantCopies} more under its variants` : null,
-    wanted: wants && wants.openCount > 0 ? wants.topPriority : null,
   };
 }

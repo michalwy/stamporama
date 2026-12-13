@@ -17,8 +17,8 @@ interface ListFilterSidebarProps {
    *  — see `@/lib/area-facets`. Omitted on a screen that has no such facet to read. */
   areaFacets?: AreaFacet[];
   /**
-   * Turn on the area tree's quick-add shortcut (#776) by naming the collection. The four list
-   * screens (issues, stamps, copies, wants) and the four pickers (#977) pass it; the composition
+   * Turn on the area tree's quick-add shortcut (#776) by naming the collection. The three list
+   * screens (issues, stamps, copies) and the four pickers (#977) pass it; the composition
    * workbenches do not — see `AreaFilterSidebar`.
    */
   quickAddCollectionId?: string;

@@ -4,14 +4,13 @@ import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/items";
 import { createAssistantToken } from "../../src/lib/api-tokens";
-import { createWant } from "../../src/lib/wants";
 import { createTradeShareToken } from "../../src/lib/trade-share";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
 import { buildOpenApiDocument } from "../../src/lib/agent-api/openapi";
 import { buildToolList } from "../../src/lib/agent-api/mcp";
 import { DELETE, GET, POST } from "../../src/app/api/v1/[...path]/route";
 import { POST as MCP_POST } from "../../src/app/api/mcp/route";
-import type { AgentWant, AgentWantMatch, AgentChecklistGaps } from "../../src/lib/agent-api/want-reads";
+import type { AgentChecklistGaps } from "../../src/lib/agent-api/checklist-reads";
 import type {
   AgentGiveLineResult,
   AgentTrade,
@@ -21,23 +20,25 @@ import type {
 } from "../../src/lib/agent-api/trade-reads";
 import type { ListResponse } from "../../src/lib/agent-api/list";
 
-// **Wants, checklists and trades (#712), driven through the real route with a real token.**
+// **Checklist gaps and trades (#712), driven through the real route with a real token.**
 //
-// `tests/unit/agent-api-want-reads.test.ts` and `tests/unit/agent-api-trade-reads.test.ts` hold
-// every projection, because each is a function of a row, and
-// `tests/unit/agent-api-operation-boundary.test.ts` holds the send boundary as a fact about what the
-// operation modules import. What none of them can hold is everything below: that `WantListItem`,
+// `tests/unit/agent-api-trade-reads.test.ts` holds every projection, because each is a function of
+// a row, and `tests/unit/agent-api-operation-boundary.test.ts` holds the send boundary as a fact
+// about what the operation modules import. What neither can hold is everything below: that
 // `TradeData` and `TradeBalanceRead` actually satisfy those shapes, that the whole of #712's *Done
 // when* is a real sequence of calls, and that the registry now publishes what it says it does.
+//
+// #712 shipped the want operations beside these; they left with the want list (#3133), and what the
+// collection is looking for is now asked of the collecting goals (`agent-api-goals.test.ts`).
 //
 // **It goes through `src/app/api/v1/[...path]/route.ts`**, #711's arrangement and for its reasons:
 // the scope check and the body parsing both live in the route, and calling the handlers directly
 // would walk past both. It is also the first file here to exercise `DELETE` on this surface.
 //
 // **The `Done when` is read out rather than asserted.** #712 asks that an agent can answer *what
-// does this counterparty have that I want, and what would balance a trade for it* and **leave a
-// drafted, balanced trade behind** — so *the whole exchange, end to end* below makes exactly those
-// calls in exactly that order and reads the answers out.
+// would balance a trade for what this counterparty offers* and **leave a drafted, balanced trade
+// behind** — so *the whole exchange, end to end* below makes exactly those calls in exactly that
+// order and reads the answers out.
 
 const ts = Date.now();
 
@@ -104,7 +105,7 @@ async function refused(
   return { status: response.status, error: answer.error };
 }
 
-describe("the want, checklist and trade operations (#712)", () => {
+describe("the checklist and trade operations (#712)", () => {
   let userId: string;
   let collectionId: string;
   let token: string;
@@ -122,11 +123,10 @@ describe("the want, checklist and trade operations (#712)", () => {
   let secondCopyId: string;
   /** On the checklist and held by nobody — the gap. */
   let gapStampId: string;
-  /** On the checklist, missing, and already carrying an open want. */
-  let wantedGapStampId: string;
-  /** Wanted, not on the checklist — what the counterparty is offering. */
+  /** On the checklist and held by nobody either — the second gap, after the first in its order. */
+  let secondGapStampId: string;
+  /** Not on the checklist — what the counterparty is offering. */
   let offeredStampId: string;
-  let offeredWantId: string;
 
   before(async () => {
     userId = `test-user-tradeops-${ts}`;
@@ -228,13 +228,13 @@ describe("the want, checklist and trade operations (#712)", () => {
 
     heldStampId = await stamp("Kościuszko", "200");
     gapStampId = await stamp("Overprint", "201");
-    wantedGapStampId = await stamp("Definitive", "202");
+    secondGapStampId = await stamp("Definitive", "202");
     offeredStampId = await stamp("Franz Josef", "203");
 
     await price(heldStampId, mnhId, "50.00");
     await price(heldStampId, usedId, "8.00");
     await price(gapStampId, mnhId, "2.00");
-    await price(wantedGapStampId, mnhId, "4.00");
+    await price(secondGapStampId, mnhId, "4.00");
     await price(offeredStampId, usedId, "30.00");
 
     checklistId = (
@@ -248,7 +248,7 @@ describe("the want, checklist and trade operations (#712)", () => {
             create: [
               { stampId: heldStampId, sortOrder: 0 },
               { stampId: gapStampId, sortOrder: 1 },
-              { stampId: wantedGapStampId, sortOrder: 2 },
+              { stampId: secondGapStampId, sortOrder: 2 },
             ],
           },
         },
@@ -268,29 +268,6 @@ describe("the want, checklist and trade operations (#712)", () => {
     }
     heldCopyId = await copy(heldStampId, mnhId);
     secondCopyId = await copy(heldStampId, mnhId);
-
-    // An open want on a checklist gap, so `find_checklist_gaps` has one row already covered and one
-    // not — which is the difference that makes the answer worth reading.
-    await createWant(userId, collectionId, {
-      stampId: wantedGapStampId,
-      conditionIds: [],
-      certificateStatusIds: [],
-      formatIds: [],
-      priority: "normal",
-      notes: null,
-    });
-    // And a narrow want on what the counterparty is offering: used only, so a mint copy of it would
-    // *not* match and the acceptance rule is doing real work below.
-    offeredWantId = (
-      await createWant(userId, collectionId, {
-        stampId: offeredStampId,
-        conditionIds: [usedId],
-        certificateStatusIds: [],
-        formatIds: [],
-        priority: "high",
-        notes: "The one gap in the run.",
-      })
-    ).ids[0];
 
     token = (
       await createAssistantToken(userId, collectionId, {
@@ -314,10 +291,6 @@ describe("the want, checklist and trade operations (#712)", () => {
     await prisma.tradeLine.deleteMany({ where: { trade: { collectionId } } });
     await prisma.tradeSection.deleteMany({ where: { trade: { collectionId } } });
     await prisma.trade.deleteMany({ where: { collectionId } });
-    await prisma.wantCondition.deleteMany({ where: { want: { collectionId } } });
-    await prisma.wantCertificateStatus.deleteMany({ where: { want: { collectionId } } });
-    await prisma.wantFormat.deleteMany({ where: { want: { collectionId } } });
-    await prisma.want.deleteMany({ where: { collectionId } });
     await prisma.item.deleteMany({ where: { collectionId } });
     await prisma.checklistStamp.deleteMany({ where: { checklist: { collectionId } } });
     await prisma.checklist.deleteMany({ where: { collectionId } });
@@ -523,63 +496,10 @@ describe("the want, checklist and trade operations (#712)", () => {
     });
   });
 
-  // ── The wants and the checklist ───────────────────────────────────────────
+  // ── The checklist ─────────────────────────────────────────────────────────
 
-  describe("what the collection is looking for", () => {
-    it("states an unnarrowed acceptance axis as *any* rather than as empty", async () => {
-      const page = await get<ListResponse<AgentWant>>(
-        token,
-        `/wants?stamp_id=${offeredStampId}`
-      );
-      assert.equal(page.total, 1);
-      const row = page.items[0];
-      assert.deepEqual(row.conditions, ["Used"]);
-      assert.deepEqual(row.certificates, ["(any)"]);
-      assert.deepEqual(row.formats, ["(any)"]);
-      assert.equal(row.priority, "high");
-      assert.deepEqual(row.catalogNumbers, ["Mi·PL 203"]);
-    });
-
-    it("answers what a counterparty holds against the want list, in the grade asked about", async () => {
-      // The want on this stamp is **used only**, so the same stamp offered mint must not match. That
-      // is ADR-0032 §1 doing real work rather than the shape of the response being asserted.
-      const used = await get<ListResponse<AgentWantMatch>>(
-        token,
-        `/wants/matches?stamp_ids=${offeredStampId},${heldStampId}&condition=U`
-      );
-      assert.equal(used.total, 2);
-      assert.deepEqual(
-        used.items.map((row) => row.wants.map((hit) => hit.wantId)),
-        [[offeredWantId], []],
-        "the used copy answers the used want and nothing answers the held stamp"
-      );
-      // *No* is an answer: the second row is present and empty rather than missing.
-      assert.equal(used.items[1].stampId, heldStampId);
-      // And the other half of the decision — what is already held of the stamp being offered.
-      assert.equal(used.items[0].copiesOfStamp.held, 0);
-      assert.equal(used.items[1].copiesOfStamp.held, 2);
-
-      const mint = await get<ListResponse<AgentWantMatch>>(
-        token,
-        `/wants/matches?stamp_ids=${offeredStampId}&condition=MNH`
-      );
-      assert.deepEqual(mint.items[0].wants, [], "a mint copy does not answer a used-only want");
-    });
-
-    it("refuses a stamp that is not in this collection rather than answering short", async () => {
-      // A row simply missing would read as *not wanted*, which is the one wrong answer an agent
-      // cannot tell from a right one.
-      const { status, error } = await refused(
-        token,
-        "GET",
-        `/wants/matches?stamp_ids=${offeredStampId},not-a-stamp&condition=U`
-      );
-      assert.equal(status, 404);
-      assert.equal(error.code, "not_found");
-      assert.ok(error.message.includes("not-a-stamp"), error.message);
-    });
-
-    it("names a checklist's gap and says which of it is already being looked for", async () => {
+  describe("what a checklist is still missing", () => {
+    it("names a checklist's gap, in the checklist's own order", async () => {
       const gaps = await get<AgentChecklistGaps>(token, `/issues/${issueId}/checklist-gaps`);
       assert.equal(gaps.checklists.length, 1);
       const list = gaps.checklists[0];
@@ -587,34 +507,29 @@ describe("the want, checklist and trade operations (#712)", () => {
       assert.equal(list.required, 3);
       assert.equal(list.held, 1, "one of the three is held");
       assert.deepEqual(
-        list.missing.map((stamp) => stamp.stampId).sort(),
-        [gapStampId, wantedGapStampId].sort()
+        list.missing.map((stamp) => stamp.stampId),
+        [gapStampId, secondGapStampId]
       );
-      const wanted = list.missing.find((stamp) => stamp.stampId === wantedGapStampId);
-      const unwanted = list.missing.find((stamp) => stamp.stampId === gapStampId);
-      assert.equal(wanted?.alreadyWanted, true);
+      assert.deepEqual(
+        list.missing.map((stamp) => stamp.catalogNumbers),
+        [["Mi·PL 201"], ["Mi·PL 202"]]
+      );
+      // The flag said which gap an open want already covered; it went with the want list (#3133).
       assert.ok(
-        !(unwanted && "alreadyWanted" in unwanted),
-        "a gap nobody is looking for carries no flag"
+        list.missing.every((stamp) => !("alreadyWanted" in stamp)),
+        "a gap carries no want flag"
       );
     });
   });
 
   // ── The composition claim ─────────────────────────────────────────────────
 
-  describe("from `what does this partner have that I want` to a drafted, balanced trade", () => {
+  describe("from what a partner offers to a drafted, balanced trade", () => {
     it("is the actual sequence of calls, and the answers are read out here rather than asserted", async () => {
       // **#712's *Done when*, performed.** Each step is a call an agent makes, and what it answered
       // is read out of the next one rather than assumed.
 
-      // 1. What does the counterparty have that I want? They are offering the used Franz Josef.
-      const matches = await get<ListResponse<AgentWantMatch>>(
-        token,
-        `/wants/matches?stamp_ids=${offeredStampId}&condition=U`
-      );
-      assert.equal(matches.items[0].wants.length, 1);
-
-      // 2. Start the exchange. Nothing is sent; it is a draft with one section to work in.
+      // 1. Start the exchange. The counterparty is offering the used Franz Josef. Nothing is sent; it is a draft with one section to work in.
       const draft = await post<AgentTrade>(token, "/trades", {
         partner: "Anna Nováková",
         balance_by: "value",
@@ -627,7 +542,7 @@ describe("the want, checklist and trade operations (#712)", () => {
       assert.equal(draft.currency, "EUR", "the trade currency defaults to the collection's own");
       const sectionId = draft.sections[0].sectionId;
 
-      // 3. Ask for it. A receive line names a stamp and a grade, because the partner's stamps are
+      // 2. Ask for it. A receive line names a stamp and a grade, because the partner's stamps are
       //    in nobody's inventory.
       const asked = await post<{ added: number }>(
         token,
@@ -636,7 +551,7 @@ describe("the want, checklist and trade operations (#712)", () => {
       );
       assert.equal(asked.added, 1);
 
-      // 4. Offer something back. The partner asked for the Kościuszko mint, and the resolver picks
+      // 3. Offer something back. The partner asked for the Kościuszko mint, and the resolver picks
       //    which copy goes — #659's order, which is exactly the rule an agent must not restate.
       const served = await post<AgentGiveLineResult>(
         token,
@@ -653,7 +568,7 @@ describe("the want, checklist and trade operations (#712)", () => {
         { stamp: "200 · Kościuszko", requested: 1, served: 1, missing: 0 },
       ]);
 
-      // 5. Read it back. A give line names a concrete copy; a receive line does not.
+      // 4. Read it back. A give line names a concrete copy; a receive line does not.
       const give = await get<ListResponse<AgentTradeLine>>(
         token,
         `/trade-sections/${sectionId}/lines?side=give`
@@ -672,7 +587,7 @@ describe("the want, checklist and trade operations (#712)", () => {
       assert.ok(!("copyId" in receive.items[0]), "a receive line names no copy");
       assert.equal(receive.items[0].catalogValue.baseAmount, "30.00");
 
-      // 6. Does it balance? Fifty against thirty, judged on value in the agreed catalogue.
+      // 5. Does it balance? Fifty against thirty, judged on value in the agreed catalogue.
       const before = await get<AgentTradeBalance>(token, `/trades/${draft.tradeId}/balance`);
       assert.equal(before.baseCurrency, "EUR");
       assert.equal(before.tradeCurrency, "EUR");
@@ -684,7 +599,7 @@ describe("the want, checklist and trade operations (#712)", () => {
       assert.equal(before.trade.valueBalanced, false, "forty percent apart is not balanced");
       assert.deepEqual(before.blockers, [], "every line is valued, so nothing is blocking");
 
-      // 7. Make it balance by taking the heavy line off — which is the other half of *adjust*.
+      // 6. Make it balance by taking the heavy line off — which is the other half of *adjust*.
       const removed = await del<{ removed: number }>(
         token,
         `/trade-lines/${give.items[0].lineId}`
@@ -694,7 +609,7 @@ describe("the want, checklist and trade operations (#712)", () => {
       assert.equal(after.trade.give.agreed, 0);
       assert.equal(after.trade.give.lines, 0);
 
-      // 8. And the drafted trade is left behind in the app, where the collector finds it.
+      // 7. And the drafted trade is left behind in the app, where the collector finds it.
       const left = await get<AgentTrade>(token, `/trades/${draft.tradeId}`);
       assert.equal(left.status, "preparing");
       assert.equal(left.partner, "Anna Nováková");
@@ -827,8 +742,6 @@ describe("the want, checklist and trade operations (#712)", () => {
 
   describe("what adding them to the registry published", () => {
     const NEW_OPERATIONS = [
-      "list_wants",
-      "match_wants",
       "find_checklist_gaps",
       "list_trades",
       "create_trade",
@@ -864,8 +777,8 @@ describe("the want, checklist and trade operations (#712)", () => {
 
     it("declares `writes` honestly, which is the one thing no other test can see", () => {
       // **There is no test that can check a declaration against what a handler does** — nothing
-      // reads a handler's body — so this is the place the four writing verbs are enumerated and the
-      // eight reading ones are asserted not to have crept in.
+      // reads a handler's body — so this is the place the five writing verbs are enumerated and the
+      // five reading ones are asserted not to have crept in.
       const byName = new Map(OPERATIONS.map((operation) => [operation.name, operation.writes]));
       for (const name of [
         "create_trade",
@@ -877,8 +790,6 @@ describe("the want, checklist and trade operations (#712)", () => {
         assert.equal(byName.get(name), true, `${name} writes and must say so`);
       }
       for (const name of [
-        "list_wants",
-        "match_wants",
         "find_checklist_gaps",
         "list_trades",
         "get_trade",

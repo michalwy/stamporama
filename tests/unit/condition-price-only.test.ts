@@ -15,10 +15,10 @@ describe("price-column-only conditions (#2374)", () => {
     assert.equal(
       conditionRecordUsesText([
         { kind: "copies", count: 3 },
-        { kind: "wants", count: 1 },
+        { kind: "trade lines", count: 1 },
         { kind: "Colnect condition mappings", count: 1 },
       ]),
-      "This condition cannot be a price column only while it is used by 3 copies, 1 want, 1 Colnect condition mapping."
+      "This condition cannot be a price column only while it is used by 3 copies, 1 trade line, 1 Colnect condition mapping."
     );
   });
 });

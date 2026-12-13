@@ -15,7 +15,7 @@ import {
   updateStampIssueFormat,
   type StampIssueFormatData,
 } from "../../src/lib/stamp-issue-formats";
-import { createWant, previewIssueMissingWants } from "../../src/lib/wants";
+import { getIssueChecklistGaps } from "../../src/lib/checklist-gaps";
 
 // An issue format says whether its entries count towards the series (#2470, ADR-0080). An FDC sits
 // in its issue, on the issue's checklist as every stamp added to it is, and the series around it
@@ -120,29 +120,11 @@ describe("an issue format that does not count towards the series (#2470)", () =>
     assert.equal((await getChecklistMarketValue(userId, collectionId, checklistId)).requiredCount, 2);
   });
 
-  it("wants a whole set without the FDC, and the FDC on its own", async () => {
-    const [preview] = await previewIssueMissingWants(userId, collectionId, issueId);
-    assert.deepEqual(preview.missingStampIds, []);
-    const whole = await createWant(userId, collectionId, {
-      checklistId,
-      conditionIds: [],
-      certificateStatusIds: [],
-      formatIds: [],
-      priority: "normal",
-      notes: null,
-    });
-    const wanted = await prisma.want.findMany({ where: { id: { in: whole.ids } }, select: { stampId: true } });
-    assert.deepEqual(wanted.map((w) => w.stampId).sort(), [first, second].sort());
-
-    const single = await createWant(userId, collectionId, {
-      stampId: fdc,
-      conditionIds: [],
-      certificateStatusIds: [],
-      formatIds: [],
-      priority: "normal",
-      notes: null,
-    });
-    assert.equal(single.created, 1);
+  it("names no gap for a whole set without the FDC", async () => {
+    const [gap] = await getIssueChecklistGaps(userId, collectionId, issueId, false);
+    assert.equal(gap.checklistId, checklistId);
+    assert.equal(gap.required, 2, "the FDC is on the checklist and in neither number");
+    assert.deepEqual(gap.missingStampIds, []);
   });
 
   it("never lets the FDC make or break a complete set", async () => {

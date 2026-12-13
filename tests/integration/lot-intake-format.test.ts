@@ -6,10 +6,10 @@ import { createPurchase } from "../../src/lib/purchases";
 
 // The format a copy is recorded with at intake (#573). Before this, intake wrote `formatId: null`
 // on everything it created, and a null format *is* "single" (`StampFormat`, ADR-0020) — so a block
-// of four identified into a lot was recorded as a single stamp, priced as one and matched against
-// wants as one. Two rules are pinned here because both are invisible once wrong: the format
-// reaches the row *and* the returned `ArrivingCopy` (the want review reads it as the third axis),
-// and a whole-checklist intake drops it, since one format cannot be true of many stamps at once.
+// of four identified into a lot was recorded as a single stamp and priced as one. Two rules are
+// pinned here because both are invisible once wrong: the format reaches the row *and* the returned
+// `ArrivingCopy`, and a whole-checklist intake drops it, since one format cannot be true of many
+// stamps at once.
 
 describe("intake records a copy's format (#573)", () => {
   let userId: string;
@@ -116,8 +116,8 @@ describe("intake records a copy's format (#573)", () => {
       formatId: block4Id,
     });
     assert.equal(await formatOf(copy.itemId), block4Id);
-    // The want review is judged on what comes back, not on a re-read, so a right row and a wrong
-    // return value would still ring the chip for a want that only ever wanted singles.
+    // What comes back is what the identify flow goes on with, not a re-read, so a right row and a
+    // wrong return value would still describe the copy as a single.
     assert.equal(copy.formatId, block4Id);
   });
 

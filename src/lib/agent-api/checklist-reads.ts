@@ -8,7 +8,8 @@
 // Pure: no Prisma, typed structurally, so `pnpm test:unit` holds every rule here.
 
 import { invalidRequest, type ApiError } from "./errors";
-import { compact } from "./collection-reads";
+import { catalogLabels, compact } from "./collection-reads";
+import type { CatalogLabelRow } from "./collection-reads";
 import type { AgentCatalogResolution } from "./catalog-resolve";
 import { asChecklistKind, type ChecklistKind } from "../checklist-kind";
 
@@ -254,4 +255,75 @@ export function checklistElsewhere(row: {
 /** Why an entry named none of the checklists `order_checklists` was ordering, nor any checklist. */
 export function unfoundChecklist(input: string, scope: string): AgentUnfoundChecklist {
   return { input, reason: `is no checklist id in this collection and the name of none of ${scope}` };
+}
+
+// ── find_checklist_gaps ──────────────────────────────────────────────────────
+
+/** One stamp a checklist names and the collection has no copy of. */
+export interface AgentChecklistGapStamp {
+  readonly stampId: string;
+  readonly stampNo: number;
+  readonly stamp?: string;
+  readonly catalogNumbers: string[];
+}
+
+/**
+ * One checklist's gap.
+ *
+ * **Per checklist, never over an issue's merged membership**, and that is #531/#661's rule rather
+ * than an arrangement: which member a variant copy answers for is a question about *one*
+ * membership, so a `226yw` copy answers the basic list as `226` and the specialized one as itself.
+ * Asked of the union it would answer for the specialized list and leave the basic list's umbrella
+ * looking missing — naming a stamp the completeness card on the same screen calls held.
+ */
+export interface AgentChecklistGap {
+  readonly checklistId: string;
+  readonly name: string;
+  /** `standard` or `specialised` (#1617). */
+  readonly type: ChecklistKind;
+  /** Stamps on the checklist — the denominator of everything else here. */
+  readonly required: number;
+  /** Members the collection has a counted copy of, **through the variant tree**: a copy filed under
+   *  a variant of a listed stamp is a copy of it (#661). `required` minus `missing.length`. */
+  readonly held: number;
+  readonly missing: AgentChecklistGapStamp[];
+}
+
+export interface AgentChecklistGaps {
+  readonly issueId: string;
+  readonly issue?: string;
+  readonly issueYear?: number;
+  readonly checklists: AgentChecklistGap[];
+  readonly path: string;
+}
+
+export interface ChecklistGapRow {
+  readonly checklistId: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly required: number;
+  readonly missing: readonly {
+    readonly stampId: string;
+    readonly stampNo: number;
+    readonly stampName: string | null;
+    readonly catalogNumbers: readonly CatalogLabelRow[];
+  }[];
+}
+
+export function checklistGap(row: ChecklistGapRow): AgentChecklistGap {
+  return {
+    checklistId: row.checklistId,
+    name: row.name,
+    type: asChecklistKind(row.kind),
+    required: row.required,
+    held: row.required - row.missing.length,
+    missing: row.missing.map((stamp) =>
+      compact({
+        stampId: stamp.stampId,
+        stampNo: stamp.stampNo,
+        stamp: stamp.stampName ?? undefined,
+        catalogNumbers: catalogLabels(stamp.catalogNumbers),
+      })
+    ),
+  };
 }

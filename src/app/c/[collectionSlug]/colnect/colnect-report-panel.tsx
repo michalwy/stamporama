@@ -11,11 +11,9 @@ import { useToast } from "@/app/toast-provider";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { ColnectReportRow } from "@/lib/colnect-list-report";
 import type { ColnectLocalFixPreview } from "@/lib/colnect-list-fix";
-import type { ColnectAdoptPass } from "@/lib/colnect-list-adopt";
 import type { ColnectApplyWorklist } from "@/lib/colnect-list-apply";
 import {
   COLNECT_LIST_BUCKETS,
-  colnectListAdmitsAdoption,
   colnectListBucketLabel,
   colnectLocalFixHint,
   colnectLocalFixLabel,
@@ -23,11 +21,8 @@ import {
   type ColnectLocalFix,
 } from "@/lib/colnect-list-sync-rules";
 import {
-  adoptColnectRowAction,
   getColnectApplyWorklistAction,
-  applyColnectAdoptionAction,
   applyColnectLocalFixAction,
-  previewColnectAdoptionAction,
   previewColnectLocalFixAction,
   setColnectReportDoneAction,
   setColnectReportIgnoredAction,
@@ -61,7 +56,7 @@ import {
 import { TextArea } from "@/app/c/[collectionSlug]/shared/text-input";
 
 // **The Colnect list-sync report** (#686) — a screen, not a dialog, because the first pass over a
-// wish list is tens of thousands of rows and no dialog survives that.
+// list is thousands of rows and no dialog survives that.
 //
 // It is built like every other large list here: filters that are a `WHERE` on the server, counts
 // that come back with the page, and endless scroll. The bucket chips carry their counts as facets —
@@ -117,12 +112,6 @@ export function ColnectReportPanel({
   // menu entry that does nothing for half a second reads as a dead one.
   const [fixing, setFixing] = useState<{ row: ColnectReportRow; fix: ColnectLocalFix } | null>(null);
   const [fixPreview, setFixPreview] = useState<ColnectLocalFixPreview | null>(null);
-  // The bulk adopt (#688): open, then the pass it would run, then the pass it ran. One state for
-  // the dialog and one for the last answer, because after a pass the dialog stays open saying what
-  // happened and offering the next — twenty-five thousand rows is fifty passes, not one click.
-  const [adopting, setAdopting] = useState(false);
-  const [adoptPass, setAdoptPass] = useState<ColnectAdoptPass | null>(null);
-  const [adoptRan, setAdoptRan] = useState(false);
   // Applying the difference **on Colnect** (#689) — the confirmation, and the run it hands over.
   const [applying, setApplying] = useState(false);
   const [worklist, setWorklist] = useState<ColnectApplyWorklist | null>(null);
@@ -260,8 +249,7 @@ export function ColnectReportPanel({
           selected.lt,
           row.colnectId as string,
           row.bucket,
-          fix,
-          row.colnectGrade
+          fix
         );
         if (result.status === "error") {
           setFixing(null);
@@ -283,8 +271,7 @@ export function ColnectReportPanel({
         selected.lt,
         row.colnectId as string,
         row.bucket,
-        fix,
-        row.colnectGrade
+        fix
       );
       setFixing(null);
       setFixPreview(null);
@@ -306,61 +293,6 @@ export function ColnectReportPanel({
       includeHidden,
     }),
     [countries, includeHidden]
-  );
-
-  const canAdopt = !!selected?.snapshot && colnectListAdmitsAdoption(selected);
-
-  const loadAdoptPreview = useCallback(() => {
-    if (!selected) return;
-    setAdoptPass(null);
-    setAdoptRan(false);
-    startTransition(async () => {
-      const result = await previewColnectAdoptionAction(collectionId, selected.lt, serverFilters);
-      if (result.status === "error") {
-        setAdopting(false);
-        toast({ message: result.message, tone: "error" });
-        return;
-      }
-      setAdoptPass(result.pass);
-    });
-  }, [collectionId, selected, serverFilters, toast]);
-
-  const runAdoptPass = useCallback(() => {
-    if (!selected) return;
-    startTransition(async () => {
-      const result = await applyColnectAdoptionAction(collectionId, selected.lt, serverFilters);
-      if (result.status === "error") {
-        toast({ message: result.message, tone: "error" });
-        return;
-      }
-      setAdoptPass(result.pass);
-      setAdoptRan(true);
-      invalidate(collectionId);
-    });
-  }, [collectionId, invalidate, selected, serverFilters, toast]);
-
-  const adoptRow = useCallback(
-    (row: ColnectReportRow) => {
-      if (!selected || !row.colnectId) return;
-      startTransition(async () => {
-        const result = await adoptColnectRowAction(
-          collectionId,
-          selected.lt,
-          row.colnectId as string
-        );
-        if (result.status === "error") {
-          toast({ message: result.message, tone: "error" });
-          return;
-        }
-        invalidate(collectionId);
-        toast({
-          message: result.pass.created
-            ? "Added to the want list"
-            : "Already on the want list — nothing written.",
-        });
-      });
-    },
-    [collectionId, invalidate, selected, toast]
   );
 
   const loadWorklist = useCallback(() => {
@@ -452,27 +384,6 @@ export function ColnectReportPanel({
                 }}
               >
                 <Icon name="assistant" /> Apply on Colnect
-              </button>
-            </Tooltip>
-          )}
-          {canAdopt && (
-            <Tooltip content="Turn the items only Colnect has into wants here, a pass at a time. Nothing is written until you have seen what would be.">
-              <button
-                type="button"
-                style={{
-                  ...FILTER_CONTROL_STYLE,
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.375rem",
-                  fontWeight: 600,
-                }}
-                onClick={() => {
-                  setAdopting(true);
-                  loadAdoptPreview();
-                }}
-              >
-                <Icon name="wants" /> Adopt into wants
               </button>
             </Tooltip>
           )}
@@ -614,7 +525,6 @@ export function ColnectReportPanel({
                     isLast={index === rows.length - 1}
                     onMarkDone={markDone}
                     onFix={openFix}
-                    onAdopt={canAdopt ? adoptRow : null}
                     onLinkColnect={assistantPresent ? startMatch : null}
                     onIgnore={(target) => {
                       if (target.ignored) saveIgnore(target, "", false);
@@ -681,21 +591,6 @@ export function ColnectReportPanel({
             setWorklist(null);
           }}
           onConfirm={handOverRun}
-        />
-      )}
-
-      {adopting && (
-        <ColnectAdoptDialog
-          listLabel={selected?.label ?? "this list"}
-          pass={adoptPass}
-          ran={adoptRan}
-          isPending={isPending}
-          onClose={() => {
-            setAdopting(false);
-            setAdoptPass(null);
-            setAdoptRan(false);
-          }}
-          onRun={runAdoptPass}
         />
       )}
 
@@ -984,96 +879,6 @@ function ColnectMatchStrip({
 }
 
 /**
- * Adopting the Colnect side into wants, a pass at a time (#688).
- *
- * The dialog is the **preview**, and it exists because a wish list of twenty-five thousand entries
- * is not something to start blind: most of it will resolve to no stamp here, and saying so before
- * anything is written is the difference between a bulk action and a surprise. The same numbers come
- * back after a run, so the dialog stays open reporting what happened and offering the next pass —
- * fifty of them for a first sweep, and the bucket count on the screen behind falls each time.
- *
- * A row that resolves to no stamp is stated as an **outcome**, not hidden as a failure. On a list
- * this size that number will be the largest one here, and it is the honest one.
- */
-function ColnectAdoptDialog({
-  listLabel,
-  pass,
-  ran,
-  isPending,
-  onClose,
-  onRun,
-}: {
-  listLabel: string;
-  pass: ColnectAdoptPass | null;
-  ran: boolean;
-  isPending: boolean;
-  onClose: () => void;
-  onRun: () => void;
-}) {
-  const remaining = pass ? Math.max(0, pass.bucketRows - pass.passRows) : 0;
-  return (
-    <DialogShell title={`Adopt ${listLabel} into wants`} onClose={onClose}>
-      <DialogBody>
-        {!pass ? (
-          <p style={{ margin: 0, fontSize: "0.9375rem" }}>Working out what this pass would adopt…</p>
-        ) : (
-          <>
-            <p style={{ margin: "0 0 1rem", fontSize: "0.9375rem", lineHeight: 1.6 }}>
-              {ran ? (
-                <>
-                  <strong>{pass.created}</strong> {pass.created === 1 ? "want" : "wants"} added.
-                </>
-              ) : (
-                <>
-                  This pass looks at <strong>{pass.passRows}</strong> of the{" "}
-                  <strong>{pass.bucketRows}</strong> {pass.bucketRows === 1 ? "row" : "rows"} only
-                  Colnect has.
-                </>
-              )}
-            </p>
-            <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: "0.375rem" }}>
-              <li style={{ fontSize: "0.875rem" }}>
-                <strong>{pass.adoptable}</strong> {ran ? "resolved to a stamp here" : "would become wants"}
-                {pass.withCondition > 0 && (
-                  <span style={MUTED}> — {pass.withCondition} carrying a grade this collection reads</span>
-                )}
-              </li>
-              <li style={{ fontSize: "0.875rem" }}>
-                <strong>{pass.unresolved}</strong> match no stamp here
-                <span style={MUTED}> — reported, left on the report. Filling those IDs in is the Assistant&apos;s job.</span>
-              </li>
-              <li style={{ fontSize: "0.875rem" }}>
-                <strong>{pass.alreadyWanted}</strong> are already on the want list
-              </li>
-            </ul>
-            {ran && remaining > 0 && (
-              <p style={{ ...MUTED, margin: "1rem 0 0" }}>
-                {remaining} {remaining === 1 ? "row" : "rows"} still only on Colnect. Run the next
-                pass — each one starts where the last stopped.
-              </p>
-            )}
-            {!ran && (
-              <p style={{ ...MUTED, margin: "1rem 0 0" }}>
-                Nothing here writes a Colnect ID onto a stamp: the matcher runs dry, because learning
-                an ID is something you do against a page you are looking at.
-              </p>
-            )}
-          </>
-        )}
-      </DialogBody>
-      <DialogActions
-        actionLabel={
-          isPending ? "Working…" : ran ? "Run the next pass" : `Adopt ${pass?.adoptable ?? 0}`
-        }
-        disabled={isPending || !pass || (ran ? remaining === 0 : pass.adoptable === 0)}
-        onCancel={onClose}
-        onAction={onRun}
-      />
-    </DialogShell>
-  );
-}
-
-/**
  * Fixing this side of one difference (#687) — and, before that, **saying what it will touch**.
  *
  * The naming is the whole reason this is a dialog and not a menu entry that just writes. Several
@@ -1101,9 +906,9 @@ function ColnectFixDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const title = colnectLocalFixLabel(fix, source, row.colnectGrade);
+  const title = colnectLocalFixLabel(fix, source);
   const subject = preview?.stampName || row.stampName || row.colnectName || "this stamp";
-  const count = (preview?.copies.length ?? 0) + (preview?.wants.length ?? 0);
+  const count = preview?.copies.length ?? 0;
 
   return (
     <DialogShell title={title} onClose={onClose}>
@@ -1112,7 +917,7 @@ function ColnectFixDialog({
           {preview ? (
             <>
               <strong>{subject}</strong> — {count} {count === 1 ? "row" : "rows"} here will change.{" "}
-              {colnectLocalFixHint(fix, source)}
+              {colnectLocalFixHint(fix)}
             </>
           ) : (
             "Working out what this would change…"
@@ -1149,26 +954,6 @@ function ColnectFixDialog({
           </ul>
         )}
 
-        {preview && preview.wants.length > 0 && (
-          <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: "0.25rem" }}>
-            {preview.wants.map((want) => (
-              <li
-                key={want.id}
-                style={{
-                  fontSize: "0.875rem",
-                  padding: "0.375rem 0.5rem",
-                  borderRadius: "0.375rem",
-                  background: "var(--color-bg-muted)",
-                }}
-              >
-                {want.conditionNames.length
-                  ? `Accepts ${want.conditionNames.join(", ")}`
-                  : "Accepts any condition"}
-                {fix === "grade" && preview.conditionName ? ` → ${preview.conditionName}` : ""}
-              </li>
-            ))}
-          </ul>
-        )}
       </DialogBody>
       <DialogActions
         actionLabel={isPending ? "Working…" : title}

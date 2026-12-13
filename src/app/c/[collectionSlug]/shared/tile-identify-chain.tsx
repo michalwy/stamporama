@@ -50,7 +50,7 @@ import {
   type ReferenceSubject,
 } from "./reference-compare-dialog";
 import type { ScanTileData } from "@/lib/scan-sheets";
-import type { ArrivingCopy } from "@/lib/want-rules";
+import type { ArrivingCopy } from "@/lib/arriving-copy";
 import type { ScanActionState, TilesOutcomeActionState } from "@/app/actions/scans";
 import type { IntakeWriteScope } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/lot-copies-keys";
 import type { IdentifyHistoryAnswers } from "@/lib/tile-identify-history";
@@ -494,8 +494,7 @@ export interface TileIdentifyChainDialogsProps {
    * correction never asks it whatever this says; see the condition step below. */
   lotChoice?: IntakeConditionDialogProps["lotChoice"];
   /** The screen's own runner: what happens after a copy exists. The purchase screen refreshes the
-   * order and invalidates its copy pages. A tile's copy lands `ordered` or `to_sort`, so its want
-   * review comes when it is stored rather than from `outcomes` (ADR-0032 §6b). */
+   * order and invalidates its copy pages. */
   run: (
     fn: () => Promise<{
       status: string;

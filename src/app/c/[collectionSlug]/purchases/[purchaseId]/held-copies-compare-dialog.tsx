@@ -35,7 +35,7 @@ import {
   PhotoLightbox,
   photoThumbUrl,
 } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
-import { COPY_BUCKET_COLOR } from "@/app/c/[collectionSlug]/wants/want-copy-counts";
+import { COPY_BUCKET_COLOR } from "@/app/c/[collectionSlug]/shared/copy-bucket-color";
 import {
   CertificateStatusChip,
   ConditionChip,

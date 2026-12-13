@@ -2162,9 +2162,6 @@ function IntakeConditionDialog({
                         collectionId={collectionId}
                         stampId={selection.stampId}
                         conditions={conditions}
-                        conditionId={conditionId}
-                        certificateStatusId={certId}
-                        formatId={formatId}
                         onCompare={() => setComparing(null)}
                       />
                     )}

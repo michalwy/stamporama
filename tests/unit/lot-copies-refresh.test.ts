@@ -54,8 +54,8 @@ describe("what a write on one lot re-reads (#1409)", () => {
   });
 
   it("re-reads an open card's rows even when its lot was not touched", () => {
-    // A row's want marker counts the other copies of its stamp, and its set completeness the
-    // checklist's copies across the collection — both can move with a copy in another lot.
+    // A card's set completeness counts the checklist's copies across the collection, and its rows
+    // are re-read with it — both can move with a copy in another lot.
     const touched = new Set(["lot0"]);
     assert.equal(staleAfterWrite(lotCopiesKeys.list(C, "lot1", {}), C, touched), true);
     assert.equal(staleAfterWrite(lotCopiesKeys.completeness(C, "lot1"), C, touched), true);

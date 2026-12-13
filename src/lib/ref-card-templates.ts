@@ -32,8 +32,7 @@ async function resolveTemplateCollection(templateId: string): Promise<string> {
 }
 
 /** Raised on `@@unique([collectionId, name])`, so the panel can say which half of the save failed
- *  instead of reporting the generic "please try again" a constraint violation otherwise becomes
- *  (`AcceptanceProfileNameTakenError`'s rule, #533). */
+ *  instead of reporting the generic "please try again" a constraint violation otherwise becomes (#533). */
 export class RefCardTemplateNameTakenError extends Error {
   constructor(name: string) {
     super(`A ref card template called "${name}" already exists.`);

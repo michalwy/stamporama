@@ -15,7 +15,7 @@ import type { Prisma } from "@/generated/prisma/client";
 //
 // This module is the one place that spelling lives, for `trade-exit.ts`'s reason a level up: a
 // fragment used wherever the other held-copy guards are used, so the copy counts, the checklists,
-// the wants, the completeness reads and the Colnect source predicates cannot come to disagree about
+// the completeness reads and the Colnect source predicates cannot come to disagree about
 // which copies they are counting. `Item.stampCount` is materialised (ADR-0044 §4) precisely so that
 // every one of them stays a flat `where` beside `disposedAt: null` rather than a join.
 //
@@ -55,7 +55,7 @@ export const MULTI_STAMP: Prisma.ItemWhereInput = { stampCount: { gt: 1 } };
  *  the sold, traded-away and disposed guards wherever copies of a catalogue position are counted. */
 export const NOT_PIECE: Prisma.ItemWhereInput = { stampCount: 1, conditionId: { not: null } };
 
-/** The same copy, the other way round: a piece, which answers no want and fills no checklist. */
+/** The same copy, the other way round: a piece, which serves no goal and fills no checklist. */
 export const PIECE: Prisma.ItemWhereInput = { conditionId: null };
 
 /**

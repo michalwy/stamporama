@@ -38,7 +38,6 @@ import { PhotoStrip } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import type { PhotoSummary } from "@/lib/photos";
 import { RelatedCopiesCard } from "@/app/c/[collectionSlug]/inventory/related-copies-card";
 import { RelatedOffersCard } from "@/app/c/[collectionSlug]/offers/related-offers-card";
-import { RelatedWantsCard } from "@/app/c/[collectionSlug]/wants/related-wants-card";
 import { PRICE_MAIN, PRICE_CONVERTED } from "@/app/c/[collectionSlug]/shared/chip-styles";
 import { StampFormDialog } from "@/app/c/[collectionSlug]/shared/stamp-form-dialog";
 import { useInvalidateStampsAndIssues } from "@/app/c/[collectionSlug]/shared/use-invalidate-stamps-and-issues";
@@ -323,11 +322,8 @@ export function StampDetailPanel({
 
           {/* Right: what the collection holds and does with it. */}
           <DetailColumn>
-            {/* Leads the column, and renders **only when this stamp is wanted** (#532) — as every
-                card here now does when it has nothing on it (#536), so the column is what this
-                stamp actually has, in order, and nothing else. */}
-            <RelatedWantsCard collectionId={collectionId} stampId={stamp.id} />
-
+            {/* Every card here renders only when it has something on it (#536), so the column is
+                what this stamp actually has, in order, and nothing else. */}
             <RelatedCopiesCard
               collectionId={collectionId}
               areas={areas}

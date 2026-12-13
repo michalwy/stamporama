@@ -2,7 +2,7 @@
 // sentence an agent is refused with. Pure, so the refusal is unit-tested without the database.
 //
 // **The list is the collector's, and it is wider than the stamp screen's** (settled 2026-10-24). The
-// screen's delete takes a variant's copies, wants, price observations and trade lines with it and
+// screen's delete takes a variant's copies, price observations and trade lines with it and
 // refuses only a copy that is several stamps or might be this one; an agent deleting a variant it
 // created by mistake must never take a record with it. So a variant anything below names is refused,
 // and the holders are named rather than counted alone, so the assistant can tell the collector which.
@@ -13,7 +13,6 @@ export interface VariantHolders {
   readonly copyNos: readonly number[];
   /** Short numbers of the offers told by hand to list under this stamp, or holding it as an umbrella. */
   readonly offerNos: readonly number[];
-  readonly wants: number;
   readonly auctionLines: number;
   readonly priceObservations: number;
   readonly tradeLines: number;
@@ -34,7 +33,6 @@ export function variantHolderPhrases(holders: VariantHolders): string[] {
   if (holders.offerNos.length > 0) {
     phrases.push(`${plural(holders.offerNos.length, "offer", "offers")} (${holders.offerNos.map((no) => `#${no}`).join(", ")})`);
   }
-  if (holders.wants > 0) phrases.push(plural(holders.wants, "want", "wants"));
   if (holders.auctionLines > 0) phrases.push(plural(holders.auctionLines, "auction lot line", "auction lot lines"));
   if (holders.priceObservations > 0) phrases.push(plural(holders.priceObservations, "price observation", "price observations"));
   if (holders.tradeLines > 0) phrases.push(plural(holders.tradeLines, "trade line", "trade lines"));

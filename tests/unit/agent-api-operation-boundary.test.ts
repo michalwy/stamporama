@@ -464,7 +464,7 @@ describe("the agent API's operation modules (#1036)", () => {
  *
  * **A fourth map, for a fourth reason.** The collector allowed the agent to create and edit a
  * purchase — its header, its empty lots and its expenses — and to create its seller, and drew the
- * line at three things: **copies** (they enter the collection's counts, wants and values), **anything
+ * line at three things: **copies** (they enter the collection's counts, goals and values), **anything
  * irreversible** (closing a lot freezes its cost basis, arriving moves copies, deleting a purchase
  * is gone), and **existing contacts** (their details are the collector's). Each row below is one of
  * those, and says which. #2611 opened editing a contact to the agent, through `update_contact` alone —

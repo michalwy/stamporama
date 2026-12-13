@@ -5,9 +5,10 @@ import {
   COLNECT_LIST_SOURCES,
   COLNECT_LIST_SOURCES_OF_TRUTH,
   COLNECT_STANDARD_LISTS,
+  COLNECT_WISH_LIST,
   colnectListBucketLabel,
+  colnectListSourceFlag,
   colnectListSourceLabel,
-  colnectListSourceShape,
   colnectLocalFixesFor,
   colnectStandardList,
   isColnectListBucket,
@@ -17,17 +18,16 @@ import {
 } from "../../src/lib/colnect-list-sync-rules";
 
 // The vocabulary Colnect list sync is configured in (#684). What is worth asserting here is not
-// that the constants exist but that the *defaults* are the ones the design settled on — Wish being
-// the odd one out is the whole reason the table has a `sourceOfTruth` column at all.
+// that the constants exist but that the *defaults* are the ones the design settled on — and that
+// Colnect's Wish list, which mirrored the retired want list, is not among the lists synced (#3133).
 
 describe("COLNECT_STANDARD_LISTS", () => {
-  it("carries Colnect's own four list ids, in its own order", () => {
+  it("carries the three lists this app syncs, by Colnect's own ids and in its own order", () => {
     assert.deepEqual(
       COLNECT_STANDARD_LISTS.map((l) => [l.lt, l.label]),
       [
         [2, "Collection"],
         [3, "Swap"],
-        [4, "Wish"],
         [5, "Sell"],
       ]
     );
@@ -39,22 +39,26 @@ describe("COLNECT_STANDARD_LISTS", () => {
       [
         [2, "items_in_collection"],
         [3, "items_for_trade"],
-        [4, "wants_open"],
         [5, "items_for_sale"],
       ]
     );
   });
 
-  it("trusts Colnect for Wish and this collection for everything else (#688)", () => {
+  it("trusts this collection for every one of them", () => {
     assert.deepEqual(
       COLNECT_STANDARD_LISTS.map((l) => [l.label, l.defaultSourceOfTruth]),
       [
         ["Collection", "local"],
         ["Swap", "local"],
-        ["Wish", "colnect"],
         ["Sell", "local"],
       ]
     );
+  });
+
+  it("leaves Colnect's Wish list out: nothing here stands behind it any more (#3133)", () => {
+    assert.equal(COLNECT_WISH_LIST, 4);
+    assert.equal(COLNECT_STANDARD_LISTS.some((l) => l.lt === COLNECT_WISH_LIST), false);
+    assert.equal(colnectStandardList(COLNECT_WISH_LIST), null);
   });
 
   it("proposes every default out of the vocabularies that can be stored", () => {
@@ -82,6 +86,9 @@ describe("the write-side guards", () => {
     for (const side of COLNECT_LIST_SOURCES_OF_TRUTH) assert.ok(isColnectListSourceOfTruth(side.value));
     assert.equal(isColnectListSource("items"), false);
     assert.equal(isColnectListSource(""), false);
+    // The predicate behind the Wish list went with the want list (#3133): a row still storing it
+    // is one this build cannot evaluate.
+    assert.equal(isColnectListSource("wants_open"), false);
     assert.equal(isColnectListSourceOfTruth("Colnect"), false);
   });
 
@@ -123,41 +130,33 @@ describe("COLNECT_LIST_BUCKETS (#686)", () => {
   });
 });
 
-describe("colnectListSourceShape (#686)", () => {
-  it("resolves the three copy predicates to their own flag", () => {
-    assert.deepEqual(colnectListSourceShape("items_in_collection"), {
-      kind: "copies",
-      flag: "inCollection",
-    });
-    assert.deepEqual(colnectListSourceShape("items_for_trade"), {
-      kind: "copies",
-      flag: "forTrade",
-    });
-    assert.deepEqual(colnectListSourceShape("items_for_sale"), {
-      kind: "copies",
-      flag: "forSale",
-    });
+describe("colnectListSourceFlag (#686)", () => {
+  it("resolves each predicate to its own flag on a copy", () => {
+    assert.equal(colnectListSourceFlag("items_in_collection"), "inCollection");
+    assert.equal(colnectListSourceFlag("items_for_trade"), "forTrade");
+    assert.equal(colnectListSourceFlag("items_for_sale"), "forSale");
   });
 
-  it("keeps wants apart, because they are not copies at all", () => {
-    assert.deepEqual(colnectListSourceShape("wants_open"), { kind: "wants" });
+  it("covers every predicate the picker offers", () => {
+    const flags = COLNECT_LIST_SOURCES.map((s) => colnectListSourceFlag(s.value));
+    assert.equal(new Set(flags).size, COLNECT_LIST_SOURCES.length, "one flag per predicate");
   });
 });
 
 describe("colnectListSourceLabel", () => {
   it("names a predicate the way the picker does", () => {
-    assert.equal(colnectListSourceLabel("wants_open"), "Open wants");
+    assert.equal(colnectListSourceLabel("items_for_trade"), "Copies for trade");
   });
 
   it("prints a value it no longer offers rather than a blank", () => {
     assert.equal(colnectListSourceLabel("items_on_loan"), "items_on_loan");
+    assert.equal(colnectListSourceLabel("wants_open"), "wants_open");
   });
 });
 
 describe("colnectLocalFixesFor (#687)", () => {
-  const swap = { source: "items_for_trade", sourceOfTruth: "local" } as const;
-  const sell = { source: "items_for_sale", sourceOfTruth: "colnect" } as const;
-  const wish = { source: "wants_open", sourceOfTruth: "colnect" } as const;
+  const swap = { sourceOfTruth: "local" } as const;
+  const sell = { sourceOfTruth: "colnect" } as const;
 
   it("always offers clearing a Missing-on-Colnect row, whichever side wins", () => {
     assert.deepEqual(
@@ -165,7 +164,7 @@ describe("colnectLocalFixesFor (#687)", () => {
       ["clear"],
       "saying our own flag is out of date needs nobody's permission"
     );
-    assert.deepEqual(colnectLocalFixesFor({ ...wish, bucket: "only-local", candidateCopies: null }), [
+    assert.deepEqual(colnectLocalFixesFor({ ...sell, bucket: "only-local", candidateCopies: null }), [
       "clear",
     ]);
   });
@@ -180,31 +179,30 @@ describe("colnectLocalFixesFor (#687)", () => {
       "nothing to flag — and a fix never conjures a copy out of a list entry"
     );
     assert.deepEqual(
+      colnectLocalFixesFor({ ...sell, bucket: "only-colnect", candidateCopies: null }),
+      [],
+      "no count is no copy"
+    );
+    assert.deepEqual(
       colnectLocalFixesFor({ ...swap, bucket: "only-colnect", candidateCopies: 3 }),
       [],
       "this side wins, so the correction belongs on Colnect"
     );
-    assert.deepEqual(
-      colnectLocalFixesFor({ ...wish, bucket: "only-colnect", candidateCopies: null }),
-      [],
-      "a want to create is #688's bulk adopt, not a fix"
-    );
   });
 
-  it("admits a grade fix on a want and never on a copy", () => {
-    assert.deepEqual(colnectLocalFixesFor({ ...wish, bucket: "grade", candidateCopies: null }), [
-      "grade",
-    ]);
-    assert.deepEqual(
-      colnectLocalFixesFor({ ...swap, bucket: "grade", candidateCopies: null }),
-      [],
-      "a copy's condition is a judgement about the piece, not about a list entry"
-    );
+  it("never admits a grade fix: a copy's condition is not corrected from a list", () => {
+    for (const side of [swap, sell]) {
+      assert.deepEqual(
+        colnectLocalFixesFor({ ...side, bucket: "grade", candidateCopies: null }),
+        [],
+        "a copy's condition is a judgement about the piece, not about a list entry"
+      );
+    }
   });
 
   it("offers nothing for a quantity or an unlinked row", () => {
     assert.deepEqual(colnectLocalFixesFor({ ...swap, bucket: "quantity", candidateCopies: 4 }), []);
-    assert.deepEqual(colnectLocalFixesFor({ ...wish, bucket: "quantity", candidateCopies: null }), []);
+    assert.deepEqual(colnectLocalFixesFor({ ...sell, bucket: "quantity", candidateCopies: null }), []);
     assert.deepEqual(
       colnectLocalFixesFor({ ...swap, bucket: "not-comparable", candidateCopies: null }),
       [],

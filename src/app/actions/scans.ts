@@ -53,7 +53,7 @@ import {
 import type { IssueRunIdentification } from "@/lib/issue-run";
 import { parseItemStampEntries } from "@/lib/item-stamp-entries";
 import type { ScanOwnerRef } from "@/lib/scan-sheets";
-import type { ArrivingCopy } from "@/lib/want-rules";
+import type { ArrivingCopy } from "@/lib/arriving-copy";
 
 // Scan sheet ingest actions (#566, ADR-0033). JSON-shaped, like everything else under
 // `src/app/actions/`; the one binary boundary — uploading the scan itself — is a route handler
@@ -325,11 +325,8 @@ export type TileOutcomeActionState =
  * The same, for a pass over several tiles (#596): one copy per tile, in the order the pieces are
  * laid out on the card.
  *
- * Each outcome is the created copy as the want review reads it (`ArrivingCopy`), and the field is
- * still `outcomes`, deliberately **not** `copies`: the purchase screen's shared `run` raises the
- * review from a `copies` field (#532), and a tile copy on an order is created `ordered` or `to_sort`
- * — its review comes when it is stored (ADR-0032 §6b). The retired Card scans screen was the one
- * reader of `outcomes` as arrivals (#1262), its copies having been created `delivered` (#1326).
+ * Each outcome is the created copy (`ArrivingCopy`, #1262): the screen reads off it which lot and
+ * which stamps the pass touched (#1409).
  */
 export type TilesOutcomeActionState =
   | { status: "success"; outcomes: ArrivingCopy[] }

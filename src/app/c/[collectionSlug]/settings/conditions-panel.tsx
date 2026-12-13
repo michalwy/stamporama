@@ -287,7 +287,7 @@ function ConditionFields({
         />
         <span style={{ fontSize: "0.875rem", color: "var(--color-text-primary)" }}>
           Price column only
-          <FieldNote>A column of the price grids that no copy, want or line is ever in.</FieldNote>
+          <FieldNote>A column of the price grids that no copy or line is ever in.</FieldNote>
         </span>
       </label>
 

@@ -22,7 +22,7 @@ import type { Operation, OperationContext, ParsedParams } from "../types";
 // checklist places are facts about the stamp and stay. A delete is `deleteStamp`, the delete dialog's.
 //
 // **The delete refuses more than the screen does**, and that is the collector's decision
-// (2026-10-24): the screen takes a variant's copies, wants and price observations with it, and an
+// (2026-10-24): the screen takes a variant's copies and price observations with it, and an
 // agent must never take a record with a stamp it created by mistake. `variant-tree.ts` holds the list
 // and the sentence. A base stamp (#2171) is refused on the same list — its own variants on it — so
 // `delete_stamp` deletes exactly one stamp, as `delete_stamp_variant` does.
@@ -230,7 +230,7 @@ async function loadVariantHolders(context: OperationContext, stampId: string): P
     }),
     prisma.stamp.findUniqueOrThrow({
       where: { id: stampId },
-      select: { _count: { select: { wants: true, auctionLotLines: true, priceObservations: true, tradeLines: true } } },
+      select: { _count: { select: { auctionLotLines: true, priceObservations: true, tradeLines: true } } },
     }),
     prisma.stamp.findMany({
       where: { parentId: stampId, collectionId },
@@ -241,7 +241,6 @@ async function loadVariantHolders(context: OperationContext, stampId: string): P
   return {
     copyNos: copies.map((row) => row.itemNo),
     offerNos: offers.map((row) => row.offerNo),
-    wants: counts._count.wants,
     auctionLines: counts._count.auctionLotLines,
     priceObservations: counts._count.priceObservations,
     tradeLines: counts._count.tradeLines,
@@ -298,7 +297,7 @@ export const deleteStampVariantOperation: Operation = {
   method: "DELETE",
   path: "/stamps/{stamp_id}",
   description:
-    "Delete a variant created by mistake. Only a variant — a stamp filed under another — is deleted, and only when nothing names it: a variant with copies, offers, wants, auction lot lines, price observations, trade lines or variants of its own is refused with what holds it, for the collector to settle first. Its catalogue numbers, catalogue prices, translations, checklist places and photos go with it. A base stamp is deleted with `delete_stamp`, an empty issue with `delete_issue`.",
+    "Delete a variant created by mistake. Only a variant — a stamp filed under another — is deleted, and only when nothing names it: a variant with copies, offers, auction lot lines, price observations, trade lines or variants of its own is refused with what holds it, for the collector to settle first. Its catalogue numbers, catalogue prices, translations, checklist places and photos go with it. A base stamp is deleted with `delete_stamp`, an empty issue with `delete_issue`.",
   writes: true,
   parameters: [STAMP_ID_PARAMETER],
   result: {
@@ -365,7 +364,7 @@ export const deleteStampOperation: Operation = {
   method: "DELETE",
   path: "/stamps/{stamp_id}/base",
   description:
-    "Delete a base stamp — one filed under no other — created by mistake, and only when nothing names it: a stamp with copies, offers, wants, auction lot lines, price observations, trade lines or variants of its own is refused with what holds it, for the collector to settle first. It leaves its issues and checklists; its catalogue numbers, catalogue prices, translations, photos, size and Colnect ID go with it. A variant is deleted with `delete_stamp_variant`, an empty issue with `delete_issue`.",
+    "Delete a base stamp — one filed under no other — created by mistake, and only when nothing names it: a stamp with copies, offers, auction lot lines, price observations, trade lines or variants of its own is refused with what holds it, for the collector to settle first. It leaves its issues and checklists; its catalogue numbers, catalogue prices, translations, photos, size and Colnect ID go with it. A variant is deleted with `delete_stamp_variant`, an empty issue with `delete_issue`.",
   writes: true,
   parameters: [STAMP_ID_PARAMETER],
   result: {
@@ -380,7 +379,7 @@ export const deleteStampOperation: Operation = {
 
 /**
  * Why the stamps a file import's row created may not be deleted by the import's revert, or null when
- * they may: each one still here is held on `delete_stamp`'s list — copies, offers, wants, auction
+ * they may: each one still here is held on `delete_stamp`'s list — copies, offers, auction
  * lot lines, price observations, trade lines — and so is one with a variant the import did not
  * create. The owner's rule (2026-12-13, #3111): a revert deletes what the import created, never
  * anything that has since gained copies. The sentence names the first stamps held.

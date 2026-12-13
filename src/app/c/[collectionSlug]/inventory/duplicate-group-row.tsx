@@ -17,7 +17,6 @@ import {
   colnectSearchQueryFor,
 } from "@/app/c/[collectionSlug]/shared/colnect-chip";
 import { SubtypeChip } from "@/app/c/[collectionSlug]/shared/subtype-chip";
-import { WantChip } from "@/app/c/[collectionSlug]/wants/want-chip";
 import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
 import { buildAreaPath } from "@/app/c/[collectionSlug]/shared/area-helpers";
 import {
@@ -301,23 +300,6 @@ export function DuplicateGroupRow({
               searchQuery={colnectSearchQueryFor(primaryCN ?? secondaryCNs[0], vendorMap)}
             />
             <SubtypeChip subtype={group.subtype} />
-            {/* A group in one condition answers for every copy in it at once (#532) — including
-                whether they would satisfy a want. A group mixing conditions has no one copy to
-                ask that of, so its marker says only that the stamp is wanted (#1537). */}
-            <WantChip
-              collectionId={collectionId}
-              wants={group.wants}
-              copy={
-                group.conditions.length === 1
-                  ? {
-                      stampId: group.stampId,
-                      conditionId: group.conditions[0].id,
-                      certificateStatusId: group.certificateStatusId,
-                      formatId: group.formatId,
-                    }
-                  : undefined
-              }
-            />
             {/* Where the stamp stands in the collecting goals (#3128) — the stack's stamp, not one
                 copy of it: the rows inside say which copy a goal reads. */}
             <GoalMark collectionId={collectionId} stampId={group.stampId} />

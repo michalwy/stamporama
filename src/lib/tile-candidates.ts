@@ -23,7 +23,7 @@ export interface TileCandidate {
    *
    * They are here so a candidate can be drawn as the picker's own row rather than as a bare label:
    * the row wants the stamp's thumbnail, its subtype, its prefix-formatted numbers, its catalogue
-   * price, the copies-held badge and the want marker, all of which the client already has a query
+   * price, the copies-held badge and the goal mark, all of which the client already has a query
    * for — per issue, and keyed by area for the vendor map. Null for a stamp on no issue, which
    * falls back to the label. */
   issueId: string | null;

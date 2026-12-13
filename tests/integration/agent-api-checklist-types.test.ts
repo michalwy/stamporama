@@ -7,7 +7,7 @@ import { DELETE, GET, PATCH, POST } from "../../src/app/api/v1/[...path]/route";
 import type { AgentChecklist } from "../../src/lib/agent-api/checklist-reads";
 import type { ListResponse } from "../../src/lib/agent-api/list";
 import type { AgentIssueDetail, AgentStampDetail } from "../../src/lib/agent-api/collection-reads";
-import type { AgentChecklistGaps } from "../../src/lib/agent-api/want-reads";
+import type { AgentChecklistGaps } from "../../src/lib/agent-api/checklist-reads";
 import type { AgentCreatedStamp } from "../../src/lib/agent-api/operations/catalog-edits";
 
 // **A checklist's type through the agent API (#1617), driven through the real route.** The issue's

@@ -62,7 +62,6 @@ opening it:
 
 - **3 held**, or **Not held** — the copies you hold of it. Copies filed under its variants are counted
   beside it (*2 under its variants*), so a stamp you hold only as variants does not read as missing.
-- **Wanted** — the stamp is on your wants, with the priority when it is high or low.
 - **Goal: …** — where the stamp stands in your [collecting goals](collecting-goals.md), when a goal
   covers it: *missing*, *looking for better*, *no certificate* or *fine*. See
   [What your goals say](#what-your-goals-say) below.
@@ -83,7 +82,7 @@ is still in your bag. You finish it at the desk, as any other purchase.
 - **Date** — today unless you change it; it cannot be after today.
 - **What it was** — optional: *Stockbook Poland 1950s*, *Box of covers*.
 - **Stamps bought** — optional. Find a stamp with the same search as the start screen, and tap it to
-  add it; each row says whether you hold it, whether it is wanted and where it stands in your
+  add it; each row says whether you hold it and where it stands in your
   collecting goals, so you can see a gap filled before you pay. **×** takes one off again.
 - **Photos** — optional. **Take a photo** opens the phone's camera; take a picture of what you bought
   as a whole — the stockbook, the set, the box — so you can tell this purchase from the others when
@@ -345,8 +344,7 @@ issued: area, then year, then issue, then the stamp.
 4. Tapping an issue lists its stamps in the issue's own order, each variant drawn under the stamp it
    varies. Each stamp shows its picture at the start of the row — the same one as in the search,
    above — its catalogue numbers, its name (or its denomination and colour), and at a
-   glance **how many copies you hold** — or *Not held* — and **Wanted** when it is on your open wants,
-   in the colour of the most urgent want. Copies held under its variants are counted beside it.
+   glance **how many copies you hold** — or *Not held*. Copies held under its variants are counted beside it.
    A stamp one of your collecting goals covers also carries the **Goal: …** mark, as in the search.
 5. Tapping a stamp opens its phone screen (below).
 
@@ -369,15 +367,13 @@ with the stamp in your hand:
   own lines, as on the desk.
 - **Goals** — what your collecting goals say about the stamp, when a goal covers it; see
   [What your goals say](#what-your-goals-say) below.
-- **Wants** — whether the stamp is on your wants, and what each want would accept: condition,
-  certificate and format, as the want list states them. A closed want is shown faded.
 - **Market value** — what the market paid, per condition and certificate: the median of the auction
   results recorded for this stamp, with how many there are and how far to trust the figure. It is
   the figure the desk's Valuation window shows.
 - **Catalogue value** — the stamp's catalogue price as the stamp's page shows it, and the
   cross-catalogue average per condition and certificate, in your collection's currency.
 
-Every part that has nothing to show says so — *No copies held*, *Not on your wants*, *No market
+Every part that has nothing to show says so — *No copies held*, *No market
 value* — so an empty answer is never a gap. The screen only reads: nothing on it changes anything.
 **The stamp's full page**, at the bottom, and **Full app** at the top open the stamp's page on the
 desk.
@@ -418,8 +414,7 @@ On the stamp's screen, the **Goals** part has one entry per goal:
 
 The values are the catalogue value of a single in that condition, without a certificate, in your
 collection's currency — the figure the goal itself compares with. A paused goal says nothing. With
-no goal covering the stamp, none of this is shown and the screens read as before. **Wanted** is
-separate and unchanged: goals do not look at your wants. Goals are set up at the desk
+no goal covering the stamp, none of this is shown. Goals are set up at the desk
 (**Goals** in the full app).
 
 ## Between the phone and the full app

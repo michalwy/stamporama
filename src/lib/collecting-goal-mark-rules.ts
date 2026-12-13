@@ -203,7 +203,7 @@ export function goalMarkReading<T extends MarkCopy>(
 }
 
 /** The colour each status wears — on the desk's mark and its panel, the board's figures and the
- *  phone's rows (CSS variables, as `WANT_PRIORITY_CHIP` holds the want chip's). */
+ *  phone's rows (CSS variables). */
 export const GOAL_STATUS_CHIP: Record<
   PositionStatus,
   { background: string; color: string; border: string }

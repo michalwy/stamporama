@@ -11,19 +11,14 @@ import {
   copyDispositions,
   holdingLabel,
   isEmptyAnswer,
-  wantAxisChips,
-  wantedRows,
   goalRows,
   goalStatusLabel,
   plainStamps,
-  wantProgressLabel,
-  WANT_PRIORITY_LABEL,
   type SearchAnswer,
   type SearchCatalogLabel,
   type SearchCopy,
   type SearchIssue,
   type SearchStamp,
-  type WantedRow,
   type GoalRow,
 } from "../core/search";
 
@@ -52,9 +47,7 @@ const askForm = $<HTMLFormElement>("ask");
 const queryEl = $<HTMLInputElement>("query");
 const runBtn = $<HTMLButtonElement>("run");
 const statusEl = $("status");
-const ledeEl = $("lede");
 const sections = {
-  wants: { section: $("wantsSection"), rows: $("wants") },
   goals: { section: $("goalsSection"), rows: $("goals") },
   stamps: { section: $("stampsSection"), rows: $("stamps") },
   issues: { section: $("issuesSection"), rows: $("issues") },
@@ -169,18 +162,14 @@ function clearResults(): void {
     section.hidden = true;
     rows.replaceChildren();
   }
-  ledeEl.hidden = true;
-  ledeEl.textContent = "";
 }
 
 function render(answer: SearchAnswer): void {
-  // Wants first, and the stamps behind them are the ones **not** wanted: a stamp on the want list is
-  // already a row above, and repeating it under *Stamps* would make the section a highlight rather
-  // than an answer. The link is the same either way, so nothing is lost by moving it.
-  const wanted = wantedRows(answer.stamps);
-  fill(sections.wants, wanted, wantRow);
-  // Then what the collecting goals are still looking for (#3131) — rows of their own, never merged
-  // with the wants; none from an instance that sends no goal status.
+  // First what the collecting goals are still looking for (#3131), and the stamps behind them are
+  // the ones **no** goal row leads with: a stamp a goal looks for is already a row above, and
+  // repeating it under *Stamps* would make the section a highlight rather than an answer. The link
+  // is the same either way, so nothing is lost by moving it. None from an instance that sends no
+  // goal status.
   const looked = goalRows(answer.stamps);
   fill(sections.goals, looked, goalRow);
   fill(sections.copies, answer.copies, copyRow);
@@ -190,34 +179,18 @@ function render(answer: SearchAnswer): void {
   setStatus(
     isEmptyAnswer(answer)
       ? `Nothing in this collection matches “${answer.query}”.`
-      : `${countLabel(answer, wanted.length, looked.length)} for “${answer.query}”.`
+      : `${countLabel(answer, looked.length)} for “${answer.query}”.`
   );
-  showWantLede(answer.stamps, wanted.length);
   // Last, and never awaited: a picture is worth waiting for only once the answer is on screen.
   hydrateThumbs();
 }
 
-/**
- * The **negative** want answer, which no section can state.
- *
- * When something is wanted the section above says so far better than a sentence could. When nothing
- * is, the absence of a section is indistinguishable from a window that never asked — so it is said
- * in words. Silence when the query matched no stamps at all: "none of these are on your want list"
- * is worth saying only when there was something to be on it.
- */
-function showWantLede(stamps: SearchStamp[], wantedCount: number): void {
-  const quiet = wantedCount > 0 || stamps.length === 0;
-  ledeEl.hidden = quiet;
-  ledeEl.textContent = quiet ? "" : "None of these are on your want list.";
-}
-
-function countLabel(answer: SearchAnswer, wantedCount: number, goalCount: number): string {
+function countLabel(answer: SearchAnswer, goalCount: number): string {
   const parts: string[] = [];
   // In the sections' own order, so the line reads as a table of contents for what is below it. The
-  // stamp count is the rest — wants and stamps must add up to what is actually on screen, or the
-  // line describes a different search.
+  // stamp count is the rest — goal rows and stamps must add up to what is actually on screen, or
+  // the line describes a different search.
   const otherStamps = plainStamps(answer.stamps).length;
-  if (wantedCount) parts.push(plural(wantedCount, "want"));
   if (goalCount) parts.push(plural(goalCount, "goal row"));
   if (answer.copies.length) parts.push(plural(answer.copies.length, "copy", "copies"));
   if (otherStamps) parts.push(plural(otherStamps, "stamp"));
@@ -241,7 +214,7 @@ function fill<T>(
 /**
  * The shell every row shares: a link into the app, opened in a tab of its own.
  *
- * Three parts in a fixed order, so a want, a copy and a stamp are read the same way: the **picture**
+ * Three parts in a fixed order, so a goal row, a copy and a stamp are read the same way: the **picture**
  * on the left, then the **identity** — catalog chips over the name over where it sits in the
  * collection — and last whatever is specific to this kind of row. A row that reordered them would be
  * a row the eye has to parse before it can compare.
@@ -309,7 +282,7 @@ function catalogChips(numbers: readonly SearchCatalogLabel[]): HTMLElement {
   return wrap;
 }
 
-/** The row's own facts, as chips under its identity — a want's acceptance, a copy's condition. */
+/** The row's own facts, as chips under its identity — a copy's condition, a stamp's subtype. */
 function factChips(chips: { label: string; title: string; kind: string }[]): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "facts";
@@ -363,7 +336,7 @@ function placeLine(place: {
 // `Authorization` header (and a token does not belong in a URL). So the bytes are fetched here with
 // the header and handed to the `<img>` as an object URL, once per photo — the popup's own pattern.
 
-// Keyed by photo id and holding the **promise**, not the URL: one stamp is routinely a want row and
+// Keyed by photo id and holding the **promise**, not the URL: one stamp is routinely a goal row and
 // a copy row in the same answer, and caching only the finished value would fetch its picture twice
 // and leak one of the two object URLs.
 const photoUrls = new Map<string, Promise<string | null>>();
@@ -406,59 +379,12 @@ function forgetPhotos(): void {
 }
 
 /**
- * A row of the **Wants** section: one open want.
- *
- * It is read like every other row — picture, catalog numbers, name, where it sits — and then says
- * what is specific to a want: the **acceptance**, as chips, because *which* condition is wanted is
- * the answer at an auction. One row per want, never a stamp with a count: a stamp wanted mint and
- * wanted used is two decisions.
- */
-function wantRow({ stamp, want }: WantedRow): HTMLElement {
-  const a = rowLink(stamp.url, {
-    photoId: stamp.photoId,
-    catalogNumbers: stamp.catalogNumbers,
-    title: stamp.name,
-    sub: placeLine(stamp),
-  });
-  a.classList.add("want-row", want.priority);
-
-  const chips = wantAxisChips(want).map((c) => ({
-    label: c.abbr,
-    title: c.name,
-    kind: c.axis,
-  }));
-  a.querySelector(".main")?.appendChild(factChips(chips));
-
-  // How far along this want already is — the figure that stops a second purchase of something
-  // already ordered, said on the row rather than in the chip.
-  const progress = wantProgressLabel(want);
-  if (progress) {
-    const line = document.createElement("div");
-    line.className = "sub";
-    line.textContent = progress;
-    a.querySelector(".main")?.appendChild(line);
-  }
-
-  const marks = document.createElement("div");
-  marks.className = "marks";
-
-  const priority = document.createElement("span");
-  priority.className = `want ${want.priority}`;
-  priority.textContent = WANT_PRIORITY_LABEL[want.priority];
-  marks.appendChild(priority);
-  marks.appendChild(heldChip(stamp));
-
-  a.appendChild(marks);
-  return a;
-}
-
-/**
  * A row of the **goals** section (#3131): one goal still looking for one stamp.
  *
  * Read like every other row — picture, catalog numbers, name, where it sits — and then the goal's
  * own say, in the instance's words: the goal's name, what is held and what would be better, and
  * the certificate the goal asks for at this stamp's value. The chip states the status; the held
- * figure beside it is the stamp's own, as on a want row, and nothing is summed.
+ * figure beside it is the stamp's own, and nothing is summed.
  */
 function goalRow({ stamp, goal }: GoalRow): HTMLElement {
   const a = rowLink(stamp.url, {
@@ -492,7 +418,7 @@ function goalRow({ stamp, goal }: GoalRow): HTMLElement {
   return a;
 }
 
-/** A stamp that is on no want list — everything the catalogue knows, and what is held of it. */
+/** A stamp no goal row leads with — everything the catalogue knows, and what is held of it. */
 function stampRow(stamp: SearchStamp): HTMLElement {
   const a = rowLink(stamp.url, {
     photoId: stamp.photoId,
@@ -519,8 +445,8 @@ function stampRow(stamp: SearchStamp): HTMLElement {
   return a;
 }
 
-/** What is held of a stamp. Present on both kinds of stamp row: a want row needs it because holding
- *  a copy does not close a want — the two are the upgrade case, side by side. */
+/** What is held of a stamp. Present on both kinds of stamp row: a goal row needs it because a goal
+ *  may still look for a stamp that is held — the upgrade case, side by side. */
 function heldChip(stamp: SearchStamp): HTMLElement {
   const held = document.createElement("span");
   const anything = stamp.copies > 0 || stamp.variantCopies > 0;
@@ -552,8 +478,7 @@ function copyRow(copy: SearchCopy): HTMLElement {
     ]),
   });
   // What this piece *is* — the axes that decide whether the lot in front of the collector would be
-  // an upgrade on it, in the same chips a want states its acceptance in, so the two can be compared
-  // across the window rather than translated.
+  // an upgrade on it.
   a.querySelector(".main")?.appendChild(factChips(axisChipsFor(copy)));
 
   const marks = document.createElement("div");

@@ -380,7 +380,7 @@ export interface AgentTrackedListing {
  *
  * `findLotsForListings` leaves an unmatched id out, which is right for a chip that draws nothing on a
  * listing nobody bid on. An agent reading a batch cannot tell a listing left out from one that was
- * never asked about, so here *no* is a row — `match_wants`' spelling, and for its reason.
+ * never asked about, so here *no* is a row.
  */
 export function trackedListings(
   listings: readonly string[],

@@ -7,6 +7,7 @@ import {
   type ColnectCondQtyRow,
 } from "./colnect-list-report";
 import type { ColnectReportFilters } from "./colnect-list-report";
+import { syncedColnectListWhere } from "./colnect-list-sync";
 import {
   isColnectListDifferenceKind,
   type ColnectListSourceOfTruth,
@@ -68,9 +69,6 @@ export interface ColnectApplyItem {
   /** What this side holds, a row per grade (#704) — Colnect's own condition ids. Present only on an
    *  addition, and empty where no grade can be stated. */
   rows?: ColnectCondQtyRow[];
-  /** A count to state where no grade can be: a stamp whose open wants name no single condition. The
-   *  run writes it against whatever grade Colnect's own entry carries and leaves that grade alone. */
-  ungraded?: number;
 }
 
 /**
@@ -138,7 +136,7 @@ function ageInDays(since: Date, now: Date): number {
  *   • **Missing on Colnect** → `+`. The predicate holds here and the list does not name it.
  *   • **Extra on Colnect**, where the mapping's `sourceOfTruth` is `local` → `-`. This side is the
  *     one that wins, so the item should come off the list. Where Colnect wins instead, the answer
- *     is to adopt it here (#687/#688) and there is nothing to do *there*.
+ *     is to adopt it here (#687) and there is nothing to do *there*.
  *   • **Quantity**, **Grade**, **Not comparable** → nothing. Membership only, and a row that was
  *     never checked is not a row to act on.
  *
@@ -154,7 +152,7 @@ export async function getColnectApplyWorklist(
 ): Promise<ColnectApplyWorklist> {
   await assertCollectionOwner(ownerId, collectionId);
   const mapping = await prisma.colnectListMapping.findFirst({
-    where: { collectionId, lt, enabled: true },
+    where: syncedColnectListWhere(collectionId, lt),
     select: {
       label: true,
       sourceOfTruth: true,
@@ -198,7 +196,6 @@ export async function getColnectApplyWorklist(
   for (const item of additions) {
     const local = held.get(item.colnectId);
     item.rows = local?.rows ?? [];
-    if (local?.ungraded) item.ungraded = local.ungraded;
     if (local?.unmapped) unmappedConditions += 1;
   }
 

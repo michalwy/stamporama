@@ -5,7 +5,7 @@ import { updateItem, type ItemUpdateInput } from "./items";
 import { hasPurchaseArrived } from "./purchase-status";
 import { CONFIRMED_API_REVIEW, nextApiReview } from "./auction-review";
 import type { CopyReviewField } from "./copy-review";
-import type { ArrivingCopy } from "./want-rules";
+import type { ArrivingCopy } from "./arriving-copy";
 
 // The copies of a purchase lot, as the agent API writes them (#2551) — and the collector's *Confirm*
 // that takes its marker off.

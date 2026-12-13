@@ -747,10 +747,10 @@ function sumTotals(all: readonly TradeShareTotalsView[]): TradeShareTotalsView {
 /**
  * One row of either side, reduced to what the partner's page prints.
  *
- * The two sides arrive as different things — a copy the collection holds, and a want key describing
+ * The two sides arrive as different things — a copy the collection holds, and a description of
  * material in nobody's inventory — and this is the one place they are made to read alike. That is
  * right here and wrong on the collector's screen, where the asymmetry *is* the model showing through
- * (a copy has a number, a location and a cost basis; a want key has none of it). On the partner's
+ * (a copy has a number, a location and a cost basis; a description has none of it). On the partner's
  * page none of that exists to show: both sides are simply stamps, described the way a collector would
  * write them on a list, and the copy's internal handles are dropped here rather than merely left
  * undrawn — a field absent from the payload cannot be printed by a later edit to the page.

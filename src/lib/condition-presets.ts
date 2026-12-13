@@ -13,8 +13,8 @@ import {
 // of the collection's conditions. The rules a preset means are in `condition-preset-rules.ts`; this
 // module only keeps the rows and answers for whose they are.
 //
-// A preset is **referenced** by the goals that name it (unlike an acceptance profile, which seeds —
-// ADR-0032 §9, amended by ADR-0087 §10): editing one changes every such goal at once, and that is
+// A preset is **referenced** by the goals that name it (ADR-0087 §10; the retired acceptance
+// profiles seeded instead, ADR-0032 §9): editing one changes every such goal at once, and that is
 // safe because everything a goal says is derived on read. For the same reason a preset in use is not
 // deleted from under its goals.
 
@@ -166,7 +166,7 @@ export async function createConditionPreset(
   if (!name) throw new Error("Name is required.");
   const ranking = await validateRanking(collectionId, input);
 
-  // New rows sort to the end; `createdAt` orders a tie (the acceptance profiles' reasoning).
+  // New rows sort to the end; `createdAt` orders a tie.
   const count = await prisma.conditionPreset.count({ where: { collectionId } });
   try {
     return await prisma.$transaction(async (tx) => {

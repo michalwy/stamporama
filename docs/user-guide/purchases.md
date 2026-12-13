@@ -82,7 +82,7 @@ record.
 An opening balance is for stamps that come into the collection **without being bought** — the
 stockbook on the shelf you are finally cataloguing, a gift, an inheritance. It is a document of its
 own on the **Intake documents** list, and its screen is the purchase screen: scans, identification,
-the want review, *to sort*, **Store** and **Move**, lots, grouping, filtering and sorting all work
+*to sort*, **Store** and **Move**, lots, grouping, filtering and sorting all work
 exactly as they do on a purchase.
 
 What makes it different is only what a purchase has and it does not:
@@ -2457,7 +2457,7 @@ app: navigate areas and issues, and either
 Expanding an issue whose stamps you want to pick one by one groups them by checklist as the issues
 list does — or, on **Flat**, gives you the same **Checklist** filter — so a series collected two
 ways can be narrowed to the set you are actually buying. The stamp rows read exactly as they do on the Stamps and Issues lists, the
-**copies-held badge** and the **want marker** included, so you can see what you already have
+**copies-held badge** and the [goal mark](collecting-goals.md) included, so you can see what you already have
 before you even pick.
 
 You are then asked once for the **condition**, an optional **certificate**, an optional
@@ -2778,22 +2778,6 @@ window, open one of the pieces on the left and the bottom of the window offers *
 replaces #1234** for the copy on the right. The held copy stays where it lies until you mark the pair
 **Done** on Replacements, which puts it on the sale card being packed and marks it for sale.
 
-**The want marker.** The same line carries the **crosshair chip** when the stamp is on your
-[want list](wants.md), ringed once the condition, certificate and format you have picked would
-satisfy one of the wants — all three are axes a want is matched on, so a block of four does not ring
-for a want that only ever wanted singles — and it moves as you fill the form. Hover it for the terms; clicking it opens your want list for that
-stamp in a new tab, so the intake stays as you left it. The chip is on a lot's copy
-rows too, and it is the same judgement the intake review below makes, so a ringed pick is one the
-review will greet you with.
-
-**Wants these copies could satisfy.** If any of the copies you just took in matches an open
-entry on your [want list](wants.md), Stamporama shows it right after the intake and lets you
-**close** the want, **narrow** it (the common case: the want was "anything", a used copy
-arrived, so it becomes "any mint"), or **leave it open**. Nothing is closed automatically —
-holding a copy is not the same as having what you wanted. A want that several of the copies
-could satisfy is shown once, with those copies under it as their copy rows. Dismissing the dialog
-changes nothing.
-
 While the lot is **open**, each copy shows a **live estimated cost-basis** (prefixed with
 `~`) — the share of the lot's pool it would receive if you closed the lot right now, computed
 from the current copies and their catalog prices. It updates as you add, remove, or price
@@ -2968,7 +2952,7 @@ to the next card. They are not on the chip itself, however short the gap — a h
 carries an area, a title, catalogue numbers and a stamp count, and three numbers out of eighteen
 were never enough to act on anyway.
 
-It opens on **hover**, where the [want marker](wants.md) on a catalogue row takes a click. That is
+It opens on **hover**, where most popovers on a catalogue row take a click. That is
 the content deciding, not an inconsistency: this is a short list of numbers you only read, and while
 sorting you run down group after group — a click each, and a popover each to dismiss, would slow the
 one screen where speed is the point.

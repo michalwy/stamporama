@@ -1033,7 +1033,7 @@ export function TileIdentifyDialog({
         // never has to answer *which of these have I taken*; this one stays open, so without the mark
         // the collector is reading the tree against a list on the other side of the screen and
         // pressing a stamp twice to be sure. It names the list rather than showing a bare tick,
-        // because a catalogue row already carries badges for *held* and *wanted*.
+        // because a catalogue row already carries badges for *held* and for its goals.
         // Marked when **any** piece in hand carries it, not only when every one does: the question the
         // mark answers is *have I already picked this*, and the answer is yes. Pressing it again is
         // still meaningful on a mixed run — it writes the stamp to the pieces missing it — which is
@@ -1592,7 +1592,7 @@ function CandidateShortlist({
  * A shortlist is compared against a piece under a lamp, and a bare catalogue number is not enough to
  * do that with: the thumbnail is what the piece is held against, the subtype is what separates two
  * siblings sharing a number, the catalogue price is what says whether the difference is worth the
- * trip, and the copies-held badge and want marker say whether this one is already in the box or
+ * trip, and the copies-held badge and goal mark say whether this one is already in the box or
  * still being looked for. Those are exactly the things the picker's row carries — so the row *is*
  * the picker's, from the same query (`useIssueMembers`, one fetch per issue and shared with the
  * picker's own cache) through the same components (`PhotoThumb`, `StampTitle`, `StampDetailLine`).

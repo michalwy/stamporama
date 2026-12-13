@@ -7,9 +7,10 @@ import {
   setColnectListMapping,
 } from "../../src/lib/colnect-list-sync";
 
-// The configuration half of Colnect list sync (#684): all four standard lists are always listed,
-// mapped or not; a row appears on first touch carrying the built-in defaults plus whatever was
-// changed; and the tables the rest of the track needs hang off that row and go with it.
+// The configuration half of Colnect list sync (#684): the three synced lists — Collection, Swap and
+// Sell — are always listed, mapped or not; a row appears on first touch carrying the built-in
+// defaults plus whatever was changed; and the tables the rest of the track needs hang off that row
+// and go with it. Colnect's Wish list is not synced (#3133): it mirrored the retired want list.
 
 describe("Colnect list mapping (#684)", () => {
   let userId: string;
@@ -66,7 +67,6 @@ describe("Colnect list mapping (#684)", () => {
       [
         [2, "Collection", "items_in_collection", "local", false, false],
         [3, "Swap", "items_for_trade", "local", false, false],
-        [4, "Wish", "wants_open", "colnect", false, false],
         [5, "Sell", "items_for_sale", "local", false, false],
       ]
     );
@@ -79,7 +79,7 @@ describe("Colnect list mapping (#684)", () => {
       [swap?.label, swap?.source, swap?.sourceOfTruth, swap?.enabled, swap?.configured],
       ["Swap", "items_for_trade", "local", true, true]
     );
-    // Only the list that was touched exists — the other three are still answers, not rows.
+    // Only the list that was touched exists — the other two are still answers, not rows.
     assert.equal(await prisma.colnectListMapping.count({ where: { collectionId } }), 1);
   });
 
@@ -93,11 +93,65 @@ describe("Colnect list mapping (#684)", () => {
     await setColnectListMapping(userId, collectionId, 3, { sourceOfTruth: "local" });
   });
 
-  it("keeps the Wish default even when the row is created by enabling it", async () => {
-    await setColnectListMapping(userId, collectionId, 4, { enabled: true });
-    const wish = (await getColnectListMappings(userId, collectionId)).find((r) => r.lt === 4);
-    assert.equal(wish?.sourceOfTruth, "colnect");
-    assert.equal(wish?.source, "wants_open");
+  it("does not sync the Wish list, and leaves a row stored for it alone (#3133)", async () => {
+    // A collection that had Wish switched on before the want list was retired still carries the row.
+    const stored = await prisma.colnectListMapping.create({
+      data: {
+        collectionId,
+        lt: 4,
+        label: "Wish",
+        source: "wants_open",
+        sourceOfTruth: "colnect",
+        enabled: true,
+      },
+    });
+    assert.equal(
+      (await getColnectListMappings(userId, collectionId)).some((r) => r.lt === 4),
+      false,
+      "Settings does not offer it"
+    );
+    await assert.rejects(
+      () => setColnectListMapping(userId, collectionId, 4, { enabled: true }),
+      ColnectListMappingValueError
+    );
+    await assert.rejects(
+      () => setColnectListMapping(userId, collectionId, 4, { enabled: false }),
+      ColnectListMappingValueError
+    );
+    const after = await prisma.colnectListMapping.findUniqueOrThrow({ where: { id: stored.id } });
+    assert.deepEqual(
+      [after.source, after.sourceOfTruth, after.enabled],
+      ["wants_open", "colnect", true],
+      "the stored row is neither read nor rewritten"
+    );
+    await prisma.colnectListMapping.delete({ where: { id: stored.id } });
+  });
+
+  it("shows a list storing a predicate this build no longer has as off, on its default (#3133)", async () => {
+    // Any list could be pointed at open wants. One that was is not compared until it is switched on
+    // again, and switching it on again gives it a predicate that can be.
+    await prisma.colnectListMapping.create({
+      data: {
+        collectionId,
+        lt: 5,
+        label: "Sell",
+        source: "wants_open",
+        sourceOfTruth: "local",
+        enabled: true,
+      },
+    });
+    const shown = (await getColnectListMappings(userId, collectionId)).find((r) => r.lt === 5);
+    assert.deepEqual(
+      [shown?.source, shown?.enabled, shown?.configured],
+      ["items_for_sale", false, true]
+    );
+
+    await setColnectListMapping(userId, collectionId, 5, { enabled: true });
+    const row = await prisma.colnectListMapping.findUniqueOrThrow({
+      where: { collectionId_lt: { collectionId, lt: 5 } },
+    });
+    assert.deepEqual([row.source, row.enabled], ["items_for_sale", true]);
+    await prisma.colnectListMapping.delete({ where: { id: row.id } });
   });
 
   it("refuses a list it does not sync, and a value outside the vocabulary", async () => {

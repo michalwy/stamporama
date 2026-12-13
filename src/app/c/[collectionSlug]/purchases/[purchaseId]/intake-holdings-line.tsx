@@ -8,8 +8,7 @@ import {
   type HeldMarker,
 } from "@/lib/held-copies";
 import { useStampHoldings } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
-import { WantChip } from "@/app/c/[collectionSlug]/wants/want-chip";
-import { COPY_BUCKET_COLOR } from "@/app/c/[collectionSlug]/wants/want-copy-counts";
+import { COPY_BUCKET_COLOR } from "@/app/c/[collectionSlug]/shared/copy-bucket-color";
 
 /**
  * *What you already hold of this stamp*, in the intake step itself (#562).
@@ -21,13 +20,13 @@ import { COPY_BUCKET_COLOR } from "@/app/c/[collectionSlug]/wants/want-copy-coun
  *
  * One line, read at a glance:
  *
- *     You hold 2:  1 in collection (MNH) · 1 for sale (U)   [want]
+ *     You hold 2:  1 in collection (MNH) · 1 for sale (U)
  *     You hold none · 1 on its way (MNH)
  *     You hold 1:  1 in collection (MNH) · 2 being sorted: 1 to collection (MH) · 1 to sale (U)
  *
  * The headline counts **delivered copies only** — that is what *hold* means. Copies bought and not
- * yet arrived are counted by every figure in the app, rightly (a copy in the post is bought, and
- * ADR-0032 settled that reasoning for the want counts), but saying *you hold 1* about one is wrong
+ * yet arrived are counted by every figure in the app, rightly (a copy in the post is bought),
+ * but saying *you hold 1* about one is wrong
  * in exactly the two cases this line meets on the first real parcel: a lot won at auction whose only
  * identified copy is still travelling — settlement creates them `ordered` with every disposition
  * flag false, so the line would have read *1 with no disposition (MNH)* at a collector holding the
@@ -45,7 +44,7 @@ import { COPY_BUCKET_COLOR } from "@/app/c/[collectionSlug]/wants/want-copy-coun
  * sides deliberately — the copy is physically here but not filed, which is both the other parcel on
  * the desk and the one just entered from this one. Which *purchase* an in-flight copy belongs to is
  * deliberately unsaid: the useful fact is the state, not the order, and a link would not fit on one
- * line. The buckets, their order and their wording are `COPY_BUCKETS`, shared with the want list.
+ * line. The buckets, their order and their wording are `COPY_BUCKETS`.
  *
  * The **conditions** are what make it actionable — two copies say nothing until you know what they
  * are — and they are *listed, never ranked*: `StampCondition.sortOrder` is display order, not a
@@ -53,14 +52,6 @@ import { COPY_BUCKET_COLOR } from "@/app/c/[collectionSlug]/wants/want-copy-coun
  * collector reads and judges, and the disposition chips below are untouched by any of it: the
  * remembered last-used disposition (#121/#234) carries a run-wide intent ("this whole stockbook is
  * stock") that these counts cannot see.
- *
- * The **want marker** rides on the same line rather than waiting for the copy rows and the
- * after-intake review, which both speak about a decision already taken. It is the row's own
- * `WantChip`, judged against the condition, certificate *and format* currently chosen in the dialog,
- * so it rings live as the collector fills the form and cannot disagree with the review that greets
- * the copy on arrival. The format axis matters as much as the other two (#573): a want accepts a set
- * per axis and a null format *is* "single", so a block of four judged as null would ring for a want
- * that only ever wanted singles.
  *
  * Single-stamp intake only — a whole-checklist intake fans out across many stamps and has no one
  * stamp to report on, the reason photos are single-stamp only too (#148). The caller renders none.
@@ -71,9 +62,6 @@ export function IntakeHoldingsLine({
   collectionId,
   stampId,
   conditions,
-  conditionId,
-  certificateStatusId,
-  formatId,
   onCompare,
   inRun = false,
 }: {
@@ -86,12 +74,6 @@ export function IntakeHoldingsLine({
    * held, since there is nothing to look at otherwise. */
   onCompare?: () => void;
   conditions: StampConditionData[];
-  /** The condition chosen so far, blank until one is picked — what the want marker is judged on. */
-  conditionId: string;
-  /** Likewise the certificate; blank is *no certificate*, which is a value and not "any" (#532). */
-  certificateStatusId: string;
-  /** Likewise the format (#573); blank is *single*, again a value rather than "any". */
-  formatId: string;
 }) {
   const { data, isLoading, isError } = useStampHoldings(collectionId, stampId);
 
@@ -161,8 +143,8 @@ export function IntakeHoldingsLine({
           {heldOverlaps && <OverlapNote />}
           {/* Bought but not filed, each bucket its own clause — count and conditions. Which
               *purchase* it belongs to is deliberately unsaid: the useful fact is the state, and a
-              link would not fit on a line. Tinted with the want line's own bucket hues, the one
-              place they are chosen. Copies in the post or on their way carry no disposition (theirs
+              link would not fit on a line. Tinted with `COPY_BUCKET_COLOR`, the one place the
+              bucket hues are chosen. Copies in the post or on their way carry no disposition (theirs
               is unset or provisional); copies **being sorted** are broken down by the one each was
               given at identification (#2685), so the next piece of the stamp can be decided
               against them — *9 being sorted: 1 to collection (MH) · 7 to sale (1 MNG, 6 U)*. */}
@@ -224,23 +206,6 @@ export function IntakeHoldingsLine({
           )}
         </>
       )}
-
-      {/* Absent when the stamp is on no want, which is the marker's own rule — a chip on every row
-          saying "0" is a column rather than a signal. */}
-      <WantChip
-        collectionId={collectionId}
-        wants={data?.wants ?? null}
-        copy={
-          conditionId
-            ? {
-                stampId,
-                conditionId,
-                certificateStatusId: certificateStatusId || null,
-                formatId: formatId || null,
-              }
-            : undefined
-        }
-      />
     </div>
   );
 }

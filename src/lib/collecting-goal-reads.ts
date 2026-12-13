@@ -68,7 +68,6 @@ import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
 //   checklist counts for that stamp.
 // - **The per-browser *Show specialised checklists* switch is never read.** A goal counts by the
 //   kinds stored on it and on its lines.
-// - **Goals neither read nor write wants.**
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
   const col = await prisma.collection.findUnique({

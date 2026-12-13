@@ -16,7 +16,7 @@ import { phoneAreaAncestors, phoneAreaChildren, type PhoneBrowseAreaRow, type Ph
 // Browsing on the phone (#2005, ADR-0072 §5): area → year → issue → stamp. **The desk's reads,
 // nothing of its own**: the years are the Issues list's year facet, an area's issues are the Issues
 // list's own page under its area and year filters, and an issue's stamps are the issue screen's
-// member read — copies counted and wants summarised exactly as the desk's tree shows them.
+// member read — copies counted exactly as the desk's tree shows them.
 
 /** An area's issues listed for one year, at most this many; past that the screen says the rest are at the desk. */
 export const PHONE_BROWSE_ISSUE_LIMIT = 200;

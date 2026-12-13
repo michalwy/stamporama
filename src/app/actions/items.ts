@@ -40,8 +40,6 @@ import {
 import { getPiecePriceFields, setPiecePrices, type PiecePriceFields } from "@/lib/piece-prices";
 import { parseTypedPiecePrices, type TypedPiecePrice } from "@/lib/piece-price-entry";
 import { isDisposalReason } from "@/lib/disposal";
-import { isDelivered } from "@/lib/delivery-state";
-import type { ArrivingCopy } from "@/lib/want-rules";
 import {
   applyPhotoChangeSet,
   applyPhotoPromotions,
@@ -62,11 +60,9 @@ import type { CopyValuation, ValueModifier } from "@/lib/valuation";
 
 export type ItemActionState =
   | { status: "idle" }
-  /** `copy` is set when a copy has **arrived** (#532) — added already delivered, or edited into
-   *  `delivered` from a state that was not — so the caller can ask which open wants it could
-   *  satisfy (ADR-0032 §7). Absent otherwise: a copy still ordered or in the post is a question
-   *  asked too early, and an edit to something already here is not an arrival. */
-  | { status: "success"; copy?: ArrivingCopy }
+  /** `copy` names the copy an **add** created, so the caller can link to it. Absent on an edit,
+   *  whose caller already holds the copy. */
+  | { status: "success"; copy?: { itemId: string; itemNo: number } }
   | { status: "error"; message: string };
 
 /** Result of the quick-offer create path (#241): the freshly created copy, enriched as an
@@ -368,9 +364,7 @@ export async function createItemAction(
     }
     await applyTypedTags(session.user.id, item.id, formData, "add");
     await applyChosenFaults(session.user.id, item.id, formData, "add");
-    // A copy added by hand defaults to `delivered` and is in the collector's hands, so the review
-    // belongs here; one entered as ordered or in transit waits for the state that says it arrived.
-    return { status: "success", copy: isDelivered(item.deliveryState) ? toArriving(item) : undefined };
+    return { status: "success", copy: { itemId: item.id, itemNo: item.itemNo } };
   } catch (e) {
     if (e instanceof ConditionRequiredError) return { status: "error", message: e.message };
     return { status: "error", message: "Failed to add copy. Please try again." };
@@ -410,25 +404,6 @@ async function applyChosenFaults(
   await setItemFaultEntries(ownerId, itemId, entries);
 }
 
-/** A copy in the shape the want review reads it. */
-function toArriving(item: {
-  id: string;
-  itemNo: number;
-  stampId: string;
-  conditionId: string | null;
-  certificateStatusId: string | null;
-  formatId: string | null;
-}): ArrivingCopy {
-  return {
-    itemId: item.id,
-    itemNo: item.itemNo,
-    stampId: item.stampId,
-    conditionId: item.conditionId,
-    certificateStatusId: item.certificateStatusId,
-    formatId: item.formatId,
-  };
-}
-
 /** Create a copy and return it enriched, for the end-to-end quick-offer flow (#241). Same
  * validation and photo handling as {@link createItemAction}; differs only in returning the
  * created {@link ItemListItem} so the caller can seed the offer step with it. */
@@ -455,8 +430,8 @@ export async function createItemForOfferAction(
   }
 }
 
-/** The copies the want review names (#1992), read as the Copies list reads them — a read, so it
- *  throws rather than returning a state, and the query around it reports the failure. */
+/** Copies by id, read as the Copies list reads them — a read, so it throws rather than returning a
+ *  state, and the query around it reports the failure. */
 export async function getItemListItemsAction(
   collectionId: string,
   itemIds: string[]
@@ -475,7 +450,7 @@ export async function updateItemAction(
   const changeSet = parsePhotoChangeSet(formData);
   try {
     // Re-pointing stampId is handled by the domain (appends ItemVariantHistory).
-    const { item, becameDelivered } = await updateItem(session.user.id, itemId, {
+    await updateItem(session.user.id, itemId, {
       ...data,
       variantChangeNote: str(formData, "variantChangeNote") || null,
       // The whole list of stamps on the piece, when the dialog submitted one (#746). It rides in the
@@ -498,10 +473,7 @@ export async function updateItemAction(
     if (formData.has("keepThisOneField")) {
       await setItemKeepThisOne(session.user.id, itemId, bool(formData, "keepThisOne"));
     }
-    // Turning a copy to `delivered` is the moment it reaches the collector's hands, whichever route
-    // it took to get here — bought at auction, settled into a purchase, sorted out of a box. That
-    // is the arrival the want review belongs to, and this is the edit that performs it.
-    return { status: "success", copy: becameDelivered ? toArriving(item) : undefined };
+    return { status: "success" };
   } catch (e) {
     if (e instanceof ConditionRequiredError) return { status: "error", message: e.message };
     return { status: "error", message: "Failed to update copy. Please try again." };

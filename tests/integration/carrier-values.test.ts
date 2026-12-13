@@ -578,7 +578,7 @@ describe("a piece valued by its method (#2359)", () => {
   });
 
   it("values a line in a cover format as a piece of its one stamp (#2375)", async () => {
-    // A want, a lot line or a trade line is not a copy; in a format of a kind it has no prices of
+    // A lot line or a trade line is not a copy; in a format of a kind it has no prices of
     // its own, so it is valued as one stamp once on that cover, rate-correct, by the area's method.
     const line = {
       id: "line",

@@ -68,8 +68,6 @@ import {
   orderedCatalogLabels,
   type PickedStamp,
 } from "@/app/c/[collectionSlug]/inventory/stamp-picker-shared";
-import { useAddWantAction } from "@/app/c/[collectionSlug]/wants/use-add-want-action";
-import { useAddIssueWantsAction } from "@/app/c/[collectionSlug]/wants/use-add-issue-wants-action";
 import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import {
   useReportRowsInView,
@@ -233,8 +231,7 @@ function StampTreeNode({
     node.catalogNumbers[0]?.number ??
     "(stamp)";
 
-  /** This node's stamp, shaped for a picker summary. Built once and handed to every dialog opened
-   *  from the row, so the add-copy form and the want form cannot summarise one stamp two ways. */
+  /** This node's stamp, shaped for a picker summary — what the add-copy form opens on. */
   const pickedStamp: PickedStamp = {
     stampId: node.stampId,
     catalogLabels: orderedCatalogLabels(node.catalogNumbers, vendorMap, primaryVendorId),
@@ -250,7 +247,6 @@ function StampTreeNode({
     areas,
     target: { kind: "stamp", stampId: node.stampId, initial: pickedStamp },
   });
-  const addWant = useAddWantAction({ collectionId, areas, stamp: pickedStamp });
   const copies = useInventoryPopupAction({
     collectionId,
     areas,
@@ -319,7 +315,6 @@ function StampTreeNode({
       onSelect: () => onReparent(node.stampId),
     },
     addCopy.action,
-    addWant.action,
     copies.action,
     offers.action,
     ...(node.mainCatalogPrice ? [prices.action] : []),
@@ -446,19 +441,12 @@ function StampTreeNode({
               </span>
 
               {/* Edit · add the lettered run the catalogue splits this stamp into · add a copy
-                  of it · put it on the want list — what a collector repeats while working through
-                  an issue, on hover beside the menu. The *range* rather than its one-at-a-time
-                  sibling (#1150): a catalogue that splits a stamp into a run splits it into
-                  several at once, so `Add child stamp` is the exception and keeps to the menu.
-                  Wanting sits beside adding a copy because the two are the same reflex pointed
-                  opposite ways: this one I have, that one I am after. */}
+                  of it — what a collector repeats while working through an issue, on hover beside
+                  the menu. The *range* rather than its one-at-a-time sibling (#1150): a catalogue
+                  that splits a stamp into a run splits it into several at once, so
+                  `Add child stamp` is the exception and keeps to the menu. */}
               <RowQuickActions
-                actions={pickRowActions(actions, [
-                  "edit",
-                  "add-variant-range",
-                  "add-copy",
-                  "add-want",
-                ])}
+                actions={pickRowActions(actions, ["edit", "add-variant-range", "add-copy"])}
                 // Nothing pops out from under the pointer while the row is being dragged — the
                 // grip is what the hover means in this mode.
                 visible={hovered && !reordering}
@@ -487,7 +475,6 @@ function StampTreeNode({
           makes a stacking context, so a dialog inside it came out dimmed, see-through and ranked
           only within the row. The dimming belongs to the row alone. */}
       {addCopy.dialog}
-      {addWant.dialog}
       {copies.dialog}
       {offers.dialog}
       {prices.dialog}
@@ -791,13 +778,6 @@ export function IssueRow({
   // One entry per checklist that has a total (#531): an issue may hold several goals, and there is
   // no single "the prices for this issue" to open when it does.
   const prices = useChecklistPriceActions({ collectionId, checklists: issue.checklists });
-  // Going after a whole set in one step (#548) — the bulk counterpart of the per-stamp "Add to
-  // want list" the tree under this row carries.
-  const issueWants = useAddIssueWantsAction({
-    collectionId,
-    issueId: issue.id,
-    checklistCount: issue.checklists.length,
-  });
   // The issue's checklists are edited here for the same reason its format multipliers are: the row
   // already answers which issue, and a flat collection-wide list would not (ADR-0020 §7).
   const checklists = useChecklistsAction({
@@ -859,7 +839,6 @@ export function IssueRow({
     { key: "add-stamp", label: "Add stamp", icon: "add", onSelect: () => callbacks.onAddStamp(issue.id) },
     { key: "add-stamp-range", label: "Add stamp range…", icon: "more", onSelect: () => callbacks.onAddStampRange(issue) },
     addCopy.action,
-    issueWants.action,
     copies.action,
     offers.action,
     ...prices.actions,
@@ -1040,21 +1019,13 @@ export function IssueRow({
             </RowTitleLink>
           </span>
 
-          {/* The issue-level counterparts: edit · add a stamp to it · add a copy · want the whole
-              set. The last pairs with adding a copy exactly as it does on a stamp row (#548) —
-              this one I have, that one I am after — only over a set rather than a stamp. */}
+          {/* The issue-level counterparts: edit · add a stamp to it · add a copy. */}
           <RowQuickActions
-            actions={pickRowActions(actions, [
-              "edit",
-              "add-stamp",
-              "add-copy",
-              "add-issue-wants",
-            ])}
+            actions={pickRowActions(actions, ["edit", "add-stamp", "add-copy"])}
             visible={hovered}
           />
           <RowActionsMenu actions={actions} ariaLabel="Issue actions" />
           {addCopy.dialog}
-          {issueWants.dialog}
           {copies.dialog}
           {offers.dialog}
           {prices.dialog}

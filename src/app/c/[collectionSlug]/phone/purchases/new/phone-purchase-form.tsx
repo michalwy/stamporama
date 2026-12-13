@@ -29,7 +29,7 @@ import { PhoneCameraButton } from "../phone-camera-button";
  * purchase (`startPurchaseOnPhone`) and opens it on the phone; the desk completes it.
  *
  * The stamps are found with **the phone search** — the start screen's own (`searchCollection`), its
- * rows worded by `phoneSearchHit` with the held and wanted marks, and what the collecting goals make
+ * rows worded by `phoneSearchHit` with the held marks, and what the collecting goals make
  * of the stamp (`phoneGoalRowMark`, #3129) — and a tap adds one. The field is inside the purchase's
  * form, so Enter there searches rather than saving.
  *
@@ -281,7 +281,6 @@ export function PhonePurchaseForm({
                     <span style={{ ...SECONDARY, ...ELLIPSIS }}>{hit.numbers}</span>
                     <span style={SECONDARY}>
                       {hit.held}
-                      {hit.wanted && ` · ${hit.wanted}`}
                       {goal && ` · ${goal.text}`}
                     </span>
                   </span>

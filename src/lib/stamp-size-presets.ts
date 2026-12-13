@@ -20,7 +20,7 @@ import { MAX_SIZE_MM, MIN_SIZE_MM, roundSizeMm } from "./stamp-size";
 // Applying writes `Stamp.widthMm` / `Stamp.heightMm` and the relationship ends there. There is no
 // `stampSizePresetId` on `Stamp`, nothing resolves a preset at read time, and nothing downstream can
 // tell a stamp sized from a preset from one sized with a ruler — because there is nothing to tell.
-// `AlbumTemplate` (#766) and `AcceptanceProfile` (#533) are the precedent, and the reason is #763's
+// `AlbumTemplate` (#766) is the precedent, and the reason is #763's
 // own: a size is either set on this stamp or absent, one source of truth. A reference would be a
 // third state — *set, but somewhere else, and liable to change under you* — and every surface that
 // draws a box (#769) or cuts a strip (#770) would have to learn about it.

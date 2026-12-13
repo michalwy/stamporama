@@ -126,9 +126,6 @@ import {
   useInvalidateInventory,
 } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
 import { IdentifyVariantDialog } from "@/app/c/[collectionSlug]/inventory/identify-variant-dialog";
-import { WantReviewDialog } from "@/app/c/[collectionSlug]/wants/want-review-dialog";
-import type { ArrivingCopy } from "@/lib/want-rules";
-import type { WantMatchForCopy } from "@/lib/wants";
 import { PurchaseFormDialog } from "@/app/c/[collectionSlug]/purchases/purchase-form-dialog";
 import {
   DeletePurchaseDialog,
@@ -415,7 +412,7 @@ export function PurchaseDetailPanel({
   // The purchase list is a client-side infinite query with a 30s stale time, so it survives a
   // back-navigation from here and would keep showing the pre-edit delivery status (#440).
   const { invalidateList: invalidatePurchaseList } = useInvalidatePurchases();
-  // What the catalogue screens say about a stamp — held counts, want state, the stamp's own
+  // What the catalogue screens say about a stamp — held counts, goal state, the stamp's own
   // photo — all move when a copy is taken in, and none of it lives in the two namespaces above.
   const { invalidateList: invalidateInventory } = useInvalidateInventory();
   const [isPending, startTransition] = useTransition();
@@ -662,18 +659,6 @@ export function PurchaseDetailPanel({
     setError(undefined);
   }
 
-  // The want review (#532; ADR-0032 §7), raised when copies reach the collector's **hands** —
-  // marked sorted, or set to `delivered` — and not when they were merely recorded. Intake creates
-  // them `ordered`, so nothing is asked then; a parcel won at auction and settled into this order
-  // gets its question here, at the point every route through the app converges on.
-  //
-  // Held here rather than in the lot card because `run` below is the one place every mutation's
-  // result passes through, so no caller has to remember to raise it.
-  const [wantReview, setWantReview] = useState<{
-    copies: ArrivingCopy[];
-    matches: WantMatchForCopy[];
-  } | null>(null);
-
   // *Which copies the action bar is about* (#565/#571) — see `lot-selection.ts` for the model.
   //
   // Held **here**, above every view of this order's copies, not inside a lot card. A batch on the
@@ -757,7 +742,6 @@ export function PurchaseDetailPanel({
       status: string;
       message?: string;
       id?: string;
-      copies?: ArrivingCopy[];
       refresh?: IntakeWriteScope;
     }>,
     onDone?: (result: { status: string; message?: string; id?: string }) => void
@@ -779,7 +763,7 @@ export function PurchaseDetailPanel({
         else invalidateLotCopies(collectionId);
         invalidatePurchaseList(collectionId);
         // …and everything the **catalogue** side says about the stamps these copies point at: the
-        // copies-held badge and want marker on every picker row (#348/#532), the holdings line in
+        // copies-held badge and goal mark on every picker row (#348/#3128), the holdings line in
         // the intake step itself (#562), and the stamp's own thumbnail, which a copy's first front
         // photo may have just become (#149's auto-seed, reached from the tile path too).
         //
@@ -792,14 +776,6 @@ export function PurchaseDetailPanel({
         // reached from a purchase row is one of the writes that comes through here (#918).
         void invalidateStampsAndIssues(collectionId);
         onDone?.(result);
-        // Asked *after* the intake dialog has closed and only when something matches: a review with
-        // nothing in it is a dialog that says "no news", which is not worth a click.
-        if (result.copies?.length) {
-          const copies = result.copies;
-          const { findWantsSatisfiedByAction } = await import("@/app/actions/wants");
-          const matches = await findWantsSatisfiedByAction(collectionId, copies);
-          if (matches.length > 0) setWantReview({ copies, matches });
-        }
       } else if (result.status === "error") {
         setError(result.message);
       }
@@ -2262,22 +2238,8 @@ export function PurchaseDetailPanel({
         />
       )}
 
-      {/* The open wants the copies just taken in could satisfy (#532; ADR-0032 §7). Raised by both
-          intake paths through `run`, and closing nothing on its own. */}
       {/* The Store / Move dialogs the selection bar opens. */}
       {selectionEditing.dialogs}
-
-      {wantReview && (
-        <WantReviewDialog
-          collectionId={collectionId}
-          areas={areas}
-          locations={locations}
-          baseCurrency={purchase.baseCurrency}
-          copies={wantReview.copies}
-          matches={wantReview.matches}
-          onClose={() => setWantReview(null)}
-        />
-      )}
     </div>
   );
 }
@@ -2354,13 +2316,11 @@ interface LotCardProps {
 }
 
 type RunFn = (
-  /** `copies` is what an intake returns (#532) — the panel's `run` takes the want review from it.
-   *  `refresh` is what the write touched (#1409); absent, the whole order is re-read. */
+  /** `refresh` is what the write touched (#1409); absent, the whole order is re-read. */
   fn: () => Promise<{
     status: string;
     message?: string;
     id?: string;
-    copies?: ArrivingCopy[];
     refresh?: IntakeWriteScope;
   }>,
   onDone?: (result: { status: string; message?: string; id?: string }) => void

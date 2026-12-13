@@ -1,5 +1,5 @@
 // The phone search's words (#2004, ADR-0072): what one hit reads as on a narrow row — which stamp it
-// is, whether copies are held and how many, whether it is wanted. Pure, so the unit suite holds it;
+// is, whether copies are held and how many. Pure, so the unit suite holds it;
 // the hits themselves are the desk's own search (`searchCollection`), and nothing here decides a
 // match or a figure, only how one is said.
 
@@ -18,8 +18,6 @@ export interface PhoneSearchHit {
   held: string;
   /** True when at least one copy is held, of the stamp or under its variants. */
   isHeld: boolean;
-  /** `Wanted` (with the loudest open want's priority when it is not normal), or null. */
-  wanted: string | null;
 }
 
 export function phoneSearchHit(stamp: CollectionSearchStamp): PhoneSearchHit {
@@ -32,19 +30,12 @@ export function phoneSearchHit(stamp: CollectionSearchStamp): PhoneSearchHit {
   // stamp held only as variants does not read as "not held" and nothing more.
   if (stamp.variantCopies > 0) held.push(`${stamp.variantCopies} under its variants`);
 
-  const wants = stamp.wants;
-  let wanted: string | null = null;
-  if (wants && wants.openCount > 0) {
-    wanted = wants.topPriority === "normal" ? "Wanted" : `Wanted · ${wants.topPriority} priority`;
-  }
-
   return {
     title: stamp.name ?? catalogue[0] ?? `Stamp ${stampNo}`,
     numbers: [...catalogue, stampNo].join(" · "),
     place: [stamp.areaName, issue].filter(Boolean).join(" · "),
     held: held.join(" · "),
     isHeld: stamp.copies > 0 || stamp.variantCopies > 0,
-    wanted,
   };
 }
 

@@ -132,7 +132,7 @@ the trade is **agreed**, they are fixed for good.
 
 The give side names **copies** — actual pieces from your inventory, each one a specific copy with its
 own number. The receive side cannot, because the partner's stamps are not in anybody's inventory
-yet, so it names what is coming the same way your want list does: a stamp, a condition, optionally a
+yet, so it names what is coming by description: a stamp, a condition, optionally a
 certificate status and a format, and **how many**.
 
 The two sides are **not paired**. Nothing lines a copy you give up against a stamp you get back —
@@ -300,13 +300,7 @@ list, identifying the material when it arrives — works stamp by stamp.
 Nothing on this side creates anything in your collection. It records what is being offered; the
 material arrives, and is identified, later.
 
-A receive line carries the **want chip** where the stamp is on your want list — ringed, in the
-priority's colour, when *this* line would satisfy one, because the line names the condition,
-certificate and format a want is judged on. It is the most useful thing the app can say while you are
-negotiating: this is one you have been looking for. (The give side carries the chip too, where it
-means the other thing — a copy you already hold never closes a want, so there it reads as an upgrade.)
-
-Beside it, a receive line carries the **goal chip** when one of your
+A receive line carries the **goal chip** when one of your
 [collecting goals](collecting-goals.md) covers the stamp: *Fills gap*, *Better*, *Same tier*, *Held
 better*, with *cert. needed* or *cert. ok* when the goal asks for a certificate at the stamp's value
 — the same chip, read the same way, as on an auction lot's lines (see *What your goals say about a

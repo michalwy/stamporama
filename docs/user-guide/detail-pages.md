@@ -11,7 +11,7 @@ hold, the offers it is on, the purchase and sale behind it. On a narrow window t
 the other, left column first.
 
 A card **only appears when it has something on it**. A copy with no photos has no Photos card, a
-stamp on no want list has no Wants card, a stamp nobody has priced has no Catalog prices card. So
+stamp nobody has priced has no Catalog prices card. So
 what you see on one of these pages is what that record actually has — the page never spends a
 heading, and the scrolling under it, on telling you that something is not there.
 
@@ -29,7 +29,7 @@ when you want the whole picture instead.
 the row lights up under the pointer to show it:
 
 - a row on the **Copies** list opens the **copy's** page
-- a row on the **Stamps** list, a stamp inside the **Issues** tree and a row on the **Wants** list
+- a row on the **Stamps** list and a stamp inside the **Issues** tree
   open the **stamp's** page
 - a row on the **Issues** list opens the **issue's** page
 
@@ -79,7 +79,7 @@ records you were last on are listed under it; see
 
 ## The copy page
 
-*Left column:* Details, Notes, Photos, Catalog prices. *Right column:* Wants, Other copies,
+*Left column:* Details, Notes, Photos, Catalog prices. *Right column:* Other copies,
 Purchase, Sale, Offers. Only Details is always there; the rest appear when the copy has them.
 
 - **Identity** — the internal copy number, the stamp it is a copy of (click through to the stamp
@@ -111,11 +111,6 @@ Purchase, Sale, Offers. Only Details is always there; the rest appear when the c
 - **Catalog prices** — the cross-catalog averages for the copy's stamp, with **Full breakdown**
   opening the same per-edition dialog the row menu opens.
 - **Notes** — the copy's own text.
-- **Wants** — the same card the stamp page carries, for the stamp this is a copy of: every want
-  recorded for it, closed ones faded. Each want's **⋮** menu can **Close** it (it is met, and stays
-  on the want list as closed) or **Delete** it (permanently, after a confirmation). Its terms are
-  still edited on the want list. Not shown on a piece carrying several stamps. See
-  [On the stamp's and the copy's own pages](wants.md#on-the-stamps-and-the-copys-own-pages).
 - **Other copies** — the other copies of the same stamp, in the same rows as the stamp page's
   **Copies** card (photo, copy number, the stamp's catalog number, condition, certificate, format,
   faults, disposition, location, cost), so the better keeper, the duplicate to sell or what an
@@ -147,7 +142,7 @@ Purchase, Sale, Offers. Only Details is always there; the rest appear when the c
 ## The stamp page
 
 *Left column:* Details, Attributes, Issues, Photos, Copies' photos, Catalog prices, Variants.
-*Right column:* Wants, Copies, Offers. Only Details is always there.
+*Right column:* Copies, Offers. Only Details is always there.
 
 - **Identity** — the stamp's own [number](collections.md#filtering-the-issues-stamps-and-copies-lists)
   (`#901`, the one `st 901` jumps to), catalog numbers, name, subtype, the Colnect link (or a Colnect search when no
@@ -204,12 +199,6 @@ Purchase, Sale, Offers. Only Details is always there; the rest appear when the c
 - **Copies** — the copies you hold of exactly this stamp (a variant's copies are its own, never
   rolled up into its parent), filtered by [state chips](#the-copies-card) that can also bring back
   the copies you sold, traded away or wrote off.
-- **Wants** — everything recorded on your [want list](wants.md) for this stamp: the acceptance
-  chips and the priority, exactly as the want list draws them. Open wants lead; closed ones follow,
-  faded — on a single stamp a closed want is the useful record that you were looking for it and
-  found it. Each want's **⋮** menu can **Close** or **Delete** it; the form that changes its terms
-  lives on the want list. See
-  [On the stamp's and the copy's own pages](wants.md#on-the-stamps-and-the-copys-own-pages).
 - **Offers** — every offer holding a copy of this stamp, filtered by
   [state chips](#the-offers-card).
 
@@ -373,16 +362,6 @@ There is **one card per [checklist](collections.md#checklists)** the issue carri
 after it — an issue collected basic and specialized shows both, side by side. An issue with no
 checklist at all has no set to be complete against, so it has no Completeness card either; add a
 checklist from the **Checklists** card's **Manage…** and the card appears.
-
-Each card also carries **Add missing to want list…**. It opens a dialog that creates one open
-entry on your [want list](wants.md) for every stamp on that checklist you do not hold and do not
-already have an open want for, after saying how many. It asks whether you want the set as **main
-stamps** or as **variants**, and on what terms and at what priority; left on its defaults, the
-entries accept **anything**. See
-[Main stamps or variants](wants.md#main-stamps-or-variants). It runs once, when you confirm it:
-changing the checklist later does not touch the want list, and running it again adds nothing that
-is already there. *Do not hold* means what the grid above it
-means, variant children and all — a stamp the card counts as held is not wanted again.
 
 ## The Copies card
 

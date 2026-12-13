@@ -1,15 +1,13 @@
 import type { Prisma } from "@/generated/prisma/client";
 
 // Which reads a copy with a **candidate set** (#1651, ADR-0065) reaches — the one place the spelling
-// lives, for `multi-stamp.ts`'s reason: the copy counts, the checklists, the wants and the Colnect
-// source predicates must not come to disagree about which copies they are counting.
+// lives, for `multi-stamp.ts`'s reason: the copy counts, the checklists and the Colnect source
+// predicates must not come to disagree about which copies they are counting.
 //
 // - **In one variant tree** the copy points at the candidates' nearest common variant ancestor and
 //   counts as an umbrella copy of it, so the counts need nothing.
 // - **Across trees** it counts towards no completeness until it is settled: it is shown under each
 //   candidate as *possibly this copy*, apart from the copies that certainly are.
-// - **Wants**: a set satisfies a want only if every candidate would, and a want names one stamp
-//   matched exactly (ADR-0032 §7), so no set of two or more different stamps ever does.
 
 /** `Item` fragment: not a copy whose candidates span several variant trees. Spread beside
  *  `NOT_MULTI_STAMP` in every read that counts held copies of a catalogue position. */
@@ -21,7 +19,7 @@ export const ACROSS_TREES: Prisma.ItemWhereInput = { candidateTrees: { gte: 2 } 
 /** {@link NOT_ACROSS_TREES} as SQL without the table alias, for the raw Colnect reads. */
 export const NOT_ACROSS_TREES_SQL = '"candidateTrees" < 2';
 
-/** `Item` fragment: no candidate set at all — what may answer a want. */
+/** `Item` fragment: no candidate set at all — what a trade may promise as one named stamp. */
 export const NO_CANDIDATES: Prisma.ItemWhereInput = { candidateTrees: 0 };
 
 /** Whether a copy's `candidateTrees` puts it outside every completeness count. */

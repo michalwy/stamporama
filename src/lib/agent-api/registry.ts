@@ -6,7 +6,7 @@
 // agent send `"MNH"` instead of a cuid; #710 added the six reads over the collection; #711 added the
 // six offer verbs, the **first three writes on this surface**; #712 added the two want reads, the
 // checklist gap and the nine trade verbs — twelve operations, five of which write — taking the array
-// to twenty-five; #1168 added `recommend_bid`, taking it to twenty-six; #1037 added
+// to twenty-five (the want operations left with the want list, #3133); #1168 added `recommend_bid`, taking it to twenty-six; #1037 added
 // `resolve_catalog_numbers`, taking it to twenty-seven; #1036 added the three auction reads, taking
 // it to thirty; #1390 added the eleven purchase operations, nine of which write, taking it to
 // forty-one; #1415 added the seven size operations, four of which write, taking it to forty-eight;
@@ -39,11 +39,8 @@
 // (#2610): found, then read with everything done with them — then the conversation with the
 // buyer (#2149): what is already in the log, a conversation recorded, a correction, a move, a
 // deletion, and an entry's files attached and removed (#2150) — then the exchange workflow in
-// **its** order, which is the one #712's *Done when* describes: what am I looking for, what does
-// this counterparty have that answers it, what is this set still missing, and how complete an area
-// is (#2982) — and, since #2981, the
-// want list kept: a want made, changed, closed or reopened, and an issue's missing stamps wanted,
-// previewed first — then the trade itself,
+// **its** order: what is this set still missing, how complete an area is (#2982), and what the
+// collecting goals say (#3132) — then the trade itself,
 // built one side at a time and read back as a verdict — then the auctions already followed (#1036),
 // in the order a morning's mail is read against them: what is open, what it can cost, and whether a
 // listing in the mail is one of them — then the register kept of them (#1627), in the order a lot
@@ -155,21 +152,10 @@ import {
   updateConversationEntryOperation,
 } from "./operations/conversation-log";
 import {
-  findChecklistGapsOperation,
-  listWantsOperation,
-  matchWantsOperation,
-} from "./operations/wants";
-import {
   listGoalPositionsOperation,
   listGoalToCertifyOperation,
   matchGoalsOperation,
 } from "./operations/goals";
-import {
-  addMissingWantsOperation,
-  createWantOperation,
-  previewMissingWantsOperation,
-  updateWantOperation,
-} from "./operations/want-writes";
 import {
   getActionItemsOperation,
   getCompletenessReportOperation,
@@ -261,6 +247,7 @@ import {
   addChecklistStampsOperation,
   createChecklistOperation,
   deleteChecklistOperation,
+  findChecklistGapsOperation,
   followIssueOrderOperation,
   listChecklistsOperation,
   listChecklistStampsOperation,
@@ -410,15 +397,9 @@ export const OPERATIONS: readonly Operation[] = [
   deleteConversationEntryOperation,
   attachConversationFilesOperation,
   removeConversationAttachmentOperation,
-  listWantsOperation,
-  matchWantsOperation,
   findChecklistGapsOperation,
   getCompletenessReportOperation,
-  createWantOperation,
-  updateWantOperation,
-  previewMissingWantsOperation,
-  addMissingWantsOperation,
-  // The collecting goals, read (#3132) — beside the wants and never merged with them.
+  // The collecting goals, read (#3132).
   listGoalPositionsOperation,
   listGoalToCertifyOperation,
   matchGoalsOperation,

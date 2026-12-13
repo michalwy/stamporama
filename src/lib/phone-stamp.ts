@@ -2,7 +2,6 @@ import "server-only";
 import { prisma } from "./db";
 import { getStampListItem, getStampPriceDetails, type StampListItem } from "./stamps";
 import { listItemsPaginated, type ItemListItem } from "./items";
-import { listWantsPaginated, type WantListItem } from "./wants";
 import { getLocations } from "./locations";
 import { getStampConditions } from "./conditions";
 import { getCertificateStatuses } from "./certificate-statuses";
@@ -13,17 +12,21 @@ import { makeCatalogLabeller } from "./collection-search";
 import { readIncludeSpecialised } from "./specialised-checklists-preference";
 import type { StampAverageCell } from "./stamps";
 import type { LocationPathNode } from "./location-path";
-import type { WantAxisDictionaries } from "./want-axes";
 
 // Everything the phone stamp screen states (#2003, ADR-0072), read through **the desk's own reads**:
-// the stamp as its page reads it, the copies as its Copies card does, the wants as its Wants card,
+// the stamp as its page reads it, the copies as its Copies card does,
 // the market value as the Valuation dialog and the catalogue value as the Catalog prices card. The
 // phone adds no figure and no rule of its own — it is a narrower page over the same answers.
 
 /** How many copies the screen lists before sending the collector to the desk for the rest. */
 export const PHONE_STAMP_COPY_LIMIT = 100;
-/** …and wants, which for one stamp are a handful at most. */
-const PHONE_STAMP_WANT_LIMIT = 50;
+
+/** The collection's own names for the axes a copy and a goal's sayings are stated on. */
+export interface PhoneStampDictionaries {
+  conditions: readonly { id: string; name: string; abbreviation: string }[];
+  certificateStatuses: readonly { id: string; name: string }[];
+  formats: readonly { id: string; name: string }[];
+}
 
 export interface PhoneStamp {
   stamp: StampListItem;
@@ -35,8 +38,7 @@ export interface PhoneStamp {
   /** More copies than {@link PHONE_STAMP_COPY_LIMIT}: the rest are at the desk. */
   moreCopies: boolean;
   locations: LocationPathNode[];
-  wants: WantListItem[];
-  dictionaries: WantAxisDictionaries;
+  dictionaries: PhoneStampDictionaries;
   market: { values: StampMarketValue[]; baseCurrency: string };
   /** The cross-catalogue averages that carry an amount. */
   catalogueCells: StampAverageCell[];
@@ -66,7 +68,6 @@ export async function getPhoneStamp(
     copyPhotos,
     copyPage,
     locations,
-    wantPage,
     conditions,
     certificateStatuses,
     formats,
@@ -86,13 +87,6 @@ export async function getPhoneStamp(
       pageSize: PHONE_STAMP_COPY_LIMIT,
     }),
     getLocations(ownerId, collectionId),
-    // Open and closed, open first — the Wants card's own read: a closed want is the record that this
-    // was looked for and found.
-    listWantsPaginated(ownerId, collectionId, {
-      stampId,
-      status: "all",
-      pageSize: PHONE_STAMP_WANT_LIMIT,
-    }),
     getStampConditions(ownerId, collectionId),
     getCertificateStatuses(ownerId, collectionId),
     getStampFormats(ownerId, collectionId),
@@ -112,7 +106,6 @@ export async function getPhoneStamp(
     copies: copyPage.items,
     moreCopies: copyPage.nextCursor !== null,
     locations: locations.map(({ id, name, parentId }) => ({ id, name, parentId })),
-    wants: wantPage.items,
     dictionaries: { conditions, certificateStatuses, formats },
     market: { values: market.values, baseCurrency: market.baseCurrency },
     catalogueCells: prices.averageCells.filter((c) => c.averageBase !== null),

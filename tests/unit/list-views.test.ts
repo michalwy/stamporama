@@ -22,7 +22,6 @@ import {
   OFFERS_VIEW,
   STAMPS_VIEW,
   SUPPLIES_VIEW,
-  WANTS_VIEW,
 } from "../../src/app/c/[collectionSlug]/shared/list-view-specs";
 
 // Filter presets (#2487): a list's whole view captured from the address and storage, and laid back
@@ -46,6 +45,21 @@ function storage(initial: Record<string, string> = {}) {
 }
 
 const url = (qs: string) => new URLSearchParams(qs);
+
+/**
+ * A list that keeps its filters as screen state (#844) and its area and year in the shared memory
+ * alone — the shape the Wants list had until it was retired (#3133). No list of the app is built
+ * this way now, so the spec is the test's own: the `local` part of a view is still what a saved
+ * preset may carry, and still has to be read.
+ */
+const SCREEN_STATE_VIEW: ListViewSpec = {
+  list: "stamps",
+  ignoreParams: ["areaId", "year", "decade"],
+  stored: [
+    { name: "groupByIssue", key: "stamporama:screen-state:groupByIssue:{c}", defaultValue: "0" },
+    { name: "searchFields", key: "stamporama:screen-state-search-fields:{c}" },
+  ],
+};
 
 /** Apply `view` over the address and storage given, then read the view back as the list would. */
 function roundTrip(
@@ -229,12 +243,12 @@ describe("the lists' own specs", () => {
     assert.ok(sameListView(off, absent));
   });
 
-  it("Wants: the area and the year are captured neither from the memory nor from the address", () => {
+  it("a list of screen state: the area and the year are captured neither from the memory nor from the address", () => {
     const store = storage({
       "stamporama:list-filters:col1": JSON.stringify({ areaId: "a1", year: "1960" }),
       "stamporama:filter-include-descendants:area": "0",
     });
-    const view = readListView(WANTS_VIEW, url("areaId=zz"), store.read, C);
+    const view = readListView(SCREEN_STATE_VIEW, url("areaId=zz"), store.read, C);
     assert.deepEqual(view.params, {});
     assert.deepEqual(view.stored, { groupByIssue: "0" });
   });
@@ -374,13 +388,13 @@ describe("isUnnarrowedListView", () => {
     const read = (qs: string) => readListView(COPIES_VIEW, url(qs), () => null, C);
     assert.equal(isUnnarrowedListView(COPIES_VIEW, read("areaId=a1&year=1960")), true);
     assert.equal(isUnnarrowedListView(COPIES_VIEW, read("decade=1960s")), true);
-    const wants = readListView(
-      WANTS_VIEW,
+    const remembered = readListView(
+      SCREEN_STATE_VIEW,
       url(""),
       storage({ "stamporama:list-filters:col1": JSON.stringify({ areaId: "a1", year: null }) }).read,
       C
     );
-    assert.equal(isUnnarrowedListView(WANTS_VIEW, wants), true);
+    assert.equal(isUnnarrowedListView(SCREEN_STATE_VIEW, remembered), true);
   });
 
   it("leaves the sort and the grouping out", () => {
@@ -407,7 +421,7 @@ describe("isUnnarrowedListView", () => {
   });
 
   it("counts a list's own screen state", () => {
-    assert.equal(isUnnarrowedListView(WANTS_VIEW, view({ local: { status: "closed" } })), false);
-    assert.equal(isUnnarrowedListView(WANTS_VIEW, view({ stored: { groupByIssue: "1" } })), true);
+    assert.equal(isUnnarrowedListView(SCREEN_STATE_VIEW, view({ local: { status: "closed" } })), false);
+    assert.equal(isUnnarrowedListView(SCREEN_STATE_VIEW, view({ stored: { groupByIssue: "1" } })), true);
   });
 });

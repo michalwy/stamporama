@@ -2153,9 +2153,6 @@ export function IssueRunDialog({
                             collectionId={collectionId}
                             stampId={a.stampId}
                             conditions={conditions}
-                            conditionId={d.conditionId}
-                            certificateStatusId={d.certificateStatusId}
-                            formatId={d.formatId}
                             onCompare={() => setComparingId(a.tileId)}
                             inRun
                           />
