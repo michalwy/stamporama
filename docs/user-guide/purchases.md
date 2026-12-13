@@ -2591,12 +2591,43 @@ underneath saying what the collection already has of it — for example
 through a stockbook bought sight-unseen raises the same question on every piece (is this needed for
 the collection, or is it stock?), and the line answers it without a trip to Inventory and back. The
 **conditions** are listed because the count alone settles nothing: two copies mean something quite
-different if they are both used. They are *listed*, never ranked — Stamporama nowhere decides that
-one condition is better than another (`U` and `MNG` are cancellation and gum, not two points on one
-scale) — so the judgement stays yours, and the disposition chips are not touched by any of it: your
+different if they are both used. On this line they are *listed*, never ranked — `U` and `MNG` are
+cancellation and gum, not two points on one scale, unless **you** have said so in a
+[collecting goal](collecting-goals.md) (see *What your goals say* below) — so the judgement stays
+yours, and the disposition chips are not touched by any of it: your
 remembered choice still stands, because only you know that this whole stockbook is stock. A **whole
 set** intake has no single stamp to report on, so the line is offered for single-stamp intake only —
 the same rule photos follow.
+
+**What your goals say.** When the stamp belongs to a [collecting goal](collecting-goals.md), a line
+signed with the goal's name appears under *You hold* — one per goal — and changes as you pick the
+condition, certificate, format, faults and catalogue value:
+
+- *Goal “Poland 1918–1939”: missing from the collection* — with **To collection**, which turns the
+  *In collection* chip on.
+- *better than #123 (U), worth replacing* — with **Replace #123**, which does exactly what the
+  *Replaces* button does (the pair is recorded when you confirm, and nothing moves until you finish
+  it on Replacements), and **Keep mine**, which marks #123 *keep this one* so it is never proposed
+  for replacement again. When several of your copies could be replaced, the button opens the usual
+  picker instead.
+- *better than #123: has the required certificate* — your copy lacks the certificate the goal asks
+  for at this value, and the piece has it.
+- *same tier as #123*, with a remark when one of the two has faults or the piece has the stronger
+  certificate — with **Compare**.
+- *you hold a better one: #123 (MNH)* — nothing to do.
+- *#123 (FDC) is not on this goal's list: compare yourself* — a condition you left out of the
+  goal's condition priorities is not ranked against the others.
+- Before you pick a condition: *in collection: #123 U. Better would be: MNH, MH, MNG.*
+- *The goal requires a photo certificate from 1,000 PLN; this copy has none* — the piece's value
+  reaches a step of the goal's certificate rules. The certificate field is then shown outright
+  instead of folded under *More details*. *No price: certificate requirement not checked* means the
+  stamp has no catalogue value in this condition — type one in the field beside it.
+
+The lines are **hints**. Nothing is chosen for you, your remembered disposition is left alone, and
+nothing is saved until you press one of the buttons and confirm the step. In a run, each row has its
+own lines, and the rows of the same stamp you have already marked *In collection* count as held, so
+three copies of a missing stamp do not all read *missing*: the second is compared with the first. A
+stamp in no goal shows nothing, as before.
 
 *You hold* means **copies that have arrived and been sorted**. Copies you have bought but not yet
 received are counted too — they are bought, and forgetting them is how you buy the same stamp twice

@@ -64,6 +64,12 @@ import {
 } from "@/lib/value-modifier";
 import type { DraftPieceEntry } from "@/lib/carrier-value";
 import { IntakeHoldingsLine } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-holdings-line";
+import {
+  IntakeGoalHintLines,
+  goalsAskCertificate,
+  useIntakeGoalHints,
+  type HintForm,
+} from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-goal-hints";
 import { HeldCopyThumbs } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/held-copy-thumbs";
 import {
   ReplacesButton,
@@ -1516,6 +1522,33 @@ function IntakeConditionDialog({
     ...(askTags ? ["tags"] : []),
     ...(askFaults && !pieceStamps ? ["value modifier"] : []),
   ].join(", ");
+  // What the collecting goals say about the piece (#3126) — read once for the stamp, worked out
+  // live from the answers here. No goal over the stamp: nothing is read past one query, and nothing
+  // is drawn. Not for a piece carrying several stamps (the *You hold* line's own rule, #750) nor
+  // for a cover or a fragment: a piece has no condition (#2383) and fills no position of a goal.
+  const hintStampId =
+    selection.kind === "stamp" && !listsStamps && !coverPiece
+      ? selection.stampId
+      : null;
+  const { data: goalHints } = useIntakeGoalHints(
+    collectionId,
+    hintStampId ? [hintStampId] : [],
+  );
+  const hintForm: HintForm = {
+    conditionId,
+    certificateStatusId: certId,
+    formatId,
+    hasFaults: faultCount > 0,
+    typed: catalogFigure,
+  };
+  // A goal over the stamp asks for a certificate at this value: the certificate field is shown
+  // outright, not folded away (this amends #3017).
+  const certificateAsked = goalsAskCertificate(goalHints, hintStampId, hintForm);
+  // The hint's *Replace…* where several held copies could be replaced: the picker of the *Replaces*
+  // button itself, opened for the collector.
+  const [replacesOpenSignal, setReplacesOpenSignal] = useState<
+    number | undefined
+  >(undefined);
   const moreDetails = (
     <div style={{ marginTop: "0.75rem" }}>
       <FoldLine
@@ -1528,7 +1561,7 @@ function IntakeConditionDialog({
           )
         }
         defaultOpen={moreDetailsSet}
-        forceOpen={Boolean(modifierError)}
+        forceOpen={Boolean(modifierError) || certificateAsked}
         gap="0.75rem"
       >
         <div style={THREE_COLUMNS}>
@@ -2135,6 +2168,29 @@ function IntakeConditionDialog({
                         onCompare={() => setComparing(null)}
                       />
                     )}
+                  {hintStampId && (
+                    <IntakeGoalHintLines
+                      collectionId={collectionId}
+                      hints={goalHints}
+                      stampId={hintStampId}
+                      conditions={conditions}
+                      form={hintForm}
+                      canReplace={replacing}
+                      excludeItemId={correctedCopyId ?? null}
+                      inCollection={disposition.inCollection}
+                      replacesItemId={replacing ? replacesItemId : null}
+                      onToCollection={() =>
+                        setDisposition((d) =>
+                          toggleIdentifyDisposition(d, "inCollection", true),
+                        )
+                      }
+                      onReplace={chooseReplaces}
+                      onChooseReplace={() =>
+                        setReplacesOpenSignal((n) => (n ?? 0) + 1)
+                      }
+                      onCompare={() => setComparing(null)}
+                    />
+                  )}
                   {/* The in-collection copies themselves (#1621), and those being sorted (#1728), since
                       whether the piece should take one of their places is judged by looking. Under the
                       line, on the line's own terms. */}
@@ -2361,6 +2417,7 @@ function IntakeConditionDialog({
                         value={replacesItemId}
                         disabled={isPending}
                         onChange={chooseReplaces}
+                        openSignal={replacesOpenSignal}
                       />
                     )}
                   </div>

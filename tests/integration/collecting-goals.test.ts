@@ -27,12 +27,14 @@ import {
 } from "../../src/lib/collecting-goals";
 import { GoalScopeError } from "../../src/lib/collecting-goal-scope-rules";
 import { LadderError } from "../../src/lib/collecting-goal-certificate-rules";
+import { goalHint } from "../../src/lib/collecting-goal-hint-rules";
 import {
   getGoalPositions,
   getGoalScopeCounters,
   getGoalsCoveringStamps,
   getGoalThresholdValues,
   getHeldCopiesForPositions,
+  getIntakeGoalHints,
   readGoal,
   readGoalsForStamps,
   thresholdKey,
@@ -40,7 +42,7 @@ import {
 import { getCompletenessReport } from "../../src/lib/completeness-screen";
 import { conditionRecordUses } from "../../src/lib/conditions";
 import { createItem, disposeItem } from "../../src/lib/items";
-import { recordReplacement } from "../../src/lib/replacements";
+import { listReplaceableCopies, recordReplacement } from "../../src/lib/replacements";
 import { getQuickCatalogPriceContext, quickSetCatalogPrices } from "../../src/lib/stamps";
 
 // Collecting goals (#3124; ADR-0087): the storage of presets and goals, the cascades and refusals
@@ -976,6 +978,158 @@ describe("collecting goals — the reads (#3124)", () => {
     assert.equal((await position(s227)).status, "missing");
 
     await prisma.item.update({ where: { id: copy226y }, data: { conditionId: d.mnh } });
+    await deleteCollectingGoal(userId, goalId);
+    await deleteConditionPreset(userId, presetId);
+  });
+
+  it("reads what the hint at intake needs for a run's stamps at once, and writes nothing (#3126)", async () => {
+    const asked = [s226y, s227, s300, s400, stray];
+    // No goal: an empty answer, and intake stays as it was.
+    assert.deepEqual(await getIntakeGoalHints(userId, d.collectionId, asked), {
+      baseCurrency: "",
+      goals: [],
+      stamps: {},
+    });
+
+    const presetId = await createConditionPreset(userId, d.collectionId, {
+      name: "Mint first",
+      tiers: [[d.mnh], [d.mh], [d.used]],
+      goodEnoughTiers: 1,
+    });
+    const goalId = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, {
+        name: "Hinted",
+        presetId,
+        checklistKinds: ["standard", "specialised"],
+        lines: [{ areaId: d.poland, yearFrom: null, yearTo: null, except: false, checklistKinds: null }],
+        ladder: [{ minValue: 1000, certificateStatusIds: [d.guarantee] }],
+      })
+    );
+    const faultId = (await prisma.fault.create({ data: { collectionId: d.collectionId, name: "Thin", sortOrder: 0 } })).id;
+    await prisma.itemFault.create({ data: { itemId: copy227, faultId } });
+
+    const written = async () => ({
+      items: await prisma.item.findMany({
+        where: { collectionId: d.collectionId },
+        orderBy: { itemNo: "asc" },
+        select: { id: true, inCollection: true, forSale: true, keepThisOne: true, conditionId: true, certificateStatusId: true },
+      }),
+      pairs: await prisma.itemReplacement.count({ where: { collectionId: d.collectionId } }),
+    });
+    const before = await written();
+
+    const hints = await getIntakeGoalHints(userId, d.collectionId, asked);
+    assert.equal(hints.baseCurrency, "PLN");
+    assert.deepEqual(
+      hints.goals.map((g) => [g.id, g.name, g.standard.ladder.length]),
+      [[goalId, "Hinted", 1]]
+    );
+    // One read for every stamp asked: the German stamp and the one on no checklist have no position.
+    assert.deepEqual(Object.keys(hints.stamps).sort(), [s226y, s227, s300].sort());
+
+    // The finest position naming the stamp: the variant's own, not the umbrella above it.
+    const h226y = hints.stamps[s226y];
+    assert.deepEqual(
+      h226y.goals.map((g) => [g.goalId, g.positionId]),
+      [[goalId, s226y]]
+    );
+    assert.deepEqual(
+      h226y.goals[0].copies.map((c) => [c.itemId, c.stampId, c.conditionId, c.value, c.hasFaults]),
+      [[copy226y, s226y, d.mnh, 1400, false]]
+    );
+    // The stamp's value in every condition a copy can be in, so the hint follows the pick; a price
+    // column is not one. The catalogue's rate turns a figure typed in the step into base currency.
+    assert.equal(h226y.values[d.mnh], 1400);
+    assert.equal(h226y.values[d.used], null);
+    assert.equal(d.priceOnly in h226y.values, false);
+    assert.deepEqual(h226y.catalogue, { currency: "EUR", rate: 4 });
+
+    const h227 = hints.stamps[s227];
+    assert.deepEqual(
+      h227.goals[0].copies.map((c) => [c.itemId, c.conditionId, c.value, c.hasFaults, c.keepThisOne]),
+      [[copy227, d.used, 50, true, false]]
+    );
+    // Held for sale only: nothing fills the position.
+    assert.deepEqual(hints.stamps[s300].goals[0].copies, []);
+
+    // A hint that was only shown has written nothing.
+    assert.deepEqual(await written(), before);
+
+    /** The hint a step would draw for a copy of `stampId` in `conditionId`, from the read alone. */
+    const hintFor = async (stampId: string, conditionId: string) => {
+      const read = await getIntakeGoalHints(userId, d.collectionId, [stampId]);
+      const stamp = read.stamps[stampId];
+      return goalHint({
+        standard: read.goals[0].standard,
+        incoming: {
+          conditionId,
+          certificateStatusId: null,
+          formatId: null,
+          value: stamp.values[conditionId] ?? null,
+          hasFaults: false,
+        },
+        held: stamp.goals[0].copies.map((c) => ({ ...c, replaceable: c.stampId === stampId })),
+      });
+    };
+
+    assert.deepEqual((await hintFor(s300, d.mnh)).action, { kind: "to_collection" });
+    // 226y MNH is worth 1,400 PLN: the goal asks a guarantee of the copy in hand, and it has none.
+    const again = await hintFor(s226y, d.mnh);
+    assert.equal(again.kind, "same");
+    assert.equal(again.certificate.kind, "required");
+
+    // *Replace #N* names a copy the *Replaces* button offers, and records the pair it records.
+    const proposal = await hintFor(s227, d.mnh);
+    assert.equal(proposal.kind, "better");
+    assert.deepEqual(proposal.action, { kind: "replace", itemId: copy227, choose: false });
+    assert.equal(proposal.keepMineItemId, copy227);
+    const offered = await listReplaceableCopies(userId, d.collectionId, s227, null);
+    assert.deepEqual(
+      offered.map((c) => [c.id, c.unavailable]),
+      [[copy227, null]]
+    );
+    const taken = await createItem(userId, d.collectionId, {
+      stampId: s227,
+      conditionId: d.mnh,
+      inCollection: true,
+      deliveryState: "delivered",
+    });
+    await recordReplacement(userId, d.collectionId, { newItemId: taken.id, oldItemId: copy227 });
+    assert.deepEqual(
+      (
+        await prisma.itemReplacement.findMany({
+          where: { collectionId: d.collectionId, status: "open" },
+          select: { newItemId: true, oldItemId: true },
+        })
+      ).map((pair) => [pair.newItemId, pair.oldItemId]),
+      [[taken.id, copy227]]
+    );
+    // The old copy is on its way out: the next piece is compared with the new one.
+    const afterSwap = await hintFor(s227, d.mnh);
+    assert.equal(afterSwap.kind, "same");
+    assert.equal(afterSwap.against?.itemId, taken.id);
+    await prisma.itemReplacement.deleteMany({ where: { collectionId: d.collectionId, newItemId: taken.id } });
+    await prisma.item.delete({ where: { id: taken.id } });
+
+    // *Keep mine* sets the marker, and that copy is not proposed for replacement again.
+    await setItemKeepThisOne(userId, copy227, true);
+    const kept = await hintFor(s227, d.mnh);
+    assert.equal(kept.kind, "kept");
+    assert.equal(kept.action, null);
+    assert.equal(kept.keepMineItemId, null);
+    await setItemKeepThisOne(userId, copy227, false);
+
+    // A paused goal says nothing.
+    await setCollectingGoalPaused(userId, goalId, true);
+    assert.deepEqual((await getIntakeGoalHints(userId, d.collectionId, asked)).stamps, {});
+
+    const otherId = await seedUser("hints-other");
+    await assert.rejects(() => getIntakeGoalHints(otherId, d.collectionId, asked), DENIED);
+    await prisma.user.delete({ where: { id: otherId } });
+
+    await prisma.fault.delete({ where: { id: faultId } });
     await deleteCollectingGoal(userId, goalId);
     await deleteConditionPreset(userId, presetId);
   });

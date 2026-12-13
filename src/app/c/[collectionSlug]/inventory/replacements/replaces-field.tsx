@@ -91,6 +91,7 @@ export function ReplacesButton({
   disabled,
   tabIndex,
   takenBy,
+  openSignal,
 }: {
   collectionId: string;
   stampId: string;
@@ -104,9 +105,19 @@ export function ReplacesButton({
   /** The copies another piece of the same pass already replaces (#2969), by the piece's name — shown
    * but not choosable, since a copy is replaced by one copy. */
   takenBy?: ReadonlyMap<string, string>;
+  /** Opens the picker from outside when it changes — the goal hint's *Replace…* (#3126), pressed
+   *  where more than one held copy could be replaced. A counter; undefined never opens. */
+  openSignal?: number;
 }) {
   const { data } = useReplaceableCopies(collectionId, stampId, excludeItemId);
   const [picking, setPicking] = useState(false);
+  // Adjusted while rendering rather than in an effect: the signal is a prop, and the picker it opens
+  // is this component's own state.
+  const [seenSignal, setSeenSignal] = useState(openSignal);
+  if (openSignal !== seenSignal) {
+    setSeenSignal(openSignal);
+    if (openSignal !== undefined) setPicking(true);
+  }
   const copies = (data ?? []).map((c) => {
     const other = c.id !== value ? takenBy?.get(c.id) : undefined;
     return other && c.unavailable == null ? { ...c, unavailable: `Chosen for ${other}` } : c;
