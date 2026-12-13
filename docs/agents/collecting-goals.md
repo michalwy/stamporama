@@ -101,17 +101,29 @@ Ask once for a whole page of rows and index the answer.
 Paused goals are left out of the first two unless `includePaused` is passed.
 
 
-## The two editors (#3125)
+## The two editors (#3125) and the Goals screen (#3170)
 
 - **Settings → Intake → *Condition priorities*** (`settings/condition-priorities-panel.tsx`, entry
-  key `condition-priorities`) and the **Goals** screen (`goals/`, sidebar *Goals* in Collection,
-  title *Collecting goals*). Both are the Settings list-beside-detail (`settings/list-detail.tsx`);
-  the Goals screen uses it outside Settings, wrapped in its own `LeaveGuardProvider`, with its own
-  *Add goal* button (`AddRowAction` portals into the Settings header and is not used there).
-- **A row is saved whole, through one hidden field.** The ranking and the goal's lines and ladder
-  are edited in state and travel as JSON in a named hidden input — that is how `DetailForm` measures
-  *unsaved*. The field carries a **canonical** value (`tiersForSaving`, `draftFingerprint`: no row
-  keys, sets in one order) so the same content never reads as a change.
+  key `condition-priorities`) is the Settings list-beside-detail (`settings/list-detail.tsx`). A
+  preset is saved whole, through one hidden field carrying a **canonical** value
+  (`tiersForSaving`) — that is how `DetailForm` measures *unsaved*.
+- **The Goals screen** (`goals/`, sidebar *Goals* in Collection, title *Collecting goals*) is **the
+  app's standard list**, not list-beside-detail (the owner, 2026-12-13, #3170): one full-width row
+  per goal (`goals-panel.tsx`) — grip (the shared `reorder-list` kit), name, *Paused*, **one meta
+  line of names only** (`goalStandardSummary`: preset · certificate requirements · checklist kinds;
+  **never the scope or the ladder rows on the row**, the owner), the board chips at the end, a `⋮`
+  (Edit, Pause/Resume, Delete). **A row click opens the goal's page, never the editor.**
+- **The goal's page** `goals/[goalId]` (`goal-detail-panel.tsx`) **reads**: band (name, meta tag,
+  Pin — record kind `goal` —, Edit, Pause/Resume, `⋮` Delete), *Progress* (`GoalProgressTiles`),
+  *Scope* (every line, the uncounted figure), *Standard* (tiers with the *good enough* line, kinds,
+  the ladder). It reads through the list's own queries (`useCollectingGoals`, `useGoalBoard`), so a
+  save in the dialog shows at once.
+- **The editor is `GoalFormDialog`** (`goal-form-dialog.tsx`), opened by *Add goal*, the row's
+  *Edit* and the page's *Edit*: `FORM_DIALOG_COLUMNS_WIDTH`, **fixed height**, two columns (*what
+  you collect* / *to what standard*); the scope lines and the ladder each scroll in their own box.
+  Explanations are `InfoHint`s. The draft lives in state; *unsaved* is the name plus
+  `draftFingerprint` (no row keys, sets in one order) against the value the dialog opened with, and
+  closing with a change asks first.
 - **Every editing rule is a pure module**, tested without a screen: the tier moves in
   `condition-preset-edits.ts` (the draft's line is *the count of tiers above it*; after the last
   tier is the stored default, null), the goal draft and its reading into the stored shape in
@@ -196,7 +208,7 @@ construction**. Do not compute a status anywhere else.
 
 - **The board** — `getGoalBoard` (every goal, paused included, the copies read once for all):
   positions and the four figures (`boardCounts`). Drawn on each row of the Goals screen
-  (`GoalBoardFigures`, `goals/goals-panel.tsx`); a figure links to the Stamps list with
+  (`GoalBoardFigures`, `goals/goal-board-figures.tsx`) and as tiles on the goal's page; a figure links to the Stamps list with
   `goalListHref`, which sets area and year to `all` outright — the lists remember the last area
   and year, and a figure counted over the whole goal must open the whole goal.
 - **The Goal filter** — `goal` and `goalStatus` in the address (`GOAL_PARAM`,

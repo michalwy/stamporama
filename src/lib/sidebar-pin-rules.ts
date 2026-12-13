@@ -11,6 +11,7 @@ export const SIDEBAR_PIN_RECORD_KINDS = [
   "sale",
   "issue",
   "contact",
+  "goal",
 ] as const;
 
 export type SidebarPinRecordKind = (typeof SIDEBAR_PIN_RECORD_KINDS)[number];

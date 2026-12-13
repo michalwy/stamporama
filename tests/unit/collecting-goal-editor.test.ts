@@ -13,8 +13,10 @@ import {
 import {
   areaDeleteNote,
   certificateStatusDeleteNote,
+  certificateRequirementsLabel,
   checklistKindsLabel,
   conditionDeleteNote,
+  goalStandardSummary,
   goalScopeSummary,
   ladderSummary,
   type SummarisedGoal,
@@ -228,6 +230,15 @@ describe("the goals in words", () => {
       "from 500 PLN: Guarantee or Photo certificate; from 2000 PLN: Photo certificate"
     );
     assert.equal(ladderSummary([], statusName, amount), "No certificate requirements");
+  });
+
+  it("names the standard a goal is held to, and nothing of its scope (#3170)", () => {
+    assert.deepEqual(goalStandardSummary(goal, "Mint"), ["Mint", "Own certificate requirements", "Standard"]);
+    assert.deepEqual(
+      goalStandardSummary({ ...goal, ladder: [], checklistKinds: ["standard", "specialised"] }, "No condition preference"),
+      ["No condition preference", "No certificate asked for", "Standard and specialised"]
+    );
+    assert.equal(certificateRequirementsLabel({ ladder: [] }), "No certificate asked for");
   });
 
   it("says which scope lines go with an area", () => {

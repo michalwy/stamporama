@@ -456,6 +456,7 @@ const RECORD_PIN_ICONS: Record<SidebarPinRecordKind, IconName> = {
   sale: "sales",
   issue: "issues",
   contact: "contacts",
+  goal: "goals",
 };
 
 /**

@@ -73,6 +73,23 @@ export function ladderSummary(
     .join("; ");
 }
 
+/** What a goal's certificate requirements are, in a few words: the goal's own rows, or none. */
+export function certificateRequirementsLabel(goal: Pick<SummarisedGoal, "ladder">): string {
+  return goal.ladder.length > 0 ? "Own certificate requirements" : "No certificate asked for";
+}
+
+/**
+ * A goal's row under its name (#3170) — the standard it is held to, in names only: the condition
+ * priorities, the certificate requirements and the kinds of checklist. Never the scope or the ladder
+ * rows: those grow with the goal, and a row stays one short line (the owner, 2026-12-13).
+ */
+export function goalStandardSummary(
+  goal: Pick<SummarisedGoal, "checklistKinds" | "ladder">,
+  presetName: string
+): string[] {
+  return [presetName, certificateRequirementsLabel(goal), checklistKindsLabel(goal.checklistKinds)];
+}
+
 // ── What goes with a delete ──────────────────────────────────────────────────
 //
 // The scope lines, the tier entries and the ladder rows go with the area, the condition and the

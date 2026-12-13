@@ -108,6 +108,23 @@ describe("sidebar pins (#2504)", () => {
     await prisma.sidebarPin.deleteMany({ where: { collectionId } });
   });
 
+  it("pins a collecting goal from its page, and drops it once the goal is deleted (#3170)", async () => {
+    const goal = await prisma.collectingGoal.create({ data: { collectionId, name: "Danzig" } });
+    await pinToSidebar(userId, collectionId, {
+      kind: "goal",
+      target: goal.id,
+      href: `/goals/${goal.id}`,
+      label: "Danzig",
+    });
+    const [pin] = await listSidebarPins(userId, collectionId);
+    assert.equal(pin.kind, "goal");
+    assert.equal(pin.href, `/goals/${goal.id}`);
+
+    await prisma.collectingGoal.delete({ where: { id: goal.id } });
+    assert.deepEqual(await listSidebarPins(userId, collectionId), []);
+    await prisma.sidebarPin.deleteMany({ where: { collectionId } });
+  });
+
   it("reorders by the ids given", async () => {
     for (const path of ["/offers", "/sales", "/purchases"]) {
       await pinToSidebar(userId, collectionId, screen(path));
