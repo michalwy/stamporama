@@ -13,6 +13,9 @@ import {
   isEmptyAnswer,
   wantAxisChips,
   wantedRows,
+  goalRows,
+  goalStatusLabel,
+  plainStamps,
   wantProgressLabel,
   WANT_PRIORITY_LABEL,
   type SearchAnswer,
@@ -21,6 +24,7 @@ import {
   type SearchIssue,
   type SearchStamp,
   type WantedRow,
+  type GoalRow,
 } from "../core/search";
 
 // The **search window** (#529): "have I got this?", asked about text selected anywhere on the web.
@@ -51,6 +55,7 @@ const statusEl = $("status");
 const ledeEl = $("lede");
 const sections = {
   wants: { section: $("wantsSection"), rows: $("wants") },
+  goals: { section: $("goalsSection"), rows: $("goals") },
   stamps: { section: $("stampsSection"), rows: $("stamps") },
   issues: { section: $("issuesSection"), rows: $("issues") },
   copies: { section: $("copiesSection"), rows: $("copies") },
@@ -174,18 +179,18 @@ function render(answer: SearchAnswer): void {
   // than an answer. The link is the same either way, so nothing is lost by moving it.
   const wanted = wantedRows(answer.stamps);
   fill(sections.wants, wanted, wantRow);
+  // Then what the collecting goals are still looking for (#3131) — rows of their own, never merged
+  // with the wants; none from an instance that sends no goal status.
+  const looked = goalRows(answer.stamps);
+  fill(sections.goals, looked, goalRow);
   fill(sections.copies, answer.copies, copyRow);
-  fill(
-    sections.stamps,
-    answer.stamps.filter((s) => !s.wants),
-    stampRow
-  );
+  fill(sections.stamps, plainStamps(answer.stamps), stampRow);
   fill(sections.issues, answer.issues, issueRow);
 
   setStatus(
     isEmptyAnswer(answer)
       ? `Nothing in this collection matches “${answer.query}”.`
-      : `${countLabel(answer, wanted.length)} for “${answer.query}”.`
+      : `${countLabel(answer, wanted.length, looked.length)} for “${answer.query}”.`
   );
   showWantLede(answer.stamps, wanted.length);
   // Last, and never awaited: a picture is worth waiting for only once the answer is on screen.
@@ -206,13 +211,14 @@ function showWantLede(stamps: SearchStamp[], wantedCount: number): void {
   ledeEl.textContent = quiet ? "" : "None of these are on your want list.";
 }
 
-function countLabel(answer: SearchAnswer, wantedCount: number): string {
+function countLabel(answer: SearchAnswer, wantedCount: number, goalCount: number): string {
   const parts: string[] = [];
   // In the sections' own order, so the line reads as a table of contents for what is below it. The
   // stamp count is the rest — wants and stamps must add up to what is actually on screen, or the
   // line describes a different search.
-  const otherStamps = answer.stamps.filter((s) => !s.wants).length;
+  const otherStamps = plainStamps(answer.stamps).length;
   if (wantedCount) parts.push(plural(wantedCount, "want"));
+  if (goalCount) parts.push(plural(goalCount, "goal row"));
   if (answer.copies.length) parts.push(plural(answer.copies.length, "copy", "copies"));
   if (otherStamps) parts.push(plural(otherStamps, "stamp"));
   if (answer.issues.length) parts.push(plural(answer.issues.length, "issue"));
@@ -442,6 +448,46 @@ function wantRow({ stamp, want }: WantedRow): HTMLElement {
   marks.appendChild(priority);
   marks.appendChild(heldChip(stamp));
 
+  a.appendChild(marks);
+  return a;
+}
+
+/**
+ * A row of the **goals** section (#3131): one goal still looking for one stamp.
+ *
+ * Read like every other row — picture, catalog numbers, name, where it sits — and then the goal's
+ * own say, in the instance's words: the goal's name, what is held and what would be better, and
+ * the certificate the goal asks for at this stamp's value. The chip states the status; the held
+ * figure beside it is the stamp's own, as on a want row, and nothing is summed.
+ */
+function goalRow({ stamp, goal }: GoalRow): HTMLElement {
+  const a = rowLink(stamp.url, {
+    photoId: stamp.photoId,
+    catalogNumbers: stamp.catalogNumbers,
+    title: stamp.name,
+    sub: placeLine(stamp),
+  });
+  a.classList.add("goal-row");
+
+  const main = a.querySelector(".main");
+  const line = (text: string, className = "sub") => {
+    const el = document.createElement("div");
+    el.className = className;
+    el.textContent = text;
+    main?.appendChild(el);
+  };
+  line(goal.goalName, "sub goal-name");
+  for (const text of goal.lines ?? []) line(text);
+  for (const text of goal.certificate ?? []) line(text);
+
+  const marks = document.createElement("div");
+  marks.className = "marks";
+  const status = document.createElement("span");
+  status.className = `goal ${goal.status}`;
+  status.textContent = goalStatusLabel(goal.status);
+  status.title = goal.headline ?? "";
+  marks.appendChild(status);
+  marks.appendChild(heldChip(stamp));
   a.appendChild(marks);
   return a;
 }

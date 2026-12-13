@@ -192,9 +192,11 @@ The other three gestures start from a page the Assistant recognises. This one st
 at all**: select a catalog number — in an auction title, a dealer's list, an email — right-click it,
 and choose **Find "…" in Stamporama**.
 
-A small window opens with what your collection holds, in four groups:
+A small window opens with what your collection holds, in these groups:
 
 - **On your want list** — first, always.
+- **Your goals are looking for** — the stamps a [collecting goal](collecting-goals.md) still misses,
+  or holds and would like better. Only when a goal covers what was found.
 - **Copies** — the pieces in hand it matches, by condition and shelf reference.
 - **Stamps** — the catalogue entries the text matches that you are *not* looking for.
 - **Issues** — the sets the text names.
@@ -245,10 +247,32 @@ side by side.
 When nothing matched is wanted, the window says so in as many words. A missing section and a window
 that never asked look identical otherwise.
 
+### Your goals are looking for
+
+When one of your [collecting goals](collecting-goals.md) covers a stamp the text matched, and the
+goal is not yet content with it, the stamp is listed here — one row per goal:
+
+- **Missing** — the goal has no copy of the stamp.
+- **Looking for better** — you hold a copy below the goal's *good enough* line.
+- **No certificate** — you hold a copy whose value calls for a certificate it lacks.
+
+Under the stamp, the row names the goal and says, in the same words as the stamp's phone screen:
+the copy the goal counts, the conditions that would be better (for a missing stamp, the ones the
+goal looks for), and what the goal's certificate thresholds ask for at the stamp's catalogue value
+in each condition that has a price. The held figure at the end of the row is the stamp's own, as
+everywhere in this window.
+
+A stamp its goal is content with gets no row here. Goal rows and want rows are separate on purpose
+— goals do not look at your want list — so a stamp that is both wanted and looked for by a goal is
+in both sections. With no goal defined, or with an instance that does not know goals yet, the
+section is simply absent and the window is as it always was. Nothing is sent to the page you are
+looking at: the window only reads your own instance.
+
 ### The rest
 
-A stamp on the want list appears **only** in the section above — it is not repeated under *Stamps*,
-which would turn the first section into a highlight rather than an answer. The link is the same
+A stamp on the want list, or one a goal is looking for, appears **only** in its section above — it
+is not repeated under *Stamps*, which would turn those sections into a highlight rather than an
+answer. The link is the same
 either way.
 
 Every stamp row carries what you hold. **Not held** is spelled out rather than left blank, because it

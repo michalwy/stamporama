@@ -473,7 +473,8 @@ where the stamp stands in the collecting goals (`collecting-goals.md`).
 
 - **The desk's goal mark, read again — no second implementation.** `src/lib/phone-goals.ts`:
   `getPhoneGoalMarks` is `getGoalMarks(...).byStamp` (#3128) for a page of stamps, and
-  `getPhoneStampGoals` is the same marks for one stamp plus, for each goal with a ladder, the
+  `getPhoneStampGoals` (one stamp of the batched `getStampGoalSayings`, which the search endpoint
+  the browser extension reads uses too, #3131) is the same marks plus, for each goal with a ladder, the
   stamp's value per condition from `getGoalThresholdValues` (#3124's reader, the one behind *Set
   condition*) — a single without a certificate, base currency. Paused goals say nothing, as on the
   desk. An integration test holds the phone's marks equal to the desk's.
