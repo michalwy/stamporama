@@ -797,6 +797,20 @@ condition), as the app shows it: its short code in the condition's colour, with 
 hover, both translated where you have a translation in the page's language. Under each copy's pictures there is only the radio and its number; the copy the buyer
 picked is outlined and carries *Your choice* on its picture.
 
+**A unit that is a set of several stamps shows every stamp of each set.** Each set is one frame with
+a column per copy, in the set's order: its front over its back, then which stamp of the series it is
+(its main catalogue number) and the copy's own number. There is still **one radio per set**: the buyer
+picks a whole set, and stamps are never mixed between sets, which the line above the sets says. A copy
+filed under a stamp whose variant is not settled — a stamp with variants, the copy not marked as its
+main type — carries a dashed **? Variant not determined** under its pictures (under the radio for a
+single copy), copy by copy, since copies of one listing can differ.
+
+**The rest of the order is one switch away.** Under the units with a choice the page offers **Show the
+rest of this order (n)**, off on every visit: switched on, it lists the sale's other units — single
+copies, sets you already settled, free extras (marked *Free extra*) — with their catalogue numbers,
+condition and pictures, which open in the same viewer. There is no radio on them and, as everywhere on
+the page, no price. With nothing left to choose the page still offers the switch under its note.
+
 **The buyer can look as closely as you can.** Clicking a copy's picture opens it in the app's own
 viewer, with **Front** and **Back**, the zoom, and the **Ruler**, **Size**, **Perforation** and
 **Watermark** tools; the marks and the snapshot stay yours alone, and nothing the buyer does there is

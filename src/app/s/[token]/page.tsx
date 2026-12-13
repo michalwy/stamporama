@@ -4,7 +4,11 @@ import { Lock } from "lucide-react";
 import { clientAddress, rateLimit } from "@/lib/rate-limit";
 import { recordShareLinkPageVisit } from "@/lib/share-link-page-visit";
 import { verifySaleShareToken } from "@/lib/sale-share";
-import { readSaleShareView, type SaleShareLineView } from "@/lib/sale-share-choice";
+import {
+  readSaleShareView,
+  type SaleShareLineView,
+  type SaleShareView,
+} from "@/lib/sale-share-choice";
 import type { CatalogNumberParts } from "@/lib/offer-labels";
 import { saleShareRefusalMessage } from "@/lib/sale-share-rules";
 import {
@@ -19,6 +23,7 @@ import { SALE_SHARE_STYLESHEET } from "./share-styles";
 import { LineSetChoice } from "./sale-choice";
 import { ChoiceCountdown } from "./choice-countdown";
 import { ChoiceConfirm } from "./confirm-choice";
+import { OtherLinePieces } from "./copy-pieces";
 import { Icon } from "@/app/icons";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
@@ -46,7 +51,9 @@ function conditionChipStyle(color: string | null): React.CSSProperties {
 // **What is not on it** is the point as much as what is. Not the prices — the buyer knows what they
 // paid and the seller's costs are nobody else's business — not the other lines of the order, not
 // where the copies are filed, and not one other thing in the collection. The page is
-// the pictures of the copies it is asking about, and a radio under each.
+// the pictures of the copies it is asking about, and a radio under each. The order's other lines are
+// there only behind the buyer's own switch, off by default (#3120; the owner, 2026-12-13): the copies
+// they hold and what they are, still without a price.
 
 /** The page's language (#2759): the buyer's own switch (`?lang=`) first, then the one the seller set
  *  on the link, else English. Only a language the page has words in is taken. */
@@ -127,6 +134,10 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
     </section>
   ));
 
+  const rest = (
+    <RestOfOrder token={token} view={view} language={language} labels={labels} />
+  );
+
   return (
     <>
       <style>{SALE_SHARE_STYLESHEET}</style>
@@ -140,7 +151,10 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
         {view.lines.length === 0 ? (
           // Nothing outstanding: either the seller settled every line themselves, or they never had
           // a choice to make. Said plainly, because a blank page reads as a broken link.
-          <p className="ts-note">{labels.nothingLeft}</p>
+          <>
+            <p className="ts-note">{labels.nothingLeft}</p>
+            {rest}
+          </>
         ) : (
           <>
             {/* The question and the hint, said once for every line (#2770). Once the question is
@@ -191,9 +205,13 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
                 labels={labels}
               >
                 {lineSections}
+                {rest}
               </ChoiceConfirm>
             ) : (
-              lineSections
+              <>
+                {lineSections}
+                {rest}
+              </>
             )}
           </>
         )}
@@ -213,7 +231,20 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
  *  in one string they read as a single code nobody could split. The condition is said **once, in the
  *  header**: every copy of one listing is in the same condition (the owner, 2026-12-08), so repeating
  *  it under each copy would say nothing the header has not. */
-function LineHead({ line, labels }: { line: SaleShareLineView; labels: SaleShareLabels }) {
+function LineHead({
+  line,
+  labels,
+  rest = false,
+  freeExtra = false,
+}: {
+  line: Pick<SaleShareLineView, "stamps" | "conditions" | "copyCount">;
+  labels: SaleShareLabels;
+  /** A line of the rest of the order (#3120): no word about choosing between sets, since there is
+   *  nothing to choose on it. */
+  rest?: boolean;
+  /** Marks a free extra (#2408) among the rest of the order. */
+  freeExtra?: boolean;
+}) {
   return (
     <>
       {line.stamps.map((stamp, index) => {
@@ -233,6 +264,7 @@ function LineHead({ line, labels }: { line: SaleShareLineView; labels: SaleShare
                     </span>
                   </Tooltip>
                 ))}
+              {index === 0 && freeExtra && <span className="ss-free">{labels.freeExtra}</span>}
             </div>
             {others.length > 0 && (
               <div className="ss-cn-others">
@@ -245,10 +277,50 @@ function LineHead({ line, labels }: { line: SaleShareLineView; labels: SaleShare
           </div>
         );
       })}
-      {line.copyCount > 1 && (
+      {!rest && line.copyCount > 1 && (
         <p className="ss-meta">{fillCount(labels.setNote, line.copyCount)}</p>
       )}
     </>
+  );
+}
+
+/** **The rest of the order** (#3120; the owner, 2026-12-13): the lines with nothing to choose — a
+ *  single copy, a set the seller settled, a free extra — behind a switch that is off on every visit.
+ *  A plain disclosure, so it opens with no script, and the page's address stays its only state. */
+function RestOfOrder({
+  token,
+  view,
+  language,
+  labels,
+}: {
+  token: string;
+  view: SaleShareView;
+  language: string;
+  labels: SaleShareLabels;
+}) {
+  if (view.otherLines.length === 0) return null;
+  return (
+    <details className="ss-rest">
+      <summary>
+        <span className="ss-rest-toggle" aria-hidden="true" />
+        {fillCount(labels.restShow, view.otherLines.length)}
+      </summary>
+      <p className="ss-rest-note">{labels.restNote}</p>
+      {view.otherLines.map((line) => (
+        <section key={line.lineId} className="ss-line" data-rest="true">
+          <LineHead line={line} labels={labels} rest freeExtra={line.freeExtra} />
+          <div className="ss-rest-pics">
+            <OtherLinePieces
+              token={token}
+              pieces={line.pieces}
+              scanning={view.scanning}
+              labels={labels}
+              language={language}
+            />
+          </div>
+        </section>
+      ))}
+    </details>
   );
 }
 

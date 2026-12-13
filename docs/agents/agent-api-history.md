@@ -4301,7 +4301,7 @@ is refused and what conflicts, with the first fifty problems and a link to the f
 writes nothing; `apply_import` writes what the preview showed, and repeated does not write twice.
 The kinds, each **on the rules of the tool that exists**: `colnect_ids` (`set_stamp_colnect_ids`),
 `catalog_numbers` (`update_stamps`), `prices` (`set_catalog_prices`), and later `issues`,
-`checklists`, `translations` (#3109, #3110). One refused row does not stop the others; a row
+`checklists`, `translations` (#3109, #3120). One refused row does not stop the others; a row
 changed between the preview and the apply is rejected, **not overwritten**; about ten thousand rows
 a file; a `revert_import` perhaps later (#3111). The upload link is ADR-0086's, and needs
 `read_write`.

@@ -684,6 +684,126 @@ describe("the buyer's copy choice link (#699)", () => {
     });
   });
 
+  describe("whole sets, the rest of the order and unknown variants (#3120)", () => {
+    /** A live offer whose two sets are each a run of two different stamps, sold on a pending line. */
+    async function saleWithSetLine() {
+      const second = (await prisma.stamp.create({ data: { collectionId, name: "Stamp R" } })).id;
+      const run = async () => [
+        (await createItem(userId, collectionId, { stampId, conditionId, forSale: true })).id,
+        (await createItem(userId, collectionId, { stampId: second, conditionId, forSale: true })).id,
+      ];
+      const offerId = await createOffer(userId, collectionId, {
+        platformId,
+        url: null,
+        price: "9.00",
+        currency: "EUR",
+        listingDate: null,
+      });
+      const runs = [await run(), await run()];
+      const setIds = [await addOfferSet(userId, offerId, runs[0]), await addOfferSet(userId, offerId, runs[1])];
+      await setOfferState(userId, offerId, "ready");
+      await setOfferState(userId, offerId, "active");
+      const saleId = await createSale(userId, collectionId, {
+        platformId,
+        buyerId: null,
+        externalRef: "TX-3110",
+        transactionUrl: null,
+        soldAt: new Date(),
+        currency: "EUR",
+        buyerHandling: null,
+        buyerPaidTotal: null,
+        commission: null,
+      });
+      await addSaleLines(userId, saleId, [
+        { offerId, offerSetId: setIds[0], price: "8.50", itemIds: runs[0], setChoicePending: true },
+      ]);
+      return { saleId, setIds, runs };
+    }
+
+    it("shows every copy of each lot, in the set's order, and still offers whole lots only", async () => {
+      const { saleId, setIds, runs } = await saleWithSetLine();
+      const { access: a } = await access(saleId);
+      const view = (await readSaleShareView(a))!;
+      assert.equal(view.lines.length, 1);
+      assert.deepEqual(view.lines[0].options.map((o) => o.offerSetId), setIds, "one option per lot");
+      const itemNo = async (id: string) =>
+        (await prisma.item.findUniqueOrThrow({ where: { id }, select: { itemNo: true } })).itemNo;
+      for (const [index, option] of view.lines[0].options.entries()) {
+        assert.deepEqual(
+          option.pieces.map((p) => p.label),
+          await Promise.all(runs[index].map(async (id) => `#${await itemNo(id)}`)),
+          "both copies of the lot, the second stamp of the run included"
+        );
+        assert.deepEqual(option.pieces.map((p) => p.unknownVariant), [false, false]);
+        assert.deepEqual(option.pieces.map((p) => p.caption), [null, null], "no catalogue number on file");
+      }
+      assert.deepEqual(view.otherLines, [], "nothing else is on this order");
+    });
+
+    it("marks a copy of a stamp whose variant is not settled, and not its main type", async () => {
+      const { saleId } = await saleWithPendingLine();
+      const child = await prisma.stamp.create({
+        data: { collectionId, name: "Stamp Q a", parentId: stampId, actsAsVariantOverride: true },
+      });
+      try {
+        const { access: a } = await access(saleId);
+        const pieces = (await readSaleShareView(a))!.lines[0].options.flatMap((o) => o.pieces);
+        assert.deepEqual(pieces.map((p) => p.unknownVariant), [true, true, true]);
+        // The umbrella that can also be the main type: a copy that says it is, is not unknown.
+        const [first] = (await readSaleShareView(a))!.lines[0].options;
+        const [itemId] = await setItemIds(first.offerSetId);
+        await prisma.stamp.update({ where: { id: stampId }, data: { canBeMainType: true } });
+        await prisma.item.update({ where: { id: itemId }, data: { asMainType: true } });
+        const again = (await readSaleShareView(a))!.lines[0].options;
+        assert.deepEqual(
+          again.map((o) => o.pieces[0].unknownVariant),
+          again.map((o) => o.offerSetId !== first.offerSetId)
+        );
+      } finally {
+        await prisma.stamp.update({ where: { id: stampId }, data: { canBeMainType: false } });
+        await prisma.stamp.delete({ where: { id: child.id } });
+      }
+    });
+
+    it("lists the lines with nothing to choose, with their pictures and no prices", async () => {
+      const { saleId, lineId } = await saleWithPendingLine();
+      // A line the seller settled, and a free extra.
+      const { offerId, setIds } = await quantityOffer(2);
+      await addSaleLines(userId, saleId, [
+        { offerId, offerSetId: setIds[0], price: "6.75", itemIds: await setItemIds(setIds[0]) },
+      ]);
+      const extra = await copy();
+      await prisma.saleLine.create({
+        data: { saleId, price: "0", freeExtra: true, items: { create: [{ itemId: extra }] } },
+      });
+      const photo = await prisma.photo.create({
+        data: {
+          itemId: extra,
+          role: "front",
+          storageBackend: "local",
+          storageKey: `saleshare-rest-${Date.now()}`,
+          mime: "image/jpeg",
+          width: 10,
+          height: 10,
+          sizeBytes: 1,
+        },
+      });
+      try {
+        const { access: a } = await access(saleId);
+        const view = (await readSaleShareView(a))!;
+        assert.deepEqual(view.lines.map((l) => l.lineId), [lineId], "the question is unchanged");
+        assert.equal(view.otherLines.length, 2);
+        assert.deepEqual(view.otherLines.map((l) => l.freeExtra), [false, true]);
+        assert.deepEqual(view.otherLines[1].pieces[0].photoIds, [photo.id]);
+        assert.equal(view.otherLines[0].stamps[0].name, "Stamp Q");
+        assert.equal(JSON.stringify(view).includes("6.75"), false, "no prices");
+        assert.equal(await canServeSaleSharePhoto(a, photo.id), true, "a copy on this order is servable");
+      } finally {
+        await prisma.photo.delete({ where: { id: photo.id } });
+      }
+    });
+  });
+
   describe("the scans", () => {
     it("serves a candidate's picture and refuses one from outside the order", async () => {
       const { saleId } = await saleWithPendingLine();
