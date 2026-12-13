@@ -30,4 +30,10 @@ describe("soldUnitsSummary", () => {
   it("says nothing about packing when the sets hold no copies", () => {
     assert.equal(soldUnitsSummary(sets(0), 0), "1 set · 0 copies");
   });
+
+  it("counts a missing copy neither as packed nor as all packed (#3162)", () => {
+    assert.equal(soldUnitsSummary(sets(2, 2), 0, 1), "2 sets · 4 copies · 3 packed");
+    assert.equal(soldUnitsSummary(sets(2, 2), 1, 1), "2 sets · 4 copies · 2 packed");
+    assert.equal(soldUnitsSummary(sets(2, 2), 0, 0), "2 sets · 4 copies · all packed");
+  });
 });

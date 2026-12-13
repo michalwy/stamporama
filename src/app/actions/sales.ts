@@ -29,6 +29,7 @@ import {
   countBuyerCancelledSales,
   setSaleStatus,
   setSaleLineItemPacked,
+  setSaleLineItemMissing,
   markSaleCopiesPacked,
   confirmSaleReview,
   listSaleMergeCandidates,
@@ -557,6 +558,21 @@ export async function setSaleLineItemPackedAction(
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the packed status.");
+  }
+}
+
+/** Mark a single sold copy missing, or found again (#3162): a reversible mark that changes nothing
+ * else on the sale. */
+export async function setSaleLineItemMissingAction(
+  itemId: string,
+  missing: boolean
+): Promise<SaleActionState> {
+  const session = await getSession();
+  try {
+    await setSaleLineItemMissing(session.user.id, itemId, missing);
+    return { status: "success" };
+  } catch (e) {
+    return fail(e, "Failed to update the missing mark.");
   }
 }
 

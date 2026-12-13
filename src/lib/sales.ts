@@ -219,6 +219,7 @@ import {
   isSaleCancelled,
   isSaleSent,
   isSaleStatus,
+  packingCounts,
   SALE_CANCELLED,
   UNSENT_SALE_STATUSES,
   type SaleRecordStatus,
@@ -923,10 +924,45 @@ export async function setSaleLineItemPacked(
     throw new Error("Sold copy not found or access denied.");
   }
   await prisma.$transaction(async (tx) => {
-    await tx.saleLineItem.update({ where: { itemId }, data: { packed } });
+    // Packing a copy is finding it (#3162): the missing mark goes with it.
+    await tx.saleLineItem.update({
+      where: { itemId },
+      data: packed ? { packed, missingAt: null } : { packed },
+    });
     if (packed) {
       await takeOffLocationTx(tx, { id: itemId }, { source: "sale_packing", sourceId: row.saleLine.saleId });
     }
+  });
+}
+
+/**
+ * Mark one sold copy **missing**, or found again (#3162): it cannot be put in the parcel because
+ * nobody can find it. Keyed by `itemId` alone, as {@link setSaleLineItemPacked} is.
+ *
+ * A reversible mark and nothing more: the copy stays sold on its line, the sale's amounts, the copy's
+ * location and its offer are untouched, and nothing goes to a marketplace — what to do about it is
+ * the collector's own next step. Missing and packed exclude each other, so marking a copy missing
+ * clears its packed mark; *found* only clears the mark, and the copy is then to pack again.
+ * Marking an already-missing copy keeps the time it was first marked.
+ */
+export async function setSaleLineItemMissing(
+  ownerId: string,
+  itemId: string,
+  missing: boolean
+): Promise<void> {
+  const row = await prisma.saleLineItem.findUnique({
+    where: { itemId },
+    select: {
+      missingAt: true,
+      saleLine: { select: { sale: { select: { collection: { select: { ownerId: true } } } } } },
+    },
+  });
+  if (!row || row.saleLine.sale.collection.ownerId !== ownerId) {
+    throw new Error("Sold copy not found or access denied.");
+  }
+  await prisma.saleLineItem.update({
+    where: { itemId },
+    data: missing ? { missingAt: row.missingAt ?? new Date(), packed: false } : { missingAt: null },
   });
 }
 
@@ -955,13 +991,15 @@ export async function markSaleCopiesPacked(ownerId: string, saleId: string): Pro
     throw new Error("Sale not found or access denied.");
   }
   return prisma.$transaction(async (tx) => {
+    // A copy found missing (#3162) is left as it is: nobody can put it in the parcel, and it is not
+    // what "they did all go in, the marks were never made" is about.
     const result = await tx.saleLineItem.updateMany({
-      where: { saleLine: { saleId }, packed: false },
+      where: { saleLine: { saleId }, packed: false, missingAt: null },
       data: { packed: true },
     });
     await takeOffLocationTx(
       tx,
-      { saleLineItems: { some: { saleLine: { saleId } } } },
+      { saleLineItems: { some: { saleLine: { saleId }, missingAt: null } } },
       { source: "sale_packing", sourceId: saleId }
     );
     return result.count;
@@ -3465,7 +3503,7 @@ export async function listSalesAwaitingFulfilment(
       createdAt: true,
       platform: { select: { name: true } },
       buyer: { select: { name: true } },
-      lines: { select: { price: true, items: { select: { packed: true } } } },
+      lines: { select: { price: true, items: { select: { packed: true, missingAt: true } } } },
       trackingCode: true,
       shippingOptionName: true,
       ...PARCEL_IN_FORCE_SELECT,
@@ -3505,7 +3543,10 @@ export async function listSalesAwaitingFulfilment(
           sentAsServiceName: parcel.sentAs?.name ?? null,
           shippingOptionName: row.shippingOptionName,
         }),
-        unpackedItemCount: row.lines.flatMap((l) => l.items).filter((i) => !i.packed).length,
+        // A copy found missing is not one left to pack (#3162).
+        unpackedItemCount: packingCounts(
+          row.lines.flatMap((l) => l.items).map((i) => ({ packed: i.packed, missing: i.missingAt !== null }))
+        ).unpacked,
       },
     ];
   });
@@ -3788,6 +3829,9 @@ export interface SaleDetail {
    * eleven* are the same flag and very different decisions. Zero on a sale with no copies at all,
    * which is why it cannot simply be read as `!allItemsPacked`. */
   unpackedItemCount: number;
+  /** How many of the sale's copies were found **missing** at the packing table (#3162) — counted
+   * neither as packed nor as to pack. */
+  missingItemCount: number;
   lines: SaleDetailLine[];
   /** The buyer's link for choosing their own copy (#699), or null when the sale has none. Here
    *  rather than behind a second fetch, so the header can say a question is out there — and whether
@@ -3975,6 +4019,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
           items: {
             select: {
               packed: true,
+              missingAt: true,
               itemId: true,
               item: { select: { ...STAMP_LABEL_SELECT, ...SALE_PROFIT_COPY_SELECT.item.select } },
             },
@@ -4075,11 +4120,14 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
   // The service the parcel went by and its carrier (#491, #1909, #1923).
   const { sentAs, carrier, sentAsDiffers } = parcelInForce(sale);
 
-  // "All packed" hint (#192): true only when the sale has copies and every one is packed. Never
-  // changes the status — the detail view surfaces it as a prompt to advance to `packed`.
+  // "All packed" hint (#192): true only when every copy that can go in the parcel is packed. Never
+  // changes the status — the detail view surfaces it as a prompt to advance to `packed`. A copy found
+  // missing (#3162) is neither packed nor to pack.
   const allCopies = sale.lines.flatMap((l) => l.items);
-  const allItemsPacked = allCopies.length > 0 && allCopies.every((i) => i.packed);
-  const unpackedItemCount = allCopies.filter((i) => !i.packed).length;
+  const packing = packingCounts(allCopies.map((i) => ({ packed: i.packed, missing: i.missingAt !== null })));
+  const allItemsPacked = packing.allPacked;
+  const unpackedItemCount = packing.unpacked;
+  const missingItemCount = packing.missing;
 
   return {
     id: sale.id,
@@ -4190,6 +4238,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
     ],
     allItemsPacked: allItemsPacked,
     unpackedItemCount,
+    missingItemCount,
     lines,
     share: sale.shareToken
       ? {
@@ -5155,6 +5204,8 @@ export async function getSaleIssueIds(saleId: string): Promise<string[]> {
 export interface SaleCopyItem extends ItemListItem {
   /** Whether this individual copy has been packed (#192). */
   packed: boolean;
+  /** Found missing at the packing table (#3162); never together with {@link packed}. */
+  missing: boolean;
   /** The number (#416) of the offer this copy left through, or null — a line keeps its sale when the
    * offer is later deleted (`SetNull`), and a historical sale then has no listing to name. Printed
    * on the packing list (#474) as the reference the marketplace correspondence is about. */
@@ -5178,6 +5229,7 @@ async function withPacked(collectionId: string, items: ItemListItem[]): Promise<
     select: {
       itemId: true,
       packed: true,
+      missingAt: true,
       saleLine: {
         select: { id: true, freeExtra: true, offerSetId: true, offer: { select: { offerNo: true } } },
       },
@@ -5197,6 +5249,7 @@ async function withPacked(collectionId: string, items: ItemListItem[]): Promise<
       ...i,
       ...takenFrom.get(i.id),
       packed: row?.packed ?? false,
+      missing: row ? row.missingAt !== null : false,
       offerNo: row?.saleLine.offer?.offerNo ?? null,
       saleLineId: row?.saleLine.id ?? "",
       freeExtra: row?.saleLine.freeExtra ?? false,

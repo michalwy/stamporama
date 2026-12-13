@@ -153,9 +153,9 @@ const TOOLBAR_LABEL: React.CSSProperties = {
   letterSpacing: "0.04em",
 };
 
-/** Packed-status filter for the packing view (#192): show everything, only packed, or only the
- * copies still to pack. */
-type PackedFilter = "all" | "packed" | "unpacked";
+/** Packed-status filter for the packing view (#192): show everything, only packed, only the copies
+ * still to pack, or only the copies found missing (#3162). */
+type PackedFilter = "all" | "packed" | "unpacked" | "missing";
 
 /** Which sold units the packing view lists (#697): all of them, or only the ones whose set nobody
  *  has chosen yet. Two values rather than three — the opposite ("only the settled units") is not a
@@ -165,8 +165,10 @@ type SetChoiceFilter = "all" | "pending";
 /** Narrow a copy set by packed status. */
 function filterByPacked(items: SaleCopyItem[], filter: PackedFilter): SaleCopyItem[] {
   if (filter === "all") return items;
+  if (filter === "missing") return items.filter((it) => it.missing);
+  // A missing copy (#3162) is neither packed nor to pack.
   const want = filter === "packed";
-  return items.filter((it) => it.packed === want);
+  return items.filter((it) => !it.missing && it.packed === want);
 }
 
 /** Maps + lookups the copy rows need, bundled so they pass through one prop. */
@@ -183,6 +185,8 @@ interface CopyCtx {
   areaNameById: Map<string, string>;
   /** Toggle a single copy's packed flag (#192). */
   onTogglePacked: (itemId: string, packed: boolean) => void;
+  /** Mark a single copy missing, or found again (#3162). */
+  onToggleMissing: (itemId: string, missing: boolean) => void;
   /** True while a packed toggle is in flight — disables the checkboxes to avoid double-submits. */
   packedPending: boolean;
   /** Active packed-status filter (#192): copies are narrowed to it before grouping/rendering. */
@@ -272,23 +276,38 @@ function CopyRow({ item, ctx, isLast }: { item: SaleCopyItem; ctx: CopyCtx; isLa
   const vendorMap = ctx.vendorMapFor(areaId, item.issueId);
   const rowBorder = isLast ? undefined : "1px solid var(--color-border)";
   const packed = item.packed;
+  const missing = item.missing;
+  const label = `${formatItemNo(item.itemNo)}${item.stampName ? ` · ${item.stampName}` : ""}`;
   return (
     <div
       style={{
         display: "flex",
         alignItems: "stretch",
-        background: packed ? "var(--color-success-soft, var(--color-bg-page))" : undefined,
+        background: missing
+          ? "var(--color-error-soft)"
+          : packed
+            ? "var(--color-success-soft, var(--color-bg-page))"
+            : undefined,
       }}
     >
       {/* Per-copy packed toggle (#192): the whole full-height column is clickable (not just the
-          chip), so it's an easy target while packing. The chip inside is a visual indicator. */}
-      <Tooltip content={packed ? "Packed — click to mark as not packed" : "Mark this copy packed"}>
+          chip), so it's an easy target while packing. The chip inside is a visual indicator. A copy
+          found missing (#3162) says so here instead, and a click is *found it*: back to *Pack*. */}
+      <Tooltip
+        content={
+          missing
+            ? "Missing — click when found (back to Pack)"
+            : packed
+              ? "Packed — click to mark as not packed"
+              : "Mark this copy packed"
+        }
+      >
         <button
           type="button"
-          aria-label={packed ? "Packed" : "Not packed"}
+          aria-label={missing ? "Missing" : packed ? "Packed" : "Not packed"}
           aria-pressed={packed}
           disabled={ctx.packedPending}
-          onClick={() => ctx.onTogglePacked(item.id, !packed)}
+          onClick={() => (missing ? ctx.onToggleMissing(item.id, false) : ctx.onTogglePacked(item.id, !packed))}
           style={{
             display: "flex",
             alignItems: "center",
@@ -315,15 +334,25 @@ function CopyRow({ item, ctx, isLast }: { item: SaleCopyItem; ctx: CopyCtx; isLa
               fontSize: "0.75rem",
               fontWeight: 600,
               whiteSpace: "nowrap",
-              border: packed
-                ? "1px solid var(--color-success-border, var(--color-success))"
-                : "1px solid var(--color-border-strong)",
-              color: packed ? "var(--color-success)" : "var(--color-text-muted)",
-              background: packed ? "var(--color-success-soft, var(--color-bg-page))" : "var(--color-bg-elevated)",
+              border: missing
+                ? "1px solid var(--color-error)"
+                : packed
+                  ? "1px solid var(--color-success-border, var(--color-success))"
+                  : "1px solid var(--color-border-strong)",
+              color: missing ? "var(--color-error)" : packed ? "var(--color-success)" : "var(--color-text-muted)",
+              background: missing
+                ? "var(--color-error-soft)"
+                : packed
+                  ? "var(--color-success-soft, var(--color-bg-page))"
+                  : "var(--color-bg-elevated)",
             }}
           >
-            <span style={{ fontSize: "0.8rem", lineHeight: 1 }}><Icon name={packed ? "check" : "check"} size="sm" /></span>
-            {packed ? "Packed" : "Pack"}
+            {missing ? (
+              <span aria-hidden style={{ fontSize: "0.8rem", lineHeight: 1, fontWeight: 700 }}>?</span>
+            ) : (
+              <span style={{ fontSize: "0.8rem", lineHeight: 1 }}><Icon name="check" size="sm" /></span>
+            )}
+            {missing ? "Missing" : packed ? "Packed" : "Pack"}
           </span>
         </button>
       </Tooltip>
@@ -342,34 +371,50 @@ function CopyRow({ item, ctx, isLast }: { item: SaleCopyItem; ctx: CopyCtx; isLa
           showCostBasis
         />
       </div>
-      {/* One copy off its line (#2420): a line on no offer — copies picked on the sale, its free
-          extras — is only the copies on it, so one can go alone. An offer's set is removed whole,
-          from its card's ⋮. */}
-      {item.onNoOffer && (
-        <span
-          style={{
-            display: "flex",
-            alignItems: "center",
-            flexShrink: 0,
-            padding: "0 0.5rem",
-            borderBottom: rowBorder,
-          }}
-        >
-          <RowActionsMenu
-            ariaLabel="Sold copy actions"
-            actions={[
-              {
-                key: "remove-copy",
-                label: "Take off the sale",
-                icon: "remove",
-                danger: true,
-                onSelect: () =>
-                  ctx.onRemoveCopy(item.id, `${formatItemNo(item.itemNo)}${item.stampName ? ` · ${item.stampName}` : ""}`),
-              },
-            ]}
-          />
-        </span>
-      )}
+      {/* The copy's own ⋮. *Mark as missing* (#3162) when it cannot be found at the packing table —
+          the buyer's link then shows it, highlighted — and *Found it* to take the mark back. One copy
+          off its line (#2420): a line on no offer — copies picked on the sale, its free extras — is
+          only the copies on it, so one can go alone. An offer's set is removed whole, from its
+          card's ⋮. */}
+      <span
+        style={{
+          display: "flex",
+          alignItems: "center",
+          flexShrink: 0,
+          padding: "0 0.5rem",
+          borderBottom: rowBorder,
+        }}
+      >
+        <RowActionsMenu
+          ariaLabel="Sold copy actions"
+          actions={[
+            missing
+              ? {
+                  key: "found",
+                  label: "Found it — not missing",
+                  icon: "check",
+                  onSelect: () => ctx.onToggleMissing(item.id, false),
+                }
+              : {
+                  key: "missing",
+                  label: "Mark as missing",
+                  icon: "warning",
+                  onSelect: () => ctx.onToggleMissing(item.id, true),
+                },
+            ...(item.onNoOffer
+              ? [
+                  {
+                    key: "remove-copy",
+                    label: "Take off the sale",
+                    icon: "remove" as const,
+                    danger: true,
+                    onSelect: () => ctx.onRemoveCopy(item.id, label),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </span>
     </div>
   );
 }
@@ -478,6 +523,7 @@ function CopiesBody({
 function emptyCopiesLabel(filter: PackedFilter): string {
   if (filter === "packed") return "No packed copies.";
   if (filter === "unpacked") return "No copies left to pack.";
+  if (filter === "missing") return "No missing copies.";
   return "No copies.";
 }
 
@@ -581,6 +627,9 @@ interface SoldUnitsViewProps {
   onResetChoice: (lineIds: string[]) => void;
   /** *Take off the sale* (#2420) for one copy of a line on no offer. */
   onRemoveCopy: (itemId: string, label: string) => void;
+  /** How many of the sale's copies are marked missing (#3162) — the *Missing* filter is offered
+   *  only while some are. */
+  missingCount: number;
 }
 
 /** The sold-units list for the packing view (ADR-0012, #166): the same rich, sortable copy
@@ -604,6 +653,7 @@ export function SoldUnitsView({
   onRemoveTicked,
   onResetChoice,
   onRemoveCopy,
+  missingCount,
 }: SoldUnitsViewProps) {
   const hydrated = useHydrated();
   const [primaryRaw, setPrimary] = usePersistentString(`${LS_PRIMARY}:${collectionId}`, "lot");
@@ -612,7 +662,11 @@ export function SoldUnitsView({
   const [sortKey, setSortKey] = usePersistentString(`${LS_SORT_KEY}:${collectionId}`, "added");
   const [sortDir, setSortDir] = usePersistentString(`${LS_SORT_DIR}:${collectionId}`, "asc");
   const [packedFilterRaw, setPackedFilter] = usePersistentString(`${LS_PACKED_FILTER}:${collectionId}`, "all");
-  const packedFilter = (packedFilterRaw === "packed" || packedFilterRaw === "unpacked"
+  // *Missing* is offered only while a copy is missing (#3162); a remembered *Missing* on a sale with
+  // none reads as *All*, so the next sale never opens empty.
+  const packedFilter = (packedFilterRaw === "packed" ||
+  packedFilterRaw === "unpacked" ||
+  (packedFilterRaw === "missing" && missingCount > 0)
     ? packedFilterRaw
     : "all") as PackedFilter;
 
@@ -692,6 +746,17 @@ export function SoldUnitsView({
       }
     });
   }
+  // Missing at the packing table (#3162): the same round trip as the packed toggle.
+  function onToggleMissing(itemId: string, missing: boolean) {
+    startPacked(async () => {
+      const { setSaleLineItemMissingAction } = await import("@/app/actions/sales");
+      const result = await setSaleLineItemMissingAction(itemId, missing);
+      if (result.status === "success") {
+        invalidateAll(collectionId);
+        router.refresh();
+      }
+    });
+  }
 
   const ctx: CopyCtx = {
     collectionId,
@@ -703,6 +768,7 @@ export function SoldUnitsView({
     vendorMapFor,
     areaNameById,
     onTogglePacked,
+    onToggleMissing,
     packedPending,
     packedFilter,
     onRemoveCopy,
@@ -762,6 +828,13 @@ export function SoldUnitsView({
           <ToggleChip label="All" on={packedFilter === "all"} onClick={() => setPackedFilter("all")} />
           <ToggleChip label="Packed" on={packedFilter === "packed"} onClick={() => setPackedFilter("packed")} />
           <ToggleChip label="To pack" on={packedFilter === "unpacked"} onClick={() => setPackedFilter("unpacked")} />
+          {missingCount > 0 && (
+            <ToggleChip
+              label={`Missing (${missingCount})`}
+              on={packedFilter === "missing"}
+              onClick={() => setPackedFilter("missing")}
+            />
+          )}
         </div>
 
         {/* Shown **only while something is actually waiting**, unlike the three groups beside it: on

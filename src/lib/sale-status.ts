@@ -84,3 +84,38 @@ export function asksAboutUnpackedCopies(
 export function asksForShipment(to: string, trackingCode: string | null): boolean {
   return to === "sent" && trackingCode == null;
 }
+
+/** One sold copy as the packing counts read it (#192, #3162). */
+export interface PackingCopyState {
+  packed: boolean;
+  /** Found missing at the packing table (#3162). */
+  missing: boolean;
+}
+
+/** How a sale's copies stand at the packing table (#192, #973, #3162). */
+export interface PackingCounts {
+  /** Every copy that can go in the parcel is packed, and at least one is — the *all packed* hint. */
+  allPacked: boolean;
+  /** Copies still to pack: neither packed nor missing. What the "N copies are not packed" question
+   *  counts. */
+  unpacked: number;
+  /** Copies marked missing (#3162). */
+  missing: number;
+}
+
+/**
+ * Count a sale's copies for the packing hints (#3162). **A missing copy is neither packed nor to
+ * pack**: nobody can put it in the parcel, so it neither holds back the *all packed* hint nor is
+ * counted by the question asked on the way to *Packed*. A sale whose every copy is missing is not
+ * *all packed* — there is no parcel to speak of.
+ */
+export function packingCounts(copies: readonly PackingCopyState[]): PackingCounts {
+  let packed = 0;
+  let missing = 0;
+  for (const copy of copies) {
+    if (copy.missing) missing += 1;
+    else if (copy.packed) packed += 1;
+  }
+  const unpacked = copies.length - packed - missing;
+  return { allPacked: packed > 0 && unpacked === 0, unpacked, missing };
+}

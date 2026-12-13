@@ -181,6 +181,8 @@ export interface PackingCopy {
   set?: PackingSet | null;
   /** Given away as a free extra (#2408), which its row says. Absent outside a sale. */
   freeExtra?: boolean;
+  /** Found missing at the packing table (#3162), which its row says. Absent outside a sale. */
+  missing?: boolean;
   /** The stamp's issue date, as far as it is known — what a sheet ordered by issue date reads
    *  (#2838). Absent reads as unknown. */
   issuedYear?: number | null;
@@ -231,6 +233,8 @@ export interface PackingListRow {
   packed: boolean;
   /** The copy is a free extra (#2408). */
   freeExtra: boolean;
+  /** The copy was found missing at the packing table (#3162). */
+  missing: boolean;
   /** The line this row **is**, or null on a per-copy sheet — see {@link PackingLine}. */
   line: PackingLine | null;
   /** The stamp's issue date, year then month then day, each null where unknown (#2838). */
@@ -441,6 +445,7 @@ export function buildPackingList(
       offerNo: copy.offerNo ?? null,
       packed: copy.packed,
       freeExtra: copy.freeExtra ?? false,
+      missing: copy.missing ?? false,
       line: copy.line ?? null,
       issued: {
         year: copy.issuedYear ?? null,

@@ -15,7 +15,8 @@ import { ChoiceViewer } from "./choice-viewer";
 // it: nothing here picks a copy.
 //
 // A copy filed under a stamp whose variant is not settled says so under its pictures (*Variant not
-// determined*): per copy, because copies of one listing can differ in it.
+// determined*): per copy, because copies of one listing can differ in it. A copy not found at the
+// packing table (#3162) says *Not found*, framed in the error colour.
 
 /** The columns, one per copy. Clicking a picture opens the line's viewer on the whole set (#3150)
  *  where the copy has a front or a back; a copy with only other scans keeps the plain lightbox. */
@@ -33,7 +34,7 @@ export function SetPieces({
   return (
     <div className="ss-set">
       {pieces.map((piece) => (
-        <div key={piece.label} className="ss-set-copy">
+        <div key={piece.label} className="ss-set-copy" data-missing={piece.missing ? "true" : undefined}>
           <div className="ss-set-pics">
             {piece.photoIds.length > 0 ? (
               <SharePhotos
@@ -49,6 +50,7 @@ export function SetPieces({
             {piece.caption && <b>{piece.caption}</b>}
             <span>{piece.label}</span>
             {piece.unknownVariant && <UnknownVariant labels={labels} />}
+            {piece.missing && <MissingPill labels={labels} />}
           </div>
         </div>
       ))}
@@ -60,6 +62,12 @@ export function SetPieces({
  *  copy, not a fault. */
 export function UnknownVariant({ labels }: { labels: SaleShareLabels }) {
   return <span className="ss-unk">? {labels.unknownVariant}</span>;
+}
+
+/** *Not found* (#3162): the copy was not found at the packing table. Solid, in the error colours —
+ *  louder than *Variant not determined*, because it is about what the buyer will receive. */
+export function MissingPill({ labels }: { labels: SaleShareLabels }) {
+  return <span className="ss-miss">✕ {labels.missingPill}</span>;
 }
 
 /** A line with nothing to choose (#3120): its copies to look at, in the line's viewer (#3150) — the
