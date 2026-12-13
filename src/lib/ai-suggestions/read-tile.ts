@@ -38,6 +38,7 @@ import {
   readProgressText,
   resolveAreaPath,
   tileAreasText,
+  tileHintText,
   tileIntroText,
   type AiAreaPath,
   type AiShortlistRow,
@@ -97,7 +98,11 @@ function refusalText(err: unknown): string {
   throw err;
 }
 
-function stampLine(row: AgentStampListRow, refOf: ReadonlyMap<string, string>): string {
+function stampLine(
+  row: AgentStampListRow,
+  refOf: ReadonlyMap<string, string>,
+  checklistsOf: ReadonlyMap<string, readonly string[]>
+): string {
   const parts = [`st ${row.stampNo}`];
   if (row.catalogNumbers.length > 0) parts.push(row.catalogNumbers.join(", "));
   if (row.issuedYear ?? row.issueYear) parts.push(String(row.issuedYear ?? row.issueYear));
@@ -108,7 +113,31 @@ function stampLine(row: AgentStampListRow, refOf: ReadonlyMap<string, string>): 
   if (row.issueFormat) parts.push(row.issueFormat);
   if (row.parentStampId) parts.push(`variant of ${refOf.get(row.parentStampId) ?? "another stamp"}`);
   if (row.hasVariants) parts.push("has variants");
+  // The checklists it is on (#3206): a collector's checklist names what a catalogue entry may not —
+  // *with left tab*, *top margin* — and the instructions send the model to them for a tab.
+  const checklists = checklistsOf.get(row.stampId);
+  if (checklists && checklists.length > 0) parts.push(`checklists: ${checklists.join("; ")}`);
   return parts.join(" · ");
+}
+
+/** The names of the checklists each of these stamps is on (#3206), in each checklist's own order;
+ *  specialised ones included, since a tab or a margin is exactly what they tell apart. */
+async function checklistNames(collectionId: string, stampIds: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (stampIds.length === 0) return out;
+  const rows = await prisma.checklistStamp.findMany({
+    where: { stampId: { in: [...stampIds] }, checklist: { collectionId } },
+    select: { stampId: true, checklist: { select: { name: true } } },
+    orderBy: [{ checklist: { sortOrder: "asc" } }, { checklist: { name: "asc" } }],
+  });
+  for (const row of rows) {
+    const name = row.checklist.name.trim();
+    if (name === "") continue;
+    const names = out.get(row.stampId) ?? [];
+    if (!names.includes(name)) names.push(name);
+    out.set(row.stampId, names);
+  }
+  return out;
 }
 
 interface ReadState {
@@ -156,7 +185,8 @@ async function runSearch(state: ReadState, input: Record<string, unknown>): Prom
       ? "Only stamps the collector already ruled out for this piece match. Search another way."
       : "No stamp matches. Search another way: another word, a face value, the area alone or a span of years.";
   }
-  const lines = rows.map((row) => stampLine(row, refOf));
+  const checklistsOf = await checklistNames(state.context.collectionId, rows.map((r) => r.stampId));
+  const lines = rows.map((row) => stampLine(row, refOf, checklistsOf));
   if (page.total > page.items.length) {
     lines.push(`${page.total} stamps match; these are the first ${page.items.length}. Narrow the search for the others.`);
   }
@@ -354,6 +384,8 @@ export async function readTile(input: {
   context: OperationContext;
   tileId: string;
   ruledOut: ReadonlySet<string>;
+  /** The collector's hint for this read (#3206), sent quoted after the picture; null for none. */
+  hint?: string | null;
   /** Told what the read is doing as it goes (#3191) — the line the tile dialog shows. */
   onProgress?: (text: string) => void;
 }): Promise<TileRead> {
@@ -384,6 +416,9 @@ export async function readTile(input: {
     { type: "text", text: AI_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
   ];
   const tools = providerTools();
+  // The collector's hint (#3206) after the picture, in a block of its own: quoted, it reads as what
+  // they say about the piece, and the instructions say what a hint may and may not change.
+  const hintText = tileHintText(input.hint);
   const messages: Anthropic.MessageParam[] = [
     {
       role: "user",
@@ -394,6 +429,7 @@ export async function readTile(input: {
           type: "image",
           source: { type: "base64", media_type: picture.mimeType as Anthropic.Base64ImageSource["media_type"], data: picture.data },
         },
+        ...(hintText ? [{ type: "text" as const, text: hintText }] : []),
       ],
     },
   ];

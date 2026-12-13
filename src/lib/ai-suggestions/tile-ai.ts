@@ -35,6 +35,24 @@ export function asAiSuggestionTrigger(value: string): AiSuggestionTrigger {
   return value === "asked" || value === "card" ? value : "cut";
 }
 
+/** The longest hint the collector may send with a read (#3206). */
+export const MAX_AI_HINT_CHARS = 200;
+
+/**
+ * A hint as it is kept and sent (#3206): one line, spaces collapsed, the quotation marks the prompt
+ * wraps it in taken out, at most {@link MAX_AI_HINT_CHARS} characters. Null when nothing is left.
+ */
+export function normalizeAiHint(hint: string | null | undefined): string | null {
+  if (typeof hint !== "string") return null;
+  const chars = [...hint].map((c) => {
+    const code = c.charCodeAt(0);
+    return code < 32 || code === 127 ? " " : c;
+  });
+  const words = chars.join("").replace(/[«»]/g, "").replace(/\s+/g, " ").trim();
+  if (words === "") return null;
+  return [...words].slice(0, MAX_AI_HINT_CHARS).join("").trim();
+}
+
 /** Why a paused read waits. */
 export const AI_BLOCKED_REASONS = ["off", "no_key", "secret_key_missing", "refused", "billing", "limit"] as const;
 export type AiBlockedReason = (typeof AI_BLOCKED_REASONS)[number];
@@ -97,6 +115,8 @@ export interface TileAiRead {
   error: string | null;
   queuedAt: string;
   finishedAt: string | null;
+  /** The collector's hint this read was asked with (#3206), or null/absent for none. */
+  hint?: string | null;
   /** While it is being read (#3191), what the read is doing right now — *searching “uhlan” in
    *  Poland, 1919–1921…* — from the worker's own process; absent otherwise. */
   progress?: string | null;
@@ -108,13 +128,15 @@ export type AiShortlistState =
   | { kind: "none" }
   /** Never read: *✦ Suggest what it could be*. */
   | { kind: "offer" }
-  /** Waiting or being read, with what the read is doing when the worker has said (#3191). */
-  | { kind: "reading"; progress?: string }
-  /** Read: the quiet line under the AI rows, and *Suggest again*. */
-  | { kind: "done"; meta: string }
-  | { kind: "nothing"; readout: string | null; meta: string }
+  /** Waiting or being read, with what the read is doing when the worker has said (#3191), and the
+   *  collector's hint it was asked with (#3206). */
+  | { kind: "reading"; progress?: string; hint?: string }
+  /** Read: the quiet line under the AI rows, and *Suggest again* — with the hint the rows came from
+   *  (#3206), which is also what *with a hint…* offers again. */
+  | { kind: "done"; meta: string; hint?: string }
+  | { kind: "nothing"; readout: string | null; meta: string; hint?: string }
   | { kind: "blocked"; text: string; fix: "change" | "check" }
-  | { kind: "failed"; text: string };
+  | { kind: "failed"; text: string; hint?: string };
 
 /**
  * Which of those a dialog shows, for one tile or a ticked run. A run says *reading* while any of
@@ -134,7 +156,9 @@ export function aiShortlistState(input: {
   if (tiles.length > 1) return tiles.some(reading) ? { kind: "reading" } : { kind: "offer" };
   const read = tiles[0].aiSuggestion;
   if (!read || read.status === "skipped") return { kind: "offer" };
-  if (reading(tiles[0])) return read.progress ? { kind: "reading", progress: read.progress } : { kind: "reading" };
+  // The hint goes on the state only when there is one, so a read without one is drawn as before.
+  const hint = read.hint ? { hint: read.hint } : {};
+  if (reading(tiles[0])) return read.progress ? { kind: "reading", progress: read.progress, ...hint } : { kind: "reading", ...hint };
   const meta = () =>
     aiSuggestedByLine({
       model: read.model,
@@ -145,16 +169,16 @@ export function aiShortlistState(input: {
     });
   switch (read.status) {
     case "done":
-      return { kind: "done", meta: meta() };
+      return { kind: "done", meta: meta(), ...hint };
     case "nothing":
-      return { kind: "nothing", readout: read.readout, meta: meta() };
+      return { kind: "nothing", readout: read.readout, meta: meta(), ...hint };
     case "paused": {
       const text = aiBlockedText(read.blockedReason, settings.monthlyLimitCents);
       if (!text || read.blockedReason === "off") return { kind: "offer" };
       return { kind: "blocked", text, fix: read.blockedReason === "limit" ? "change" : "check" };
     }
     default:
-      return { kind: "failed", text: `The AI could not suggest anything. ${read.error ?? ""}`.trim() };
+      return { kind: "failed", text: `The AI could not suggest anything. ${read.error ?? ""}`.trim(), ...hint };
   }
 }
 

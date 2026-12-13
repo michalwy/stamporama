@@ -261,7 +261,8 @@ export function AiSuggestionsPanel({
         >
           <p style={helpTextStyle}>
             The tile&rsquo;s picture, your catalogue&rsquo;s areas, the numbers and names of the
-            stamps and issues its searches find, and the photos of at most 10 stamps are sent.
+            stamps and issues its searches find (with the checklists they are on), any hint you
+            type, and the photos of at most 10 stamps are sent.
             Nothing about buyers, prices, sales or your copies.
           </p>
         </SettingsFieldCard>

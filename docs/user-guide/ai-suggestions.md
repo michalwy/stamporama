@@ -29,8 +29,9 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
 
 - **Suggestions** — on or off. Off keeps the key but sends nothing.
 - **Provider** — Anthropic (Claude). What is sent: the tile's picture; your catalogue's areas; the
-  numbers, names, areas and issues of the stamps of your catalogue its searches find, and the issues
-  it browses; and the catalogue photos of at most ten stamps. Nothing about buyers, prices, sales or your copies is sent. Anthropic does not train
+  numbers, names, areas and issues of the stamps of your catalogue its searches find, with the
+  names of the checklists they are on, and the issues it browses; a hint, when you type one; and the
+  catalogue photos of at most ten stamps. Nothing about buyers, prices, sales or your copies is sent. Anthropic does not train
   its models on data sent through the API.
 - **Model** — *Claude Haiku 5.5*, about 1.30 USD per 1000 tiles, is the one to start with. *Claude
   Sonnet 5.5*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough.
@@ -65,15 +66,31 @@ cost, with **Suggest again**. Suggesting again replaces only the AI's rows: the 
 and a stamp you ruled out with **✕** is never suggested again for that tile (adding it back yourself
 takes the ruling out back).
 
-How the AI works: it reads the picture — country, value, inscriptions, design, colour and the likely
-years — and searches **your** catalogue the way you would: a word of the name, a face value, an area,
+### Giving the AI a hint
+
+When the suggestions go the wrong way, or nothing fits, press **with a hint…** beside **Suggest
+again** and say in a line what you know that the picture may not: *only postage dues*, *from the
+1970s*, *Czechoslovakia, not Poland*, *it has a left tab*. Any language, up to 200 characters.
+**Enter** (or **Suggest again with this hint**) sends it; **Esc** closes the field. The same link
+sits beside **Suggest what it could be** on a tile not read yet.
+
+The hint goes with that one read only. The line under the new rows quotes it (*hint “only postage
+dues”*), and opening the field again on the same tile fills it in; it is never used for another
+tile, and a plain **Suggest again** sends none. With several tiles ticked, the one hint goes with each
+of them. A hint tells the AI where to look and what to put first; it cannot make it send more photos
+or take longer, and when the picture plainly disagrees with it, the picture wins.
+
+How the AI works: it reads the picture — country, value, inscriptions, design, colour, a tab and
+which side it is on, and the likely years — and searches **your** catalogue the way you would: a word of the name, a face value, an area,
 a span of years. Many older stamps are catalogued only under an issue title that says nothing of the
 design (*Issue for the entire Territory after Currency Unification* for the 1920 horseman), so when
 words find nothing it browses the issues of the country in the likely years, looks at their first
 stamps, and searches the likely issue for the rest. Then it compares the likely stamps with their
 catalogue photos. It can only suggest stamps its searches and browsing showed it; a number it made
 up is dropped before it reaches the tile. When the picture cannot tell a variant apart (perforation, watermark, paper,
-shade), the main stamp comes first; on a cover, the stamp of the lowest value.
+shade), the main stamp comes first; on a cover, the stamp of the lowest value. Each stamp its
+searches find comes with the names of your checklists it is on, so when the piece has a tab, a stamp
+on a checklist such as *with left tab* is put first.
 
 What you may see instead:
 
