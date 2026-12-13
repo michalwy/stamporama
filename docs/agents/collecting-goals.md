@@ -229,8 +229,15 @@ construction**. Do not compute a status anywhere else.
     list refreshes the marks; the goals query's `dataUpdatedAt` is in the key, so an edited goal
     does too. With no active goal nothing is asked.
   - On a copy's row pass `itemId`: the chip is ringed when that copy is the one serving a goal.
-  - New surfaces that list stamps or copies (auction and trade lines #3130, the extension #3131)
-    reuse `GoalMark` / `getGoalMarks`; they do not restate the reading.
+  - New surfaces that list stamps or copies (the extension #3131) reuse `GoalMark` /
+    `getGoalMarks`; they do not restate the reading.
+  - **A line that is not a copy yet** (#3130) — an auction lot line, a trade's receive line — is
+    `GoalLineMark` (`goals/goal-line-mark.tsx`): the stamp's `GoalMark` while the line's condition
+    is open, and once it is settled the **intake hint's rule** (`goalHint`, #3126) over the line as
+    the incoming copy (`collecting-goal-line-rules.ts`: `goalLineAnswer`, `goalLineReadings`,
+    `loudestLineReading`, `goalLineChipText`, `goalLineText`). One read per page
+    (`collecting-goal-line-reads.ts`, through `getIntakeGoalHints`), under the inventory key like
+    the marks. A line states no faults and offers no action; nothing a line says moves a figure.
   - **The phone** (#3129) does exactly that: `phone-goals.ts` reads `getGoalMarks` and
     `getGoalThresholdValues`, `phone-goal-view.ts` words them, and the statuses' colours are
     `GOAL_STATUS_CHIP` here in the rules, shared with the desk's chip. See `phone.md`, *What the

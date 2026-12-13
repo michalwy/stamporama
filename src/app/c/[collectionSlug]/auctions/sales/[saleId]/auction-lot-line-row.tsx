@@ -27,6 +27,8 @@ import {
 } from "@/app/c/[collectionSlug]/shared/colnect-chip";
 import { SubtypeChip } from "@/app/c/[collectionSlug]/shared/subtype-chip";
 import { WantChip } from "@/app/c/[collectionSlug]/wants/want-chip";
+import { GoalLineMark } from "@/app/c/[collectionSlug]/goals/goal-line-mark";
+import type { IntakeGoalHints } from "@/lib/collecting-goal-reads";
 import { LineHoldingsChip } from "../../line-holdings-chip";
 import { buildAreaPath } from "@/app/c/[collectionSlug]/shared/area-helpers";
 import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
@@ -204,6 +206,7 @@ function LineValue({
 export function AuctionLotLineRow({
   collectionId,
   line,
+  goalHints,
   areas,
   primaryVendorId,
   vendorMap,
@@ -217,6 +220,9 @@ export function AuctionLotLineRow({
 }: {
   collectionId: string;
   line: AuctionLotLineItem;
+  /** What the collecting goals say about the sale's line stamps (#3130) — one read for the page
+   *  (`useLineGoals`), looked up by the row. Absent with no goal. */
+  goalHints?: IntakeGoalHints;
   areas: CollectionAreaData[];
   primaryVendorId: string | null;
   vendorMap: Map<string, AreaCatalogEntry>;
@@ -399,6 +405,20 @@ export function AuctionLotLineRow({
                       formatId: line.formatId,
                     }
               }
+            />
+            {/* What the collecting goals say (#3130), beside the want chip and never merged with
+                it: the stamp's own goal mark while the condition is open (#1623); once it is
+                settled, whether **this line** would fill a missing position or rank above the
+                copy held, and whether what it states meets the goal's certificate requirement. */}
+            <GoalLineMark
+              collectionId={collectionId}
+              hints={goalHints}
+              stampId={line.stampId}
+              line={{
+                conditionId: line.conditionId,
+                certificateStatusId: line.certificateStatusId,
+                formatId: line.formatId,
+              }}
             />
             {/* What you already have of the stamp, held and on the way (#2543) — beside the want,
                 the other half of *do I need this*. */}

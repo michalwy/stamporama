@@ -36,6 +36,7 @@ import {
   type GoalWorklists,
   type StackGoalBest,
 } from "@/lib/collecting-goal-worklists";
+import { getAuctionSaleLineGoals, getTradeReceiveLineGoals } from "@/lib/collecting-goal-line-reads";
 import { ReplacementError } from "@/lib/replacements";
 
 // Server actions for collecting goals (#3124; ADR-0087) and for the copy's *keep this one* marker.
@@ -191,6 +192,24 @@ export async function getIntakeGoalHintsAction(
 ): Promise<IntakeGoalHints> {
   const session = await getSession();
   return getIntakeGoalHints(session.user.id, collectionId, stampIds);
+}
+
+/** What the goals say about the lines of an auction sale (#3130) — one read for the page. */
+export async function getAuctionSaleLineGoalsAction(
+  collectionId: string,
+  saleId: string
+): Promise<IntakeGoalHints> {
+  const session = await getSession();
+  return getAuctionSaleLineGoals(session.user.id, collectionId, saleId);
+}
+
+/** What the goals say about a trade's receive lines (#3130) — one read for the page. */
+export async function getTradeReceiveLineGoalsAction(
+  collectionId: string,
+  tradeId: string
+): Promise<IntakeGoalHints> {
+  const session = await getSession();
+  return getTradeReceiveLineGoals(session.user.id, collectionId, tradeId);
 }
 
 // ── The stock work lists (#3127) ─────────────────────────────────────────────
