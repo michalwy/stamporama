@@ -20,6 +20,8 @@ import {
 } from "./sale-share-rules";
 import type { SaleShareAccess } from "./sale-share";
 import { loadTradeShareNames } from "./trade-share-translation";
+import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { sortSetItems } from "./offer-set-order";
 
 // **Which of these copies would you like?** (#699; ADR-0013 §7) — the question the buyer's link
 // asks, and the answer on its way back.
@@ -62,6 +64,9 @@ export interface SaleShareOptionView {
   /** Each copy of the set as the measuring viewer opens it (#2898): its front and back. A copy with
    *  no picture is left out. */
   copies: SaleShareCopyView[];
+  /** Every copy of the set, in the set's own order (#3120): a set of a series shows the whole run,
+   *  one column per stamp, rather than the first copy's scans with the rest behind a `+n`. */
+  pieces: SaleSharePieceView[];
   /** The buyer's own standing answer. Absent from every option while nobody has chosen: the set the
    *  line happens to name then was **picked, not chosen** (#697), and marking it would present an
    *  automatic pick as a decision the buyer had somehow already taken part in. */
@@ -85,6 +90,35 @@ export interface SaleShareCopyView {
   /** The copy's number, `#1234`, for the viewer's heading. */
   label: string;
   sides: SaleShareSideView[];
+}
+
+/** One copy as the page draws it under its own pictures (#3120). */
+export interface SaleSharePieceView {
+  /** The copy's number, `#1234` (#2772). */
+  label: string;
+  /** The stamp's main catalogue number, bare (`PL-ON GG 117`), so a column of a set says which stamp
+   *  of the series it is; null for a stamp with no number. */
+  caption: string | null;
+  /** Its scans, the app's order: front, back, then the extras behind a `+n`. */
+  photoIds: string[];
+  /** The copy is an **unknown variant** (#3120, `isUnknownVariantCopy`): filed under a stamp that has
+   *  variants, and not its main type. Said per copy, because copies of one listing can differ. */
+  unknownVariant: boolean;
+  /** The same copy as the measuring viewer opens it; null when it has no front or back. */
+  copy: SaleShareCopyView | null;
+}
+
+/** A line of the order with **nothing to choose** (#3120): a single copy, a set the seller settled,
+ *  a free extra. Off the page by default; the buyer's switch shows them, with pictures and no
+ *  prices. */
+export interface SaleShareOtherLineView {
+  lineId: string;
+  stamps: SaleShareLineView["stamps"];
+  conditions: SaleShareConditionView[];
+  copyCount: number;
+  /** A copy put in the parcel for nothing (#2408). */
+  freeExtra: boolean;
+  pieces: SaleSharePieceView[];
 }
 
 /** One line still open to the buyer — what they bought, and what it could be. */
@@ -116,6 +150,9 @@ export interface SaleShareView {
   orderRef: string | null;
   soldAt: string;
   lines: SaleShareLineView[];
+  /** The order's other lines (#3120), in the seller's order: everything the buyer has nothing to
+   *  choose about. Shown only when the buyer asks for them. */
+  otherLines: SaleShareOtherLineView[];
   /** Whether a pick may still be made — up to the parcel being packed or the seller locking the
    *  choice (#2802), and no further. */
   open: boolean;
@@ -171,6 +208,28 @@ export async function readSaleShareView(
     },
   });
   if (!sale) return null;
+  // Every line of the order (#3120), for the ones with nothing to choose. Their copies in the set's
+  // own order where the line names one, else catalogue order (`sortSetItems`).
+  const allLines = await prisma.saleLine.findMany({
+    where: { saleId: access.saleId },
+    orderBy: { id: "asc" },
+    select: {
+      id: true,
+      freeExtra: true,
+      offerSetId: true,
+      items: {
+        select: {
+          itemId: true,
+          item: {
+            select: {
+              stamp: { select: { primaryCatalogSortKey: true } },
+              offerSetMemberships: { select: { offerSetId: true, sortOrder: true } },
+            },
+          },
+        },
+      },
+    },
+  });
 
   // Closed by the parcel's status, by the seller's lock (#2802) or by the link's expiry (#2886).
   // Either way the lines stay on the page with the buyer's picks marked; only the radios stop
@@ -209,10 +268,38 @@ export async function readSaleShareView(
         photoIds: [],
         label: "",
         copies: [],
+        pieces: [],
         // Only ever true where the buyer answered: an automatic pick is not an answer, and marking
         // it as one would ask them to un-choose something they never chose.
         chosen: line.setChosenByBuyerAt !== null && set.offerSetId === choice.currentSetId,
       })),
+    });
+  }
+
+  // Everything else on the order (#3120): a line not asked about above is a line with nothing to
+  // choose — one copy, a set the seller settled, a free extra.
+  const asked = new Set(lines.map((line) => line.lineId));
+  const otherLines: SaleShareOtherLineView[] = [];
+  const itemsByOtherLine = new Map<string, string[]>();
+  for (const line of allLines) {
+    if (asked.has(line.id) || line.items.length === 0) continue;
+    const itemIds = sortSetItems(
+      line.items.map((li) => ({
+        itemId: li.itemId,
+        sortOrder:
+          li.item.offerSetMemberships.find((m) => m.offerSetId === line.offerSetId)?.sortOrder ?? null,
+        catalogSortKey: li.item.stamp?.primaryCatalogSortKey ?? null,
+      }))
+    ).map((row) => row.itemId);
+    itemsByOtherLine.set(line.id, itemIds);
+    stampsByLine.set(line.id, await readSetStamps(itemIds));
+    otherLines.push({
+      lineId: line.id,
+      stamps: [],
+      conditions: [],
+      copyCount: itemIds.length,
+      freeExtra: line.freeExtra,
+      pieces: [],
     });
   }
 
@@ -227,7 +314,7 @@ export async function readSaleShareView(
     certificateStatusIds: [],
     formatIds: [],
   });
-  for (const line of lines) {
+  for (const line of [...lines, ...otherLines]) {
     line.stamps = (stampsByLine.get(line.lineId) ?? []).map((stamp) => {
       const membership = stamp.issueMemberships[0];
       return {
@@ -250,10 +337,29 @@ export async function readSaleShareView(
   }
 
   // Every scan on the page in one query, never one per option; the copies' numbers likewise.
-  const allItemIds = new Set([...itemsBySet.values()].flat());
+  const allItemIds = new Set([...itemsBySet.values(), ...itemsByOtherLine.values()].flat());
   const photos = await photoIdsFor(allItemIds);
-  const itemNos = await itemNosFor(allItemIds);
+  const facts = await pieceFactsFor(allItemIds);
+  const itemNos = new Map([...facts].map(([itemId, fact]) => [itemId, fact.itemNo]));
   const viewer = await viewerSidesFor(allItemIds, access.collectionId);
+  const pieceOf = (itemId: string): SaleSharePieceView[] => {
+    const fact = facts.get(itemId);
+    if (!fact) return [];
+    const label = `#${fact.itemNo}`;
+    const sides = viewer.sides.get(itemId) ?? [];
+    return [
+      {
+        label,
+        caption: fact.stamp ? (labeller.catalogNumberParts(fact.stamp)[0]?.number ?? null) : null,
+        photoIds: photos.get(itemId) ?? [],
+        unknownVariant: fact.stamp ? isUnknownVariantCopy(fact.stamp, fact.asMainType) : false,
+        copy: sides.length === 0 ? null : { label, sides },
+      },
+    ];
+  };
+  for (const line of otherLines) {
+    line.pieces = (itemsByOtherLine.get(line.lineId) ?? []).flatMap(pieceOf);
+  }
   for (const line of lines) {
     for (const option of line.options) {
       option.label = saleChoiceOptionLabel(
@@ -270,6 +376,7 @@ export async function readSaleShareView(
         const no = itemNos.get(itemId);
         return sides.length === 0 ? [] : [{ label: no === undefined ? "" : `#${no}`, sides }];
       });
+      option.pieces = (itemsBySet.get(option.offerSetId) ?? []).flatMap(pieceOf);
     }
   }
 
@@ -278,6 +385,7 @@ export async function readSaleShareView(
     orderRef: sale.externalRef,
     soldAt: sale.soldAt.toISOString(),
     lines,
+    otherLines,
     open,
     closedMessage: open
       ? null
@@ -348,14 +456,26 @@ async function readSetStamps(itemIds: string[]): Promise<SetStampRow[]> {
   });
 }
 
-/** The copies' own numbers (#2772), the one fact about a copy the buyer's page names. */
-async function itemNosFor(itemIds: Set<string>): Promise<Map<string, number>> {
-  if (itemIds.size === 0) return new Map();
+/** What the page says under each copy (#3120): its own number (#2772), its stamp's main catalogue
+ *  number and whether it is an unknown variant. One query for the whole page. */
+async function pieceFactsFor(itemIds: Set<string>) {
+  if (itemIds.size === 0) return new Map<string, never>();
   const rows = await prisma.item.findMany({
     where: { id: { in: [...itemIds] } },
-    select: { id: true, itemNo: true },
+    select: {
+      id: true,
+      itemNo: true,
+      asMainType: true,
+      stamp: {
+        select: {
+          ...STAMP_LABEL_SELECT.stamp.select,
+          canBeMainType: true,
+          variants: { select: VARIANT_FLAG_SELECT },
+        },
+      },
+    },
   });
-  return new Map(rows.map((row) => [row.id, row.itemNo]));
+  return new Map(rows.map((row) => [row.id, row]));
 }
 
 /** The scans of a set of copies, in the app's own order — front, back, then the extras. One query
@@ -576,6 +696,8 @@ export async function canServeSaleSharePhoto(
   access: SaleShareAccess,
   photoId: string
 ): Promise<boolean> {
+  // A copy already on this order — any line of it, the ones with nothing to choose included (#3120).
+  if (await isOrderCopyPhoto(access, photoId)) return true;
   const lines = await prisma.saleLine.findMany({
     where: {
       saleId: access.saleId,
@@ -602,6 +724,22 @@ export async function canServeSaleSharePhoto(
           { saleLineItems: { none: {} } },
           { saleLineItems: { some: { saleLineId: { in: lines.map((l) => l.id) } } } },
         ],
+      },
+    },
+    select: { id: true },
+  });
+  return photo !== null;
+}
+
+/** Whether a scan is of a copy **on this order** (#3120): the rest of the order the buyer may show
+ *  holds copies that are theirs already, whatever line they are on. */
+async function isOrderCopyPhoto(access: SaleShareAccess, photoId: string): Promise<boolean> {
+  const photo = await prisma.photo.findFirst({
+    where: {
+      id: photoId,
+      item: {
+        collectionId: access.collectionId,
+        saleLineItems: { some: { saleLine: { saleId: access.saleId } } },
       },
     },
     select: { id: true },

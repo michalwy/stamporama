@@ -8,6 +8,7 @@ import type { SaleShareLabels } from "@/lib/sale-share-labels";
 import { SharePhotos } from "@/app/share/share-photos";
 import { CopyViewer } from "./copy-viewer";
 import { useChoiceProgress } from "./confirm-choice";
+import { SetPieces, UnknownVariant } from "./copy-pieces";
 
 // **Which of these copies would you like?** (#699) — the buyer's half, and the only client code on
 // this page.
@@ -170,16 +171,27 @@ export function LineSetChoice({
                     )}
                   </div>
                 )}
-                <SharePhotos
-                  base={`/api/s/${encodeURIComponent(token)}/photos`}
-                  photoIds={option.photoIds}
-                  // A copy with a front or back opens in the measuring viewer; a set whose pictures
-                  // are other scans only keeps the plain lightbox.
-                  onOpen={
-                    option.copies.length > 0 ? (photoId) => openPhoto(option, photoId) : undefined
-                  }
-                />
-                {option.photoIds.length === 0 && (
+                {option.pieces.length > 1 ? (
+                  // A set of several copies shows every one of them (#3120), a column each; the lot
+                  // is still picked whole by the radio below.
+                  <SetPieces
+                    token={token}
+                    pieces={option.pieces}
+                    labels={labels}
+                    onOpen={(copy) => setViewing([copy])}
+                  />
+                ) : (
+                  <SharePhotos
+                    base={`/api/s/${encodeURIComponent(token)}/photos`}
+                    photoIds={option.photoIds}
+                    // A copy with a front or back opens in the measuring viewer; a set whose pictures
+                    // are other scans only keeps the plain lightbox.
+                    onOpen={
+                      option.copies.length > 0 ? (photoId) => openPhoto(option, photoId) : undefined
+                    }
+                  />
+                )}
+                {option.pieces.length <= 1 && option.photoIds.length === 0 && (
                   // Said rather than left as a gap: a copy with no scan is a copy the buyer cannot
                   // judge, and knowing that is itself worth knowing.
                   <span className="ts-choice-nopic">{labels.noScan}</span>
@@ -201,6 +213,10 @@ export function LineSetChoice({
                 // Closed (#2828): no radio at all, so nothing looks like it could still be pressed;
                 // the copy's number stays, and the pick keeps its badge.
                 <span className="ts-choice-pick ss-choice-closed">{option.label}</span>
+              )}
+              {/* A set's copies say it under their own column; a single copy says it here (#3120). */}
+              {option.pieces.length === 1 && option.pieces[0].unknownVariant && (
+                <UnknownVariant labels={labels} />
               )}
               </div>
             </div>

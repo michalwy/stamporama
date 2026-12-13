@@ -177,6 +177,13 @@ buyer answered; each candidate is its copies' scans, a radio, and *Copy 2*. Set 
 numbers, shelves, cost bases and the rest of the order never enter the payload rather than merely
 going undrawn — the surest way to keep something off a page is for it never to be in it.
 
+*Amended (#3120; the owner, 2026-12-13).* **The rest of the order may be shown, by the buyer's own
+switch.** The lines with nothing to choose — single copies, sets the seller settled, free extras — are
+in the payload with their catalogue numbers, condition, copy numbers and scans, behind a disclosure
+that is off on every visit; still no prices, shelves or cost bases. They are the buyer's own copies,
+so the photo route serves any copy on the order's lines. A candidate that is a set of several copies
+shows every copy, still picked whole, and a copy that is an unknown variant says so.
+
 ### 8. A sale line may sell copies on no offer (#2021)
 
 §2 makes the offer set the unit a sale sells, and every sale before this came through one. But not

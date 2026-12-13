@@ -289,4 +289,64 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
   .ss-viewer[data-two="true"] { grid-template-columns: minmax(0, 1fr); }
   .ss-viewer[data-two="true"] .ss-viewer-pane { min-height: 70vh; }
 }
+/* A set of several copies shows every one of them (#3120): a column per copy, its front over its
+   back, then which stamp of the series it is and its own number. Smaller pictures than a single
+   copy's, so a run of three still sits beside the next lot. */
+.ss-set { display: flex; flex-wrap: wrap; gap: 0.625rem; }
+.ss-set-copy { display: flex; flex-direction: column; align-items: center; gap: 0.375rem; }
+.ss-set-pics { display: flex; flex-direction: column; gap: 0.375rem; }
+.ss-line .ss-set .ts-thumb,
+.ss-line .ss-set .ts-choice-nopic { width: min(7.5rem, 28vw); height: min(7.5rem, 28vw); }
+.ss-set-cap { display: flex; flex-direction: column; align-items: center; line-height: 1.25; font-size: 0.75rem; }
+.ss-set-cap b { font-family: var(--font-mono, ui-monospace, monospace); font-weight: 600; color: var(--color-text-secondary); }
+.ss-set-cap span { color: var(--color-text-muted); }
+/* *Variant not determined* (#3120): dashed, in the warning colours, under the copy it is about. */
+.ss-set-cap .ss-unk, .ss-unk {
+  display: inline-block;
+  margin-top: 0.2rem;
+  padding: 0 0.4rem;
+  border: 1px dashed var(--color-warning-border);
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+/* The rest of the order (#3120): a switch, off on every visit, that opens the lines with nothing to
+   choose. A disclosure drawn as a switch, so it works with no script. */
+.ss-rest { margin-top: 1.5rem; }
+.ss-rest > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ss-rest > summary::-webkit-details-marker { display: none; }
+.ss-rest-toggle { position: relative; flex: 0 0 auto; width: 2rem; height: 1.1rem; border-radius: 999px; background: var(--color-border-strong); }
+.ss-rest-toggle::after { content: ""; position: absolute; top: 0.15rem; left: 0.15rem; width: 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--color-bg-page); }
+.ss-rest[open] .ss-rest-toggle { background: var(--color-action-primary); }
+.ss-rest[open] .ss-rest-toggle::after { left: 1.05rem; }
+.ss-rest-note { margin: 0.75rem 0 0; font-size: 0.875rem; color: var(--color-text-muted); }
+.ss-line[data-rest="true"] { background: transparent; border-style: dashed; }
+.ss-rest-pics { margin-top: 0.75rem; }
+.ss-line .ss-rest-pics .ts-thumb,
+.ss-line .ss-rest-pics .ts-choice-nopic { width: min(7.5rem, 28vw); height: min(7.5rem, 28vw); }
+.ss-free {
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid var(--color-success-border);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-success);
+  background: var(--color-success-soft);
+}
 `;
