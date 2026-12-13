@@ -4,7 +4,11 @@ import { prisma } from "../../src/lib/db";
 import { createItem, listItemsPaginated, resolveItemVariant, updateItem } from "../../src/lib/items";
 import { updateStampWithCatalog } from "../../src/lib/stamps";
 import { valuateItemsByIds } from "../../src/lib/item-valuation";
-import { getVariantPriceGrid, setVariantCatalogPrice } from "../../src/lib/variant-prices";
+import {
+  getVariantPriceGrid,
+  getVariantSubtrees,
+  setVariantCatalogPrice,
+} from "../../src/lib/variant-prices";
 import { unsettledRowId } from "../../src/lib/variant-price-cells";
 
 // #2873 — an umbrella that can also be the main type (Fischer 768 beside its variant 768a). The
@@ -175,8 +179,17 @@ describe("an umbrella that can also be the main type (#2873)", () => {
     const grid = await getVariantPriceGrid(userId, { kind: "stamp", stampId: main });
     const umbrellaRow = grid.rows.find((r) => r.stampId === main)!;
     assert.equal(umbrellaRow.identified, true);
+    assert.equal(umbrellaRow.mainType, true, "labelled the main type's row (#3202)");
     assert.ok(grid.rows.some((r) => r.stampId === unsettledRowId(main)));
     assert.ok(grid.prices.some((p) => p.stampId === unsettledRowId(main) && p.amount === "4.00"));
+
+    // The checklist run's subtree read prices the main type on the umbrella's own row, and leaves
+    // the unsettled price to the full grid (#3202).
+    const tree = (await getVariantSubtrees(userId, [main]))[main];
+    const runRow = tree.find((r) => r.stampId === main)!;
+    assert.equal(runRow.identified, true);
+    assert.equal(runRow.mainType, true);
+    assert.ok(!tree.some((r) => r.stampId === unsettledRowId(main)));
   });
 
   it("a copy is moved between main type and unsettled by its edit, and settled as the main type by identification", async () => {

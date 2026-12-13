@@ -52,6 +52,8 @@ export interface VariantTreeRow {
   identified: boolean;
   /** Rolls up into its parent (ADR-0010 §3), as against a distinct entry merely filed under it. */
   isVariant: boolean;
+  /** The row of an umbrella that can also be the main type (#2873): its cells are the main type's. */
+  mainType?: boolean;
 }
 
 /**
@@ -172,6 +174,12 @@ export interface UmbrellaCellSummary {
   /** How many of those have no figure in this cell, typed or derived, and are not marked as giving
    *  none (#1615). */
   unpricedCount: number;
+  /**
+   * True when the umbrella can also be the main type (#2873, #3202). Its own figure is then the main
+   * type's price — what a copy identified as it is worth — so {@link value} is that figure alone and
+   * never a rollup, and the main type counts in {@link variantCount} beside the variants.
+   */
+  mainType: boolean;
 }
 
 /**
@@ -185,6 +193,10 @@ export interface UmbrellaCellSummary {
  * worklist's rule, `unpricedVariantCells`), and an entry merely filed under the stamp does not move
  * its value. A derived figure on a format tab counts as priced, since the valuation uses it too
  * (ADR-0020 §5).
+ *
+ * An umbrella that **can also be the main type** (#2873) is the exception on both counts (#3202): its
+ * own figure is the main type's, which is what a copy identified as it is worth, so there is no
+ * rollup to fall back to; and the main type is counted as one of the types to price.
  */
 export function summarizeUmbrellaCell(input: {
   rows: readonly VariantTreeRow[];
@@ -199,26 +211,28 @@ export function summarizeUmbrellaCell(input: {
   const markOf = input.markOf ?? (() => null);
   const descendants = variantDescendantMap(input.rows).get(input.umbrellaId) ?? [];
   const identified = new Set(input.rows.filter((r) => r.identified).map((r) => r.stampId));
-  const variants = descendants.filter((id) => identified.has(id));
+  const mainType =
+    input.rows.find((r) => r.stampId === input.umbrellaId)?.mainType === true;
+  // The main type is one more fully identified type of the stamp (#2873), priced on the umbrella's
+  // own row; its unsettled row is no variant, so `descendants` never holds it.
+  const variants = [
+    ...(mainType ? [input.umbrellaId] : []),
+    ...descendants.filter((id) => identified.has(id)),
+  ];
   const unpricedCount = variants.filter(
     (id) => input.amountOf(id) === null && markOf(id) === null
   ).length;
+  const summary = { variantCount: variants.length, unpricedCount, mainType };
 
   const own = parseCellAmount(input.own);
-  if (own !== null) {
-    return { value: own.toFixed(2), rolledUp: false, variantCount: variants.length, unpricedCount };
-  }
+  if (own !== null) return { value: own.toFixed(2), rolledUp: false, ...summary };
   const ownMark = cellMark(input.own);
-  if (ownMark) {
-    return {
-      value: catalogPriceMarkInput(ownMark),
-      rolledUp: false,
-      variantCount: variants.length,
-      unpricedCount,
-    };
-  }
+  if (ownMark) return { value: catalogPriceMarkInput(ownMark), rolledUp: false, ...summary };
+  // A main type's copy is worth the main type's price and nothing else: an identified copy is never
+  // valued by a rollup (`valuateCopy`), so the variants' figures say nothing about it (#3202).
+  if (mainType) return { value: null, rolledUp: false, ...summary };
   const rolled =
     lowestVariantAmount(descendants, input.amountOf) ??
     rolledUpCellMark(input.rows, input.umbrellaId, markOf);
-  return { value: rolled, rolledUp: rolled !== null, variantCount: variants.length, unpricedCount };
+  return { value: rolled, rolledUp: rolled !== null, ...summary };
 }

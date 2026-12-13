@@ -63,7 +63,13 @@ describe("summarizeUmbrellaCell", () => {
       amountOf: amounts({ "309Aa": 8, "309B": 3 }),
     });
     // 309A is an umbrella of its own and 309X does not roll up: three variants, one unpriced.
-    assert.deepEqual(summary, { value: "3.00", rolledUp: true, variantCount: 3, unpricedCount: 1 });
+    assert.deepEqual(summary, {
+      value: "3.00",
+      rolledUp: true,
+      variantCount: 3,
+      unpricedCount: 1,
+      mainType: false,
+    });
   });
 
   it("does not let an entry filed under the umbrella lower its value", () => {
@@ -95,6 +101,65 @@ describe("summarizeUmbrellaCell", () => {
       own: "",
       amountOf: amounts({}),
     });
-    assert.deepEqual(summary, { value: null, rolledUp: false, variantCount: 3, unpricedCount: 3 });
+    assert.deepEqual(summary, {
+      value: null,
+      rolledUp: false,
+      variantCount: 3,
+      unpricedCount: 3,
+      mainType: false,
+    });
+  });
+});
+
+// 761 can also be the main type (#2873): its own row is the main type's, an unsettled row beneath it
+// (no variant), and one variant 761a — the grid's rows as `withUnsettledRows` draws them.
+const MAIN_TYPE_TREE: VariantTreeRow[] = [
+  { stampId: "761", depth: 0, identified: true, isVariant: false, mainType: true },
+  { stampId: "761:unsettled", depth: 1, identified: true, isVariant: false },
+  { stampId: "761a", depth: 1, identified: true, isVariant: true },
+];
+
+describe("summarizeUmbrellaCell on an umbrella that can also be the main type (#3202)", () => {
+  it("shows the main type's price, not the variants' rollup, and counts the main type", () => {
+    const summary = summarizeUmbrellaCell({
+      rows: MAIN_TYPE_TREE,
+      umbrellaId: "761",
+      own: "0.5",
+      amountOf: amounts({ "761": 0.5, "761:unsettled": 0.1, "761a": 0.2 }),
+    });
+    assert.deepEqual(summary, {
+      value: "0.50",
+      rolledUp: false,
+      variantCount: 2,
+      unpricedCount: 0,
+      mainType: true,
+    });
+  });
+
+  it("has no value while the main type is unpriced, whatever the variants and unsettled say", () => {
+    const summary = summarizeUmbrellaCell({
+      rows: MAIN_TYPE_TREE,
+      umbrellaId: "761",
+      own: "",
+      amountOf: amounts({ "761:unsettled": 0.1, "761a": 0.2 }),
+    });
+    assert.deepEqual(summary, {
+      value: null,
+      rolledUp: false,
+      variantCount: 2,
+      unpricedCount: 1,
+      mainType: true,
+    });
+  });
+
+  it("never counts the unsettled row as a type to price", () => {
+    const summary = summarizeUmbrellaCell({
+      rows: MAIN_TYPE_TREE,
+      umbrellaId: "761",
+      own: "",
+      amountOf: amounts({}),
+    });
+    assert.equal(summary.variantCount, 2);
+    assert.equal(summary.unpricedCount, 2);
   });
 });

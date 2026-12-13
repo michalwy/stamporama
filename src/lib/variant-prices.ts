@@ -118,6 +118,12 @@ export interface VariantPriceRow {
    * `valuateCopy` does; the tree's shape alone does not say which children those are.
    */
   isVariant: boolean;
+  /**
+   * True on the row of an umbrella that **can also be the main type** (#2873): its cells are the
+   * main type's prices, so the row is drawn `identified` — a field like any variant's — and is
+   * labelled *main type*. Absent on every other row.
+   */
+  mainType?: boolean;
 }
 
 /** One catalog edition the grid may be filled in against. */
@@ -459,14 +465,12 @@ export async function getVariantPriceGrid(
  * unsettled row is no variant: it rolls up into nothing, and nothing rolls up into it.
  */
 function withUnsettledRows(rows: VariantPriceRow[], stamps: readonly GridStamp[]): VariantPriceRow[] {
-  const mainType = new Set(
-    stamps.filter((s) => s.canBeMainType && isUnknownVariantStamp(s)).map((s) => s.id)
-  );
+  const mainType = mainTypeStampIds(stamps);
   if (mainType.size === 0) return rows;
   return rows.flatMap((row) =>
     mainType.has(row.stampId)
       ? [
-          { ...row, identified: true },
+          { ...row, identified: true, mainType: true },
           {
             stampId: unsettledRowId(row.stampId),
             depth: row.depth + 1,
@@ -477,6 +481,26 @@ function withUnsettledRows(rows: VariantPriceRow[], stamps: readonly GridStamp[]
           },
         ]
       : [row]
+  );
+}
+
+/** The umbrellas among `stamps` that can also be the main type (#2873). */
+function mainTypeStampIds(stamps: readonly GridStamp[]): Set<string> {
+  return new Set(
+    stamps.filter((s) => s.canBeMainType && isUnknownVariantStamp(s)).map((s) => s.id)
+  );
+}
+
+/**
+ * The main-type rows of a subtree (#2873, #3202) — `withUnsettledRows` without the unsettled row: the
+ * checklist run prices the main type as one more variant on the umbrella's row, through the ordinary
+ * catalogue-price write, and leaves the unsettled price to the full grid.
+ */
+function withMainTypeRows(rows: VariantPriceRow[], stamps: readonly GridStamp[]): VariantPriceRow[] {
+  const mainType = mainTypeStampIds(stamps);
+  if (mainType.size === 0) return rows;
+  return rows.map((row) =>
+    mainType.has(row.stampId) ? { ...row, identified: true, mainType: true } : row
   );
 }
 
@@ -503,8 +527,9 @@ async function unsettledPriceRows(stamps: readonly GridStamp[]) {
 /**
  * Several stamps' own subtrees in one read (#2260): per stamp, exactly the rows `getVariantPriceGrid`
  * draws for `{ kind: "stamp", stampId, subtree: true }` — the same tree, order, labels and
- * `identified` flags — without the grid's dictionaries, editions, prices and multipliers, which a
- * checklist run asking about seven umbrellas at once does not draw. One authorization check, one
+ * `identified` flags, a main-type row included but no unsettled row (#3202) — without the grid's
+ * dictionaries, editions, prices and multipliers, which a checklist run asking about seven umbrellas
+ * at once does not draw. One authorization check, one
  * descendant walk and one stamp read for all of them, where the grid makes each per opening.
  */
 export async function getVariantSubtrees(
@@ -550,11 +575,8 @@ export async function getVariantSubtrees(
 
   const out: Record<string, VariantPriceRow[]> = {};
   for (const [rootId, ids] of subtreeOf) {
-    out[rootId] = flattenTree(
-      stamps.filter((s) => ids.has(s.id)),
-      sortOrderByStamp,
-      labelOf
-    );
+    const subtree = stamps.filter((s) => ids.has(s.id));
+    out[rootId] = withMainTypeRows(flattenTree(subtree, sortOrderByStamp, labelOf), subtree);
   }
   return out;
 }

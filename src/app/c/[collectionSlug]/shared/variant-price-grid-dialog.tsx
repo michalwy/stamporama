@@ -953,6 +953,13 @@ function VariantPriceGrid({
                     {row.name && (
                       <span style={{ color: "var(--color-text-muted)" }}>{row.name}</span>
                     )}
+                    {row.mainType && (
+                      // Its cells are the main type's prices (#2873); said, because the unsettled
+                      // row beneath carries the same number (#3202).
+                      <Tooltip content="This stamp can also be the main type: this row is the main type's price, the row beneath it a copy not yet settled.">
+                        <span style={{ ...MUTED, whiteSpace: "nowrap" }}>main type</span>
+                      </Tooltip>
+                    )}
                     {!row.identified && (
                       // An intermediate node is an umbrella of its own (ADR-0010 §3): its value is
                       // the lowest of its children, which is what the row's cells now show — the
