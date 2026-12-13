@@ -19,6 +19,7 @@ import { catalogLabels, compact } from "./collection-reads";
 import { invalidRequest } from "./errors";
 import type { CatalogLabelRow } from "./collection-reads";
 import type {
+  CertificateRequirementSetVocabularyEntry,
   CollectingGoalVocabularyEntry,
   ConditionPriorityVocabularyEntry,
 } from "./vocabulary";
@@ -172,6 +173,28 @@ export function collectingGoalEntry(
       certificates: step.certificateStatusIds.map((id) => named(names.certificateStatuses, id)),
     })),
   });
+}
+
+/** A certificate requirement set as `certificate-presets.ts` reads it, narrowed to what is published. */
+export interface CertificateRequirementSetRow {
+  readonly id: string;
+  readonly name: string;
+  readonly ladder: readonly LadderStep[];
+}
+
+/** One certificate requirement set (#3171, #3177): its ladder, the statuses by name. */
+export function certificateRequirementSetEntry(
+  row: CertificateRequirementSetRow,
+  certificateStatuses: ReadonlyMap<string, string>
+): CertificateRequirementSetVocabularyEntry {
+  return {
+    id: row.id,
+    name: row.name,
+    certificateLadder: row.ladder.map((step) => ({
+      fromValue: goalAmount(step.minValue),
+      certificates: step.certificateStatusIds.map((id) => named(certificateStatuses, id)),
+    })),
+  };
 }
 
 /**

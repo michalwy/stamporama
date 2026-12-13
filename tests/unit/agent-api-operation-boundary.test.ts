@@ -1017,6 +1017,67 @@ describe("the agent API's operation modules (#1512)", () => {
 });
 
 /**
+ * **The collecting goal writes the agent may make, and the one module that may make them** (#3177).
+ * The owner's word of 2026-12-13 opened creating and editing goals, their scope lines, condition
+ * priority presets and certificate requirement sets, and putting each in order. Deleting any of them,
+ * the *keep this one* marker and the replacement pairs were not in it: {@link GOAL_WRITES_ABSENT}
+ * names those, and no operation module may import one. Pinned both ways, as {@link AREA_WRITES} is.
+ */
+const GOAL_WRITES = new Map<string, string>([
+  ["createCollectingGoal", "src/lib/collecting-goals.ts"],
+  ["updateCollectingGoal", "src/lib/collecting-goals.ts"],
+  ["reorderCollectingGoals", "src/lib/collecting-goals.ts"],
+  ["createConditionPreset", "src/lib/condition-presets.ts"],
+  ["updateConditionPreset", "src/lib/condition-presets.ts"],
+  ["reorderConditionPresets", "src/lib/condition-presets.ts"],
+  ["createCertificatePreset", "src/lib/certificate-presets.ts"],
+  ["updateCertificatePreset", "src/lib/certificate-presets.ts"],
+  ["reorderCertificatePresets", "src/lib/certificate-presets.ts"],
+]);
+
+/** The goal writes that stay the collector's (#3177): no delete, no *keep this one*, no replacement. */
+const GOAL_WRITES_ABSENT = new Map<string, string>([
+  ["deleteCollectingGoal", "src/lib/collecting-goals.ts"],
+  ["setItemKeepThisOne", "src/lib/collecting-goals.ts"],
+  ["deleteConditionPreset", "src/lib/condition-presets.ts"],
+  ["deleteCertificatePreset", "src/lib/certificate-presets.ts"],
+  ["acceptGoalReplacement", "src/lib/collecting-goal-worklists.ts"],
+  ["moveCopyToCollection", "src/lib/collecting-goal-worklists.ts"],
+]);
+
+describe("the agent API's operation modules (#3177)", () => {
+  const GOAL_DOMAIN = ["../../collecting-goals", "../../condition-presets", "../../certificate-presets", "../../collecting-goal-worklists"];
+
+  it("make goal writes only in the goal-writes module, and only the ones allowed", () => {
+    const goalModule = path.join(AGENT_API, "operations/goal-writes.ts");
+    const writes = importedBindings(goalModule)
+      .filter((binding) => GOAL_DOMAIN.includes(binding.from))
+      .map((binding) => binding.name)
+      .filter((name) => /^(create|update|reorder|delete|set|rename|accept|move|remove)/.test(name));
+    assert.deepEqual(writes.sort(), [...GOAL_WRITES.keys()].sort(), "operations/goal-writes.ts imports exactly the goal writes #3177 allows");
+
+    const elsewhere: string[] = [];
+    for (const file of operationModules()) {
+      for (const { name, from } of importedBindings(file)) {
+        if (file !== goalModule && GOAL_WRITES.has(name)) elsewhere.push(`${path.relative(ROOT, file)} imports \`${name}\` from "${from}"`);
+        if (GOAL_WRITES_ABSENT.has(name)) elsewhere.push(`${path.relative(ROOT, file)} imports \`${name}\` from "${from}"`);
+      }
+    }
+    assert.deepEqual(elsewhere, [], "goal writes belong to operations/goal-writes.ts alone, and deletes to no operation (#3177)");
+  });
+
+  it("names only real exports", () => {
+    for (const [name, module] of [...GOAL_WRITES, ...GOAL_WRITES_ABSENT]) {
+      assert.match(
+        readFileSync(path.join(ROOT, module), "utf8"),
+        new RegExp(`export async function ${name}\\(`),
+        `\`${name}\` is not an export of ${module} any more`
+      );
+    }
+  });
+});
+
+/**
  * **The one catalogue delete the agent may make is clearing a price, and it is the grid's** (#1540).
  * The collector allowed an assistant to clear a catalogue price as clearing a cell of the variant
  * price grid does, and nothing else: so the price writes are `setVariantCatalogPrice` — the grid's

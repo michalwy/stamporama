@@ -216,8 +216,7 @@ picture — and it tells you plainly when you hold nothing that fits, which is t
 to your partner. It can also tell you what a
 series' checklists are still missing.
 
-On your **collecting goals** (see [Collecting goals](collecting-goals.md)), it can read and answer —
-it changes nothing:
+On your **collecting goals** (see [Collecting goals](collecting-goals.md)), it can read and answer:
 
 - **what a goal is still missing**, what it holds *below the line*, what it holds *without the
   required certificate* and what is *fine* — the same lists the figures on the Goals screen open,
@@ -231,9 +230,19 @@ it changes nothing:
   same tier or lower, and whether the certificate stated is the one the goal asks for at that value.
   It is the hint you see when you take a copy in, asked before you buy.
 
-Every answer names the goal it speaks for. It **cannot**
-create or change a goal or a condition priority preset, mark a copy *Keep this one*, or record a
-replacement — those stay on the Goals screen, in Settings and on Replacements.
+Every answer names the goal it speaks for.
+
+It can also **set your goals up and change them** — *"start a goal for Poland 1944–1960, singles
+and pairs"*, *"add the 1970s to it"*, *"make Mint first stricter"*: create and edit a goal (its
+name, lines, kinds of checklists, condition priorities, certificate requirements, formats), pause
+or resume it, create and edit sets of condition priorities and certificate requirements, and put
+goals and sets in order. It changes only what you ask for and leaves the rest of the goal as it is.
+Each change applies at once, as saving the goal editor does, and the assistant is told each
+affected goal's figures before and after — so it can tell you what the change did. Editing a shared
+set of condition priorities or certificate requirements changes every goal that uses it.
+
+It **cannot** delete a goal or a set, mark a copy *Keep this one*, or record a replacement — those
+stay on the Goals screen, in Settings and on Replacements.
 
 **What it cannot do on an exchange is anything your partner would see.** It does not share the
 list, make the link, agree the trade, answer what they wrote on it, or close it. A trade it builds

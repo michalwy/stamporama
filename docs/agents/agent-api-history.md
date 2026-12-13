@@ -4597,3 +4597,29 @@ and the decision stays a click. A tile is not a copy, so the copy-touching bound
 that has read the answers cannot make a blind list. So the answers are hidden unless asked for, and
 `check_tile_shortlists` counts. The tree rank is the figure that matters: a picture rarely settles a
 variant, and the app has better tools for that step.
+
+## The collecting goals, written (#3177)
+
+**The word.** #3132 shipped reads only, by the owner's choice of 2026-12-13 to open writes on a
+separate word. He gave it the same day (asked *"Dodać zapis, czyli tworzenie i edycję celów, linii
+oraz presetów, po przebudowie Goals i formatach?"*, he answered "Tak"), after certificate
+requirement sets (#3171) and formats (#3173) landed so the writes could cover both. Delete was not
+in the question, and the pricing strategies (#2984) had already set the precedent of opening create
+and edit without delete; *keep this one* and replacement pairs are about copies, not goals.
+
+**Why no preview, though the issue first said "preview unless `apply`".** The issue was written
+before the domain was read closely. A goal writes nothing but itself (ADR-0087): every status is
+derived, so nothing outside the goal moves and an edit is undone by the edit back. A preview would
+have needed the domain's writes split into `…In(tx)` halves *and* the goal reads run inside the
+same transaction — every read in `collecting-goal-reads.ts` uses the global client. Answering the
+board's figures before and after gives the agent what the preview would have shown, after the fact
+but at no risk, which is how `create_pricing_strategy` answers too.
+
+**Why a lost format row refuses rather than widening the line.** A stored line that asked for one
+format row, when that row is no longer sent, could fall back to *as the goal* — every row. That
+would quietly put the line's stamps into formats the collector never chose for it; refusing and
+asking for `scope` costs the agent one call.
+
+**Why the vocabulary gained the sets.** A goal names its set by name in `certificateRequirements`;
+without a list of the sets an agent could neither pick one for a new goal nor find one to edit.
+
