@@ -29,6 +29,7 @@ import { GoalScopeError } from "../../src/lib/collecting-goal-scope-rules";
 import { LadderError } from "../../src/lib/collecting-goal-certificate-rules";
 import {
   getGoalPositions,
+  getGoalScopeCounters,
   getGoalsCoveringStamps,
   getGoalThresholdValues,
   getHeldCopiesForPositions,
@@ -627,6 +628,98 @@ describe("collecting goals — the reads (#3124)", () => {
     ]);
     const readings = await readGoalsForStamps(userId, d.collectionId, [s226y]);
     assert.deepEqual(readings.goals, []);
+  });
+
+  it("counts a scope for its editor: positions, stamps on no counted checklist, stamps with no year (#3125)", async () => {
+    const { collectionId } = d;
+    // A Polish stamp with no year, on no checklist.
+    const undated = (
+      await prisma.stamp.create({
+        data: {
+          collectionId,
+          name: "undated",
+          issuedYear: null,
+          stampAreaLinks: { create: [{ collectionAreaId: d.poland, isPrimary: true }] },
+        },
+      })
+    ).id;
+    const line = (over: Partial<CollectingGoalInput["lines"][number]> = {}) => ({
+      areaId: d.poland,
+      yearFrom: null,
+      yearTo: null,
+      except: false,
+      checklistKinds: null,
+      ...over,
+    });
+    const count = (checklistKinds: string[], lines: CollectingGoalInput["lines"]) =>
+      getGoalScopeCounters(userId, collectionId, { checklistKinds, lines });
+
+    try {
+      // Standard checklists over all of Poland: 226, 227 and 300 are positions. The variants answer
+      // 226's position, so only the stray stamp and the undated one are on no counted checklist; a
+      // line without years holds the undated stamp, so it has no *no year* figure.
+      assert.deepEqual(await count(["standard"], [line()]), {
+        positions: 3,
+        uncounted: 2,
+        lines: [{ uncounted: 2, noYear: null }],
+      });
+      // The same figure the goal's own positions give once it is saved.
+      const saved = await createCollectingGoal(userId, collectionId, goalInput(d, { name: "Counted", lines: [line()] }));
+      assert.equal((await getGoalPositions(userId, saved)).length, 3);
+      await deleteCollectingGoal(userId, saved);
+
+      // Specialised checklists, 1925 only: the two variants and 227. The umbrella 226 is named on
+      // no specialised checklist, nor is the stray stamp; the undated stamp falls outside the years.
+      assert.deepEqual(await count(["specialised"], [line({ yearFrom: 1925, yearTo: 1925 })]), {
+        positions: 3,
+        uncounted: 2,
+        lines: [{ uncounted: 2, noYear: 1 }],
+      });
+
+      // An except line removes 1950 and brings nothing in; with years, it does not remove the
+      // undated stamp, and says so.
+      assert.deepEqual(await count(["standard"], [line(), line({ yearFrom: 1950, yearTo: 1950, except: true })]), {
+        positions: 2,
+        uncounted: 2,
+        lines: [
+          { uncounted: 2, noYear: null },
+          { uncounted: 0, noYear: 1 },
+        ],
+      });
+
+      // A line with its own choice of checklists: Germany on specialised ones, where 400 is named
+      // on none. A stamp held by two lines is counted once for the goal.
+      assert.deepEqual(
+        await count(["standard"], [line(), line({ yearFrom: 1925, yearTo: 1925 }), line({ areaId: d.germany, checklistKinds: ["specialised"] })]),
+        {
+          positions: 3,
+          uncounted: 3,
+          lines: [
+            { uncounted: 2, noYear: null },
+            { uncounted: 1, noYear: 1 },
+            { uncounted: 1, noYear: null },
+          ],
+        }
+      );
+
+      // The parent area reaches its sub-areas.
+      assert.equal((await count(["standard"], [line({ areaId: d.europe })])).positions, 4);
+      // No line yet: nothing to count.
+      assert.deepEqual(await count(["standard"], []), { positions: 0, uncounted: 0, lines: [] });
+
+      // What cannot be saved is refused in the same words, and another collector's collection is
+      // not counted at all.
+      await assert.rejects(count([], [line()]), GoalScopeError);
+      await assert.rejects(count(["standard"], [line({ except: true, checklistKinds: ["standard"] })]), GoalScopeError);
+      const stranger = await seedUser("counters-stranger");
+      try {
+        await assert.rejects(getGoalScopeCounters(stranger, collectionId, { checklistKinds: ["standard"], lines: [line()] }), DENIED);
+      } finally {
+        await cleanupUser(stranger);
+      }
+    } finally {
+      await prisma.stamp.delete({ where: { id: undated } });
+    }
   });
 
   it("reads the positions Completeness counts for the same checklists", async () => {

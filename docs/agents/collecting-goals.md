@@ -1,8 +1,9 @@
 # Collecting Goals, Condition Priorities and Certificate Ladders
 
 What the collector collects and to what standard, read live — the model, the rules and the reads
-(#3124; [ADR-0087](../decisions/0087-collecting-goals.md); the owner's decisions are in #3123). The
-screens are the later issues of the milestone *Collecting goals*; add their rules here as they land.
+(#3124; [ADR-0087](../decisions/0087-collecting-goals.md); the owner's decisions are in #3123), and
+the two screens that define them (#3125). The screens that *read* goals are the later issues of the
+milestone *Collecting goals*; add their rules here as they land.
 
 ## What it is
 
@@ -89,3 +90,36 @@ Ask once for a whole page of rows and index the answer.
   `thresholdKey`.
 
 Paused goals are left out of the first two unless `includePaused` is passed.
+
+
+## The two editors (#3125)
+
+- **Settings → Intake → *Condition priorities*** (`settings/condition-priorities-panel.tsx`, entry
+  key `condition-priorities`) and the **Goals** screen (`goals/`, sidebar *Goals* in Collection,
+  title *Collecting goals*). Both are the Settings list-beside-detail (`settings/list-detail.tsx`);
+  the Goals screen uses it outside Settings, wrapped in its own `LeaveGuardProvider`, with its own
+  *Add goal* button (`AddRowAction` portals into the Settings header and is not used there).
+- **A row is saved whole, through one hidden field.** The ranking and the goal's lines and ladder
+  are edited in state and travel as JSON in a named hidden input — that is how `DetailForm` measures
+  *unsaved*. The field carries a **canonical** value (`tiersForSaving`, `draftFingerprint`: no row
+  keys, sets in one order) so the same content never reads as a change.
+- **Every editing rule is a pure module**, tested without a screen: the tier moves in
+  `condition-preset-edits.ts` (the draft's line is *the count of tiers above it*; after the last
+  tier is the stored default, null), the goal draft and its reading into the stored shape in
+  `collecting-goal-draft.ts` (years and thresholds stay text until read), the rows' wording and the
+  delete notes in `collecting-goal-summaries.ts`. A screen draws; it does not restate a rule.
+- **Every drag has a button** (add, ×, move tier, merge with the tier above, step the line): the
+  tiers editor uses native drag and drop, which a keyboard and a touch screen do not have.
+- **The counters** are `getGoalScopeCounters` (`collecting-goal-reads.ts`), asked through
+  `getGoalScopeCountersAction` for the scope **as it stands in the editor**, saved or not: positions
+  (the goal's own `loadGoalPositions`), stamps in scope that answer no position (`loadAnswers` over
+  the in-scope stamps, asked `ASKED_AT_ONCE` at a time), and per line with years the stamps of its
+  area with no year. Only stamps that count towards a series are counted (#2470). Do not count a
+  scope any other way.
+- **Deleting says what goes with it.** A preset in use is refused before the click (`disabledHint`
+  naming the goals) and again by the server. The delete dialogs of an area, a condition and a
+  certificate status add `areaDeleteNote` / `conditionDeleteNote` / `certificateStatusDeleteNote`,
+  computed from `useCollectingGoals` / `useConditionPresets` (`shared/use-collecting-goals.ts`,
+  react-query keys `collectingGoalsKey` / `conditionPresetsKey` — invalidate both after a write to
+  either list: a goal's row names its preset and a preset's row counts its goals).
+- **The goal's checklist ticks never read the *Show specialised checklists* cookie** (ADR-0031 §11).

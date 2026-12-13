@@ -1,0 +1,276 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  draftFingerprint,
+  draftInput,
+  draftLadder,
+  draftScope,
+  goalDraft,
+  ladderDraft,
+  type GoalDraft,
+  type KeylessGoalDraft,
+} from "../../src/lib/collecting-goal-draft";
+import {
+  areaDeleteNote,
+  certificateStatusDeleteNote,
+  checklistKindsLabel,
+  conditionDeleteNote,
+  goalScopeSummary,
+  ladderSummary,
+  type SummarisedGoal,
+} from "../../src/lib/collecting-goal-summaries";
+
+// The goal editor's draft and the goals in words (#3125).
+
+const line = (over: Partial<GoalDraft["lines"][number]> = {}): GoalDraft["lines"][number] => ({
+  key: "k",
+  areaId: "pl",
+  years: "",
+  except: false,
+  kinds: null,
+  ...over,
+});
+
+const draft = (over: Partial<GoalDraft> = {}): GoalDraft => ({
+  presetId: null,
+  kinds: ["standard"],
+  lines: [line()],
+  ladder: [],
+  ...over,
+});
+
+describe("goalDraft", () => {
+  it("opens a new goal on Standard alone, with no preset, line or requirement", () => {
+    assert.deepEqual(goalDraft(null), { presetId: null, kinds: ["standard"], lines: [], ladder: [] });
+  });
+
+  it("writes a stored goal's years and thresholds as they are typed", () => {
+    const d = goalDraft({
+      presetId: "p1",
+      checklistKinds: ["standard", "specialised"],
+      lines: [
+        { id: "l1", areaId: "pl", yearFrom: 1918, yearTo: 1939, except: false, checklistKinds: null },
+        { id: "l2", areaId: "pl", yearFrom: 1928, yearTo: 1928, except: true, checklistKinds: null },
+        { id: "l3", areaId: "de", yearFrom: 1944, yearTo: null, except: false, checklistKinds: ["specialised"] },
+      ],
+      ladder: [
+        { minValue: 500, certificateStatusIds: ["g", "c"] },
+        { minValue: 1250.5, certificateStatusIds: ["c"] },
+      ],
+    });
+    assert.deepEqual(
+      d.lines.map((l) => [l.key, l.years, l.except, l.kinds]),
+      [
+        ["l1", "1918-1939", false, null],
+        ["l2", "1928", true, null],
+        ["l3", "1944-", false, ["specialised"]],
+      ]
+    );
+    assert.deepEqual(
+      d.ladder.map((s) => [s.minValue, s.certificateStatusIds]),
+      [
+        ["500", ["g", "c"]],
+        ["1250.50", ["c"]],
+      ]
+    );
+  });
+
+  it("copies another goal's requirements as fresh rows", () => {
+    const rows = ladderDraft([{ minValue: 100, certificateStatusIds: ["g"] }], "copied-1");
+    assert.deepEqual(rows, [{ key: "copied-1-0", minValue: "100", certificateStatusIds: ["g"] }]);
+  });
+});
+
+describe("draftScope", () => {
+  it("reads the years in the list filter's syntax", () => {
+    const read = draftScope(
+      draft({
+        kinds: ["specialised", "standard"],
+        lines: [
+          line({ years: "1918 – 1939" }),
+          line({ years: "1920s" }),
+          line({ years: "-1918", except: true, kinds: ["standard"] }),
+          line({ years: "", kinds: ["specialised"] }),
+        ],
+      })
+    );
+    assert.ok(read.ok);
+    assert.deepEqual(read.value.checklistKinds, ["standard", "specialised"]);
+    assert.deepEqual(read.value.lines, [
+      { areaId: "pl", yearFrom: 1918, yearTo: 1939, except: false, checklistKinds: null },
+      { areaId: "pl", yearFrom: 1920, yearTo: 1929, except: false, checklistKinds: null },
+      // An except line carries no checklist choice of its own.
+      { areaId: "pl", yearFrom: null, yearTo: 1918, except: true, checklistKinds: null },
+      { areaId: "pl", yearFrom: null, yearTo: null, except: false, checklistKinds: ["specialised"] },
+    ]);
+  });
+
+  it("refuses no kind of checklist, a line without an area, bad years, an empty own choice", () => {
+    const refused = (d: GoalDraft) => {
+      const read = draftScope(d);
+      assert.equal(read.ok, false);
+      return read.ok ? "" : read.message;
+    };
+    assert.match(refused(draft({ kinds: [] })), /at least one kind of checklist/);
+    assert.match(refused(draft({ lines: [line({ areaId: "" })] })), /Choose an area/);
+    assert.match(refused(draft({ lines: [line({ years: "none" })] })), /not a year or a span/);
+    assert.match(refused(draft({ lines: [line({ years: "abc" })] })), /not a year or a span/);
+    assert.match(refused(draft({ lines: [line({ kinds: [] })] })), /at least one kind/);
+  });
+
+  it("leaves an unfinished line out when the counters ask", () => {
+    const read = draftScope(draft({ lines: [line(), line({ areaId: "" })] }), { skipUnfinished: true });
+    assert.ok(read.ok);
+    assert.equal(read.value.lines.length, 1);
+  });
+});
+
+describe("draftLadder / draftInput", () => {
+  it("reads the thresholds, a comma for the decimal point included, and drops an empty row", () => {
+    const read = draftLadder(
+      draft({
+        ladder: [
+          { key: "a", minValue: "500", certificateStatusIds: ["g", "c"] },
+          { key: "b", minValue: "1250,50", certificateStatusIds: ["c"] },
+          { key: "c", minValue: " ", certificateStatusIds: [] },
+        ],
+      })
+    );
+    assert.ok(read.ok);
+    assert.deepEqual(read.value, [
+      { minValue: 500, certificateStatusIds: ["g", "c"] },
+      { minValue: 1250.5, certificateStatusIds: ["c"] },
+    ]);
+  });
+
+  it("refuses a row without its value or without a status", () => {
+    const noValue = draftLadder(draft({ ladder: [{ key: "a", minValue: "", certificateStatusIds: ["g"] }] }));
+    assert.equal(noValue.ok, false);
+    const noStatus = draftLadder(draft({ ladder: [{ key: "a", minValue: "10", certificateStatusIds: [] }] }));
+    assert.equal(noStatus.ok, false);
+    const negative = draftLadder(draft({ ladder: [{ key: "a", minValue: "-5", certificateStatusIds: ["g"] }] }));
+    assert.equal(negative.ok, false);
+  });
+
+  it("hands in the whole goal, the name trimmed", () => {
+    const read = draftInput("  Poland  ", draft({ presetId: "p1" }));
+    assert.ok(read.ok);
+    assert.deepEqual(read.value, {
+      name: "Poland",
+      presetId: "p1",
+      checklistKinds: ["standard"],
+      lines: [{ areaId: "pl", yearFrom: null, yearTo: null, except: false, checklistKinds: null }],
+      ladder: [],
+    });
+  });
+
+  it("reads back what the form carried", () => {
+    const d = draft({
+      kinds: ["specialised", "standard"],
+      lines: [line({ key: "x", years: " 1928 " })],
+      ladder: [{ key: "y", minValue: "10", certificateStatusIds: ["b", "a"] }],
+    });
+    const carried = JSON.parse(draftFingerprint(d)) as KeylessGoalDraft;
+    assert.deepEqual(carried, {
+      presetId: null,
+      kinds: ["standard", "specialised"],
+      lines: [{ areaId: "pl", years: "1928", except: false, kinds: null }],
+      ladder: [{ minValue: "10", certificateStatusIds: ["a", "b"] }],
+    });
+    assert.ok(draftInput("n", carried).ok);
+    // The row keys and the order statuses were ticked in are no change.
+    const same = draft({
+      kinds: ["standard", "specialised"],
+      lines: [line({ key: "other", years: "1928" })],
+      ladder: [{ key: "z", minValue: "10", certificateStatusIds: ["a", "b"] }],
+    });
+    assert.equal(draftFingerprint(same), draftFingerprint(d));
+  });
+});
+
+describe("the goals in words", () => {
+  const areaName = (id: string) => ({ pl: "Poland", de: "Germany" })[id] ?? "—";
+  const statusName = (id: string) => ({ g: "Guarantee", c: "Photo certificate" })[id] ?? "—";
+  const amount = (v: number) => `${v} PLN`;
+
+  const goal: SummarisedGoal = {
+    name: "Poland",
+    checklistKinds: ["standard"],
+    lines: [
+      { areaId: "pl", yearFrom: 1918, yearTo: 1939, except: false, checklistKinds: null },
+      { areaId: "pl", yearFrom: 1928, yearTo: 1928, except: true, checklistKinds: null },
+      { areaId: "de", yearFrom: null, yearTo: null, except: false, checklistKinds: ["specialised"] },
+      { areaId: "pl", yearFrom: 1944, yearTo: null, except: false, checklistKinds: null },
+    ],
+    ladder: [
+      { minValue: 500, certificateStatusIds: ["g", "c"] },
+      { minValue: 2000, certificateStatusIds: ["c"] },
+    ],
+  };
+
+  it("names the kinds of checklist", () => {
+    assert.equal(checklistKindsLabel(["standard"]), "Standard");
+    assert.equal(checklistKindsLabel(["specialised"]), "Specialised");
+    assert.equal(checklistKindsLabel(["specialised", "standard"]), "Standard and specialised");
+  });
+
+  it("writes the scope, the except lines last", () => {
+    assert.equal(
+      goalScopeSummary(goal, areaName),
+      "Poland 1918–1939; Germany, all years (specialised); Poland 1944 onwards; except Poland 1928"
+    );
+    assert.equal(goalScopeSummary({ lines: [] }, areaName), "No scope yet");
+  });
+
+  it("writes the certificate requirements", () => {
+    assert.equal(
+      ladderSummary(goal.ladder, statusName, amount),
+      "from 500 PLN: Guarantee or Photo certificate; from 2000 PLN: Photo certificate"
+    );
+    assert.equal(ladderSummary([], statusName, amount), "No certificate requirements");
+  });
+
+  it("says which scope lines go with an area", () => {
+    const other: SummarisedGoal = { ...goal, name: "Germany", lines: [goal.lines[2]] };
+    assert.equal(
+      areaDeleteNote([goal, other], "pl"),
+      "3 scope lines of the goal “Poland” name this area and are deleted with it."
+    );
+    assert.equal(
+      areaDeleteNote([goal, other], "de"),
+      "1 scope line of the goal “Poland” and 1 scope line of the goal “Germany” name this area and are deleted with it."
+    );
+    assert.equal(areaDeleteNote([other], "de"), "1 scope line of the goal “Germany” names this area and is deleted with it.");
+    assert.equal(areaDeleteNote([goal], "fr"), null);
+  });
+
+  it("says which preset tiers lose a condition", () => {
+    const presets = [
+      { name: "Mint first", tiers: [["mnh"], ["mh", "mng"]] },
+      { name: "Used", tiers: [["u"]] },
+      { name: "Any", tiers: [["mnh", "mh"], ["u"]] },
+    ];
+    assert.equal(
+      conditionDeleteNote(presets, "mh"),
+      "It is ranked in the condition priorities “Mint first” (tier 2) and “Any” (tier 1) and is removed from those tiers."
+    );
+    assert.equal(
+      conditionDeleteNote(presets, "mng"),
+      "It is ranked in the condition priorities “Mint first” (tier 2) and is removed from that tier."
+    );
+    assert.equal(conditionDeleteNote(presets, "cto"), null);
+  });
+
+  it("says which certificate requirements ask for a status", () => {
+    const other: SummarisedGoal = { ...goal, name: "Germany", ladder: [{ minValue: 100, certificateStatusIds: ["c"] }] };
+    assert.equal(
+      certificateStatusDeleteNote([goal, other], "c", amount),
+      "The certificate requirements of the goals “Poland” (from 500 PLN and 2000 PLN) and “Germany” (from 100 PLN) ask for it; those rows are deleted with it."
+    );
+    assert.equal(
+      certificateStatusDeleteNote([goal], "g", amount),
+      "The certificate requirements of the goal “Poland” (from 500 PLN) ask for it; those rows are deleted with it."
+    );
+    assert.equal(certificateStatusDeleteNote([goal], "x", amount), null);
+  });
+});

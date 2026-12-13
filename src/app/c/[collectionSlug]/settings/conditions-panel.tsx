@@ -14,6 +14,8 @@ import type { StampConditionData } from "@/lib/conditions";
 import { languageLabel } from "@/lib/languages";
 import { TagColorPicker } from "@/app/c/[collectionSlug]/shared/tag-color-picker";
 import { nextTagColor, tagColorTokens, type TagColor } from "@/lib/tag-colors";
+import { conditionDeleteNote } from "@/lib/collecting-goal-summaries";
+import { useConditionPresets } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import {
   AddRowAction,
@@ -65,6 +67,8 @@ export function ConditionsPanel({
     void queryClient.invalidateQueries({ queryKey: ["conditions", collectionId] });
     router.refresh();
   }
+
+  const { data: presets } = useConditionPresets(collectionId);
 
   const list = useReorderable(
     initialConditions,
@@ -123,7 +127,9 @@ export function ConditionsPanel({
                       title: "Delete condition",
                       message: (
                         <>
-                          Delete condition <strong>{current.name}</strong>? This cannot be undone.
+                          Delete condition <strong>{current.name}</strong>?{" "}
+                          {/* The preset tiers that go with it, said before the delete (#3125). */}
+                          {conditionDeleteNote(presets ?? [], current.id)} This cannot be undone.
                         </>
                       ),
                       run: () => deleteStampConditionAction(current.id),

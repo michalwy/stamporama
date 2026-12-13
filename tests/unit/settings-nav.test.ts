@@ -67,7 +67,7 @@ describe("settings navigation (#1469)", () => {
           "Direct",
         ],
       ],
-      ["Intake", ["Acceptance profiles", "Bid recommendation", "Auction reminder"]],
+      ["Intake", ["Acceptance profiles", "Condition priorities", "Bid recommendation", "Auction reminder"]],
       ["Partners", ["Colnect"]],
       ["System", ["Assistant & API", "Email"]],
     ]);

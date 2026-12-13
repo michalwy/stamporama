@@ -1,0 +1,103 @@
+# Collecting goals and condition priorities
+
+A **collecting goal** says what you collect and to what standard: a part of the catalogue — say,
+*Poland 1918–1939* — the conditions you want it in and in what order of preference, and from what
+value a copy needs a certificate. A goal is a rule, not a list you maintain: nothing is assigned to
+it and nothing has to be closed. What it says about a stamp is worked out from the copies you hold
+each time it is read, so an edit applies at once and one copy can serve several goals.
+
+Goals are defined in two places:
+
+- **Settings → Intake → Condition priorities** holds the orders of preference among the conditions.
+- **Collection → Goals** (the screen's title is **Collecting goals**) holds the goals themselves.
+
+Defining a goal does not change any stamp, copy or want. A collection with no goal works exactly as
+before.
+
+## Condition priorities
+
+A set of condition priorities is a named order of preference that a goal can use — *Mint first*,
+*Used only*. Several goals can share one. The page is a list of your sets beside the selected one;
+**Add priorities** starts a new one, and a row can be dragged to change the order sets are offered
+in.
+
+In a set, the collection's conditions are arranged in **tiers**, best first:
+
+- Drag a condition from **Left out** onto the list — between two tiers to give it a tier of its own,
+  or onto a tier to give it **equal standing** with the conditions already there. A tier can hold
+  several conditions: neither is better than the other.
+- Drag a condition back to **Left out**, or press its **×**, to take it off the list. A copy in a
+  condition that is left out does not count for a goal that uses the set.
+- Each tier has buttons to move it up or down and to **merge it with the tier above**.
+- The **Good enough** line is dragged between tiers, or stepped with its arrows. A copy in a tier
+  above the line is good enough. A copy in a tier below it still counts as held, but the goal keeps
+  looking for a better one. On a new set the line stands after the last tier, so every condition on
+  the list is good enough; it stays after the last tier as you add tiers, until you move it.
+
+Everything that is dragged also has a button, so the editor works from the keyboard and on a touch
+screen. Conditions marked **Price column only** are never offered: no copy is ever in one.
+
+A set that a goal uses **cannot be deleted** — the Delete button says which goals use it. Choose
+other priorities on those goals first. Editing a set changes what every goal that uses it reads,
+straight away.
+
+## The Goals screen
+
+The list shows each goal with its condition priorities, the kinds of checklist it counts, its scope
+and its certificate requirements in words, and **Paused** on a goal that is paused. Drag a row to
+change the order goals are listed in. **Add goal** starts a new one.
+
+With a goal selected:
+
+- **Pause** keeps the goal and silences it: it says nothing on any other screen until you press
+  **Resume**. Pausing takes effect at once, without Save.
+- **Delete** removes the goal with its scope lines and certificate requirements. No stamp or copy
+  changes.
+
+### The goal editor
+
+- **Name.**
+- **Condition priorities** — one of your sets, or **Collected, no condition preference**: every
+  condition counts alike and no copy is ever *below the line*.
+- **Checklists** — **Standard**, **Specialised** or both; at least one, and Standard alone on a new
+  goal. The goal's positions are the stamps these checklists name. This is the goal's own setting:
+  it does not follow the **Show specialised checklists** switch.
+- **Scope** — one or more lines. A line is an **area**, which covers every area under it, and
+  optionally **years** written the way the lists' year filter takes them: a year (`1928`), a decade
+  (`1920s`) or a span with either end open (`1918-1939`, `1944-`, `-1918`). Leave the years empty
+  for all years. A stamp belongs to the goal when it is inside at least one line and inside no
+  **Except** line; the order of the lines means nothing. A line can count other checklists than the
+  goal does: press **Checklists: as the goal. Change for this line…** and tick its own; **As the
+  goal** puts it back.
+- **Certificate requirements** — rows of *from a value, one of these certificate statuses*. The
+  value is the stamp's catalogue value in the copy's condition, without a certificate, in the
+  collection's base currency. Several statuses on one row mean any of them. A status asked for from
+  a higher value also satisfies the rows below it. Below the lowest value nothing is required, and a
+  stamp with no catalogue value is *not checked* rather than failed.
+- **Copy requirements from another goal** replaces the rows with another goal's; they are yours to
+  change afterwards, and nothing is saved until you press Save.
+
+### What the editor tells you about the scope
+
+Under the scope the editor counts what the lines, as they stand in the editor, would make — before
+you save:
+
+- **Positions** — how many stamps the goal consists of: the stamps in scope that a counted
+  checklist names. A variant under a listed stamp is not a position of its own; a copy of it fills
+  the listed stamp's position, as on the Completeness screen.
+- **Stamps named on no counted checklist** — stamps that are in scope but are no part of the goal,
+  because no checklist of a counted kind names them or a stamp they are a variant of. It is how a gap
+  in the checklists shows. The figure is given for the goal and under each line; the line's figure
+  opens the **Stamps** list on that line's area and years. (The Stamps list has no filter for *on no
+  checklist* yet, so the list shows the whole area and years.)
+- **Stamps with no year** — under a line that names years: how many stamps of its area have no year
+  and therefore fall outside the line.
+
+## Deleting what a goal names
+
+- Deleting an **area** deletes the scope lines that name it; the confirmation says which goals lose
+  how many lines.
+- Deleting a **condition** takes it out of the tiers it stands in; the confirmation names the sets
+  and the tiers.
+- Deleting a **certificate status** deletes the requirement rows that ask for it; the confirmation
+  names the goals and the values.
