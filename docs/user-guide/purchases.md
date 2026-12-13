@@ -2584,7 +2584,8 @@ a **Variant prices** section with a price field for each variant, right there in
   copy of the main type, so the stamp gets a row of its own, labelled **main type**, for the main
   type's price, above a row labelled **unsettled** for a copy not yet settled between the main type
   and its variants. The heading then shows the **main type's price** (plainly, never a `≈` rollup)
-  and counts the main type with the variants, for example *0.50 PLN · all 2 types priced*. The same
+  and counts the main type with the variants, for example *0.50 PLN · all 2 types priced*. The
+  cursor starts in the main type's field. The same
   **main type** row appears under such a stamp's row in a run of tiles identified as a set, and in
   the full grid.
 - The same applies when several tiles are identified as one stamp. A stamp without variants keeps

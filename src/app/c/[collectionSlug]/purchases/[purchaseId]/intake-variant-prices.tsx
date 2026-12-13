@@ -350,7 +350,12 @@ export const IntakeVariantPricesSection = forwardRef<
   const rows = grid?.rows ?? [];
   /** The umbrella's own row when it can also be the main type (#2873) — drawn, with a field. */
   const mainTypeRow = rows.find((r) => r.stampId === stampId && r.mainType) ?? null;
-  const firstEditable = rows.find((r) => r.identified)?.stampId ?? null;
+  /** The rows drawn: the umbrella itself is not one (#2894) — its value is the heading's — unless it
+   *  can also be the main type, whose price is typed on it (#3202). */
+  const drawnRows = rows.filter((row) => row.stampId !== stampId || row.mainType);
+  /** Where the focus claim lands: the first field **drawn**. Taken over every row, it named the
+   *  main-type umbrella's own row while that row was not drawn, so the claim found no field (#3202). */
+  const firstEditable = drawnRows.find((r) => r.identified)?.stampId ?? null;
   const cellErrors = axes
     ? rows.flatMap((r) => {
         const message = errors.get(keyOf(r.stampId, axes));
@@ -474,9 +479,7 @@ export const IntakeVariantPricesSection = forwardRef<
             <div style={SCROLL_BOX}>
               <table style={{ borderCollapse: "collapse", width: "100%", fontSize: "0.8125rem" }}>
                 <tbody>
-                  {/* The umbrella itself is not a row (#2894): its value is the heading's —
-                      unless it can also be the main type, whose price is typed on it (#3202). */}
-                  {rows.filter((row) => row.stampId !== stampId || row.mainType).map((row) => {
+                  {drawnRows.map((row) => {
                     const key = axes ? keyOf(row.stampId, axes) : "";
                     const value = values.get(key) ?? "";
                     return (
