@@ -167,6 +167,8 @@ export interface ConditionPriorityVocabularyEntry extends VocabularyEntry {
 
 /** One line of a goal's scope: an area with everything under it, optionally a span of years. */
 export interface CollectingGoalScopeLine {
+  /** The line's id — what `get_completeness_report` takes to count one line of the goal. */
+  readonly lineId?: string;
   /** Joins to `areas`; the name beside it is not unique across the tree. */
   readonly areaId: string;
   readonly area: string;

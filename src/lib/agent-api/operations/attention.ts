@@ -3,17 +3,11 @@ import { getActionItems } from "../../action-items";
 import { getProfitAndLoss } from "../../profit-and-loss";
 import { PERIOD_GRANULARITIES, isPeriodGranularity } from "../../profit-and-loss-rules";
 import { getCompletenessReport } from "../../completeness-screen";
-import {
-  COMPLETENESS_DISPOSITION_CHIPS,
-  completenessPercent,
-  type CompletenessDispositionChip,
-} from "../../completeness-screen-rules";
-import { areaSubtreeIds } from "../../areas";
+import { completenessPercent } from "../../completeness-screen-rules";
 import { invalidRequest } from "../errors";
 import { listResponse, parseListWindow } from "../list";
 import type { ListResponse } from "../list";
-import { optionalInteger, optionalString, stringList } from "../params";
-import { resolveVocabularyValue, resolveVocabularyValues } from "../vocabulary";
+import { optionalInteger, optionalString, requiredString } from "../params";
 import {
   ACTION_ITEMS_DEFAULT_ROWS,
   ACTION_ITEMS_MAX_ROWS,
@@ -21,7 +15,6 @@ import {
   completenessSummary,
   incompleteChecklist,
   profitAndLoss,
-  readCompletenessYear,
   readIsoDay,
 } from "../attention-reads";
 import type {
@@ -31,9 +24,8 @@ import type {
   AgentProfitAndLoss,
 } from "../attention-reads";
 import type { Operation, OperationContext, ParsedParams } from "../types";
-import { readCollectionVocabulary } from "./vocabulary";
 import { collectionPath, loadCollectionHeader } from "./reads-shared";
-import { INCLUDE_SPECIALISED_PARAMETER, includeSpecialisedParam } from "./checklist-type-params";
+import { resolveGoal } from "./goals";
 
 // What needs the collector's attention (#2982) — three reads, each its screen's own:
 //
@@ -41,11 +33,11 @@ import { INCLUDE_SPECIALISED_PARAMETER, includeSpecialisedParam } from "./checkl
 // | --- | --- |
 // | `get_action_items` | the notification centre's bell and panel (`getActionItems`, #367) |
 // | `get_profit_and_loss` | Sales → Profit and loss (`getProfitAndLoss`, #1305) |
-// | `get_completeness_report` | the Completeness screen (`getCompletenessReport`, #2266) |
+// | `get_completeness_report` | the Completeness screen — a collecting goal's (`getCompletenessReport`, #3146) |
 //
 // **All three declare `writes: false`** and nothing here computes a figure: the agent and the screen
 // read one function each, so they cannot disagree about what is waiting, what a month made or how
-// complete an area is. A sale's follow-up state (the buyer's link, packing, shipping) is `get_sale`'s,
+// complete a goal is. A sale's follow-up state (the buyer's link, packing, shipping) is `get_sale`'s,
 // not a fourth operation here — it is a fact about one sale, and `get_sale` is where an agent reads one.
 
 // ── get_action_items ─────────────────────────────────────────────────────────
@@ -147,44 +139,51 @@ export const getProfitAndLossOperation: Operation = {
 
 // ── get_completeness_report ──────────────────────────────────────────────────
 
+/** The answer: the goal (and line) counted, its figures, and its incomplete checklists. */
+export interface AgentCompletenessResponse extends ListResponse<AgentIncompleteChecklist> {
+  /** Absent only in a collection with no goals, whose answer is an empty list. */
+  readonly goalId?: string;
+  readonly goal?: string;
+  readonly paused?: true;
+  /** The line counted; absent for the whole goal. */
+  readonly line?: { readonly lineId: string; readonly areaId: string; readonly yearFrom?: number; readonly yearTo?: number };
+  readonly summary?: AgentCompletenessSummary;
+}
+
 export async function readCompletenessReport(
   context: OperationContext,
   params: ParsedParams
-): Promise<ListResponse<AgentIncompleteChecklist> & { summary: AgentCompletenessSummary }> {
+): Promise<AgentCompletenessResponse> {
   const window = parseListWindow(params);
-  const vocabulary = await readCollectionVocabulary(context);
-  const area = optionalString(params, "area");
-  const conditions = stringList(params, "conditions");
-  const chips = stringList(params, "dispositions") as readonly CompletenessDispositionChip[];
+  const goal = await resolveGoal(context, requiredString(params, "goal"));
+  // No goals at all: nothing is counted, which is the true answer rather than a refusal (#3132).
+  if (!goal) return listResponse([], 0, window);
+  const lineId = optionalString(params, "line");
   const report = await getCompletenessReport(context.ownerId, context.collectionId, {
-    ...(area !== null
-      ? {
-          areaIds: await areaSubtreeIds(
-            context.collectionId,
-            resolveVocabularyValue(area, vocabulary.areas, {
-              vocabulary: "area",
-              parameter: "area",
-            })
-          ),
-        }
-      : {}),
-    ...readCompletenessYear(optionalString(params, "year")),
-    conditionIds: [
-      ...resolveVocabularyValues(conditions, vocabulary.conditions, {
-        vocabulary: "condition",
-        parameter: "conditions",
-      }),
-    ],
-    // The parser has refused anything outside `values`; none sent is every chip, the screen's default.
-    dispositions:
-      chips.length > 0
-        ? COMPLETENESS_DISPOSITION_CHIPS.filter((c) => chips.includes(c))
-        : [...COMPLETENESS_DISPOSITION_CHIPS],
-    includeSpecialised: includeSpecialisedParam(params),
+    goalId: goal.id,
+    lineId,
   });
+  if (!report) {
+    throw invalidRequest(
+      `"line" is "${lineId}", which is not a line of the goal "${goal.name}". Send a \`lineId\` from that goal's \`scope\` in \`get_collection_vocabulary\` (an except line is not counted), or leave it out for the whole goal.`
+    );
+  }
   const page = report.incomplete.slice(window.offset, window.offset + window.limit);
   return {
-    summary: completenessSummary(report.summary, completenessPercent(report.summary.held, report.summary.total)),
+    goalId: report.goal.id,
+    goal: report.goal.name,
+    ...(report.goal.paused ? { paused: true as const } : {}),
+    ...(report.line
+      ? {
+          line: {
+            lineId: report.line.id,
+            areaId: report.line.areaId,
+            ...(report.line.yearFrom !== null ? { yearFrom: report.line.yearFrom } : {}),
+            ...(report.line.yearTo !== null ? { yearTo: report.line.yearTo } : {}),
+          },
+        }
+      : {}),
+    summary: completenessSummary(report.summary, completenessPercent(report.summary.held, report.summary.positions)),
     ...listResponse(page.map(incompleteChecklist), report.incomplete.length, window),
   };
 }
@@ -194,47 +193,30 @@ export const getCompletenessReportOperation: Operation = {
   method: "GET",
   path: "/completeness",
   description:
-    "How complete a part of the collection is, as the Completeness screen shows it: over every checklist of the issues in an area and span of years, how many stamps are held, how many checklists are complete, and the incomplete ones closest to complete first — the sets worth finishing. A copy counts through the variant tree, as everywhere in the app; narrow which copies count by condition and by disposition. What one checklist is missing, stamp by stamp, is `find_checklist_gaps` on its issue.",
+    "How complete a collecting goal is, as the Completeness screen shows it — completeness exists only for the collector's goals, or one line of a goal; an area no goal covers has none. Counted by the goal's own rules, the same reading as the goal board and `list_goal_positions`: how many of the goal's positions are held (anything but `missing`), the four statuses, how many of the checklists it counts are complete, and the incomplete ones closest to complete first — the sets worth finishing. The goal's condition priorities and certificate ladder decide what fills a position; which stamps are missing is `list_goal_positions` with `status=missing`.",
   writes: false,
   parameters: [
     {
-      name: "area",
+      name: "goal",
+      in: "query",
+      type: "string",
+      required: true,
+      description:
+        "The goal to count — its name or id from `collectingGoals` in `get_collection_vocabulary`. A paused goal answers too.",
+    },
+    {
+      name: "line",
       in: "query",
       type: "string",
       required: false,
       description:
-        "The collecting area, with every area nested under it, by name from `get_collection_vocabulary` or id. Left out, every area.",
+        "One line of the goal to count alone — a `lineId` from the goal's `scope` in `get_collection_vocabulary` (not an except line). Left out, the whole goal.",
     },
-    {
-      name: "year",
-      in: "query",
-      type: "string",
-      required: false,
-      description:
-        "The issues' year: one year (1951), `none` for issues with no year, a decade (1950s) or a span (1950-1955, 1950-, -1918). Left out, every year.",
-    },
-    {
-      name: "conditions",
-      in: "query",
-      type: "string[]",
-      required: false,
-      description: "Count only copies in these grades, by name, abbreviation (`MNH`) or id. Left out, every grade.",
-    },
-    {
-      name: "dispositions",
-      in: "query",
-      type: "string[]",
-      required: false,
-      values: COMPLETENESS_DISPOSITION_CHIPS,
-      description:
-        "Count only copies marked with one of these: `in-collection`, `for-sale`, `for-trade`, or `none` for copies with no mark. Left out, every copy held.",
-    },
-    INCLUDE_SPECIALISED_PARAMETER,
   ],
   result: {
     kind: "list",
     description:
-      "`summary`: `held` and `total` — stamps, summed over the checklists, so a stamp on two counts on each — `percent`, rounded down so it never reads complete early (null with nothing to count), `completeChecklists` and `checklists`. `items` are the incomplete checklists, closest to complete first: the checklist and its `type`, its issue, `held`, `required` and `missing`. Only an issue's own checklists are read; one spanning issues has no area or year.",
+      "`goal` and `goalId` (absent, with an empty list, in a collection with no goals), `paused: true` for a paused goal, `line` when one line was counted. `summary`: `positions` — the goal's stamps, each once — `held`, `percent` (rounded down so it never reads complete early; null with nothing to count), `statuses` (`fine`, `below_line`, `without_certificate`, `missing`), `completeChecklists` and `checklists`. `items` are the incomplete checklists the goal counts, closest to complete first: the checklist and its `type`, its issue (absent for a checklist spanning issues), and the goal's positions on it — `held`, `required`, `missing`.",
   },
   handler: async (context, params) => readCompletenessReport(context, params),
 };

@@ -48,7 +48,7 @@ import {
   getStackGoalBests,
   moveCopyToCollection,
 } from "../../src/lib/collecting-goal-worklists";
-import { getCompletenessReport } from "../../src/lib/completeness-screen";
+import { getChecklistMissingStamps, getCompletenessReport } from "../../src/lib/completeness-screen";
 import { conditionRecordUses } from "../../src/lib/conditions";
 import { createItem, disposeItem, filterItemIds } from "../../src/lib/items";
 import { countIssues, listIssueIds } from "../../src/lib/issues";
@@ -548,13 +548,6 @@ describe("collecting goals — the reads (#3124)", () => {
   let listStandard: string, listSpecialised: string, listLater: string, listGerman: string;
   let copy226y: string, copy227: string;
 
-  const reportInCollection = () =>
-    getCompletenessReport(userId, d.collectionId, {
-      conditionIds: [],
-      dispositions: ["in-collection"],
-      includeSpecialised: true,
-    });
-
   before(async () => {
     userId = await seedUser("reads");
     // The base currency is not the catalogue's: a threshold is compared in the collection's own.
@@ -784,8 +777,8 @@ describe("collecting goals — the reads (#3124)", () => {
     assert.deepEqual(reading.positions.find((p) => p.stampId === s226)?.copies.map((c) => c.itemId), [copy226y]);
     assert.deepEqual(reading.positions.find((p) => p.stampId === s226y)?.copies.map((c) => c.itemId), [copy226y]);
 
-    // Checklist by checklist, what the goal reads is what the Completeness screen counts for copies
-    // in the collection.
+    // Checklist by checklist, what the goal reads is what the Completeness screen counts — it is
+    // the goal's completeness (#3146).
     const required = new Map<string, number>();
     const owned = new Map<string, number>();
     for (const position of reading.positions) {
@@ -794,10 +787,13 @@ describe("collecting goals — the reads (#3124)", () => {
         if (position.status !== "missing") owned.set(checklistId, (owned.get(checklistId) ?? 0) + 1);
       }
     }
-    const { summary, incomplete } = await reportInCollection();
+    const report = await getCompletenessReport(userId, d.collectionId, { goalId });
+    assert.ok(report);
+    const { summary, incomplete } = report;
     assert.equal(summary.checklists, required.size);
-    assert.equal(summary.total, [...required.values()].reduce((a, b) => a + b, 0));
-    assert.equal(summary.held, [...owned.values()].reduce((a, b) => a + b, 0));
+    // Each position once in the summary, however many checklists name it.
+    assert.equal(summary.positions, reading.positions.length);
+    assert.equal(summary.held, reading.positions.filter((p) => p.status !== "missing").length);
     assert.deepEqual(
       incomplete.map((c) => [c.checklistId, c.owned, c.requiredCount]).sort(),
       [
@@ -1550,61 +1546,58 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     );
   });
 
-  it("narrows Completeness to the goal's checklists and positions, whatever the specialised switch", async () => {
-    const report = (status: GoalFilterStatus, conditionIds: string[] = []) =>
-      getCompletenessReport(userId, d.collectionId, {
-        conditionIds,
-        dispositions: ["in-collection"],
-        // Off: under a goal its own kinds decide, and the specialised list is still counted.
-        includeSpecialised: false,
-        goal: { goalId, status },
-      });
+  it("counts Completeness for the goal only, by its own rules, whole or by line (#3146)", async () => {
     const reading = await readGoal(userId, goalId);
-
-    // Every position once per checklist naming it: four on the basic list, one on the papers, one later.
-    const any = await report("any");
-    assert.equal(any.summary.checklists, 3);
-    assert.equal(any.summary.total, reading.positions.reduce((n, p) => n + p.checklistIds.length, 0));
-    assert.equal(any.summary.total, 6);
-    // Which copies count stays the screen's own choice: with every condition the first day cover
-    // on 3 is held here, though the goal's list leaves it out.
-    assert.equal(any.summary.held, 5);
-    assert.deepEqual(
-      any.incomplete.map((c) => [c.checklistId, c.owned, c.requiredCount]),
-      [[basicB, 0, 1]]
+    const report = await getCompletenessReport(userId, d.collectionId, { goalId });
+    assert.ok(report);
+    assert.equal(report.goal.id, goalId);
+    assert.equal(report.line, null);
+    // The board's figures, by construction.
+    const board = (await getGoalBoard(userId, d.collectionId)).find((row) => row.goalId === goalId);
+    assert.ok(board);
+    assert.equal(report.summary.positions, board.positions);
+    assert.deepEqual(report.summary.statuses, board.counts);
+    assert.equal(report.summary.positions, reading.positions.length);
+    assert.equal(
+      report.summary.held,
+      reading.positions.filter((p) => p.status !== "missing").length
     );
-
-    // Counting the conditions the goal counts, what Completeness does not hold is the goal's missing.
-    const listed = [d.mnh, d.mh, d.used];
-    const counted = await report("any", listed);
-    const missing = reading.positions.filter((p) => p.status === "missing");
-    assert.equal(counted.summary.total - counted.summary.held, missing.length);
+    // The first day cover on 3 is held, but the goal's list leaves its condition out: missing here.
+    assert.equal(report.summary.statuses.missing, 2);
     assert.deepEqual(
-      counted.incomplete.map((c) => [c.checklistId, c.owned, c.requiredCount]).sort(),
+      report.incomplete.map((c) => [c.checklistId, c.owned, c.requiredCount]).sort(),
       [
         [basicA, 3, 4],
         [basicB, 0, 1],
       ].sort()
     );
+    // The missing stamps of one checklist: the goal's missing positions on it, by catalogue number.
+    const missingOnB = await getChecklistMissingStamps(userId, d.collectionId, basicB, { goalId });
+    assert.equal(missingOnB.length, 1);
+    assert.deepEqual(await getChecklistMissingStamps(userId, d.collectionId, papers, { goalId }), []);
 
-    // Under a status only its positions are counted.
-    const onlyMissing = await report("missing", listed);
-    assert.equal(onlyMissing.summary.total, 2);
-    assert.equal(onlyMissing.summary.held, 0);
-    assert.deepEqual(onlyMissing.incomplete.map((c) => c.checklistId).sort(), [basicA, basicB].sort());
-    const onlyFine = await report("fine", listed);
-    assert.equal(onlyFine.summary.total, 2);
-    assert.equal(onlyFine.summary.held, 2);
-    assert.deepEqual(onlyFine.incomplete, []);
-
-    // Without the filter the screen is what it was: the specialised switch decides again.
-    const plain = await getCompletenessReport(userId, d.collectionId, {
-      conditionIds: [],
-      dispositions: ["in-collection"],
-      includeSpecialised: false,
-    });
-    assert.equal(plain.summary.checklists, 3);
-    assert.equal(plain.summary.total, 6);
+    // One line of the goal: only the positions it holds.
+    const goal = (await listCollectingGoals(userId, d.collectionId)).find((g) => g.id === goalId)!;
+    const own = goal.lines.filter((l) => !l.except);
+    for (const line of own) {
+      const byLine = await getCompletenessReport(userId, d.collectionId, { goalId, lineId: line.id });
+      assert.ok(byLine);
+      assert.equal(byLine.line?.id, line.id);
+      assert.ok(byLine.summary.positions <= report.summary.positions);
+    }
+    // An except line, a line of nothing, a goal of nothing: no report.
+    for (const line of goal.lines.filter((l) => l.except)) {
+      assert.equal(await getCompletenessReport(userId, d.collectionId, { goalId, lineId: line.id }), null);
+    }
+    assert.equal(await getCompletenessReport(userId, d.collectionId, { goalId, lineId: "nope" }), null);
+    assert.equal(await getCompletenessReport(userId, d.collectionId, { goalId: "nope" }), null);
+    // Another collector's goal is not read.
+    const stranger = await seedUser("completeness-stranger");
+    try {
+      await assert.rejects(getCompletenessReport(stranger, d.collectionId, { goalId }), DENIED);
+    } finally {
+      await cleanupUser(stranger);
+    }
   });
 
   it("marks each stamp on screen in one read: status, the copy serving, the tier, what would be better, the certificate", async () => {

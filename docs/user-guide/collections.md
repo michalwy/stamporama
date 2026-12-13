@@ -1035,21 +1035,38 @@ A checklist spanning issues is also offered when a ticked run of scan tiles is i
 
 ## Completeness
 
-**Completeness**, in the **Collection** section of the sidebar, says how complete any part of the catalogue is — *Poland 1945–1960*, *Germany in the fifties*, everything — counting only the copies you choose: *how complete is Poland 1945–1960 in MNH, counting only the copies kept in the collection?* It is the question behind deciding what to buy and what to keep back from sale, which the [Overview](overview.md)'s *Coverage by area* tile, fixed to its areas and every copy held, cannot ask.
+**Completeness**, in the **Collection** section of the sidebar, says how complete one of your
+[collecting goals](collecting-goals.md) is — *how much of Poland 1918–1939, to my standard, do I
+hold?* Completeness exists only for goals: an area that no goal covers has none, because without a
+goal nothing says what you are collecting there or to what standard. With no goal yet, the screen
+says so and links to **Goals**.
 
-- **The part of the catalogue** is chosen in the **Area** and **Year** columns on the left — the same columns, and the same selection, as on the Issues, Stamps and Copies lists, so arriving from one of them shows the area you were on, and a [range of years](#filtering-the-issues-stamps-and-copies-lists) works here as there. What is measured is the checklists of the issues filed there in those years; a checklist [spanning several issues](#checklists-that-span-several-issues) belongs to no area or year and is not counted here. The columns count issues, as on the Issues list.
-- **Condition** — pick one or several. Only copies in one of them count. *Every condition* is the default.
-- **Disposition** — four chips: **In collection**, **For sale**, **For trade**, and **None** for a copy with no disposition yet. A copy counts when it carries **any** chip that is switched on, so a copy both kept and for sale counts with either chip on. All four are on to begin with; one always stays on.
-- **Show specialised checklists** — as everywhere, only [standard checklists](#standard-and-specialised-checklists) are counted until this is on.
-- **Goal** — once you have [collecting goals](collecting-goals.md), the top of the Area column lets you narrow the screen to one goal: only the checklists that goal counts, and on them only its stamps — all of them, or those missing, below the line, without the required certificate or fine. The goal's own choice of basic and specialised checklists is used then, whatever the switch above says. See *Narrowing a list to a goal* in [Collecting goals](collecting-goals.md).
+- **Goal** — pick one of your goals; the first is shown to begin with. A paused goal can be picked
+  too.
+- **Line** — for a goal of several scope lines, the whole goal or one of its lines (*Poland
+  1918–1939*); an *except* line is not offered, as it is not a part of the goal.
 
-Condition and disposition are remembered for this screen in each collection and kept in the page address, so a view can be bookmarked or shared.
+The choice is kept in the page address, so a view can be bookmarked or shared.
 
-**The summary** gives two figures for what is chosen: **Stamps held** — the stamps you hold over the stamps on the checklists, with the percentage (rounded down, so it reads 100% only when nothing is missing) — and **Complete checklists**, those held whole over all of them. A stamp on two checklists counts on each, as on the Overview: each checklist is a goal of its own.
+**Everything is counted by the goal's own rules** — the stamps its counted checklists name in its
+scope are its positions, and a position is **held** when a copy in the collection fills it: a copy in
+a condition the goal's priorities leave out does not, and copies for sale or on their way do not. It
+is the same reading as the goal board on the Goals screen, so the figures agree with it.
 
-**Incomplete checklists** lists every checklist under the chosen area and years that is still missing something, **closest to complete first** — *11/12* before *1/2*, and of two at the same share, the one with fewer stamps missing. Each row names the issue and the checklist, the issue's year, stamps held over stamps on it and how many are missing; the issue's name opens its page. Open a row with its arrow to see the **missing stamps** by catalogue number, in the checklist's own order — under the same conditions and dispositions.
+**The summary** gives **Positions held** — held over all the goal's positions, each stamp once
+however many checklists name it, with the percentage (rounded down, so it reads 100% only when
+nothing is missing) — and **Complete checklists**, those of the goal's checklists held whole. Below
+them, the board's four figures: *fine*, *below the line*, *without the required certificate* and
+*missing*; for the whole goal each opens the Stamps list narrowed to those stamps.
 
-Completeness is read as everywhere else: a copy of a variant counts for the stamp it is a variant of, and copies sold, given away in a trade, disposed of, or never delivered or damaged on the way do not count. Copies still on their way that you have bought do count, as they do on the Issues list. **With every condition and every disposition chip on, each checklist reads exactly what its branch on the Issues list reads.**
+**Incomplete checklists** lists the checklists the goal counts that still miss a position, **closest
+to complete first** — *11/12* before *1/2*, and of two at the same share, the one with fewer missing.
+Each row names the issue and the checklist (or the checklist alone, for one that spans issues), the
+issue's year, positions held over positions on it and how many are missing; the name opens the
+issue. Open a row with its arrow to see the **missing stamps** by catalogue number, in the
+checklist's own order.
+
+A copy of a variant counts for the stamp it is a variant of, as everywhere.
 
 ## Catalogs
 

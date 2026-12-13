@@ -18,6 +18,8 @@ import {
 
 /** One scope line as the rules read it. */
 export interface GoalScopeLine {
+  /** The stored line's id, where it has one (a line still in the editor has none). */
+  id?: string;
   /** The area; the line covers it and every area under it. */
   areaId: string;
   /** The span of years, both ends included; null is an open end, both null is every year. */

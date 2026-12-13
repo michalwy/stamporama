@@ -6,7 +6,6 @@ import {
   completenessSummary,
   incompleteChecklist,
   profitAndLoss,
-  readCompletenessYear,
   readIsoDay,
 } from "../../src/lib/agent-api/attention-reads";
 
@@ -198,42 +197,13 @@ describe("the profit and loss projection (#2982)", () => {
   });
 });
 
-describe("a year sent to the completeness report (#2982)", () => {
-  it("reads a year, none, a decade and a span with either end open", () => {
-    assert.deepEqual(readCompletenessYear(null), {});
-    assert.deepEqual(readCompletenessYear("1951"), { year: 1951 });
-    assert.deepEqual(readCompletenessYear("none"), { year: "none" });
-    assert.deepEqual(readCompletenessYear("1950s"), {
-      yearFrom: 1950,
-      yearTo: 1959,
-    });
-    assert.deepEqual(readCompletenessYear("1950-1955"), {
-      yearFrom: 1950,
-      yearTo: 1955,
-    });
-    assert.deepEqual(readCompletenessYear("1950-"), { yearFrom: 1950 });
-    assert.deepEqual(readCompletenessYear("-1918"), { yearTo: 1918 });
-  });
-
-  it("refuses what the screen would quietly read as every year", () => {
-    for (const value of ["all", "nineteen fifty", "1950-55-60", ""]) {
-      assert.match(
-        refusal(() => readCompletenessYear(value)),
-        /"year" is .* which is not a year/
-      );
-    }
-  });
-});
-
-describe("the completeness projection (#2982)", () => {
+describe("the completeness projection (#2982, a goal's since #3146)", () => {
   it("states the summary with its percent, and an incomplete checklist with what it is missing", () => {
-    assert.deepEqual(completenessSummary({ held: 7, total: 10, completeChecklists: 1, checklists: 3 }, 70), {
-      held: 7,
-      total: 10,
-      percent: 70,
-      completeChecklists: 1,
-      checklists: 3,
-    });
+    const statuses = { fine: 5, below_line: 1, without_certificate: 1, missing: 3 };
+    assert.deepEqual(
+      completenessSummary({ positions: 10, held: 7, statuses, completeChecklists: 1, checklists: 3 }, 70),
+      { positions: 10, held: 7, percent: 70, statuses, completeChecklists: 1, checklists: 3 }
+    );
     assert.deepEqual(
       incompleteChecklist({
         checklistId: "cl1",
@@ -259,7 +229,7 @@ describe("the completeness projection (#2982)", () => {
     );
   });
 
-  it("leaves out an issue's name and year it does not have", () => {
+  it("leaves out an issue's name and year it does not have, and the issue of a checklist spanning issues", () => {
     const row = incompleteChecklist({
       checklistId: "cl2",
       name: "Set",
@@ -272,5 +242,16 @@ describe("the completeness projection (#2982)", () => {
     });
     assert.ok(!("issue" in row));
     assert.ok(!("issueYear" in row));
+    const spanning = incompleteChecklist({
+      checklistId: "cl3",
+      name: "Airmails",
+      kind: "standard",
+      issueId: null,
+      issueName: null,
+      issueYear: null,
+      owned: 1,
+      requiredCount: 4,
+    });
+    assert.ok(!("issueId" in spanning));
   });
 });

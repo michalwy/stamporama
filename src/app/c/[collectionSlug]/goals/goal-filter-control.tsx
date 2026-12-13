@@ -15,7 +15,7 @@ import {
 import { useCollectingGoals } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
 
 /**
- * The **Goal filter** of the Copies, Stamps, Issues and Completeness screens (#3128): a collecting
+ * The **Goal filter** of the Copies, Stamps and Issues screens (#3128): a collecting
  * goal and, beside it, a status — every position, or only those reading *missing*, *below the line*,
  * *without the required certificate* or *fine*.
  *

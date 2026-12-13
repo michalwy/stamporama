@@ -79,6 +79,8 @@ export interface CollectingGoalRow {
   readonly presetId: string | null;
   readonly checklistKinds: readonly string[];
   readonly lines: readonly {
+    /** The stored line's id — what `get_completeness_report`'s `line` takes. */
+    readonly id?: string;
     readonly areaId: string;
     readonly yearFrom: number | null;
     readonly yearTo: number | null;
@@ -111,6 +113,7 @@ export function collectingGoalEntry(
     checklistKinds: [...row.checklistKinds],
     scope: row.lines.map((line) =>
       compact({
+        lineId: line.id,
         areaId: line.areaId,
         area: named(names.areas, line.areaId),
         yearFrom: line.yearFrom ?? undefined,

@@ -205,8 +205,8 @@ construction**. Do not compute a status anywhere else.
   absent while the collection has no goal.
   - **Resolved inside each read, never by a route**: `collecting-goal-filter.ts` turns the filter
     into stamp ids — `withGoalStamps` in `stamps.ts` and `issues.ts`, `withGoalFilter` (first of
-    `withDerivedFilters`) in `items.ts`, `goalFilterChecklistMembers` in `completeness-screen.ts`
-    — so rows, counts, facets and select-all narrow identically. It loads
+    `withDerivedFilters`) in `items.ts` — so rows, counts, facets and select-all narrow
+    identically. It loads
     `collecting-goal-reads.ts` **on demand** (`await import`): that module reads through
     `stamps.ts`, `pricing.ts` and `replacements.ts`, and a static import from the lists' modules
     would close the circle at module load.
@@ -214,10 +214,7 @@ construction**. Do not compute a status anywhere else.
     their own. **Copies**: the copies of the stamps that fill a kept position — the position and
     the variants under it whose copy answers it (`goalFilterCopyStampIds`) — a narrowing by the
     copy's stamp, so every other filter keeps working beside it (*In collection* gives the copies
-    the goal reads). **Completeness**: only the checklists the goal counts and on each only the
-    kept positions; **the goal's kinds decide, not the specialised switch**, and which copies count
-    stays the screen's own conditions and chips — held is worked out over the whole membership
-    first (#661) and narrowed afterwards.
+    the goal reads). Completeness has no Goal filter: it **is** a goal's (§ *Completeness*).
   - A goal of another collection, or one deleted since the link was made, keeps **nothing**; it
     never falls back to every stamp. A paused goal still answers.
   - Known limit: the filter is an id list in `IN (…)`. A goal of tens of thousands of positions
@@ -260,3 +257,22 @@ construction**. Do not compute a status anywhere else.
     `getGoalThresholdValues`, `phone-goal-view.ts` words them, and the statuses' colours are
     `GOAL_STATUS_CHIP` here in the rules, shared with the desk's chip. See `phone.md`, *What the
     goals say*.
+
+## Completeness (#3146)
+
+- **Completeness exists only for collecting goals** (the owner, 2026-12-13: "Kompletność powinna
+  być tylko dla Goals i ewentualnie lini z niej"): the `/completeness` screen and
+  `get_completeness_report` count **a goal, or one of its own lines** (not an *except* line); an
+  area no goal covers has no completeness. #2266's area report — area and year rail, condition and
+  disposition chips, the specialised switch — is gone.
+- **One reading**: `readGoalCompleteness` (`collecting-goal-reads.ts`) is `readGoalsWhole` for the
+  goal, narrowed to the line by `lineHolds` over the positions' scope stamps; the sums are
+  `goalCompleteness` (`completeness-screen-rules.ts`) — a position **held** when it reads anything
+  but *missing*, counted once in the summary and on every checklist naming it. The figures are
+  the board's by construction; do not count a goal's completeness any other way.
+- `completeness-screen.ts` adds the checklists' names and issues and the missing stamps of one
+  checklist by catalogue number (loaded when a row is opened). A checklist spanning issues is a
+  row too, with no issue. The address carries `goal` (the lists' `GOAL_PARAM`) and `line`; with
+  neither, the first goal, whole. Null from the reads for a goal or line not the collection's.
+- Scope lines carry their `id` (`GoalScopeLine.id`); the agent vocabulary publishes it as
+  `lineId` on each `scope` entry, which is what `line` takes.
