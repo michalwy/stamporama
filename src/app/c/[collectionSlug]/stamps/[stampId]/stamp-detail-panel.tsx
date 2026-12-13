@@ -44,6 +44,7 @@ import { StampFormDialog } from "@/app/c/[collectionSlug]/shared/stamp-form-dial
 import { useInvalidateStampsAndIssues } from "@/app/c/[collectionSlug]/shared/use-invalidate-stamps-and-issues";
 import { Icon } from "@/app/icons";
 import { TagChips } from "@/app/c/[collectionSlug]/shared/tag-chip";
+import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
 import { StampVariantsCard } from "./stamp-variants-card";
 import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collectionSlug]/shared/umbrella-prices-question";
 import { markedChecklistName } from "@/lib/checklist-kind";
@@ -142,6 +143,8 @@ export function StampDetailPanel({
           {/* The collector's own labels (#152), on the line that says which stamp this is — the
               same chips the Stamps list draws, from the same source. */}
           <TagChips tags={stamp.tags} size="medium" />
+          {/* Where the stamp stands in the collecting goals (#3128). */}
+          <GoalMark collectionId={collectionId} stampId={stamp.id} />
           {!price && stamp.mainCatalogPriceMark && (
             <CatalogPriceMarkText mark={stamp.mainCatalogPriceMark} full />
           )}

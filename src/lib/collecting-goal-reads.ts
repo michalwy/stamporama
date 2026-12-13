@@ -4,7 +4,11 @@ import { anyHeldCopiesWhere } from "./copy-counts";
 import { asChecklistKind, type ChecklistKind } from "./checklist-kind";
 import { loadVariantChains } from "./checklist-variant-rollup";
 import type { VariantChain } from "./checklist-completeness-rules";
-import { ladderSteps, type LadderStep } from "./collecting-goal-certificate-rules";
+import {
+  ladderSteps,
+  type CertificateRequirement,
+  type LadderStep,
+} from "./collecting-goal-certificate-rules";
 import {
   judgeCopy,
   positionStatus,
@@ -12,6 +16,13 @@ import {
   type GoalStandard,
   type PositionStatus,
 } from "./collecting-goal-judging-rules";
+import {
+  boardCounts,
+  goalMarkReading,
+  matchesGoalFilter,
+  type GoalBoardCounts,
+  type GoalFilter,
+} from "./collecting-goal-mark-rules";
 import type { CopyPlace } from "./collecting-goal-suggestion-rules";
 import {
   goalPositions,
@@ -877,23 +888,46 @@ export interface GoalReading {
  */
 export async function readGoal(ownerId: string, goalId: string): Promise<GoalReading> {
   const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
-  const positions = await loadGoalPositions(collectionId, goal.scope);
-  if (positions.size === 0) return { goal, positions: [] };
+  const read = await readGoalsWhole(ownerId, collectionId, [goal]);
+  return { goal, positions: read.get(goal.id) ?? [] };
+}
 
-  const copies = await loadHeldCopies(collectionId, null);
-  const answers = await loadAnswers(
-    collectionId,
-    [goal],
-    copies.map((c) => c.stampId)
-  );
-  const filed = await fileCopies(ownerId, collectionId, [goal], copies, answers, null);
-  const byPosition = filed.get(goal.id) ?? new Map<string, GoalHeldCopy[]>();
-  return {
-    goal,
-    positions: [...positions].map(([stampId, checklistIds]) =>
-      readPosition(stampId, checklistIds, byPosition.get(stampId))
-    ),
-  };
+/**
+ * **Every position of each goal given, read at once** — the copies held in the collection are read
+ * once for all of them, so a board of ten goals costs what one goal costs plus a positions query
+ * each.
+ */
+async function readGoalsWhole(
+  ownerId: string,
+  collectionId: string,
+  goals: readonly LoadedGoal[]
+): Promise<Map<string, GoalPositionReading[]>> {
+  const positions = new Map<string, Map<string, string[]>>();
+  for (const goal of goals) {
+    positions.set(goal.id, await loadGoalPositions(collectionId, goal.scope));
+  }
+  const out = new Map<string, GoalPositionReading[]>();
+  const read = goals.filter((goal) => positions.get(goal.id)!.size > 0);
+  if (read.length > 0) {
+    const copies = await loadHeldCopies(collectionId, null);
+    const answers = await loadAnswers(
+      collectionId,
+      read,
+      copies.map((c) => c.stampId)
+    );
+    const filed = await fileCopies(ownerId, collectionId, read, copies, answers, null);
+    for (const goal of read) {
+      const byPosition = filed.get(goal.id) ?? new Map<string, GoalHeldCopy[]>();
+      out.set(
+        goal.id,
+        [...positions.get(goal.id)!].map(([stampId, checklistIds]) =>
+          readPosition(stampId, checklistIds, byPosition.get(stampId))
+        )
+      );
+    }
+  }
+  for (const goal of goals) if (!out.has(goal.id)) out.set(goal.id, []);
+  return out;
 }
 
 /**
@@ -1203,4 +1237,164 @@ export async function getIntakeGoalHints(
       .map((g) => ({ id: g.id, name: g.name, standard: g.standard })),
     stamps,
   };
+}
+
+// ── The board, the Goal filter and the goal mark (#3128) ─────────────────────
+//
+// One reading three ways. The board counts a goal's positions by status; the Goal filter narrows a
+// list to the positions reading a status; the mark says the status of the position a row's stamp
+// answers. All three are `positionStatus` over the same copies filed by the same rule, so a figure
+// on the board and the list it opens agree by construction.
+
+/** One goal on the board: how many positions it has, and how many read each status. */
+export interface GoalBoardRow {
+  goalId: string;
+  positions: number;
+  counts: GoalBoardCounts;
+}
+
+/**
+ * **The goal board**: every goal of the collection — paused ones too, the Goals screen being their
+ * own — with its four figures. The copies are read once for all the goals.
+ */
+export async function getGoalBoard(ownerId: string, collectionId: string): Promise<GoalBoardRow[]> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const goals = await loadGoals(collectionId, { includePaused: true });
+  if (goals.length === 0) return [];
+  const read = await readGoalsWhole(ownerId, collectionId, goals);
+  return goals.map((goal) => {
+    const positions = read.get(goal.id) ?? [];
+    return {
+      goalId: goal.id,
+      positions: positions.length,
+      counts: boardCounts(positions.map((p) => p.status)),
+    };
+  });
+}
+
+/**
+ * **The positions a Goal filter keeps**: the goal's positions reading the chosen status, each with
+ * the counted checklists naming it — or all of them under *any*, which needs no copy read.
+ *
+ * Ownership is the caller's to assert, as it is on the lists' own `where` builders: this is called
+ * from inside them. A goal of another collection — or one deleted since the link was made — keeps
+ * nothing. A paused goal still answers: its figures on the Goals screen open these lists.
+ */
+export async function goalFilterPositions(
+  collectionId: string,
+  filter: GoalFilter
+): Promise<GoalPosition[]> {
+  const [goal] = await loadGoals(collectionId, { goalIds: [filter.goalId], includePaused: true });
+  if (!goal) return [];
+  if (filter.status === "any") {
+    const positions = await loadGoalPositions(collectionId, goal.scope);
+    return [...positions].map(([stampId, checklistIds]) => ({ stampId, checklistIds }));
+  }
+  const collection = await prisma.collection.findUnique({
+    where: { id: collectionId },
+    select: { ownerId: true },
+  });
+  if (!collection) return [];
+  const read = await readGoalsWhole(collection.ownerId, collectionId, [goal]);
+  return (read.get(goal.id) ?? [])
+    .filter((p) => matchesGoalFilter(filter.status, p.status))
+    .map((p) => ({ stampId: p.stampId, checklistIds: p.checklistIds }));
+}
+
+/**
+ * **The stamps whose copies a Goal filter keeps** on the Copies list: the positions kept and every
+ * stamp under them whose copy answers one of those positions — a copy of a variant fills the
+ * position above it, unless a nearer member of the checklist takes it (`positionsAnswered`).
+ */
+export async function goalFilterCopyStampIds(
+  collectionId: string,
+  filter: GoalFilter
+): Promise<string[]> {
+  const positions = await goalFilterPositions(collectionId, filter);
+  if (positions.length === 0) return [];
+  const [goal] = await loadGoals(collectionId, { goalIds: [filter.goalId], includePaused: true });
+  if (!goal) return [];
+  const kept = new Set(positions.map((p) => p.stampId));
+  const descendants = await buildDescendantMap(collectionId, kept);
+  const candidates = new Set(kept);
+  for (const set of descendants.values()) for (const id of set) candidates.add(id);
+  const answers = await loadAnswers(collectionId, [goal], candidates);
+  return [...candidates].filter((id) =>
+    answers.positions(goal.id, id).some((positionId) => kept.has(positionId))
+  );
+}
+
+/** What one goal says of one stamp on a list row — {@link GoalMarkReading}, with the names a
+ *  screen needs and ids in place of the copy. */
+export interface StampGoalMark {
+  goalId: string;
+  goalName: string;
+  /** The goal's preset; null is *collected, no condition preference*. */
+  presetName: string | null;
+  /** The position the stamp's copy answers: the stamp itself, or the one above a variant. */
+  positionId: string;
+  status: PositionStatus;
+  /** The copy serving the goal at this position; null when it is missing. */
+  servingItemId: string | null;
+  servingItemNo: number | null;
+  kept: boolean;
+  conditionId: string | null;
+  /** 0 is the highest tier. */
+  tier: number | null;
+  betterConditionIds: string[];
+  certificate: CertificateRequirement;
+  value: number | null;
+}
+
+/** The goal marks of the stamps asked, keyed by stamp. A stamp no active goal has a position for
+ *  is left out — no mark. */
+export interface GoalMarks {
+  baseCurrency: string;
+  byStamp: Record<string, StampGoalMark[]>;
+}
+
+/**
+ * **The goal marks of the rows on screen** — batched: the same handful of queries for one stamp or
+ * a page of them ({@link readGoalsForStamps}). Per stamp, each active goal in which a copy of it
+ * would answer a position, read at the **finest** such position: the stamp itself where a counted
+ * checklist names it, else the stamp above it.
+ *
+ * With no active goal this is one query and an empty answer.
+ */
+export async function getGoalMarks(
+  ownerId: string,
+  collectionId: string,
+  stampIds: readonly string[]
+): Promise<GoalMarks> {
+  const read = await readGoalsForStamps(ownerId, collectionId, stampIds);
+  const byStamp: Record<string, StampGoalMark[]> = {};
+  if (read.goals.length === 0) return { baseCurrency: "", byStamp };
+  const goals = new Map(read.goals.map((g) => [g.id, g]));
+  for (const [stampId, coverage] of read.byStamp) {
+    const marks: StampGoalMark[] = [];
+    for (const c of coverage) {
+      const goal = goals.get(c.goalId);
+      const positionId = c.positionIds[0];
+      if (!goal || positionId === undefined) continue;
+      const copies = read.positions.get(goal.id)?.get(positionId)?.copies ?? [];
+      const mark = goalMarkReading(goal.standard, copies);
+      marks.push({
+        goalId: goal.id,
+        goalName: goal.name,
+        presetName: goal.preset?.name ?? null,
+        positionId,
+        status: mark.status,
+        servingItemId: mark.serving?.itemId ?? null,
+        servingItemNo: mark.serving?.itemNo ?? null,
+        kept: mark.kept,
+        conditionId: mark.conditionId,
+        tier: mark.tier,
+        betterConditionIds: mark.betterConditionIds,
+        certificate: mark.certificate,
+        value: mark.value,
+      });
+    }
+    if (marks.length > 0) byStamp[stampId] = marks;
+  }
+  return { baseCurrency: await getCollectionBaseCurrency(collectionId), byStamp };
 }

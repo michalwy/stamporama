@@ -4,6 +4,7 @@ import type { CollectionAreaData } from "@/lib/areas";
 import type { AreaFacet } from "@/lib/area-facets";
 import { AreaFilterSidebar, type AreaExtraEntry } from "./area-filter-sidebar";
 import { YearFilterPanel, type YearFacet } from "./year-filter-panel";
+import { GoalFilterControl } from "@/app/c/[collectionSlug]/goals/goal-filter-control";
 
 interface ListFilterSidebarProps {
   // ── Area tree ──
@@ -21,6 +22,10 @@ interface ListFilterSidebarProps {
    * workbenches do not — see `AreaFilterSidebar`.
    */
   quickAddCollectionId?: string;
+  /** The collection whose **Goal filter** (#3128) heads the area panel — the Copies, Stamps, Issues
+   *  and Completeness screens pass it. The control keeps its own state in the address and draws
+   *  nothing while the collection has no goal. */
+  goalFilterCollectionId?: string;
 
   // ── Year filter ──
   /** null represents "no facets loaded yet". */
@@ -53,6 +58,7 @@ export function ListFilterSidebar({
   areaExtraEntry,
   areaFacets,
   quickAddCollectionId,
+  goalFilterCollectionId,
   yearFacets,
   yearsLoading,
   selectedYear,
@@ -68,6 +74,9 @@ export function ListFilterSidebar({
       extraEntry={areaExtraEntry}
       counts={areaFacets}
       quickAddCollectionId={quickAddCollectionId}
+      header={
+        goalFilterCollectionId ? <GoalFilterControl collectionId={goalFilterCollectionId} /> : undefined
+      }
     />
   );
   const years = (

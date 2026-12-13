@@ -405,6 +405,21 @@ at one condition, so the answer covers every copy in it.
 A piece carrying **several stamps** never carries the chip, even when one of its stamps is wanted: it
 would satisfy none of those wants, and you do not hold one of those stamps by holding it.
 
+## The goal mark
+
+If you have [collecting goals](collecting-goals.md), a copy whose stamp a goal covers carries a
+**goal mark** beside the want chip: *Fine*, *Below line*, *No cert.* or *Missing*. Hover it for
+each goal's say — the copy that serves the goal, the tier it holds, what would be better, and what
+the goal's certificate rule asks at this value. The mark is **ringed** when this copy is the one
+the goal reads. The two chips are separate: goals do not read your want list. See *The goal mark*
+in [Collecting goals](collecting-goals.md).
+
+The area panel also gains a **Goal** choice, which narrows the list to the copies of a goal's
+stamps — all of them, or those of the positions that are missing, below the line, without the
+required certificate or fine. It is kept in the page URL beside area and year, and unlike the
+toolbar's filters it is not remembered for next time. See *Narrowing a list to a goal* in
+[Collecting goals](collecting-goals.md).
+
 ## Copy value and holdings total
 
 Each copy is valued from your **catalog prices** — this is independent of what you paid

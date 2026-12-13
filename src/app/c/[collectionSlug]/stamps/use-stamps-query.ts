@@ -1,5 +1,6 @@
 "use client";
 
+import { appendGoalFilterParams, type GoalFilter } from "@/lib/collecting-goal-mark-rules";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { CATALOG_SCOPE_PARAM } from "@/lib/catalog-search-scope";
 import type { StampListItem, StampSortBy, StampYearFacet } from "@/lib/stamps";
@@ -22,6 +23,8 @@ interface StampsPage {
 /** The catalogue-attribute narrowing both stamp queries carry (#737) — one id set per dictionary,
  *  absent or empty meaning every value. */
 export interface StampListFilters extends StampAttributeFilters, TagFilterOpts {
+  /** The Goal filter (#3128), beside area and years. */
+  goal?: GoalFilter;
   areaIds?: string[];
   search?: string;
   /** The fields the search box matches, when the collector narrowed it beside the box (#2240);
@@ -46,6 +49,8 @@ export interface StampListFilters extends StampAttributeFilters, TagFilterOpts {
  *  filters are among them: they narrow the list, so the counts have to answer for them — unlike the
  *  condition and format switchers, which only choose which price a row shows. */
 export interface StampYearFacetFilters extends StampAttributeFilters, TagFilterOpts {
+  /** The Goal filter (#3128), beside area and years. */
+  goal?: GoalFilter;
   areaIds?: string[];
   search?: string;
   searchFields?: StampSearchField[];
@@ -59,6 +64,8 @@ export interface StampYearFacetFilters extends StampAttributeFilters, TagFilterO
 /** Filters that affect the area facet counts (#843) — everything except the area selection itself,
  *  which is why `year` is in here and out of {@link StampYearFacetFilters}. */
 export interface StampAreaFacetFilters extends StampAttributeFilters, TagFilterOpts {
+  /** The Goal filter (#3128), beside area and years. */
+  goal?: GoalFilter;
   search?: string;
   searchFields?: StampSearchField[];
   catalogVendorId?: string;
@@ -126,6 +133,7 @@ export function useStampsInfinite(
       if (filters.catalogScope) params.set(CATALOG_SCOPE_PARAM, filters.catalogScope.join(","));
       if (filters.issueId) params.set("issueId", filters.issueId);
       appendAttributeFilters(params, filters);
+      if (filters.goal) appendGoalFilterParams(params, filters.goal);
       appendTagFilterParams(params, filters);
       if (filters.year) params.set("year", filters.year);
       if (filters.displayConditionId) params.set("displayConditionId", filters.displayConditionId);
@@ -160,6 +168,7 @@ export function useStampYears(
       if (filters.catalogScope) params.set(CATALOG_SCOPE_PARAM, filters.catalogScope.join(","));
       if (filters.issueId) params.set("issueId", filters.issueId);
       appendAttributeFilters(params, filters);
+      if (filters.goal) appendGoalFilterParams(params, filters.goal);
       appendTagFilterParams(params, filters);
       const res = await fetch(
         `/api/collections/${collectionId}/stamps/years?${params.toString()}`
@@ -187,6 +196,7 @@ export function useStampAreaFacets(
       if (filters.issueId) params.set("issueId", filters.issueId);
       if (filters.year) params.set("year", filters.year);
       appendAttributeFilters(params, filters);
+      if (filters.goal) appendGoalFilterParams(params, filters.goal);
       appendTagFilterParams(params, filters);
       const res = await fetch(
         `/api/collections/${collectionId}/stamps/areas?${params.toString()}`

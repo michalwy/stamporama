@@ -25,6 +25,7 @@ import {
 } from "@/lib/completeness-screen-rules";
 import { ListFilterSidebar } from "@/app/c/[collectionSlug]/shared/list-filter-sidebar";
 import { useListAreaYearFilter } from "@/app/c/[collectionSlug]/shared/use-list-area-year-filter";
+import { useGoalFilter } from "@/app/c/[collectionSlug]/goals/goal-filter-control";
 import { usePersistedFilterParams } from "@/app/c/[collectionSlug]/shared/use-persisted-filter-params";
 import { resolveAreaFilterIds } from "@/app/c/[collectionSlug]/shared/area-helpers";
 import { useSubtreeScope } from "@/app/c/[collectionSlug]/shared/subtree-scope";
@@ -123,16 +124,28 @@ export function CompletenessPanel({ collectionId, collectionSlug, areas }: Compl
     router.push(`/c/${collectionSlug}/completeness?${params.toString()}`);
   }
 
+  // The Goal filter (#3128): only the checklists the goal counts, and on each only its positions
+  // reading the chosen status. In the address beside area and year, never remembered.
+  const { goal } = useGoalFilter(collectionId);
+
   // The rail's counts are the Issues list's: issues per year and per area, each with the other
   // axis in force — what is being measured here is the issues' checklists.
   const { data: yearFacets, isLoading: yearsLoading } = useIssueYears(collectionId, {
     areaIds: filterAreaIds,
+    goal,
   });
-  const { data: areaFacets } = useIssueAreaFacets(collectionId, { year: year || undefined });
+  const { data: areaFacets } = useIssueAreaFacets(collectionId, { year: year || undefined, goal });
 
   const request: CompletenessRequest = useMemo(
-    () => ({ areaIds: filterAreaIds, year: year || undefined, conditionIds, dispositions }),
-    [filterAreaIds, year, conditionIds, dispositions]
+    () => ({
+      areaIds: filterAreaIds,
+      year: year || undefined,
+      conditionIds,
+      dispositions,
+      goalId: goal?.goalId,
+      goalStatus: goal?.status,
+    }),
+    [filterAreaIds, year, conditionIds, dispositions, goal]
   );
   const { data: report, isLoading } = useQuery({
     queryKey: ["completeness", collectionId, request],
@@ -154,6 +167,7 @@ export function CompletenessPanel({ collectionId, collectionSlug, areas }: Compl
       }}
     >
       <ListFilterSidebar
+        goalFilterCollectionId={collectionId}
         areas={areas}
         filterAreaId={filterAreaId}
         onNavigateArea={handleNavigateArea}
@@ -406,6 +420,8 @@ function IncompleteRow({
 }) {
   const [open, setOpen] = useState(false);
   const missingCount = checklist.requiredCount - checklist.owned;
+  // Under a Goal filter (#3128) the row lists only the goal's positions it is counting.
+  const { goal } = useGoalFilter(collectionId);
   const { data: missing, isLoading } = useQuery({
     queryKey: [
       "completeness",
@@ -414,11 +430,14 @@ function IncompleteRow({
       checklist.checklistId,
       conditionIds,
       dispositions,
+      goal ?? null,
     ],
     queryFn: () =>
       getChecklistMissingStampsAction(collectionId, checklist.checklistId, {
         conditionIds,
         dispositions,
+        goalId: goal?.goalId,
+        goalStatus: goal?.status,
       }),
     enabled: open,
   });

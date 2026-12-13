@@ -36,6 +36,7 @@ import { StampCatalogChips, StampIdentity } from "@/app/c/[collectionSlug]/share
 import { CatalogPricesCard } from "@/app/c/[collectionSlug]/shared/catalog-prices-card";
 import { RelatedOffersCard } from "@/app/c/[collectionSlug]/offers/related-offers-card";
 import { RelatedWantsCard } from "@/app/c/[collectionSlug]/wants/related-wants-card";
+import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
 import { CopyReplacementsCard } from "@/app/c/[collectionSlug]/inventory/replacements/copy-replacements-card";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
 import { buildAreaPath } from "@/app/c/[collectionSlug]/shared/area-helpers";
@@ -348,6 +349,9 @@ export function CopyDetailPanel({
               </button>
             </Tooltip>
           )}
+          {/* Where its stamp stands in the collecting goals, ringed when this copy is the one a
+              goal reads (#3128). */}
+          <GoalMark collectionId={collectionId} stampId={item.stampId} itemId={item.id} />
           {item.forSale && <StateChip label="For sale" token="disposition-sale" />}
           {item.forTrade && <StateChip label="For trade" token="disposition-trade" />}
           <StateChip

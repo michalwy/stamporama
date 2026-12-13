@@ -10,6 +10,7 @@ import {
   type CompletenessReport,
 } from "@/lib/completeness-screen";
 import { readYearFilter } from "@/lib/list-area-year-filter";
+import { readGoalFilter } from "@/lib/collecting-goal-mark-rules";
 import {
   COMPLETENESS_DISPOSITION_CHIPS,
   type CompletenessDispositionChip,
@@ -33,6 +34,9 @@ export interface CompletenessRequest {
   year?: string;
   conditionIds: string[];
   dispositions: CompletenessDispositionChip[];
+  /** The Goal filter (#3128): a goal's id and the status chosen beside it. */
+  goalId?: string;
+  goalStatus?: string;
 }
 
 function knownChips(chips: readonly string[]): CompletenessDispositionChip[] {
@@ -51,6 +55,7 @@ export async function getCompletenessReportAction(
     conditionIds: request.conditionIds,
     dispositions: knownChips(request.dispositions),
     includeSpecialised: await readIncludeSpecialised(collectionId),
+    goal: readGoalFilter(request.goalId, request.goalStatus),
   });
 }
 
@@ -58,11 +63,12 @@ export async function getCompletenessReportAction(
 export async function getChecklistMissingStampsAction(
   collectionId: string,
   checklistId: string,
-  request: Pick<CompletenessRequest, "conditionIds" | "dispositions">
+  request: Pick<CompletenessRequest, "conditionIds" | "dispositions" | "goalId" | "goalStatus">
 ): Promise<string[]> {
   const session = await getSession();
   return getChecklistMissingStamps(session.user.id, collectionId, checklistId, {
     conditionIds: request.conditionIds,
     dispositions: knownChips(request.dispositions),
+    goal: readGoalFilter(request.goalId, request.goalStatus),
   });
 }

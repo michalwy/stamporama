@@ -26,6 +26,7 @@ import { TagChips } from "@/app/c/[collectionSlug]/shared/tag-chip";
 import { StampAttributesLine } from "@/app/c/[collectionSlug]/shared/stamp-attributes-line";
 import { CopyCountBadge } from "@/app/c/[collectionSlug]/shared/copy-count-badge";
 import { WantChip } from "@/app/c/[collectionSlug]/wants/want-chip";
+import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
 import { useAddWantAction } from "@/app/c/[collectionSlug]/wants/use-add-want-action";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import {
@@ -328,6 +329,9 @@ export function StampRow({
           {/* Beside the copies held, because the two answer one question between them: what the
               collection has of this stamp, and what it is still after (#532). */}
           <WantChip collectionId={collectionId} wants={stamp.wants} />
+          {/* Where the stamp stands in the collecting goals (#3128) — beside the want chip, never
+              summed with it. */}
+          <GoalMark collectionId={collectionId} stampId={stamp.id} />
           {/* The collector's own labels (#152), last of the chips because they are the one thing on
               the line the catalogue did not say. Nothing at all when there are none. */}
           <TagChips tags={stamp.tags} size="medium" />

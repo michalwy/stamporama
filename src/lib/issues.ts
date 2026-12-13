@@ -1,4 +1,6 @@
 import "server-only";
+import { goalFilterStampIds } from "./collecting-goal-filter";
+import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { searchTextFilter } from "./search-fields";
 import { catalogVendorWhere } from "./catalog-search-scope";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
@@ -1136,6 +1138,12 @@ export async function setIssueStillValidForPostage(
 }
 
 export interface IssueListFilterOpts {
+  /** The Goal filter (#3128): only the issues holding a stamp that is a position of this goal
+   *  reading this status. Resolved inside each read (`goalFilterStampIds`), so the list and both
+   *  facet rails agree. */
+  goal?: GoalFilter;
+  /** The stamps {@link goal} keeps — set by the reads themselves, never by a caller. */
+  goalStampIds?: string[];
   areaIds?: string[];
   offset?: number;
   pageSize?: number;
@@ -1194,6 +1202,15 @@ export interface IssueListFilterOpts {
   includeSpecialised?: boolean;
 }
 
+/** The filters with the Goal filter (#3128) resolved to the stamps it keeps; untouched without one. */
+async function withGoalStamps<T extends Pick<IssueListFilterOpts, "goal" | "goalStampIds">>(
+  collectionId: string,
+  opts: T
+): Promise<T> {
+  if (!opts.goal) return opts;
+  return { ...opts, goalStampIds: await goalFilterStampIds(collectionId, opts.goal) };
+}
+
 /** Build the Prisma `where` for the issue list from the active filters.
  *  Reused by the paginated list and the year-facet aggregation; the latter
  *  omits `opts.year` so the year counts stay stable while a year is selected. */
@@ -1204,6 +1221,18 @@ function buildIssueListWhere(collectionId: string, opts: IssueListFilterOpts): a
 
   if (opts.areaIds && opts.areaIds.length > 0) {
     conditions.push({ collectionAreaId: { in: opts.areaIds } });
+  }
+
+  // The Goal filter (#3128): an issue is kept for a position among its own stamps, or one a
+  // checklist of its own names — a variant on a specialised checklist is not always a member.
+  if (opts.goalStampIds) {
+    const stampId = { in: opts.goalStampIds };
+    conditions.push({
+      OR: [
+        { members: { some: { stampId } } },
+        { checklists: { some: { stamps: { some: { stampId } } } } },
+      ],
+    });
   }
 
   // `#12` is the issue's own number and nothing else (#2239), whatever fields are ticked — the way
@@ -1332,7 +1361,7 @@ export async function listIssueYearFacets(
   opts: Omit<IssueListFilterOpts, "year" | "offset" | "pageSize" | "sortBy" | "sortDir" | "displayConditionId">
 ): Promise<YearFacet[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const where = buildIssueListWhere(collectionId, opts);
+  const where = buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts));
   const groups = await prisma.issue.groupBy({
     by: ["year"],
     where,
@@ -1370,7 +1399,7 @@ export async function listIssueAreaFacets(
   >
 ): Promise<AreaFacet[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const where = buildIssueListWhere(collectionId, opts);
+  const where = buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts));
   const groups = await prisma.issue.groupBy({
     by: ["collectionAreaId"],
     where,
@@ -1397,7 +1426,7 @@ export async function listIssuesPaginated(
   // Null is the single (ADR-0020); there is no "first format" to resolve to.
   const displayFormatId = opts.displayFormatId ?? null;
 
-  const where = buildIssueListWhere(collectionId, opts);
+  const where = buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts));
 
   // The primary catalog number is the implicit secondary (tiebreaker) sort key everywhere (#181),
   // served by the denormalized `primaryCatalogSortKey` column (ADR-0012) so the sort stays an
@@ -1445,7 +1474,7 @@ export async function countIssues(
   opts: Omit<IssueListFilterOpts, "offset" | "pageSize" | "sortBy" | "sortDir" | "displayConditionId" | "displayFormatId">
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.issue.count({ where: buildIssueListWhere(collectionId, opts) });
+  return prisma.issue.count({ where: buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts)) });
 }
 
 /** The ids of every issue {@link listIssuesPaginated} would list over all its pages, for the same
@@ -1458,7 +1487,7 @@ export async function listIssueIds(
 ): Promise<string[]> {
   await assertCollectionOwner(ownerId, collectionId);
   const rows = await prisma.issue.findMany({
-    where: buildIssueListWhere(collectionId, opts),
+    where: buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts)),
     select: { id: true },
   });
   return rows.map((r) => r.id);

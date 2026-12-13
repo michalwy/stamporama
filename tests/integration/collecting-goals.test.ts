@@ -30,6 +30,8 @@ import { LadderError } from "../../src/lib/collecting-goal-certificate-rules";
 import { goalHint } from "../../src/lib/collecting-goal-hint-rules";
 import {
   countCollectionCopiesOutsideGoals,
+  getGoalBoard,
+  getGoalMarks,
   getGoalPositions,
   getGoalScopeCounters,
   getGoalsCoveringStamps,
@@ -48,9 +50,16 @@ import {
 } from "../../src/lib/collecting-goal-worklists";
 import { getCompletenessReport } from "../../src/lib/completeness-screen";
 import { conditionRecordUses } from "../../src/lib/conditions";
-import { createItem, disposeItem } from "../../src/lib/items";
+import { createItem, disposeItem, filterItemIds } from "../../src/lib/items";
+import { countIssues, listIssueIds } from "../../src/lib/issues";
 import { listReplaceableCopies, recordReplacement } from "../../src/lib/replacements";
-import { getQuickCatalogPriceContext, quickSetCatalogPrices } from "../../src/lib/stamps";
+import {
+  countStamps,
+  getQuickCatalogPriceContext,
+  listStampsPaginated,
+  quickSetCatalogPrices,
+} from "../../src/lib/stamps";
+import type { GoalFilterStatus } from "../../src/lib/collecting-goal-mark-rules";
 
 // Collecting goals (#3124; ADR-0087): the storage of presets and goals, the cascades and refusals
 // around them, and the batched reads — which must count a position exactly as Completeness counts
@@ -1289,5 +1298,364 @@ describe("collecting goals — the reads (#3124)", () => {
     await prisma.item.update({ where: { id: stock300.id }, data: { inCollection: false, forSale: true } });
     await deleteCollectingGoal(userId, goalId);
     await deleteConditionPreset(userId, presetId);
+  });
+});
+
+// The board, the Goal filter and the goal mark (#3128): one reading three ways. The board counts a
+// goal's positions by status, the four lists narrow to the positions reading a status, and the mark
+// says the status of the position a row's stamp answers — so they are held against one another.
+describe("collecting goals — the board, the Goal filter and the mark (#3128)", () => {
+  let userId: string;
+  let d: Dictionary;
+  // p1 is an umbrella with the variant p1x; p2, p3 and p5 are plain; p4 is later; g1 is German; the
+  // stray is in Poland and on no checklist.
+  let p1: string, p1x: string, p2: string, p3: string, p4: string, p5: string, g1: string, stray: string;
+  let issueA: string, issueB: string, issueG: string;
+  let basicA: string, papers: string, basicB: string;
+  let c1x: string, c2: string, c3: string, c5: string, stock4: string;
+  let presetId: string;
+  let goalId: string;
+
+  const STATUSES: GoalFilterStatus[] = ["any", "missing", "below_line", "without_certificate", "fine"];
+
+  before(async () => {
+    userId = await seedUser("board");
+    d = await seedCollection(userId, "board", "PLN");
+    const { collectionId } = d;
+    await prisma.exchangeRate.createMany({
+      data: [
+        { collectionId, fromCurrency: "EUR", toCurrency: "EUR", rate: 1, fetchedAt: new Date() },
+        { collectionId, fromCurrency: "EUR", toCurrency: "PLN", rate: 4, fetchedAt: new Date() },
+      ],
+    });
+    const vendor = await prisma.catalogVendor.create({ data: { collectionId, name: "Michel", abbreviation: "Mi" } });
+    const catalogNameId = (
+      await prisma.catalogName.create({ data: { vendorId: vendor.id, name: "Michel Europa", currency: "EUR" } })
+    ).id;
+    await prisma.catalogEdition.create({ data: { catalogNameId, year: 2025 } });
+    await prisma.collectionArea.updateMany({
+      where: { id: { in: [d.poland, d.germany] } },
+      data: { primaryCatalogNameId: catalogNameId },
+    });
+    const variantSubtypeId = (
+      await prisma.stampSubtype.create({
+        data: { collectionId, name: "Paper", actsAsVariant: true, isDefault: true, sortOrder: 0 },
+      })
+    ).id;
+
+    let issueNo = 9800;
+    const issue = async (areaId: string, name: string, year: number) =>
+      (await prisma.issue.create({ data: { collectionId, issueNo: issueNo++, collectionAreaId: areaId, name, year } })).id;
+    const stamp = async (areaId: string, number: string, issuedYear: number, parentId?: string) =>
+      (
+        await prisma.stamp.create({
+          data: {
+            collectionId,
+            name: number,
+            issuedYear,
+            parentId,
+            subtypeId: parentId ? variantSubtypeId : undefined,
+            catalogNumbers: { create: [{ catalogVendorId: vendor.id, number }] },
+            stampAreaLinks: { create: [{ collectionAreaId: areaId, isPrimary: true }] },
+          },
+        })
+      ).id;
+    const checklist = async (issueId: string, name: string, stampIds: string[], kind = "standard") => {
+      await prisma.issueMember.createMany({
+        data: stampIds.map((stampId, i) => ({ issueId, stampId, sortOrder: i })),
+        skipDuplicates: true,
+      });
+      return (
+        await prisma.checklist.create({
+          data: { collectionId, issueId, name, kind, stamps: { create: stampIds.map((stampId, i) => ({ stampId, sortOrder: i })) } },
+        })
+      ).id;
+    };
+
+    issueA = await issue(d.poland, "Definitives", 1925);
+    issueB = await issue(d.poland, "Reconstruction", 1950);
+    issueG = await issue(d.germany, "Posthorn", 1925);
+    p1 = await stamp(d.poland, "1", 1925);
+    p1x = await stamp(d.poland, "1x", 1925, p1);
+    p2 = await stamp(d.poland, "2", 1925);
+    p3 = await stamp(d.poland, "3", 1925);
+    p5 = await stamp(d.poland, "5", 1925);
+    p4 = await stamp(d.poland, "4", 1950);
+    g1 = await stamp(d.germany, "100", 1925);
+    stray = await stamp(d.poland, "999", 1925);
+
+    basicA = await checklist(issueA, "Basic", [p1, p2, p3, p5]);
+    papers = await checklist(issueA, "Papers", [p1x], "specialised");
+    basicB = await checklist(issueB, "Basic", [p4]);
+    await checklist(issueG, "Basic", [g1]);
+
+    const copy = async (stampId: string, conditionId: string, inCollection = true) =>
+      (
+        await createItem(userId, collectionId, {
+          stampId,
+          conditionId,
+          inCollection,
+          forSale: !inCollection,
+          deliveryState: "delivered",
+        })
+      ).id;
+    // The variant, mint: it fills the specialised list as itself and the basic one as its umbrella.
+    c1x = await copy(p1x, d.mnh);
+    // Used is on the goal's list, below its line.
+    c2 = await copy(p2, d.used);
+    // A first day cover is off the goal's list: Completeness holds it, the goal does not.
+    c3 = await copy(p3, d.fdc);
+    // Mint and worth 1,400 PLN with no certificate.
+    c5 = await copy(p5, d.mnh);
+    // In stock, not in the collection.
+    stock4 = await copy(p4, d.mnh, false);
+    // In the collection, and outside the goal.
+    await copy(g1, d.mnh);
+    await quickSetCatalogPrices(userId, p5, d.mnh, null, [{ catalogNameId, amount: 350 }]);
+
+    presetId = await createConditionPreset(userId, collectionId, {
+      name: "Mint first",
+      tiers: [[d.mnh], [d.mh], [d.used]],
+      goodEnoughTiers: 2,
+    });
+    goalId = await createCollectingGoal(
+      userId,
+      collectionId,
+      goalInput(d, {
+        name: "Poland, papers too",
+        presetId,
+        checklistKinds: ["standard", "specialised"],
+        lines: [{ areaId: d.poland, yearFrom: null, yearTo: null, except: false, checklistKinds: null }],
+        ladder: [{ minValue: 1000, certificateStatusIds: [d.guarantee] }],
+      })
+    );
+  });
+
+  after(async () => cleanupUser(userId));
+
+  const stampsOf = async (status: GoalFilterStatus) =>
+    (await listStampsPaginated(userId, d.collectionId, { goal: { goalId, status }, pageSize: 200 })).items
+      .map((row) => row.id)
+      .sort();
+  const sorted = (ids: string[]) => [...ids].sort();
+
+  it("counts each goal's positions by status", async () => {
+    const reading = await readGoal(userId, goalId);
+    assert.deepEqual(
+      Object.fromEntries(reading.positions.map((p) => [p.stampId, p.status])),
+      {
+        [p1]: "fine",
+        [p1x]: "fine",
+        [p2]: "below_line",
+        [p3]: "missing",
+        [p4]: "missing",
+        [p5]: "without_certificate",
+      }
+    );
+    // The variant is a position through the specialised list only.
+    assert.deepEqual(reading.positions.find((p) => p.stampId === p1x)?.checklistIds, [papers]);
+    assert.deepEqual(await getGoalBoard(userId, d.collectionId), [
+      { goalId, positions: 6, counts: { fine: 2, below_line: 1, without_certificate: 1, missing: 2 } },
+    ]);
+    await assert.rejects(() => getGoalBoard("someone-else", d.collectionId), DENIED);
+  });
+
+  it("lists under a goal and a status exactly the stamps the board counts — Stamps, Issues, Copies", async () => {
+    const reading = await readGoal(userId, goalId);
+    const [row] = await getGoalBoard(userId, d.collectionId);
+    const issueOf = new Map([
+      [p1, issueA],
+      [p1x, issueA],
+      [p2, issueA],
+      [p3, issueA],
+      [p5, issueA],
+      [p4, issueB],
+    ]);
+
+    for (const status of STATUSES) {
+      const positions = reading.positions.filter((p) => status === "any" || p.status === status);
+      const expected = sorted(positions.map((p) => p.stampId));
+      const figure = status === "any" ? row.positions : row.counts[status];
+      assert.equal(expected.length, figure, status);
+
+      // Stamps: the positions themselves, and the count the agent API totals by.
+      assert.deepEqual(await stampsOf(status), expected, `stamps: ${status}`);
+      assert.equal(await countStamps(userId, d.collectionId, { goal: { goalId, status } }), figure);
+
+      // Issues: those holding one of them.
+      const issues = sorted([...new Set(expected.map((id) => issueOf.get(id)!))]);
+      assert.deepEqual(sorted(await listIssueIds(userId, d.collectionId, { goal: { goalId, status } })), issues, `issues: ${status}`);
+      assert.equal(await countIssues(userId, d.collectionId, { goal: { goalId, status } }), issues.length);
+
+      // Copies: in the collection, the copies the goal reads for those positions.
+      const copies = sorted([...new Set(positions.flatMap((p) => p.copies.map((c) => c.itemId)))]);
+      assert.deepEqual(
+        sorted(await filterItemIds(userId, d.collectionId, { goal: { goalId, status }, inCollection: true })),
+        copies,
+        `copies: ${status}`
+      );
+    }
+
+    // Pinned, so the loop above cannot pass on an empty reading.
+    assert.deepEqual(await stampsOf("fine"), sorted([p1, p1x]));
+    assert.deepEqual(await stampsOf("missing"), sorted([p3, p4]));
+    assert.deepEqual(
+      sorted(await filterItemIds(userId, d.collectionId, { goal: { goalId, status: "any" }, inCollection: true })),
+      sorted([c1x, c2, c3, c5])
+    );
+    // The filter narrows by the copy's stamp, so the other filters keep working beside it: without
+    // the disposition, a missing position shows the copy held for it in stock.
+    assert.deepEqual(
+      sorted(await filterItemIds(userId, d.collectionId, { goal: { goalId, status: "missing" } })),
+      sorted([c3, stock4])
+    );
+    // Area and years narrow beside it.
+    assert.deepEqual(
+      (await listStampsPaginated(userId, d.collectionId, { goal: { goalId, status: "any" }, year: 1950, pageSize: 200 })).items.map((r) => r.id),
+      [p4]
+    );
+  });
+
+  it("narrows Completeness to the goal's checklists and positions, whatever the specialised switch", async () => {
+    const report = (status: GoalFilterStatus, conditionIds: string[] = []) =>
+      getCompletenessReport(userId, d.collectionId, {
+        conditionIds,
+        dispositions: ["in-collection"],
+        // Off: under a goal its own kinds decide, and the specialised list is still counted.
+        includeSpecialised: false,
+        goal: { goalId, status },
+      });
+    const reading = await readGoal(userId, goalId);
+
+    // Every position once per checklist naming it: four on the basic list, one on the papers, one later.
+    const any = await report("any");
+    assert.equal(any.summary.checklists, 3);
+    assert.equal(any.summary.total, reading.positions.reduce((n, p) => n + p.checklistIds.length, 0));
+    assert.equal(any.summary.total, 6);
+    // Which copies count stays the screen's own choice: with every condition the first day cover
+    // on 3 is held here, though the goal's list leaves it out.
+    assert.equal(any.summary.held, 5);
+    assert.deepEqual(
+      any.incomplete.map((c) => [c.checklistId, c.owned, c.requiredCount]),
+      [[basicB, 0, 1]]
+    );
+
+    // Counting the conditions the goal counts, what Completeness does not hold is the goal's missing.
+    const listed = [d.mnh, d.mh, d.used];
+    const counted = await report("any", listed);
+    const missing = reading.positions.filter((p) => p.status === "missing");
+    assert.equal(counted.summary.total - counted.summary.held, missing.length);
+    assert.deepEqual(
+      counted.incomplete.map((c) => [c.checklistId, c.owned, c.requiredCount]).sort(),
+      [
+        [basicA, 3, 4],
+        [basicB, 0, 1],
+      ].sort()
+    );
+
+    // Under a status only its positions are counted.
+    const onlyMissing = await report("missing", listed);
+    assert.equal(onlyMissing.summary.total, 2);
+    assert.equal(onlyMissing.summary.held, 0);
+    assert.deepEqual(onlyMissing.incomplete.map((c) => c.checklistId).sort(), [basicA, basicB].sort());
+    const onlyFine = await report("fine", listed);
+    assert.equal(onlyFine.summary.total, 2);
+    assert.equal(onlyFine.summary.held, 2);
+    assert.deepEqual(onlyFine.incomplete, []);
+
+    // Without the filter the screen is what it was: the specialised switch decides again.
+    const plain = await getCompletenessReport(userId, d.collectionId, {
+      conditionIds: [],
+      dispositions: ["in-collection"],
+      includeSpecialised: false,
+    });
+    assert.equal(plain.summary.checklists, 3);
+    assert.equal(plain.summary.total, 6);
+  });
+
+  it("marks each stamp on screen in one read: status, the copy serving, the tier, what would be better, the certificate", async () => {
+    const { baseCurrency, byStamp } = await getGoalMarks(userId, d.collectionId, [p1, p1x, p2, p3, p5, g1, stray]);
+    assert.equal(baseCurrency, "PLN");
+    // Outside the goal, and in scope on no checklist: no mark at all.
+    assert.deepEqual(Object.keys(byStamp).sort(), [p1, p1x, p2, p3, p5].sort());
+
+    const [variant] = byStamp[p1x];
+    // The variant answers itself first — the finest position.
+    assert.equal(variant.positionId, p1x);
+    assert.equal(variant.status, "fine");
+    assert.equal(variant.servingItemId, c1x);
+    assert.equal(variant.tier, 0);
+    assert.equal(variant.goalName, "Poland, papers too");
+    assert.equal(variant.presetName, "Mint first");
+    // The goal has a ladder and the stamp no price: stated, not counted against the copy.
+    assert.deepEqual(variant.certificate, { kind: "not_checked" });
+    assert.equal(byStamp[p1][0].positionId, p1);
+    assert.equal(byStamp[p1][0].servingItemId, c1x);
+
+    const [below] = byStamp[p2];
+    assert.equal(below.status, "below_line");
+    assert.equal(below.servingItemId, c2);
+    assert.equal(below.conditionId, d.used);
+    assert.equal(below.tier, 2);
+    assert.deepEqual(below.betterConditionIds, [d.mnh, d.mh]);
+
+    const [missing] = byStamp[p3];
+    assert.equal(missing.status, "missing");
+    assert.equal(missing.servingItemId, null);
+    assert.deepEqual(missing.betterConditionIds, [d.mnh, d.mh]);
+
+    const [lacking] = byStamp[p5];
+    assert.equal(lacking.status, "without_certificate");
+    assert.equal(lacking.servingItemId, c5);
+    assert.equal(lacking.value, 1400);
+    assert.equal(lacking.certificate.kind, "required");
+    if (lacking.certificate.kind === "required") {
+      assert.equal(lacking.certificate.step.minValue, 1000);
+      assert.deepEqual(lacking.certificate.acceptedStatusIds, [d.guarantee]);
+      assert.equal(lacking.certificate.met, false);
+    }
+
+    // A kept copy reads fine on the mark, on the board and under the filter alike.
+    await setItemKeepThisOne(userId, c2, true);
+    assert.equal((await getGoalMarks(userId, d.collectionId, [p2])).byStamp[p2][0].status, "fine");
+    assert.equal((await getGoalMarks(userId, d.collectionId, [p2])).byStamp[p2][0].kept, true);
+    assert.equal((await getGoalBoard(userId, d.collectionId))[0].counts.fine, 3);
+    assert.deepEqual(await stampsOf("below_line"), []);
+    await setItemKeepThisOne(userId, c2, false);
+  });
+
+  it("moves with the good enough line", async () => {
+    // The line under the last tier — where a new preset has it: used is fine.
+    await updateConditionPreset(userId, presetId, { name: "Mint first", tiers: [[d.mnh], [d.mh], [d.used]], goodEnoughTiers: null });
+    assert.deepEqual((await getGoalBoard(userId, d.collectionId))[0].counts, {
+      fine: 3,
+      below_line: 0,
+      without_certificate: 1,
+      missing: 2,
+    });
+    assert.deepEqual(await stampsOf("fine"), sorted([p1, p1x, p2]));
+    await updateConditionPreset(userId, presetId, { name: "Mint first", tiers: [[d.mnh], [d.mh], [d.used]], goodEnoughTiers: 2 });
+    assert.deepEqual(await stampsOf("below_line"), [p2]);
+  });
+
+  it("keeps a paused goal off the rows and on its own board, and changes nothing with no goal", async () => {
+    const all = await countStamps(userId, d.collectionId, {});
+    assert.equal(all, 8);
+
+    await setCollectingGoalPaused(userId, goalId, true);
+    assert.deepEqual((await getGoalMarks(userId, d.collectionId, [p1, p2])).byStamp, {});
+    assert.equal((await getGoalBoard(userId, d.collectionId))[0].positions, 6);
+    // Its figures still open their lists.
+    assert.deepEqual(await stampsOf("missing"), sorted([p3, p4]));
+    await setCollectingGoalPaused(userId, goalId, false);
+
+    // A goal the collection does not have keeps nothing — it never falls back to every stamp.
+    assert.equal(await countStamps(userId, d.collectionId, { goal: { goalId: "no-such-goal", status: "any" } }), 0);
+    assert.deepEqual(await filterItemIds(userId, d.collectionId, { goal: { goalId: "no-such-goal", status: "any" } }), []);
+
+    await deleteCollectingGoal(userId, goalId);
+    assert.deepEqual(await getGoalBoard(userId, d.collectionId), []);
+    assert.deepEqual(await getGoalMarks(userId, d.collectionId, [p1, p2, p3]), { baseCurrency: "", byStamp: {} });
+    assert.equal(await countStamps(userId, d.collectionId, {}), all);
   });
 });
