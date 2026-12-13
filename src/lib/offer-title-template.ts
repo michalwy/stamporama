@@ -607,8 +607,17 @@ function catalogHead(vendorAbbr: string, areaPrefix: string | null, flags: Reado
  * kept verbatim at the end, after the numeric families. All comma-joined; duplicates dropped.
  *
  * Exported for the derived **auction lot** name (#353): a house lot is "Mi 1-12" whether it is being
- * listed or bid on, and two implementations of #150's collapsing would drift. */
-export function compactCatalogNumbers(numbers: readonly string[]): string {
+ * listed or bid on, and two implementations of #150's collapsing would drift.
+ *
+ * `options` changes only the punctuation (#3147): a listing text keeps the plain hyphen and the bare
+ * comma (a platform's form is typed into), while a page read on screen — the buyer's copy-choice page
+ * — passes the en dash an issue's catalog chip uses and a comma with a space. */
+export function compactCatalogNumbers(
+  numbers: readonly string[],
+  options: { separator?: string; join?: string } = {}
+): string {
+  const separator = options.separator ?? CATALOG_RANGE_SEPARATOR;
+  const join = options.join ?? ",";
   interface Family {
     prefix: string;
     suffix: string;
@@ -684,7 +693,7 @@ export function compactCatalogNumbers(numbers: readonly string[]): string {
       // `1298-302` here exactly as it does on an issue's catalog chip.
       emitted.push({
         order: s.order,
-        text: formatNumericCatalogRange(s.prefix, String(s.from), String(s.to), s.suffix),
+        text: formatNumericCatalogRange(s.prefix, String(s.from), String(s.to), s.suffix, separator),
       });
       continue;
     }
@@ -703,7 +712,7 @@ export function compactCatalogNumbers(numbers: readonly string[]): string {
       const first = byOrdinal[i].span;
       const last = byOrdinal[j].span;
       const suffix =
-        i === j ? first.suffix : `${first.suffix}${CATALOG_RANGE_SEPARATOR}${last.suffix}`;
+        i === j ? first.suffix : `${first.suffix}${separator}${last.suffix}`;
       emitted.push({
         // Where the run's earliest member stood — the fold never moves a number past another.
         order: Math.min(...byOrdinal.slice(i, j + 1).map((e) => e.span.order)),
@@ -760,7 +769,7 @@ export function compactCatalogNumbers(numbers: readonly string[]): string {
         const { prefix, suffix } = group[i];
         emitRun(
           group.slice(i, j + 1),
-          `${prefix}${group[i].numeral}${suffix}${CATALOG_RANGE_SEPARATOR}${group[j].numeral}${suffix}`
+          `${prefix}${group[i].numeral}${suffix}${separator}${group[j].numeral}${suffix}`
         );
       }
       i = j + 1;
@@ -791,7 +800,7 @@ export function compactCatalogNumbers(numbers: readonly string[]): string {
       const first = group[i].entry;
       emitRun(
         group.slice(i, j + 1).map((e) => e.entry),
-        `${first.prefix}${first.numeral}${first.suffix}${CATALOG_RANGE_SEPARATOR}${group[j].entry.suffix}`
+        `${first.prefix}${first.numeral}${first.suffix}${separator}${group[j].entry.suffix}`
       );
       i = j + 1;
     }
@@ -800,7 +809,7 @@ export function compactCatalogNumbers(numbers: readonly string[]): string {
     folded.has(index) ? [] : [runs.get(index) ?? o.text]
   );
 
-  return [...emitted.map((e) => e.text), ...tail].join(",");
+  return [...emitted.map((e) => e.text), ...tail].join(join);
 }
 
 /** One catalog number as {@link compactCatalogNumberGroups} groups it: which vendor recorded it,
