@@ -594,8 +594,9 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
   what keeps a job over three thousand stamps from filling it up. This changes nothing, so a
   **read only** token is enough;
 - **make thousands of changes from a file** — Colnect item-IDs, catalogue numbers, catalogue
-  prices or checklists for a whole area in one go, instead of a hundred at a time. It works in three steps, and
-  nothing in your catalogue changes before the last (see *Changes from a file*, below);
+  prices, checklists, new issues or translations for a whole area in one go, instead of a hundred
+  at a time. It works in three steps, and nothing in your catalogue changes before the last (see
+  *Changes from a file*, below);
 - **add an issue format, and rename, recolour and reorder them, or say whether its stamps
   [count towards the series](collections.md#entries-that-are-not-part-of-the-series)**, as *Settings → Issue formats* does,
   and translate their names with the other translations. A name or abbreviation one of your issue
@@ -625,14 +626,25 @@ the same kind, never through the conversation. One file holds up to 10,000 chang
 - **checklists** — each line a new checklist or a change to one you have: its name, its names in
   other languages, its type, and the stamps to put on it or take off it, exactly as when the
   assistant changes many checklists in one go (further down). A file of checklists holds up to 500
-  lines, and each line may name as many stamps as the checklist has.
+  lines, and each line may name as many stamps as the checklist has;
+- **new issues** — each line one issue, exactly as the assistant creates one: its area, its year,
+  its name and its names in other languages, and its numbers in each catalogue, from which its
+  stamps are made — a whole country's catalogue entered in one file;
+- **translations** — each line one text in one language: an issue's name, a checklist's, a
+  condition's abbreviation, any text the assistant can translate (further down). One file may hold
+  several languages.
 
 Then, before anything is written, the assistant **previews** the file and is told how many lines
 would be **written**, how many are **unchanged** (the stamp already has that value), how many are
 **refused** (the line itself is wrong: no such stamp, a catalogue the area does not keep, a price
 that is not an amount) and how many **conflict** with another stamp — a Colnect item-ID or a
 catalogue number another stamp already has — with the first fifty of those, each by its line and
-with the reason. Ask it to show you that before you let it go on. For a file of checklists it is
+with the reason. For a file of new issues a line **conflicts** when one of its stamps is already in
+your collection — it is told which stamp has the number — or when an earlier line of the same file
+makes it; the earlier line wins. For a file of translations, a text that **already has a
+translation** is counted as unchanged and left as it is, with the translation it has, unless the
+line itself says to replace it — the same rule as when the assistant translates a few texts at a
+time. Ask it to show you that before you let it go on. For a file of checklists it is
 also told, line by line, what the assistant is always told when it changes checklists: which stamps
 would end up on **two checklists of the same type**, and which on **none**. Those lines are still
 written — a warning is for you to decide on, not a refusal.
@@ -647,14 +659,19 @@ things hold:
   as *changed since preview*; the assistant can preview a new file against what is there now. A
   checklist counts as changed when its name, its type, a name in another language, its stamps or
   their order is no longer what the preview found — or when it has been deleted.
+  A translation is left alone in the same way when it is no longer what the preview found. A new
+  issue has nothing that could have changed: if another stamp has taken one of its numbers in the
+  meantime, that line is refused, as it would be one at a time, and nothing of it is created.
 - **Applying twice writes nothing twice.** A large file is applied in several steps; the assistant
   is told how many lines are left and carries on, and once it is done, asking again changes nothing.
+  A new issue or a new checklist is made once however often the file is applied, and the assistant
+  is told which issue, which stamps or which checklist each line made.
 
 A file never takes anything **off** a stamp — no Colnect item-ID, number or price is removed this
 way — and the lines are applied in the order of the file, so a run of stamps renumbered by one has
 to start from its far end; the preview says so when it does not. A file of checklists can take
-stamps off a checklist, as the assistant can; it never deletes a checklist, and a new checklist is
-made once however often the file is applied. A file needs a **read and write**
+stamps off a checklist, as the assistant can; it never deletes a checklist. A file of translations
+writes translations and removes none. A file needs a **read and write**
 token. Nothing is sent to Colnect: an item-ID is recorded on your stamp, as always.
 
 **It never creates a stamp you already have.** A catalogue number that is already in your collection

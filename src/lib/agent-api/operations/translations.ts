@@ -481,6 +481,50 @@ async function loadTargets(
   return out;
 }
 
+// -- For a file of translations (#3110) -------------------------------------------------
+//
+// A `translations` row of the file import is one entry of `set_translations` with its language, and
+// stands on this module's own pieces: the language checked as a call's is, the texts read as
+// `set_translations` reads them — many at once — and the write that tool makes. Here, and not in
+// the import's module, because the write is this module's.
+
+/** How many texts of one kind one read asks about. */
+const TARGET_BATCH = 1_000;
+
+/** The language of a row, checked as `set_translations` checks its own. */
+export async function readTranslationLanguage(context: OperationContext, raw: string): Promise<string> {
+  return collectionLanguage(context, raw);
+}
+
+/** Each text's own value and its translation into `language`, by key; a key naming nothing is absent. */
+export async function readTranslationTexts(
+  context: OperationContext,
+  language: string,
+  targets: readonly TranslationTarget[]
+): Promise<Map<string, { text: string; current: string | null }>> {
+  const out = new Map<string, { text: string; current: string | null }>();
+  for (let i = 0; i < targets.length; i += TARGET_BATCH) {
+    for (const [key, found] of await loadTargets(context, language, targets.slice(i, i + TARGET_BATCH))) out.set(key, found);
+  }
+  return out;
+}
+
+/** One translation written, by the write `set_translations` makes. */
+export async function writeTranslationText(
+  context: OperationContext,
+  target: TranslationTarget,
+  language: string,
+  text: string
+): Promise<void> {
+  await saveEntityTranslation(context.ownerId, context.collectionId, {
+    entityType: target.entityType,
+    entityId: target.id,
+    entityField: target.entityField,
+    language,
+    value: text,
+  });
+}
+
 async function writeTranslations(context: OperationContext, params: ParsedParams): Promise<AgentTranslationWrite> {
   const language = await collectionLanguage(context, requiredString(params, "language"));
   const entries = parseTranslationEntries(stringList(params, "translations"), "translations");
@@ -500,13 +544,7 @@ async function writeTranslations(context: OperationContext, params: ParsedParams
       kept.push({ key: entry.key, current });
       continue;
     }
-    await saveEntityTranslation(context.ownerId, context.collectionId, {
-      entityType: entry.target.entityType,
-      entityId: entry.target.id,
-      entityField: entry.target.entityField,
-      language,
-      value: entry.text,
-    });
+    await writeTranslationText(context, entry.target, language, entry.text);
     written.push({ key: entry.key, text: entry.text, ...(current !== null ? { replaced: current } : {}) });
   }
   return { language, written, kept };

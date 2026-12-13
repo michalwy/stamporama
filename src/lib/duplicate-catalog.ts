@@ -440,6 +440,96 @@ export async function findCatalogDuplicatesForStamps(
   return out;
 }
 
+/** One prefix context — a new issue's area and the prefixes sent with it — and the numbers its
+ *  stamps would take, for {@link findCatalogDuplicatesForContexts}. */
+export interface ContextDuplicateCandidates {
+  context: CatalogPrefixContext;
+  candidates: DuplicateCandidate[];
+}
+
+/**
+ * {@link findCatalogDuplicatesForCandidates} for many prefix contexts at once (#3110): each entry's
+ * candidates checked in its own context, with nothing left out. The same identities and the same
+ * holders as calling the single check an entry at a time, from the collection's areas and issue
+ * prefixes loaded once — which is what lets a file of several thousand new issues be previewed in
+ * one request.
+ *
+ * Answers one list per entry, in the order given, and in it every candidate, holders or not, with
+ * its identity key: a caller walking a file in order needs the identity a number *would* take to
+ * tell what an earlier row creates.
+ */
+export async function findCatalogDuplicatesForContexts(
+  ownerId: string,
+  collectionId: string,
+  items: ContextDuplicateCandidates[]
+): Promise<StampDuplicateCheck[][]> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const out: StampDuplicateCheck[][] = items.map(() => []);
+  if (items.every((item) => item.candidates.length === 0)) return out;
+
+  const [vendors, nodes, issuePrefixes] = await Promise.all([
+    prisma.catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
+    loadAreaNodes(collectionId),
+    loadIssuePrefixMap(collectionId),
+  ]);
+  const vendorAbbr = new Map(vendors.map((v) => [v.id, v.abbreviation]));
+
+  // Every candidate's identity in its entry's context, and the (vendor, number) pairs to look up.
+  const vendorIds = new Set<string>();
+  const numbers = new Set<string>();
+  for (const [index, item] of items.entries()) {
+    const contextIssuePrefixes = (item.context.issueId ? issuePrefixes.get(item.context.issueId) : undefined) ?? new Map();
+    const seen = new Set<string>();
+    for (const c of item.candidates) {
+      const number = c.number.trim();
+      if (!number || !c.catalogVendorId) continue;
+      const prefix = contextPrefix(item.context, c.catalogVendorId, nodes, contextIssuePrefixes);
+      const identityKey = catalogIdentityKey(c.catalogVendorId, prefix?.prefix, number);
+      if (seen.has(identityKey)) continue;
+      seen.add(identityKey);
+      const abbr = vendorAbbr.get(c.catalogVendorId) ?? "";
+      out[index].push({
+        catalogVendorId: c.catalogVendorId,
+        number,
+        identityKey,
+        label: formatCatalogNumber(abbr, prefix?.prefix, number, prefix?.joined ?? false),
+        stamps: [],
+      });
+      vendorIds.add(c.catalogVendorId);
+      numbers.add(number);
+    }
+  }
+
+  // The coarse (vendor, number) lookup, confirmed on the full identity — the holder's own prefix.
+  const holders = new Map<string, Map<string, DuplicateStampRef>>();
+  const wanted = [...numbers];
+  for (let i = 0; i < wanted.length; i += DUPLICATE_LOOKUP_BATCH) {
+    const rows = await prisma.stampCatalogNumber.findMany({
+      where: {
+        catalogVendorId: { in: [...vendorIds] },
+        number: { in: wanted.slice(i, i + DUPLICATE_LOOKUP_BATCH) },
+        stamp: { collectionId },
+      },
+      select: { catalogVendorId: true, number: true, stamp: { select: STAMP_SELECT } },
+    });
+    for (const row of rows) {
+      const prefix = stampPrefix(row.stamp, row.catalogVendorId, nodes, issuePrefixes);
+      const key = catalogIdentityKey(row.catalogVendorId, prefix?.prefix, row.number);
+      let byStamp = holders.get(key);
+      if (!byStamp) {
+        byStamp = new Map();
+        holders.set(key, byStamp);
+      }
+      byStamp.set(row.stamp.id, stampRef(row.stamp, nodes));
+    }
+  }
+
+  for (const checks of out) {
+    for (const check of checks) check.stamps = [...(holders.get(check.identityKey)?.values() ?? [])];
+  }
+  return out;
+}
+
 // ── Block-mode enforcement ────────────────────────────────────────────────────
 //
 // Each returns a user-facing error message when the collection is in block mode

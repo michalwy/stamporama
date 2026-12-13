@@ -2077,7 +2077,14 @@ export async function createIssue(
      * written, so a preset from another collection creates no issue at all. Ignored without
      * `autoCreateStamps`: there is nothing to size. */
     sizePresetId?: string | null;
-  }
+  },
+  options: {
+    /** Run in the creating transaction once the issue and its stamps are written, before it
+     * commits (#3110): what must be there exactly when the issue is — a file import's record that
+     * its row was written, since an issue is not safe to create twice. If it throws, no issue is
+     * created. */
+    alongside?: (tx: DbTransaction, created: { id: string; stampIds: string[] }) => Promise<void>;
+  } = {}
 ): Promise<{ id: string; stampIds: string[] }> {
   await assertCollectionOwner(ownerId, collectionId);
   const area = await prisma.collectionArea.findUnique({
@@ -2137,6 +2144,7 @@ export async function createIssue(
       });
     }
 
+    if (options.alongside) await options.alongside(tx, { id: issue.id, stampIds });
     return { id: issue.id, stampIds };
   });
   // Populate the denormalized catalog sort key for the issue and any auto-created stamps (#181).

@@ -217,10 +217,13 @@ export async function firstAgentImportApplyProblems(importId: string): Promise<S
 }
 
 /** The next rows the preview meant to write that no apply has reached, in the order of the file. */
-export async function nextAgentImportWrites(importId: string, take: number): Promise<{ line: number; payload: string | null }[]> {
+export async function nextAgentImportWrites(
+  importId: string,
+  take: number
+): Promise<{ line: number; payload: string | null; detail: string | null }[]> {
   return prisma.agentImportRow.findMany({
     where: { importId, status: "write", outcome: null },
-    select: { line: true, payload: true },
+    select: { line: true, payload: true, detail: true },
     orderBy: { line: "asc" },
     take,
   });
@@ -230,16 +233,22 @@ export async function nextAgentImportWrites(importId: string, take: number): Pro
  * Record what the apply did with one row — only where nothing is recorded yet, so a row is never
  * answered for twice — and say whether this call was the one that recorded it. `db` is a
  * transaction where the row's own writes run in one (#3109): the record is then there exactly when
- * they are, and a caller that learns the row was answered already can give its writes up.
+ * they are, and a caller that learns the row was answered already can give its writes up. `detail`
+ * replaces the row's stored detail in the same statement (#3110) — the detail with the ids of what
+ * the row created.
  */
 export async function recordAgentImportOutcome(
   importId: string,
   line: number,
   outcome: string,
   outcomeReason: string | null,
-  db: Pick<DbTransaction, "agentImportRow"> = prisma
+  db: Pick<DbTransaction, "agentImportRow"> = prisma,
+  detail?: string
 ): Promise<boolean> {
-  const recorded = await db.agentImportRow.updateMany({ where: { importId, line, outcome: null }, data: { outcome, outcomeReason } });
+  const recorded = await db.agentImportRow.updateMany({
+    where: { importId, line, outcome: null },
+    data: { outcome, outcomeReason, ...(detail !== undefined ? { detail } : {}) },
+  });
   return recorded.count === 1;
 }
 
