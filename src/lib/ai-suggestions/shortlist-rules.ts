@@ -11,10 +11,16 @@ export * from "./tile-ai";
 
 /** At most this many stamps on an AI shortlist — the pilot's five. */
 export const MAX_AI_CANDIDATES = 5;
-/** At most this many rounds of the model asking for something before it must answer. */
-export const MAX_AI_TURNS = 6;
+/** At most this many rounds of the model asking for something before it must answer: room for a
+ *  search, a browse of the issues, a look, a search of one issue and a second look (#3187). */
+export const MAX_AI_TURNS = 8;
 /** Rows a catalogue search answers the model with. */
 export const AI_SEARCH_ROWS = 20;
+/** Issues one browse answers with, and the main stamps of each it names by ref (#3187). */
+export const AI_BROWSE_ISSUES = 40;
+export const AI_BROWSE_STAMPS_PER_ISSUE = 6;
+/** At most this many areas in the first message, as paths (#3187). */
+export const MAX_AI_AREAS = 400;
 /** Catalogue pictures one look shows the model, and one read in all — the settings page promises
  *  the photos of at most ten stamps leave for one tile. */
 export const AI_VIEW_STAMPS = 6;
@@ -44,18 +50,19 @@ export const MAX_ATTEMPTS = 3;
 export const AI_SYSTEM_PROMPT = `You help a stamp collector identify pieces cut from scans of stockbook cards. You are shown one piece (a stamp, or a cover or piece with stamps) and you find which stamps of the collector's own catalogue it could be.
 
 How to work:
-1. Read the picture: country, kind (postage, official, postage due, airmail, charity…), face value and currency, inscriptions, design, main colour, any overprint. A measured size, when given, is the cut around the piece, so a little larger than the stamp.
-2. Search the collector's catalogue with search_catalogue: by an inscription or design word, a face value, a catalogue number, an area and a span of years. Search a few ways if the first finds nothing. Only stamps the search returns exist; never invent a catalogue number.
-3. Look at the catalogue pictures of the likely ones with view_stamps and compare them with the piece.
-4. Call submit_shortlist once, with at most five stamps, best first.
+1. Read the picture: country, kind (postage, official, postage due, airmail, charity…), face value and currency, inscriptions, design, main colour, any overprint — and the likely years, from the design, the printing, the currency and the inscriptions. A measured size, when given, is the cut around the piece, so a little larger than the stamp.
+2. Search the collector's catalogue with search_catalogue: by an inscription or design word, a face value, a catalogue number, an area and a span of years. Only stamps a search or a browse returns exist; never invent a catalogue number.
+3. Many stamps, older ones above all, are catalogued only under an issue title that says nothing of the design. When a search by words finds nothing, or finds too many, browse the issues of the country in the likely years with browse_issues, look at the first stamps of the likely issues, and search an issue's name to see all of its stamps.
+4. Look at the catalogue pictures of the likely ones with view_stamps and compare them with the piece.
+5. Call submit_shortlist once, with at most five stamps, best first.
 
 Rules for the shortlist:
-- Only stamps you were shown by search_catalogue, named by their ref.
+- Only stamps you were shown by search_catalogue or browse_issues, named by their ref.
 - When the picture cannot settle which variant it is (perforation, watermark, paper, shade, plate), put the main stamp — the one the variants hang under — first, then the variants.
 - A cover or piece with several stamps: list the stamp of the lowest face value first.
 - Leave perforation, watermark and shade to the collector's own tools; say in the reason what would decide it.
 - Each reason is one short line in English on what you saw that fits.
-- If nothing in the catalogue fits, submit an empty list and say in "reads" what the piece is, so the collector knows what to add.`;
+- If nothing in the catalogue fits, submit an empty list and say in "reads" what the piece is and its likely years, so the collector knows what to add.`;
 
 export interface AiToolDefinition {
   name: string;
@@ -76,10 +83,31 @@ export const SEARCH_TOOL: AiToolDefinition = {
         description:
           "A word of the stamp's or its issue's name, a face value, or a catalogue number with its catalogue (Mi 200).",
       },
-      area: { type: "string", description: "An area (country) name from the list you were given." },
+      area: {
+        type: "string",
+        description: "An area from the list you were given, as written there or by its last part; the areas under it are included.",
+      },
       year_from: { type: "integer", description: "Earliest year of issue." },
       year_to: { type: "integer", description: "Latest year of issue." },
     },
+    additionalProperties: false,
+  },
+};
+
+export const BROWSE_TOOL: AiToolDefinition = {
+  name: "browse_issues",
+  description: `List the issues (series) of one area in a span of years, oldest first, at most ${AI_BROWSE_ISSUES}: each with its number, year, area, name, catalogue range, and the refs of its first ${AI_BROWSE_STAMPS_PER_ISSUE} main stamps. For stamps whose catalogue entry has no words a search could find. Search an issue's name to see all of its stamps.`,
+  input_schema: {
+    type: "object",
+    properties: {
+      area: {
+        type: "string",
+        description: "An area from the list you were given, as written there or by its last part; the areas under it are included.",
+      },
+      year_from: { type: "integer", description: "Earliest year of issue." },
+      year_to: { type: "integer", description: "Latest year of issue." },
+    },
+    required: ["area"],
     additionalProperties: false,
   },
 };
@@ -90,7 +118,11 @@ export const VIEW_TOOL: AiToolDefinition = {
   input_schema: {
     type: "object",
     properties: {
-      refs: { type: "array", items: { type: "string" }, description: "Refs from search_catalogue, such as st 123." },
+      refs: {
+        type: "array",
+        items: { type: "string" },
+        description: "Refs from search_catalogue or browse_issues, such as st 123.",
+      },
     },
     required: ["refs"],
     additionalProperties: false,
@@ -108,14 +140,14 @@ export const SUBMIT_TOOL: AiToolDefinition = {
       reads: {
         type: "string",
         description:
-          "One line: what the picture shows — country, kind, value, colour, inscription, overprint, cover or single stamp.",
+          "One line: what the picture shows — country, kind, value, colour, inscription, overprint, cover or single stamp, likely years.",
       },
       candidates: {
         type: "array",
         items: {
           type: "object",
           properties: {
-            ref: { type: "string", description: "The stamp's ref from search_catalogue." },
+            ref: { type: "string", description: "The stamp's ref from search_catalogue or browse_issues." },
             likelihood: { type: "string", enum: [...AI_LIKELIHOODS] },
             reason: { type: "string", description: "One short line on what fits." },
           },
@@ -129,7 +161,7 @@ export const SUBMIT_TOOL: AiToolDefinition = {
   },
 };
 
-export const AI_TOOLS: readonly AiToolDefinition[] = [SEARCH_TOOL, VIEW_TOOL, SUBMIT_TOOL];
+export const AI_TOOLS: readonly AiToolDefinition[] = [SEARCH_TOOL, BROWSE_TOOL, VIEW_TOOL, SUBMIT_TOOL];
 
 /** One row the read puts on the tile's shortlist. */
 export interface AiShortlistRow {
@@ -204,11 +236,127 @@ export function tileIntroText(input: {
       ? `Measured cut: about ${input.boxMm.width.toFixed(0)} × ${input.boxMm.height.toFixed(0)} mm (a little larger than the stamp).`
       : "No measured size.",
     input.areas.length > 0
-      ? `The catalogue's areas: ${input.areas.join("; ")}.`
+      ? `The catalogue's areas, each under the one it belongs to (name one as written or by its last part; an area takes in the areas under it): ${input.areas.join("; ")}.`
       : "The catalogue has no areas.",
     "Find which stamps of the catalogue it could be, then call submit_shortlist.",
   ];
   return lines.join("\n");
+}
+
+// ── Areas as paths (#3187) ───────────────────────────────────────────────────────────────────────
+
+export interface AiAreaSource {
+  id: string;
+  name: string;
+  parentId: string | null;
+  /** Its place among its siblings — the catalogue's own order. */
+  position: number;
+}
+
+export interface AiAreaPath {
+  id: string;
+  /** `Europe › Poland › Second Republic` — the separator the app prints everywhere. */
+  path: string;
+}
+
+const PATH_SEPARATOR = " › ";
+
+/**
+ * Every area as its path from the root, in the catalogue's own order — a parent, then its children
+ * by position — so a period area such as *Second Republic* is read under its country, and no area is
+ * left out because of where its name falls in the alphabet. At most `max`.
+ */
+export function areaPathsInOrder(areas: readonly AiAreaSource[], max = MAX_AI_AREAS): AiAreaPath[] {
+  const ids = new Set(areas.map((a) => a.id));
+  const children = new Map<string | null, AiAreaSource[]>();
+  for (const area of areas) {
+    // An area whose parent is not among them is read as a root rather than lost.
+    const parent = area.parentId !== null && ids.has(area.parentId) ? area.parentId : null;
+    const list = children.get(parent);
+    if (list) list.push(area);
+    else children.set(parent, [area]);
+  }
+  for (const list of children.values()) {
+    list.sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+  }
+  const out: AiAreaPath[] = [];
+  const visited = new Set<string>();
+  const walk = (parentId: string | null, prefix: string) => {
+    for (const area of children.get(parentId) ?? []) {
+      if (out.length >= max || visited.has(area.id)) return;
+      visited.add(area.id);
+      const path = prefix === "" ? area.name : `${prefix}${PATH_SEPARATOR}${area.name}`;
+      out.push({ id: area.id, path });
+      walk(area.id, path);
+    }
+  };
+  walk(null, "");
+  return out;
+}
+
+function foldArea(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/\s*(?:›|>)\s*/)
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter((part) => part !== "")
+    .join(PATH_SEPARATOR);
+}
+
+/**
+ * The area the model named, by its whole path or by its last parts (`Second Republic`,
+ * `Poland › Second Republic`). Null when no path ends so, or when more than one does — then the name
+ * goes to the operation as written, which reads a name, a title or an id, and says what it accepts.
+ */
+export function resolveAreaPath(value: string, paths: readonly AiAreaPath[]): string | null {
+  const wanted = foldArea(value);
+  if (wanted === "") return null;
+  const folded = paths.map((p) => ({ id: p.id, path: foldArea(p.path) }));
+  const exact = folded.find((p) => p.path === wanted);
+  if (exact) return exact.id;
+  const tail = folded.filter((p) => p.path.endsWith(`${PATH_SEPARATOR}${wanted}`));
+  return tail.length === 1 ? tail[0].id : null;
+}
+
+// ── Browsing issues (#3187) ──────────────────────────────────────────────────────────────────────
+
+export interface AiBrowseIssue {
+  issueNo: number;
+  year?: number;
+  area?: string;
+  name?: string;
+  catalogRanges: readonly string[];
+  /** The issue's main stamps (no one's variant), in the issue's order, the ruled-out ones left out. */
+  mainStamps: readonly { stampNo: number; catalogNumbers: readonly string[]; picture: boolean }[];
+  variants: number;
+}
+
+/**
+ * One issue as the browse prints it: `#806 · 1920 · Second Republic · Issue for … · Fi·PL 97–101 ·
+ * 5 stamps: st 351 (Fi·PL 97), … · 8 variants`. Its first main stamps by ref, so the model can look
+ * at them at once, each with its leading number, and flagged when it has no catalogue picture.
+ */
+export function browseIssueLine(issue: AiBrowseIssue): string {
+  const parts = [`#${issue.issueNo}`];
+  if (issue.year) parts.push(String(issue.year));
+  if (issue.area) parts.push(issue.area);
+  parts.push(issue.name && issue.name.trim() !== "" ? issue.name : "(no name)");
+  if (issue.catalogRanges.length > 0) parts.push(issue.catalogRanges.join(", "));
+  const count = issue.mainStamps.length;
+  if (count > 0) {
+    const shown = issue.mainStamps.slice(0, AI_BROWSE_STAMPS_PER_ISSUE).map((st) => {
+      const tags = [st.catalogNumbers[0], st.picture ? null : "no picture"].filter((t): t is string => Boolean(t));
+      return tags.length > 0 ? `st ${st.stampNo} (${tags.join(", ")})` : `st ${st.stampNo}`;
+    });
+    const more = count - shown.length;
+    parts.push(`${count} ${count === 1 ? "stamp" : "stamps"}: ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}`);
+  } else {
+    parts.push("no stamps");
+  }
+  if (issue.variants > 0) parts.push(`${issue.variants} ${issue.variants === 1 ? "variant" : "variants"}`);
+  return parts.join(" · ");
 }
 
 export const LAST_TURN_TEXT =

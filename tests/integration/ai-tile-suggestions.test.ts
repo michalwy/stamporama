@@ -243,12 +243,12 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     assert.equal(row.tileId, tileIds[0]);
     assert.equal(sent.length, 3);
 
-    // The first request: the instructions, the three tools, the tile's picture.
+    // The first request: the instructions, the four tools, the tile's picture.
     const first = sent[0].body;
     assert.equal(first.model, "claude-haiku-5-5");
     assert.deepEqual(
       first.tools.map((t) => t.name),
-      ["search_catalogue", "view_stamps", "submit_shortlist"]
+      ["search_catalogue", "browse_issues", "view_stamps", "submit_shortlist"]
     );
     assert.match(first.system[0].text, /never invent a catalogue number/);
     assert.ok(first.messages[0].content.some((b) => b.type === "image"));
@@ -342,6 +342,83 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
       ]
     );
     assert.equal((await suggestion(tileIds[0])).trigger, "asked");
+  });
+
+  it("reaches a stamp catalogued only under an issue title by browsing the issues of its years (#3187)", async () => {
+    // Europe › Poland › Second Republic, and two issues of it: the stamp the piece is has no name, no
+    // value, nothing a search by words reaches — only its issue's title and its number.
+    const europe = await prisma.collectionArea.create({ data: { collectionId, name: "Europe", sortOrder: 1 } });
+    const poland = await prisma.collectionArea.create({ data: { collectionId, name: "Poland", parentId: europe.id, sortOrder: 1 } });
+    const republic = await prisma.collectionArea.create({
+      data: { collectionId, name: "Second Republic", parentId: poland.id, sortOrder: 1 },
+    });
+    const fischer = await prisma.catalogVendor.create({ data: { collectionId, name: "Fischer", abbreviation: "Fi" } });
+    const issue = async (issueNo: number, name: string, year: number, numbers: [string, string | null][]) => {
+      const row = await prisma.issue.create({ data: { collectionId, issueNo, collectionAreaId: republic.id, name, year } });
+      const made = new Map<string, { id: string; no: number }>();
+      let order = 0;
+      for (const [number, parent] of numbers) {
+        const stamp = await prisma.stamp.create({
+          data: {
+            collectionId,
+            parentId: parent ? made.get(parent)!.id : null,
+            catalogNumbers: { create: { catalogVendorId: fischer.id, number } },
+            stampAreaLinks: { create: { collectionAreaId: republic.id, isPrimary: true } },
+          },
+          select: { id: true, stampNo: true },
+        });
+        await prisma.issueMember.create({ data: { issueId: row.id, stampId: stamp.id, sortOrder: order++ } });
+        made.set(number, { id: stamp.id, no: stamp.stampNo });
+      }
+      return made;
+    };
+    const unification = await issue(9806, "Issue for the entire Territory after Currency Unification", 1920, [
+      ["97", null],
+      ["100", null],
+      ["100a", "100"],
+    ]);
+    await issue(9807, "Sowing Man", 1921, [["125", null]]);
+    const uhlan = unification.get("100")!;
+
+    await requestTileSuggestions(userId, [tileIds[0]]);
+    stubProvider([
+      { body: message([toolUse("t1", "search_catalogue", { text: "horseman", area: "Poland" })]) },
+      {
+        body: message([
+          toolUse("t2", "browse_issues", { area: "Poland › Second Republic", year_from: 1919, year_to: 1921 }),
+        ]),
+      },
+      {
+        body: message([
+          toolUse("t3", "submit_shortlist", {
+            reads: "Poland, horseman with a sunburst, 10, red-orange; about 1919–1920.",
+            candidates: [{ ref: `st ${uhlan.no}`, likelihood: "likely", reason: "Second stamp of the 1920 issue." }],
+          }),
+        ]),
+      },
+    ]);
+    const row = await workNext();
+    assert.equal(row.tileId, tileIds[0]);
+    assert.equal(sent.length, 3);
+
+    // The areas as paths, and the browse among the tools.
+    const first = sent[0].body;
+    assert.match(String(first.messages[0].content[0].text), /Europe › Poland › Second Republic/);
+    assert.ok(first.tools.some((t) => t.name === "browse_issues"));
+    // Words find nothing; the browse names both issues, oldest first, and the uhlan by its ref.
+    assert.match(toolResults(sent[1]), /No stamp matches/);
+    const browse = toolResults(sent[2]);
+    assert.match(browse, /#9806 · 1920 · Second Republic · Issue for the entire Territory after Currency Unification/);
+    assert.match(browse, new RegExp(`2 stamps: st ${unification.get("97")!.no} \\(Fi[^)]*97, no picture\\), st ${uhlan.no} \\(Fi[^)]*100, no picture\\) · 1 variant`));
+    assert.ok(browse.indexOf("#9806") < browse.indexOf("#9807"));
+    assert.doesNotMatch(browse, /heldCopies|copies/);
+
+    // A stamp the browse showed may go on the shortlist.
+    const rows = await shortlist(tileIds[0]);
+    assert.ok(rows.some((r) => r.stampId === uhlan.id && r.source === "ai"));
+    const read = await suggestion(tileIds[0]);
+    assert.equal(read.status, "done");
+    assert.match(read.readout ?? "", /1919–1920/);
   });
 
   it("refuses a suggestion for someone else's tile", async () => {

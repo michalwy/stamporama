@@ -48,9 +48,10 @@ Without a key the page offers *Add a key* and the rest of the app looks exactly 
 
 ### 3. What is sent, and what never is
 
-A tile read sends the tile's picture; the numbers, names, areas and issues of the catalogue stamps
-its searches find (twenty rows a search); and the catalogue photos of at most ten of them
-(`AI_VIEW_STAMPS_PER_TILE`, #3181). **Never** anything about buyers, contacts, prices, sales,
+A tile read sends the tile's picture; the catalogue's area paths; the numbers, names, areas and
+issues of the catalogue stamps its searches find (twenty rows a search) and of the issues it browses
+(forty a browse, #3187); and the catalogue photos of at most ten stamps (`AI_VIEW_STAMPS_PER_TILE`,
+#3181). **Never** anything about buyers, contacts, prices, sales,
 purchases or the collector's copies — not even how many copies of a stamp are held. The settings page says so in one
 line. Anthropic does not train on API data.
 
@@ -79,11 +80,13 @@ or forgeries.
 
 ### 7. A tile is read by a small tool loop over the collector's own catalogue (#3181)
 
-The model is given the tile's picture and three tools: `search_catalogue` and `view_stamps`, which
-are the Assistant's own `list_stamps` and `get_stamp_images` called in-process with the collection's
-context, and `submit_shortlist`, the answer. It can write nothing; at most six turns and a per-tile
-cost cap. Its answer is **checked before it reaches the tile**: a ref it was not shown by a search
-is dropped (it cannot suggest a stamp from memory), and so is a stamp the collector ruled out for
+The model is given the tile's picture, the catalogue's areas as paths in the catalogue's own order
+(`Europe › Poland › Second Republic`, up to 400; #3187), and four tools: `search_catalogue`,
+`browse_issues` and `view_stamps`, which are the Assistant's own `list_stamps`, `list_issues` and
+`get_stamp_images` called in-process with the collection's context, and `submit_shortlist`, the
+answer. It can write nothing; at most eight turns and a per-tile cost cap. Its answer is **checked
+before it reaches the tile**: a ref it was not shown by a search or a browse is dropped (it cannot
+suggest a stamp from memory), and so is a stamp the collector ruled out for
 that tile (`ScanTileRuledOut`, written by ✕ and cleared by adding the stamp by hand). The answer
 replaces only the tile's AI rows (`ScanTileCandidate.source = "ai"`, with rank, likelihood and
 reason); the collector's own rows stay.
@@ -91,6 +94,17 @@ reason); the collector's own rows stay.
 Considered and rejected: narrowing the catalogue in code first and only ranking a fixed candidate
 list (the mockup's first wording). A collection's catalogue is not tagged by colour or design, so a
 code narrowing would be a text search the model can do better itself, several ways in one read.
+
+**Browsing issues (#3187).** Text search cannot reach a stamp whose entry has no words for its
+design — most early stamps are an issue title and a catalogue number (the 1920 Polish uhlan, Fi 100,
+is *Issue for the entire Territory after Currency Unification*) — and a span of years is too wide to
+list stamp by stamp (Poland in 1920 is 801 stamps with variants). Issues are few: `browse_issues`
+lists an area's issues in a span of years, forty at most, each with the refs of its first six main
+stamps, flagged when one has no catalogue picture. Those refs count as shown, so the model can look
+at them and shortlist them; the issue's name, searched, gives the rest. The browse sends no picture
+and nothing about copies, so the ten-photo promise of §3 holds. An area may be named by its path or
+its last part; the read resolves it to the area's id itself, so two areas of one name (*Officials*
+under two countries) are told apart by their parents.
 
 The work is an in-process table queue (ADR-0018's shape, `scan_tile_suggestion`, one row per tile):
 a front cut queues its open tiles when *When* is *after the cut*; four tiles are read at once; a
