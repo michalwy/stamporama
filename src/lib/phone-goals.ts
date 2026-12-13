@@ -4,7 +4,7 @@ import type { CertStepRow } from "./collecting-goal-certificate-rules";
 import {
   getGoalMarks,
   getGoalsCoveringStamps,
-  getGoalThresholdValues,
+  getGoalThresholdReadings,
   thresholdKey,
   type StampGoalMark,
 } from "./collecting-goal-reads";
@@ -12,13 +12,14 @@ import {
 // What the collecting goals say about a stamp on the phone (#3129, ADR-0072) — the reads. **The
 // desk's own, nothing of the phone's**: a status is the goal mark's (`getGoalMarks`, #3128), the
 // value a threshold is compared with is the reader behind the *Set condition* field
-// (`getGoalThresholdValues`, #3124). The words are pure, in `phone-goal-view.ts`.
+// (`getGoalThresholdReadings`, #3124; older-edition fallback #3207). The words are pure, in `phone-goal-view.ts`.
 
 /** A goal's ladder and the stamp's value per priced condition — the certificate rule before buying. */
 export interface PhoneGoalRule {
   goalId: string;
   ladder: CertStepRow[];
-  values: { conditionId: string; value: number }[];
+  /** `edition`: the older edition a value was read on (#3207); absent on the latest. */
+  values: { conditionId: string; value: number; edition?: number }[];
 }
 
 export interface PhoneStampGoals {
@@ -77,7 +78,7 @@ export async function getStampGoalSayings(
   );
   const asked = covered.filter((id) => byStamp[id].some((m) => ladders.has(m.goalId)));
 
-  const valuesByStamp = new Map<string, { conditionId: string; value: number }[]>();
+  const valuesByStamp = new Map<string, { conditionId: string; value: number; edition?: number }[]>();
   if (asked.length > 0) {
     // Every condition a copy can be in, in the dictionary's order; a price column only is no copy's.
     const conditions = await prisma.stampCondition.findMany({
@@ -85,7 +86,7 @@ export async function getStampGoalSayings(
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true },
     });
-    const priced = await getGoalThresholdValues(
+    const { values: priced, olderEditions } = await getGoalThresholdReadings(
       ownerId,
       collectionId,
       asked.flatMap((stampId) => conditions.map((c) => ({ stampId, conditionId: c.id })))
@@ -94,8 +95,11 @@ export async function getStampGoalSayings(
       valuesByStamp.set(
         stampId,
         conditions.flatMap((c) => {
-          const value = priced.get(thresholdKey(stampId, c.id));
-          return value === null || value === undefined ? [] : [{ conditionId: c.id, value }];
+          const key = thresholdKey(stampId, c.id);
+          const value = priced.get(key);
+          if (value === null || value === undefined) return [];
+          const edition = olderEditions.get(key);
+          return [edition === undefined ? { conditionId: c.id, value } : { conditionId: c.id, value, edition }];
         })
       );
     }

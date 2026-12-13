@@ -155,6 +155,11 @@ It is **not a second implementation**: `getGoalThresholdValues` reads it through
 catalogue value field (#593), so the figure a threshold is compared with is the figure that field
 shows.
 
+*Amended 2026-12-13 (the owner, #3207):* where the latest edition records nothing for the stamp in
+that condition, the newest older edition that records anything answers — the rule copy valuation
+reads a copy's figure by (`pickCatalogCellFor`) — and the value is shown as that edition's. A new
+edition added before its figures are typed in no longer leaves every requirement *not checked*.
+
 **No value reads *requirement not checked*, never zero** — no primary catalogue, nothing recorded
 in that condition, a mark saying the catalogue gives no price (#1615), or no rate to the base
 currency. **An umbrella with no price of its own** in the condition takes the **lowest of its

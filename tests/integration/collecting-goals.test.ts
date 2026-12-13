@@ -44,6 +44,7 @@ import {
   getGoalPositions,
   getGoalScopeCounters,
   getGoalsCoveringStamps,
+  getGoalThresholdReadings,
   getGoalThresholdValues,
   getHeldCopiesForPositions,
   getIntakeGoalHints,
@@ -1133,6 +1134,54 @@ describe("collecting goals — the reads (#3124)", () => {
     assert.equal(await umbrella(d.mnh), 2000);
     await prisma.stampCatalogPrice.deleteMany({ where: { stampId: { in: [s226, s226x] } } });
     assert.equal(await umbrella(d.mnh), 1400);
+  });
+
+  it("reads an older edition where the latest has nothing, and says which (#3207)", async () => {
+    // A new edition of the primary catalogue, its figures not typed in yet.
+    const newer = await prisma.catalogEdition.create({ data: { catalogNameId, year: 2027 } });
+    try {
+      const read = () =>
+        getGoalThresholdReadings(userId, d.collectionId, [
+          { stampId: s226y, conditionId: d.mnh },
+          { stampId: s227, conditionId: d.used },
+          { stampId: s227, conditionId: d.mnh },
+          { stampId: s226, conditionId: d.mnh },
+        ]);
+      const at = (r: Awaited<ReturnType<typeof read>>, stampId: string, conditionId: string) => [
+        r.values.get(thresholdKey(stampId, conditionId)),
+        r.olderEditions.get(thresholdKey(stampId, conditionId)),
+      ];
+
+      // The 2025 figures answer, converted as before, and are said to be 2025's.
+      let r = await read();
+      assert.deepEqual(at(r, s226y, d.mnh), [1400, 2025]);
+      assert.deepEqual(at(r, s227, d.used), [50, 2025]);
+      // An umbrella takes its cheapest variant's value with that value's edition.
+      assert.deepEqual(at(r, s226, d.mnh), [1400, 2025]);
+      // Nothing on any edition: still no value, and no edition.
+      assert.deepEqual(at(r, s227, d.mnh), [null, undefined]);
+
+      // A figure on the new edition is the value, and is not marked.
+      await quickSetCatalogPrices(userId, s227, d.used, null, [{ catalogNameId, amount: 20 }]);
+      r = await read();
+      assert.deepEqual(at(r, s227, d.used), [80, undefined]);
+
+      // A mark on the new edition is the catalogue's current word: no value, the older figure does
+      // not stand in.
+      await quickSetCatalogPrices(userId, s226y, d.mnh, null, [{ catalogNameId, amount: "nonexistent" }]);
+      r = await read();
+      assert.deepEqual(at(r, s226y, d.mnh), [null, undefined]);
+      assert.deepEqual(at(r, s226, d.mnh), [null, undefined]);
+    } finally {
+      // The rest of the suite reads the 2025 edition as the latest.
+      await prisma.catalogEdition.delete({ where: { id: newer.id } });
+    }
+    assert.equal(
+      (await getGoalThresholdValues(userId, d.collectionId, [{ stampId: s226y, conditionId: d.mnh }])).get(
+        thresholdKey(s226y, d.mnh)
+      ),
+      1400
+    );
   });
 
   it("judges the held copies against the goal: the certificate, then the tier, then keep this one", async () => {

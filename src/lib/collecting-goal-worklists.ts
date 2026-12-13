@@ -56,6 +56,8 @@ export interface GoalToCertifyRow {
   copy: ReplacementCopyData;
   /** The stamp's value in the copy's condition, in base currency. */
   value: number;
+  /** The year of the older edition that value was read on (#3207); null on the latest edition. */
+  valueEdition: number | null;
   /** The threshold reached. */
   minValue: number;
   /** The certificate statuses that would meet it. */
@@ -212,7 +214,17 @@ export async function getGoalWorklists(ownerId: string, collectionId: string): P
     toCertify: shownCertify.flatMap(([key, r]) => {
       const copy = copies.get(r.copy.itemId);
       return copy
-        ? [{ key, goal: r.goal, copy, value: r.copy.value as number, minValue: r.minValue, acceptedStatusIds: r.acceptedStatusIds }]
+        ? [
+            {
+              key,
+              goal: r.goal,
+              copy,
+              value: r.copy.value as number,
+              valueEdition: r.copy.valueEdition,
+              minValue: r.minValue,
+              acceptedStatusIds: r.acceptedStatusIds,
+            },
+          ]
         : [];
     }),
     totals: { replace: replace.size, toCollection: collectionRows.length, toCertify: certifyRows.length },
@@ -226,6 +238,8 @@ export interface GoalToCertifyEntry {
   itemId: string;
   /** The stamp's value in the copy's condition, in base currency. */
   value: number;
+  /** The year of the older edition that value was read on (#3207); null on the latest edition. */
+  valueEdition: number | null;
   /** The threshold reached. */
   minValue: number;
   /** The certificate statuses that would meet it. */
@@ -255,6 +269,7 @@ export async function getGoalToCertifyList(ownerId: string, collectionId: string
       goal: r.goal,
       itemId: r.copy.itemId,
       value: r.copy.value as number,
+      valueEdition: r.copy.valueEdition,
       minValue: r.minValue,
       acceptedStatusIds: r.acceptedStatusIds,
     })),

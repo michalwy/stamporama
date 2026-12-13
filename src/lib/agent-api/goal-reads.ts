@@ -252,12 +252,17 @@ export interface AgentGoalCertificate {
   readonly fromValue?: string;
   /** The stamp's catalogue value in the copy's condition — what the threshold was compared with. */
   readonly value?: string;
+  /** The year of the older catalogue edition `value` was read on, because the primary catalogue's
+   *  latest edition has no figure there (#3207). Absent when it is the latest edition's. */
+  readonly valueEdition?: number;
 }
 
 export function goalCertificate(
   requirement: CertificateRequirement,
   value: number | null,
-  certificateStatuses: ReadonlyMap<string, string>
+  certificateStatuses: ReadonlyMap<string, string>,
+  /** The older edition `value` was read on (#3207); null or absent on the latest edition. */
+  valueEdition: number | null = null
 ): AgentGoalCertificate | undefined {
   if (requirement.kind === "none") return undefined;
   if (requirement.kind === "not_checked") return { state: "not_checked" };
@@ -266,6 +271,7 @@ export function goalCertificate(
     accepted: requirement.acceptedStatusIds.map((id) => named(certificateStatuses, id)),
     fromValue: goalAmount(requirement.step.minValue),
     value: value === null ? undefined : goalAmount(value),
+    valueEdition: value === null || valueEdition === null ? undefined : valueEdition,
   });
 }
 
@@ -288,6 +294,8 @@ export interface GoalMarkRow {
   readonly betterConditionIds: readonly string[];
   readonly certificate: CertificateRequirement;
   readonly value: number | null;
+  /** The older edition `value` was read on (#3207); null on the latest edition. */
+  readonly valueEdition: number | null;
 }
 
 /** What one goal says of one stamp. */
@@ -329,7 +337,7 @@ export function stampGoal(stampId: string, mark: GoalMarkRow, names: GoalNames):
     keepThisOne: mark.kept ? (true as const) : undefined,
     condition: mark.conditionId === null ? undefined : named(names.conditions, mark.conditionId),
     lookingFor: nonEmpty(mark.betterConditionIds.map((id) => named(names.conditions, id))),
-    certificate: goalCertificate(mark.certificate, mark.value, names.certificateStatuses),
+    certificate: goalCertificate(mark.certificate, mark.value, names.certificateStatuses, mark.valueEdition),
   });
 }
 
@@ -401,6 +409,8 @@ export interface GoalPositionRow {
   readonly betterConditionIds: readonly string[];
   readonly certificate: CertificateRequirement;
   readonly value: number | null;
+  /** The older edition `value` was read on (#3207); null on the latest edition. */
+  readonly valueEdition: number | null;
 }
 
 /** One position of a goal: the stamp, its status, and what is held in the collection for it. */
@@ -458,7 +468,7 @@ export function goalPosition(
       })
     ),
     lookingFor: nonEmpty(row.betterConditionIds.map((id) => named(names.conditions, id))),
-    certificate: goalCertificate(row.certificate, row.value, names.certificateStatuses),
+    certificate: goalCertificate(row.certificate, row.value, names.certificateStatuses, row.valueEdition),
     path: context.path,
   });
 }
@@ -482,6 +492,9 @@ export interface AgentGoalToCertify {
   readonly locationRef?: string;
   /** The stamp's catalogue value in the copy's condition, in base currency. */
   readonly value: string;
+  /** The year of the older catalogue edition `value` was read on, because the primary catalogue's
+   *  latest edition has no figure there (#3207). Absent when it is the latest edition's. */
+  readonly valueEdition?: number;
   /** The threshold it reached. */
   readonly fromValue: string;
   /** The certificate statuses that would answer it. */
@@ -491,6 +504,7 @@ export interface AgentGoalToCertify {
 export interface GoalToCertifyRow {
   readonly goal: { readonly id: string; readonly name: string };
   readonly value: number;
+  readonly valueEdition: number | null;
   readonly minValue: number;
   readonly acceptedStatusIds: readonly string[];
 }
@@ -528,6 +542,7 @@ export function goalToCertify(
     location: copy.location,
     locationRef: copy.locationRef,
     value: goalAmount(row.value),
+    valueEdition: row.valueEdition ?? undefined,
     fromValue: goalAmount(row.minValue),
     accepted: row.acceptedStatusIds.map((id) => named(certificateStatuses, id)),
   });

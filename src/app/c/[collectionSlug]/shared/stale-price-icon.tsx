@@ -17,16 +17,21 @@ export function StalePriceIcon({
   count,
   of,
   unit = ["copy", "copies"],
+  year,
 }: {
   count?: number;
   of?: number;
   /** What the sum is counted in, singular and plural — copies unless said otherwise. */
   unit?: readonly [string, string];
+  /** A single figure's edition year, where it is known (#3207). */
+  year?: number;
 } = {}) {
   const sum = count !== undefined;
   const copies = (n: number) => `${n} ${n === 1 ? unit[0] : unit[1]}`;
   const body = !sum
-    ? "This price is from an older catalog edition; a newer edition exists."
+    ? year !== undefined
+      ? `This price is from the ${year} catalog edition; a newer edition exists.`
+      : "This price is from an older catalog edition; a newer edition exists."
     : of !== undefined && of > 0
       ? `${count} of ${copies(of)} priced from an older catalog edition; a newer edition exists.`
       : `${copies(count)} priced from an older catalog edition; a newer edition exists.`;

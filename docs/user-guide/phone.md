@@ -413,7 +413,9 @@ On the stamp's screen, the **Goals** part has one entry per goal:
   thresholds so you can judge at the table.
 
 The values are the catalogue value of a single in that condition, without a certificate, in your
-collection's currency — the figure the goal itself compares with. A paused goal says nothing. With
+collection's currency — the figure the goal itself compares with. A figure taken from an older
+edition of the catalogue, because the newest one has none yet, says so: *1,400 PLN (2026 edition)*.
+A paused goal says nothing. With
 no goal covering the stamp, none of this is shown. Goals are set up at the desk
 (**Goals** in the full app).
 
