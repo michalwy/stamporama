@@ -76,6 +76,8 @@ desktop-only.
   `phoneSearchHit` (`src/lib/phone-search-view.ts`, pure): the title as the stamp screen titles
   itself, *N held* / *Not held* with the variants' figure beside it (#528), and *Wanted* off the open
   wants, with the loudest priority when it is not normal. A full answer (`PICKER_LIMIT`, 20) says so.
+- **The goals' chip beside *Wanted*** (#3129, below): `Goal: missing` and its like, off the desk's
+  goal marks for the page of hits.
 - **The stamp's short number is matched in the shared search, not on the phone**
   (`parseStampNoSearch` in `quick-jump.ts`): `#901` as a row shows it, or `st 901` as the box takes
   it, finds that stamp *in addition to* the text and leads the list; a bare `901` stays a catalogue
@@ -400,7 +402,8 @@ desktop-only.
   quantity — the collector's choice): a reminder of what is in the parcel, which makes no copy and
   takes no part in intake. Picked through **the phone search** — the collection search route behind
   the start screen's field, rows worded by `phoneSearchHit` — so a hit says held / wanted before
-  paying. At most `PHONE_PURCHASE_STAMP_LIMIT` (50). Read back by `listPurchaseNotedStamps`
+  paying, and what the collecting goals make of it (`phoneGoalRowMark` over `getGoalMarksAction`,
+  #3129). At most `PHONE_PURCHASE_STAMP_LIMIT` (50). Read back by `listPurchaseNotedStamps`
   (`purchase-noted-stamps.ts`), labelled as the pickers label them.
 - **The seller is the desk's own picker**, `PurchaseContactSelect` with `role="seller"`, drawn at the
   tap target through its `inputStyle` (as #2009's buyer): a picked seller by id, a typed name resolved
@@ -463,6 +466,40 @@ desktop-only.
 - Copies are listed up to `PHONE_STAMP_COPY_LIMIT` (100); past that the screen says the rest are at
   the desk.
 
+## What the goals say (#3129)
+
+At a dealer's table the question is *do I take it*. Beside *N held* and *Wanted*, the phone says
+where the stamp stands in the collecting goals (`collecting-goals.md`).
+
+- **The desk's goal mark, read again — no second implementation.** `src/lib/phone-goals.ts`:
+  `getPhoneGoalMarks` is `getGoalMarks(...).byStamp` (#3128) for a page of stamps, and
+  `getPhoneStampGoals` is the same marks for one stamp plus, for each goal with a ladder, the
+  stamp's value per condition from `getGoalThresholdValues` (#3124's reader, the one behind *Set
+  condition*) — a single without a certificate, base currency. Paused goals say nothing, as on the
+  desk. An integration test holds the phone's marks equal to the desk's.
+- **The words are pure**, in `src/lib/phone-goal-view.ts`, unit-tested: `phoneGoalRowMark` (a row's
+  chip), `phoneGoalSections` (the stamp screen's entries) and `phoneCertificateLines` (the rule
+  before buying). A phone has no hover, so what the desk's mark keeps in its panel is spelled out.
+- **A row's chip** (`phone-goal-chip.tsx`) on a search hit and a browsed stamp: `Goal: missing`,
+  `Goal: looking for better`, `Goal: no certificate`, `Goal: fine`; with several goals `2 goals: …`
+  and the status furthest from fine (`worstStatus`, the desk's rule). Its colours are the desk
+  mark's (`GOAL_STATUS_CHIP` in `collecting-goal-mark-rules.ts`, which the desk's `goal-mark.tsx`
+  reads too). The purchase start's picker rows say the same as text.
+- **The stamp screen's *Goals* section**, between *Copies* and *Wants*, one entry per goal: the
+  status in words (*Missing* / *Held, looking for better* / *Held without the required certificate*
+  / *Fine*), the copy the goal reads and its condition, the conditions that would be better (or,
+  for a missing stamp, those the goal looks for — on or above the *good enough* line), and for a
+  copy lacking its certificate the value and the step it reached.
+- **The certificate rule before buying** — under each goal that has a ladder, one line per
+  condition that has a price: `MNH, 1,400 PLN — from 1,000 PLN: Photo certificate`. The statuses
+  named are those that meet the step (`statusesMeeting`: a higher step's certificate meets a lower
+  one). Conditions under the lowest threshold share one line, *no certificate asked at this value*;
+  a stamp with no price says the rule cannot be checked and states the ladder.
+- **Singles only**: the answers are about a single of the stamp, as the goals are.
+- **No goal, no change**: with no active goal covering a stamp the chip and the section are not
+  drawn, and the reads cost one query. *Wanted* stays as it was; goals never read wants.
+- Nothing here edits a goal; goals are defined at the desk.
+
 ## Browse (#2005)
 
 - **Area → year → issue → stamp, one page a level, the level in the path**: `phone/browse` (the
@@ -480,6 +517,7 @@ desktop-only.
 - **A stamp's marks** (`phoneStampMarks`): `N held` or *Not held* — the stamp's own copies, the desk
   badge's figure — the copies under its variants beside it, never in it (#528), and *Wanted* in
   `WANT_PRIORITY_CHIP`'s colour for the loudest open want, the desk's want chip's colour.
+  The goals' chip follows (#3129, below).
 - **Every empty level says so in a sentence**; *Full app* goes to the area tree, the Issues list under
   the same `areaId`/`year`, or the issue screen.
 
@@ -507,6 +545,7 @@ The first step, each its own issue (ADR-0072 §5):
 | A Facebook post's bids, lot by lot on the post's screen | #2630 |
 | Closing a Facebook post: sell each winner's ticked lots, withdraw the rest | #2631 |
 | A proposal made from a Facebook post not yet up | #2632 |
+| What the collecting goals say: on search hits, browsed stamps and the stamp screen | #3129 |
 
 **Browsing is read only** except starting a purchase (#2006, above) and its photos (#2011). **Stays at the desk**: preparing,
 editing and publishing offers — bar a Facebook post's publishing (#2629); intake, lots and the cost split; everything not in the table.

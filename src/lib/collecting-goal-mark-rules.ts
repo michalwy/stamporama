@@ -211,6 +211,34 @@ export function goalMarkReading<T extends MarkCopy>(
   };
 }
 
+/** The colour each status wears — on the desk's mark and its panel, the board's figures and the
+ *  phone's rows (CSS variables, as `WANT_PRIORITY_CHIP` holds the want chip's). */
+export const GOAL_STATUS_CHIP: Record<
+  PositionStatus,
+  { background: string; color: string; border: string }
+> = {
+  fine: {
+    background: "var(--color-success-soft)",
+    color: "var(--color-success)",
+    border: "var(--color-success-border)",
+  },
+  below_line: {
+    background: "var(--color-tag-amber-soft)",
+    color: "var(--color-tag-amber)",
+    border: "var(--color-tag-amber-border)",
+  },
+  without_certificate: {
+    background: "var(--color-tag-violet-soft)",
+    color: "var(--color-tag-violet)",
+    border: "var(--color-tag-violet-border)",
+  },
+  missing: {
+    background: "var(--color-tag-slate-soft)",
+    color: "var(--color-tag-slate)",
+    border: "var(--color-tag-slate-border)",
+  },
+};
+
 const WORST_FIRST: Record<PositionStatus, number> = {
   missing: 0,
   without_certificate: 1,

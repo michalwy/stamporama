@@ -57,12 +57,15 @@ It is the same search the desk's stamp pickers and **Find in Stamporama** use, s
 find. Type and press the search key.
 
 Each stamp found is one row: its picture at the start, its name (or its catalog number when it has
-none), its catalog numbers and its own number, where it sits — area, issue year and name — and two marks you read without
+none), its catalog numbers and its own number, where it sits — area, issue year and name — and the marks you read without
 opening it:
 
 - **3 held**, or **Not held** — the copies you hold of it. Copies filed under its variants are counted
   beside it (*2 under its variants*), so a stamp you hold only as variants does not read as missing.
 - **Wanted** — the stamp is on your wants, with the priority when it is high or low.
+- **Goal: …** — where the stamp stands in your [collecting goals](collecting-goals.md), when a goal
+  covers it: *missing*, *looking for better*, *no certificate* or *fine*. See
+  [What your goals say](#what-your-goals-say) below.
 
 The picture is the one the stamp's own screen leads with — the stamp's photo, else a photo of one of
 your copies of it; a stamp with neither keeps an empty frame, so the rows stay lined up. Tap
@@ -80,8 +83,8 @@ is still in your bag. You finish it at the desk, as any other purchase.
 - **Date** — today unless you change it; it cannot be after today.
 - **What it was** — optional: *Stockbook Poland 1950s*, *Box of covers*.
 - **Stamps bought** — optional. Find a stamp with the same search as the start screen, and tap it to
-  add it; each row says whether you hold it and whether it is wanted, so you can see a gap filled
-  before you pay. **×** takes one off again.
+  add it; each row says whether you hold it, whether it is wanted and where it stands in your
+  collecting goals, so you can see a gap filled before you pay. **×** takes one off again.
 - **Photos** — optional. **Take a photo** opens the phone's camera; take a picture of what you bought
   as a whole — the stockbook, the set, the box — so you can tell this purchase from the others when
   it reaches the desk. Each photo is uploaded as soon as it is taken, and **×** takes one off before
@@ -344,6 +347,7 @@ issued: area, then year, then issue, then the stamp.
    above — its catalogue numbers, its name (or its denomination and colour), and at a
    glance **how many copies you hold** — or *Not held* — and **Wanted** when it is on your open wants,
    in the colour of the most urgent want. Copies held under its variants are counted beside it.
+   A stamp one of your collecting goals covers also carries the **Goal: …** mark, as in the search.
 5. Tapping a stamp opens its phone screen (below).
 
 A level with nothing in it says so plainly — an area with no sub-areas and no issues, a year with no
@@ -363,6 +367,8 @@ with the stamp in your hand:
   a pair or a block), where it is kept, and whether it is in the collection, for sale or for trade.
   Copies held under the stamp's variants, and copies that might be this stamp, are counted on their
   own lines, as on the desk.
+- **Goals** — what your collecting goals say about the stamp, when a goal covers it; see
+  [What your goals say](#what-your-goals-say) below.
 - **Wants** — whether the stamp is on your wants, and what each want would accept: condition,
   certificate and format, as the want list states them. A closed want is shown faded.
 - **Market value** — what the market paid, per condition and certificate: the median of the auction
@@ -378,6 +384,43 @@ desk.
 
 [Finding a stamp](#finding-a-stamp) on the start screen opens this screen, and so will browsing by
 area, year and issue.
+
+### What your goals say
+
+At a dealer's table the question is whether to take the stamp. When one of your
+[collecting goals](collecting-goals.md) covers it, the phone answers from the goal — the same
+answer the goal mark gives on the desk.
+
+On a row — a stamp found by the search, a stamp of a browsed issue — the mark says it in a word:
+
+- **Goal: missing** — the goal has no copy of this stamp yet.
+- **Goal: looking for better** — you hold a copy, in a condition below the goal's *good enough*
+  line.
+- **Goal: no certificate** — you hold a copy worth enough that the goal asks for a certificate, and
+  it has none that counts.
+- **Goal: fine** — the goal is content with the copy you hold.
+
+A stamp in several goals reads **2 goals: …** with the answer furthest from *fine*; the stamp's
+screen has each goal's own.
+
+On the stamp's screen, the **Goals** part has one entry per goal:
+
+- the answer in full — *Missing*, *Held, looking for better*, *Held without the required
+  certificate* or *Fine*;
+- the copy the goal counts and its condition, and whether you marked it **Keep this one**;
+- **Better would be** — the conditions that would improve on the copy you hold — or, for a missing
+  stamp, **Looking for** — the conditions the goal is content with;
+- **Certificate before buying**, when the goal has certificate thresholds: for each condition the
+  stamp has a catalogue price in, what the goal asks for at that value — *MNH, 1,400 PLN — from
+  1,000 PLN: Photo certificate*. Conditions priced under the lowest threshold are listed together
+  as needing none. A stamp with no catalogue price says the rule cannot be checked, and states the
+  thresholds so you can judge at the table.
+
+The values are the catalogue value of a single in that condition, without a certificate, in your
+collection's currency — the figure the goal itself compares with. A paused goal says nothing. With
+no goal covering the stamp, none of this is shown and the screens read as before. **Wanted** is
+separate and unchanged: goals do not look at your wants. Goals are set up at the desk
+(**Goals** in the full app).
 
 ## Between the phone and the full app
 

@@ -60,6 +60,7 @@ import {
   quickSetCatalogPrices,
 } from "../../src/lib/stamps";
 import type { GoalFilterStatus } from "../../src/lib/collecting-goal-mark-rules";
+import { getPhoneGoalMarks, getPhoneStampGoals } from "../../src/lib/phone-goals";
 
 // Collecting goals (#3124; ADR-0087): the storage of presets and goals, the cascades and refusals
 // around them, and the batched reads — which must count a position exactly as Completeness counts
@@ -1636,6 +1637,65 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     assert.deepEqual(await stampsOf("fine"), sorted([p1, p1x, p2]));
     await updateConditionPreset(userId, presetId, { name: "Mint first", tiers: [[d.mnh], [d.mh], [d.used]], goodEnoughTiers: 2 });
     assert.deepEqual(await stampsOf("below_line"), [p2]);
+  });
+
+  it("gives the phone the desk's own marks, and the certificate rule's values (#3129)", async () => {
+    const desk = await getGoalMarks(userId, d.collectionId, [p1, p1x, p2, p3, p4, p5, g1, stray]);
+    // A page of stamps — the search's hits, a browsed issue: the same marks, stamp by stamp.
+    assert.deepEqual(await getPhoneGoalMarks(userId, d.collectionId, [p1, p1x, p2, p3, p4, p5, g1, stray]), desk.byStamp);
+    assert.deepEqual(await getPhoneGoalMarks(userId, d.collectionId, []), {});
+
+    // The stamp screen: the same mark again, each status in turn.
+    for (const stampId of [p1x, p2, p3, p5]) {
+      const phone = await getPhoneStampGoals(userId, d.collectionId, stampId);
+      assert.deepEqual(phone?.marks, desk.byStamp[stampId]);
+      assert.equal(phone?.baseCurrency, "PLN");
+    }
+    assert.deepEqual(
+      [p1x, p2, p3, p5].map((stampId) => desk.byStamp[stampId][0].status),
+      ["fine", "below_line", "missing", "without_certificate"]
+    );
+
+    // The certificate rule before buying: the goal's ladder and the stamp's value per condition
+    // that has a price — the value the mark compared the held copy with.
+    const priced = await getPhoneStampGoals(userId, d.collectionId, p5);
+    assert.deepEqual(priced?.rules, [
+      {
+        goalId,
+        ladder: [{ minValue: 1000, certificateStatusId: d.guarantee }],
+        values: [{ conditionId: d.mnh, value: 1400 }],
+      },
+    ]);
+    assert.equal(priced?.rules[0].values[0].value, desk.byStamp[p5][0].value);
+    // No price: the rule is still given, with no value to compare.
+    const unpriced = await getPhoneStampGoals(userId, d.collectionId, p3);
+    assert.deepEqual(unpriced?.rules.map((r) => r.values), [[]]);
+
+    // A stamp no goal covers has no goals section — the German one, and the one on no checklist.
+    assert.equal(await getPhoneStampGoals(userId, d.collectionId, g1), null);
+    assert.equal(await getPhoneStampGoals(userId, d.collectionId, stray), null);
+
+    // A second goal over the same stamp: one mark each, in the goals' order, and a rule only for
+    // the goal that has a ladder.
+    const second = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, {
+        name: "The twenties",
+        lines: [{ areaId: d.poland, yearFrom: 1920, yearTo: 1929, except: false, checklistKinds: null }],
+      })
+    );
+    const both = await getPhoneStampGoals(userId, d.collectionId, p5);
+    assert.deepEqual(both?.marks, (await getGoalMarks(userId, d.collectionId, [p5])).byStamp[p5]);
+    assert.equal(both?.marks.length, 2);
+    assert.deepEqual(both?.rules.map((r) => r.goalId), [goalId]);
+    await deleteCollectingGoal(userId, second);
+
+    // A paused goal says nothing on the phone either.
+    await setCollectingGoalPaused(userId, goalId, true);
+    assert.equal(await getPhoneStampGoals(userId, d.collectionId, p5), null);
+    assert.deepEqual(await getPhoneGoalMarks(userId, d.collectionId, [p5]), {});
+    await setCollectingGoalPaused(userId, goalId, false);
   });
 
   it("keeps a paused goal off the rows and on its own board, and changes nothing with no goal", async () => {

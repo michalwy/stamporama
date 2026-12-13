@@ -7,6 +7,11 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/collections";
 import { getPhoneStamp, PHONE_STAMP_COPY_LIMIT } from "@/lib/phone-stamp";
+import { getPhoneStampGoals } from "@/lib/phone-goals";
+import { phoneGoalSections } from "@/lib/phone-goal-view";
+import { GOAL_STATUS_CHIP } from "@/lib/collecting-goal-mark-rules";
+import { generatedAmount, roundAmount } from "@/lib/decimal-input";
+import { formatItemNo } from "@/lib/item-number";
 import { getStampListItem } from "@/lib/stamps";
 import { formatEntityNo } from "@/lib/quick-jump";
 import {
@@ -139,6 +144,22 @@ export default async function PhoneStampPage({ params }: PhoneStampPageProps) {
   if (!data) notFound();
   const { stamp } = data;
 
+  // What the collecting goals make of the stamp (#3129): the desk's own marks, and each goal's
+  // certificate rule at this stamp's values. Null — and no section — when no goal covers it.
+  const goals = await getPhoneStampGoals(session.user.id, collection.id, stampId);
+  const goalSections = goals
+    ? phoneGoalSections(goals.marks, goals.rules, {
+        condition: (id) => {
+          const c = data.dictionaries.conditions.find((x) => x.id === id);
+          return c ? c.abbreviation || c.name : "—";
+        },
+        certificateStatus: (id) =>
+          data.dictionaries.certificateStatuses.find((x) => x.id === id)?.name ?? "—",
+        amount: (value) => `${generatedAmount(roundAmount(value))} ${goals.baseCurrency}`,
+        itemNo: formatItemNo,
+      })
+    : [];
+
   const title = stamp.name ?? data.catalogNumbers[0] ?? "Untitled stamp";
   const issue = stamp.issues[0];
   // What identifies it beside the title: every catalogue number, the issue it is filed in, its
@@ -209,6 +230,55 @@ export default async function PhoneStampPage({ params }: PhoneStampPageProps) {
           </p>
         )}
       </Section>
+
+      {/* Where the stamp stands in the collecting goals (#3129): per goal, missing / held and
+          looking for better / fine / held without the required certificate, what would be better,
+          and what certificate the goal asks for at this stamp's value before anything is bought.
+          Absent when no goal covers the stamp. *Wants* stays as it is below: goals do not read
+          wants. */}
+      {goalSections.length > 0 && (
+        <Section title="Goals">
+          <Rows
+            rows={goalSections.map((goal) => {
+              const tone = GOAL_STATUS_CHIP[goal.status];
+              return (
+                <>
+                  <span style={{ ...PLAIN, fontWeight: 600 }}>{goal.goalName}</span>
+                  <span style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem" }}>
+                    <span
+                      data-goal-status={goal.status}
+                      style={{
+                        ...CHIP,
+                        whiteSpace: "normal",
+                        background: tone.background,
+                        color: tone.color,
+                        border: `1px ${goal.status === "missing" ? "dashed" : "solid"} ${tone.border}`,
+                      }}
+                    >
+                      {goal.headline}
+                    </span>
+                  </span>
+                  {goal.lines.map((line) => (
+                    <span key={line} style={PLAIN}>
+                      {line}
+                    </span>
+                  ))}
+                  {goal.certificateLines.length > 0 && (
+                    <>
+                      <span style={{ ...MUTED, fontWeight: 600 }}>Certificate before buying</span>
+                      {goal.certificateLines.map((line) => (
+                        <span key={line} style={MUTED}>
+                          {line}
+                        </span>
+                      ))}
+                    </>
+                  )}
+                </>
+              );
+            })}
+          />
+        </Section>
+      )}
 
       <Section title="Wants">
         {data.wants.length === 0 ? (

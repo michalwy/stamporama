@@ -8,6 +8,9 @@ import { PHONE_TAP_TARGET, phoneButton, phoneRow } from "@/app/phone-screen";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { NO_AUTOFILL } from "@/app/c/[collectionSlug]/shared/no-autofill";
 import { PhoneStampThumb } from "./phone-stamp-thumb";
+import { PhoneGoalChip } from "./phone-goal-chip";
+import { phoneGoalRowMark } from "@/lib/phone-goal-view";
+import type { StampGoalMark } from "@/lib/collecting-goal-reads";
 
 /**
  * The phone start screen's search (#2004, ADR-0072): one field, the desk's own *have I got this?*
@@ -25,6 +28,7 @@ export function PhoneStampSearch({
   query,
   stamps,
   thumbs,
+  goalMarks,
   full,
 }: {
   /** Where the form goes — the phone start screen itself. */
@@ -36,6 +40,8 @@ export function PhoneStampSearch({
   stamps: readonly CollectionSearchStamp[];
   /** Each hit's thumbnail photo by stamp id (`loadPhoneStampThumbs`); a stamp absent has none. */
   thumbs: ReadonlyMap<string, string>;
+  /** The desk's goal marks by stamp id (`getPhoneGoalMarks`, #3129); a stamp absent has none. */
+  goalMarks: Readonly<Record<string, readonly StampGoalMark[]>>;
   /** The search came back at its cap, so there may be more than these. */
   full: boolean;
 }) {
@@ -67,6 +73,7 @@ export function PhoneStampSearch({
           <nav style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
             {stamps.map((stamp) => {
               const hit = phoneSearchHit(stamp);
+              const goal = phoneGoalRowMark(goalMarks[stamp.stampId] ?? []);
               return (
                 <Link
                   key={stamp.stampId}
@@ -86,6 +93,9 @@ export function PhoneStampSearch({
                           {hit.wanted}
                         </span>
                       )}
+                      {/* Where the stamp stands in the collecting goals (#3129) — beside *Wanted*,
+                          which stays as it is: goals do not read wants. */}
+                      {goal && <PhoneGoalChip mark={goal} style={CHIP} />}
                     </span>
                   </span>
                 </Link>

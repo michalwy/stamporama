@@ -119,6 +119,9 @@ you save:
 - **On the Goals screen** — above the list, how many copies marked *In collection* belong to no
   goal: either a goal is missing, or the copies belong in stock. The link opens the copies in the
   collection; nothing is changed for you.
+- **On the phone** — the same answer on a search hit, a browsed stamp and the stamp's screen, with
+  what the goal's certificate thresholds ask for per condition before you buy. See *What your goals
+  say* in [Stamporama on a phone](phone.md).
 - **On a copy** — the *Keep this one* marker (see [Inventory](inventory.md)).
 
 ## The goal board
