@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import type { SaleShareCopyView, SaleSharePieceView } from "@/lib/sale-share-choice";
+import type { SaleSharePieceView } from "@/lib/sale-share-choice";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import type { SaleShareLabels } from "@/lib/sale-share-labels";
+import { openViewerAt, type ViewerAt } from "@/lib/sale-share-viewer";
 import { SharePhotos } from "@/app/share/share-photos";
-import { CopyViewer } from "./copy-viewer";
+import { ChoiceViewer } from "./choice-viewer";
 
 // **Every copy of a set, side by side** (#3120; the owner, 2026-12-13). A lot of a series is the whole
 // run, and a buyer choosing between two runs has to see every stamp of each — not the first copy's
@@ -16,8 +17,8 @@ import { CopyViewer } from "./copy-viewer";
 // A copy filed under a stamp whose variant is not settled says so under its pictures (*Variant not
 // determined*): per copy, because copies of one listing can differ in it.
 
-/** The columns, one per copy. Clicking a picture opens that copy in the measuring viewer where it has
- *  a front or a back (#2898); a copy with only other scans keeps the plain lightbox. */
+/** The columns, one per copy. Clicking a picture opens the line's viewer on the whole set (#3150)
+ *  where the copy has a front or a back; a copy with only other scans keeps the plain lightbox. */
 export function SetPieces({
   token,
   pieces,
@@ -27,7 +28,7 @@ export function SetPieces({
   token: string;
   pieces: SaleSharePieceView[];
   labels: SaleShareLabels;
-  onOpen: (copy: SaleShareCopyView) => void;
+  onOpen: () => void;
 }) {
   return (
     <div className="ss-set">
@@ -38,7 +39,7 @@ export function SetPieces({
               <SharePhotos
                 base={`/api/s/${encodeURIComponent(token)}/photos`}
                 photoIds={piece.photoIds}
-                onOpen={piece.copy ? () => onOpen(piece.copy!) : undefined}
+                onOpen={piece.copy ? () => onOpen() : undefined}
               />
             ) : (
               <span className="ts-choice-nopic">{labels.noScan}</span>
@@ -61,28 +62,36 @@ export function UnknownVariant({ labels }: { labels: SaleShareLabels }) {
   return <span className="ss-unk">? {labels.unknownVariant}</span>;
 }
 
-/** A line with nothing to choose (#3120): its copies to look at, with the viewer of its own. */
+/** A line with nothing to choose (#3120): its copies to look at, in the line's viewer (#3150) — the
+ *  whole set and each stamp alone, with nothing to step to and nothing to pick. */
 export function OtherLinePieces({
   token,
+  title,
   pieces,
   scanning,
   labels,
   language,
 }: {
   token: string;
+  /** The line's stamp names, for the viewer's title. */
+  title: string;
   pieces: SaleSharePieceView[];
   scanning: ScanningSetup;
   labels: SaleShareLabels;
   language: string;
 }) {
-  const [viewing, setViewing] = useState<SaleShareCopyView[] | null>(null);
+  const [viewing, setViewing] = useState<ViewerAt | null>(null);
+  const shapes = [{ stamps: pieces.map((piece) => ({ canOpen: !!piece.copy })) }];
   return (
     <>
-      <SetPieces token={token} pieces={pieces} labels={labels} onOpen={(copy) => setViewing([copy])} />
+      <SetPieces token={token} pieces={pieces} labels={labels} onOpen={() => setViewing(openViewerAt(shapes, 0))} />
       {viewing && (
-        <CopyViewer
+        <ChoiceViewer
           token={token}
-          copies={viewing}
+          title={title}
+          choices={[{ key: "line", label: pieces.map((piece) => piece.label).join(" · "), pieces }]}
+          start={viewing}
+          chosen={null}
           scanning={scanning}
           labels={labels}
           language={language}

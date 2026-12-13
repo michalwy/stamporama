@@ -819,10 +819,30 @@ the page, no price. With nothing left to choose the page still offers the switch
 At the very foot of the page, under the language switch, a small muted line states the app's version
 (and the day it was released), as the sidebar does in the app.
 
-**The buyer can look as closely as you can.** Clicking a copy's picture opens it in the app's own
-viewer, with **Front** and **Back**, the zoom, and the **Ruler**, **Size**, **Perforation** and
-**Watermark** tools; the marks and the snapshot stay yours alone, and nothing the buyer does there is
-saved. To put two copies next to each other, the buyer presses **⇄ Compare** in the corner of each
+**The buyer can look as closely as you can, and go through every choice in one window.** Clicking any
+picture of a choice opens a viewer for the whole unit:
+
+- **A set opens whole**: every stamp of it at once, enlarged, front over back, each captioned with its
+  main catalogue number and copy number. **Front**, **Back** and **Both** above them switch the sides
+  (one side alone draws the stamps bigger, which helps a long set). The stamps are drawn at one scale
+  where every picture's scale is known, so a wider stamp looks wider.
+- **Clicking a stamp** of the set opens it alone in the app's own viewer, with **Front** and **Back**,
+  the zoom, and the **Ruler**, **Size**, **Perforation** and **Watermark** tools; the marks and the
+  snapshot stay yours alone, and nothing the buyer does there is saved. **‹ Whole set** (or Esc) goes
+  back; the stamp tabs move within the set.
+- **A unit of single copies** opens straight on the clicked copy in that viewer.
+- **‹ ›** at the sides (or the ← → keys, or a swipe on a phone) move to the previous or next choice,
+  without wrapping at the ends; *Set 2 of 4* or *Copy 2 of 4* says where the buyer is. With one stamp of
+  a set open, ‹ › keep that stamp: GG 118 of set 2 is followed by GG 118 of set 3, so one stamp can be
+  compared across every set.
+- **The strip at the bottom** shows every choice small, the current one outlined and the buyer's pick
+  marked *Your choice*; clicking one goes there. On a phone it is a row of dots.
+- **Choose this set** (or **Choose this copy**) picks the choice exactly as its radio does. The viewer
+  stays open, the button turns into *Your choice* and the radio on the page follows. Once the choice is
+  locked, confirmed or expired there is no button. The units of *the rest of this order* open the same
+  viewer with nothing to step to and nothing to pick.
+
+To put two copies next to each other, the buyer presses **⇄ Compare** in the corner of each
 copy's picture (it then reads **⇄ In comparison ✕**, and pressing it again takes the copy out); with
 two in, a bar at the bottom offers **Compare 2 copies**: the two open in equal viewers, drawn at the
 same scale where both pictures' scales are known. The viewer's tools, hints and readings are in the page's language. Compare is on the picture, never beside the radio,
@@ -830,8 +850,8 @@ so it cannot be mistaken for the choice. Compare is offered where every option o
 picture is measured at the scale you gave it (its scanning profile, a typed resolution, or your
 collection's default); one marked *No scale*, or with no scale in a collection without a default, can
 be looked at but not measured. The buyer sees the scale as *Scan* or *Stated resolution* with its dpi,
-never your name for the scanner. On a phone the viewers stack and keep the zoom and the sides;
-measuring is for a mouse.
+never your name for the scanner. On a phone the compared viewers stack and keep the zoom and the
+sides; measuring is for a mouse.
 
 - The buyer's pick **moves the copies straight away**, exactly as your own **Choose set** does: the
   price stands, the flag clears, and the unit card gains a green **Buyer chose** chip so you know at
