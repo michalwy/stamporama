@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { prisma, type DbTransaction } from "../../db";
 import {
   addStampsToIssueChecklist,
   addStampsToSpanningChecklist,
@@ -38,7 +38,7 @@ import { invalidRequest, isApiError, notFound } from "../errors";
 import { listResponse, parseListWindow, type ListResponse } from "../list";
 import { optionalBoolean, optionalString, parseParameters, requiredString, stringList } from "../params";
 import { checkBatchSize, countStatuses, parseLineFields, refused, type BatchRefusal } from "../batch";
-import { runChecklistUpdates } from "../../checklist-updates";
+import { runChecklistUpdates, type ChecklistUpdateOutcome, type ChecklistUpdatesResult } from "../../checklist-updates";
 import { checklistRefusalSentence, type ChecklistUpdate } from "../../checklist-update-rules";
 import type { ChecklistKind } from "../../checklist-kind";
 import type { TranslationValueMap } from "../../translations";
@@ -847,6 +847,8 @@ const CHECKLIST_UPDATE_FIELDS: readonly ParameterSpec[] = [
 ];
 
 /** An entry read, before its stamps are resolved. */
+export type ReadChecklistEntry = ReadEntry;
+
 type ReadEntry =
   | { ok: false; reason: string; accepted?: readonly string[] }
   | {
@@ -869,8 +871,17 @@ const listOrNull = (params: ParsedParams, name: string): string[] | null =>
 async function readChecklistUpdate(context: OperationContext, entry: string): Promise<ReadEntry> {
   const fields = parseLineFields(entry, CHECKLIST_UPDATE_FIELDS, CHECKLIST_UPDATE_EXAMPLE);
   if (!fields.ok) return { ok: false, reason: fields.reason };
+  return readChecklistUpdateFields(context, fields.body);
+}
+
+/**
+ * One entry's fields, read and checked as `update_checklists` reads them — the entry of the call,
+ * and a `checklists` row of a file import (#3109), which is the same entry written as JSON. Its
+ * stamps stay as sent: each surface resolves them its own way.
+ */
+export async function readChecklistUpdateFields(context: OperationContext, body: Record<string, unknown>): Promise<ReadEntry> {
   try {
-    const params = parseParameters(CHECKLIST_UPDATE_FIELDS, { path: {}, query: new URLSearchParams(), body: fields.body });
+    const params = parseParameters(CHECKLIST_UPDATE_FIELDS, { path: {}, query: new URLSearchParams(), body });
     const checklistId = optionalString(params, "checklist_id");
     const issueId = optionalString(params, "issue_id");
     const spanning = optionalBoolean(params, "spanning");
@@ -916,6 +927,55 @@ async function readChecklistUpdate(context: OperationContext, entry: string): Pr
     if (isApiError(err)) return { ok: false, reason: err.message, ...(err.accepted ? { accepted: err.accepted } : {}) };
     throw err;
   }
+}
+
+/** The update a read entry is, once its stamps are resolved to ids — what the core takes. */
+export function checklistUpdateOf(
+  r: Extract<ReadEntry, { ok: true }>,
+  ids: { readonly stamps?: readonly string[]; readonly add?: readonly string[]; readonly remove?: readonly string[]; readonly set?: readonly string[] }
+): ChecklistUpdate {
+  const common = {
+    ...(r.name !== null ? { name: r.name } : {}),
+    ...(r.translations ? { translations: r.translations } : {}),
+    ...(r.type !== null ? { type: r.type } : {}),
+  };
+  return r.kind === "create"
+    ? { kind: "create", issueId: r.issueId, name: r.name ?? "", ...common, stampIds: ids.stamps ?? [] }
+    : {
+        kind: "change",
+        checklistId: r.checklistId!,
+        ...common,
+        ...(ids.add !== undefined ? { add: ids.add } : {}),
+        ...(ids.remove !== undefined ? { remove: ids.remove } : {}),
+        ...(ids.set !== undefined ? { set: ids.set } : {}),
+      };
+}
+
+/**
+ * The many-checklists core for the `checklists` rows of a file import (#3109): the rows of the file
+ * as one preview — every entry in order in one transaction that is rolled back, so a later row sees
+ * what an earlier one would do — and one row at the apply, written with the import's own record of
+ * it (`alongside`) or not at all. Here, and not in the import's module, because the core is this
+ * module's alone (`agent-api-operation-boundary.test.ts`).
+ */
+export async function previewChecklistImportRows(
+  context: OperationContext,
+  updates: readonly ChecklistUpdate[]
+): Promise<ChecklistUpdatesResult> {
+  if (updates.length === 0) return { applied: false, outcomes: [], warnings: [] };
+  return runChecklistUpdates(context.ownerId, context.collectionId, updates, { apply: false });
+}
+
+export async function applyChecklistImportRow(
+  context: OperationContext,
+  update: ChecklistUpdate,
+  alongside: (tx: DbTransaction, outcome: ChecklistUpdateOutcome) => Promise<void>
+): Promise<ChecklistUpdateOutcome> {
+  const result = await runChecklistUpdates(context.ownerId, context.collectionId, [update], {
+    apply: true,
+    alongside: (tx, written) => alongside(tx, written.outcomes[0]),
+  });
+  return result.outcomes[0];
 }
 
 /** One entry of `update_checklists`, answered. Stamps are `st 123 (Mi 12a)`. */
@@ -1002,22 +1062,13 @@ export async function updateChecklistsFromParams(
       if (answer && "stampId" in answer) remove.push(answer.stampId);
       else notFoundOf.set(index, [...(notFoundOf.get(index) ?? []), { entry: ref, reason: answer?.reason ?? "It names no stamp." }]);
     }
-    const common = {
-      ...(r.name !== null ? { name: r.name } : {}),
-      ...(r.translations ? { translations: r.translations } : {}),
-      ...(r.type !== null ? { type: r.type } : {}),
-    };
     updates.push(
-      r.kind === "create"
-        ? { kind: "create", issueId: r.issueId, name: r.name ?? "", ...common, stampIds: (stamps as string[] | undefined) ?? [] }
-        : {
-            kind: "change",
-            checklistId: r.checklistId!,
-            ...common,
-            ...(add !== undefined ? { add: add as string[] } : {}),
-            ...(r.remove !== null ? { remove } : {}),
-            ...(set !== undefined ? { set: set as string[] } : {}),
-          }
+      checklistUpdateOf(r, {
+        stamps: stamps as string[] | undefined,
+        add: add as string[] | undefined,
+        remove: r.remove !== null ? remove : undefined,
+        set: set as string[] | undefined,
+      })
     );
     entryOf.push(index);
   }

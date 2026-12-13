@@ -593,8 +593,8 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
   has**; the rows go straight to the program it runs and never through the conversation, which is
   what keeps a job over three thousand stamps from filling it up. This changes nothing, so a
   **read only** token is enough;
-- **make thousands of changes from a file** — Colnect item-IDs, catalogue numbers or catalogue
-  prices for a whole area in one go, instead of a hundred at a time. It works in three steps, and
+- **make thousands of changes from a file** — Colnect item-IDs, catalogue numbers, catalogue
+  prices or checklists for a whole area in one go, instead of a hundred at a time. It works in three steps, and
   nothing in your catalogue changes before the last (see *Changes from a file*, below);
 - **add an issue format, and rename, recolour and reorder them, or say whether its stamps
   [count towards the series](collections.md#entries-that-are-not-part-of-the-series)**, as *Settings → Issue formats* does,
@@ -621,14 +621,21 @@ the same kind, never through the conversation. One file holds up to 10,000 chang
 - **Colnect item-IDs**, each recorded exactly as the assistant records one at a time;
 - **catalogue numbers** — a stamp's number in the catalogues the line names; its other numbers stay;
 - **catalogue prices** — an amount, or the mark your catalogue prints (— or ?), for one stamp in one
-  edition and condition, with the certificate and format where the price has them.
+  edition and condition, with the certificate and format where the price has them;
+- **checklists** — each line a new checklist or a change to one you have: its name, its names in
+  other languages, its type, and the stamps to put on it or take off it, exactly as when the
+  assistant changes many checklists in one go (further down). A file of checklists holds up to 500
+  lines, and each line may name as many stamps as the checklist has.
 
 Then, before anything is written, the assistant **previews** the file and is told how many lines
 would be **written**, how many are **unchanged** (the stamp already has that value), how many are
 **refused** (the line itself is wrong: no such stamp, a catalogue the area does not keep, a price
 that is not an amount) and how many **conflict** with another stamp — a Colnect item-ID or a
 catalogue number another stamp already has — with the first fifty of those, each by its line and
-with the reason. Ask it to show you that before you let it go on.
+with the reason. Ask it to show you that before you let it go on. For a file of checklists it is
+also told, line by line, what the assistant is always told when it changes checklists: which stamps
+would end up on **two checklists of the same type**, and which on **none**. Those lines are still
+written — a warning is for you to decide on, not a refusal.
 
 Only on **apply** are the lines that were to be written, written — each by the same rule as when
 the assistant changes one stamp, so everything that is refused there is refused here too. Three
@@ -637,13 +644,17 @@ things hold:
 - **One bad line never stops the others.** It is reported with its reason, and the rest are written.
 - **Nothing you changed in the meantime is overwritten.** If a stamp's Colnect item-ID, number or
   price is no longer what it was when the file was previewed, that line is left alone and reported
-  as *changed since preview*; the assistant can preview a new file against what is there now.
+  as *changed since preview*; the assistant can preview a new file against what is there now. A
+  checklist counts as changed when its name, its type, a name in another language, its stamps or
+  their order is no longer what the preview found — or when it has been deleted.
 - **Applying twice writes nothing twice.** A large file is applied in several steps; the assistant
   is told how many lines are left and carries on, and once it is done, asking again changes nothing.
 
 A file never takes anything **off** a stamp — no Colnect item-ID, number or price is removed this
 way — and the lines are applied in the order of the file, so a run of stamps renumbered by one has
-to start from its far end; the preview says so when it does not. A file needs a **read and write**
+to start from its far end; the preview says so when it does not. A file of checklists can take
+stamps off a checklist, as the assistant can; it never deletes a checklist, and a new checklist is
+made once however often the file is applied. A file needs a **read and write**
 token. Nothing is sent to Colnect: an item-ID is recorded on your stamp, as always.
 
 **It never creates a stamp you already have.** A catalogue number that is already in your collection

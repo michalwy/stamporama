@@ -22,6 +22,29 @@ export interface ChecklistCreateUpdate {
   readonly stampIds?: readonly string[];
 }
 
+/**
+ * A checklist as an entry found it — its own fields and its stamps in their order. What a file
+ * import keeps of its preview (#3109), so that the apply can tell whether the checklist is still the
+ * one the preview judged.
+ */
+export interface ChecklistState {
+  readonly name: string;
+  readonly type: ChecklistKind;
+  /** The translated names, by language; a language with no name is absent. */
+  readonly names: Readonly<Record<string, string>>;
+  readonly stampIds: readonly string[];
+}
+
+/** True when two readings of a checklist are the same checklist content: name, type, translated
+ *  names, and the stamps **in their order** — a reordered checklist is a changed one, because a
+ *  `set` written over it would undo the reordering. */
+export function sameChecklistState(a: ChecklistState, b: ChecklistState): boolean {
+  if (a.name !== b.name || a.type !== b.type) return false;
+  if (a.stampIds.length !== b.stampIds.length || a.stampIds.some((id, i) => id !== b.stampIds[i])) return false;
+  const languages = new Set([...Object.keys(a.names), ...Object.keys(b.names)]);
+  return [...languages].every((language) => a.names[language] === b.names[language]);
+}
+
 /** A change to a checklist that exists. `set` is the whole new content and goes without `add` and
  *  `remove`. */
 export interface ChecklistChangeUpdate {
@@ -33,6 +56,12 @@ export interface ChecklistChangeUpdate {
   readonly add?: readonly string[];
   readonly remove?: readonly string[];
   readonly set?: readonly string[];
+  /**
+   * What the checklist must still be for the entry to be applied (#3109): an entry that carries one
+   * is refused `changed` when the checklist differs, and nothing of it is written. Not a change in
+   * itself — an entry with only this names nothing to change.
+   */
+  readonly expect?: ChecklistState;
 }
 
 export type ChecklistUpdate = ChecklistCreateUpdate | ChecklistChangeUpdate;
@@ -45,6 +74,7 @@ export type ChecklistUpdateRefusal =
   | { readonly code: "set_with_add_or_remove" }
   | { readonly code: "added_and_removed"; readonly stampIds: readonly string[] }
   | { readonly code: "unknown_checklist"; readonly checklistId: string }
+  | { readonly code: "changed"; readonly checklistId: string; readonly checklistName: string }
   | { readonly code: "unknown_issue"; readonly issueId: string }
   | { readonly code: "not_in_collection"; readonly stampIds: readonly string[] }
   | {
@@ -83,6 +113,8 @@ export function checklistRefusalSentence(refusal: ChecklistUpdateRefusal, label:
       return `The entry both adds and removes ${stamps(refusal.stampIds)}. Name each stamp in one of the two.`;
     case "unknown_checklist":
       return `No checklist with id "${refusal.checklistId}" is in this collection. Use \`list_checklists\` to find the right id.`;
+    case "changed":
+      return `"${refusal.checklistName}" is not as it was when this entry was worked out: its name, type, translated names or stamps have changed since. Nothing of this entry was written; read the checklist again and decide anew.`;
     case "unknown_issue":
       return `No issue with id "${refusal.issueId}" is in this collection. Use \`search_collection\` or \`list_issues\` to find the right id.`;
     case "not_in_collection":

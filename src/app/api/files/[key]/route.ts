@@ -15,6 +15,7 @@ import {
 import {
   IMPORT_RESULT_CONTENT_TYPE,
   MAX_IMPORT_BYTES,
+  importFileLimits,
   importResultFileName,
   importUploadAnswer,
   readImportFile,
@@ -183,7 +184,8 @@ async function upload(request: NextRequest, { params }: { params: Promise<{ key:
       `The file is larger than ${MAX_IMPORT_BYTES / (1024 * 1024)} MB, the most one import takes. Split it and upload the rest through a second import. The link is still good.`
     );
   }
-  const file = readImportFile(body.bytes);
+  // How long a file and a line may be is the kind's, and the kind is the link's own (#3109).
+  const file = readImportFile(body.bytes, importFileLimits(readImportLinkSpec(link.spec)?.kind ?? null));
   if (!file.ok) return refusal(file.status, `${file.reason} The link is still good.`);
 
   const stored = await storeAgentImportUpload(key, file.rows, now);

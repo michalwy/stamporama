@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { prisma, type DbTransaction } from "./db";
 import { claimAgentFileLink } from "./agent-file-links";
 import type { AgentFileLinkRefusal } from "./agent-file-link-rules";
 import {
@@ -228,15 +228,19 @@ export async function nextAgentImportWrites(importId: string, take: number): Pro
 
 /**
  * Record what the apply did with one row — only where nothing is recorded yet, so a row is never
- * answered for twice.
+ * answered for twice — and say whether this call was the one that recorded it. `db` is a
+ * transaction where the row's own writes run in one (#3109): the record is then there exactly when
+ * they are, and a caller that learns the row was answered already can give its writes up.
  */
 export async function recordAgentImportOutcome(
   importId: string,
   line: number,
   outcome: string,
-  outcomeReason: string | null
-): Promise<void> {
-  await prisma.agentImportRow.updateMany({ where: { importId, line, outcome: null }, data: { outcome, outcomeReason } });
+  outcomeReason: string | null,
+  db: Pick<DbTransaction, "agentImportRow"> = prisma
+): Promise<boolean> {
+  const recorded = await db.agentImportRow.updateMany({ where: { importId, line, outcome: null }, data: { outcome, outcomeReason } });
+  return recorded.count === 1;
 }
 
 /** The import's rows from `afterLine` on, a page at a time — for the result file. */

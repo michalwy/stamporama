@@ -12,8 +12,10 @@ import {
   checkChecklistUpdateShape,
   checklistUpdateWarnings,
   planChecklistStamps,
+  sameChecklistState,
   translationsChange,
   type ChecklistMembership,
+  type ChecklistState,
   type ChecklistUpdate,
   type ChecklistUpdateRefusal,
   type ChecklistUpdateWarning,
@@ -35,6 +37,11 @@ import { translationsByLanguage } from "./translations";
 // the screens and the single operations call), so an issue's checklist that follows its issue's order
 // still does (#2208), and the rules below are the single operations' (#1512): an add or a `set` with a
 // stamp an issue's checklist may not hold refuses the entry; a remove reports a stamp it did not hold.
+//
+// **For a file import (#3109)** a change answers the checklist as the entry found it (`before`), an
+// entry may carry that back as what the checklist must still be (`expect`, refused `changed` when it
+// is not), and a caller may write something of its own in the same transaction (`alongside`) — the
+// import's record that a row was written, which must be there exactly when the row's writes are.
 
 /** Long enough for fifty entries of a few hundred stamps; the default five seconds is not. */
 const UPDATE_TRANSACTION_TIMEOUT_MS = 2 * 60 * 1000;
@@ -51,6 +58,8 @@ export type ChecklistUpdateOutcome =
       readonly added: readonly string[];
       readonly removed: readonly string[];
       readonly notOnChecklist: readonly string[];
+      /** The checklist as the entry found it — absent for a new one, which had no state (#3109). */
+      readonly before?: ChecklistState;
     }
   | { readonly index: number; readonly status: "refused"; readonly refusal: ChecklistUpdateRefusal };
 
@@ -82,7 +91,12 @@ export async function runChecklistUpdates(
   ownerId: string,
   collectionId: string,
   updates: readonly ChecklistUpdate[],
-  options: { readonly apply: boolean }
+  options: {
+    readonly apply: boolean;
+    /** Run in the same transaction after the entries, before it commits, when applying (#3109):
+     *  what must be written exactly when they are. If it throws, nothing of the call is written. */
+    readonly alongside?: (tx: DbTransaction, result: ChecklistUpdatesResult) => Promise<void>;
+  }
 ): Promise<ChecklistUpdatesResult> {
   const owned = await prisma.collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
   if (!owned) throw new Error("Collection not found or access denied.");
@@ -128,6 +142,7 @@ export async function runChecklistUpdates(
           warnings,
         };
         if (!options.apply) throw new PreviewDone(result);
+        if (options.alongside) await options.alongside(tx, result);
         return result;
       },
       { timeout: UPDATE_TRANSACTION_TIMEOUT_MS }
@@ -220,11 +235,18 @@ async function change(
   });
   if (!checklist) throw new EntryRefused({ code: "unknown_checklist", checklistId: update.checklistId });
 
+  const held = orderedChecklistStampIds(checklist.stamps);
+  const names = translationsByLanguage(checklist.translations, (t) => t.name);
+  const before: ChecklistState = { name: checklist.name, type: asChecklistKind(checklist.kind), names, stampIds: held };
+  if (update.expect && !sameChecklistState(update.expect, before)) {
+    throw new EntryRefused({ code: "changed", checklistId: checklist.id, checklistName: checklist.name });
+  }
+
   // Its own fields: written only when one of them differs from what it has.
   const changed: ("name" | "names" | "type")[] = [];
   const name = update.name?.trim();
   if (name !== undefined && name !== checklist.name) changed.push("name");
-  if (translationsChange(translationsByLanguage(checklist.translations, (t) => t.name), update.translations)) {
+  if (translationsChange(names, update.translations)) {
     changed.push("names");
   }
   if (update.type !== undefined && update.type !== asChecklistKind(checklist.kind)) changed.push("type");
@@ -239,7 +261,6 @@ async function change(
   }
 
   // Its stamps: a remove first, then an add — or the whole content at once.
-  const held = orderedChecklistStampIds(checklist.stamps);
   const plan = planChecklistStamps(held, update);
   await checkStampsMayJoin(
     tx,
@@ -272,6 +293,7 @@ async function change(
       added: after.filter((id) => plan.add.includes(id)),
       removed: plan.remove.filter((id) => !nowOn.has(id)),
       notOnChecklist: plan.notOnChecklist,
+      before,
     },
     touched: changed.includes("type") ? after : plan.add,
   };

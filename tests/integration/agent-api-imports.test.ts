@@ -424,9 +424,9 @@ describe("the file import (#3108)", () => {
     });
 
     it("refuse a kind that is not one, naming those that are", async () => {
-      const refused = await refusedCall(["imports"], { kind: "checklists" });
+      const refused = await refusedCall(["imports"], { kind: "copies" });
       assert.equal(refused.status, 400);
-      assert.deepEqual(refused.error.accepted, ["colnect_ids", "catalog_numbers", "prices"]);
+      assert.deepEqual(refused.error.accepted, ["colnect_ids", "catalog_numbers", "prices", "checklists"]);
     });
 
     it("are tools of the MCP wrapper", async () => {
