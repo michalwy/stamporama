@@ -26,6 +26,8 @@ import type { CatalogPriceMark } from "../catalog-price-mark";
 import { agentPhotoUrl } from "./photo-url";
 import { asChecklistKind, type ChecklistKind } from "../checklist-kind";
 import { candidateSetLabel } from "../candidate-set-rules";
+// Types only: `goal-reads.ts` imports this module's helpers, and a type import is erased.
+import type { AgentCopyGoal, AgentStampGoal } from "./goal-reads";
 
 /**
  * Drop the keys that carry nothing.
@@ -470,6 +472,10 @@ export interface AgentStampDetail {
    *  variant trees, so in neither figure above. Absent when there are none. */
   readonly possibleCopies?: number;
   readonly openWants?: number;
+  /** What each active collecting goal covering the stamp says of it (#3132): its status there, the
+   *  copy serving it, what it is looking for. **Absent when no active goal covers the stamp** —
+   *  which is every stamp of a collection with no goals. */
+  readonly goals?: AgentStampGoal[];
   readonly photoUrls: string[];
   readonly path: string;
 }
@@ -524,7 +530,13 @@ function nonEmpty<T>(list: T[]): T[] | undefined {
 export function stampDetail(
   collectionId: string,
   row: StampDetailRow,
-  extra: { readonly catalogNumbers: readonly CatalogLabelRow[]; readonly area: string | null; readonly path: string }
+  extra: {
+    readonly catalogNumbers: readonly CatalogLabelRow[];
+    readonly area: string | null;
+    readonly path: string;
+    /** What the collecting goals say of the stamp (#3132); none, or left out, publishes no key. */
+    readonly goals?: readonly AgentStampGoal[];
+  }
 ): AgentStampDetail {
   return compact({
     stampId: row.id,
@@ -577,6 +589,7 @@ export function stampDetail(
     variantCopies: copyCounts(row.variantCopies),
     possibleCopies: row.possibleCopies || undefined,
     openWants: row.wants?.openCount ?? undefined,
+    goals: extra.goals && extra.goals.length > 0 ? [...extra.goals] : undefined,
     photoUrls: photoUrls(collectionId, row.photos),
     path: extra.path,
   });
@@ -947,6 +960,13 @@ export interface AgentCopyDetail {
   readonly notes?: string;
   /** The collector's tags on this copy (#1181), by name, alphabetical; absent when it has none. */
   readonly tags?: string[];
+  /** The copy is marked *keep this one* (#3124): the collecting goals read it as fine, never propose
+   *  replacing it and never list it under *To certify*. Absent on every other copy. */
+  readonly keepThisOne?: true;
+  /** What each active collecting goal covering the copy's stamp says (#3132): the status of the
+   *  position, and whether **this** copy is the one serving it. Absent when no active goal covers
+   *  the stamp. */
+  readonly goals?: AgentCopyGoal[];
   /** Written through the agent API and not yet confirmed by the collector (#2551, #2985): when it
    *  last wrote, whether it created the copy, and the fields it changed. Absent when nothing waits. */
   readonly toReview?: { readonly at: string; readonly created: boolean; readonly changed: readonly string[] };
@@ -990,6 +1010,8 @@ export interface CopyRow extends CandidateSetRow {
   readonly tags?: readonly { readonly name: string }[];
   /** The *to review* marker as the list row reads it (#2551). */
   readonly apiReview?: { readonly at: string; readonly created: boolean; readonly fields: readonly string[] } | null;
+  /** The *keep this one* marker (#3124). Optional: a fixture without it states a copy not marked. */
+  readonly keepThisOne?: boolean;
   readonly photos: readonly { readonly id: string }[];
   readonly value: CopyValueRow;
 }
@@ -1002,6 +1024,8 @@ export interface HoldingContext {
   readonly location: string | null;
   /** Each candidate's catalogue labels, in the row's candidate order (#1651); absent without a set. */
   readonly candidateLabels?: readonly (readonly CatalogLabelRow[])[];
+  /** What the collecting goals say of the copy's stamp (#3132); none, or left out, publishes no key. */
+  readonly goals?: readonly AgentCopyGoal[];
 }
 
 /** The two further things a **detail** read resolves, and a list row deliberately does not — see
@@ -1047,6 +1071,8 @@ export function copyDetail(
     costBasis: row.costBasis ?? undefined,
     notes: row.notes ?? undefined,
     tags: row.tags && row.tags.length > 0 ? row.tags.map((tag) => tag.name) : undefined,
+    keepThisOne: row.keepThisOne ? (true as const) : undefined,
+    goals: context.goals && context.goals.length > 0 ? [...context.goals] : undefined,
     toReview: row.apiReview
       ? { at: row.apiReview.at, created: row.apiReview.created, changed: [...row.apiReview.fields] }
       : undefined,
@@ -1094,6 +1120,11 @@ export interface AgentHolding {
   readonly inCollection: boolean;
   readonly forSale: boolean;
   readonly forTrade: boolean;
+  /** Marked *keep this one* (#3124); absent on every other copy. */
+  readonly keepThisOne?: true;
+  /** What each active collecting goal covering the copy's stamp says (#3132) — as on `get_copy`.
+   *  Absent when no active goal covers the stamp, so a collection with no goals pays nothing. */
+  readonly goals?: AgentCopyGoal[];
 }
 
 export function holding(row: CopyRow, context: HoldingContext): AgentHolding {
@@ -1117,6 +1148,8 @@ export function holding(row: CopyRow, context: HoldingContext): AgentHolding {
     inCollection: row.inCollection,
     forSale: row.forSale,
     forTrade: row.forTrade,
+    keepThisOne: row.keepThisOne ? (true as const) : undefined,
+    goals: context.goals && context.goals.length > 0 ? [...context.goals] : undefined,
   });
 }
 

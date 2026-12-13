@@ -124,6 +124,10 @@ you save:
   the goal asks for. See *What your goals say about a line* in [Auctions](auctions.md).
 - **In the browser Assistant** — *Find in Stamporama* lists the stamps a goal is still looking
   for, beside the wanted ones. See *Your goals are looking for* in [the Assistant](assistant.md).
+- **Through your AI assistant** — a connected assistant can read your goals: what each is missing
+  or holds below the line, your *To certify* list, and what an offered stamp in a stated condition
+  would do for each goal. It reads only. See *What it can do* in
+  [Connecting an AI assistant](agent-api.md).
 - **On the phone** — the same answer on a search hit, a browsed stamp and the stamp's screen, with
   what the goal's certificate thresholds ask for per condition before you buy. See *What your goals
   say* in [Stamporama on a phone](phone.md).

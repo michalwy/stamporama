@@ -1,8 +1,11 @@
 import "server-only";
 import { prisma } from "../../db";
 import { notFound } from "../errors";
+import { listCollectingGoals } from "../../collecting-goals";
+import { listConditionPresets } from "../../condition-presets";
 import { FACEBOOK_PLATFORM_MODULE } from "../../platform-modules";
 import { isTagColor } from "../../tag-colors";
+import { collectingGoalEntry, conditionPriorityEntry } from "../goal-reads";
 import type {
   CatalogVocabularyEntry,
   CollectionVocabulary,
@@ -117,6 +120,8 @@ export async function readCollectionVocabulary(
     printings,
     issueFormats,
     tags,
+    presets,
+    goals,
   ] = await Promise.all([
       prisma.stampCondition.findMany({
         where: { collectionId },
@@ -258,6 +263,13 @@ export async function readCollectionVocabulary(
         orderBy: { name: "asc" },
         select: { id: true, name: true },
       }),
+      // The condition priority presets and the collecting goals (#3124), for the goal reads
+      // (#3132). **Through their own readers, unlike the rest of this file**, and for the reason the
+      // header gives for the opposite choice: those two derive something — the tiers and the line
+      // from ranks, the ladder's steps from rows — and a second derivation here is the second source
+      // of truth this file refuses to be. They are narrow already: a handful of rows each.
+      listConditionPresets(ownerId, collectionId),
+      listCollectingGoals(ownerId, collectionId),
     ]);
   const attribute = (row: { id: string; name: string; translations: { name: string | null }[] }) =>
     entry(row.id, row.name, null, labelFor(row.name, row.translations[0]?.name));
@@ -330,6 +342,16 @@ export async function readCollectionVocabulary(
       countsTowardsSeries: row.countsTowardsSeries,
     })),
     tags: tags.map((row) => entry(row.id, row.name, null, undefined)),
+    conditionPriorities: presets.map((preset) =>
+      conditionPriorityEntry(preset, new Map(conditions.map((row) => [row.id, row.name])))
+    ),
+    collectingGoals: goals.map((goal) =>
+      collectingGoalEntry(goal, {
+        presets: new Map(presets.map((preset) => [preset.id, preset.name])),
+        areas: new Map(areas.map((row) => [row.id, row.name])),
+        certificateStatuses: new Map(certificateStatuses.map((row) => [row.id, row.name])),
+      })
+    ),
   };
 }
 
@@ -353,13 +375,13 @@ export const getCollectionVocabularyOperation: Operation = {
   method: "GET",
   path: "/vocabulary",
   description:
-    "Fetch every configurable vocabulary in this collection — conditions, formats, certificate statuses, subtypes, areas, locations, catalog vendors, catalogs, marketplaces, exchange partners, the stamp attributes (colours, watermarks, papers, printings), the issue formats and the tags — with the id and the collection's own name for each. Call this once at the start of a session and keep the result: every other operation that takes a condition, an area, a location and so on accepts either the id or the name from here.",
+    "Fetch every configurable vocabulary in this collection — conditions, formats, certificate statuses, subtypes, areas, locations, catalog vendors, catalogs, marketplaces, exchange partners, the stamp attributes (colours, watermarks, papers, printings), the issue formats, the tags, the condition priority presets and the collecting goals — with the id and the collection's own name for each. Call this once at the start of a session and keep the result: every other operation that takes a condition, an area, a location and so on accepts either the id or the name from here.",
   writes: false,
   parameters: [],
   result: {
     kind: "object",
     description:
-      "The collection's vocabularies, each as a flat array of `{id, name}` with `abbreviation` and `label` where the collection has them; a condition also carries its catalogue `symbol` (`**`, `*`) where the collector set one, and `priceOnly: true` where it is a price column only — a cover's FP, FW, FM — which the catalogue price tools accept and nothing describing a copy, a want or a line does. `areas` and `locations` are trees, flattened, each row carrying `parentId` and `assignable`. `catalogs` carry `vendorId`, which joins to `catalogVendors`. `platforms` carry the `currency` an offer routed there is locked to, and `enabled: false` where the collector has switched one off — still named by what was recorded on it, no longer offered for anything new. `exchangePartners` are the people this collection trades with, by name and id only — `get_contact` reads a contact in full. `colors`, `watermarks`, `papers` and `printings` are the names `update_stamp` accepts for a stamp's attributes, and any of them may be empty. `issueFormats` are the forms a stamp is issued in — a souvenir sheet, a booklet pane — each with its `abbreviation`, its chip `color` where it has one, and `countsTowardsSeries`, whether its stamps count towards the series — false for a piece a catalogue prices as a whole, such as an FDC, which is never part of a completeness figure, a set price, a complete set or a whole-set want; a stamp with none is an ordinary stamp, which has no row and which a filter names `none`. An issue format is the stamp's, and differs from a copy's `format` (a single, a pair, a block), which is how the collector's piece was cut or kept. `tags` are the collector's own labels, the names `update_copy` and `update_copies` put on a copy and take off; the list may be empty. `baseCurrency` is the currency every collection-level figure is stated in.",
+      "The collection's vocabularies, each as a flat array of `{id, name}` with `abbreviation` and `label` where the collection has them; a condition also carries its catalogue `symbol` (`**`, `*`) where the collector set one, and `priceOnly: true` where it is a price column only — a cover's FP, FW, FM — which the catalogue price tools accept and nothing describing a copy, a want or a line does. `areas` and `locations` are trees, flattened, each row carrying `parentId` and `assignable`. `catalogs` carry `vendorId`, which joins to `catalogVendors`. `platforms` carry the `currency` an offer routed there is locked to, and `enabled: false` where the collector has switched one off — still named by what was recorded on it, no longer offered for anything new. `exchangePartners` are the people this collection trades with, by name and id only — `get_contact` reads a contact in full. `colors`, `watermarks`, `papers` and `printings` are the names `update_stamp` accepts for a stamp's attributes, and any of them may be empty. `issueFormats` are the forms a stamp is issued in — a souvenir sheet, a booklet pane — each with its `abbreviation`, its chip `color` where it has one, and `countsTowardsSeries`, whether its stamps count towards the series — false for a piece a catalogue prices as a whole, such as an FDC, which is never part of a completeness figure, a set price, a complete set or a whole-set want; a stamp with none is an ordinary stamp, which has no row and which a filter names `none`. An issue format is the stamp's, and differs from a copy's `format` (a single, a pair, a block), which is how the collector's piece was cut or kept. `tags` are the collector's own labels, the names `update_copy` and `update_copies` put on a copy and take off; the list may be empty. `conditionPriorities` are the collector's rankings of conditions: `tiers`, best first, each the conditions of equal standing by name, and `goodEnoughTiers`, how many tiers from the best are good enough — a copy in a lower tier is held and reads *below the line*, and a condition in no tier is one the preset says nothing about. `collectingGoals` are what the collector is building: `scope` (areas with everything under them, a span of years, `except` lines taken out), `checklistKinds` (whose stamps are the goal's positions), `conditionPriority` (the preset it judges by; absent means any condition will do) and `certificateLadder` (from which catalogue value, in the base currency, which certificate is asked for); `paused: true` marks a goal that is kept and says nothing. Both lists are empty in a collection with no goals; `list_goal_positions`, `list_goal_to_certify` and `match_goals` read them. `baseCurrency` is the currency every collection-level figure is stated in.",
   },
   handler: async (context) => readCollectionVocabulary(context),
 };

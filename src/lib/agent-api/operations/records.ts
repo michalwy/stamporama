@@ -22,6 +22,7 @@ import type { AgentCopyDetail, AgentIssueDetail, AgentStampDetail } from "../col
 import type { Operation, OperationContext, ParsedParams } from "../types";
 import { stampIdFromRef } from "./stamp-refs";
 import { includeSpecialisedParam, INCLUDE_SPECIALISED_PARAMETER } from "./checklist-type-params";
+import { loadGoalSayings } from "./goals";
 
 // One thing in full — a stamp, an issue, a copy (#710).
 //
@@ -79,7 +80,7 @@ export async function readStamp(
   const header = await loadCollectionHeader(context);
   await assertStampInCollection(stampId, context.collectionId);
 
-  const [stamp, labelling, umbrella] = await Promise.all([
+  const [stamp, labelling, umbrella, goals] = await Promise.all([
     getStampListItem(context.ownerId, stampId, { includeSpecialised: includeSpecialisedParam(params) }),
     loadCatalogLabelling(context.collectionId),
     // An umbrella's own option (#2873), stated on umbrellas only.
@@ -87,6 +88,8 @@ export async function readStamp(
       where: { id: stampId },
       select: { canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
     }),
+    // What the collecting goals say of it (#3132) — the desk's goal mark, one query with no goal.
+    loadGoalSayings(context, [stampId]),
   ]);
 
   const detail = stampDetail(context.collectionId, stamp, {
@@ -96,6 +99,7 @@ export async function readStamp(
     catalogNumbers: labelling.labelFor(stamp.areaId, stamp.issues[0]?.issueId ?? null, stamp.catalogNumbers),
     area: stamp.areaId ? (labelling.areaName.get(stamp.areaId) ?? null) : null,
     path: collectionPath(header, `/stamps/${stamp.id}`),
+    goals: goals.forStamp(stamp.id),
   });
   return isUnknownVariantStamp(umbrella) ? { ...detail, canBeMainType: umbrella.canBeMainType } : detail;
 }
@@ -157,6 +161,8 @@ export async function readCopy(
   ]);
   const copy = page.items[0];
   if (!copy) throw notFoundRecord("copy", copyId, "search_collection");
+  // What the collecting goals say of its stamp, and whether this copy is the one serving (#3132).
+  const goals = await loadGoalSayings(context, [copy.stampId]);
 
   return copyDetail(context.collectionId, copy, {
     catalogNumbers: labelling.labelFor(copy.areaId, copy.issueId, copy.catalogNumbers),
@@ -164,6 +170,7 @@ export async function readCopy(
     area: copy.areaId ? (labelling.areaName.get(copy.areaId) ?? null) : null,
     location: locations.pathFor(copy.locationId),
     path: collectionPath(header, `/inventory/${copy.id}`),
+    goals: goals.forCopy(copy),
   });
 }
 
@@ -187,7 +194,7 @@ export const getStampOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "One stamp. `copies` is how many are held of this stamp exactly and `variantCopies` how many under its variants — two answers to two questions, never added together; `possibleCopies` is how many more **might** be this stamp, recorded as one of several stamps, and is in neither. `catalogPrice` is the headline figure for the collection's leading condition; on a stamp whose variant is unknown it rolls up from the cheapest priced variant, so treat it as an estimate. `catalogNumbers` lead with the area's primary catalogue. Each of `issues` names the `checklists` of that issue the stamp is on — standard ones only unless `include_specialised` is sent, and then `specialisedChecklists` says which of them are specialised. Every field the stamp does not state is absent rather than null.",
+      "One stamp. `copies` is how many are held of this stamp exactly and `variantCopies` how many under its variants — two answers to two questions, never added together; `possibleCopies` is how many more **might** be this stamp, recorded as one of several stamps, and is in neither. `catalogPrice` is the headline figure for the collection's leading condition; on a stamp whose variant is unknown it rolls up from the cheapest priced variant, so treat it as an estimate. `catalogNumbers` lead with the area's primary catalogue. `goals` is what each active collecting goal covering the stamp says of it — the goal (`goalId`, `goal`), its `status` there (`missing`, `below_line`, `without_certificate` or `fine`), the copy serving it (`servingCopyId`, `servingItemNo`, its `condition`; `keepThisOne: true` when the collector marked that copy so), `lookingFor` (the conditions the goal is looking for, best first), `certificate` (what the goal's ladder asks of the serving copy: `state` `met`, `unmet` or `not_checked`, with the `accepted` statuses, the `fromValue` threshold and the `value` compared), and `positionStampId` when a copy of this stamp answers a position that is another stamp — the one above a variant no counted checklist names; `goals` is absent when no active goal covers the stamp, and it is read from the goals alone, never from wants (`openWants` is the want list's own figure). Each of `issues` names the `checklists` of that issue the stamp is on — standard ones only unless `include_specialised` is sent, and then `specialisedChecklists` says which of them are specialised. Every field the stamp does not state is absent rather than null.",
   },
   handler: async (context, params) => readStamp(context, params),
 };
@@ -236,7 +243,7 @@ export const getCopyOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "One copy. A copy with no `certificate` carries none and one with no `format` is a single — neither is a value this collection configures, which is why they are absent rather than named. `inCollection`, `forSale` and `forTrade` are three independent markers and overlap: a duplicate kept until it sells is both. An absent `costBasis` means the figure is still pending — the copy sits in a purchase lot whose pool has not been split — or was never recorded, not that nothing was paid. `deliveryState` says whether it is in hand (`delivered`, `to_sort`) or still on its way (`ordered`, `in_transit`). `location` is the full filing path and `locationRef` the place inside it — a stockbook strip such as `K3-12-4`. `tags` are the collector's labels on the copy. `toReview` is present while something the agent API wrote on the copy waits for the collector's confirmation: when it last wrote and what it changed.",
+      "One copy. A copy with no `certificate` carries none and one with no `format` is a single — neither is a value this collection configures, which is why they are absent rather than named. `inCollection`, `forSale` and `forTrade` are three independent markers and overlap: a duplicate kept until it sells is both. An absent `costBasis` means the figure is still pending — the copy sits in a purchase lot whose pool has not been split — or was never recorded, not that nothing was paid. `deliveryState` says whether it is in hand (`delivered`, `to_sort`) or still on its way (`ordered`, `in_transit`). `location` is the full filing path and `locationRef` the place inside it — a stockbook strip such as `K3-12-4`. `tags` are the collector's labels on the copy. `keepThisOne: true` marks a copy the collector told the collecting goals to keep: they read it as fine and never propose replacing it. `goals` is what each active collecting goal covering the copy's stamp says — as on `get_stamp`, told from this copy's side: `serves: true` when this copy is the one the goal's status is read from, `servingCopyId` and `servingItemNo` when another copy is; absent when no active goal covers the stamp. A copy that is for sale only, or still on its way, is not held in the collection and serves no goal, whatever the stamp's status. `toReview` is present while something the agent API wrote on the copy waits for the collector's confirmation: when it last wrote and what it changed.",
   },
   handler: async (context, params) => readCopy(context, params),
 };

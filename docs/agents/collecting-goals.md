@@ -243,6 +243,12 @@ construction**. Do not compute a status anywhere else.
     `loudestLineReading`, `goalLineChipText`, `goalLineText`). One read per page
     (`collecting-goal-line-reads.ts`, through `getIntakeGoalHints`), under the inventory key like
     the marks. A line states no faults and offers no action; nothing a line says moves a figure.
+  - **The agent API** (#3132) reads the same things and decides nothing: the two vocabularies,
+    `goals` on `get_stamp` / `get_copy` / `list_holdings` (`getGoalMarks`), `list_goal_positions`
+    (the Stamps list under the Goal filter, with `getGoalPositionMarks` — the mark of each position
+    asked, paused goals included), `list_goal_to_certify` (`getGoalToCertifyList`: the work list's
+    rows uncut, without pictures) and `match_goals` (`goalLineReadings` over `getIntakeGoalHints`).
+    Reads only; see `agent-api.md`, *The collecting goals, read*.
   - **The phone** (#3129) does exactly that: `phone-goals.ts` reads `getGoalMarks` and
     `getGoalThresholdValues`, `phone-goal-view.ts` words them, and the statuses' colours are
     `GOAL_STATUS_CHIP` here in the rules, shared with the desk's chip. See `phone.md`, *What the
