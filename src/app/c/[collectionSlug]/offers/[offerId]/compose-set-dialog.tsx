@@ -376,6 +376,7 @@ export function ComposeSetDialog({
           selectedYear={year}
           onSelectYear={setYear}
           quickAddCollectionId={collectionId}
+          goalMarksCollectionId={collectionId}
         />
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0, borderLeft: "1px solid var(--color-border)" }}>
           <div style={{ padding: "0.75rem 1rem", borderBottom: "1px solid var(--color-border)", display: "flex", alignItems: "center", gap: "0.75rem" }}>

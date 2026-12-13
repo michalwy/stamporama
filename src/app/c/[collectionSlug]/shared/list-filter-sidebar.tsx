@@ -5,6 +5,7 @@ import type { AreaFacet } from "@/lib/area-facets";
 import { AreaFilterSidebar, type AreaExtraEntry } from "./area-filter-sidebar";
 import { YearFilterPanel, type YearFacet } from "./year-filter-panel";
 import { GoalFilterControl } from "@/app/c/[collectionSlug]/goals/goal-filter-control";
+import { GoalsOnlyToggle, useGoalFacets } from "@/app/c/[collectionSlug]/goals/goal-facet-marks";
 
 interface ListFilterSidebarProps {
   // ── Area tree ──
@@ -26,6 +27,10 @@ interface ListFilterSidebarProps {
    *  and Completeness screens pass it. The control keeps its own state in the address and draws
    *  nothing while the collection has no goal. */
   goalFilterCollectionId?: string;
+  /** Mark what the collecting goals cover on the area tree and offer *Only areas and years in
+   *  goals* (#3169) on a screen without the Goal filter — the copy and stamp pickers. A screen with
+   *  `goalFilterCollectionId` gets the marks with it, following the goal chosen there. */
+  goalMarksCollectionId?: string;
 
   // ── Year filter ──
   /** null represents "no facets loaded yet". */
@@ -59,6 +64,7 @@ export function ListFilterSidebar({
   areaFacets,
   quickAddCollectionId,
   goalFilterCollectionId,
+  goalMarksCollectionId,
   yearFacets,
   yearsLoading,
   selectedYear,
@@ -66,6 +72,22 @@ export function ListFilterSidebar({
   yearSpan,
   variant = "page",
 }: ListFilterSidebarProps) {
+  const goalFacets = useGoalFacets(
+    goalFilterCollectionId ?? goalMarksCollectionId,
+    areas,
+    goalFilterCollectionId !== undefined
+  );
+  // The switch sits under the Goal filter, or alone where the screen has none; absent while no
+  // goal speaks, as the marks are.
+  const toggle = goalFacets.marks ? (
+    <GoalsOnlyToggle checked={goalFacets.goalsOnly} onChange={goalFacets.setGoalsOnly} />
+  ) : null;
+  const header = goalFilterCollectionId ? (
+    <GoalFilterControl collectionId={goalFilterCollectionId} footer={toggle} />
+  ) : toggle ? (
+    <div style={{ padding: "0.4rem 0.75rem", borderBottom: "1px solid var(--color-border)" }}>{toggle}</div>
+  ) : undefined;
+
   const area = (
     <AreaFilterSidebar
       areas={areas}
@@ -74,9 +96,9 @@ export function ListFilterSidebar({
       extraEntry={areaExtraEntry}
       counts={areaFacets}
       quickAddCollectionId={quickAddCollectionId}
-      header={
-        goalFilterCollectionId ? <GoalFilterControl collectionId={goalFilterCollectionId} /> : undefined
-      }
+      header={header}
+      goalMarks={goalFacets.marks ?? undefined}
+      goalsOnly={goalFacets.goalsOnly}
     />
   );
   const years = (
@@ -86,6 +108,7 @@ export function ListFilterSidebar({
       selectedYear={selectedYear}
       onSelect={onSelectYear}
       span={yearSpan}
+      goalsOnly={goalFacets.goalsOnly}
     />
   );
 

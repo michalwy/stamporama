@@ -8,6 +8,8 @@ import {
 import { catalogVendorWhere } from "./catalog-search-scope";
 import "server-only";
 import { goalFilterCopyStamps } from "./collecting-goal-filter";
+import { speakingGoalScopes } from "./collecting-goal-facet-where";
+import { stampInScope } from "./collecting-goal-scope-rules";
 import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import type { ApiReviewMark, StoredApiReview } from "./auction-review";
@@ -5199,6 +5201,9 @@ export interface ItemYearFacet {
   /** null represents the "No year" bucket. */
   year: number | null;
   count: number;
+  /** Of `count`, the copies whose stamp is inside a speaking collecting goal's scope (#3169);
+   *  absent while no goal speaks. */
+  goalCount?: number;
 }
 
 /**
@@ -5327,17 +5332,39 @@ export async function listItemYearFacets(
     filters,
     buildItemWhere(collectionId, filters, locationIds)
   );
+  const scopes = await speakingGoalScopes(collectionId, filters.goal?.goalId);
   const rows = await prisma.item.findMany({
     where,
-    select: { stamp: { select: { issuedYear: true } } },
+    select: {
+      stamp: {
+        select: {
+          issuedYear: true,
+          // Only while a goal speaks (#3169): the areas are what its scope reads.
+          ...(scopes.length > 0 ? { stampAreaLinks: { select: { collectionAreaId: true } } } : {}),
+        },
+      },
+    },
   });
   const counts = new Map<number | null, number>();
+  const inGoals = scopes.length > 0 ? new Map<number | null, number>() : null;
   for (const row of rows) {
     const y = row.stamp.issuedYear;
     counts.set(y, (counts.get(y) ?? 0) + 1);
+    if (inGoals) {
+      // The copy's stamp inside a speaking goal's scope — `stampInScope`, the scope's own rule.
+      const stamp = {
+        areaIds: (row.stamp.stampAreaLinks ?? []).map((link) => link.collectionAreaId),
+        issuedYear: y,
+      };
+      if (scopes.some((scope) => stampInScope(scope, stamp))) inGoals.set(y, (inGoals.get(y) ?? 0) + 1);
+    }
   }
   return [...counts.entries()]
-    .map(([year, count]) => ({ year, count }))
+    .map(([year, count]) => ({
+      year,
+      count,
+      ...(inGoals ? { goalCount: inGoals.get(year) ?? 0 } : {}),
+    }))
     .sort((a, b) => {
       // Oldest first (#703): the facet is a timeline of the collection, and a collector scanning it
       // for a period reads it the way the album is arranged. "No year" stays last either way — it is
