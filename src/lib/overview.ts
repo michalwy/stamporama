@@ -15,7 +15,6 @@ import type { ProfitFigures } from "./sale-profit";
 import { SALE_CANCELLED } from "./sale-status";
 import { summarizePurchaseReturn, type PurchaseReturnCopy } from "./purchase-return";
 import { openWantGapSummary, type OpenWantGapSummary } from "./wants";
-import { readCollectionAreas } from "./areas";
 import { readOverviewAreaIds } from "./overview-areas";
 import { costBasisCopyCount } from "./valuation";
 import {
@@ -24,9 +23,9 @@ import {
   HOLDINGS_FIGURES,
   holdingsFigureFilters,
   resolveAreaBreakdown,
-  rollUpAreaCoverage,
+  summariseGoalCoverage,
   tallyChecklists,
-  type AreaCoverageRollup,
+  type GoalCoverage,
   type ChecklistTally,
   type GrowthMonth,
   type HoldingsFigureKey,
@@ -34,6 +33,7 @@ import {
 } from "./overview-rules";
 import { buildValueHistory, type ValueHistory } from "./value-history-rules";
 import { shownChecklistWhere } from "./checklist-kind";
+import { getGoalBoard } from "./collecting-goal-reads";
 
 /**
  * The Overview screen's two reads (#649–#651; decided in #397): a financial and a progress
@@ -312,10 +312,9 @@ export async function getOverviewValueHistory(
 const GROWTH_MONTHS = 12;
 
 export interface OverviewProgress {
-  /** Checklist coverage rolled up to the top-level areas or the collector's chosen ones (#1330),
-   * worst-covered first, with *Other* for the rest; areas with no checklist are named as untracked
-   * rather than reported complete. */
-  coverage: AreaCoverageRollup;
+  /** Completeness per collecting goal (#3156), worst-covered first — the goal board's figures.
+   * Completeness exists only for goals (#3146), so there is no figure per area. */
+  coverage: GoalCoverage;
   checklists: ChecklistTally;
   /** Copies and issues added per month, derived from creation dates with no new storage (#397's
    * "history is recorded, not reconstructed"). */
@@ -326,22 +325,19 @@ export interface OverviewProgress {
 export async function getOverviewProgress(
   ownerId: string,
   collectionId: string,
-  /** Whether specialised checklists count towards the coverage too (#1617). */
+  /** Whether specialised checklists count towards the Checklists tile too (#1617). Goals count the
+   * kinds they name themselves, never this per-browser switch (#3123). */
   includeSpecialised = false
 ): Promise<OverviewProgress> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const [areas, chosenAreaIds, issues] = await Promise.all([
-    readCollectionAreas(collectionId),
-    readOverviewAreaIds(collectionId),
-    prisma.issue.findMany({
-      where: { collectionId, checklists: { some: shownChecklistWhere(includeSpecialised) } },
-      select: { id: true, collectionAreaId: true },
-    }),
-  ]);
+  const issues = await prisma.issue.findMany({
+    where: { collectionId, checklists: { some: shownChecklistWhere(includeSpecialised) } },
+    select: { id: true },
+  });
 
-  const [completeness, growthMonths, wants] = await Promise.all([
-    // The held-copy scope the Copies screen defaults to — coverage counts what is actually held.
+  const [completeness, growthMonths, wants, board, goals] = await Promise.all([
+    // The held-copy scope the Copies screen defaults to — the tally counts what is actually held.
     listIssueGroupCompleteness(
       ownerId,
       collectionId,
@@ -351,6 +347,11 @@ export async function getOverviewProgress(
     ),
     growthSeries(collectionId),
     openWantGapSummary(ownerId, collectionId),
+    getGoalBoard(ownerId, collectionId),
+    prisma.collectingGoal.findMany({
+      where: { collectionId },
+      select: { id: true, name: true, paused: true },
+    }),
   ]);
 
   const checklistRows = issues.flatMap((issue) =>
@@ -362,13 +363,23 @@ export async function getOverviewProgress(
       requiredCount: c.requiredCount,
     }))
   );
+  const goalById = new Map(goals.map((goal) => [goal.id, goal]));
 
   return {
-    coverage: rollUpAreaCoverage(
-      areas.map((a) => ({ id: a.id, parentId: a.parentId, name: a.name })),
-      issues.map((i) => ({ issueId: i.id, areaId: i.collectionAreaId })),
-      checklistRows,
-      chosenAreaIds
+    coverage: summariseGoalCoverage(
+      board.flatMap((row) => {
+        const goal = goalById.get(row.goalId);
+        if (!goal) return [];
+        return [
+          {
+            goalId: row.goalId,
+            name: goal.name,
+            paused: goal.paused,
+            positions: row.positions,
+            held: row.positions - row.counts.missing,
+          },
+        ];
+      })
     ),
     checklists: tallyChecklists(checklistRows),
     growth: { months: growthMonths },

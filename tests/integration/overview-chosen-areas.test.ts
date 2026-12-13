@@ -2,21 +2,21 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/items";
-import { getOverviewProgress, getOverviewValueHistory } from "../../src/lib/overview";
+import { getOverviewValueHistory } from "../../src/lib/overview";
 import { getOverviewAreaIds, saveOverviewAreaIds } from "../../src/lib/overview-areas";
 import { recordValueSnapshots } from "../../src/lib/value-snapshots";
 
-// The areas the Overview breaks down by (#1330). How a choice resolves against the tree and how the
-// coverage roll-up treats a nested pair are unit-tested in `overview-rules.test.ts`; what needs a
-// database is:
+// The areas the Overview breaks down by (#1330). How a choice resolves against the tree is
+// unit-tested in `overview-rules.test.ts`; what needs a database is:
 //
 //   - the choice is saved for the collection, replaced whole, refused for a foreign area, and an
 //     area deleted drops out of it;
 //   - Value over time splits by the chosen areas from their stored subtree rows, marks where an
 //     area's history begins, and values *Other* live — a stamp filed both inside and outside the
 //     chosen areas is not Other's, a stamp in no area is;
-//   - Coverage by area rolls a nested pair up each over its own subtree, with *Other* for the rest;
-//   - with nothing chosen, both behave as before.
+//   - with nothing chosen, it behaves as before.
+//
+// Coverage is counted per collecting goal since #3156, not by these areas (`collecting-goals.test.ts`).
 //
 // Base PLN, catalogue prices in EUR at 4.25, a fresh rate table seeded so nothing is fetched.
 
@@ -197,19 +197,6 @@ describe("overview chosen areas (#1330)", () => {
       );
       assert.equal(history.other, null);
     });
-
-    it("rolls coverage up to the top-level areas, with no Other line", async () => {
-      const { coverage } = await getOverviewProgress(userId, collectionId);
-      assert.equal(coverage.chosen, false);
-      assert.deepEqual(
-        coverage.tracked.map((t) => [t.name, t.owned, t.required]),
-        [
-          ["Asia", 0, 1],
-          ["Europe", 2, 3],
-        ]
-      );
-      assert.equal(coverage.other, null);
-    });
   });
 
   describe("with a nested pair chosen", () => {
@@ -250,19 +237,6 @@ describe("overview chosen areas (#1330)", () => {
         unpricedCount: 1,
         unconvertibleCount: 0,
       });
-    });
-
-    it("rolls coverage up over each subtree, with Other for the rest", async () => {
-      const { coverage } = await getOverviewProgress(userId, collectionId);
-      assert.equal(coverage.chosen, true);
-      assert.deepEqual(
-        coverage.tracked.map((t) => [t.name, t.owned, t.required]),
-        [
-          ["Poland", 1, 2],
-          ["Europe", 2, 3],
-        ]
-      );
-      assert.deepEqual(coverage.other, { owned: 0, required: 1, checklistCount: 1 });
     });
   });
 

@@ -5,7 +5,7 @@ import {
   classifyPurchaseReturns,
   monthKey,
   resolveAreaBreakdown,
-  rollUpAreaCoverage,
+  summariseGoalCoverage,
   tallyChecklists,
   type ChecklistProgress,
 } from "../../src/lib/overview-rules";
@@ -82,127 +82,55 @@ describe("tallyChecklists", () => {
   });
 });
 
-describe("rollUpAreaCoverage", () => {
-  const areas = [
-    { id: "pl", parentId: null, name: "Poland" },
-    { id: "gg", parentId: "pl", name: "GG" },
-    { id: "de", parentId: null, name: "Germany" },
-    { id: "fr", parentId: null, name: "France" },
-  ];
+describe("summariseGoalCoverage (#3156)", () => {
+  const goal = (goalId: string, positions: number, held: number, paused = false) => ({
+    goalId,
+    name: goalId,
+    paused,
+    positions,
+    held,
+  });
 
-  it("attributes an issue to its root area and sums checklists under it", () => {
-    const { tracked, untracked } = rollUpAreaCoverage(
-      areas,
+  it("lists the goals worst-covered first, then the bigger gap, then the name", () => {
+    const { goals } = summariseGoalCoverage([
+      goal("Poland", 10, 9),
+      goal("Germany", 4, 2),
+      goal("France", 8, 4),
+      goal("Austria", 2, 1),
+    ]);
+    assert.deepEqual(
+      goals.map((g) => [g.goalId, g.held, g.positions]),
       [
-        { issueId: "i1", areaId: "gg" },
-        { issueId: "i2", areaId: "pl" },
-        { issueId: "i3", areaId: "de" },
-      ],
-      [
-        { issueId: "i1", owned: 1, requiredCount: 4 },
-        { issueId: "i2", owned: 3, requiredCount: 4 },
-        { issueId: "i3", owned: 4, requiredCount: 4 },
+        ["France", 4, 8],
+        ["Germany", 2, 4],
+        ["Austria", 1, 2],
+        ["Poland", 9, 10],
       ]
     );
-    const poland = tracked.find((t) => t.areaId === "pl");
-    assert.deepEqual(poland, {
-      areaId: "pl",
-      name: "Poland",
-      owned: 4,
-      required: 8,
-      checklistCount: 2,
-    });
-    // Worst-covered first: Poland 4/8 before Germany 4/4.
+  });
+
+  it("counts a goal with no position apart, never as complete or empty-handed", () => {
+    const coverage = summariseGoalCoverage([goal("Poland", 3, 3), goal("New", 0, 0)]);
     assert.deepEqual(
-      tracked.map((t) => t.areaId),
-      ["pl", "de"]
+      coverage.goals.map((g) => g.goalId),
+      ["Poland"]
     );
-    assert.deepEqual(untracked, [{ areaId: "fr", name: "France" }]);
+    assert.equal(coverage.emptyCount, 1);
+    assert.equal(coverage.pausedCount, 0);
   });
 
-  it("an area with checklists never lands in untracked, and empty checklists do not track it", () => {
-    const { tracked, untracked } = rollUpAreaCoverage(
-      areas,
-      [{ issueId: "i1", areaId: "fr" }],
-      [{ issueId: "i1", owned: 0, requiredCount: 0 }]
+  it("leaves a paused goal out of the rows and counts it", () => {
+    const coverage = summariseGoalCoverage([goal("Poland", 3, 1), goal("Resting", 5, 0, true)]);
+    assert.deepEqual(
+      coverage.goals.map((g) => g.goalId),
+      ["Poland"]
     );
-    assert.equal(tracked.length, 0);
-    assert.ok(untracked.some((u) => u.areaId === "fr"));
+    assert.equal(coverage.pausedCount, 1);
+    assert.equal(coverage.emptyCount, 0);
   });
 
-  it("an issue pointing at an unknown area is skipped, not invented", () => {
-    const { tracked } = rollUpAreaCoverage(
-      areas,
-      [{ issueId: "i1", areaId: "ghost" }],
-      [{ issueId: "i1", owned: 1, requiredCount: 2 }]
-    );
-    assert.equal(tracked.length, 0);
-  });
-
-  it("by default reports no Other line — the top level covers the whole tree", () => {
-    const rollup = rollUpAreaCoverage(areas, [], []);
-    assert.equal(rollup.chosen, false);
-    assert.equal(rollup.other, null);
-  });
-
-  describe("with chosen areas (#1330)", () => {
-    const issues = [
-      { issueId: "i1", areaId: "gg" },
-      { issueId: "i2", areaId: "pl" },
-      { issueId: "i3", areaId: "de" },
-      { issueId: "i4", areaId: "fr" },
-    ];
-    const checklists = [
-      { issueId: "i1", owned: 1, requiredCount: 4 },
-      { issueId: "i2", owned: 3, requiredCount: 4 },
-      { issueId: "i3", owned: 2, requiredCount: 4 },
-      { issueId: "i4", owned: 0, requiredCount: 0 },
-    ];
-
-    it("counts a nested pair each over its own subtree, and the rest under Other", () => {
-      const rollup = rollUpAreaCoverage(areas, issues, checklists, ["gg", "pl"]);
-      assert.equal(rollup.chosen, true);
-      const byId = new Map(rollup.tracked.map((t) => [t.areaId, t]));
-      // Poland holds GG's checklist too; GG holds only its own. Nothing is summed across the two.
-      assert.deepEqual(byId.get("pl"), {
-        areaId: "pl",
-        name: "Poland",
-        owned: 4,
-        required: 8,
-        checklistCount: 2,
-      });
-      assert.deepEqual(byId.get("gg"), {
-        areaId: "gg",
-        name: "GG",
-        owned: 1,
-        required: 4,
-        checklistCount: 1,
-      });
-      assert.deepEqual(
-        rollup.tracked.map((t) => t.areaId),
-        ["gg", "pl"]
-      );
-      // Germany and France lie outside: Germany's checklist is Other's, France's empty one is not.
-      assert.deepEqual(rollup.other, { owned: 2, required: 4, checklistCount: 1 });
-      assert.deepEqual(rollup.untracked, []);
-    });
-
-    it("names a chosen area with no checklist as untracked, and Other with none as zero", () => {
-      const rollup = rollUpAreaCoverage(areas, issues, checklists, ["fr"]);
-      assert.deepEqual(rollup.untracked, [{ areaId: "fr", name: "France" }]);
-      assert.deepEqual(rollup.other, { owned: 6, required: 12, checklistCount: 3 });
-    });
-
-    it("has no Other line when the chosen areas cover the whole tree", () => {
-      const rollup = rollUpAreaCoverage(areas, issues, checklists, ["pl", "de", "fr"]);
-      assert.equal(rollup.other, null);
-    });
-
-    it("falls back to the top level when every chosen area has gone from the tree", () => {
-      const rollup = rollUpAreaCoverage(areas, issues, checklists, ["ghost"]);
-      assert.equal(rollup.chosen, false);
-      assert.deepEqual(rollup.tracked.map((t) => t.areaId).sort(), ["de", "pl"]);
-    });
+  it("is empty with no goal", () => {
+    assert.deepEqual(summariseGoalCoverage([]), { goals: [], emptyCount: 0, pausedCount: 0 });
   });
 });
 

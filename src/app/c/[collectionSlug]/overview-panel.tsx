@@ -11,6 +11,7 @@ import {
   holdingsFigureParams,
   type HoldingsFigure,
 } from "@/lib/overview-rules";
+import { GOAL_PARAM } from "@/lib/collecting-goal-mark-rules";
 import { exactCopiesListHref } from "./inventory/copies-list-filters";
 import { OverviewAreasDialog } from "./overview-areas-dialog";
 import { RowLink, ROW_LINK_ABOVE } from "./shared/row-link";
@@ -32,8 +33,8 @@ import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon
  * Overview is an entry point, never a dead end, and the list screens stay where detail lives.
  *
  * An empty tile says what would fill it, not "0" (#649); an unconvertible or unpriced row is a
- * count on the tile, never a silent exclusion (#650); an area with no checklist reads "not
- * tracked", never complete (#651).
+ * count on the tile, never a silent exclusion (#650); a goal with no position yet is counted apart,
+ * never reported complete (#651, #3156).
  */
 
 const SECTION_STYLE: CSSProperties = { marginBottom: "2rem" };
@@ -484,35 +485,32 @@ function ProgressTiles({ data, base }: { data: OverviewProgress; base: string })
 
   return (
     <div style={GRID_STYLE}>
-      <Tile href={`${base}/issues`} label="Coverage by area">
-        {coverage.tracked.length === 0 && !coverage.other?.checklistCount ? (
+      <Tile href={`${base}/goals`} label="Collecting goals">
+        {coverage.goals.length === 0 ? (
           <TileEmpty>
-            Add checklists to the issues you collect to track coverage
-            {coverage.untracked.length > 0 &&
-              ` — ${coverage.untracked.length} ${
-                coverage.untracked.length === 1 ? "area is" : "areas are"
-              } not tracked yet`}
-            .
+            {coverage.emptyCount === 0 && coverage.pausedCount === 0
+              ? "Set up a collecting goal to see how complete the collection is."
+              : "No goal has a position to count yet."}
           </TileEmpty>
         ) : (
           <>
-            {coverage.tracked.slice(0, COVERAGE_ROWS_SHOWN).map((area) => (
+            {coverage.goals.slice(0, COVERAGE_ROWS_SHOWN).map((goal) => (
               <Link
-                key={area.areaId}
-                href={`${base}/issues?areaId=${area.areaId}`}
+                key={goal.goalId}
+                href={`${base}/completeness?${GOAL_PARAM}=${goal.goalId}`}
                 style={INNER_LINK_STYLE}
               >
-                {area.name} — {Math.floor((area.owned / area.required) * 100)}% ({area.owned}/
-                {area.required})
+                {goal.name} — {Math.floor((goal.held / goal.positions) * 100)}% ({goal.held}/
+                {goal.positions})
               </Link>
             ))}
-            {coverage.other && <OtherCoverage other={coverage.other} />}
             <ProgressNote
               parts={[
-                coverage.tracked.length > COVERAGE_ROWS_SHOWN
-                  ? `${coverage.tracked.length - COVERAGE_ROWS_SHOWN} more`
+                coverage.goals.length > COVERAGE_ROWS_SHOWN
+                  ? `${coverage.goals.length - COVERAGE_ROWS_SHOWN} more`
                   : null,
-                count(coverage.untracked.length, "areas not tracked"),
+                count(coverage.emptyCount, "with no positions"),
+                count(coverage.pausedCount, "paused"),
               ]}
             />
           </>
@@ -596,19 +594,6 @@ function ProgressTiles({ data, base }: { data: OverviewProgress; base: string })
   );
 }
 
-/** Everything outside the chosen areas (#1330). Not a link: no list filter selects "the rest", and a
- * link to the unfiltered list would open rows other than the ones this line counts. */
-function OtherCoverage({ other }: { other: NonNullable<OverviewProgress["coverage"]["other"]> }) {
-  return (
-    <div style={LINE_STYLE}>
-      Other —{" "}
-      {other.checklistCount === 0
-        ? "not tracked"
-        : `${Math.floor((other.owned / other.required) * 100)}% (${other.owned}/${other.required})`}
-    </div>
-  );
-}
-
 function ProgressNote({ parts }: { parts: (string | null)[] }) {
   const present = parts.filter((p): p is string => p != null);
   if (present.length === 0) return null;
@@ -632,8 +617,8 @@ const BREAKDOWN_STYLE: CSSProperties = {
   color: "var(--color-text-secondary)",
 };
 
-/** The breakdown control (#1330): which areas Value over time and Coverage by area split by, stated
- * and changed in one place so the two can never split by different areas. */
+/** The breakdown control (#1330): which areas Value over time splits by. Coverage is counted per
+ * collecting goal since #3156, so the choice no longer touches the Progress section. */
 function BreakdownControl({
   collectionId,
   areas,
@@ -705,7 +690,7 @@ export function OverviewPanel({
         areaIds={areaIds}
         onChange={(saved) => {
           setAreaIds(saved);
-          // Both split reads change with the choice; the tiles without a split refresh harmlessly.
+          // The split read changes with the choice; the reads without a split refresh harmlessly.
           void queryClient.invalidateQueries({ queryKey: ["overview", collectionId] });
         }}
       />

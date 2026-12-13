@@ -82,9 +82,9 @@ export function OverviewAreasDialog({
     <DialogShell title="Break down by areas" onClose={onClose} maxWidth="28rem" height="36rem">
       <DialogBody>
         <p style={HINT_STYLE}>
-          Value over time and Coverage by area show one line for each area you tick, covering the
-          area and everything under it, and an <em>Other</em> line for the rest of the collection.
-          With nothing ticked they show the top-level areas.
+          Value over time shows one line for each area you tick, covering the area and everything
+          under it, and an <em>Other</em> line for the rest of the collection. With nothing ticked it
+          shows the top-level areas.
         </p>
         {rows.length === 0 ? (
           <p style={EMPTY_STYLE}>This collection has no areas yet.</p>

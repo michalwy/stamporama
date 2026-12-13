@@ -160,9 +160,18 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
 - **Honest gaps, everywhere** (#650/#651). Unpriced and unconvertible rows are counted apart on
   the tiles, never silently dropped — `offer-summary.ts`'s own separation. Catalogue value and
   market value are never summed into one figure; asking (money in) and auction exposure (money
-  out) are stated side by side for the same reason. A root area with no checklist in its subtree
-  is **not tracked**, never 100% — coverage is only meaningful where a checklist defines the
+  out) are stated side by side for the same reason. A collecting goal with no position yet is
+  counted apart, never 0% or 100% — coverage is only meaningful where a checklist defines the
   denominator. An empty tile says what would fill it, not "0" (#649).
+
+- **Coverage is per collecting goal** (#3156, the owner's "Tak" of 2026-12-13, after #3146 made
+  completeness a goal's only). The Progress section's first tile, *Collecting goals*, is
+  `summariseGoalCoverage` (`overview-rules.ts`) over `getGoalBoard`: per goal, positions held (any
+  status but *missing*, the Completeness screen's "held") of all positions, **worst-covered first**;
+  each row opens that goal on `/completeness?goal=…`, the tile opens `/goals`. Paused goals and
+  goals with no position yet are counted in the note, not listed. The per-area roll-up it
+  replaced (`rollUpAreaCoverage`, #651/#1330) is gone, with its tests; areas no goal covers have no
+  completeness here either.
 
 - **A want gap is judged by `wantMatchesCopy`**, not by openness alone: `openWantGapSummary`
   (`wants.ts`) counts an open want as a gap only when no counted copy in hand (held **or**
@@ -206,9 +215,9 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
     read by `overview-areas.ts`, written by `saveOverviewAreasAction`, picked in
     `overview-areas-dialog.tsx`. **No rows is the default — top-level areas**, so a collection that
     never opens the control sees no change; a chosen area deleted cascades out of the choice.
-  - **One choice, both sections**: `resolveAreaBreakdown` (`overview-rules.ts`) is the only place a
-    choice meets the tree, and both `getOverviewValueHistory` and `rollUpAreaCoverage` go through it,
-    so Value over time and Coverage by area cannot split differently.
+  - **One place a choice meets the tree**: `resolveAreaBreakdown` (`overview-rules.ts`), read by
+    `getOverviewValueHistory`. Until #3156 Coverage by area went through it too; coverage is now per
+    collecting goal and ignores the choice.
   - **Any depth, each area its whole subtree, a nested pair allowed** — each its own line, nothing
     summed across overlapping lines.
   - **Other is everything under none of the chosen areas, and "reconcile" means nothing drops
@@ -229,7 +238,7 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
     for it — where the top-level default still drops the all-zero ones.
 
 - **Tiles are `RowLink` cards** (#557's overlay): the whole tile navigates, and an inner link —
-  the exposure line to `/auctions`, a coverage row to its area — is lifted with `ROW_LINK_ABOVE`.
+  the exposure line to `/auctions`, a coverage row to its goal's Completeness — is lifted with `ROW_LINK_ABOVE`.
   Sections skeleton independently in their final geometry (#151), through their own two queries
   under the `["overview", collectionId, …]` key — its own root, so no list mutation invalidates
   it; the figures refresh on the shared stale clock.

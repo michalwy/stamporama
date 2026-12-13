@@ -206,110 +206,61 @@ export function ancestorsAndSelf(areas: AreaNode[], areaId: string): string[] {
   return out;
 }
 
-// ── Coverage by area ──────────────────────────────────────────────────────────
+// ── Coverage by collecting goal (#3156) ──────────────────────────────────────
 
-export interface AreaCoverage {
-  areaId: string;
+/** One goal's completeness as the Overview reads it: the goal board's figures (#3128). */
+export interface GoalCoverageInput {
+  goalId: string;
   name: string;
-  owned: number;
-  required: number;
-  checklistCount: number;
+  paused: boolean;
+  positions: number;
+  /** Positions read anything but *missing* — the Completeness screen's "held" (#3146). */
+  held: number;
 }
 
-export interface AreaCoverageRollup {
-  /** True when the rows are the collector's chosen areas (#1330) rather than the top level. */
-  chosen: boolean;
-  /** Breakdown areas with at least one non-empty checklist under them, **worst-covered first** —
-   * the tile points at where the collection is thin (#651). */
-  tracked: AreaCoverage[];
-  /** Breakdown areas with no checklist anywhere in their subtree. Said outright rather than
-   * reported as 100%: coverage is only meaningful where a checklist defines the denominator. */
-  untracked: { areaId: string; name: string }[];
-  /** Everything outside the chosen areas (#1330), so the breakdown still accounts for the whole
-   * collection. Null when nothing lies outside them — always, by default. `checklistCount` 0 is
-   * *not tracked*, never complete. */
-  other: { owned: number; required: number; checklistCount: number } | null;
+export interface GoalCoverageRow {
+  goalId: string;
+  name: string;
+  positions: number;
+  held: number;
+}
+
+export interface GoalCoverage {
+  /** The goals that speak (not paused) with at least one position, **worst-covered first** — the
+   * tile points at where the collection is thin, as the area tile it replaces did (#651). */
+  goals: GoalCoverageRow[];
+  /** Goals that speak but have no position yet: no counted checklist names a stamp in their scope.
+   * Said outright rather than reported as 0% or 100%. */
+  emptyCount: number;
+  /** Paused goals, left out of the rows: a paused goal says nothing until it is resumed. */
+  pausedCount: number;
 }
 
 /**
- * Checklist completeness rolled up to the breakdown areas (#651, #1330): the top-level areas — the
- * level a collection is scanned at ("how is Poland doing") — or the areas the collector chose, at any
- * depth. Each covers its whole subtree, so with a nested pair chosen an issue counts under both and
- * nothing is summed across them. An issue under none of the chosen areas counts under *Other*; an
- * issue whose area is missing from the tree is skipped rather than invented.
+ * The Overview's coverage tile, by collecting goal (#3156): completeness exists only for goals
+ * (#3146), so the tile no longer rolls checklists up per area. Each row is a goal's own figure —
+ * positions held of all its positions — so the tile, the goal board and the Completeness screen
+ * agree by construction.
  */
-export function rollUpAreaCoverage(
-  areas: AreaNode[],
-  issues: { issueId: string; areaId: string }[],
-  checklists: { issueId: string; owned: number; requiredCount: number }[],
-  chosenIds: string[] = []
-): AreaCoverageRollup {
-  const byId = new Map(areas.map((a) => [a.id, a]));
-  const breakdown = resolveAreaBreakdown(areas, chosenIds);
-  const breakdownSet = new Set(breakdown.areaIds);
-
-  // For each issue, the breakdown areas holding it — none means *Other* (only possible when chosen).
-  const holdersByIssue = new Map<string, string[]>();
-  for (const issue of issues) {
-    if (!byId.has(issue.areaId)) continue;
-    holdersByIssue.set(
-      issue.issueId,
-      ancestorsAndSelf(areas, issue.areaId).filter((id) => breakdownSet.has(id))
-    );
-  }
-
-  const coverage = new Map<string, AreaCoverage>();
-  let other = { owned: 0, required: 0, checklistCount: 0 };
-  for (const row of checklists) {
-    if (row.requiredCount <= 0) continue;
-    const holders = holdersByIssue.get(row.issueId);
-    if (!holders) continue;
-    if (holders.length === 0) {
-      other = {
-        owned: other.owned + row.owned,
-        required: other.required + row.requiredCount,
-        checklistCount: other.checklistCount + 1,
-      };
-      continue;
-    }
-    for (const areaId of holders) {
-      const entry = coverage.get(areaId);
-      if (entry) {
-        entry.owned += row.owned;
-        entry.required += row.requiredCount;
-        entry.checklistCount += 1;
-      } else {
-        coverage.set(areaId, {
-          areaId,
-          name: byId.get(areaId)?.name ?? "",
-          owned: row.owned,
-          required: row.requiredCount,
-          checklistCount: 1,
-        });
-      }
-    }
-  }
-
-  const tracked = [...coverage.values()].sort((a, b) => {
-    const fa = a.owned / a.required;
-    const fb = b.owned / b.required;
+export function summariseGoalCoverage(goals: readonly GoalCoverageInput[]): GoalCoverage {
+  const speaking = goals.filter((goal) => !goal.paused);
+  const rows = speaking
+    .filter((goal) => goal.positions > 0)
+    .map(({ goalId, name, positions, held }) => ({ goalId, name, positions, held }));
+  rows.sort((a, b) => {
+    const fa = a.held / a.positions;
+    const fb = b.held / b.positions;
     if (fa !== fb) return fa - fb;
-    // Same fraction: the bigger gap first — more missing stamps is the thinner spot.
-    const missingA = a.required - a.owned;
-    const missingB = b.required - b.owned;
+    // Same fraction: the bigger gap first — more missing positions is the thinner spot.
+    const missingA = a.positions - a.held;
+    const missingB = b.positions - b.held;
     if (missingA !== missingB) return missingB - missingA;
     return a.name.localeCompare(b.name);
   });
-
-  const untracked = breakdown.areaIds
-    .filter((id) => !coverage.has(id))
-    .map((id) => ({ areaId: id, name: byId.get(id)?.name ?? "" }));
-
   return {
-    chosen: breakdown.chosen,
-    tracked,
-    untracked,
-    other: breakdown.outsideAreaIds.length > 0 ? other : null,
+    goals: rows,
+    emptyCount: speaking.length - rows.length,
+    pausedCount: goals.length - speaking.length,
   };
 }
 

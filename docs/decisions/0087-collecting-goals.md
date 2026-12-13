@@ -282,8 +282,15 @@ lines**, by the goal's own reading (the board's); an area that no goal covers ha
 (the owner: "Kompletność powinna być tylko dla Goals i ewentualnie lini z niej. Dla obszarów bez
 Goals nie ma potrzeby kompletności."). #2266's report over any area and years, counting copies by
 conditions and disposition chips chosen on the screen, is removed. Per-checklist completeness
-elsewhere — the issue rows, the issue page's card, a purchase's or lot's set figures, the
-Overview's *Coverage by area* — is not that report and is unchanged.
+elsewhere — the issue rows, the issue page's card, a purchase's or lot's set figures — is not that
+report and is unchanged.
+
+### Amendment (2026-12-13, #3156): the Overview's coverage is per goal
+
+**The Overview's *Coverage by area* tile is replaced by a *Collecting goals* tile** — each goal's
+positions held of all its positions, the board's figures, worst-covered first — on the owner's
+"Tak" when asked whether that tile should move to goals as well. Its per-area checklist roll-up is
+removed.
 
 ## Consequences
 
