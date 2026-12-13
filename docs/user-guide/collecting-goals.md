@@ -62,7 +62,8 @@ With a goal selected:
 - **Checklists** — **Standard**, **Specialised** or both; at least one, and Standard alone on a new
   goal. The goal's positions are the stamps these checklists name. This is the goal's own setting:
   it does not follow the **Show specialised checklists** switch.
-- **Scope** — one or more lines. A line is an **area**, which covers every area under it, and
+- **Scope** — one or more lines. A line is an **area**, picked from the area tree (search it, or
+  open a branch to go deeper), which covers every area under it, and
   optionally **years** written the way the lists' year filter takes them: a year (`1928`), a decade
   (`1920s`) or a span with either end open (`1918-1939`, `1944-`, `-1918`). Leave the years empty
   for all years. A stamp belongs to the goal when it is inside at least one line and inside no

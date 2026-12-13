@@ -37,7 +37,8 @@ import {
 import type { ConditionPresetData } from "@/lib/condition-presets";
 import { generatedAmount, roundAmount } from "@/lib/decimal-input";
 import { AREA_FILTER_PARAM, YEAR_FILTER_PARAM } from "@/lib/list-area-year-filter";
-import { buildAreaPath, flattenAreaTree } from "@/app/c/[collectionSlug]/shared/area-helpers";
+import { buildAreaPath } from "@/app/c/[collectionSlug]/shared/area-helpers";
+import { AreaTreeSelect, buildAreaTree } from "@/app/area-tree-select";
 import { exactCopiesListHref } from "@/app/c/[collectionSlug]/inventory/copies-list-filters";
 import type { GoalBoardRow } from "@/lib/collecting-goal-reads";
 import type { PositionStatus } from "@/lib/collecting-goal-judging-rules";
@@ -475,7 +476,7 @@ function GoalFields({
   });
   const ids = useId();
 
-  const areaOptions = useMemo(() => flattenAreaTree(areas), [areas]);
+  const areaTree = useMemo(() => buildAreaTree(areas), [areas]);
 
   function setLine(key: string, change: Partial<GoalDraftLine>) {
     setDraft((d) => ({ ...d, lines: d.lines.map((l) => (l.key === key ? { ...l, ...change } : l)) }));
@@ -681,19 +682,18 @@ function GoalFields({
               return (
                 <div key={line.key} style={ROW_BOX}>
                   <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                    <select
-                      aria-label="Area"
-                      value={line.areaId}
-                      onChange={(e) => setLine(line.key, { areaId: e.target.value })}
-                      style={{ ...INPUT_STYLE, flex: "1 1 12rem", width: "auto", minWidth: 0 }}
-                    >
-                      <option value="">Choose an area…</option>
-                      {areaOptions.map(({ area, depth }) => (
-                        <option key={area.id} value={area.id}>
-                          {`${"  ".repeat(depth)}${area.name}`}
-                        </option>
-                      ))}
-                    </select>
+                    {/* The area tree-select (#3167). No `onlyAssignableSelectable`: a line covers its
+                        area and everything under it, so a grouping-only area is a fine choice. */}
+                    <div style={{ flex: "1 1 12rem", minWidth: 0 }}>
+                      <AreaTreeSelect
+                        areas={areas}
+                        areaTree={areaTree}
+                        name={`goal-line-${line.key}-area`}
+                        selectedId={line.areaId}
+                        onSelectedIdChange={(areaId) => setLine(line.key, { areaId })}
+                        noneOptionLabel={areas.length === 0 ? "— No areas yet —" : "Choose an area…"}
+                      />
+                    </div>
                     <TextInput
                       aria-label="Years"
                       value={line.years}
