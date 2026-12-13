@@ -7,7 +7,9 @@ import {
   addSaleLines,
   createSale,
   getSaleDetail,
+  listSaleCopies,
   markSaleCopiesPacked,
+  setSaleLineItemMissing,
   setSaleLineItemPacked,
 } from "../../src/lib/sales";
 
@@ -183,5 +185,96 @@ describe("marking every copy on a sale packed (#973)", () => {
     // cannot simply be read off the flag.
     assert.equal(detail.unpackedItemCount, 0);
     assert.equal(detail.allItemsPacked, false);
+  });
+
+  // A copy found missing at the packing table (#3162): a reversible mark, neither packed nor to pack.
+  describe("a copy found missing (#3162)", () => {
+    it("marks a copy missing, clears its packed mark, and counts it apart", async () => {
+      const { saleId, itemIds } = await saleWithCopies(3);
+      await setSaleLineItemPacked(userId, itemIds[0], true);
+      await setSaleLineItemPacked(userId, itemIds[1], true);
+
+      await setSaleLineItemMissing(userId, itemIds[1], true);
+
+      const detail = (await getSaleDetail(userId, saleId))!;
+      assert.equal(detail.missingItemCount, 1);
+      // Neither packed nor to pack: only the third copy is left to pack.
+      assert.equal(detail.unpackedItemCount, 1);
+      assert.equal(detail.allItemsPacked, false);
+      const row = await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[1] } });
+      assert.equal(row.packed, false);
+      assert.ok(row.missingAt instanceof Date);
+
+      const copies = await listSaleCopies(userId, saleId);
+      assert.deepEqual(
+        copies.map((c) => [c.id, c.packed, c.missing]).sort(),
+        [
+          [itemIds[0], true, false],
+          [itemIds[1], false, true],
+          [itemIds[2], false, false],
+        ].sort()
+      );
+    });
+
+    it("reads all packed once every copy that can go in the parcel is packed", async () => {
+      const { saleId, itemIds } = await saleWithCopies(2);
+      await setSaleLineItemMissing(userId, itemIds[0], true);
+      await setSaleLineItemPacked(userId, itemIds[1], true);
+
+      const detail = (await getSaleDetail(userId, saleId))!;
+      assert.equal(detail.unpackedItemCount, 0);
+      assert.equal(detail.allItemsPacked, true);
+    });
+
+    it("is left alone by Mark all packed", async () => {
+      const { saleId, itemIds } = await saleWithCopies(3);
+      await setSaleLineItemMissing(userId, itemIds[2], true);
+
+      assert.equal(await markSaleCopiesPacked(userId, saleId), 2);
+
+      const row = await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[2] } });
+      assert.equal(row.packed, false);
+      assert.ok(row.missingAt !== null);
+    });
+
+    it("is cleared by Found and by packing the copy, and keeps the first time it was marked", async () => {
+      const { saleId, itemIds } = await saleWithCopies(2);
+      await setSaleLineItemMissing(userId, itemIds[0], true);
+      const first = (await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[0] } })).missingAt;
+      await setSaleLineItemMissing(userId, itemIds[0], true);
+      const again = (await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[0] } })).missingAt;
+      assert.deepEqual(again, first);
+
+      await setSaleLineItemMissing(userId, itemIds[0], false);
+      let row = await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[0] } });
+      assert.equal(row.missingAt, null);
+      assert.equal(row.packed, false);
+
+      await setSaleLineItemMissing(userId, itemIds[1], true);
+      await setSaleLineItemPacked(userId, itemIds[1], true);
+      row = await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[1] } });
+      assert.equal(row.missingAt, null);
+      assert.equal(row.packed, true);
+      assert.equal((await getSaleDetail(userId, saleId))!.missingItemCount, 0);
+    });
+
+    it("changes nothing else on the sale", async () => {
+      const { saleId, itemIds } = await saleWithCopies(2);
+      const before = (await getSaleDetail(userId, saleId))!;
+      await setSaleLineItemMissing(userId, itemIds[0], true);
+      const after = (await getSaleDetail(userId, saleId))!;
+      assert.equal(after.status, before.status);
+      assert.deepEqual(
+        after.lines.map((l) => [l.id, l.price, l.copyCount]),
+        before.lines.map((l) => [l.id, l.price, l.copyCount])
+      );
+    });
+
+    it("refuses a copy on a sale that is not the caller's", async () => {
+      const { itemIds } = await saleWithCopies(1);
+      await assert.rejects(() => setSaleLineItemMissing(otherUserId, itemIds[0], true), /not found or access denied/i);
+      const row = await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[0] } });
+      assert.equal(row.missingAt, null);
+    });
   });
 });

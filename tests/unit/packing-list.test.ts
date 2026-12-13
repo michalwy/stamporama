@@ -382,6 +382,23 @@ describe("buildPackingList with free extras", () => {
   });
 });
 
+// ── Missing copies (#3162) ────────────────────────────────────────────────────
+
+describe("buildPackingList with a copy found missing", () => {
+  it("marks the missing copy's row, and only it", () => {
+    const list = buildPackingList([copy({}), copy({ missing: true })], AREAS, LOCATIONS, MAPS);
+    assert.deepEqual(
+      list.groups[0].rows.map((r) => r.missing),
+      [false, true]
+    );
+  });
+
+  it("reads a copy without the flag — a trade's give line — as not missing", () => {
+    const list = buildPackingList([copy({})], AREAS, LOCATIONS, MAPS);
+    assert.equal(list.groups[0].rows[0].missing, false);
+  });
+});
+
 // ── A sale divided by sold set (#2187) ────────────────────────────────────────
 
 function soldSet(position: number, over: Partial<PackingSet> = {}): PackingSet {

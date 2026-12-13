@@ -202,6 +202,8 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
             value={salePackingCopiesLabel(list.totalCopies, soldSets, freeExtras)}
           />
           <Meta label="Packed" value={`${list.packedCopies} of ${list.totalCopies}`} />
+          {/* Found missing at the packing table (#3162); each such row says MISSING too. */}
+          {sale.missingItemCount > 0 && <Meta label="Missing" value={String(sale.missingItemCount)} />}
         </div>
       </header>
 

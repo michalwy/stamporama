@@ -20,7 +20,7 @@ import {
 import { viewerWords } from "@/lib/viewer-words";
 import { TileZoomView } from "@/app/c/[collectionSlug]/shared/tile-zoom-view";
 import { useFinePointer, useLocalScanning, zoomSides } from "./copy-viewer";
-import { UnknownVariant } from "./copy-pieces";
+import { MissingPill, UnknownVariant } from "./copy-pieces";
 
 // **One viewer for a whole line** (#3150; the owner, 2026-12-13). Clicking any picture of a choice
 // opens it here, and from here the buyer goes through every choice of the line without closing
@@ -178,6 +178,7 @@ function WholeSet({
                 {piece.caption && <b>{piece.caption}</b>}
                 <span>{piece.label}</span>
                 {piece.unknownVariant && <UnknownVariant labels={labels} />}
+                {piece.missing && <MissingPill labels={labels} />}
               </span>
             </>
           );
@@ -380,6 +381,7 @@ export function ChoiceViewer({
         {where && <b>{where}</b>}
         <span className="ss-cv-labels">{piece ? piece.label : choice.label}</span>
         {piece?.unknownVariant && <UnknownVariant labels={labels} />}
+        {piece?.missing && <MissingPill labels={labels} />}
         {!piece && hasBack && (
           <span className="ss-cv-seg">
             {(["front", "back", "both"] as const).map((m) => (

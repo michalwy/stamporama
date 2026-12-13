@@ -3,7 +3,15 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/items";
 import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
-import { addSaleLines, createSale, getSaleDetail, setSaleStatus, swapSaleLineSet, updateSaleNote } from "../../src/lib/sales";
+import {
+  addSaleLines,
+  createSale,
+  getSaleDetail,
+  setSaleLineItemMissing,
+  setSaleStatus,
+  swapSaleLineSet,
+  updateSaleNote,
+} from "../../src/lib/sales";
 import {
   createSaleShareToken,
   readSaleShareLink,
@@ -801,6 +809,46 @@ describe("the buyer's copy choice link (#699)", () => {
       } finally {
         await prisma.photo.delete({ where: { id: photo.id } });
       }
+    });
+  });
+
+  describe("copies not found at the packing table (#3162)", () => {
+    it("names a missing copy for the banner and marks it where the page draws it", async () => {
+      const { saleId, lineId } = await saleWithPendingLine();
+      const { offerId, setIds } = await quantityOffer(2);
+      const settled = await setItemIds(setIds[0]);
+      await addSaleLines(userId, saleId, [{ offerId, offerSetId: setIds[0], price: "6.75", itemIds: settled }]);
+      const { access: a } = await access(saleId);
+
+      let view = (await readSaleShareView(a))!;
+      assert.deepEqual(view.missing, [], "nothing is missing on an ordinary order");
+
+      // One copy of the settled line, and the copy on the line still being chosen.
+      const [pendingCopy] = (await lineOf(lineId)).items.map((i) => i.itemId);
+      await setSaleLineItemMissing(userId, settled[0], true);
+      await setSaleLineItemMissing(userId, pendingCopy, true);
+      const itemNo = async (id: string) =>
+        `#${(await prisma.item.findUniqueOrThrow({ where: { id }, select: { itemNo: true } })).itemNo}`;
+
+      view = (await readSaleShareView(a))!;
+      assert.deepEqual(
+        view.missing.map((p) => p.label),
+        [await itemNo(pendingCopy), await itemNo(settled[0])],
+        "in the order's own order"
+      );
+      assert.ok(view.missing.every((p) => p.missing));
+      assert.deepEqual(view.otherLines[0].pieces.map((p) => p.missing), [true]);
+      // Only the copy on the order is missing; the other candidates are not in the parcel to be missed.
+      const current = (await lineOf(lineId)).offerSetId;
+      assert.deepEqual(
+        view.lines[0].options.map((o) => o.pieces[0].missing),
+        view.lines[0].options.map((o) => o.offerSetId === current)
+      );
+
+      await setSaleLineItemMissing(userId, settled[0], false);
+      view = (await readSaleShareView(a))!;
+      assert.deepEqual(view.missing.map((p) => p.label), [await itemNo(pendingCopy)]);
+      assert.deepEqual(view.otherLines[0].pieces.map((p) => p.missing), [false]);
     });
   });
 

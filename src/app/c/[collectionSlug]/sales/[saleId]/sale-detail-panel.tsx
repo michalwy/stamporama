@@ -261,7 +261,7 @@ export function SaleDetailPanel({
   const packedIdx = SALE_STATUS_ORDER.indexOf("packed");
   const showPackedHint = sale.allItemsPacked && statusIdx >= 0 && statusIdx < packedIdx;
   // The Sold units heading's figures (#2231), refreshed with the sale on every pack, add, remove and move.
-  const soldSummary = soldUnitsSummary(sale.lines, sale.unpackedItemCount);
+  const soldSummary = soldUnitsSummary(sale.lines, sale.unpackedItemCount, sale.missingItemCount);
 
   /**
    * The other direction of the same fact (#973): the sale is being moved to `packed` **or past
@@ -1112,6 +1112,15 @@ export function SaleDetailPanel({
           {soldSummary && (
             <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>· {soldSummary}</span>
           )}
+          {/* Copies found missing at the packing table (#3162), in the error colour: the buyer's
+              link shows them too. */}
+          {sale.missingItemCount > 0 && (
+            <Tooltip content="Marked missing while packing — the buyer's copy-choice link shows them, highlighted">
+              <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--color-error)" }}>
+                · {sale.missingItemCount} missing
+              </span>
+            </Tooltip>
+          )}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           {/* The three ways in, in the order a collector reaches for them (#2959): sets from offers that
@@ -1168,6 +1177,7 @@ export function SaleDetailPanel({
         currency={sale.currency}
         baseCurrency={sale.baseCurrency}
         lines={sale.lines}
+        missingCount={sale.missingItemCount}
         areas={areas}
         locations={locations}
         issueHeaderById={issueHeaderById}

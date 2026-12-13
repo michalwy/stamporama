@@ -68,6 +68,13 @@ export interface SaleShareLabels {
   freeExtra: string;
   /** Under a copy that is an unknown variant (#3120). */
   unknownVariant: string;
+  /** Copies found missing at the packing table (#3162): the banner's title and its one line. */
+  missingTitle: string;
+  missingNote: string;
+  /** The mark on a missing copy wherever it is on the page. */
+  missingPill: string;
+  /** After the rest-of-order switch when a missing copy is behind it; `{n}` is how many. */
+  restMissing: string;
   /** The viewer that browses a line's choices (#3150): where the buyer is — `{i}` of `{n}`. */
   viewerSetOf: string;
   viewerCopyOf: string;
@@ -183,6 +190,10 @@ const EN: SaleShareLabels = {
   restNote: "Nothing to choose here: these copies go in the parcel as they are.",
   freeExtra: "Free extra",
   unknownVariant: "Variant not determined",
+  missingTitle: "Not found while packing",
+  missingNote: "These copies from the order could not be found while the parcel was being packed.",
+  missingPill: "Not found",
+  restMissing: "{n} not found",
   viewerSetOf: "Set {i} of {n}",
   viewerCopyOf: "Copy {i} of {n}",
   viewerSet: "Set {n}",
@@ -259,6 +270,10 @@ const LABELS: Record<string, SaleShareLabels> = {
     restNote: "Tu nie ma nic do wyboru: te egzemplarze trafią do paczki takie, jakie są.",
     freeExtra: "Gratis",
     unknownVariant: "Wariant nieustalony",
+    missingTitle: "Nie znaleziono podczas pakowania",
+    missingNote: "Tych egzemplarzy z zamówienia nie udało się znaleźć podczas pakowania paczki.",
+    missingPill: "Nie znaleziono",
+    restMissing: "nie znaleziono: {n}",
     viewerSetOf: "Komplet {i} z {n}",
     viewerCopyOf: "Egzemplarz {i} z {n}",
     viewerSet: "Komplet {n}",
@@ -332,6 +347,10 @@ const LABELS: Record<string, SaleShareLabels> = {
     restNote: "Aquí no hay nada que elegir: estos ejemplares van en el paquete tal como están.",
     freeExtra: "Regalo",
     unknownVariant: "Variante sin determinar",
+    missingTitle: "No encontrado al empaquetar",
+    missingNote: "Estos ejemplares del pedido no se han podido encontrar al preparar el paquete.",
+    missingPill: "No encontrado",
+    restMissing: "no encontrados: {n}",
     viewerSetOf: "Serie {i} de {n}",
     viewerCopyOf: "Ejemplar {i} de {n}",
     viewerSet: "Serie {n}",
@@ -405,6 +424,10 @@ const LABELS: Record<string, SaleShareLabels> = {
     restNote: "Hier gibt es nichts zu wählen: Diese Exemplare kommen so ins Paket, wie sie sind.",
     freeExtra: "Gratiszugabe",
     unknownVariant: "Variante nicht bestimmt",
+    missingTitle: "Beim Packen nicht gefunden",
+    missingNote: "Diese Exemplare der Bestellung konnten beim Packen des Pakets nicht gefunden werden.",
+    missingPill: "Nicht gefunden",
+    restMissing: "nicht gefunden: {n}",
     viewerSetOf: "Satz {i} von {n}",
     viewerCopyOf: "Exemplar {i} von {n}",
     viewerSet: "Satz {n}",
@@ -478,6 +501,10 @@ const LABELS: Record<string, SaleShareLabels> = {
     restNote: "Rien à choisir ici : ces exemplaires partent dans le colis tels quels.",
     freeExtra: "Offert",
     unknownVariant: "Variété non déterminée",
+    missingTitle: "Introuvable lors de l'emballage",
+    missingNote: "Ces exemplaires de la commande n'ont pas pu être retrouvés lors de la préparation du colis.",
+    missingPill: "Introuvable",
+    restMissing: "introuvables : {n}",
     viewerSetOf: "Série {i} sur {n}",
     viewerCopyOf: "Exemplaire {i} sur {n}",
     viewerSet: "Série {n}",
@@ -551,6 +578,10 @@ const LABELS: Record<string, SaleShareLabels> = {
     restNote: "Qui non c'è niente da scegliere: questi esemplari vanno nel pacco così come sono.",
     freeExtra: "Omaggio",
     unknownVariant: "Varietà non determinata",
+    missingTitle: "Non trovato durante l'imballaggio",
+    missingNote: "Questi esemplari dell'ordine non sono stati trovati durante la preparazione del pacco.",
+    missingPill: "Non trovato",
+    restMissing: "non trovati: {n}",
     viewerSetOf: "Serie {i} di {n}",
     viewerCopyOf: "Esemplare {i} di {n}",
     viewerSet: "Serie {n}",
@@ -624,6 +655,10 @@ const LABELS: Record<string, SaleShareLabels> = {
     restNote: "Hier valt niets te kiezen: deze exemplaren gaan zoals ze zijn in het pakket.",
     freeExtra: "Gratis extra",
     unknownVariant: "Variant niet bepaald",
+    missingTitle: "Niet gevonden bij het inpakken",
+    missingNote: "Deze exemplaren uit de bestelling konden bij het inpakken van het pakket niet worden gevonden.",
+    missingPill: "Niet gevonden",
+    restMissing: "niet gevonden: {n}",
     viewerSetOf: "Serie {i} van {n}",
     viewerCopyOf: "Exemplaar {i} van {n}",
     viewerSet: "Serie {n}",
@@ -697,6 +732,10 @@ const LABELS: Record<string, SaleShareLabels> = {
     restNote: "Aqui não há nada a escolher: estes exemplares vão na encomenda tal como estão.",
     freeExtra: "Oferta",
     unknownVariant: "Variante não determinada",
+    missingTitle: "Não encontrado ao embalar",
+    missingNote: "Estes exemplares da encomenda não foram encontrados ao preparar o pacote.",
+    missingPill: "Não encontrado",
+    restMissing: "não encontrados: {n}",
     viewerSetOf: "Série {i} de {n}",
     viewerCopyOf: "Exemplar {i} de {n}",
     viewerSet: "Série {n}",
@@ -770,6 +809,10 @@ const LABELS: Record<string, SaleShareLabels> = {
     restNote: "Zde není co vybírat: tyto exempláře půjdou do balíku tak, jak jsou.",
     freeExtra: "Zdarma navíc",
     unknownVariant: "Varianta neurčena",
+    missingTitle: "Při balení nenalezeno",
+    missingNote: "Tyto exempláře z objednávky se při balení balíku nepodařilo najít.",
+    missingPill: "Nenalezeno",
+    restMissing: "nenalezeno: {n}",
     viewerSetOf: "Série {i} z {n}",
     viewerCopyOf: "Kus {i} z {n}",
     viewerSet: "Série {n}",

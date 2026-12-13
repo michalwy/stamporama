@@ -672,6 +672,28 @@ taken from, so a stamp found missing from the parcel can still be looked for the
 **not** put it back: the copy stays unfiled until you file it again — see
 [Copies that leave](locations.md#copies-that-leave).
 
+### A copy you cannot find
+
+**A copy that cannot be found at the packing table can be marked missing.** In the copy row's **⋮**
+menu, **Mark as missing**: the row turns red and its **Pack** chip reads **Missing**, the Sold units
+heading adds *· 1 missing* in red, and the **Packed** filter gains a **Missing (N)** option while any
+copy is missing. When the copy turns up, click its **Missing** chip, or choose **Found it — not
+missing** in the **⋮** menu: it is back to **Pack**. Packing a missing copy also clears the mark.
+
+The mark is only a mark. The copy stays sold on its set, the sale's amounts, the copy's location and
+its offer are untouched, and nothing is sent to the marketplace: a refund, a cancelled line or a
+message to the buyer stays your own next step. A missing copy is neither packed nor still to pack,
+so it does not hold back the *All copies packed* hint, is not counted by the question asked on the
+way to **Packed**, and **Mark all packed and move** leaves it as it is. The printed
+[packing list](#printing-a-packing-list) says **MISSING** beside it and counts the missing copies in
+its header.
+
+**The buyer sees it on the copy-choice page** ([Letting the buyer choose](#letting-the-buyer-choose)):
+a red *Not found while packing* banner at the top of the page shows the missing copies with their
+pictures and numbers, each copy is marked *✕ Not found* and framed in red wherever the page shows it,
+and the *Show the rest of this order* switch says how many are missing behind it. Marking a copy
+found takes all of it off the page again.
+
 Remove a sold set from its card's **⋮** menu (its copies become available again). To remove several
 at once — a buyer who dropped part of an order, or a sale recorded with the wrong sets — tick their
 cards (grouped by **Lot**) and press **Remove** in the bar above them. One confirmation names how

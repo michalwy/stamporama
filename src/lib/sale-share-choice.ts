@@ -104,6 +104,10 @@ export interface SaleSharePieceView {
   /** The copy is an **unknown variant** (#3120, `isUnknownVariantCopy`): filed under a stamp that has
    *  variants, and not its main type. Said per copy, because copies of one listing can differ. */
   unknownVariant: boolean;
+  /** The copy is on this order and was **not found** at the packing table (#3162): the page marks it
+   *  wherever it is drawn and names it in a banner at the top. Only a copy on the order can be — a
+   *  candidate of another set is not in the parcel to be missed. */
+  missing: boolean;
   /** The same copy as the measuring viewer opens it; null when it has no front or back. */
   copy: SaleShareCopyView | null;
 }
@@ -153,6 +157,10 @@ export interface SaleShareView {
   /** The order's other lines (#3120), in the seller's order: everything the buyer has nothing to
    *  choose about. Shown only when the buyer asks for them. */
   otherLines: SaleShareOtherLineView[];
+  /** The order's copies **not found** at the packing table (#3162), in the order's own order —
+   *  the banner at the top of the page names them, so the buyer learns it without opening anything.
+   *  Each is also marked where the page draws it. Empty on nearly every order. */
+  missing: SaleSharePieceView[];
   /** Whether a pick may still be made — up to the parcel being packed or the seller locking the
    *  choice (#2802), and no further. */
   open: boolean;
@@ -220,6 +228,7 @@ export async function readSaleShareView(
       items: {
         select: {
           itemId: true,
+          missingAt: true,
           item: {
             select: {
               stamp: { select: { primaryCatalogSortKey: true } },
@@ -230,6 +239,26 @@ export async function readSaleShareView(
       },
     },
   });
+
+  // Copies found missing at the packing table (#3162), in the order's own order: each line's copies
+  // as the page draws them (the set's order, else catalogue order).
+  const missingIds = new Set(
+    allLines.flatMap((line) => line.items.filter((li) => li.missingAt !== null).map((li) => li.itemId))
+  );
+  const missingOrder = allLines.flatMap((line) =>
+    line.items.some((li) => li.missingAt !== null)
+      ? sortSetItems(
+          line.items.map((li) => ({
+            itemId: li.itemId,
+            sortOrder:
+              li.item.offerSetMemberships.find((m) => m.offerSetId === line.offerSetId)?.sortOrder ?? null,
+            catalogSortKey: li.item.stamp?.primaryCatalogSortKey ?? null,
+          }))
+        )
+          .map((row) => row.itemId)
+          .filter((itemId) => missingIds.has(itemId))
+      : []
+  );
 
   // Closed by the parcel's status, by the seller's lock (#2802) or by the link's expiry (#2886).
   // Either way the lines stay on the page with the buyer's picks marked; only the radios stop
@@ -337,7 +366,7 @@ export async function readSaleShareView(
   }
 
   // Every scan on the page in one query, never one per option; the copies' numbers likewise.
-  const allItemIds = new Set([...itemsBySet.values(), ...itemsByOtherLine.values()].flat());
+  const allItemIds = new Set([...itemsBySet.values(), ...itemsByOtherLine.values(), missingOrder].flat());
   const photos = await photoIdsFor(allItemIds);
   const facts = await pieceFactsFor(allItemIds);
   const itemNos = new Map([...facts].map(([itemId, fact]) => [itemId, fact.itemNo]));
@@ -353,6 +382,7 @@ export async function readSaleShareView(
         caption: fact.stamp ? (labeller.catalogNumberParts(fact.stamp)[0]?.number ?? null) : null,
         photoIds: photos.get(itemId) ?? [],
         unknownVariant: fact.stamp ? isUnknownVariantCopy(fact.stamp, fact.asMainType) : false,
+        missing: missingIds.has(itemId),
         copy: sides.length === 0 ? null : { label, sides },
       },
     ];
@@ -386,6 +416,7 @@ export async function readSaleShareView(
     soldAt: sale.soldAt.toISOString(),
     lines,
     otherLines,
+    missing: missingOrder.flatMap(pieceOf),
     open,
     closedMessage: open
       ? null

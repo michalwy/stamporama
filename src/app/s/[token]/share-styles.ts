@@ -313,6 +313,61 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
   color: var(--color-warning);
   background: var(--color-warning-soft);
 }
+/* A copy not found at the packing table (#3162): solid in the error colours, so it is the loudest
+   mark on the page — a fact about the parcel, not about the stamp. */
+.ss-set-cap .ss-miss, .ss-miss {
+  display: inline-block;
+  margin-top: 0.2rem;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--color-bg-page);
+  background: var(--color-error);
+}
+.ss-set-copy[data-missing="true"] .ss-set-pics,
+.ts-choice-opt[data-missing="true"] .ts-choice-pics {
+  outline: 2px solid var(--color-error);
+  outline-offset: 3px;
+  border-radius: 0.25rem;
+}
+.ss-set-copy[data-missing="true"] .ts-thumb,
+.ts-choice-opt[data-missing="true"] .ts-thumb { opacity: 0.7; }
+/* The banner at the top that names them (#3162), the closed banner's shape in the error colours. */
+.ss-missing {
+  margin: 1rem 0 0.5rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--color-error-border);
+  border-left: 4px solid var(--color-error);
+  border-radius: 0.5rem;
+  background: var(--color-error-soft);
+}
+.ss-missing-head { display: flex; align-items: flex-start; gap: 0.75rem; }
+.ss-missing-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-top: 0.05rem;
+  border-radius: 50%;
+  font-weight: 800;
+  font-size: 0.875rem;
+  color: var(--color-bg-page);
+  background: var(--color-error);
+}
+.ss-missing-title { margin: 0; font-size: 1rem; font-weight: 700; color: var(--color-error); }
+.ss-missing-text { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--color-text-primary); }
+.ss-missing-pics { margin-top: 0.75rem; }
+.ss-missing-pics .ss-set .ts-thumb,
+.ss-missing-pics .ss-set .ts-choice-nopic { width: min(6rem, 24vw); height: min(6rem, 24vw); }
+/* Inside the banner every copy is missing: the frame and the pill would only repeat its title. */
+.ss-missing-pics .ss-miss { display: none; }
+.ss-missing-pics .ss-set-copy[data-missing="true"] .ss-set-pics { outline: none; }
+.ss-missing-pics .ss-set-copy[data-missing="true"] .ts-thumb { opacity: 1; }
+.ss-rest-missing { color: var(--color-error); font-weight: 700; }
 /* The rest of the order (#3120): a switch, off on every visit, that opens the lines with nothing to
    choose. A disclosure drawn as a switch, so it works with no script. */
 .ss-rest { margin-top: 1.5rem; }

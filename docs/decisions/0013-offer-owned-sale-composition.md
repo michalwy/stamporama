@@ -188,6 +188,12 @@ shows every copy, still picked whole, and a copy that is an unknown variant says
 the buyer steps through every candidate and may pick one. The pick is the radio's own write through
 the same route; the payload is unchanged.
 
+*Amended (#3162; the owner, 2026-12-13).* **A copy not found at the packing table is told to the
+buyer.** The seller may mark a sold copy missing (`sale_line_item.missingAt`, reversible); the page then
+names the order's missing copies in a banner at the top — pictures, catalogue number, copy number, as
+the rest of the order already carries them — and marks each where it is drawn. Only the fact that it
+is missing enters the payload, never when or why, and nothing else on the sale moves with the mark.
+
 ### 8. A sale line may sell copies on no offer (#2021)
 
 §2 makes the offer set the unit a sale sells, and every sale before this came through one. But not
