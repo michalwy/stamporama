@@ -366,32 +366,63 @@ export const IntakeVariantPricesSection = forwardRef<
           </button>
         )}
         {/* What matters while closed (#1337): the umbrella's value and the gaps behind it. */}
-        <span style={{ ...MUTED, flex: 1, minWidth: 0 }}>
+        {/* One line, always (#3200): only the catalogue name gives way, with an ellipsis and its
+            full name on hover. `pre` keeps the separators' spaces, which flex items would trim. */}
+        <span
+          style={{
+            ...MUTED,
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            alignItems: "center",
+            whiteSpace: "pre",
+          }}
+        >
           {summary ? (
             <>
-              {summary.value !== null ? (
-                <strong
-                  style={{
-                    color: "var(--color-text-primary)",
-                    fontStyle: summary.rolledUp ? "italic" : undefined,
-                  }}
-                >
-                  {summary.rolledUp ? "≈" : ""}
-                  {summary.value} {edition?.currency}
-                </strong>
-              ) : (
-                "no value yet"
-              )}
-              {" · "}
-              {summary.unpricedCount === 0
-                ? `all ${summary.variantCount} variant${summary.variantCount === 1 ? "" : "s"} priced`
-                : `${summary.unpricedCount} of ${summary.variantCount} variant${summary.variantCount === 1 ? "" : "s"} unpriced`}
+              <span style={{ flexShrink: 0 }}>
+                {summary.value !== null ? (
+                  <strong
+                    style={{
+                      color: "var(--color-text-primary)",
+                      fontStyle: summary.rolledUp ? "italic" : undefined,
+                    }}
+                  >
+                    {summary.rolledUp ? "≈" : ""}
+                    {summary.value} {edition?.currency}
+                  </strong>
+                ) : (
+                  "no value yet"
+                )}
+                {" · "}
+                {summary.unpricedCount === 0
+                  ? `all ${summary.variantCount} variant${summary.variantCount === 1 ? "" : "s"} priced`
+                  : `${summary.unpricedCount} of ${summary.variantCount} variant${summary.variantCount === 1 ? "" : "s"} unpriced`}
+                {edition && axes && " · "}
+              </span>
               {/* The catalogue the prices are typed from, in the heading rather than a line of its
                   own under it (#2894). */}
               {edition && axes && (
                 <>
-                  {" · "}
-                  {edition.catalogLabel} {edition.year} · {edition.currency} · for {subject}
+                  <Tooltip
+                    content={`${edition.catalogLabel} ${edition.year}`}
+                    style={{ minWidth: 0, flexShrink: 1 }}
+                  >
+                    <span
+                      style={{
+                        minWidth: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {edition.catalogLabel}
+                    </span>
+                  </Tooltip>
+                  <span style={{ flexShrink: 0, display: "inline-flex", alignItems: "center" }}>
+                    {` ${edition.year} · ${edition.currency} · for `}
+                    {subject}
+                  </span>
                 </>
               )}
             </>
