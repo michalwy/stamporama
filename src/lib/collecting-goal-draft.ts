@@ -31,11 +31,22 @@ export interface GoalDraftStep {
   certificateStatusIds: string[];
 }
 
+/**
+ * Where a goal's certificate requirements come from (#3171): none asked for, a set from Settings
+ * (shared — the owner, 2026-12-13), or the goal's own ladder. *None* and an *own* ladder left empty
+ * save the same; the choice is kept apart so picking *Own for this goal…* shows its editor.
+ */
+export type GoalCertSource = "none" | "set" | "own";
+
 export interface GoalDraft {
   /** The condition priority preset; null is *collected, no condition preference*. */
   presetId: string | null;
   kinds: ChecklistKind[];
   lines: GoalDraftLine[];
+  certSource: GoalCertSource;
+  /** The set picked; read only when `certSource` is `set`. */
+  certPresetId: string | null;
+  /** The goal's own ladder; read only when `certSource` is `own`. */
   ladder: GoalDraftStep[];
 }
 
@@ -44,6 +55,8 @@ export interface KeylessGoalDraft {
   presetId: string | null;
   kinds: ChecklistKind[];
   lines: Omit<GoalDraftLine, "key">[];
+  certSource: GoalCertSource;
+  certPresetId: string | null;
   ladder: Omit<GoalDraftStep, "key">[];
 }
 
@@ -52,6 +65,7 @@ export interface DraftedGoal {
   presetId: string | null;
   checklistKinds: readonly ChecklistKind[];
   lines: readonly (GoalScopeLine & { id: string })[];
+  certPresetId: string | null;
   ladder: readonly LadderStep[];
 }
 
@@ -71,7 +85,10 @@ export function ladderDraft(ladder: readonly LadderStep[], keyPrefix = "step"): 
 
 /** The draft of a stored goal; of a new one, *Standard* alone and nothing else (#3123). */
 export function goalDraft(goal: DraftedGoal | null): GoalDraft {
-  if (!goal) return { presetId: null, kinds: ["standard"], lines: [], ladder: [] };
+  if (!goal) {
+    return { presetId: null, kinds: ["standard"], lines: [], certSource: "none", certPresetId: null, ladder: [] };
+  }
+  const certSource: GoalCertSource = goal.certPresetId ? "set" : goal.ladder.length > 0 ? "own" : "none";
   return {
     presetId: goal.presetId,
     kinds: [...goal.checklistKinds],
@@ -82,6 +99,10 @@ export function goalDraft(goal: DraftedGoal | null): GoalDraft {
       except: line.except,
       kinds: line.checklistKinds ? [...line.checklistKinds] : null,
     })),
+    certSource,
+    certPresetId: goal.certPresetId,
+    // A goal on a set reads the set's ladder: kept as the starting point should *Own for this goal…*
+    // be picked, never saved as the goal's own unless it is.
     ladder: ladderDraft(goal.ladder),
   };
 }
@@ -97,6 +118,9 @@ function ordered(kinds: readonly ChecklistKind[]): ChecklistKind[] {
  * what *unsaved* is measured by.
  */
 export function draftFingerprint(draft: KeylessGoalDraft): string {
+  // What would be saved: the ladder only when it is the goal's own, the set only when it is picked.
+  const source: GoalCertSource =
+    draft.certSource === "set" && draft.certPresetId ? "set" : draft.certSource === "own" ? "own" : "none";
   const canonical: KeylessGoalDraft = {
     presetId: draft.presetId,
     kinds: ordered(draft.kinds),
@@ -106,12 +130,22 @@ export function draftFingerprint(draft: KeylessGoalDraft): string {
       except: line.except,
       kinds: line.except || !line.kinds ? null : ordered(line.kinds),
     })),
-    ladder: draft.ladder.map((step) => ({
-      minValue: step.minValue.trim(),
-      certificateStatusIds: [...step.certificateStatusIds].sort(),
-    })),
+    certSource: source === "own" && ownSteps(draft).length === 0 ? "none" : source,
+    certPresetId: source === "set" ? draft.certPresetId : null,
+    ladder:
+      source === "own"
+        ? ownSteps(draft).map((step) => ({
+            minValue: step.minValue.trim(),
+            certificateStatusIds: [...step.certificateStatusIds].sort(),
+          }))
+        : [],
   };
   return JSON.stringify(canonical);
+}
+
+/** The own ladder's rows that say anything — a row left wholly empty is dropped on save too. */
+function ownSteps(draft: KeylessGoalDraft): KeylessGoalDraft["ladder"] {
+  return draft.ladder.filter((s) => s.minValue.trim() !== "" || s.certificateStatusIds.length > 0);
 }
 
 type Read<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -168,7 +202,7 @@ export function draftScope(draft: KeylessGoalDraft, opts: { skipUnfinished?: boo
 
 /** The certificate ladder the draft states; a row left wholly empty is dropped. */
 export function draftLadder(
-  draft: KeylessGoalDraft
+  draft: Pick<KeylessGoalDraft, "ladder">
 ): Read<{ minValue: number; certificateStatusIds: string[] }[]> {
   const steps: { minValue: number; certificateStatusIds: string[] }[] = [];
   for (const step of draft.ladder) {
@@ -195,11 +229,16 @@ export function draftInput(
   presetId: string | null;
   checklistKinds: ChecklistKind[];
   lines: DraftScope["lines"];
+  certPresetId: string | null;
   ladder: { minValue: number; certificateStatusIds: string[] }[];
 }> {
   const scope = draftScope(draft);
   if (!scope.ok) return scope;
-  const ladder = draftLadder(draft);
+  if (draft.certSource === "set" && !draft.certPresetId) {
+    return { ok: false, message: "Choose a certificate requirement set, or another choice." };
+  }
+  const ladder: ReturnType<typeof draftLadder> =
+    draft.certSource === "own" ? draftLadder(draft) : { ok: true, value: [] };
   if (!ladder.ok) return ladder;
   return {
     ok: true,
@@ -208,6 +247,7 @@ export function draftInput(
       presetId: draft.presetId,
       checklistKinds: scope.value.checklistKinds,
       lines: scope.value.lines,
+      certPresetId: draft.certSource === "set" ? draft.certPresetId : null,
       ladder: ladder.value,
     },
   };

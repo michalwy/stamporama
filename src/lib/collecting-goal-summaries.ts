@@ -73,18 +73,22 @@ export function ladderSummary(
     .join("; ");
 }
 
-/** What a goal's certificate requirements are, in a few words: the goal's own rows, or none. */
-export function certificateRequirementsLabel(goal: Pick<SummarisedGoal, "ladder">): string {
+/** Where a goal's certificate requirements come from, in a few words: the set it names (#3171), its
+ *  own rows, or none. */
+export function certificateRequirementsLabel(
+  goal: Pick<SummarisedGoal, "ladder"> & { certPresetName?: string | null }
+): string {
+  if (goal.certPresetName) return goal.certPresetName;
   return goal.ladder.length > 0 ? "Own certificate requirements" : "No certificate asked for";
 }
 
 /**
  * A goal's row under its name (#3170) — the standard it is held to, in names only: the condition
- * priorities, the certificate requirements and the kinds of checklist. Never the scope or the ladder
+ * priorities, the certificate requirements (the set's name, #3171) and the kinds of checklist. Never the scope or the ladder
  * rows: those grow with the goal, and a row stays one short line (the owner, 2026-12-13).
  */
 export function goalStandardSummary(
-  goal: Pick<SummarisedGoal, "checklistKinds" | "ladder">,
+  goal: Pick<SummarisedGoal, "checklistKinds" | "ladder"> & { certPresetName?: string | null },
   presetName: string
 ): string[] {
   return [presetName, certificateRequirementsLabel(goal), checklistKindsLabel(goal.checklistKinds)];

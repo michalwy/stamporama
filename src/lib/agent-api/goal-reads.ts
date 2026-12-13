@@ -90,6 +90,8 @@ export interface CollectingGoalRow {
   readonly name: string;
   readonly paused: boolean;
   readonly presetId: string | null;
+  /** The certificate requirement set's name (#3171); null when the goal keeps its own ladder. */
+  readonly certPresetName?: string | null;
   readonly checklistKinds: readonly string[];
   readonly lines: readonly {
     /** The stored line's id — what `get_completeness_report`'s `line` takes. */
@@ -135,6 +137,7 @@ export function collectingGoalEntry(
         checklistKinds: line.checklistKinds === null ? undefined : [...line.checklistKinds],
       })
     ),
+    certificateRequirements: row.certPresetName ?? undefined,
     certificateLadder: row.ladder.map((step) => ({
       fromValue: goalAmount(step.minValue),
       certificates: step.certificateStatusIds.map((id) => named(names.certificateStatuses, id)),

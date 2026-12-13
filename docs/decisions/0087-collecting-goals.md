@@ -292,6 +292,19 @@ positions held of all its positions, the board's figures, worst-covered first �
 "Tak" when asked whether that tile should move to goals as well. Its per-area checklist roll-up is
 removed.
 
+### Amendment (2026-12-13, #3171): certificate requirement sets, shared by reference
+
+**A goal's certificate ladder (§6) may come from a named set** (`CertificatePreset`,
+`CertificatePresetStep`), defined once in Settings → Intake → *Certificate requirements*, because
+most goals ask for the same certificates (the owner: "w większości przypadków będą takie same").
+**A set is shared by reference**, like a condition priority preset (§2): editing it changes what
+every goal that names it reads, at once, and a set a goal names cannot be deleted (`NO ACTION`)
+— the owner's choice on a decision card, "Tak, zestaw wspólny", over copying a set's rows into each
+goal. A goal names a set (`certPresetId`), or keeps **its own rows**, possibly none; **never both**:
+with a set its own rows are emptied on save, and every read resolves one ladder in one function
+(`goalLadderRows`). The migration is additive — existing goals keep their own rows and read exactly
+as before; nothing is converted (the owner approved the mockup saying so, 2026-12-13).
+
 ## Consequences
 
 - The reads are **batched over the stamps asked for and never a query per stamp**

@@ -43,6 +43,7 @@ import { IssueFormatsPanel } from "./issue-formats-panel";
 import { StampSizePresetsPanel } from "./stamp-size-presets-panel";
 import { TagsPanel } from "./tags-panel";
 import { ConditionPrioritiesPanel } from "./condition-priorities-panel";
+import { CertificateRequirementsPanel } from "./certificate-requirements-panel";
 import { DuplicatesPanel } from "./duplicates-panel";
 import { ValuationMethodPanel } from "./valuation-method-panel";
 import type { ValuationMethod } from "@/lib/piece-valuation";
@@ -1064,6 +1065,9 @@ function SettingsEntryBody({
       // Reads its own list client-side (#3125), being the same query the Goals screen's preset
       // picker reads.
       return <ConditionPrioritiesPanel collectionId={collectionId} />;
+    case "certificate-requirements":
+      // The same shape (#3171): its own list client-side, the query the goal editor's picker reads.
+      return <CertificateRequirementsPanel collectionId={collectionId} baseCurrency={baseCurrency} />;
     case "bids":
       return (
         <BidRecommendationPanel

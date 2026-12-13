@@ -9,8 +9,9 @@ milestone *Collecting goals*; add their rules here as they land.
 
 - **A collecting goal (nav label *Goals*) is a rule, and everything it says is derived.** Stored:
   the goal (`CollectingGoal`), its scope lines (`CollectingGoalScope`), its certificate ladder
-  (`CollectingGoalCertStep`), and the reusable **condition priority presets** it may name
-  (`ConditionPreset`, `ConditionPresetEntry`). **A goal writes nothing but itself** — no copy
+  (`CollectingGoalCertStep`), and the reusable **condition priority presets** and **certificate
+  requirement sets** it may name (`ConditionPreset`, `ConditionPresetEntry`; `CertificatePreset`,
+  `CertificatePresetStep`, #3171). **A goal writes nothing but itself** — no copy
   assignment, no stored status, nothing to close — so an edit applies at once, one copy serves
   several goals, and **a collection with no goal reads exactly as before** (every read loads the
   goals first and stops with none). A paused goal says nothing on any screen but its own.
@@ -107,6 +108,14 @@ Paused goals are left out of the first two unless `includePaused` is passed.
   key `condition-priorities`) is the Settings list-beside-detail (`settings/list-detail.tsx`). A
   preset is saved whole, through one hidden field carrying a **canonical** value
   (`tiersForSaving`) — that is how `DetailForm` measures *unsaved*.
+- **Settings → Intake → *Certificate requirements*** (`settings/certificate-requirements-panel.tsx`,
+  entry key `certificate-requirements`, #3171) is the same list-beside-detail for certificate
+  requirement sets: name and ladder (the ladder editor is `goals/certificate-ladder-editor.tsx`,
+  shared with the goal dialog), the row's ladder summary and goal count, Delete refused while a goal
+  names the set. **A set is shared by reference** (the owner, 2026-12-13; ADR-0087 amendment): a
+  goal names it (`certPresetId`) **or** keeps its own `CollectingGoalCertStep` rows, never both —
+  **every read gets the ladder from `goalLadderRows`** (`collecting-goals.ts`), the one resolver;
+  `CollectingGoalData.ladder` is already resolved, with `certPresetId` / `certPresetName` beside it.
 - **The Goals screen** (`goals/`, sidebar *Goals* in Collection, title *Collecting goals*) is **the
   app's standard list**, not list-beside-detail (the owner, 2026-12-13, #3170): one full-width row
   per goal (`goals-panel.tsx`) — grip (the shared `reorder-list` kit), name, *Paused*, **one meta
@@ -121,7 +130,10 @@ Paused goals are left out of the first two unless `includePaused` is passed.
 - **The editor is `GoalFormDialog`** (`goal-form-dialog.tsx`), opened by *Add goal*, the row's
   *Edit* and the page's *Edit*: `FORM_DIALOG_COLUMNS_WIDTH`, **fixed height**, two columns (*what
   you collect* / *to what standard*); the scope lines and the ladder each scroll in their own box.
-  Explanations are `InfoHint`s. The draft lives in state; *unsaved* is the name plus
+  Explanations are `InfoHint`s. *Certificate requirements* is a picker (#3171): *No certificate
+  asked for*, the sets (shown read-only), *Own for this goal…* (the rows editor, seeded from the set
+  it leaves, with *Save as a set…* creating a set and picking it); the draft keeps `certSource` so
+  *Own* left empty and *None* measure the same. The draft lives in state; *unsaved* is the name plus
   `draftFingerprint` (no row keys, sets in one order) against the value the dialog opened with, and
   closing with a change asks first.
 - **Every editing rule is a pure module**, tested without a screen: the tier moves in

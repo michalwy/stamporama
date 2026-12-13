@@ -14,10 +14,13 @@ import type { CollectionAreaData } from "@/lib/areas";
 import { buildAreaPath } from "@/lib/area-path";
 import { CHECKLIST_KIND_LABELS } from "@/lib/checklist-kind";
 import type { CollectingGoalData } from "@/lib/collecting-goals";
-import { checklistKindsLabel, goalStandardSummary } from "@/lib/collecting-goal-summaries";
+import {
+  certificateRequirementsLabel,
+  checklistKindsLabel,
+  goalStandardSummary,
+} from "@/lib/collecting-goal-summaries";
 import { scopeYearsLabel } from "@/lib/collecting-goal-scope-rules";
 import type { ConditionPresetData } from "@/lib/condition-presets";
-import { generatedAmount, roundAmount } from "@/lib/decimal-input";
 import { AREA_FILTER_PARAM, YEAR_FILTER_PARAM } from "@/lib/list-area-year-filter";
 import {
   DETAIL_BUTTON,
@@ -34,6 +37,7 @@ import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/share
 import { useCollectionConditions } from "@/app/c/[collectionSlug]/shared/use-display-condition";
 import { useCollectingGoals, useConditionPresets } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
 import { GoalProgressTiles, NoPositionsNote } from "../goal-board-figures";
+import { CertificateLadderTable } from "../certificate-ladder-editor";
 import { GoalDeleteDialog, GoalFormDialog } from "../goal-form-dialog";
 import { presetLabel, useGoalBoard, useGoalsRefresh } from "../goals-panel";
 
@@ -213,29 +217,10 @@ export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, ar
                 <span style={{ fontSize: "0.875rem" }}>{checklistKindsLabel(goal.checklistKinds)}</span>
               </div>
               <div>
-                <p style={SUBHEADING}>Certificate requirements</p>
-                {goal.ladder.length === 0 ? (
-                  <span style={MUTED}>No certificate asked for.</span>
-                ) : (
-                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                    <thead>
-                      <tr>
-                        <th style={TH}>From catalogue value</th>
-                        <th style={TH}>A copy needs one of</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {goal.ladder.map((step) => (
-                        <tr key={step.minValue}>
-                          <td style={{ ...TD, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-                            {generatedAmount(roundAmount(step.minValue))} {baseCurrency}
-                          </td>
-                          <td style={TD}>{step.certificateStatusIds.map(statusName).join(", ")}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
+                <p style={SUBHEADING}>
+                  Certificate requirements · {certificateRequirementsLabel(goal)}
+                </p>
+                <CertificateLadderTable ladder={goal.ladder} statusName={statusName} baseCurrency={baseCurrency} />
               </div>
             </div>
           </DetailCard>

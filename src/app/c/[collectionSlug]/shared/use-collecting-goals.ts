@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { CollectingGoalData } from "@/lib/collecting-goals";
 import type { ConditionPresetData } from "@/lib/condition-presets";
+import type { CertificatePresetData } from "@/lib/certificate-presets";
 
 /**
  * The collection's collecting goals and condition priority presets (#3124, #3125), for the screens
@@ -19,6 +20,11 @@ export function collectingGoalsKey(collectionId: string) {
 
 export function conditionPresetsKey(collectionId: string) {
   return ["condition-presets", collectionId] as const;
+}
+
+/** Certificate requirement sets (#3171) — named by goals the way condition presets are. */
+export function certificatePresetsKey(collectionId: string) {
+  return ["certificate-presets", collectionId] as const;
 }
 
 export function useCollectingGoals(collectionId: string, enabled = true) {
@@ -39,6 +45,17 @@ export function useConditionPresets(collectionId: string) {
     queryFn: async () => {
       const { getConditionPresetsAction } = await import("@/app/actions/condition-presets");
       return getConditionPresetsAction(collectionId);
+    },
+    staleTime: 60_000,
+  });
+}
+
+export function useCertificatePresets(collectionId: string) {
+  return useQuery<CertificatePresetData[]>({
+    queryKey: certificatePresetsKey(collectionId),
+    queryFn: async () => {
+      const { getCertificatePresetsAction } = await import("@/app/actions/certificate-presets");
+      return getCertificatePresetsAction(collectionId);
     },
     staleTime: 60_000,
   });

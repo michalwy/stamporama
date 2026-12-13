@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useState, useTransition, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ConfirmDialog,
   DIALOG_MAX_HEIGHT,
@@ -23,6 +23,7 @@ import {
   setCollectingGoalPausedAction,
   updateCollectingGoalAction,
 } from "@/app/actions/collecting-goals";
+import { createCertificatePresetAction } from "@/app/actions/certificate-presets";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
 import { CHECKLIST_KINDS, CHECKLIST_KIND_LABELS, type ChecklistKind } from "@/lib/checklist-kind";
@@ -30,19 +31,20 @@ import type { CollectingGoalData } from "@/lib/collecting-goals";
 import {
   draftFingerprint,
   draftInput,
+  draftLadder,
   draftScope,
   goalDraft,
   ladderDraft,
   type GoalDraft,
   type GoalDraftLine,
-  type GoalDraftStep,
 } from "@/lib/collecting-goal-draft";
 import type { GoalScopeCounters } from "@/lib/collecting-goal-reads";
 import type { ConditionPresetData } from "@/lib/condition-presets";
 import { AREA_FILTER_PARAM, YEAR_FILTER_PARAM } from "@/lib/list-area-year-filter";
 import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
-import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
+import { certificatePresetsKey, useCertificatePresets } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
+import { blankLadderStep, CertificateLadderRows, CertificateLadderTable } from "./certificate-ladder-editor";
 
 // **Add goal / Edit goal** (#3170): the goal's whole editor in one dialog, opened from the Goals
 // list's `⋮`, its *Add goal* button and the goal page's *Edit* — never from a click on a row, which
@@ -216,9 +218,6 @@ export function GoalFormDialog({
   function setLine(key: string, change: Partial<GoalDraftLine>) {
     setDraft((d) => ({ ...d, lines: d.lines.map((l) => (l.key === key ? { ...l, ...change } : l)) }));
   }
-  function setStep(key: string, change: Partial<GoalDraftStep>) {
-    setDraft((d) => ({ ...d, ladder: d.ladder.map((s) => (s.key === key ? { ...s, ...change } : s)) }));
-  }
   function toggleKind(kinds: ChecklistKind[], kind: ChecklistKind, on: boolean): ChecklistKind[] {
     return CHECKLIST_KINDS.filter((k) => (k === kind ? on : kinds.includes(k)));
   }
@@ -249,6 +248,61 @@ export function GoalFormDialog({
   }, [counters.data, draft.lines]);
 
   const copyable = otherGoals.filter((g) => g.ladder.length > 0);
+
+  // Certificate requirements (#3171): none, a shared set, or the goal's own ladder.
+  const queryClient = useQueryClient();
+  const { data: certPresets } = useCertificatePresets(collectionId);
+  const pickedSet =
+    draft.certSource === "set" ? (certPresets ?? []).find((set) => set.id === draft.certPresetId) : undefined;
+  const certChoice =
+    draft.certSource === "set" && draft.certPresetId ? `set:${draft.certPresetId}` : draft.certSource === "own" ? "own" : "none";
+  /** The name typed for *Save as a set…*; null while that row is closed. */
+  const [newSetName, setNewSetName] = useState<string | null>(null);
+
+  function statusName(id: string): string {
+    return statuses.find((status) => status.id === id)?.name ?? "—";
+  }
+
+  function pickCertificates(value: string) {
+    setNewSetName(null);
+    if (value.startsWith("set:")) {
+      setDraft((d) => ({ ...d, certSource: "set", certPresetId: value.slice(4) }));
+      return;
+    }
+    if (value === "own") {
+      // From a set, *Own* starts as a copy of the set's rows, to be changed for this goal alone.
+      setDraft((d) => ({
+        ...d,
+        certSource: "own",
+        ladder: pickedSet ? ladderDraft(pickedSet.ladder, newKey("copied")) : d.ladder,
+      }));
+      return;
+    }
+    setDraft((d) => ({ ...d, certSource: "none" }));
+  }
+
+  /** *Save as a set…*: the own rows become a new set in Settings, and the goal picks it. */
+  function saveAsSet() {
+    const name = (newSetName ?? "").trim();
+    if (!name) return;
+    setError(null);
+    const ladder = draftLadder(draft);
+    if (!ladder.ok) {
+      setError(ladder.message);
+      return;
+    }
+    startTransition(async () => {
+      const result = await createCertificatePresetAction(collectionId, { name, ladder: ladder.value });
+      if (result.status !== "success" || !result.id) {
+        setError(result.status === "error" ? result.message : "Failed to save the set. Please try again.");
+        return;
+      }
+      const id = result.id;
+      await queryClient.invalidateQueries({ queryKey: certificatePresetsKey(collectionId) });
+      setDraft((d) => ({ ...d, certSource: "set", certPresetId: id }));
+      setNewSetName(null);
+    });
+  }
 
   function close() {
     if (isPending) return;
@@ -572,107 +626,129 @@ export function GoalFormDialog({
               </div>
               <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
                 <FieldLabel
+                  htmlFor={`${ids}-cert`}
                   hint={
                     <>
-                      From a catalogue value up, a copy needs one of the certificate statuses ticked. A
+                      From a catalogue value up, a copy needs one of the certificate statuses named. A
                       status asked for from a higher value also satisfies the lower rows. Values are in{" "}
-                      {baseCurrency}.
+                      {baseCurrency}. A set is shared: changing it in Settings changes every goal that
+                      uses it.
                     </>
                   }
                 >
                   Certificate requirements
                 </FieldLabel>
-                <div style={SCROLL_BOX} data-testid="goal-ladder">
-                  {draft.ladder.length === 0 && <span style={MUTED}>No certificate is asked for.</span>}
-                  {draft.ladder.map((step) => (
-                    <div key={step.key} style={ROW_BOX}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                        <span style={{ fontSize: "0.875rem" }}>From</span>
-                        <NumericInput
-                          kind="amount"
-                          aria-label="From value"
-                          value={step.minValue}
-                          onChange={(e) => setStep(step.key, { minValue: e.currentTarget.value })}
-                          placeholder="0.00"
-                          style={{ ...INPUT, width: "8rem" }}
-                        />
-                        <span style={{ fontSize: "0.875rem" }}>{baseCurrency}</span>
-                        <span style={{ flex: 1 }} />
+                <select
+                  id={`${ids}-cert`}
+                  value={certChoice}
+                  onChange={(e) => pickCertificates(e.target.value)}
+                  style={INPUT}
+                >
+                  <option value="none">No certificate asked for</option>
+                  {(certPresets ?? []).map((set) => (
+                    <option key={set.id} value={`set:${set.id}`}>
+                      {set.name}
+                    </option>
+                  ))}
+                  <option value="own">Own for this goal…</option>
+                </select>
+                <p style={{ ...MUTED, margin: "0.25rem 0 0.5rem" }}>
+                  Sets of requirements live in{" "}
+                  <Link
+                    href={`/c/${collectionSlug}/settings?tab=certificate-requirements`}
+                    target="_blank"
+                    style={{ color: "var(--color-accent)" }}
+                  >
+                    Settings → Certificate requirements
+                  </Link>
+                  .
+                </p>
+                {draft.certSource === "set" && (
+                  <div style={SCROLL_BOX} data-testid="goal-ladder">
+                    <CertificateLadderTable
+                      ladder={pickedSet?.ladder ?? []}
+                      statusName={statusName}
+                      baseCurrency={baseCurrency}
+                    />
+                  </div>
+                )}
+                {draft.certSource === "own" && (
+                  <>
+                    <div style={SCROLL_BOX} data-testid="goal-ladder">
+                      {draft.ladder.length === 0 && <span style={MUTED}>No certificate is asked for yet.</span>}
+                      <CertificateLadderRows
+                        steps={draft.ladder}
+                        onChange={(ladder) => setDraft((d) => ({ ...d, ladder }))}
+                        statuses={statuses}
+                        baseCurrency={baseCurrency}
+                      />
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        gap: "0.5rem 1.25rem",
+                        marginTop: "0.5rem",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setDraft((d) => ({ ...d, ladder: [...d.ladder, blankLadderStep()] }))}
+                        style={LINK_BUTTON}
+                      >
+                        + Add requirement
+                      </button>
+                      {copyable.length > 0 && (
+                        <select
+                          aria-label="Copy requirements from another goal"
+                          value=""
+                          onChange={(e) => {
+                            const from = copyable.find((g) => g.id === e.target.value);
+                            if (from) setDraft((d) => ({ ...d, ladder: ladderDraft(from.ladder, newKey("copied")) }));
+                          }}
+                          style={{ ...INPUT, width: "auto", maxWidth: "100%" }}
+                        >
+                          <option value="">Copy requirements from another goal…</option>
+                          {copyable.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <span style={{ flex: 1 }} />
+                      {newSetName === null ? (
                         <button
                           type="button"
-                          aria-label="Remove this requirement"
-                          onClick={() =>
-                            setDraft((d) => ({ ...d, ladder: d.ladder.filter((s) => s.key !== step.key) }))
-                          }
-                          style={{ ...LINK_BUTTON, color: "var(--color-text-muted)", display: "inline-flex" }}
+                          onClick={() => setNewSetName("")}
+                          disabled={draft.ladder.length === 0}
+                          style={{ ...LINK_BUTTON, opacity: draft.ladder.length === 0 ? 0.5 : 1 }}
                         >
-                          <Icon name="delete" size="sm" />
+                          Save as a set…
                         </button>
-                      </div>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem 1rem" }}>
-                        {statuses.length === 0 && (
-                          <span style={MUTED}>The collection has no certificate statuses yet.</span>
-                        )}
-                        {statuses.map((status) => (
-                          <label key={status.id} style={CHECK_LABEL}>
-                            <input
-                              type="checkbox"
-                              checked={step.certificateStatusIds.includes(status.id)}
-                              onChange={(e) =>
-                                setStep(step.key, {
-                                  certificateStatusIds: e.target.checked
-                                    ? [...step.certificateStatusIds, status.id]
-                                    : step.certificateStatusIds.filter((id) => id !== status.id),
-                                })
-                              }
-                            />
-                            {status.name}
-                          </label>
-                        ))}
-                      </div>
+                      ) : null}
                     </div>
-                  ))}
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    gap: "0.5rem 1.25rem",
-                    marginTop: "0.5rem",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraft((d) => ({
-                        ...d,
-                        ladder: [...d.ladder, { key: newKey("step"), minValue: "", certificateStatusIds: [] }],
-                      }))
-                    }
-                    style={LINK_BUTTON}
-                  >
-                    + Add requirement
-                  </button>
-                  {copyable.length > 0 && (
-                    <select
-                      aria-label="Copy requirements from another goal"
-                      value=""
-                      onChange={(e) => {
-                        const from = copyable.find((g) => g.id === e.target.value);
-                        if (from) setDraft((d) => ({ ...d, ladder: ladderDraft(from.ladder, newKey("copied")) }));
-                      }}
-                      style={{ ...INPUT, width: "auto", maxWidth: "100%" }}
-                    >
-                      <option value="">Copy requirements from another goal…</option>
-                      {copyable.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                    {newSetName !== null && (
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.5rem" }}>
+                        <TextInput
+                          aria-label="Name of the new set"
+                          value={newSetName}
+                          onChange={(e) => setNewSetName(e.currentTarget.value)}
+                          placeholder="Name of the new set"
+                          autoFocus
+                          style={{ ...INPUT, flex: 1 }}
+                        />
+                        <DialogSecondaryButton onClick={() => setNewSetName(null)} disabled={isPending}>
+                          Cancel
+                        </DialogSecondaryButton>
+                        <DialogSecondaryButton onClick={saveAsSet} disabled={isPending || !newSetName.trim()}>
+                          Save set
+                        </DialogSecondaryButton>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             </Column>
           </div>

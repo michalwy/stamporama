@@ -67,6 +67,7 @@ export type SettingsEntryKey =
   | "philasearch"
   | "direct"
   | "condition-priorities"
+  | "certificate-requirements"
   | "bids"
   | "auction-reminder"
   | "colnect"
@@ -321,6 +322,14 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
     group: "buying",
     label: "Condition priorities",
     hint: "Orders of preference among the conditions, with a good enough line, that a collecting goal names.",
+  },
+  // The certificate ladders a collecting goal names (#3171), beside the condition priorities: the
+  // same kind of shared dictionary.
+  {
+    key: "certificate-requirements",
+    group: "buying",
+    label: "Certificate requirements",
+    hint: "Sets of certificate requirements by catalogue value that a collecting goal names.",
   },
   {
     key: "bids",

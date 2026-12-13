@@ -37,13 +37,22 @@ const draft = (over: Partial<GoalDraft> = {}): GoalDraft => ({
   presetId: null,
   kinds: ["standard"],
   lines: [line()],
+  certSource: "none",
+  certPresetId: null,
   ladder: [],
   ...over,
 });
 
 describe("goalDraft", () => {
   it("opens a new goal on Standard alone, with no preset, line or requirement", () => {
-    assert.deepEqual(goalDraft(null), { presetId: null, kinds: ["standard"], lines: [], ladder: [] });
+    assert.deepEqual(goalDraft(null), {
+      presetId: null,
+      kinds: ["standard"],
+      lines: [],
+      certSource: "none",
+      certPresetId: null,
+      ladder: [],
+    });
   });
 
   it("writes a stored goal's years and thresholds as they are typed", () => {
@@ -55,6 +64,7 @@ describe("goalDraft", () => {
         { id: "l2", areaId: "pl", yearFrom: 1928, yearTo: 1928, except: true, checklistKinds: null },
         { id: "l3", areaId: "de", yearFrom: 1944, yearTo: null, except: false, checklistKinds: ["specialised"] },
       ],
+      certPresetId: null,
       ladder: [
         { minValue: 500, certificateStatusIds: ["g", "c"] },
         { minValue: 1250.5, certificateStatusIds: ["c"] },
@@ -162,6 +172,7 @@ describe("draftLadder / draftInput", () => {
       presetId: "p1",
       checklistKinds: ["standard"],
       lines: [{ areaId: "pl", yearFrom: null, yearTo: null, except: false, checklistKinds: null }],
+      certPresetId: null,
       ladder: [],
     });
   });
@@ -170,6 +181,7 @@ describe("draftLadder / draftInput", () => {
     const d = draft({
       kinds: ["specialised", "standard"],
       lines: [line({ key: "x", years: " 1928 " })],
+      certSource: "own",
       ladder: [{ key: "y", minValue: "10", certificateStatusIds: ["b", "a"] }],
     });
     const carried = JSON.parse(draftFingerprint(d)) as KeylessGoalDraft;
@@ -177,6 +189,8 @@ describe("draftLadder / draftInput", () => {
       presetId: null,
       kinds: ["standard", "specialised"],
       lines: [{ areaId: "pl", years: "1928", except: false, kinds: null }],
+      certSource: "own",
+      certPresetId: null,
       ladder: [{ minValue: "10", certificateStatusIds: ["a", "b"] }],
     });
     assert.ok(draftInput("n", carried).ok);
@@ -184,9 +198,50 @@ describe("draftLadder / draftInput", () => {
     const same = draft({
       kinds: ["standard", "specialised"],
       lines: [line({ key: "other", years: "1928" })],
+      certSource: "own",
       ladder: [{ key: "z", minValue: "10", certificateStatusIds: ["a", "b"] }],
     });
     assert.equal(draftFingerprint(same), draftFingerprint(d));
+  });
+
+  // #3171: where the certificate requirements come from.
+  it("hands in a set without the ladder, and an own ladder without a set", () => {
+    const rows = [{ key: "a", minValue: "100", certificateStatusIds: ["g"] }];
+    const onSet = draftInput("n", draft({ certSource: "set", certPresetId: "s1", ladder: rows }));
+    assert.ok(onSet.ok);
+    assert.equal(onSet.value.certPresetId, "s1");
+    assert.deepEqual(onSet.value.ladder, []);
+    const own = draftInput("n", draft({ certSource: "own", certPresetId: "s1", ladder: rows }));
+    assert.ok(own.ok);
+    assert.equal(own.value.certPresetId, null);
+    assert.deepEqual(own.value.ladder, [{ minValue: 100, certificateStatusIds: ["g"] }]);
+    const none = draftInput("n", draft({ certSource: "none", ladder: rows }));
+    assert.ok(none.ok);
+    assert.deepEqual([none.value.certPresetId, none.value.ladder], [null, []]);
+    assert.equal(draftInput("n", draft({ certSource: "set", certPresetId: null })).ok, false);
+  });
+
+  it("opens a goal on its set, its own rows or none", () => {
+    const base = { presetId: null, checklistKinds: ["standard"] as const, lines: [] };
+    const ladder = [{ minValue: 100, certificateStatusIds: ["g"] }];
+    assert.equal(goalDraft({ ...base, certPresetId: "s1", ladder }).certSource, "set");
+    assert.equal(goalDraft({ ...base, certPresetId: null, ladder }).certSource, "own");
+    assert.equal(goalDraft({ ...base, certPresetId: null, ladder: [] }).certSource, "none");
+  });
+
+  it("measures unsaved by what would be saved", () => {
+    const rows = [{ key: "a", minValue: "100", certificateStatusIds: ["g"] }];
+    // A set's rows held as the starting point of *Own* are no change while the set stays picked.
+    assert.equal(
+      draftFingerprint(draft({ certSource: "set", certPresetId: "s1", ladder: rows })),
+      draftFingerprint(draft({ certSource: "set", certPresetId: "s1", ladder: [] }))
+    );
+    // *Own* left empty saves what *None* saves.
+    assert.equal(draftFingerprint(draft({ certSource: "own" })), draftFingerprint(draft({ certSource: "none" })));
+    assert.notEqual(
+      draftFingerprint(draft({ certSource: "own", ladder: rows })),
+      draftFingerprint(draft({ certSource: "set", certPresetId: "s1", ladder: rows }))
+    );
   });
 });
 
@@ -239,6 +294,13 @@ describe("the goals in words", () => {
       ["No condition preference", "No certificate asked for", "Standard and specialised"]
     );
     assert.equal(certificateRequirementsLabel({ ladder: [] }), "No certificate asked for");
+    // #3171: a goal on a set is named by the set.
+    assert.equal(certificateRequirementsLabel({ ladder: goal.ladder, certPresetName: "Expertised" }), "Expertised");
+    assert.deepEqual(goalStandardSummary({ ...goal, certPresetName: "Expertised" }, "Mint"), [
+      "Mint",
+      "Expertised",
+      "Standard",
+    ]);
   });
 
   it("says which scope lines go with an area", () => {

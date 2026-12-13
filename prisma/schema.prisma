@@ -196,6 +196,7 @@ model Collection {
   checklists      Checklist[]
   // Condition priorities and collecting goals (#3124; ADR-0087).
   conditionPresets ConditionPreset[]
+  certificatePresets CertificatePreset[]
   collectingGoals  CollectingGoal[]
   collageTemplates CollageTemplate[]
   refCardTemplates RefCardTemplate[]
@@ -507,6 +508,7 @@ model CertificateStatus {
   translations  CertificateStatusTranslation[]
   /** The steps of collecting goals' certificate ladders that name this status (#3124). */
   goalCertSteps CollectingGoalCertStep[]
+  certPresetSteps CertificatePresetStep[]
   tradeLines    TradeLine[]
   /** Tiles marked with this certificate before they were identified (#1550). */
   scanTileMarks ScanTile[]
@@ -8446,6 +8448,8 @@ model CollectingGoal {
   name             String
   sortOrder        Int      @default(0)
   presetId         String?
+  /** The certificate requirement set (#3171); null reads the goal's own `certSteps`, possibly none. */
+  certPresetId     String?
   countStandard    Boolean  @default(true)
   countSpecialised Boolean  @default(false)
   paused           Boolean  @default(false)
@@ -8455,12 +8459,15 @@ model CollectingGoal {
   /** `NoAction`: a preset in use cannot be deleted, while a whole collection, which cascades to
    *  both in one statement, still deletes (`ScanningProfile`'s reason). */
   preset     ConditionPreset?         @relation(fields: [presetId], references: [id], onDelete: NoAction)
+  /** `NoAction` for the same reason: a set in use cannot be deleted (#3171). */
+  certPreset CertificatePreset?       @relation(fields: [certPresetId], references: [id], onDelete: NoAction)
   scopes     CollectingGoalScope[]
   certSteps  CollectingGoalCertStep[]
 
   @@unique([collectionId, name])
   @@index([collectionId, sortOrder])
   @@index([presetId])
+  @@index([certPresetId])
   @@map("collecting_goal")
 }
 
@@ -8513,6 +8520,44 @@ model CollectingGoalCertStep {
   @@unique([goalId, minValue, certificateStatusId], map: "collecting_goal_cert_step_unique")
   @@index([certificateStatusId])
   @@map("collecting_goal_cert_step")
+}
+
+// A **certificate requirement set** (#3171) — a certificate ladder defined once in Settings and named
+// by goals, **shared by reference** (the owner, 2026-12-13): editing a set changes what every goal
+// that names it reads, at once, and a set a goal names cannot be deleted. Its rows mean exactly what a
+// goal's own `CollectingGoalCertStep` rows mean (`collecting-goal-certificate-rules.ts`); a goal reads
+// one ladder or the other, never both (`goalLadderRows`).
+model CertificatePreset {
+  id           String   @id @default(cuid())
+  collectionId String
+  name         String
+  /** Display order in Settings and in the goal editor's picker, dragged rather than typed. */
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  collection Collection              @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  steps      CertificatePresetStep[]
+  goals      CollectingGoal[]
+
+  @@unique([collectionId, name])
+  @@index([collectionId, sortOrder])
+  @@map("certificate_preset")
+}
+
+// One row of a set's ladder: *from this value, this certificate status* — the shape and meaning of
+// `CollectingGoalCertStep`. Deleting the status takes its rows with it.
+model CertificatePresetStep {
+  id                  String  @id @default(cuid())
+  presetId            String
+  minValue            Decimal @db.Decimal(10, 2)
+  certificateStatusId String
+
+  preset            CertificatePreset @relation(fields: [presetId], references: [id], onDelete: Cascade)
+  certificateStatus CertificateStatus @relation(fields: [certificateStatusId], references: [id], onDelete: Cascade)
+
+  @@unique([presetId, minValue, certificateStatusId], map: "certificate_preset_step_unique")
+  @@index([certificateStatusId])
+  @@map("certificate_preset_step")
 }
 
 model ExchangeRate {
