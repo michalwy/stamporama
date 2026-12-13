@@ -277,7 +277,9 @@ construction**. Do not compute a status anywhere else.
     (the Stamps list under the Goal filter, with `getGoalPositionMarks` — the mark of each position
     asked, paused goals included), `list_goal_to_certify` (`getGoalToCertifyList`: the work list's
     rows uncut, without pictures) and `match_goals` (`goalLineReadings` over `getIntakeGoalHints`).
-    Reads only; see `agent-api.md`, *The collecting goals, read*.
+    Since #3177 (the owner, 2026-12-13) it also **creates and edits** goals, presets and sets and
+    orders them, through the editors' own domain calls — never deleting one; see `agent-api.md`,
+    *The collecting goals, read* and *written*.
   - **The phone** (#3129) does exactly that: `phone-goals.ts` reads `getGoalMarks` and
     `getGoalThresholdValues`, `phone-goal-view.ts` words them, and the statuses' colours are
     `GOAL_STATUS_CHIP` here in the rules, shared with the desk's chip. See `phone.md`, *What the

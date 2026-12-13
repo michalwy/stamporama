@@ -769,9 +769,11 @@ describe("the collecting goal reads of the agent API (#3132)", () => {
       assert.ok(tools.includes(name), `${name} is not a tool`);
       assert.equal(OPERATIONS.find((operation) => operation.name === name)?.writes, false, `${name} declares writes`);
     }
-    // No goal operation writes: creating or editing a goal stays the collector's.
+    // The reads are these three; the writes beside them (#3177) are `agent-api-goal-writes.test.ts`'.
     assert.deepEqual(
-      OPERATIONS.filter((operation) => operation.path.startsWith("/goals")).map((operation) => `${operation.method} ${operation.path}`).sort(),
+      OPERATIONS.filter((operation) => operation.path.startsWith("/goals") && !operation.writes)
+        .map((operation) => `${operation.method} ${operation.path}`)
+        .sort(),
       ["GET /goals/matches", "GET /goals/positions", "GET /goals/to-certify"]
     );
 

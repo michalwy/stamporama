@@ -210,6 +210,15 @@ export interface CollectingGoalVocabularyEntry extends VocabularyEntry {
 }
 
 /**
+ * A **certificate requirement set** (#3171, #3177): a certificate ladder kept once, by name, which
+ * goals name instead of keeping their own.
+ */
+export interface CertificateRequirementSetVocabularyEntry extends VocabularyEntry {
+  /** From which catalogue value (base currency) which certificate is asked for, lowest first. */
+  readonly certificateLadder: readonly { readonly fromValue: string; readonly certificates: readonly string[] }[];
+}
+
+/**
  * Everything `GET /api/v1/vocabulary` answers with.
  *
  * **One call, one object, and per-vocabulary shapes.** #708 decided *one call*, and that is intact;
@@ -308,10 +317,16 @@ export interface CollectionVocabulary {
    * licence**, each in the collector's own order. They are what the goal reads speak in —
    * `list_goal_positions` takes a goal by its name or id from here, and a status of *below the
    * line* means nothing without the preset's tiers and its line. Both are empty in a collection
-   * with no goals, and the agent never writes either: they are the collector's settings.
+   * with no goals. Since #3177 the agent writes both (the owner, 2026-12-13), never deleting one.
    */
   readonly conditionPriorities: readonly ConditionPriorityVocabularyEntry[];
   readonly collectingGoals: readonly CollectingGoalVocabularyEntry[];
+  /**
+   * **The certificate requirement sets (#3171), added by #3177**, in the collector's order: a ladder
+   * defined once and named by goals, shared by reference — a goal's `certificateRequirements` is one
+   * of these names. Empty in a collection with none.
+   */
+  readonly certificateRequirementSets: readonly CertificateRequirementSetVocabularyEntry[];
 }
 
 /** How a vocabulary is named in an error sentence — the agent reads these, so they are English. */
@@ -336,7 +351,9 @@ export type VocabularyName =
   | "printing"
   | "issue format"
   | "tag"
-  | "collecting goal";
+  | "collecting goal"
+  | "condition priority"
+  | "certificate requirement set";
 
 /** Trim and case-fold, so that `"mnh"`, `" MNH "` and `"MNH"` are one value. */
 function fold(value: string): string {

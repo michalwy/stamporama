@@ -157,6 +157,17 @@ import {
   matchGoalsOperation,
 } from "./operations/goals";
 import {
+  createCertificateRequirementsOperation,
+  createCollectingGoalOperation,
+  createConditionPriorityOperation,
+  orderCertificateRequirementsOperation,
+  orderCollectingGoalsOperation,
+  orderConditionPrioritiesOperation,
+  updateCertificateRequirementsOperation,
+  updateCollectingGoalOperation,
+  updateConditionPriorityOperation,
+} from "./operations/goal-writes";
+import {
   getActionItemsOperation,
   getCompletenessReportOperation,
   getProfitAndLossOperation,
@@ -403,6 +414,16 @@ export const OPERATIONS: readonly Operation[] = [
   listGoalPositionsOperation,
   listGoalToCertifyOperation,
   matchGoalsOperation,
+  // The collecting goals, written (#3177; the owner, 2026-12-13): goals, presets and sets, no delete.
+  createCollectingGoalOperation,
+  updateCollectingGoalOperation,
+  orderCollectingGoalsOperation,
+  createConditionPriorityOperation,
+  updateConditionPriorityOperation,
+  orderConditionPrioritiesOperation,
+  createCertificateRequirementsOperation,
+  updateCertificateRequirementsOperation,
+  orderCertificateRequirementsOperation,
   listTradesOperation,
   createTradeOperation,
   getTradeOperation,

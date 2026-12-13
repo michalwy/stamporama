@@ -66,9 +66,9 @@ import { readCollectionVocabulary } from "./vocabulary";
 //
 // ## Nothing here writes, and nothing here decides
 //
-// All three operations declare `writes: false`. Creating or editing a goal or a preset, marking a
-// copy *keep this one* and recording a replacement pair stay the collector's, on the screens: the
-// owner's word for writes through this surface has not been given (#3123, 2026-12-13).
+// All three operations declare `writes: false`. Creating and editing goals, presets and sets is
+// `goal-writes.ts`' (#3177, the owner's word of 2026-12-13); marking a copy *keep this one* and
+// recording a replacement pair stay the collector's, on the screens.
 //
 // **Every figure and every verdict is a domain read's**, called and never restated — a second rule
 // here would let the assistant and the screen disagree about what a goal is missing:
