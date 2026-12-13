@@ -1,0 +1,848 @@
+// The pure half of the file import (#3108): what a file of changes may be, how one of its rows is
+// spelled, how the rows of one file bear on each other, and what the three operations answer.
+//
+// **An import is the batch tools said ten thousand times, and nothing more.** Each kind is one
+// existing tool's write — `colnect_ids` is `set_stamp_colnect_ids`, `catalog_numbers` is
+// `update_stamps`, `prices` is `set_catalog_prices` — with that tool's reading of a value and that
+// tool's refusals. What a file adds is where the rows travel: through a one-time link (#3107)
+// instead of through the model, with only the counts and the first problems in an answer.
+//
+// **A row is one JSON object on a line**, in the words the export uses (`stampId`, `colnectId`,
+// `edition`, `amount`), so a file `export_catalogue` wrote is most of the way to a file this reads.
+// A stamp is named by `stampId` or `stampNo` and by nothing looser: a catalogue number is a search,
+// and a file's rows come from a program that already holds the ids.
+//
+// **The preview is the apply, forecast.** Rows are applied in the order of the file, and a later
+// row sees what an earlier one wrote — exactly as the batch tools apply their items — so the preview
+// walks the file in that order over what the database holds, carrying what the earlier rows would
+// have changed (`simulateColnectIdRows`, `simulateCatalogNumberRows`). The apply then runs each
+// tool's own write, which checks again: the forecast decides which rows are tried, never whether a
+// write is allowed.
+//
+// Pure: no Prisma, so `pnpm test:unit` holds every rule here.
+
+import { catalogPriceMarkOf, isCatalogPriceMark, type CatalogPriceMark } from "../catalog-price-mark";
+import { duplicateCatalogNumbers, type DuplicateHolder } from "./catalog-edits";
+import { parseCellPrice } from "./catalog-prices";
+import { colnectIdHeld, parseAgentColnectId, type ColnectIdHolder } from "./colnect-ids";
+import { isApiError } from "./errors";
+
+// -- What an import is ------------------------------------------------------------------------
+
+/** What the rows of an import change. One kind per import: a file is one tool's rows. */
+export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices"] as const;
+
+export type ImportKind = (typeof IMPORT_KINDS)[number];
+
+export function isImportKind(value: unknown): value is ImportKind {
+  return typeof value === "string" && (IMPORT_KINDS as readonly string[]).includes(value);
+}
+
+/** The tool whose rules each kind applies, for the sentences that send an agent to it. */
+export const IMPORT_KIND_TOOL: Record<ImportKind, string> = {
+  colnect_ids: "set_stamp_colnect_ids",
+  catalog_numbers: "update_stamps",
+  prices: "set_catalog_prices",
+};
+
+/** The most rows one file carries (#3108, the owner's figure). */
+export const MAX_IMPORT_ROWS = 10_000;
+
+/** The most bytes one file carries: room for ten thousand rows of four hundred bytes each. */
+export const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
+
+/** The longest line a file carries. A row is one short object; a line past this is not a row. */
+export const MAX_IMPORT_LINE_CHARS = 2_000;
+
+/** How many problems an answer lists; the rest are in the result file. */
+export const MAX_IMPORT_PROBLEMS = 50;
+
+/** How long one `apply_import` call writes before it answers and asks to be called again. */
+export const IMPORT_APPLY_BUDGET_MS = 20_000;
+
+/** How long a preview or an apply holds an import: its own time, and a margin for a slow last row. */
+export const IMPORT_BUSY_MS = 2 * 60 * 1000;
+
+/** How long an import that was never applied is kept. */
+export const IMPORT_ABANDONED_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Where an import stands. It only ever moves forward. */
+export const IMPORT_STATUSES = ["awaiting_upload", "uploaded", "previewed", "applying", "applied"] as const;
+
+export type ImportStatus = (typeof IMPORT_STATUSES)[number];
+
+/** What the preview says of a row. */
+export const IMPORT_VERDICTS = ["write", "unchanged", "refused", "conflict"] as const;
+
+export type ImportVerdict = (typeof IMPORT_VERDICTS)[number];
+
+/** What the apply did with a row the preview meant to write. */
+export const IMPORT_OUTCOMES = ["written", "unchanged", "changed_since_preview", "refused"] as const;
+
+export type ImportOutcome = (typeof IMPORT_OUTCOMES)[number];
+
+/** A row of each kind as it is written in the file. */
+export const IMPORT_ROW_EXAMPLE: Record<ImportKind, string> = {
+  colnect_ids: '{"stampId": "cmb1x…", "colnectId": "1133075"}',
+  catalog_numbers: '{"stampId": "cmb1x…", "catalogNumbers": ["Mi: 124a", "Fi: 456"]}',
+  prices: '{"stampId": "cmb1x…", "edition": "Michel Polen 2024", "condition": "MNH", "amount": "12.50"}',
+};
+
+/** The fields a row of each kind may carry. `kind` is the export's own tag and is read past. */
+export const IMPORT_ROW_FIELDS: Record<ImportKind, readonly string[]> = {
+  colnect_ids: ["stampId", "stampNo", "colnectId"],
+  catalog_numbers: ["stampId", "stampNo", "catalogNumbers"],
+  prices: ["stampId", "stampNo", "edition", "condition", "certificate", "format", "amount", "mark", "currency", "unsettled"],
+};
+
+// -- The file ---------------------------------------------------------------------------------
+
+/** One line of the file that carries a row. */
+export interface ImportFileRow {
+  /** The line's number in the file, from 1 — blank lines counted, so it is the editor's number. */
+  readonly line: number;
+  readonly raw: string;
+}
+
+export type ImportFileReading =
+  | { readonly ok: true; readonly rows: ImportFileRow[] }
+  | { readonly ok: false; readonly status: 400 | 413; readonly reason: string };
+
+/**
+ * The rows of an uploaded file, or why it is not a file of rows. Only the file's **shape** is
+ * judged here — text, lines, how many, how long — because a file that fails on shape was not what
+ * the agent meant to send, and is refused whole with the link left good. What a line *says* is the
+ * preview's to judge, a row at a time.
+ */
+export function readImportFile(bytes: Uint8Array): ImportFileReading {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return { ok: false, status: 400, reason: "The file is not UTF-8 text. Send a JSONL file: one JSON object on each line." };
+  }
+  const rows: ImportFileRow[] = [];
+  const lines = text.replace(/^﻿/, "").split(/\r\n|\n|\r/);
+  for (const [index, value] of lines.entries()) {
+    const raw = value.trim();
+    if (raw === "") continue;
+    if (raw.length > MAX_IMPORT_LINE_CHARS) {
+      return {
+        ok: false,
+        status: 400,
+        reason: `Line ${index + 1} is ${raw.length} characters long; a row is one short JSON object, at most ${MAX_IMPORT_LINE_CHARS} characters. Write one row on each line.`,
+      };
+    }
+    rows.push({ line: index + 1, raw });
+    if (rows.length > MAX_IMPORT_ROWS) {
+      return {
+        ok: false,
+        status: 413,
+        reason: `The file has more than ${MAX_IMPORT_ROWS} rows; one import takes at most ${MAX_IMPORT_ROWS}. Split it and upload the rest through a second import.`,
+      };
+    }
+  }
+  if (rows.length === 0) {
+    return { ok: false, status: 400, reason: "The file has no rows. Send a JSONL file: one JSON object on each line." };
+  }
+  return { ok: true, rows };
+}
+
+// -- A row, read --------------------------------------------------------------------------------
+
+/** How a row names its stamp: by id, by short number, or by both — which must then agree. */
+export interface ImportStampRef {
+  readonly stampId: string | null;
+  readonly stampNo: number | null;
+}
+
+export interface ColnectIdImportRow extends ImportStampRef {
+  /** The item-ID, already read as `set_stamp_colnect_id` reads one. */
+  readonly colnectId: string;
+}
+
+export interface CatalogNumbersImportRow extends ImportStampRef {
+  /** `"catalogue: number"` entries — `update_stamp`'s `catalog_numbers`, as sent. */
+  readonly entries: readonly string[];
+}
+
+export interface PriceImportRow extends ImportStampRef {
+  readonly edition: string;
+  readonly condition: string;
+  readonly certificate: string | null;
+  readonly format: string | null;
+  /** The figure, or the mark — as `set_catalog_prices` reads a cell's `price`. */
+  readonly amount: number | CatalogPriceMark;
+  /** The figure as it will be stored, or the mark's name. */
+  readonly text: string;
+  /** The currency the row states, if it states one; it must be the edition's. */
+  readonly currency: string | null;
+  readonly unsettled: boolean;
+}
+
+export type ParsedImportRow<R> = { readonly ok: true; readonly row: R } | { readonly ok: false; readonly reason: string };
+
+function fail(reason: string): { ok: false; reason: string } {
+  return { ok: false, reason };
+}
+
+/** The line as a JSON object carrying only the kind's fields, or why it is not one. */
+function readRowObject(raw: string, kind: ImportKind): { ok: true; fields: Record<string, unknown> } | { ok: false; reason: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return fail(`The line is not JSON. A row is one JSON object on a line of its own, such as ${IMPORT_ROW_EXAMPLE[kind]}.`);
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return fail(`The line is not a JSON object. A row is written as ${IMPORT_ROW_EXAMPLE[kind]}.`);
+  }
+  const fields = parsed as Record<string, unknown>;
+  const allowed = IMPORT_ROW_FIELDS[kind];
+  for (const name of Object.keys(fields)) {
+    if (name === "kind" || allowed.includes(name)) continue;
+    return fail(`"${name}" is not a field of a ${kind} row; a row takes ${allowed.join(", ")}. Write it as ${IMPORT_ROW_EXAMPLE[kind]}.`);
+  }
+  return { ok: true, fields };
+}
+
+/** A value that is absent: left out, or sent as null. */
+function absent(value: unknown): boolean {
+  return value === undefined || value === null;
+}
+
+function readStampRef(fields: Record<string, unknown>): ImportStampRef | { reason: string } {
+  let stampId: string | null = null;
+  if (!absent(fields.stampId)) {
+    if (typeof fields.stampId !== "string" || fields.stampId.trim() === "") {
+      return { reason: '"stampId" must be the stamp\'s id as text — the `stampId` a stamp row of `export_catalogue` carries.' };
+    }
+    stampId = fields.stampId.trim();
+  }
+  let stampNo: number | null = null;
+  if (!absent(fields.stampNo)) {
+    const value = fields.stampNo;
+    const digits = typeof value === "string" ? /^(?:st\s*)?(\d{1,9})$/i.exec(value.trim())?.[1] : undefined;
+    const no = typeof value === "number" ? value : digits !== undefined ? Number(digits) : Number.NaN;
+    if (!Number.isInteger(no) || no <= 0) {
+      return { reason: '"stampNo" must be the stamp\'s short number as a whole number — 123 for `st 123`.' };
+    }
+    stampNo = no;
+  }
+  if (stampId === null && stampNo === null) {
+    return {
+      reason:
+        'The row names no stamp. Add "stampId" — the id a stamp row of `export_catalogue` carries — or "stampNo", its short number. A catalogue number does not name a stamp in a file.',
+    };
+  }
+  return { stampId, stampNo };
+}
+
+/** A field that must be text — or, for an id or an amount, may be a number written bare. */
+function textOf(value: unknown, allowNumber: boolean): string | null {
+  if (typeof value === "string") return value.trim() === "" ? null : value.trim();
+  if (allowNumber && typeof value === "number" && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+/** A `colnect_ids` row: a stamp and its Colnect item-ID. */
+export function parseColnectIdRow(raw: string): ParsedImportRow<ColnectIdImportRow> {
+  const object = readRowObject(raw, "colnect_ids");
+  if (!object.ok) return object;
+  const ref = readStampRef(object.fields);
+  if ("reason" in ref) return fail(ref.reason);
+  if (absent(object.fields.colnectId)) {
+    return fail(
+      'The row has no "colnectId". A row sets or changes an ID; to take one off, use `set_stamp_colnect_id` with `clear` — nobody clears a catalogue\'s IDs from a file.'
+    );
+  }
+  const text = textOf(object.fields.colnectId, true);
+  if (text === null) return fail('"colnectId" must be the Colnect item-ID as text or a number, such as "1133075".');
+  try {
+    return { ok: true, row: { ...ref, colnectId: parseAgentColnectId(text, "colnectId") } };
+  } catch (err) {
+    if (isApiError(err)) return fail(err.message);
+    throw err;
+  }
+}
+
+/** A `catalog_numbers` row: a stamp and its number in each catalogue named. */
+export function parseCatalogNumbersRow(raw: string): ParsedImportRow<CatalogNumbersImportRow> {
+  const object = readRowObject(raw, "catalog_numbers");
+  if (!object.ok) return object;
+  const ref = readStampRef(object.fields);
+  if ("reason" in ref) return fail(ref.reason);
+  const value = object.fields.catalogNumbers;
+  const entries = Array.isArray(value) ? value.map((entry) => textOf(entry, false)) : null;
+  if (entries === null || entries.length === 0 || entries.some((entry) => entry === null)) {
+    return fail(
+      '"catalogNumbers" must be a list of the stamp\'s number in each catalogue to change, each written "catalogue: number" — ["Mi: 124a", "Fi: 456"]. A catalogue not named keeps its number.'
+    );
+  }
+  return { ok: true, row: { ...ref, entries: entries as string[] } };
+}
+
+/** A `prices` row: one cell of one edition, and the figure or the mark it holds. */
+export function parsePriceRow(raw: string): ParsedImportRow<PriceImportRow> {
+  const object = readRowObject(raw, "prices");
+  if (!object.ok) return object;
+  const { fields } = object;
+  const ref = readStampRef(fields);
+  if ("reason" in ref) return fail(ref.reason);
+
+  const edition = textOf(fields.edition, false);
+  if (edition === null) {
+    return fail('The row has no "edition". Name the edition the price is from, as `list_catalog_editions` does — "Michel Polen 2024" — or by its id.');
+  }
+  const condition = textOf(fields.condition, false);
+  if (condition === null) return fail('The row has no "condition". Name it by name, abbreviation or id, such as "MNH".');
+
+  const optionalText = (name: "certificate" | "format" | "currency"): string | null | { reason: string } => {
+    if (absent(fields[name])) return null;
+    const text = textOf(fields[name], false);
+    return text === null ? { reason: `"${name}" must be text; leave it out where the row has none.` } : text;
+  };
+  const certificate = optionalText("certificate");
+  if (certificate !== null && typeof certificate === "object") return fail(certificate.reason);
+  const format = optionalText("format");
+  if (format !== null && typeof format === "object") return fail(format.reason);
+  const currency = optionalText("currency");
+  if (currency !== null && typeof currency === "object") return fail(currency.reason);
+
+  const hasAmount = !absent(fields.amount);
+  const hasMark = !absent(fields.mark);
+  if (hasAmount === hasMark) {
+    return fail(
+      'Send exactly one of "amount" — the figure, such as "12.50" — and "mark": "nonexistent" where the catalogue prints — and "undeterminable" where it prints ?. A row records a price; to empty a cell, use `clear_catalog_prices`.'
+    );
+  }
+  let price: ReturnType<typeof parseCellPrice>;
+  if (hasMark) {
+    if (!isCatalogPriceMark(fields.mark)) {
+      return fail('"mark" must be "nonexistent" (the catalogue prints —) or "undeterminable" (it prints ?).');
+    }
+    price = { ok: true, amount: fields.mark, text: fields.mark };
+  } else {
+    const text = textOf(fields.amount, true);
+    if (text === null) return fail('"amount" must be a figure of zero or more, as text or a number, such as "12.50".');
+    price = parseCellPrice(text);
+    if (!price.ok) return fail(price.reason);
+  }
+
+  if (!absent(fields.unsettled) && typeof fields.unsettled !== "boolean") {
+    return fail('"unsettled" must be true or false; leave it out for a stamp\'s own price.');
+  }
+  return {
+    ok: true,
+    row: {
+      ...ref,
+      edition,
+      condition,
+      certificate,
+      format,
+      amount: price.amount,
+      text: price.text,
+      currency,
+      unsettled: fields.unsettled === true,
+    },
+  };
+}
+
+// -- Sentences ----------------------------------------------------------------------------------
+
+/** A row naming a target an earlier row of the file already named — the batch tools' own rule. */
+export function importTargetNamedTwice(what: "stamp" | "cell", earlierLine: number): string {
+  return `It names the same ${what} as line ${earlierLine}, which was read first. Send each ${what} once.`;
+}
+
+export function importStampUnknown(ref: ImportStampRef): string {
+  const named = ref.stampId !== null ? `id "${ref.stampId}"` : `short number st ${ref.stampNo}`;
+  return `No stamp with ${named} is in this collection. Take the id from a stamp row of \`export_catalogue\`, or find the stamp with \`search_collection\`.`;
+}
+
+export function importStampRefsDisagree(ref: ImportStampRef): string {
+  return `"stampId" and "stampNo" name two different stamps: st ${ref.stampNo} is not the stamp with id "${ref.stampId}". Send one of them.`;
+}
+
+/** A price row stating a currency its edition is not priced in. */
+export function importCurrencyMismatch(stated: string, edition: string, currency: string): string {
+  return `The row states ${stated}, and ${edition} is priced in ${currency}. A price is recorded in its edition's currency, so nothing is converted — send the figure in ${currency}, or leave "currency" out.`;
+}
+
+// -- How the rows of one file bear on each other ------------------------------------------------
+
+/** One `colnect_ids` row whose stamp and ID are known, for the walk. */
+export interface ColnectIdSimRow {
+  readonly line: number;
+  readonly stampId: string;
+  readonly colnectId: string;
+  /** The ID the stamp carries in the database now. */
+  readonly current: string | null;
+}
+
+/** Who holds an ID a row wants: a stamp in the database, or one an earlier line gave it to. */
+export interface ColnectIdSimHolder {
+  readonly stampId: string;
+  /** The line that gave the ID to this stamp; absent when the database already has it there. */
+  readonly line?: number;
+  /** A line further down the file that moves this stamp to another ID — which, put first, would
+   *  free the one wanted here. */
+  readonly laterLine?: number;
+}
+
+export interface ColnectIdSimVerdict {
+  readonly line: number;
+  readonly status: "write" | "unchanged" | "conflict";
+  readonly holders: readonly ColnectIdSimHolder[];
+}
+
+/**
+ * `set_stamp_colnect_ids` over the whole file, without writing: each row in the order of the file,
+ * against the IDs the database holds (`holdersInDb`: an ID → the stamps carrying it) as the earlier
+ * rows would have left them. An ID a stamp already carries is `unchanged`; one another stamp holds
+ * — still, or since an earlier line — is a `conflict`; anything else is a `write`, and a write moves
+ * the stamp off the ID it had, which a later row may then take.
+ *
+ * `rows` name each stamp once: the caller refuses a second row for a stamp before the walk.
+ */
+export function simulateColnectIdRows(
+  rows: readonly ColnectIdSimRow[],
+  holdersInDb: ReadonlyMap<string, readonly string[]>
+): ColnectIdSimVerdict[] {
+  // Every line that gives a stamp another ID than it has, so a conflict can say that a line
+  // further down would have freed the ID.
+  const rewrittenAt = new Map<string, number>();
+  for (const row of rows) {
+    if (row.current !== row.colnectId) rewrittenAt.set(row.stampId, row.line);
+  }
+  /** Stamps an earlier row gave a new ID — so the ID the database shows them with is no longer theirs. */
+  const rewritten = new Set<string>();
+  /** An ID an earlier row gave to a stamp. */
+  const takenBy = new Map<string, { stampId: string; line: number }>();
+  return rows.map((row) => {
+    if (row.current === row.colnectId) return { line: row.line, status: "unchanged", holders: [] };
+    const holders: ColnectIdSimHolder[] = (holdersInDb.get(row.colnectId) ?? [])
+      .filter((stampId) => stampId !== row.stampId && !rewritten.has(stampId))
+      .map((stampId) => {
+        const at = rewrittenAt.get(stampId);
+        return at !== undefined && at > row.line ? { stampId, laterLine: at } : { stampId };
+      });
+    const taken = takenBy.get(row.colnectId);
+    if (taken && taken.stampId !== row.stampId) holders.push(taken);
+    if (holders.length > 0) return { line: row.line, status: "conflict", holders };
+    rewritten.add(row.stampId);
+    takenBy.set(row.colnectId, { stampId: row.stampId, line: row.line });
+    return { line: row.line, status: "write", holders: [] };
+  });
+}
+
+/** The conflict's sentence: `set_stamp_colnect_id`'s own refusal, and the line that took the ID
+ *  where it was a line of this file. */
+export function colnectIdImportConflict(
+  colnectId: string,
+  holders: readonly ColnectIdSimHolder[],
+  describe: (stampId: string) => ColnectIdHolder
+): { reason: string; accepted: string[] } {
+  const refusal = colnectIdHeld(colnectId, holders.map((holder) => describe(holder.stampId)));
+  const lines = holders.flatMap((holder) => (holder.line !== undefined ? [holder.line] : []));
+  const later = holders.flatMap((holder) => (holder.laterLine !== undefined ? [holder.laterLine] : []));
+  const tail =
+    lines.length > 0
+      ? ` Line ${lines.join(" and line ")} of this file gives it to that stamp first.`
+      : later.length > 0
+        ? ` Line ${later.join(" and line ")} of this file moves that stamp to another ID, and rows are applied in the order of the file — put ${later.length === 1 ? "that line" : "those lines"} before this one.`
+        : "";
+  return { reason: `${refusal.message}${tail}`, accepted: [...(refusal.accepted ?? [])] };
+}
+
+/** One number a `catalog_numbers` row sends, with who holds that catalogue identity now. */
+export interface NumberSimCheck {
+  readonly catalogVendorId: string;
+  /** The identity the number would take on this stamp — catalogue, prefix and number as one key. */
+  readonly identityKey: string;
+  /** That identity as the collector reads it, `Mi·PL 200`. */
+  readonly label: string;
+  /** The other stamps the database has under that identity. */
+  readonly holders: readonly DuplicateHolder[];
+  /** Whether the number differs from the one the stamp has in this catalogue. */
+  readonly changed: boolean;
+}
+
+export interface NumberSimRow {
+  readonly line: number;
+  /** The row's stamp, as a later row's conflict would name it. */
+  readonly self: DuplicateHolder;
+  readonly checks: readonly NumberSimCheck[];
+}
+
+export interface NumberSimConflict {
+  readonly label: string;
+  readonly holders: readonly DuplicateHolder[];
+  /** Lines further down the file that renumber one of the holders — which, put first, would free
+   *  the number. */
+  readonly laterLines: readonly number[];
+}
+
+export interface NumberSimVerdict {
+  readonly line: number;
+  readonly status: "write" | "unchanged" | "conflict";
+  readonly conflicts: readonly NumberSimConflict[];
+}
+
+function movedKey(stampId: string, catalogVendorId: string): string {
+  return `${stampId}~${catalogVendorId}`;
+}
+
+/**
+ * `update_stamps` over the whole file, without writing: each row in the order of the file, its
+ * numbers checked against the catalogue identities the database holds as the earlier rows would
+ * have left them. A number another stamp has — still, or since an earlier line — is a `conflict`,
+ * **a number the stamp already has included**, which is the single call's rule; a row that changes
+ * nothing is `unchanged`; anything else is a `write`, and a write frees the numbers the stamp had,
+ * so a renumbering that runs down a series is written from its far end first.
+ *
+ * `rows` name each stamp once: the caller refuses a second row for a stamp before the walk.
+ */
+export function simulateCatalogNumberRows(rows: readonly NumberSimRow[]): NumberSimVerdict[] {
+  // Every line that renumbers a stamp in a catalogue, so a conflict can say that a line further
+  // down would have freed the number.
+  const renumberedAt = new Map<string, number>();
+  for (const row of rows) {
+    for (const check of row.checks) {
+      if (check.changed) renumberedAt.set(movedKey(row.self.stampId, check.catalogVendorId), row.line);
+    }
+  }
+  /** Stamps whose number in a catalogue an earlier row changed: the database's holder is stale. */
+  const moved = new Set<string>();
+  /** A catalogue identity an earlier row gave to a stamp. */
+  const taken = new Map<string, DuplicateHolder>();
+
+  return rows.map((row) => {
+    const conflicts: NumberSimConflict[] = [];
+    for (const check of row.checks) {
+      const holders = check.holders.filter((holder) => !moved.has(movedKey(holder.stampId, check.catalogVendorId)));
+      const earlier = taken.get(check.identityKey);
+      if (earlier && earlier.stampId !== row.self.stampId && !holders.some((holder) => holder.stampId === earlier.stampId)) {
+        holders.push(earlier);
+      }
+      if (holders.length === 0) continue;
+      const laterLines = holders.flatMap((holder) => {
+        const at = renumberedAt.get(movedKey(holder.stampId, check.catalogVendorId));
+        return at !== undefined && at > row.line ? [at] : [];
+      });
+      conflicts.push({ label: check.label, holders, laterLines });
+    }
+    if (conflicts.length > 0) return { line: row.line, status: "conflict", conflicts };
+    const changes = row.checks.filter((check) => check.changed);
+    if (changes.length === 0) return { line: row.line, status: "unchanged", conflicts: [] };
+    for (const check of changes) {
+      moved.add(movedKey(row.self.stampId, check.catalogVendorId));
+      taken.set(check.identityKey, row.self);
+    }
+    return { line: row.line, status: "write", conflicts: [] };
+  });
+}
+
+/** The conflict's sentence: `update_stamp`'s own refusal, and the lines that would free the number
+ *  if they came first. */
+export function catalogNumberImportConflict(conflicts: readonly NumberSimConflict[]): { reason: string; accepted: string[] } {
+  const refusal = duplicateCatalogNumbers(conflicts.map((conflict) => ({ label: conflict.label, stamps: conflict.holders })));
+  const later = [...new Set(conflicts.flatMap((conflict) => conflict.laterLines))].sort((a, b) => a - b);
+  const tail =
+    later.length > 0
+      ? ` Line ${later.join(" and line ")} of this file renumbers that stamp, and rows are applied in the order of the file — put ${later.length === 1 ? "that line" : "those lines"} before this one.`
+      : "";
+  return { reason: `${refusal.message}${tail}`, accepted: [...(refusal.accepted ?? [])] };
+}
+
+// -- What the apply reads back ------------------------------------------------------------------
+
+/** What a `colnect_ids` row writes, and the ID the stamp carried at the preview. */
+export interface ColnectIdPayload {
+  readonly stampId: string;
+  readonly colnectId: string;
+  readonly before: string | null;
+}
+
+/** What a `catalog_numbers` row writes, and the numbers its catalogues held at the preview. */
+export interface CatalogNumbersPayload {
+  readonly stampId: string;
+  /** The row's entries as sent — what `update_stamp`'s own rules are run over at the apply. */
+  readonly entries: readonly string[];
+  /** Each catalogue named: the number sent, and the one the stamp had at the preview. */
+  readonly numbers: readonly { readonly catalogVendorId: string; readonly number: string; readonly before: string | null }[];
+}
+
+/** What a `prices` row writes, and what the cell held at the preview. */
+export interface PricePayload {
+  readonly stampId: string;
+  readonly editionId: string;
+  readonly conditionId: string;
+  readonly certificateStatusId: string | null;
+  readonly formatId: string | null;
+  readonly unsettled: boolean;
+  /** The figure as it will be stored, or the mark's name — what the cell is compared against. */
+  readonly text: string;
+  /** What the cell held at the preview — a figure, a mark's name — or null when it held nothing. */
+  readonly before: string | null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isTextOrNull(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+/** A stored payload read back as its kind's, or null when it is not one — a row of another build. */
+export function readColnectIdPayload(value: unknown): ColnectIdPayload | null {
+  if (!isRecord(value)) return null;
+  const { stampId, colnectId, before } = value;
+  if (typeof stampId !== "string" || typeof colnectId !== "string" || !isTextOrNull(before)) return null;
+  return { stampId, colnectId, before };
+}
+
+export function readCatalogNumbersPayload(value: unknown): CatalogNumbersPayload | null {
+  if (!isRecord(value)) return null;
+  const { stampId, entries, numbers } = value;
+  if (typeof stampId !== "string" || !Array.isArray(entries) || !Array.isArray(numbers)) return null;
+  if (!entries.every((entry): entry is string => typeof entry === "string")) return null;
+  const read: CatalogNumbersPayload["numbers"][number][] = [];
+  for (const item of numbers) {
+    if (!isRecord(item)) return null;
+    const { catalogVendorId, number, before } = item;
+    if (typeof catalogVendorId !== "string" || typeof number !== "string" || !isTextOrNull(before)) return null;
+    read.push({ catalogVendorId, number, before });
+  }
+  return { stampId, entries, numbers: read };
+}
+
+export function readPricePayload(value: unknown): PricePayload | null {
+  if (!isRecord(value)) return null;
+  const { stampId, editionId, conditionId, certificateStatusId, formatId, unsettled, text, before } = value;
+  if (
+    typeof stampId !== "string" ||
+    typeof editionId !== "string" ||
+    typeof conditionId !== "string" ||
+    !isTextOrNull(certificateStatusId) ||
+    !isTextOrNull(formatId) ||
+    typeof unsettled !== "boolean" ||
+    typeof text !== "string" ||
+    !isTextOrNull(before)
+  ) {
+    return null;
+  }
+  return { stampId, editionId, conditionId, certificateStatusId, formatId, unsettled, text, before };
+}
+
+/** The amount a stored price text writes: a mark by its name, a figure as a number. */
+export function priceAmountOf(text: string): number | CatalogPriceMark {
+  return catalogPriceMarkOf(text) ?? Number(text);
+}
+
+/** What the apply does with a row, from what its target holds now. */
+export type ImportApplyStep = "write" | "unchanged" | "changed_since_preview";
+
+/**
+ * The rule every kind's apply follows (#3108). A target that already holds what the row asks for
+ * is `unchanged` — so a row whose write landed before its outcome was recorded is never written a
+ * second time. A target that holds neither that nor what the preview saw has been **changed since
+ * the preview**, and is left alone: the preview is what the collector agreed to, and it described
+ * another value. Only a target still as the preview saw it is written.
+ */
+export function importApplyStep(target: { readonly now: string | null; readonly before: string | null; readonly wanted: string }): ImportApplyStep {
+  if (target.now === target.wanted) return "unchanged";
+  return target.now === target.before ? "write" : "changed_since_preview";
+}
+
+/** {@link importApplyStep} over several values that are written together — a stamp's numbers in
+ *  several catalogues: unchanged when all are, changed when any is, written otherwise. */
+export function importApplySteps(
+  targets: readonly { readonly now: string | null; readonly before: string | null; readonly wanted: string }[]
+): ImportApplyStep {
+  if (targets.every((target) => target.now === target.wanted)) return "unchanged";
+  // A value already as wanted is no change to refuse: only one that is neither is.
+  return targets.every((target) => target.now === target.wanted || target.now === target.before)
+    ? "write"
+    : "changed_since_preview";
+}
+
+export function changedSincePreview(what: string, before: string | null, now: string | null): string {
+  const said = (value: string | null) => (value === null ? "nothing" : `"${value}"`);
+  return `${what} held ${said(before)} at the preview and holds ${said(now)} now, so the row was left alone. Preview a new import to decide on what is there now.`;
+}
+
+// -- What a row reads back as ---------------------------------------------------------------------
+
+/** A row as the preview leaves it, ready to store. */
+export interface ImportRowVerdict {
+  readonly line: number;
+  readonly status: ImportVerdict;
+  readonly reason?: string;
+  /** What the result file shows of the row beside its verdict. */
+  readonly detail: Record<string, unknown>;
+  /** What the apply writes — only on `write`. */
+  readonly payload?: ColnectIdPayload | CatalogNumbersPayload | PricePayload;
+}
+
+/** A row of an import as it is stored. */
+export interface StoredImportRow {
+  readonly line: number;
+  readonly status: string | null;
+  readonly reason: string | null;
+  readonly detail: string | null;
+  readonly outcome: string | null;
+  readonly outcomeReason: string | null;
+}
+
+function storedDetail(detail: string | null): Record<string, unknown> {
+  if (detail === null) return {};
+  try {
+    const parsed: unknown = JSON.parse(detail);
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** One line of the result file: the row's line in the uploaded file, its verdict and reason, what
+ *  it would write and what was there, and — once applied — what the apply did. */
+export function importResultLine(row: StoredImportRow): string {
+  return `${JSON.stringify({
+    line: row.line,
+    status: row.status ?? "not_previewed",
+    ...(row.reason !== null ? { reason: row.reason } : {}),
+    ...storedDetail(row.detail),
+    ...(row.outcome !== null ? { outcome: row.outcome } : {}),
+    ...(row.outcomeReason !== null ? { outcomeReason: row.outcomeReason } : {}),
+  })}\n`;
+}
+
+export const IMPORT_RESULT_CONTENT_TYPE = "application/x-ndjson; charset=utf-8";
+
+/** The result file's name: when the file was fetched, to the minute, UTC. */
+export function importResultFileName(now: Date): string {
+  const stamp = now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+  return `import-result-${stamp}.jsonl`;
+}
+
+/** A row the preview would not write, as an answer lists it. */
+export interface ImportProblem {
+  readonly line: number;
+  readonly status: "refused" | "conflict";
+  readonly reason: string;
+  /** The ids the reason names — the stamps that hold the ID or the number. */
+  readonly accepted?: readonly string[];
+}
+
+export function importProblem(row: StoredImportRow): ImportProblem {
+  const accepted = storedDetail(row.detail).accepted;
+  return {
+    line: row.line,
+    status: row.status === "conflict" ? "conflict" : "refused",
+    reason: row.reason ?? "",
+    ...(Array.isArray(accepted) && accepted.length > 0 ? { accepted: accepted.filter((id): id is string => typeof id === "string") } : {}),
+  };
+}
+
+/** A row the apply did not write, as an answer lists it. */
+export interface ImportApplyProblem {
+  readonly line: number;
+  readonly outcome: "changed_since_preview" | "refused";
+  readonly reason: string;
+}
+
+export function importApplyProblem(row: StoredImportRow): ImportApplyProblem {
+  return {
+    line: row.line,
+    outcome: row.outcome === "changed_since_preview" ? "changed_since_preview" : "refused",
+    reason: row.outcomeReason ?? "",
+  };
+}
+
+// -- What the operations answer -------------------------------------------------------------------
+
+/** What `create_import` answers. */
+export interface AgentImportCreated {
+  readonly importId: string;
+  readonly kind: ImportKind;
+  /** Where the file is sent — once, within a quarter of an hour. */
+  readonly uploadUrl: string;
+  readonly uploadExpiresAt: string;
+  readonly maxRows: number;
+  readonly maxBytes: number;
+  /** One row, as the file writes it. */
+  readonly rowExample: string;
+}
+
+/** What `preview_import` answers. */
+export interface AgentImportPreview {
+  readonly importId: string;
+  readonly kind: ImportKind;
+  /** How many rows the file carried — the four counts add up to it. */
+  readonly rows: number;
+  readonly write: number;
+  readonly unchanged: number;
+  readonly refused: number;
+  readonly conflicts: number;
+  /** How many rows are refused or in conflict; `problems` lists the first of them. */
+  readonly problemCount: number;
+  readonly problems: readonly ImportProblem[];
+  /** Every row with its verdict, as a file — once, within a quarter of an hour. */
+  readonly resultUrl: string;
+  readonly resultExpiresAt: string;
+}
+
+/** What `apply_import` answers. */
+export interface AgentImportApply {
+  readonly importId: string;
+  readonly kind: ImportKind;
+  /** False while rows are still waiting: call `apply_import` again to go on. */
+  readonly complete: boolean;
+  readonly written: number;
+  /** Rows whose target already held the value when the apply reached them. */
+  readonly unchanged: number;
+  readonly changedSincePreview: number;
+  readonly refused: number;
+  /** Rows the preview meant to write that no apply has reached yet. */
+  readonly remaining: number;
+  readonly problemCount: number;
+  readonly problems: readonly ImportApplyProblem[];
+  readonly resultUrl: string;
+  readonly resultExpiresAt: string;
+}
+
+/** The link spec of an import's two links: which import the file belongs to. */
+export interface ImportLinkSpec {
+  readonly importId: string;
+}
+
+export function readImportLinkSpec(value: unknown): ImportLinkSpec | null {
+  if (!isRecord(value) || typeof value.importId !== "string" || value.importId === "") return null;
+  return { importId: value.importId };
+}
+
+/** What the upload answers once the file is in. */
+export interface ImportUploadAnswer {
+  readonly importId: string;
+  readonly kind: string;
+  readonly rows: number;
+  readonly next: string;
+}
+
+export function importUploadAnswer(importId: string, kind: string, rows: number): ImportUploadAnswer {
+  return { importId, kind, rows, next: "Call `preview_import` with this importId." };
+}
+
+/** How many rows carry each of `statuses`, every one stated — a zero is a count too. */
+export function countImportRows<S extends string>(
+  counts: readonly { readonly value: string | null; readonly count: number }[],
+  statuses: readonly S[]
+): Record<S, number> {
+  const out = Object.fromEntries(statuses.map((status) => [status, 0])) as Record<S, number>;
+  for (const { value, count } of counts) {
+    if (value !== null && value in out) out[value as S] += count;
+  }
+  return out;
+}

@@ -418,6 +418,49 @@ async function resolveCellStamps(
   return out;
 }
 
+/** Why a cell sent as `unsettled` is refused on a stamp that takes no unsettled price (#2873). */
+export const UNSETTLED_NEEDS_MAIN_TYPE =
+  "Only an umbrella that can also be the main type takes an unsettled price, and this stamp is not one. Turn it on with `update_stamp`'s `can_be_main_type`, or send the cell without `unsettled`.";
+
+/** The stamps among `stampIds` that take an unsettled price: umbrellas that can also be the main
+ *  type (#2873). */
+export async function mainTypeUmbrellaIds(context: OperationContext, stampIds: readonly string[]): Promise<Set<string>> {
+  if (stampIds.length === 0) return new Set();
+  const flags = await prisma.stamp.findMany({
+    where: { id: { in: [...stampIds] }, collectionId: context.collectionId, canBeMainType: true },
+    select: { id: true, ...VARIANT_FLAG_SELECT, variants: { select: VARIANT_FLAG_SELECT } },
+  });
+  return new Set(flags.filter((stamp) => isUnknownVariantStamp(stamp)).map((stamp) => stamp.id));
+}
+
+/** One cell as a write names it, every axis resolved. */
+export interface CatalogPriceCellWrite {
+  readonly stampId: string;
+  readonly catalogEditionId: string;
+  readonly conditionId: string;
+  readonly certificateStatusId: string | null;
+  readonly formatId: string | null;
+  /** The umbrella's unsettled price rather than its own (#2873). */
+  readonly unsettled: boolean;
+  /** A figure, a mark, or null to empty the cell. */
+  readonly amount: number | CatalogPriceMark | null;
+}
+
+/**
+ * One cell saved through the grid's own write — `set_catalog_prices`' write, and a `prices` row's
+ * of a file import (#3108). An unsettled price is a cell of the umbrella's unsettled row (#2873).
+ */
+export async function saveCatalogPriceCell(context: OperationContext, cell: CatalogPriceCellWrite): Promise<void> {
+  await setVariantCatalogPrice(context.ownerId, {
+    stampId: cell.unsettled ? unsettledRowId(cell.stampId) : cell.stampId,
+    catalogEditionId: cell.catalogEditionId,
+    conditionId: cell.conditionId,
+    certificateStatusId: cell.certificateStatusId,
+    formatId: cell.formatId,
+    amount: cell.amount,
+  });
+}
+
 /** A vocabulary refusal's sentence, for a cell — the call's refusals become the cell's reason. */
 function reasonOf(err: unknown): string {
   if (isApiError(err)) {
@@ -525,8 +568,7 @@ async function writeCells(context: OperationContext, params: ParsedParams, mode:
         entry,
         outcome: "refused",
         ...named,
-        reason:
-          "Only an umbrella that can also be the main type takes an unsettled price, and this stamp is not one. Turn it on with `update_stamp`'s `can_be_main_type`, or send the cell without `unsettled`.",
+        reason: UNSETTLED_NEEDS_MAIN_TYPE,
       });
       continue;
     }
@@ -544,13 +586,13 @@ async function writeCells(context: OperationContext, params: ParsedParams, mode:
       continue;
     }
     try {
-      // The grid's own write: an unsettled price is a cell of the umbrella's unsettled row (#2873).
-      await setVariantCatalogPrice(context.ownerId, {
-        stampId: unsettled ? unsettledRowId(cell.stampId) : cell.stampId,
+      await saveCatalogPriceCell(context, {
+        stampId: cell.stampId,
         catalogEditionId: editionSource.id,
         conditionId: cell.conditionId,
         certificateStatusId: cell.certificateStatusId,
         formatId: cell.formatId,
+        unsettled,
         amount: cell.amount?.value ?? null,
       });
     } catch {

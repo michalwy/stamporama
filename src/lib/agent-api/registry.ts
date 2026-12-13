@@ -266,6 +266,7 @@ import {
   updateChecklistsOperation,
 } from "./operations/checklists";
 import { exportCatalogueOperation } from "./operations/catalogue-export";
+import { applyImportOperation, createImportOperation, previewImportOperation } from "./operations/imports";
 import {
   applyStampSizeOperation,
   createSizePresetOperation,
@@ -495,6 +496,10 @@ export const OPERATIONS: readonly Operation[] = [
   deleteChecklistOperation,
   // A part of the catalogue as a file behind a one-time link (#3107).
   exportCatalogueOperation,
+  // Thousands of changes sent as a file, previewed and then applied (#3108).
+  createImportOperation,
+  previewImportOperation,
+  applyImportOperation,
   listSizePresetsOperation,
   getStampSizeOperation,
   createSizePresetOperation,

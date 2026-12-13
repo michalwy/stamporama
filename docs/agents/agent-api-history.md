@@ -4291,3 +4291,105 @@ the method. A GET that mints a credential is one a retry or a cache may repeat; 
 `writes: true` to match the method would have refused the `read` token the owner said is enough.
 What it writes is the link's own row, which is no part of the collection.
 
+
+## Thousands of changes as a file (#3108)
+
+**Asked for by the owner on 2026-12-12**, in the same note as the export (#3107), as its other half:
+*send thousands of changes as a file*. `create_import(kind)` answers an `importId` and a link a
+JSONL file is uploaded to; `preview_import` answers what would be written, what is unchanged, what
+is refused and what conflicts, with the first fifty problems and a link to the full result, and
+writes nothing; `apply_import` writes what the preview showed, and repeated does not write twice.
+The kinds, each **on the rules of the tool that exists**: `colnect_ids` (`set_stamp_colnect_ids`),
+`catalog_numbers` (`update_stamps`), `prices` (`set_catalog_prices`), and later `issues`,
+`checklists`, `translations` (#3109, #3110). One refused row does not stop the others; a row
+changed between the preview and the apply is rejected, **not overwritten**; about ten thousand rows
+a file; a `revert_import` perhaps later (#3111). The upload link is ADR-0086's, and needs
+`read_write`.
+
+**The readings taken where the note did not say** (each recorded under *Decisions taken without the
+owner* in the pull request):
+
+- **A row names its stamp by `stampId` or `stampNo`, never by a catalogue number.** A number is
+  what a `catalog_numbers` row changes, an area and a prefix away from naming one stamp, and the
+  program that wrote the file read the ids out of an export an hour before. Both may be sent, and
+  must then name the same stamp.
+- **An unknown field refuses the row.** A program that misspells `unsettled` or `certificate` must
+  not have its price written to another cell because the field read as absent. `kind` alone is read
+  past, so a price row of `export_catalogue` goes back in exactly as it came out.
+- **No row clears anything.** The note's rows carry values. Taking a Colnect ID, a catalogue number
+  or a price *off* thousands of stamps from a file is a different act with a different risk, and
+  each tool already does it a few at a time, where the answer names what was removed.
+- **A `catalog_numbers` row carries catalogue numbers and nothing else of `update_stamps`.** The
+  kind is named for them; names, dates and attributes by file are not what was asked for. The
+  entries are `update_stamp`'s own `"catalogue: number"`, read by its own reader — only the
+  catalogues named change.
+- **A `prices` row is the export's price row**: `edition`, `condition`, optional `certificate` and
+  `format`, `amount` or `mark`, optional `unsettled`. `set_catalog_prices` takes one edition and one
+  currency a call; a file takes them a row, because an export of every edition writes them a row. A
+  `currency` on a row is checked against the edition's and never converts anything.
+- **A stamp — or a price cell — named twice: the later row is refused.** Two rows for one target
+  are two answers to one question, and guessing which was meant is how a file overwrites itself.
+- **`conflict` is a collision with another stamp; `refused` is a row that is wrong in itself.** The
+  note counts them apart and so does the collector: a refused row is fixed in the file, a conflict
+  is settled in the catalogue (or by the order of the file). Prices cannot conflict.
+- **The file is walked in order, and a later row sees what an earlier one wrote.** A run renumbered
+  by one is a file in which every row's new number is its neighbour's old one. Judged against the
+  database alone, every row but one conflicts; judged as a set, the apply would need to find an
+  order or write through a temporary value — which `update_stamps` does not do. So the preview
+  simulates exactly what the apply does, row after row (`simulateCatalogNumberRows`,
+  `simulateColnectIdRows`): written from its far end the run is all `write`, written from its near
+  end each row conflicts with the next, and the reason says which line to move first. The same walk
+  lets a Colnect ID move from one stamp to another in two rows.
+- **The preview is a write operation.** It changes nothing of the catalogue, and it rewrites the
+  import's own rows with their verdicts; a `read` token starting an import it can never apply is
+  no use, so all three declare `writes: true`.
+- **A preview may be repeated until an apply starts**, and judges afresh — the answer to
+  `changed_since_preview` is to preview again, not to force.
+- **Limits**: ten thousand rows, four megabytes, two thousand characters a line. A file over any of
+  them is refused whole, with the link left good.
+- **Unapplied imports are deleted a week after they were made**, when the next import is created.
+  Applied ones are kept with their rows: each `write` row holds what its target held before, which
+  is what a `revert_import` would read (#3111, whose open questions — how long, and may a revert
+  delete — are the owner's).
+
+**Why the rows are judged at the preview and stored with what they saw.** *Writes what the preview
+showed* and *a row changed since is rejected, not overwritten* are the same requirement read from
+two sides: the apply must write the previewed rows and nothing judged anew, and must notice when
+the ground moved. So the preview stores, with every row it means to write, the resolved value and
+what the target held (`before`); the apply reads the target again and takes one of three steps
+(`importApplyStep`): already as wanted — `unchanged`; not what the preview saw —
+`changed_since_preview`, left alone; else the tool's own write. The write is the tool's
+(`writeStampColnectId`, `writeStampCatalogNumbers`, `saveCatalogPriceCell`) and checks its own
+rules again inside its own transaction, so a Colnect ID or a number another stamp took in between
+is the tool's refusal, answered on that row. The preview decides which rows are tried; it never
+decides that a write is allowed.
+
+**Why an outcome per row, and an apply in parts.** Ten thousand writes through the tools' own
+transactions do not fit one HTTP call a client will wait for. The apply works for about twenty
+seconds, records an outcome on each row as it goes, and answers `complete: false` with what
+remains; the next call takes the next rows that have none. That record is also what makes a
+repeated apply write nothing — there is no second mechanism for idempotence. A lease on the import
+(`busyUntil`, set and checked in one `UPDATE`, two minutes) keeps two calls from walking the same
+rows; a call that died lets go when its lease runs out. If the process stops between a write and
+its outcome, the next call finds the target already as wanted and records `unchanged` — the count
+is one short of `written`, and nothing is written twice.
+
+**Why the upload link is claimed with the rows.** A download is claimed before anything is read
+(ADR-0086). An upload claimed first would spend the link on a file that was truncated, the wrong
+file, or a form upload — and the agent would have to start a new import to try again. So the route
+looks at the link without claiming it (`peekAgentFileLink`), reads and bounds the body, and claims
+the link in the transaction that stores the rows and moves the import to `uploaded`
+(`storeAgentImportUpload`): the link is spent exactly when the import has its file, and of two
+uploads racing on one link the database stores one. The same look is what lets a request made the
+wrong way round — a `GET` on an upload link — be told so with the link untouched.
+
+**Why rows and not the file.** The uploaded file is stored as one row a line, with the line's
+number as an editor counts it, and not as one text: every string written through the Prisma client
+is trimmed (`prisma-text-trim.ts`), which would drop a leading blank line and move every line
+number the problems are reported by.
+
+**Measured, on a development machine against the test database** (2026-12-12, not the live
+instance): a file of 10,000 rows uploads in about half a second and previews in one to two
+seconds for each kind; the apply writes roughly 90 Colnect IDs, 50 catalogue numbers or 130 prices
+a second — a stamp's number is the slowest because `update_stamps`' duplicate check runs for each —
+so 10,000 rows are four to ten calls of `apply_import`.

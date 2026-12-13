@@ -253,6 +253,7 @@ model Collection {
   oauthGrants OAuthGrant[]
   oauthGrantCollections OAuthGrantCollection[]
   agentFileLinks AgentFileLink[]
+  agentImports   AgentImport[]
   assistantRegistrationCodes AssistantRegistrationCode[]
   allegroConnection AllegroConnection?
   allegroSyncState  AllegroSyncState?
@@ -9049,6 +9050,67 @@ model AgentFileLink {
   @@index([collectionId])
   @@index([expiresAt])
   @@map("agent_file_link")
+}
+
+// A file of changes an assistant uploads, previews and applies (#3108) — thousands of Colnect IDs,
+// catalogue numbers or catalogue prices that have no business passing through the model a hundred
+// at a time. `create_import` makes this row and a one-time link (#3107) to upload a JSONL file to;
+// `preview_import` judges every row and writes nothing else; `apply_import` writes what the preview
+// meant to write.
+//
+// `status` walks one way: `awaiting_upload` → `uploaded` → `previewed` → `applying` → `applied`. A
+// preview or an apply holds the import through `busyUntil`, so two calls never work on it at once
+// and a call that died lets go by itself. An import never applied is swept a week after it was
+// made; one that was applied — in whole or in part — is kept, because its rows are the record of
+// what was written over.
+model AgentImport {
+  id           String    @id @default(cuid())
+  collectionId String
+  /** What the rows change — `IMPORT_KINDS` in `agent-api/imports.ts`. */
+  kind         String
+  status       String    @default("awaiting_upload")
+  /** How many rows the uploaded file carried. */
+  rowCount     Int       @default(0)
+  busyUntil    DateTime?
+  uploadedAt   DateTime?
+  previewedAt  DateTime?
+  appliedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  collection Collection       @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  rows       AgentImportRow[]
+
+  @@index([collectionId])
+  @@index([createdAt])
+  @@map("agent_import")
+}
+
+// One line of an import's file (#3108), kept by its line number so every answer can point back
+// into the file the assistant wrote.
+//
+// `status` is the preview's verdict — `write`, `unchanged`, `refused` or `conflict` — and null
+// until there is one. `payload` is what the apply writes **and what the target held when the
+// preview read it**, resolved to ids, as JSON text: the apply compares the target against it and
+// leaves a row alone whose target has changed since. `outcome` is what the apply did with the row —
+// `written`, `unchanged`, `changed_since_preview` or `refused` — and is what makes a second apply
+// write nothing. `detail` is the row as the result file shows it, as JSON text.
+model AgentImportRow {
+  importId      String
+  /** The row's line in the uploaded file, counted from 1. */
+  line          Int
+  /** The line as it was uploaded. */
+  raw           String
+  status        String?
+  reason        String?
+  detail        String?
+  payload       String?
+  outcome       String?
+  outcomeReason String?
+
+  import AgentImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@id([importId, line])
+  @@map("agent_import_row")
 }
 
 // What an administrator has set for the whole instance (#2719) — one row, id "instance", made the

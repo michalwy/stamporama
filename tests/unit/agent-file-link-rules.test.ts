@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import {
+  AGENT_FILE_LINK_DIRECTION,
   AGENT_FILE_LINK_KEY_BYTES,
   AGENT_FILE_LINK_PURPOSES,
   AGENT_FILE_LINK_REFUSALS,
@@ -10,6 +11,7 @@ import {
   agentFileLinkPath,
   agentFileLinkRefusal,
   agentFileLinkUrl,
+  agentFileLinkWrongDirection,
   isAgentFileLinkKey,
   isAgentFileLinkPurpose,
 } from "../../src/lib/agent-file-link-rules";
@@ -82,9 +84,29 @@ describe("why a key opened nothing", () => {
 
 describe("a file link's purpose", () => {
   it("is one of a closed set", () => {
-    assert.deepEqual([...AGENT_FILE_LINK_PURPOSES], ["catalogue_export"]);
+    assert.deepEqual([...AGENT_FILE_LINK_PURPOSES], ["catalogue_export", "import_upload", "import_result"]);
     assert.equal(isAgentFileLinkPurpose("catalogue_export"), true);
+    assert.equal(isAgentFileLinkPurpose("import_upload"), true);
     assert.equal(isAgentFileLinkPurpose("anything_else"), false);
     assert.equal(isAgentFileLinkPurpose(null), false);
+  });
+
+  it("moves a file one way: only an import's upload link takes one (#3108)", () => {
+    assert.deepEqual(AGENT_FILE_LINK_DIRECTION, {
+      catalogue_export: "download",
+      import_upload: "upload",
+      import_result: "download",
+    });
+  });
+
+  it("tells a request made the wrong way round which way the link works, and that it still does", () => {
+    const sentToDownload = agentFileLinkWrongDirection("catalogue_export");
+    assert.equal(sentToDownload.status, 405);
+    assert.equal(sentToDownload.allow, "GET");
+    assert.match(sentToDownload.message, /fetch it with a GET/);
+    const fetchedUpload = agentFileLinkWrongDirection("import_upload");
+    assert.equal(fetchedUpload.allow, "PUT, POST");
+    assert.match(fetchedUpload.message, /curl -T/);
+    for (const wrong of [sentToDownload, fetchedUpload]) assert.match(wrong.message, /still good/);
   });
 });

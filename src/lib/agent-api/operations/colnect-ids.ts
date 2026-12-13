@@ -77,8 +77,9 @@ async function writeColnectId(context: OperationContext, params: ParsedParams): 
   return writeStampColnectId(context, stampId, colnectId);
 }
 
-/** One stamp's ID set, changed or — with null — cleared, on `set_stamp_colnect_id`'s rules. */
-async function writeStampColnectId(
+/** One stamp's ID set, changed or — with null — cleared, on `set_stamp_colnect_id`'s rules. Also
+ *  the write a `colnect_ids` row of a file import makes (#3108). */
+export async function writeStampColnectId(
   context: OperationContext,
   stampId: string,
   colnectId: string | null
