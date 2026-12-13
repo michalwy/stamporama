@@ -1,0 +1,805 @@
+import "server-only";
+import { prisma } from "./db";
+import { anyHeldCopiesWhere } from "./copy-counts";
+import { asChecklistKind, type ChecklistKind } from "./checklist-kind";
+import { loadVariantChains } from "./checklist-variant-rollup";
+import type { VariantChain } from "./checklist-completeness-rules";
+import { ladderSteps, type LadderStep } from "./collecting-goal-certificate-rules";
+import {
+  judgeCopy,
+  positionStatus,
+  type CopyJudgement,
+  type GoalStandard,
+  type PositionStatus,
+} from "./collecting-goal-judging-rules";
+import {
+  goalPositions,
+  positionsAnswered,
+  type CountedChecklist,
+} from "./collecting-goal-position-rules";
+import {
+  checklistKindsFor,
+  resolveGoalScope,
+  scopeAreaIds,
+  scopeChecklistKinds,
+  type ResolvedGoalScope,
+  type ScopeStamp,
+} from "./collecting-goal-scope-rules";
+import { GOAL_SELECT, goalLadderRows, goalScope } from "./collecting-goals";
+import { presetRanking } from "./condition-presets";
+import { COUNTING_CHECKLIST_MEMBER, COUNTS_TOWARDS_SERIES_STAMP } from "./issue-format-series";
+import { buildDescendantMap, getCollectionBaseCurrency, safeRateMap } from "./pricing";
+import { closeMootReplacements } from "./replacements";
+import { getBulkQuickCatalogPriceContext } from "./stamps";
+
+// What the collecting goals say about stamps and copies (#3124; ADR-0087 §5–§8) — the reads. Nothing
+// here is stored: every answer is worked out from the goals as they stand, the checklists as they
+// stand and the copies as they are held, so an edit to any of them shows on the next read.
+//
+// **Batched over the stamps asked for, never a query per stamp.** A read costs a fixed handful of
+// queries whatever it is asked about: the goals, the area tree, the variant chains (one per level of
+// the tree, `loadVariantChains`), the memberships along them, the stamps' areas and years, the
+// copies, and the catalogue values.
+//
+// Three rules hold in every read:
+//
+// - **A position is counted as Completeness counts it** (#661): a checklist is asked with its whole
+//   counting membership (`COUNTING_CHECKLIST_MEMBER`), the nearest member along the copy's variant
+//   chain is the one filled (`satisfiedMember`), and only then is the goal asked whether that
+//   checklist counts for that stamp.
+// - **The per-browser *Show specialised checklists* switch is never read.** A goal counts by the
+//   kinds stored on it and on its lines.
+// - **Goals neither read nor write wants.**
+
+async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
+  const col = await prisma.collection.findUnique({
+    where: { id: collectionId },
+    select: { ownerId: true },
+  });
+  if (!col || col.ownerId !== ownerId) {
+    throw new Error("Collection not found or access denied.");
+  }
+}
+
+// ── The goals, as the reads use them ─────────────────────────────────────────
+
+/** A goal with everything the rules read, resolved once for a whole read. */
+export interface LoadedGoal {
+  id: string;
+  name: string;
+  paused: boolean;
+  /** The preset the goal names, or null for *collected, no condition preference*. */
+  preset: { id: string; name: string } | null;
+  /** The certificate ladder, lowest threshold first — what a screen writes out. */
+  ladder: LadderStep[];
+  /** The scope with each line's area expanded to its subtree. */
+  scope: ResolvedGoalScope;
+  /** What a copy is judged against. */
+  standard: GoalStandard;
+}
+
+const LOADED_GOAL_SELECT = {
+  ...GOAL_SELECT,
+  preset: {
+    select: {
+      id: true,
+      name: true,
+      goodEnoughRank: true,
+      entries: { select: { conditionId: true, rank: true } },
+    },
+  },
+} as const;
+
+/**
+ * The collection's goals in their own order, resolved against the area tree. Two queries.
+ *
+ * **Paused goals are left out unless asked for**: a paused goal says nothing on any screen but its
+ * own.
+ */
+async function loadGoals(
+  collectionId: string,
+  opts: { goalIds?: readonly string[]; includePaused?: boolean } = {}
+): Promise<LoadedGoal[]> {
+  const rows = await prisma.collectingGoal.findMany({
+    where: {
+      collectionId,
+      ...(opts.goalIds ? { id: { in: [...opts.goalIds] } } : {}),
+      ...(opts.includePaused ? {} : { paused: false }),
+    },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    select: LOADED_GOAL_SELECT,
+  });
+  if (rows.length === 0) return [];
+  const areas = await prisma.collectionArea.findMany({
+    where: { collectionId },
+    select: { id: true, parentId: true },
+  });
+  return rows.map((row) => {
+    const ladderRows = goalLadderRows(row);
+    return {
+      id: row.id,
+      name: row.name,
+      paused: row.paused,
+      preset: row.preset ? { id: row.preset.id, name: row.preset.name } : null,
+      ladder: ladderSteps(ladderRows),
+      scope: resolveGoalScope(goalScope(row), areas),
+      standard: {
+        preset: row.preset ? presetRanking(row.preset) : null,
+        ladder: ladderRows,
+      },
+    };
+  });
+}
+
+// ── Which positions a copy of a stamp answers ────────────────────────────────
+
+/** A stamp's place for the scope rules: every area it is linked to, and its own issued year. */
+async function loadScopeStamps(
+  collectionId: string,
+  stampIds: Iterable<string>
+): Promise<Map<string, ScopeStamp>> {
+  const ids = [...new Set(stampIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.stamp.findMany({
+    where: { collectionId, id: { in: ids } },
+    select: {
+      id: true,
+      issuedYear: true,
+      stampAreaLinks: { select: { collectionAreaId: true } },
+    },
+  });
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      { areaIds: r.stampAreaLinks.map((l) => l.collectionAreaId), issuedYear: r.issuedYear },
+    ])
+  );
+}
+
+const NOWHERE: ScopeStamp = { areaIds: [], issuedYear: null };
+
+/** The kinds of checklists that apply to each stamp in one goal, worked out once per stamp. */
+function kindsOfIn(goal: LoadedGoal, stamps: ReadonlyMap<string, ScopeStamp>) {
+  const memo = new Map<string, ChecklistKind[]>();
+  return (stampId: string): ChecklistKind[] => {
+    let kinds = memo.get(stampId);
+    if (!kinds) {
+      kinds = checklistKindsFor(goal.scope, stamps.get(stampId) ?? NOWHERE);
+      memo.set(stampId, kinds);
+    }
+    return kinds;
+  };
+}
+
+/** What the goals answer about the stamps asked: where a copy of each would count. */
+interface GoalAnswers {
+  /** The positions a copy on `stampId` answers in the goal, finest first; empty for none. */
+  positions(goalId: string, stampId: string): string[];
+  /** Whether the stamp itself is inside the goal's scope — whether or not anything names it. */
+  inScope(goalId: string, stampId: string): boolean;
+  /** The counted checklists that make `positionId` a position of the goal. */
+  checklistIds(goalId: string, positionId: string): string[];
+}
+
+const NO_ANSWERS: GoalAnswers = {
+  positions: () => [],
+  inScope: () => false,
+  checklistIds: () => [],
+};
+
+/**
+ * For every stamp asked and every goal given: the positions a copy of that stamp answers.
+ *
+ * The variant chains (one query per level), then two queries: the counting memberships of every
+ * stamp along the chains — **whole, not narrowed to the goal**, because which member a copy fills is
+ * the checklist's question before it is the goal's — and the areas and years of the stamps the
+ * scope has to be asked about.
+ */
+async function loadAnswers(
+  collectionId: string,
+  goals: readonly LoadedGoal[],
+  stampIds: Iterable<string>
+): Promise<GoalAnswers> {
+  const asked = [...new Set(stampIds)];
+  if (goals.length === 0 || asked.length === 0) return NO_ANSWERS;
+
+  const chains = await loadVariantChains(collectionId, asked);
+  const chainIds = new Set<string>();
+  for (const chain of chains.values()) for (const id of chain) chainIds.add(id);
+
+  const kinds = new Set<ChecklistKind>();
+  for (const goal of goals) for (const kind of scopeChecklistKinds(goal.scope)) kinds.add(kind);
+
+  const [memberships, stamps] = await Promise.all([
+    kinds.size === 0
+      ? []
+      : prisma.checklistStamp.findMany({
+          where: {
+            stampId: { in: [...chainIds] },
+            checklist: { collectionId, kind: { in: [...kinds] } },
+            ...COUNTING_CHECKLIST_MEMBER,
+          },
+          select: { checklistId: true, stampId: true, checklist: { select: { kind: true } } },
+        }),
+    loadScopeStamps(collectionId, chainIds),
+  ]);
+
+  // Each checklist with the members it has along the chains — all `satisfiedMember` can reach —
+  // and, per stamp, the checklists naming it, so a chain is asked only the checklists that could
+  // answer it rather than every checklist of the collection.
+  const checklists = new Map<string, { id: string; kind: ChecklistKind; members: Set<string> }>();
+  const naming = new Map<string, Set<string>>();
+  for (const m of memberships) {
+    let checklist = checklists.get(m.checklistId);
+    if (!checklist) {
+      checklist = { id: m.checklistId, kind: asChecklistKind(m.checklist.kind), members: new Set() };
+      checklists.set(m.checklistId, checklist);
+    }
+    checklist.members.add(m.stampId);
+    const of = naming.get(m.stampId);
+    if (of) of.add(m.checklistId);
+    else naming.set(m.stampId, new Set([m.checklistId]));
+  }
+
+  /** The checklists naming any stamp of a chain. */
+  const checklistsAlong = (chain: VariantChain): CountedChecklist[] => {
+    const ids = new Set<string>();
+    for (const stampId of chain) for (const id of naming.get(stampId) ?? []) ids.add(id);
+    return [...ids].map((id) => checklists.get(id)!);
+  };
+
+  const perGoal = new Map(
+    goals.map((goal) => [
+      goal.id,
+      { kindsOf: kindsOfIn(goal, stamps), positions: new Map<string, string[]>() },
+    ])
+  );
+
+  return {
+    positions(goalId, stampId) {
+      const goal = perGoal.get(goalId);
+      if (!goal) return [];
+      let answered = goal.positions.get(stampId);
+      if (!answered) {
+        const chain = chains.get(stampId) ?? [stampId];
+        answered = positionsAnswered(chain, checklistsAlong(chain), goal.kindsOf);
+        goal.positions.set(stampId, answered);
+      }
+      return answered;
+    },
+    inScope(goalId, stampId) {
+      return (perGoal.get(goalId)?.kindsOf(stampId).length ?? 0) > 0;
+    },
+    checklistIds(goalId, positionId) {
+      const goal = perGoal.get(goalId);
+      if (!goal) return [];
+      const kindsHere = goal.kindsOf(positionId);
+      return [...(naming.get(positionId) ?? [])].filter((id) =>
+        kindsHere.includes(checklists.get(id)!.kind)
+      );
+    },
+  };
+}
+
+// ── The value a threshold is compared with ───────────────────────────────────
+
+/** One stamp in one condition — what a threshold value is asked for. */
+export interface ThresholdSubject {
+  stampId: string;
+  conditionId: string;
+}
+
+/** The key a {@link getGoalThresholdValues} answer is filed under. */
+export function thresholdKey(stampId: string, conditionId: string): string {
+  return `${stampId}|${conditionId}`;
+}
+
+/**
+ * **The value a certificate threshold is compared with** (ADR-0087 §6), for many stamp × condition
+ * pairs at once: the catalogue value of the stamp in that condition, **without a certificate, as a
+ * single**, on the latest edition of the primary catalogue of the stamp's area, converted to the
+ * collection's base currency.
+ *
+ * It is read through `getBulkQuickCatalogPriceContext` — the bulk shape of the reader behind the
+ * *Set condition* step's catalogue value field (#593) — and is **not a second implementation**: the
+ * figure here is the figure that field shows for the same stamp and condition with no certificate
+ * chosen, in base currency. Value modifiers, the format and a copy's fault discount do not move it.
+ *
+ * Null is *no value*: no primary catalogue, nothing recorded in that condition, a mark saying the
+ * catalogue gives no price (#1615), or a rate that could not be had. It reads *requirement not
+ * checked* and is never taken for zero.
+ */
+export async function getGoalThresholdValues(
+  ownerId: string,
+  collectionId: string,
+  subjects: readonly ThresholdSubject[]
+): Promise<Map<string, number | null>> {
+  const values = new Map<string, number | null>();
+  const unique = new Map<string, ThresholdSubject>();
+  for (const s of subjects) unique.set(thresholdKey(s.stampId, s.conditionId), s);
+  if (unique.size === 0) return values;
+
+  const { catalogs, rows } = await getBulkQuickCatalogPriceContext(
+    ownerId,
+    [...unique.values()].map((s) => ({ ...s, certificateStatusId: null }))
+  );
+  const currencyOf = new Map(catalogs.map((c) => [c.catalogNameId, c.currency]));
+  const baseCurrency = await getCollectionBaseCurrency(collectionId);
+  const rates = await safeRateMap(collectionId, baseCurrency, [...currencyOf.values()]);
+
+  for (const key of unique.keys()) values.set(key, null);
+  for (const row of rows) {
+    const catalogNameId = row.primaryCatalogNameId;
+    const recorded = catalogNameId ? row.amounts[catalogNameId] : undefined;
+    const currency = catalogNameId ? currencyOf.get(catalogNameId) : undefined;
+    // A mark (`-`, `?`) is the catalogue saying it gives no price: no value.
+    if (!recorded || !currency || !/^\d+(\.\d+)?$/.test(recorded)) continue;
+    const rate = currency === baseCurrency ? 1 : (rates.get(currency) ?? null);
+    if (rate === null) continue;
+    values.set(
+      thresholdKey(row.stampId, row.conditionId),
+      Math.round(Number(recorded) * rate * 100) / 100
+    );
+  }
+  return values;
+}
+
+// ── The copies held for a position ───────────────────────────────────────────
+
+/** One copy held in the collection, as a goal judges it. */
+export interface GoalHeldCopy {
+  itemId: string;
+  itemNo: number;
+  /** The copy's own stamp — the position itself, or a variant under it. */
+  stampId: string;
+  conditionId: string | null;
+  certificateStatusId: string | null;
+  formatId: string | null;
+  /** `delivered`, or `to_sort` with *to collection* chosen. */
+  deliveryState: string;
+  keepThisOne: boolean;
+  /** An undecided one of several stamps of one variant tree (#1651): counted, never compared. */
+  candidateSet: boolean;
+  /** What a threshold is compared with for this copy; null is no value — or a goal with no ladder,
+   *  which asks for none. */
+  value: number | null;
+  /** How the copy stands in this goal. */
+  judgement: CopyJudgement;
+}
+
+const HELD_COPY_SELECT = {
+  id: true,
+  itemNo: true,
+  stampId: true,
+  conditionId: true,
+  certificateStatusId: true,
+  formatId: true,
+  deliveryState: true,
+  keepThisOne: true,
+  candidateTrees: true,
+} as const;
+
+interface HeldCopyRow {
+  id: string;
+  itemNo: number;
+  stampId: string;
+  conditionId: string | null;
+  certificateStatusId: string | null;
+  formatId: string | null;
+  deliveryState: string;
+  keepThisOne: boolean;
+  candidateTrees: number;
+}
+
+/**
+ * The copies a goal reads as **held in the collection** (ADR-0087 §8): counted copies only — the
+ * exclusions of `heldCopiesWhere`, so no piece, no copy sold, traded away or disposed of, none whose
+ * candidates span several variant trees — marked *In collection*, delivered or being sorted with
+ * *to collection* chosen, and **not already the old side of an open replacement pair**. A copy on
+ * its way is not here: it is listed by the *You hold* line and judged when it arrives.
+ *
+ * Oldest first (`itemNo`), which is the order a tie between copies of equal standing is broken in.
+ */
+async function loadHeldCopies(
+  collectionId: string,
+  stampIds: readonly string[] | null
+): Promise<HeldCopyRow[]> {
+  if (stampIds !== null && stampIds.length === 0) return [];
+  // A pair one of whose copies has left is closed before it is read — `replacements.ts`'s own
+  // convention — so a copy is not kept out by a pair that is already moot.
+  await closeMootReplacements(prisma, collectionId);
+  return prisma.item.findMany({
+    where: {
+      ...anyHeldCopiesWhere(collectionId),
+      ...(stampIds !== null ? { stampId: { in: [...stampIds] } } : {}),
+      inCollection: true,
+      deliveryState: { in: ["delivered", "to_sort"] },
+      replacedBy: { none: { status: "open" } },
+    },
+    orderBy: [{ itemNo: "asc" }],
+    select: HELD_COPY_SELECT,
+  });
+}
+
+/** One position of a goal with what is held for it. */
+export interface GoalPositionReading {
+  /** The position: a stamp a counted checklist names. */
+  stampId: string;
+  /** The counted checklists naming it — one position however many. */
+  checklistIds: string[];
+  /** *Missing*, *without the required certificate*, *below the line* or *fine*. */
+  status: PositionStatus;
+  /**
+   * Every held copy that answers the position, oldest first — those that do not count included (a
+   * condition off the preset's list), so a screen can say *not on this goal's list* rather than
+   * show nothing.
+   */
+  copies: GoalHeldCopy[];
+}
+
+/**
+ * The held copies filed under the positions they answer in each goal, judged against that goal.
+ * One catalogue-value read for all of them — and none when no goal has a ladder.
+ */
+async function fileCopies(
+  ownerId: string,
+  collectionId: string,
+  goals: readonly LoadedGoal[],
+  copies: readonly HeldCopyRow[],
+  answers: GoalAnswers,
+  /** Per goal, the positions wanted; null is every position the copies answer. */
+  wanted: ReadonlyMap<string, ReadonlySet<string>> | null
+): Promise<Map<string, Map<string, GoalHeldCopy[]>>> {
+  // Which copies any goal with a ladder will judge: only those need a value.
+  const subjects: ThresholdSubject[] = [];
+  for (const copy of copies) {
+    if (copy.conditionId === null) continue;
+    const judged = goals.some(
+      (goal) => goal.standard.ladder.length > 0 && answers.positions(goal.id, copy.stampId).length > 0
+    );
+    if (judged) subjects.push({ stampId: copy.stampId, conditionId: copy.conditionId });
+  }
+  const values = await getGoalThresholdValues(ownerId, collectionId, subjects);
+
+  const filed = new Map<string, Map<string, GoalHeldCopy[]>>();
+  for (const goal of goals) {
+    const byPosition = new Map<string, GoalHeldCopy[]>();
+    const wantedHere = wanted?.get(goal.id) ?? null;
+    for (const copy of copies) {
+      const positions = answers.positions(goal.id, copy.stampId);
+      if (positions.length === 0) continue;
+      const value =
+        goal.standard.ladder.length > 0 && copy.conditionId !== null
+          ? (values.get(thresholdKey(copy.stampId, copy.conditionId)) ?? null)
+          : null;
+      const candidateSet = copy.candidateTrees > 0;
+      const held: GoalHeldCopy = {
+        itemId: copy.id,
+        itemNo: copy.itemNo,
+        stampId: copy.stampId,
+        conditionId: copy.conditionId,
+        certificateStatusId: copy.certificateStatusId,
+        formatId: copy.formatId,
+        deliveryState: copy.deliveryState,
+        keepThisOne: copy.keepThisOne,
+        candidateSet,
+        value,
+        judgement: judgeCopy(goal.standard, { ...copy, value, candidateSet }),
+      };
+      for (const positionId of positions) {
+        if (wantedHere && !wantedHere.has(positionId)) continue;
+        const list = byPosition.get(positionId);
+        if (list) list.push(held);
+        else byPosition.set(positionId, [held]);
+      }
+    }
+    filed.set(goal.id, byPosition);
+  }
+  return filed;
+}
+
+function readPosition(
+  positionId: string,
+  checklistIds: string[],
+  copies: GoalHeldCopy[] | undefined
+): GoalPositionReading {
+  const held = copies ?? [];
+  return {
+    stampId: positionId,
+    checklistIds,
+    status: positionStatus(held.map((c) => c.judgement)),
+    copies: held,
+  };
+}
+
+// ── The goals that cover a stamp ─────────────────────────────────────────────
+
+/** How one goal covers one stamp. */
+export interface StampGoalCoverage {
+  goalId: string;
+  /** The stamp itself is inside the goal's scope. It may still have no position — a stamp no
+   *  counted checklist names is not *missing* (ADR-0031 §3). */
+  inScope: boolean;
+  /**
+   * The positions a copy of this stamp answers in the goal, **finest first** — the stamp itself
+   * where a counted checklist names it, and the stamp above it a variant fills. Empty when it
+   * answers none: the goal has nothing to say about a copy of it.
+   */
+  positionIds: string[];
+}
+
+/** The goals of a read, in their own order, and what each says of each stamp asked. */
+export interface GoalsCoveringStamps {
+  goals: LoadedGoal[];
+  /** Per stamp asked, the goals with something to say — the stamp is in scope, or a copy of it
+   *  answers a position. A stamp no goal reaches has an empty list. */
+  byStamp: Map<string, StampGoalCoverage[]>;
+}
+
+function coverageOf(
+  goals: readonly LoadedGoal[],
+  answers: GoalAnswers,
+  stampIds: readonly string[]
+): Map<string, StampGoalCoverage[]> {
+  const byStamp = new Map<string, StampGoalCoverage[]>();
+  for (const stampId of stampIds) {
+    const coverage: StampGoalCoverage[] = [];
+    for (const goal of goals) {
+      const positionIds = answers.positions(goal.id, stampId);
+      const inScope = answers.inScope(goal.id, stampId);
+      if (inScope || positionIds.length > 0) coverage.push({ goalId: goal.id, inScope, positionIds });
+    }
+    byStamp.set(stampId, coverage);
+  }
+  return byStamp;
+}
+
+/**
+ * **The goals that cover each of the stamps asked** — batched: the same handful of queries for one
+ * stamp or five hundred. Paused goals are left out unless asked for.
+ *
+ * With no goal defined this is one query and an empty answer, which is how a collection without
+ * goals stays exactly as it was.
+ */
+export async function getGoalsCoveringStamps(
+  ownerId: string,
+  collectionId: string,
+  stampIds: readonly string[],
+  opts: { includePaused?: boolean } = {}
+): Promise<GoalsCoveringStamps> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const asked = [...new Set(stampIds)];
+  const goals = await loadGoals(collectionId, opts);
+  const answers = await loadAnswers(collectionId, goals, asked);
+  return { goals, byStamp: coverageOf(goals, answers, asked) };
+}
+
+/** {@link GoalsCoveringStamps} with what is held for every position named in it. */
+export interface GoalStampReadings extends GoalsCoveringStamps {
+  /** Per goal, each position some stamp asked answers, with its status and held copies. */
+  positions: Map<string, Map<string, GoalPositionReading>>;
+}
+
+/**
+ * The goals that cover each stamp asked **and what is held for each position a copy of it would
+ * answer** — the whole of what a hint, a mark or a list row needs, for many stamps in one read.
+ *
+ * The copies read are those on the positions and on every stamp under them, since a copy of a
+ * variant fills the position above it; each is filed under the positions it answers — which is the
+ * goal's question, asked of the copy's own chain — and judged against that goal.
+ */
+export async function readGoalsForStamps(
+  ownerId: string,
+  collectionId: string,
+  stampIds: readonly string[],
+  opts: { includePaused?: boolean } = {}
+): Promise<GoalStampReadings> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const asked = [...new Set(stampIds)];
+  const goals = await loadGoals(collectionId, opts);
+  const answers = await loadAnswers(collectionId, goals, asked);
+  const byStamp = coverageOf(goals, answers, asked);
+
+  const wanted = new Map<string, Set<string>>(goals.map((g) => [g.id, new Set<string>()]));
+  const allPositions = new Set<string>();
+  for (const coverage of byStamp.values()) {
+    for (const c of coverage) {
+      for (const positionId of c.positionIds) {
+        wanted.get(c.goalId)!.add(positionId);
+        allPositions.add(positionId);
+      }
+    }
+  }
+  const positions = new Map<string, Map<string, GoalPositionReading>>();
+  if (allPositions.size === 0) {
+    for (const goal of goals) positions.set(goal.id, new Map());
+    return { goals, byStamp, positions };
+  }
+
+  const descendants = await buildDescendantMap(collectionId, allPositions);
+  const copyStampIds = new Set(allPositions);
+  for (const set of descendants.values()) for (const id of set) copyStampIds.add(id);
+  const copies = await loadHeldCopies(collectionId, [...copyStampIds]);
+  const copyAnswers = await loadAnswers(
+    collectionId,
+    goals,
+    copies.map((c) => c.stampId)
+  );
+  const filed = await fileCopies(ownerId, collectionId, goals, copies, copyAnswers, wanted);
+
+  for (const goal of goals) {
+    const readings = new Map<string, GoalPositionReading>();
+    for (const positionId of wanted.get(goal.id)!) {
+      readings.set(
+        positionId,
+        readPosition(
+          positionId,
+          answers.checklistIds(goal.id, positionId),
+          filed.get(goal.id)?.get(positionId)
+        )
+      );
+    }
+    positions.set(goal.id, readings);
+  }
+  return { goals, byStamp, positions };
+}
+
+// ── A goal's positions ───────────────────────────────────────────────────────
+
+async function loadOwnedGoal(ownerId: string, goalId: string): Promise<{ collectionId: string; goal: LoadedGoal }> {
+  const row = await prisma.collectingGoal.findUnique({
+    where: { id: goalId },
+    select: { collectionId: true },
+  });
+  if (!row) throw new Error("Collecting goal not found.");
+  await assertCollectionOwner(ownerId, row.collectionId);
+  const [goal] = await loadGoals(row.collectionId, { goalIds: [goalId], includePaused: true });
+  if (!goal) throw new Error("Collecting goal not found.");
+  return { collectionId: row.collectionId, goal };
+}
+
+/**
+ * The positions of one goal: every stamp inside its scope that a checklist of a kind applying to it
+ * names — each once, with the checklists naming it. One query, narrowed in the database to the
+ * areas the goal's lines reach; the years and the *except* lines are the rules' to apply.
+ */
+async function loadGoalPositions(
+  collectionId: string,
+  goal: LoadedGoal
+): Promise<Map<string, string[]>> {
+  const kinds = scopeChecklistKinds(goal.scope);
+  const areaIds = scopeAreaIds(goal.scope);
+  if (kinds.length === 0 || areaIds.length === 0) return new Map();
+
+  const memberships = await prisma.checklistStamp.findMany({
+    where: {
+      checklist: { collectionId, kind: { in: kinds } },
+      stamp: {
+        AND: [
+          COUNTS_TOWARDS_SERIES_STAMP,
+          { collectionId, stampAreaLinks: { some: { collectionAreaId: { in: areaIds } } } },
+        ],
+      },
+    },
+    select: {
+      checklistId: true,
+      stampId: true,
+      checklist: { select: { kind: true } },
+      stamp: {
+        select: { issuedYear: true, stampAreaLinks: { select: { collectionAreaId: true } } },
+      },
+    },
+    orderBy: [{ checklistId: "asc" }, { sortOrder: "asc" }, { stampId: "asc" }],
+  });
+
+  const stamps = new Map<string, ScopeStamp>();
+  const checklists = new Map<string, { id: string; kind: ChecklistKind; members: Set<string> }>();
+  for (const m of memberships) {
+    if (!stamps.has(m.stampId)) {
+      stamps.set(m.stampId, {
+        areaIds: m.stamp.stampAreaLinks.map((l) => l.collectionAreaId),
+        issuedYear: m.stamp.issuedYear,
+      });
+    }
+    let checklist = checklists.get(m.checklistId);
+    if (!checklist) {
+      checklist = { id: m.checklistId, kind: asChecklistKind(m.checklist.kind), members: new Set() };
+      checklists.set(m.checklistId, checklist);
+    }
+    checklist.members.add(m.stampId);
+  }
+  return goalPositions([...checklists.values()], kindsOfIn(goal, stamps));
+}
+
+/** One position of a goal: the stamp, and the counted checklists that name it. */
+export interface GoalPosition {
+  stampId: string;
+  checklistIds: string[];
+}
+
+/**
+ * **A goal's positions** — what it consists of. A paused goal answers too: its own screen shows it.
+ */
+export async function getGoalPositions(ownerId: string, goalId: string): Promise<GoalPosition[]> {
+  const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
+  const positions = await loadGoalPositions(collectionId, goal);
+  return [...positions].map(([stampId, checklistIds]) => ({ stampId, checklistIds }));
+}
+
+/** A goal with every one of its positions read. */
+export interface GoalReading {
+  goal: LoadedGoal;
+  positions: GoalPositionReading[];
+}
+
+/**
+ * **A whole goal read**: every position with its status and the copies held for it.
+ *
+ * It starts from the copies rather than from the positions — every copy held in the collection is
+ * asked which positions it answers — because the copies are bounded by what the collector holds
+ * while a goal may name tens of thousands of stamps, nearly all of them simply missing.
+ */
+export async function readGoal(ownerId: string, goalId: string): Promise<GoalReading> {
+  const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
+  const positions = await loadGoalPositions(collectionId, goal);
+  if (positions.size === 0) return { goal, positions: [] };
+
+  const copies = await loadHeldCopies(collectionId, null);
+  const answers = await loadAnswers(
+    collectionId,
+    [goal],
+    copies.map((c) => c.stampId)
+  );
+  const filed = await fileCopies(ownerId, collectionId, [goal], copies, answers, null);
+  const byPosition = filed.get(goal.id) ?? new Map<string, GoalHeldCopy[]>();
+  return {
+    goal,
+    positions: [...positions].map(([stampId, checklistIds]) =>
+      readPosition(stampId, checklistIds, byPosition.get(stampId))
+    ),
+  };
+}
+
+/**
+ * **The copies held for the positions asked**, in one goal: each position's status and its copies,
+ * judged. A stamp asked that is not a position of the goal is left out of the answer.
+ */
+export async function getHeldCopiesForPositions(
+  ownerId: string,
+  goalId: string,
+  positionIds: readonly string[]
+): Promise<Map<string, GoalPositionReading>> {
+  const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
+  const asked = [...new Set(positionIds)];
+  const readings = new Map<string, GoalPositionReading>();
+  if (asked.length === 0) return readings;
+
+  // A position is a stamp that answers for itself: a copy on it fills it through a counted
+  // checklist naming it.
+  const own = await loadAnswers(collectionId, [goal], asked);
+  const positions = asked.filter((id) => own.positions(goal.id, id)[0] === id);
+  if (positions.length === 0) return readings;
+
+  const descendants = await buildDescendantMap(collectionId, new Set(positions));
+  const copyStampIds = new Set(positions);
+  for (const set of descendants.values()) for (const id of set) copyStampIds.add(id);
+  const copies = await loadHeldCopies(collectionId, [...copyStampIds]);
+  const answers = await loadAnswers(
+    collectionId,
+    [goal],
+    copies.map((c) => c.stampId)
+  );
+  const wanted = new Map([[goal.id, new Set(positions)]]);
+  const filed = await fileCopies(ownerId, collectionId, [goal], copies, answers, wanted);
+  for (const positionId of positions) {
+    readings.set(
+      positionId,
+      readPosition(
+        positionId,
+        own.checklistIds(goal.id, positionId),
+        filed.get(goal.id)?.get(positionId)
+      )
+    );
+  }
+  return readings;
+}

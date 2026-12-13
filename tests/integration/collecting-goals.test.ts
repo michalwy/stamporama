@@ -1,0 +1,889 @@
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { prisma } from "../../src/lib/db";
+import {
+  ConditionPresetInUseError,
+  ConditionPresetNameTakenError,
+  createConditionPreset,
+  deleteConditionPreset,
+  listConditionPresets,
+  renameConditionPreset,
+  reorderConditionPresets,
+  updateConditionPreset,
+} from "../../src/lib/condition-presets";
+import { PresetTiersError } from "../../src/lib/condition-preset-rules";
+import {
+  CollectingGoalNameTakenError,
+  createCollectingGoal,
+  deleteCollectingGoal,
+  getCollectingGoal,
+  listCollectingGoals,
+  renameCollectingGoal,
+  reorderCollectingGoals,
+  setCollectingGoalPaused,
+  setItemKeepThisOne,
+  updateCollectingGoal,
+  type CollectingGoalInput,
+} from "../../src/lib/collecting-goals";
+import { GoalScopeError } from "../../src/lib/collecting-goal-scope-rules";
+import { LadderError } from "../../src/lib/collecting-goal-certificate-rules";
+import {
+  getGoalPositions,
+  getGoalsCoveringStamps,
+  getGoalThresholdValues,
+  getHeldCopiesForPositions,
+  readGoal,
+  readGoalsForStamps,
+  thresholdKey,
+} from "../../src/lib/collecting-goal-reads";
+import { getCompletenessReport } from "../../src/lib/completeness-screen";
+import { conditionRecordUses } from "../../src/lib/conditions";
+import { createItem, disposeItem } from "../../src/lib/items";
+import { recordReplacement } from "../../src/lib/replacements";
+import { getQuickCatalogPriceContext, quickSetCatalogPrices } from "../../src/lib/stamps";
+
+// Collecting goals (#3124; ADR-0087): the storage of presets and goals, the cascades and refusals
+// around them, and the batched reads — which must count a position exactly as Completeness counts
+// it and take a threshold value from the reader behind the *Set condition* field.
+
+const ts = Date.now();
+
+async function seedUser(suffix: string) {
+  const id = `test-user-goals-${suffix}-${ts}`;
+  await prisma.user.create({
+    data: {
+      id,
+      name: `Test User goals-${suffix}`,
+      email: `test-goals-${suffix}-${ts}@example.com`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
+  return id;
+}
+
+async function seedCollection(userId: string, suffix: string, baseCurrency = "EUR") {
+  const collection = await prisma.collection.create({
+    data: { slug: `col-goals-${suffix}-${ts}`, name: `Goals ${suffix}`, baseCurrency, ownerId: userId },
+  });
+  const collectionId = collection.id;
+  const condition = async (name: string, abbreviation: string, sortOrder: number, priceOnly = false) =>
+    (
+      await prisma.stampCondition.create({
+        data: { collectionId, name, abbreviation, sortOrder, priceOnly },
+      })
+    ).id;
+  const status = async (name: string, abbreviation: string, sortOrder: number) =>
+    (await prisma.certificateStatus.create({ data: { collectionId, name, abbreviation, sortOrder } })).id;
+  const area = async (name: string, parentId?: string) =>
+    (await prisma.collectionArea.create({ data: { collectionId, name, parentId } })).id;
+
+  const europe = await area("Europe");
+  return {
+    collectionId,
+    mnh: await condition("Mint never hinged", "MNH", 0),
+    mh: await condition("Mint hinged", "MH", 1),
+    used: await condition("Used", "U", 2),
+    fdc: await condition("First day cover", "FDC", 3),
+    priceOnly: await condition("Price column", "PC", 4, true),
+    guarantee: await status("Guarantee", "Gw", 0),
+    photo: await status("Photo certificate", "Fot", 1),
+    europe,
+    poland: await area("Poland", europe),
+    germany: await area("Germany", europe),
+  };
+}
+
+type Dictionary = Awaited<ReturnType<typeof seedCollection>>;
+
+async function cleanupUser(userId: string) {
+  const collections = await prisma.collection.findMany({ where: { ownerId: userId }, select: { id: true } });
+  for (const { id: collectionId } of collections) {
+    await prisma.itemReplacement.deleteMany({ where: { collectionId } });
+    await prisma.item.deleteMany({ where: { collectionId } });
+    await prisma.checklist.deleteMany({ where: { collectionId } });
+    await prisma.issueMember.deleteMany({ where: { issue: { collectionId } } });
+    await prisma.issue.deleteMany({ where: { collectionId } });
+    await prisma.stamp.deleteMany({ where: { collectionId, parentId: { not: null } } });
+    await prisma.stamp.deleteMany({ where: { collectionId } });
+    await prisma.collection.delete({ where: { id: collectionId } });
+  }
+  await prisma.user.delete({ where: { id: userId } });
+}
+
+const DENIED = /Collection not found or access denied/;
+
+function goalInput(d: Dictionary, over: Partial<CollectingGoalInput> = {}): CollectingGoalInput {
+  return {
+    name: "Poland 1918–1939",
+    presetId: null,
+    checklistKinds: ["standard"],
+    lines: [{ areaId: d.poland, yearFrom: 1918, yearTo: 1939, except: false, checklistKinds: null }],
+    ladder: [],
+    ...over,
+  };
+}
+
+describe("condition priority presets — storage (#3124)", () => {
+  let userId: string, otherId: string;
+  let d: Dictionary, other: Dictionary;
+
+  before(async () => {
+    userId = await seedUser("preset");
+    otherId = await seedUser("preset-other");
+    d = await seedCollection(userId, "preset");
+    other = await seedCollection(otherId, "preset-other");
+  });
+  after(async () => {
+    await cleanupUser(userId);
+    await cleanupUser(otherId);
+  });
+
+  it("starts empty", async () => {
+    assert.deepEqual(await listConditionPresets(userId, d.collectionId), []);
+  });
+
+  it("creates a preset with tiers, a tie and the default line", async () => {
+    const id = await createConditionPreset(userId, d.collectionId, {
+      name: "Mint first",
+      tiers: [[d.mnh], [d.used, d.mh]],
+      goodEnoughTiers: null,
+    });
+    const [preset] = await listConditionPresets(userId, d.collectionId);
+    assert.equal(preset.id, id);
+    assert.equal(preset.name, "Mint first");
+    // Within a tier the dictionary's display order, which is no ranking.
+    assert.deepEqual(preset.tiers, [[d.mnh], [d.mh, d.used]]);
+    assert.equal(preset.goodEnoughTiers, null);
+    assert.deepEqual(preset.goals, []);
+  });
+
+  it("renames, and refuses a name another preset has", async () => {
+    const [preset] = await listConditionPresets(userId, d.collectionId);
+    await renameConditionPreset(userId, preset.id, "  Mint before used ");
+    assert.equal((await listConditionPresets(userId, d.collectionId))[0].name, "Mint before used");
+
+    const second = await createConditionPreset(userId, d.collectionId, {
+      name: "Used first",
+      tiers: [[d.used], [d.mnh]],
+      goodEnoughTiers: 1,
+    });
+    await assert.rejects(
+      () => renameConditionPreset(userId, second, "Mint before used"),
+      ConditionPresetNameTakenError
+    );
+    await assert.rejects(
+      () =>
+        createConditionPreset(userId, d.collectionId, {
+          name: "Used first",
+          tiers: [],
+          goodEnoughTiers: null,
+        }),
+      ConditionPresetNameTakenError
+    );
+    await assert.rejects(() => renameConditionPreset(userId, second, "  "), /Name is required/);
+  });
+
+  it("replaces the tiers and moves the line", async () => {
+    const [preset] = await listConditionPresets(userId, d.collectionId);
+    await updateConditionPreset(userId, preset.id, {
+      name: preset.name,
+      tiers: [[d.mnh], [d.mh], [d.used]],
+      goodEnoughTiers: 2,
+    });
+    const [after] = await listConditionPresets(userId, d.collectionId);
+    assert.deepEqual(after.tiers, [[d.mnh], [d.mh], [d.used]]);
+    assert.equal(after.goodEnoughTiers, 2);
+    const row = await prisma.conditionPreset.findUniqueOrThrow({ where: { id: preset.id } });
+    assert.equal(row.goodEnoughRank, 1);
+  });
+
+  it("refuses a price column only, another collection's condition and a condition twice", async () => {
+    const make = (tiers: string[][]) =>
+      createConditionPreset(userId, d.collectionId, { name: `Bad ${tiers.join("-")}`, tiers, goodEnoughTiers: null });
+    await assert.rejects(() => make([[d.mnh], [d.priceOnly]]), /price column only/);
+    await assert.rejects(() => make([[other.mnh]]), /not in this collection/);
+    await assert.rejects(() => make([[d.mnh], [d.mnh]]), PresetTiersError);
+    assert.equal((await listConditionPresets(userId, d.collectionId)).length, 2);
+  });
+
+  it("counts as a record a condition is used by, so it cannot become a price column only", async () => {
+    const uses = await conditionRecordUses(d.mnh);
+    assert.deepEqual(
+      uses.find((u) => u.kind === "condition priority presets"),
+      { kind: "condition priority presets", count: 2 }
+    );
+  });
+
+  it("reorders, and refuses a list that is not the collection's presets", async () => {
+    const [first, second] = await listConditionPresets(userId, d.collectionId);
+    await reorderConditionPresets(userId, d.collectionId, [second.id, first.id]);
+    assert.deepEqual(
+      (await listConditionPresets(userId, d.collectionId)).map((p) => p.id),
+      [second.id, first.id]
+    );
+    await assert.rejects(() => reorderConditionPresets(userId, d.collectionId, [first.id]), /does not match/);
+    await assert.rejects(
+      () => reorderConditionPresets(userId, d.collectionId, [first.id, first.id]),
+      /does not match/
+    );
+  });
+
+  it("refuses to delete a preset a goal names, and deletes it once no goal does", async () => {
+    const [preset, unused] = await listConditionPresets(userId, d.collectionId);
+    const goalId = await createCollectingGoal(userId, d.collectionId, goalInput(d, { presetId: preset.id }));
+    assert.deepEqual((await listConditionPresets(userId, d.collectionId))[0].goals, [
+      { id: goalId, name: "Poland 1918–1939" },
+    ]);
+
+    await assert.rejects(() => deleteConditionPreset(userId, preset.id), (err) => {
+      assert.ok(err instanceof ConditionPresetInUseError);
+      assert.deepEqual(err.goalNames, ["Poland 1918–1939"]);
+      return true;
+    });
+    // A paused goal still names it.
+    await setCollectingGoalPaused(userId, goalId, true);
+    await assert.rejects(() => deleteConditionPreset(userId, preset.id), ConditionPresetInUseError);
+    // The database refuses too, whatever the check above said.
+    await assert.rejects(() => prisma.conditionPreset.delete({ where: { id: preset.id } }));
+
+    await deleteConditionPreset(userId, unused.id);
+    await updateCollectingGoal(userId, goalId, goalInput(d, { presetId: null }));
+    await deleteConditionPreset(userId, preset.id);
+    assert.deepEqual(await listConditionPresets(userId, d.collectionId), []);
+    await deleteCollectingGoal(userId, goalId);
+  });
+
+  it("refuses another collector's preset", async () => {
+    const id = await createConditionPreset(userId, d.collectionId, {
+      name: "Mine",
+      tiers: [[d.mnh]],
+      goodEnoughTiers: null,
+    });
+    await assert.rejects(() => listConditionPresets(otherId, d.collectionId), DENIED);
+    await assert.rejects(
+      () => createConditionPreset(otherId, d.collectionId, { name: "Theirs", tiers: [], goodEnoughTiers: null }),
+      DENIED
+    );
+    await assert.rejects(
+      () => updateConditionPreset(otherId, id, { name: "Theirs", tiers: [], goodEnoughTiers: null }),
+      DENIED
+    );
+    await assert.rejects(() => renameConditionPreset(otherId, id, "Theirs"), DENIED);
+    await assert.rejects(() => deleteConditionPreset(otherId, id), DENIED);
+    await assert.rejects(() => reorderConditionPresets(otherId, d.collectionId, [id]), DENIED);
+    // Nor can a goal of another collection name it.
+    await assert.rejects(
+      () => createCollectingGoal(otherId, other.collectionId, goalInput(other, { presetId: id })),
+      /preset is not in this collection/
+    );
+    assert.equal((await listConditionPresets(userId, d.collectionId))[0].name, "Mine");
+  });
+
+  it("loses a condition's entries with the condition", async () => {
+    const [preset] = await listConditionPresets(userId, d.collectionId);
+    await updateConditionPreset(userId, preset.id, {
+      name: preset.name,
+      tiers: [[d.mnh], [d.fdc], [d.used]],
+      goodEnoughTiers: 2,
+    });
+    await prisma.stampCondition.delete({ where: { id: d.fdc } });
+    const [after] = await listConditionPresets(userId, d.collectionId);
+    // The tier is gone and the line still parts MNH from U.
+    assert.deepEqual(after.tiers, [[d.mnh], [d.used]]);
+    assert.equal(after.goodEnoughTiers, 1);
+  });
+});
+
+describe("collecting goals — storage (#3124)", () => {
+  let userId: string, otherId: string;
+  let d: Dictionary, other: Dictionary;
+
+  before(async () => {
+    userId = await seedUser("goal");
+    otherId = await seedUser("goal-other");
+    d = await seedCollection(userId, "goal");
+    other = await seedCollection(otherId, "goal-other");
+  });
+  after(async () => {
+    await cleanupUser(userId);
+    await cleanupUser(otherId);
+  });
+
+  it("starts empty", async () => {
+    assert.deepEqual(await listCollectingGoals(userId, d.collectionId), []);
+  });
+
+  it("round-trips a goal with its lines and its ladder", async () => {
+    const presetId = await createConditionPreset(userId, d.collectionId, {
+      name: "Mint first",
+      tiers: [[d.mnh], [d.mh]],
+      goodEnoughTiers: null,
+    });
+    const id = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, {
+        presetId,
+        checklistKinds: ["specialised", "standard"],
+        lines: [
+          { areaId: d.europe, yearFrom: null, yearTo: 1945, except: false, checklistKinds: null },
+          { areaId: d.poland, yearFrom: 1939, yearTo: 1918, except: false, checklistKinds: ["specialised"] },
+          { areaId: d.germany, yearFrom: 1933, yearTo: null, except: true, checklistKinds: null },
+        ],
+        ladder: [
+          { minValue: 1000, certificateStatusIds: [d.photo] },
+          { minValue: 200, certificateStatusIds: [d.photo, d.guarantee] },
+        ],
+      })
+    );
+    const goal = await getCollectingGoal(userId, id);
+    assert.equal(goal.name, "Poland 1918–1939");
+    assert.equal(goal.paused, false);
+    assert.equal(goal.presetId, presetId);
+    assert.deepEqual(goal.checklistKinds, ["standard", "specialised"]);
+    assert.deepEqual(
+      goal.lines.map((line) => ({
+        areaId: line.areaId,
+        yearFrom: line.yearFrom,
+        yearTo: line.yearTo,
+        except: line.except,
+        checklistKinds: line.checklistKinds,
+      })),
+      [
+        { areaId: d.europe, yearFrom: null, yearTo: 1945, except: false, checklistKinds: null },
+        // A span typed backwards is put the right way round.
+        { areaId: d.poland, yearFrom: 1918, yearTo: 1939, except: false, checklistKinds: ["specialised"] },
+        { areaId: d.germany, yearFrom: 1933, yearTo: null, except: true, checklistKinds: null },
+      ]
+    );
+    assert.deepEqual(goal.ladder, [
+      { minValue: 200, certificateStatusIds: [d.guarantee, d.photo] },
+      { minValue: 1000, certificateStatusIds: [d.photo] },
+    ]);
+    assert.deepEqual(await listCollectingGoals(userId, d.collectionId), [goal]);
+  });
+
+  it("renames, and refuses a name another goal has", async () => {
+    const [goal] = await listCollectingGoals(userId, d.collectionId);
+    await renameCollectingGoal(userId, goal.id, "Europe to 1945");
+    assert.equal((await getCollectingGoal(userId, goal.id)).name, "Europe to 1945");
+    // The rest of the goal is as it was.
+    assert.equal((await getCollectingGoal(userId, goal.id)).lines.length, 3);
+
+    const second = await createCollectingGoal(userId, d.collectionId, goalInput(d, { name: "Germany" }));
+    await assert.rejects(() => renameCollectingGoal(userId, second, "Europe to 1945"), CollectingGoalNameTakenError);
+    await assert.rejects(
+      () => createCollectingGoal(userId, d.collectionId, goalInput(d, { name: "Germany" })),
+      CollectingGoalNameTakenError
+    );
+    await assert.rejects(
+      () => updateCollectingGoal(userId, second, goalInput(d, { name: "Europe to 1945" })),
+      CollectingGoalNameTakenError
+    );
+  });
+
+  it("replaces the lines and the ladder on update, and leaves the pause alone", async () => {
+    const [goal] = await listCollectingGoals(userId, d.collectionId);
+    await setCollectingGoalPaused(userId, goal.id, true);
+    await updateCollectingGoal(
+      userId,
+      goal.id,
+      goalInput(d, {
+        name: "Europe to 1945",
+        lines: [{ areaId: d.germany, yearFrom: null, yearTo: null, except: false, checklistKinds: null }],
+        ladder: [{ minValue: 500, certificateStatusIds: [d.guarantee] }],
+      })
+    );
+    const after = await getCollectingGoal(userId, goal.id);
+    assert.equal(after.paused, true);
+    assert.equal(after.presetId, null);
+    assert.deepEqual(after.checklistKinds, ["standard"]);
+    assert.deepEqual(after.lines.map((l) => l.areaId), [d.germany]);
+    assert.deepEqual(after.ladder, [{ minValue: 500, certificateStatusIds: [d.guarantee] }]);
+    await setCollectingGoalPaused(userId, goal.id, false);
+    assert.equal((await getCollectingGoal(userId, goal.id)).paused, false);
+  });
+
+  it("refuses a goal the rules or the collection do not allow", async () => {
+    const make = (over: Partial<CollectingGoalInput>) =>
+      createCollectingGoal(userId, d.collectionId, goalInput(d, { name: "Bad", ...over }));
+    await assert.rejects(() => make({ checklistKinds: [] }), GoalScopeError);
+    await assert.rejects(() => make({ name: "  " }), /Name is required/);
+    await assert.rejects(
+      () => make({ lines: [{ areaId: other.poland, yearFrom: null, yearTo: null, except: false, checklistKinds: null }] }),
+      /area is not in this collection/
+    );
+    await assert.rejects(
+      () => make({ lines: [{ areaId: d.poland, yearFrom: null, yearTo: null, except: true, checklistKinds: ["standard"] }] }),
+      GoalScopeError
+    );
+    await assert.rejects(
+      () => make({ ladder: [{ minValue: 200, certificateStatusIds: [other.photo] }] }),
+      /certificate status is not in this collection/
+    );
+    await assert.rejects(() => make({ ladder: [{ minValue: -5, certificateStatusIds: [d.photo] }] }), LadderError);
+    await assert.rejects(() => make({ ladder: [{ minValue: 200, certificateStatusIds: [] }] }), LadderError);
+    assert.equal((await listCollectingGoals(userId, d.collectionId)).length, 2);
+  });
+
+  it("reorders", async () => {
+    const [first, second] = await listCollectingGoals(userId, d.collectionId);
+    await reorderCollectingGoals(userId, d.collectionId, [second.id, first.id]);
+    assert.deepEqual(
+      (await listCollectingGoals(userId, d.collectionId)).map((g) => g.id),
+      [second.id, first.id]
+    );
+    await assert.rejects(() => reorderCollectingGoals(userId, d.collectionId, [first.id]), /does not match/);
+  });
+
+  it("refuses another collector's goal", async () => {
+    const [goal] = await listCollectingGoals(userId, d.collectionId);
+    await assert.rejects(() => listCollectingGoals(otherId, d.collectionId), DENIED);
+    await assert.rejects(() => getCollectingGoal(otherId, goal.id), DENIED);
+    await assert.rejects(() => createCollectingGoal(otherId, d.collectionId, goalInput(d)), DENIED);
+    await assert.rejects(() => updateCollectingGoal(otherId, goal.id, goalInput(d)), DENIED);
+    await assert.rejects(() => renameCollectingGoal(otherId, goal.id, "Theirs"), DENIED);
+    await assert.rejects(() => setCollectingGoalPaused(otherId, goal.id, true), DENIED);
+    await assert.rejects(() => reorderCollectingGoals(otherId, d.collectionId, [goal.id]), DENIED);
+    await assert.rejects(() => deleteCollectingGoal(otherId, goal.id), DENIED);
+    await assert.rejects(() => getGoalPositions(otherId, goal.id), DENIED);
+    await assert.rejects(() => readGoal(otherId, goal.id), DENIED);
+    await assert.rejects(() => getGoalsCoveringStamps(otherId, d.collectionId, []), DENIED);
+    assert.equal((await listCollectingGoals(userId, d.collectionId)).length, 2);
+  });
+
+  it("loses an area's lines with the area and a certificate status's steps with the status", async () => {
+    const extra = (await prisma.collectionArea.create({ data: { collectionId: d.collectionId, name: "Danzig", parentId: d.europe } })).id;
+    const signature = (
+      await prisma.certificateStatus.create({
+        data: { collectionId: d.collectionId, name: "Signature", abbreviation: "Sig", sortOrder: 2 },
+      })
+    ).id;
+    const id = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, {
+        name: "Cascades",
+        lines: [
+          { areaId: extra, yearFrom: null, yearTo: null, except: false, checklistKinds: null },
+          { areaId: d.poland, yearFrom: null, yearTo: null, except: false, checklistKinds: null },
+        ],
+        ladder: [
+          { minValue: 100, certificateStatusIds: [signature] },
+          { minValue: 300, certificateStatusIds: [signature, d.photo] },
+        ],
+      })
+    );
+    await prisma.collectionArea.delete({ where: { id: extra } });
+    await prisma.certificateStatus.delete({ where: { id: signature } });
+    const goal = await getCollectingGoal(userId, id);
+    assert.deepEqual(goal.lines.map((l) => l.areaId), [d.poland]);
+    // The step that named only the deleted status is gone with it.
+    assert.deepEqual(goal.ladder, [{ minValue: 300, certificateStatusIds: [d.photo] }]);
+  });
+
+  it("deletes a goal with its lines and its ladder", async () => {
+    const goals = await listCollectingGoals(userId, d.collectionId);
+    for (const goal of goals) await deleteCollectingGoal(userId, goal.id);
+    assert.deepEqual(await listCollectingGoals(userId, d.collectionId), []);
+    assert.equal(await prisma.collectingGoalScope.count({ where: { goal: { collectionId: d.collectionId } } }), 0);
+    assert.equal(await prisma.collectingGoalCertStep.count({ where: { goal: { collectionId: d.collectionId } } }), 0);
+  });
+
+  it("goes with its collection, a goal naming a preset included", async () => {
+    const doomed = await seedCollection(userId, "goal-doomed");
+    const presetId = await createConditionPreset(userId, doomed.collectionId, {
+      name: "Mint first",
+      tiers: [[doomed.mnh], [doomed.used]],
+      goodEnoughTiers: 1,
+    });
+    await createCollectingGoal(
+      userId,
+      doomed.collectionId,
+      goalInput(doomed, { presetId, ladder: [{ minValue: 200, certificateStatusIds: [doomed.photo] }] })
+    );
+    await prisma.collection.delete({ where: { id: doomed.collectionId } });
+    assert.equal(await prisma.conditionPreset.count({ where: { collectionId: doomed.collectionId } }), 0);
+    assert.equal(await prisma.collectingGoal.count({ where: { collectionId: doomed.collectionId } }), 0);
+  });
+});
+
+describe("collecting goals — the reads (#3124)", () => {
+  let userId: string;
+  let d: Dictionary;
+  let catalogNameId: string;
+  // 226 is an umbrella with the variants 226x and 226y; 227 and 300 are plain; 400 is German.
+  let s226: string, s226x: string, s226y: string, s227: string, s300: string, s400: string, stray: string;
+  let listStandard: string, listSpecialised: string, listLater: string, listGerman: string;
+  let copy226y: string, copy227: string;
+
+  const reportInCollection = () =>
+    getCompletenessReport(userId, d.collectionId, {
+      conditionIds: [],
+      dispositions: ["in-collection"],
+      includeSpecialised: true,
+    });
+
+  before(async () => {
+    userId = await seedUser("reads");
+    // The base currency is not the catalogue's: a threshold is compared in the collection's own.
+    d = await seedCollection(userId, "reads", "PLN");
+    const { collectionId } = d;
+    await prisma.exchangeRate.createMany({
+      // The stored snapshot is a table against the euro, the euro's own row included.
+      data: [
+        { collectionId, fromCurrency: "EUR", toCurrency: "EUR", rate: 1, fetchedAt: new Date() },
+        { collectionId, fromCurrency: "EUR", toCurrency: "PLN", rate: 4, fetchedAt: new Date() },
+      ],
+    });
+    const vendor = await prisma.catalogVendor.create({ data: { collectionId, name: "Michel", abbreviation: "Mi" } });
+    catalogNameId = (
+      await prisma.catalogName.create({ data: { vendorId: vendor.id, name: "Michel Europa", currency: "EUR" } })
+    ).id;
+    await prisma.catalogEdition.create({ data: { catalogNameId, year: 2025 } });
+    await prisma.collectionArea.updateMany({
+      where: { id: { in: [d.poland, d.germany] } },
+      data: { primaryCatalogNameId: catalogNameId },
+    });
+    const variantSubtypeId = (
+      await prisma.stampSubtype.create({
+        data: { collectionId, name: "Paper", actsAsVariant: true, isDefault: true, sortOrder: 0 },
+      })
+    ).id;
+
+    let issueNo = 9700;
+    const issue = async (areaId: string, name: string, year: number) =>
+      (await prisma.issue.create({ data: { collectionId, issueNo: issueNo++, collectionAreaId: areaId, name, year } })).id;
+    const stamp = async (areaId: string, number: string, issuedYear: number, parentId?: string) =>
+      (
+        await prisma.stamp.create({
+          data: {
+            collectionId,
+            name: number,
+            issuedYear,
+            parentId,
+            subtypeId: parentId ? variantSubtypeId : undefined,
+            catalogNumbers: { create: [{ catalogVendorId: vendor.id, number }] },
+            stampAreaLinks: { create: [{ collectionAreaId: areaId, isPrimary: true }] },
+          },
+        })
+      ).id;
+    const checklist = async (issueId: string, name: string, stampIds: string[], kind = "standard") => {
+      await prisma.issueMember.createMany({
+        data: stampIds.map((stampId, i) => ({ issueId, stampId, sortOrder: i })),
+        skipDuplicates: true,
+      });
+      return (
+        await prisma.checklist.create({
+          data: { collectionId, issueId, name, kind, stamps: { create: stampIds.map((stampId, i) => ({ stampId, sortOrder: i })) } },
+        })
+      ).id;
+    };
+
+    const issueA = await issue(d.poland, "Definitives", 1925);
+    const issueB = await issue(d.poland, "Reconstruction", 1950);
+    const issueG = await issue(d.germany, "Posthorn", 1925);
+    s226 = await stamp(d.poland, "226", 1925);
+    s226x = await stamp(d.poland, "226x", 1925, s226);
+    s226y = await stamp(d.poland, "226y", 1925, s226);
+    s227 = await stamp(d.poland, "227", 1925);
+    s300 = await stamp(d.poland, "300", 1950);
+    s400 = await stamp(d.germany, "400", 1925);
+    // In Poland and on no checklist at all.
+    stray = await stamp(d.poland, "999", 1925);
+
+    listStandard = await checklist(issueA, "Basic", [s226, s227]);
+    listSpecialised = await checklist(issueA, "Papers", [s226x, s226y, s227], "specialised");
+    listLater = await checklist(issueB, "Basic", [s300]);
+    listGerman = await checklist(issueG, "Basic", [s400]);
+
+    const copy = async (stampId: string, conditionId: string, flags: { inCollection?: boolean; forSale?: boolean } = { inCollection: true }) =>
+      (
+        await createItem(userId, collectionId, {
+          stampId,
+          conditionId,
+          inCollection: flags.inCollection ?? false,
+          forSale: flags.forSale ?? false,
+          deliveryState: "delivered",
+        })
+      ).id;
+    copy226y = await copy(s226y, d.mnh);
+    copy227 = await copy(s227, d.used);
+    // For sale only: held, and not in the collection.
+    await copy(s300, d.mnh, { forSale: true });
+    await copy(s400, d.mnh);
+  });
+
+  after(async () => cleanupUser(userId));
+
+  it("says nothing while no goal is defined", async () => {
+    const covering = await getGoalsCoveringStamps(userId, d.collectionId, [s226y, s227]);
+    assert.deepEqual(covering.goals, []);
+    assert.deepEqual([...covering.byStamp], [
+      [s226y, []],
+      [s227, []],
+    ]);
+    const readings = await readGoalsForStamps(userId, d.collectionId, [s226y]);
+    assert.deepEqual(readings.goals, []);
+  });
+
+  it("reads the positions Completeness counts for the same checklists", async () => {
+    const goalId = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, {
+        name: "Europe, every checklist",
+        checklistKinds: ["standard", "specialised"],
+        lines: [{ areaId: d.europe, yearFrom: null, yearTo: null, except: false, checklistKinds: null }],
+      })
+    );
+
+    const positions = await getGoalPositions(userId, goalId);
+    // 227 is on two counted checklists and is one position; 999 is on none and has none.
+    assert.deepEqual(positions.map((p) => p.stampId).sort(), [s226, s226x, s226y, s227, s300, s400].sort());
+    assert.deepEqual(positions.find((p) => p.stampId === s227)?.checklistIds.sort(), [listStandard, listSpecialised].sort());
+    assert.deepEqual(positions.find((p) => p.stampId === s400)?.checklistIds, [listGerman]);
+
+    const reading = await readGoal(userId, goalId);
+    assert.deepEqual(
+      Object.fromEntries(reading.positions.map((p) => [p.stampId, p.status])),
+      {
+        // The 226y copy fills the specialised list as itself and the standard one as 226 (#661).
+        [s226]: "fine",
+        [s226y]: "fine",
+        [s226x]: "missing",
+        [s227]: "fine",
+        // Held for sale only: not in the collection.
+        [s300]: "missing",
+        [s400]: "fine",
+      }
+    );
+    assert.deepEqual(reading.positions.find((p) => p.stampId === s226)?.copies.map((c) => c.itemId), [copy226y]);
+    assert.deepEqual(reading.positions.find((p) => p.stampId === s226y)?.copies.map((c) => c.itemId), [copy226y]);
+
+    // Checklist by checklist, what the goal reads is what the Completeness screen counts for copies
+    // in the collection.
+    const required = new Map<string, number>();
+    const owned = new Map<string, number>();
+    for (const position of reading.positions) {
+      for (const checklistId of position.checklistIds) {
+        required.set(checklistId, (required.get(checklistId) ?? 0) + 1);
+        if (position.status !== "missing") owned.set(checklistId, (owned.get(checklistId) ?? 0) + 1);
+      }
+    }
+    const { summary, incomplete } = await reportInCollection();
+    assert.equal(summary.checklists, required.size);
+    assert.equal(summary.total, [...required.values()].reduce((a, b) => a + b, 0));
+    assert.equal(summary.held, [...owned.values()].reduce((a, b) => a + b, 0));
+    assert.deepEqual(
+      incomplete.map((c) => [c.checklistId, c.owned, c.requiredCount]).sort(),
+      [
+        [listSpecialised, 2, 3],
+        [listLater, 0, 1],
+      ].sort()
+    );
+    for (const c of incomplete) {
+      assert.equal(owned.get(c.checklistId) ?? 0, c.owned);
+      assert.equal(required.get(c.checklistId), c.requiredCount);
+    }
+    await deleteCollectingGoal(userId, goalId);
+  });
+
+  it("covers stamps by scope and checklist kinds, batched over the stamps asked", async () => {
+    const polandStandard = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, { name: "Poland to 1939", lines: [{ areaId: d.poland, yearFrom: null, yearTo: 1939, except: false, checklistKinds: null }] })
+    );
+    const polandBoth = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, {
+        name: "Poland, papers too",
+        checklistKinds: ["standard", "specialised"],
+        lines: [{ areaId: d.europe, yearFrom: null, yearTo: null, except: false, checklistKinds: null },
+          { areaId: d.germany, yearFrom: null, yearTo: null, except: true, checklistKinds: null }],
+      })
+    );
+    const paused = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, { name: "Paused", paused: true, lines: [{ areaId: d.europe, yearFrom: null, yearTo: null, except: false, checklistKinds: null }] })
+    );
+
+    const covering = await getGoalsCoveringStamps(userId, d.collectionId, [s226y, s226, s227, s300, s400, stray]);
+    assert.deepEqual(covering.goals.map((g) => g.id), [polandStandard, polandBoth]);
+    const of = (stampId: string) => covering.byStamp.get(stampId);
+    // A copy of the variant answers 226 on the standard checklist; with papers counted it answers
+    // itself first, the finest position.
+    assert.deepEqual(of(s226y), [
+      { goalId: polandStandard, inScope: true, positionIds: [s226] },
+      { goalId: polandBoth, inScope: true, positionIds: [s226y, s226] },
+    ]);
+    assert.deepEqual(of(s226), [
+      { goalId: polandStandard, inScope: true, positionIds: [s226] },
+      { goalId: polandBoth, inScope: true, positionIds: [s226] },
+    ]);
+    // 300 is from 1950: outside the first goal's years.
+    assert.deepEqual(of(s300), [{ goalId: polandBoth, inScope: true, positionIds: [s300] }]);
+    // Germany is excepted from the second goal and never in the first.
+    assert.deepEqual(of(s400), []);
+    // In scope and on no checklist: no position, so nothing is missing.
+    assert.deepEqual(of(stray), [
+      { goalId: polandStandard, inScope: true, positionIds: [] },
+      { goalId: polandBoth, inScope: true, positionIds: [] },
+    ]);
+
+    const withPaused = await getGoalsCoveringStamps(userId, d.collectionId, [s400], { includePaused: true });
+    assert.deepEqual(withPaused.byStamp.get(s400), [{ goalId: paused, inScope: true, positionIds: [s400] }]);
+
+    const readings = await readGoalsForStamps(userId, d.collectionId, [s226y, s300]);
+    const both = readings.positions.get(polandBoth)!;
+    assert.deepEqual([...both.keys()].sort(), [s226, s226y, s300].sort());
+    assert.equal(both.get(s226)?.status, "fine");
+    assert.deepEqual(both.get(s226)?.copies.map((c) => c.itemId), [copy226y]);
+    assert.deepEqual(both.get(s226)?.checklistIds, [listStandard]);
+    assert.equal(both.get(s300)?.status, "missing");
+    assert.deepEqual([...readings.positions.get(polandStandard)!.keys()], [s226]);
+
+    const held = await getHeldCopiesForPositions(userId, polandStandard, [s226, s227, s226y, s300]);
+    // 226y is no position of a goal counting standard checklists only, and 300 is outside its years.
+    assert.deepEqual([...held.keys()].sort(), [s226, s227].sort());
+    assert.deepEqual(held.get(s227)?.copies.map((c) => c.itemId), [copy227]);
+
+    for (const id of [polandStandard, polandBoth, paused]) await deleteCollectingGoal(userId, id);
+  });
+
+  it("holds for a position only copies in the collection, in hand, and not being replaced", async () => {
+    const goalId = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, { name: "Held", lines: [{ areaId: d.poland, yearFrom: null, yearTo: null, except: false, checklistKinds: null }] })
+    );
+    const heldFor = async (positionId: string) =>
+      (await getHeldCopiesForPositions(userId, goalId, [positionId])).get(positionId)!;
+
+    // On its way: listed by *You hold*, not yet held for the goal.
+    const coming = await createItem(userId, d.collectionId, {
+      stampId: s300,
+      conditionId: d.mnh,
+      inCollection: true,
+      deliveryState: "in_transit",
+    });
+    assert.equal((await heldFor(s300)).status, "missing");
+    // Being sorted with *to collection* chosen: held.
+    await prisma.item.update({ where: { id: coming.id }, data: { deliveryState: "to_sort" } });
+    assert.deepEqual((await heldFor(s300)).copies.map((c) => c.itemId), [coming.id]);
+    assert.equal((await heldFor(s300)).status, "fine");
+
+    // The old side of an open replacement pair is left out…
+    const better = await createItem(userId, d.collectionId, {
+      stampId: s227,
+      conditionId: d.mnh,
+      inCollection: true,
+      deliveryState: "delivered",
+    });
+    assert.deepEqual((await heldFor(s227)).copies.map((c) => c.itemId), [copy227, better.id]);
+    await recordReplacement(userId, d.collectionId, { newItemId: better.id, oldItemId: copy227 });
+    assert.deepEqual((await heldFor(s227)).copies.map((c) => c.itemId), [better.id]);
+    // …until the pair is moot: the new copy is gone, and the old one answers again.
+    await disposeItem(userId, better.id, { reason: "lost" });
+    assert.deepEqual((await heldFor(s227)).copies.map((c) => c.itemId), [copy227]);
+
+    await prisma.item.delete({ where: { id: coming.id } });
+    await deleteCollectingGoal(userId, goalId);
+  });
+
+  it("takes the threshold value from the reader behind the Set condition field", async () => {
+    await quickSetCatalogPrices(userId, s226y, d.mnh, null, [{ catalogNameId, amount: 350 }]);
+    // A price with a certificate is another row: the threshold reads the one without.
+    await quickSetCatalogPrices(userId, s226y, d.mnh, d.photo, [{ catalogNameId, amount: 900 }]);
+    await quickSetCatalogPrices(userId, s227, d.used, null, [{ catalogNameId, amount: 12.5 }]);
+
+    const values = await getGoalThresholdValues(userId, d.collectionId, [
+      { stampId: s226y, conditionId: d.mnh },
+      { stampId: s227, conditionId: d.used },
+      { stampId: s227, conditionId: d.mnh },
+      { stampId: s226y, conditionId: d.mnh },
+    ]);
+    assert.equal(values.size, 3);
+
+    for (const [stampId, conditionId] of [
+      [s226y, d.mnh],
+      [s227, d.used],
+    ]) {
+      const shown = (await getQuickCatalogPriceContext(userId, stampId, conditionId, null)).catalogs.find(
+        (c) => c.isPrimary
+      );
+      assert.ok(shown?.amount);
+      assert.equal(shown.currency, "EUR");
+      // What the field shows, in the collection's base currency (EUR → PLN at 4).
+      assert.equal(values.get(thresholdKey(stampId, conditionId)), Number(shown.amount) * 4);
+    }
+    assert.equal(values.get(thresholdKey(s226y, d.mnh)), 1400);
+    assert.equal(values.get(thresholdKey(s227, d.used)), 50);
+    // No price in that condition: no value, never zero.
+    assert.equal(values.get(thresholdKey(s227, d.mnh)), null);
+    assert.deepEqual([...(await getGoalThresholdValues(userId, d.collectionId, []))], []);
+  });
+
+  it("judges the held copies against the goal: the certificate, then the tier, then keep this one", async () => {
+    const presetId = await createConditionPreset(userId, d.collectionId, {
+      name: "Mint only",
+      tiers: [[d.mnh], [d.mh]],
+      goodEnoughTiers: 1,
+    });
+    const goalId = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, {
+        name: "Judged",
+        presetId,
+        lines: [{ areaId: d.poland, yearFrom: null, yearTo: null, except: false, checklistKinds: null }],
+        ladder: [{ minValue: 1000, certificateStatusIds: [d.guarantee] }],
+      })
+    );
+    const position = async (stampId: string) =>
+      (await getHeldCopiesForPositions(userId, goalId, [stampId])).get(stampId)!;
+
+    // 226y MNH is worth 1,400 PLN and has no certificate: the 226 it fills lacks the required one.
+    let p226 = await position(s226);
+    assert.equal(p226.status, "without_certificate");
+    assert.equal(p226.copies[0].value, 1400);
+    assert.equal(p226.copies[0].judgement.lacksCertificate, true);
+    assert.equal(p226.copies[0].judgement.tier, 0);
+
+    await prisma.item.update({ where: { id: copy226y }, data: { certificateStatusId: d.guarantee } });
+    assert.equal((await position(s226)).status, "fine");
+
+    // Below the line once the tier is: MH is under a line drawn after MNH.
+    await prisma.item.update({ where: { id: copy226y }, data: { conditionId: d.mh, certificateStatusId: null } });
+    p226 = await position(s226);
+    // No price in MH: the requirement is not checked, and that is not held against the copy.
+    assert.deepEqual(p226.copies[0].judgement.certificate, { kind: "not_checked" });
+    assert.equal(p226.status, "below_line");
+
+    // A used copy is not on the preset's list: the position reads missing, and the copy is named.
+    const p227 = await position(s227);
+    assert.equal(p227.status, "missing");
+    assert.deepEqual(p227.copies.map((c) => [c.itemId, c.judgement.offList, c.judgement.counts]), [
+      [copy227, true, false],
+    ]);
+
+    // *Keep this one* reads fine in every goal, and only its owner may set it.
+    await setItemKeepThisOne(userId, copy227, true);
+    assert.equal((await position(s227)).status, "fine");
+    assert.equal((await position(s227)).copies[0].keepThisOne, true);
+    const otherId = await seedUser("reads-other");
+    await assert.rejects(() => setItemKeepThisOne(otherId, copy227, false), DENIED);
+    await prisma.user.delete({ where: { id: otherId } });
+    await setItemKeepThisOne(userId, copy227, false);
+    assert.equal((await position(s227)).status, "missing");
+
+    await prisma.item.update({ where: { id: copy226y }, data: { conditionId: d.mnh } });
+    await deleteCollectingGoal(userId, goalId);
+    await deleteConditionPreset(userId, presetId);
+  });
+});

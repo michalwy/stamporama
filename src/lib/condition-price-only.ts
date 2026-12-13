@@ -28,6 +28,7 @@ export const CONDITION_RECORD_KINDS = [
   ["marked scan tile", "marked scan tiles"],
   ["Colnect condition mapping", "Colnect condition mappings"],
   ["platform category choice", "platform category choices"],
+  ["condition priority preset", "condition priority presets"],
 ] as const;
 
 export interface ConditionRecordUse {

@@ -136,6 +136,7 @@ changed: read it only when changing one of them.
 | Purchases, intake, scan sheets, identification, measuring, sorting, storing, supplies, ROI | [`purchases-and-intake.md`](docs/agents/purchases-and-intake.md) · [history](docs/agents/purchases-and-intake-history.md) |
 | Trades: sections, lines, balancing, the lifecycle | [`trades.md`](docs/agents/trades.md) · [history](docs/agents/trades-history.md) |
 | Stamps, issues, formats, subtypes, catalog numbers and prices, checklists, tags, wants | [`catalog-and-stamps.md`](docs/agents/catalog-and-stamps.md) · [history](docs/agents/catalog-and-stamps-history.md) |
+| Collecting goals, condition priority presets, certificate ladders, *keep this one* | [`collecting-goals.md`](docs/agents/collecting-goals.md) |
 | Copies list, grouping, duplicates, counts, selection, detail and contact pages | [`inventory-lists.md`](docs/agents/inventory-lists.md) · [history](docs/agents/inventory-lists-history.md) |
 | Albums, entries, page plans, hawid stock, templates | [`albums.md`](docs/agents/albums.md) · [history](docs/agents/albums-history.md) |
 | The Overview screen: Value and Progress tiles | [`overview.md`](docs/agents/overview.md) |
