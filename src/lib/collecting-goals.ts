@@ -68,7 +68,12 @@ export interface CollectingGoalData {
   checklistKinds: ChecklistKind[];
   /** The scope lines in the editor's order, which means nothing to the rules. */
   lines: CollectingGoalLineData[];
-  /** The certificate ladder, lowest threshold first, in the collection's base currency. */
+  /** The certificate requirement set the goal names (#3171); null is its own ladder, possibly none. */
+  certPresetId: string | null;
+  /** That set's name, for the screens that name it; null with `certPresetId`. */
+  certPresetName: string | null;
+  /** The certificate ladder the goal reads — its set's, or its own — lowest threshold first, in the
+   *  collection's base currency. */
   ladder: LadderStep[];
 }
 
@@ -86,8 +91,17 @@ export interface CollectingGoalInput {
     except: boolean;
     checklistKinds: readonly string[] | null;
   }[];
+  /** The certificate requirement set (#3171). Absent or null: the goal's own `ladder`. With a set,
+   *  `ladder` is ignored and the goal keeps no rows of its own. */
+  certPresetId?: string | null;
   ladder: readonly LadderStepInput[];
 }
+
+const LADDER_ORDER = [
+  { minValue: "asc" },
+  { certificateStatus: { sortOrder: "asc" } },
+  { id: "asc" },
+] as const;
 
 export const GOAL_SELECT = {
   id: true,
@@ -108,9 +122,18 @@ export const GOAL_SELECT = {
     },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
   },
+  certPresetId: true,
   certSteps: {
     select: { minValue: true, certificateStatusId: true },
-    orderBy: [{ minValue: "asc" }, { certificateStatus: { sortOrder: "asc" } }, { id: "asc" }],
+    orderBy: [...LADDER_ORDER],
+  },
+  // The set's rows are read here, with the goal's own, so that every read resolves one ladder in
+  // one place — `goalLadderRows` (#3171).
+  certPreset: {
+    select: {
+      name: true,
+      steps: { select: { minValue: true, certificateStatusId: true }, orderBy: [...LADDER_ORDER] },
+    },
   },
 } satisfies Prisma.CollectingGoalSelect;
 
@@ -121,9 +144,14 @@ function kindsOf(standard: boolean, specialised: boolean): ChecklistKind[] {
   return CHECKLIST_KINDS.filter((kind) => (kind === "standard" ? standard : specialised));
 }
 
-/** A stored goal's ladder as the rules read it. */
-export function goalLadderRows(row: Pick<GoalRow, "certSteps">): CertStepRow[] {
-  return row.certSteps.map((step) => ({
+/**
+ * The ladder a stored goal reads, as the rules read it — **the one resolver** (#3171): a goal that
+ * names a certificate requirement set reads the set's rows, shared with every goal that names it;
+ * one that names none reads its own rows, possibly none. Never both.
+ */
+export function goalLadderRows(row: Pick<GoalRow, "certSteps" | "certPreset">): CertStepRow[] {
+  const steps = row.certPreset ? row.certPreset.steps : row.certSteps;
+  return steps.map((step) => ({
     minValue: step.minValue.toNumber(),
     certificateStatusId: step.certificateStatusId,
   }));
@@ -160,6 +188,8 @@ export function toGoalData(row: GoalRow): CollectingGoalData {
     presetId: row.presetId,
     checklistKinds: kindsOf(row.countStandard, row.countSpecialised),
     lines: row.scopes.map(toLineData),
+    certPresetId: row.certPresetId,
+    certPresetName: row.certPreset?.name ?? null,
     ladder: ladderSteps(goalLadderRows(row)),
   };
 }
@@ -195,6 +225,8 @@ interface ValidatedGoal {
   presetId: string | null;
   checklistKinds: ChecklistKind[];
   lines: GoalScopeLine[];
+  certPresetId: string | null;
+  /** The goal's own rows: none when it names a set. */
   ladder: CertStepRow[];
 }
 
@@ -209,14 +241,16 @@ async function validateGoal(collectionId: string, input: CollectingGoalInput): P
   if (!name) throw new Error("Name is required.");
   const checklistKinds = normalizeChecklistKinds(input.checklistKinds);
   const lines = input.lines.map(normalizeScopeLine);
-  const ladder = normalizeLadder(input.ladder);
+  const certPresetId = input.certPresetId || null;
+  const ladder = certPresetId ? [] : normalizeLadder(input.ladder);
 
   const areaIds = [...new Set(lines.map((l) => l.areaId))];
   const statusIds = [...new Set(ladder.map((r) => r.certificateStatusId))];
-  const [preset, areas, statuses] = await Promise.all([
+  const [preset, certPreset, areas, statuses] = await Promise.all([
     input.presetId
       ? prisma.conditionPreset.count({ where: { id: input.presetId, collectionId } })
       : 1,
+    certPresetId ? prisma.certificatePreset.count({ where: { id: certPresetId, collectionId } }) : 1,
     areaIds.length
       ? prisma.collectionArea.count({ where: { collectionId, id: { in: areaIds } } })
       : 0,
@@ -225,11 +259,12 @@ async function validateGoal(collectionId: string, input: CollectingGoalInput): P
       : 0,
   ]);
   if (preset !== 1) throw new Error("The condition priority preset is not in this collection.");
+  if (certPreset !== 1) throw new Error("The certificate requirement set is not in this collection.");
   if (areas !== areaIds.length) throw new Error("An area is not in this collection.");
   if (statuses !== statusIds.length) {
     throw new Error("A certificate status is not in this collection.");
   }
-  return { name, presetId: input.presetId || null, checklistKinds, lines, ladder };
+  return { name, presetId: input.presetId || null, checklistKinds, lines, certPresetId, ladder };
 }
 
 function kindFlags(kinds: readonly ChecklistKind[]) {
@@ -295,6 +330,7 @@ export async function createCollectingGoal(
           name: goal.name,
           sortOrder: count,
           presetId: goal.presetId,
+          certPresetId: goal.certPresetId,
           ...kindFlags(goal.checklistKinds),
           paused: input.paused ?? false,
         },
@@ -330,6 +366,7 @@ export async function updateCollectingGoal(
         data: {
           name: goal.name,
           presetId: goal.presetId,
+          certPresetId: goal.certPresetId,
           ...kindFlags(goal.checklistKinds),
           ...(input.paused !== undefined ? { paused: input.paused } : {}),
         },

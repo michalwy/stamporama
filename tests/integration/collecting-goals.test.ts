@@ -11,6 +11,15 @@ import {
   reorderConditionPresets,
   updateConditionPreset,
 } from "../../src/lib/condition-presets";
+import {
+  CertificatePresetInUseError,
+  CertificatePresetNameTakenError,
+  createCertificatePreset,
+  deleteCertificatePreset,
+  listCertificatePresets,
+  reorderCertificatePresets,
+  updateCertificatePreset,
+} from "../../src/lib/certificate-presets";
 import { PresetTiersError } from "../../src/lib/condition-preset-rules";
 import {
   CollectingGoalNameTakenError,
@@ -537,6 +546,160 @@ describe("collecting goals — storage (#3124)", () => {
     await prisma.collection.delete({ where: { id: doomed.collectionId } });
     assert.equal(await prisma.conditionPreset.count({ where: { collectionId: doomed.collectionId } }), 0);
     assert.equal(await prisma.collectingGoal.count({ where: { collectionId: doomed.collectionId } }), 0);
+  });
+});
+
+describe("certificate requirement sets (#3171)", () => {
+  let userId: string, otherId: string;
+  let d: Dictionary, other: Dictionary;
+
+  before(async () => {
+    userId = await seedUser("certset");
+    otherId = await seedUser("certset-other");
+    d = await seedCollection(userId, "certset");
+    other = await seedCollection(otherId, "certset-other");
+  });
+  after(async () => {
+    await cleanupUser(userId);
+    await cleanupUser(otherId);
+  });
+
+  it("stores a set with its ladder, in the dragged order, and refuses a clash or a foreign status", async () => {
+    assert.deepEqual(await listCertificatePresets(userId, d.collectionId), []);
+    const standard = await createCertificatePreset(userId, d.collectionId, {
+      name: " Standard certificates ",
+      ladder: [
+        { minValue: 1000, certificateStatusIds: [d.photo] },
+        { minValue: 100, certificateStatusIds: [d.guarantee] },
+      ],
+    });
+    const expensive = await createCertificatePreset(userId, d.collectionId, {
+      name: "Expensive only",
+      ladder: [{ minValue: 2000, certificateStatusIds: [d.photo] }],
+    });
+    const sets = await listCertificatePresets(userId, d.collectionId);
+    assert.deepEqual(
+      sets.map((s) => [s.id, s.name, s.ladder, s.goals]),
+      [
+        [
+          standard,
+          "Standard certificates",
+          [
+            { minValue: 100, certificateStatusIds: [d.guarantee] },
+            { minValue: 1000, certificateStatusIds: [d.photo] },
+          ],
+          [],
+        ],
+        [expensive, "Expensive only", [{ minValue: 2000, certificateStatusIds: [d.photo] }], []],
+      ]
+    );
+    await reorderCertificatePresets(userId, d.collectionId, [expensive, standard]);
+    assert.deepEqual((await listCertificatePresets(userId, d.collectionId)).map((s) => s.id), [expensive, standard]);
+
+    await assert.rejects(
+      () => createCertificatePreset(userId, d.collectionId, { name: "Expensive only", ladder: [] }),
+      CertificatePresetNameTakenError
+    );
+    await assert.rejects(
+      () => createCertificatePreset(userId, d.collectionId, {
+        name: "Foreign",
+        ladder: [{ minValue: 1, certificateStatusIds: [other.photo] }],
+      }),
+      /not in this collection/
+    );
+    await assert.rejects(() => listCertificatePresets(otherId, d.collectionId), DENIED);
+    await assert.rejects(() => deleteCertificatePreset(otherId, standard), DENIED);
+  });
+
+  it("a goal on a set reads the set's ladder and keeps no rows of its own", async () => {
+    const [, standard] = await listCertificatePresets(userId, d.collectionId);
+    const goalId = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, {
+        name: "On the set",
+        certPresetId: standard.id,
+        // Ignored: a goal on a set has no ladder of its own.
+        ladder: [{ minValue: 5, certificateStatusIds: [d.guarantee] }],
+      })
+    );
+    const goal = await getCollectingGoal(userId, goalId);
+    assert.equal(goal.certPresetId, standard.id);
+    assert.equal(goal.certPresetName, "Standard certificates");
+    assert.deepEqual(goal.ladder, standard.ladder);
+    assert.equal(await prisma.collectingGoalCertStep.count({ where: { goalId } }), 0);
+    // The set names the goals that use it.
+    assert.deepEqual(
+      (await listCertificatePresets(userId, d.collectionId)).find((s) => s.id === standard.id)?.goals,
+      [{ id: goalId, name: "On the set" }]
+    );
+    // A set from another collection is refused.
+    const foreign = await createCertificatePreset(otherId, other.collectionId, { name: "Theirs", ladder: [] });
+    await assert.rejects(
+      () => createCollectingGoal(userId, d.collectionId, goalInput(d, { name: "Foreign set", certPresetId: foreign })),
+      /certificate requirement set is not in this collection/
+    );
+  });
+
+  it("changing a set changes every goal that names it, at once", async () => {
+    const [, standard] = await listCertificatePresets(userId, d.collectionId);
+    const second = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, { name: "Also on the set", certPresetId: standard.id })
+    );
+    await updateCertificatePreset(userId, standard.id, {
+      name: "Standard certificates",
+      ladder: [{ minValue: 300, certificateStatusIds: [d.photo, d.guarantee] }],
+    });
+    const onSet = (await listCollectingGoals(userId, d.collectionId)).filter((g) => g.certPresetId === standard.id);
+    assert.deepEqual(onSet.map((g) => g.name), ["On the set", "Also on the set"]);
+    for (const goal of onSet) {
+      assert.deepEqual(goal.ladder, [{ minValue: 300, certificateStatusIds: [d.guarantee, d.photo] }]);
+    }
+    assert.ok(onSet.some((g) => g.id === second));
+  });
+
+  it("refuses to delete a set in use, and deletes it once no goal names it", async () => {
+    const [, standard] = await listCertificatePresets(userId, d.collectionId);
+    await assert.rejects(() => deleteCertificatePreset(userId, standard.id), (err: unknown) => {
+      assert.ok(err instanceof CertificatePresetInUseError);
+      assert.deepEqual(err.goalNames, ["On the set", "Also on the set"]);
+      return true;
+    });
+    // Both goals move to their own rows (one) or none (the other); then the set goes.
+    for (const goal of (await listCollectingGoals(userId, d.collectionId)).filter((g) => g.certPresetId === standard.id)) {
+      await updateCollectingGoal(
+        userId,
+        goal.id,
+        goalInput(d, {
+          name: goal.name,
+          certPresetId: null,
+          ladder: goal.name === "On the set" ? [{ minValue: 50, certificateStatusIds: [d.guarantee] }] : [],
+        })
+      );
+    }
+    await deleteCertificatePreset(userId, standard.id);
+    const goals = await listCollectingGoals(userId, d.collectionId);
+    assert.deepEqual(
+      goals.map((g) => [g.name, g.certPresetId, g.certPresetName, g.ladder]),
+      [
+        ["On the set", null, null, [{ minValue: 50, certificateStatusIds: [d.guarantee] }]],
+        ["Also on the set", null, null, []],
+      ]
+    );
+  });
+
+  it("a goal with its own rows reads them exactly as before", async () => {
+    const id = await createCollectingGoal(
+      userId,
+      d.collectionId,
+      goalInput(d, { name: "Own rows", ladder: [{ minValue: 700, certificateStatusIds: [d.photo] }] })
+    );
+    const goal = await getCollectingGoal(userId, id);
+    assert.equal(goal.certPresetId, null);
+    assert.equal(goal.certPresetName, null);
+    assert.deepEqual(goal.ladder, [{ minValue: 700, certificateStatusIds: [d.photo] }]);
   });
 });
 

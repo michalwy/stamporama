@@ -9,6 +9,8 @@ each time it is read, so an edit applies at once and one copy can serve several 
 Goals are defined in two places:
 
 - **Settings → Intake → Condition priorities** holds the orders of preference among the conditions.
+- **Settings → Intake → Certificate requirements** holds sets of certificate requirements that
+  several goals can share.
 - **Collection → Goals** (the screen's title is **Collecting goals**) holds the goals themselves.
 
 Defining a goal does not change any stamp or copy. A collection with no goal works exactly as
@@ -41,11 +43,23 @@ A set that a goal uses **cannot be deleted** — the Delete button says which go
 other priorities on those goals first. Editing a set changes what every goal that uses it reads,
 straight away.
 
+## Certificate requirements
+
+A set of certificate requirements is a named list of rows — *from a catalogue value, one of these
+certificate statuses* — that a goal can use instead of its own rows: *Standard certificates*,
+*Expensive only*. The page is a list of your sets beside the selected one; each row shows its
+requirements and how many goals use it. **Add set** starts a new one, and a row can be dragged to
+change the order sets are offered in. The rows mean exactly what a goal's own rows mean (see
+*Certificate requirements* in the goal editor below).
+
+A set is **shared**: editing it changes what every goal that uses it reads, straight away. A set
+that a goal uses **cannot be deleted** — the Delete button says which goals use it.
+
 ## The Goals screen
 
 The list shows one row per goal: its name, **Paused** on a goal that is paused, and under the name
-the standard it holds copies to — its condition priorities, its certificate requirements (*Own
-certificate requirements* or *No certificate asked for*) and the kinds of checklist it counts. The
+the standard it holds copies to — its condition priorities, its certificate requirements (the
+set's name, *Own certificate requirements* or *No certificate asked for*) and the kinds of checklist it counts. The
 goal's four figures stand at the row's end (see *The goal board* below). The scope and the
 certificate rows are on the goal's own page, not on the row. Drag a row by its grip to change the
 order goals are listed in. **Add goal** starts a new one.
@@ -93,7 +107,11 @@ changes not saved asks first; **Delete** and **Pause** / **Resume** are at its f
   **Except** line; the order of the lines means nothing. A line can count other checklists than the
   goal does: press **Checklists: as the goal. Change for this line…** and tick its own; **As the
   goal** puts it back.
-- **Certificate requirements** — rows of *from a value, one of these certificate statuses*. The
+- **Certificate requirements** — choose **No certificate asked for**, one of your sets (its rows
+  are shown, and are changed in Settings), or **Own for this goal…** to give this goal rows of its
+  own. Own rows chosen while a set was picked start as a copy of the set's. **Save as a set…** turns
+  the own rows into a new set and picks it for the goal. Goals made before sets existed keep their
+  rows as their own. Each row is *from a value, one of these certificate statuses*. The
   value is the stamp's catalogue value in the copy's condition, without a certificate, in the
   collection's base currency. Several statuses on one row mean any of them. A status asked for from
   a higher value also satisfies the rows below it. Below the lowest value nothing is required, and a

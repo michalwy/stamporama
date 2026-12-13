@@ -193,8 +193,12 @@ export interface CollectingGoalVocabularyEntry extends VocabularyEntry {
   /** `standard`, `specialised` or both — the kinds of checklists whose stamps are its positions. */
   readonly checklistKinds: readonly string[];
   readonly scope: readonly CollectingGoalScopeLine[];
+  /** The certificate requirement set the goal names (#3171), by its name — shared by every goal that
+   *  names it. **Absent means the goal's own ladder**, or none. */
+  readonly certificateRequirements?: string;
   /** From which catalogue value (base currency, the stamp in the copy's condition, no certificate)
-   *  which certificate is asked for, lowest threshold first. Empty asks for none. */
+   *  which certificate is asked for, lowest threshold first — the set's ladder where the goal names
+   *  one, else its own. Empty asks for none. */
   readonly certificateLadder: readonly { readonly fromValue: string; readonly certificates: readonly string[] }[];
 }
 

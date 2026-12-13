@@ -150,6 +150,7 @@ export const SETTINGS_FIELDS: Readonly<Record<SettingsEntryKey, readonly Setting
   ],
   // Found by its own name: the page is one editor.
   "condition-priorities": [],
+  "certificate-requirements": [],
   bids: [
     { label: "Bargain floor" },
     { label: "Walk-away ceiling" },

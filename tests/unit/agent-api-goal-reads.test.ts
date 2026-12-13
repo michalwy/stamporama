@@ -107,6 +107,30 @@ describe("the vocabulary's presets and goals", () => {
       ),
       { id: "g", name: "Anything", checklistKinds: ["standard"], scope: [], certificateLadder: [] }
     );
+    // On a certificate requirement set (#3171): the set's name beside the ladder it reads.
+    assert.deepEqual(
+      collectingGoalEntry(
+        {
+          id: "g",
+          name: "On a set",
+          paused: false,
+          presetId: null,
+          certPresetName: "Standard certificates",
+          checklistKinds: ["standard"],
+          lines: [],
+          ladder: [{ minValue: 100, certificateStatusIds: ["gw"] }],
+        },
+        goalNames
+      ),
+      {
+        id: "g",
+        name: "On a set",
+        checklistKinds: ["standard"],
+        scope: [],
+        certificateRequirements: "Standard certificates",
+        certificateLadder: [{ fromValue: "100.00", certificates: ["Guarantee"] }],
+      }
+    );
   });
 });
 
