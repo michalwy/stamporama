@@ -6,7 +6,7 @@ import { Icon } from "@/app/icons";
 import type { GoalMarks, StampGoalMark } from "@/lib/collecting-goal-reads";
 import type { PositionStatus } from "@/lib/collecting-goal-judging-rules";
 import { POSITION_STATUS_LABEL } from "@/lib/collecting-goal-judging-rules";
-import { goalListHref, worstStatus } from "@/lib/collecting-goal-mark-rules";
+import { GOAL_STATUS_CHIP, goalListHref, worstStatus } from "@/lib/collecting-goal-mark-rules";
 import { generatedAmount, roundAmount } from "@/lib/decimal-input";
 import { formatItemNo } from "@/lib/item-number";
 import { STAMP_SECONDARY_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
@@ -114,31 +114,7 @@ export function useGoalMarks(collectionId: string, stampId: string | null | unde
 // ── The chip ─────────────────────────────────────────────────────────────────
 
 /** The colour each status wears — on the mark, in its panel and on the board's figures. */
-export const GOAL_STATUS_TONE: Record<
-  PositionStatus,
-  { background: string; color: string; border: string }
-> = {
-  fine: {
-    background: "var(--color-success-soft)",
-    color: "var(--color-success)",
-    border: "var(--color-success-border)",
-  },
-  below_line: {
-    background: "var(--color-tag-amber-soft)",
-    color: "var(--color-tag-amber)",
-    border: "var(--color-tag-amber-border)",
-  },
-  without_certificate: {
-    background: "var(--color-tag-violet-soft)",
-    color: "var(--color-tag-violet)",
-    border: "var(--color-tag-violet-border)",
-  },
-  missing: {
-    background: "var(--color-tag-slate-soft)",
-    color: "var(--color-tag-slate)",
-    border: "var(--color-tag-slate-border)",
-  },
-};
+export const GOAL_STATUS_TONE = GOAL_STATUS_CHIP;
 
 /** What the chip itself says — short, the panel spells it out. */
 const SHORT_LABEL: Record<PositionStatus, string> = {

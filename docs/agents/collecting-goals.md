@@ -229,5 +229,9 @@ construction**. Do not compute a status anywhere else.
     list refreshes the marks; the goals query's `dataUpdatedAt` is in the key, so an edited goal
     does too. With no active goal nothing is asked.
   - On a copy's row pass `itemId`: the chip is ringed when that copy is the one serving a goal.
-  - New surfaces that list stamps or copies (the phone #3129, auction and trade lines #3130, the
-    extension #3131) reuse `GoalMark` / `getGoalMarks`; they do not restate the reading.
+  - New surfaces that list stamps or copies (auction and trade lines #3130, the extension #3131)
+    reuse `GoalMark` / `getGoalMarks`; they do not restate the reading.
+  - **The phone** (#3129) does exactly that: `phone-goals.ts` reads `getGoalMarks` and
+    `getGoalThresholdValues`, `phone-goal-view.ts` words them, and the statuses' colours are
+    `GOAL_STATUS_CHIP` here in the rules, shared with the desk's chip. See `phone.md`, *What the
+    goals say*.

@@ -22,6 +22,9 @@ import { Icon } from "@/app/icons";
 import { PhoneScreen, phoneRow } from "@/app/phone-screen";
 import { BROWSE_LIST, BROWSE_MUTED, BrowseTrail } from "../../phone-browse-parts";
 import { PhoneStampThumb } from "../../../phone-stamp-thumb";
+import { PhoneGoalChip } from "../../../phone-goal-chip";
+import { getPhoneGoalMarks } from "@/lib/phone-goals";
+import { phoneGoalRowMark } from "@/lib/phone-goal-view";
 
 interface PhoneBrowseIssuePageProps {
   params: Promise<{ collectionSlug: string; issueId: string }>;
@@ -74,6 +77,8 @@ export default async function PhoneBrowseIssuePage({ params }: PhoneBrowseIssueP
   const { issue } = data;
   const rows = phoneIssueStampRows(data.stamps);
   const thumbs = await loadPhoneStampThumbs(collection.id, data.stamps.map((s) => s.stampId));
+  // What the collecting goals make of each stamp (#3129) — the desk's own marks, one read for the page.
+  const goalMarks = await getPhoneGoalMarks(session.user.id, collection.id, data.stamps.map((s) => s.stampId));
 
   return (
     <PhoneScreen title={phoneIssueName(issue.name)} fullAppHref={`/c/${collectionSlug}/issues/${issue.id}`}>
@@ -96,6 +101,7 @@ export default async function PhoneBrowseIssuePage({ params }: PhoneBrowseIssueP
               .filter(Boolean)
               .join(" · ");
             const wanted = marks.wanted ? WANT_PRIORITY_CHIP[marks.wanted] : null;
+            const goal = phoneGoalRowMark(goalMarks[stamp.stampId] ?? []);
             return (
               <Link
                 key={stamp.stampId}
@@ -138,6 +144,8 @@ export default async function PhoneBrowseIssuePage({ params }: PhoneBrowseIssueP
                         Wanted
                       </span>
                     )}
+                    {/* Where the stamp stands in the collecting goals (#3129), beside *Wanted*. */}
+                    {goal && <PhoneGoalChip mark={goal} style={MARK} />}
                     {marks.variants && (
                       <span style={{ ...BROWSE_MUTED, fontSize: "0.8125rem", alignSelf: "center" }}>
                         {marks.variants}

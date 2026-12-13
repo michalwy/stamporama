@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import { getCollectionBySlug, getCollectionsByOwner } from "@/lib/collections";
 import { searchCollection } from "@/lib/collection-search";
 import { loadPhoneStampThumbs } from "@/lib/phone-stamp-thumbs";
+import { getPhoneGoalMarks } from "@/lib/phone-goals";
 import { PICKER_LIMIT } from "@/lib/stamps";
 import { trimTextInput } from "@/lib/text-input";
 import { phoneHomePath, PHONE_COLLECTIONS_PATH } from "@/lib/phone";
@@ -45,6 +46,8 @@ export default async function PhoneHomePage({ params, searchParams }: PhoneHomeP
     ? (await searchCollection(session.user.id, collection.id, query)).stamps
     : [];
   const thumbs = await loadPhoneStampThumbs(collection.id, stamps.map((s) => s.stampId));
+  // What the collecting goals make of each hit (#3129) — the desk's own marks, one read for the page.
+  const goalMarks = await getPhoneGoalMarks(session.user.id, collection.id, stamps.map((s) => s.stampId));
 
   return (
     <PhoneScreen title={collection.name} fullAppHref={`/c/${collectionSlug}`}>
@@ -55,6 +58,7 @@ export default async function PhoneHomePage({ params, searchParams }: PhoneHomeP
         query={query}
         stamps={stamps}
         thumbs={thumbs}
+        goalMarks={goalMarks}
         full={stamps.length >= PICKER_LIMIT}
       />
       {PHONE_ENTRIES.length === 0 ? (

@@ -3,6 +3,7 @@
 import { useState, useTransition, type CSSProperties, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { getGoalMarksAction } from "@/app/actions/collecting-goals";
 import { startPhonePurchaseAction } from "@/app/actions/purchases";
 import { NO_AUTOFILL } from "@/app/c/[collectionSlug]/shared/no-autofill";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
@@ -16,6 +17,7 @@ import type { CollectionSearchResult } from "@/lib/collection-search";
 import { COMMON_CURRENCIES } from "@/lib/currencies";
 import { phonePurchasePath } from "@/lib/phone";
 import { PHONE_PURCHASE_STAMP_LIMIT } from "@/lib/phone-purchase-rules";
+import { phoneGoalRowMark } from "@/lib/phone-goal-view";
 import { phoneSearchHit, phoneSearchMiss } from "@/lib/phone-search-view";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 import { stagePurchasePhoto } from "@/app/c/[collectionSlug]/purchases/purchase-photo-upload";
@@ -27,8 +29,9 @@ import { PhoneCameraButton } from "../phone-camera-button";
  * purchase (`startPurchaseOnPhone`) and opens it on the phone; the desk completes it.
  *
  * The stamps are found with **the phone search** — the start screen's own (`searchCollection`), its
- * rows worded by `phoneSearchHit` with the held and wanted marks — and a tap adds one. The field is
- * inside the purchase's form, so Enter there searches rather than saving.
+ * rows worded by `phoneSearchHit` with the held and wanted marks, and what the collecting goals make
+ * of the stamp (`phoneGoalRowMark`, #3129) — and a tap adds one. The field is inside the purchase's
+ * form, so Enter there searches rather than saving.
  *
  * **Photos of what was bought** (#2011) are taken with the phone's camera and uploaded the moment
  * each is taken, so saving waits only for the last one; a picture taken by mistake comes off before
@@ -82,6 +85,15 @@ export function PhonePurchaseForm({
       return res.json();
     },
     enabled: query.length > 0,
+  });
+
+  // What the collecting goals make of each hit (#3129) — the desk's goal marks, one read for the
+  // page of hits. Absent while it loads and with no goal: the row then reads as it always did.
+  const hitIds = search.data?.stamps.map((stamp) => stamp.stampId) ?? [];
+  const goalMarks = useQuery({
+    queryKey: ["phone", collectionId, "purchaseStampGoals", hitIds] as const,
+    queryFn: () => getGoalMarksAction(collectionId, hitIds),
+    enabled: hitIds.length > 0,
   });
 
   const pickedIds = new Set(picked.map((s) => s.stampId));
@@ -252,6 +264,7 @@ export function PhonePurchaseForm({
             .filter((stamp) => !pickedIds.has(stamp.stampId))
             .map((stamp) => {
               const hit = phoneSearchHit(stamp);
+              const goal = phoneGoalRowMark(goalMarks.data?.byStamp[stamp.stampId] ?? []);
               return (
                 <button
                   key={stamp.stampId}
@@ -269,6 +282,7 @@ export function PhonePurchaseForm({
                     <span style={SECONDARY}>
                       {hit.held}
                       {hit.wanted && ` · ${hit.wanted}`}
+                      {goal && ` · ${goal.text}`}
                     </span>
                   </span>
                 </button>
