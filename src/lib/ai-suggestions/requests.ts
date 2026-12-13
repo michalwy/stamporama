@@ -1,17 +1,12 @@
 import "server-only";
 import { prisma } from "../db";
 import { ScanAuthError, ScanValidationError, assertScanCollectionOwner } from "../scan-sheets";
-import { kickAiSuggestions } from "./queue";
+import { ASKED_PRIORITY, CARD_PRIORITY, kickAiSuggestions } from "./queue";
 import { asAiSuggestionStatus, waitsForAi } from "./tile-ai";
 
 // What the collector asks for from the tile dialog (#3181): read this tile now — the first time on a
 // collection that reads on demand, or again — and, when a tile still waiting in the card's queue is
 // opened, read it next. And from the card's menu (#3182): read every tile of the card still waiting.
-
-/** A tile the collector asked about goes ahead of the card's queue. */
-const ASKED_PRIORITY = 10;
-/** A card the collector asked for goes ahead of the cards read after their cut, behind a tile. */
-const CARD_PRIORITY = 5;
 
 function queuedRow(trigger: "asked" | "card", now: Date) {
   return {

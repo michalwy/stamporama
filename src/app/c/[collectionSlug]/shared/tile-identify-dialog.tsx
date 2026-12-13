@@ -1578,7 +1578,8 @@ function CandidateShortlist({
         </strong>
         <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
           {aiState.kind === "reading"
-            ? "— reading this tile…"
+            ? // What the read is doing right now, when the worker has said (#3191).
+              `— ${aiState.progress ?? "reading this tile…"}`
             : candidates.length === 0
               ? "— the narrowing you have already done, kept for the trip back"
               : "— press one to identify it as that stamp"}

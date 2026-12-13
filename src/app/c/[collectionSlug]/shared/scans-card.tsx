@@ -145,7 +145,8 @@ import {
 } from "./tile-identify-dialog";
 import type { IdentifiedPiece } from "./tile-zoom-view";
 import { useInvalidateLotCopies } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/use-lot-copies-query";
-import { useInvalidateScans, useScans } from "./use-scans-query";
+import { useFollowAiReads, useInvalidateScans, useScans } from "./use-scans-query";
+import { followedTileIds } from "@/lib/ai-suggestions/follow-reads";
 import {
   SheetUploadError,
   discardSheetUpload,
@@ -781,6 +782,9 @@ export function ScansCard({
     : openTile
       ? [withSides(openTile)]
       : [];
+  /** The dialog's tiles waiting for, or in, an AI read are followed every second (#3191), alone —
+   *  not the whole order — so its answer and what it is doing show as soon as the worker has them. */
+  useFollowAiReads(collectionId, purchaseId, followedTileIds(dialogTiles.map((t) => t.tile)));
 
   /** Closing the dialog closes **whichever** way it was opened. The ticked run is deliberately left
    * ticked: what it names is pruned against the strip on every render, so an outcome that settled the

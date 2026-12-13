@@ -51,7 +51,7 @@ Without a key the page offers *Add a key* and the rest of the app looks exactly 
 A tile read sends the tile's picture; the catalogue's area paths; the numbers, names, areas and
 issues of the catalogue stamps its searches find (twenty rows a search) and of the issues it browses
 (forty a browse, #3187); and the catalogue photos of at most ten stamps (`AI_VIEW_STAMPS_PER_TILE`,
-#3181). **Never** anything about buyers, contacts, prices, sales,
+#3181) — whether the model asked to look at them or a search narrow enough brought them (#3191). **Never** anything about buyers, contacts, prices, sales,
 purchases or the collector's copies — not even how many copies of a stamp are held. The settings page says so in one
 line. Anthropic does not train on API data.
 
@@ -59,7 +59,8 @@ line. Anthropic does not train on API data.
 
 Every billed call writes one `AiUsage` row — a key check, or one tile read with all its turns
 summed — with its token counts and its cost at the list prices in `models.ts`, in micro-dollars,
-rounded up. Before a call, the month's sum (UTC calendar month, the provider's own billing period)
+rounded up; a tile read also its number of requests and how long it took (`turns`, `durationMs`,
+#3191), which Settings shows as the month's typical read. Before a call, the month's sum (UTC calendar month, the provider's own billing period)
 is compared with `monthlyLimitCents`; **at** the limit is over it. The starting limit is **5 USD**
 (owner, 2026-12-13), editable on the page. It is the app's own fence; the collector is told to set
 a spending limit in the Console as well, which the provider enforces whatever this app does.
@@ -106,9 +107,25 @@ and nothing about copies, so the ten-photo promise of §3 holds. An area may be 
 its last part; the read resolves it to the area's id itself, so two areas of one name (*Officials*
 under two countries) are told apart by their parents.
 
+**Speed (#3191).** A read is mostly waiting on the model, a few seconds a turn, so the time a press
+of *Suggest* waits is the number of turns, and the work is in cutting them and in not adding to
+them. The model is told to make its independent calls in one turn — two searches, a search and a
+browse — and the app answers a turn's calls side by side; a search that finds three stamps or fewer
+brings their pictures with it (inside the same ten-stamp allowance, reserved synchronously so calls
+answered together never pass it), saving the look the model would ask for next. The catalogue's
+areas open the first message in a block of their own with a cache breakpoint, so from the second
+tile of a collection they are read from the provider's cache with the instructions — three of the
+four breakpoints a request may carry. While a tile is read the worker keeps a one-line account of
+what it is doing (*searching “uhlan” in Poland, 1919–1921…*) in the app process, not the database:
+it lives only as long as the read. The dialog follows its own tiles every second through a route
+that reads just those tiles, rather than the whole order every four seconds, and shows that line.
+Kept out: a lower effort or a smaller model (accuracy is the point of the read), and streaming (it
+shortens nothing the collector waits for: the answer is one tool call at the end).
+
 The work is an in-process table queue (ADR-0018's shape, `scan_tile_suggestion`, one row per tile):
-a front cut queues its open tiles when *When* is *after the cut*; four tiles are read at once; a
-tile opened in the dialog jumps the queue; only a tile still waiting is ever sent — one identified,
+a front cut queues its open tiles when *When* is *after the cut*; four tiles are read at once, and a
+fifth slot takes only a tile the collector asked about, so a press of *Suggest* never waits behind a
+card being read (#3191); a tile opened in the dialog jumps the queue; only a tile still waiting is ever sent — one identified,
 discarded or set aside meanwhile is skipped; a read blocked by the switch, the limit or a refused key is paused and resumes when that
 changes; a busy provider is asked again a minute later, three times at most.
 

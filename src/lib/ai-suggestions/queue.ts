@@ -10,6 +10,12 @@ import { prisma } from "../db";
 
 const globalForQueue = globalThis as unknown as { aiSuggestionKick?: () => void };
 
+/** A tile the collector asked about goes ahead of the card's queue — and the worker keeps a slot for
+ *  it, so it never waits behind a card being read (#3191). */
+export const ASKED_PRIORITY = 10;
+/** A card the collector asked for goes ahead of the cards read after their cut, behind a tile. */
+export const CARD_PRIORITY = 5;
+
 /** Let the worker know there is work, so a tile starts now rather than on the next poll. Set by
  *  the worker when it starts; before that, and in tests, it does nothing. */
 export function setAiSuggestionKick(kick: (() => void) | undefined): void {

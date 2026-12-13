@@ -13,6 +13,7 @@ import {
 } from "./models";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage, tokenUsageOf } from "./access";
 import { requeuePausedSuggestions } from "./queue";
+import { medianMs } from "./status-text";
 
 // Settings → AI suggestions (#3180; ADR-0089): what the page shows and what it may change.
 //
@@ -40,6 +41,9 @@ export interface AiUsageMonth {
   identified: number;
   firstRight: number;
   onList: number;
+  /** How long a tile read typically took that month, in milliseconds — the median (#3191); null
+   *  before any read with its time kept. */
+  typicalReadMs: number | null;
 }
 
 /** Everything the page shows. Carries **no secret**: this crosses to the browser. */
@@ -68,21 +72,27 @@ const DEFAULTS = {
 };
 
 function emptyMonth(month: string): AiUsageMonth {
-  return { month, tiles: 0, spentMicroUsd: 0, identified: 0, firstRight: 0, onList: 0 };
+  return { month, tiles: 0, spentMicroUsd: 0, identified: 0, firstRight: 0, onList: 0, typicalReadMs: null };
 }
 
 async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMonth[]> {
   const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 12, 1));
   const rows = await prisma.aiUsage.findMany({
     where: { collectionId, createdAt: { gte: since } },
-    select: { createdAt: true, costMicroUsd: true, purpose: true, outcome: true },
+    select: { createdAt: true, costMicroUsd: true, purpose: true, outcome: true, durationMs: true },
   });
   const months = new Map<string, AiUsageMonth>();
+  const durations = new Map<string, number[]>();
   for (const r of rows) {
     const key = monthKeyUtc(r.createdAt);
     const m = months.get(key) ?? emptyMonth(key);
     m.spentMicroUsd += r.costMicroUsd;
     if (r.purpose === "suggest") m.tiles += 1;
+    if (r.purpose === "suggest" && r.durationMs !== null) {
+      const list = durations.get(key);
+      if (list) list.push(r.durationMs);
+      else durations.set(key, [r.durationMs]);
+    }
     // Counted in the month of the read, so a month's tiles and its hit rate are the same reads.
     if (r.outcome) {
       m.identified += 1;
@@ -90,6 +100,10 @@ async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMon
       if (r.outcome === "first" || r.outcome === "listed") m.onList += 1;
     }
     months.set(key, m);
+  }
+  for (const [key, list] of durations) {
+    const m = months.get(key);
+    if (m) m.typicalReadMs = medianMs(list);
   }
   return [...months.values()].sort((a, b) => b.month.localeCompare(a.month));
 }

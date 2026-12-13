@@ -13,6 +13,7 @@ import {
   maxTileCostMicroUsd,
   normalizeRef,
   resolveAreaPath,
+  tileAreasText,
   tileIntroText,
 } from "../../src/lib/ai-suggestions/shortlist-rules";
 import {
@@ -132,12 +133,15 @@ describe("what the model is told and given", () => {
     assert.equal(MAX_AI_TURNS, 8);
   });
 
-  it("states the measured cut and the catalogue's areas", () => {
-    const text = tileIntroText({ boxMm: { width: 22.4, height: 26.6 }, areas: ["Europe › Poland", "Europe › Danzig"] });
+  it("states the measured cut, and the catalogue's areas in a block of their own (#3191)", () => {
+    const text = tileIntroText({ boxMm: { width: 22.4, height: 26.6 } });
     assert.match(text, /about 22 × 27 mm/);
-    assert.match(text, /Europe › Poland; Europe › Danzig/);
-    assert.match(text, /by its last part/);
-    assert.match(tileIntroText({ boxMm: null, areas: [] }), /No measured size/);
+    assert.doesNotMatch(text, /areas/);
+    assert.match(tileIntroText({ boxMm: null }), /No measured size/);
+    const areas = tileAreasText(["Europe › Poland", "Europe › Danzig"]);
+    assert.match(areas, /Europe › Poland; Europe › Danzig/);
+    assert.match(areas, /by its last part/);
+    assert.equal(tileAreasText([]), "The catalogue has no areas.");
   });
 
   it("caps one read at cents on the cheap model and more on the dear one", () => {

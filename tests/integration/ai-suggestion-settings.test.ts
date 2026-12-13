@@ -230,8 +230,36 @@ describe("AI suggestions settings (#3180)", () => {
     assert.equal(status.thisMonth.tiles, 1);
     assert.equal(status.thisMonth.spentMicroUsd, 1_000_000);
     assert.deepEqual(status.earlierMonths, [
-      { month: "2026-11", tiles: 1, spentMicroUsd: 5_000_000, identified: 0, firstRight: 0, onList: 0 },
+      { month: "2026-11", tiles: 1, spentMicroUsd: 5_000_000, identified: 0, firstRight: 0, onList: 0, typicalReadMs: null },
     ]);
+  });
+
+  it("says how long a tile read typically takes: the month's median, reads without a time left out (#3191)", async () => {
+    await prisma.aiUsage.deleteMany({ where: { collectionId } });
+    const now = new Date("2026-12-20T12:00:00Z");
+    const read = (durationMs: number | null, purpose = "suggest") =>
+      prisma.aiUsage.create({
+        data: {
+          collectionId,
+          purpose,
+          model: "claude-haiku-5-5",
+          inputTokens: 0,
+          outputTokens: 0,
+          costMicroUsd: 1,
+          turns: durationMs === null ? null : 3,
+          durationMs,
+          createdAt: new Date("2026-12-10T10:00:00Z"),
+        },
+      });
+    assert.equal((await getAiSuggestionStatus(userId, collectionId, now)).thisMonth.typicalReadMs, null);
+    await read(9_000);
+    await read(4_000);
+    await read(6_500);
+    await read(null); // a read made before times were kept
+    await read(60_000, "check"); // a key check is not a read
+    const status = await getAiSuggestionStatus(userId, collectionId, now);
+    assert.equal(status.thisMonth.tiles, 4);
+    assert.equal(status.thisMonth.typicalReadMs, 6_500);
   });
 
   it("writes a tile read to the ledger at the model's price", async () => {
@@ -241,6 +269,31 @@ describe("AI suggestions settings (#3180)", () => {
       usage: { inputTokens: 5000, outputTokens: 400, cacheReadTokens: 3000, cacheWriteTokens: 0 },
     });
     assert.equal(cost, 500 + 200 + 30);
+  });
+
+  it("keeps a tile read's requests and its time on the ledger (#3191)", async () => {
+    await prisma.aiUsage.deleteMany({ where: { collectionId } });
+    await recordAiUsage(collectionId, {
+      purpose: "suggest",
+      model: "claude-haiku-5-5",
+      usage: { inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      turns: 3,
+      durationMs: 5_400,
+    });
+    await recordAiUsage(collectionId, {
+      purpose: "check",
+      model: "claude-haiku-5-5",
+      usage: { inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    });
+    const rows = await prisma.aiUsage.findMany({
+      where: { collectionId },
+      select: { purpose: true, turns: true, durationMs: true },
+      orderBy: { purpose: "desc" },
+    });
+    assert.deepEqual(rows, [
+      { purpose: "suggest", turns: 3, durationMs: 5_400 },
+      { purpose: "check", turns: null, durationMs: null },
+    ]);
   });
 
   it("Remove forgets the key, switches off and keeps the ledger", async () => {

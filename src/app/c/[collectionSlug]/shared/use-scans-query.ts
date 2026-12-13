@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ScansData } from "@/lib/scan-sheets";
+import type { ScansData, TileAiReadsRow } from "@/lib/scan-sheets";
+import { FOLLOW_AI_READS_MS, patchTileAiReads } from "@/lib/ai-suggestions/follow-reads";
 import { isScanUploadPending } from "@/lib/scan-upload-status-rules";
 import { purchaseKeys } from "@/app/c/[collectionSlug]/purchases/use-purchases-query";
 
@@ -51,6 +53,42 @@ export function useScans(collectionId: string, purchaseId: string, enabled = tru
       return false;
     },
   });
+}
+
+/**
+ * Follow the AI reads of the tiles the dialog is open on (#3191): every second, while any of them
+ * waits for or is in a read, ask for **those tiles alone** and put the answer into the order's
+ * cached read. The order's own poll (every four seconds, the whole order) stays as it is for the
+ * strip; this is what makes a press of *Suggest* answer within a second of the read ending, and
+ * what carries the line saying what the read is doing. Pass no ids to stop.
+ */
+export function useFollowAiReads(collectionId: string, purchaseId: string, tileIds: readonly string[]) {
+  const queryClient = useQueryClient();
+  const ids = tileIds.join(",");
+  useEffect(() => {
+    if (ids === "") return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async () => {
+      try {
+        const res = await fetch(`${scansApiBase(collectionId, purchaseId)}/ai-reads?tiles=${encodeURIComponent(ids)}`);
+        if (res.ok && !stopped) {
+          const body = (await res.json()) as { tiles: TileAiReadsRow[] };
+          queryClient.setQueryData<ScansData>(scansKeys.purchase(collectionId, purchaseId), (old) =>
+            old ? patchTileAiReads(old, body.tiles) : old
+          );
+        }
+      } catch {
+        // A missed second is caught up by the next one, or by the order's own poll.
+      }
+      if (!stopped) timer = setTimeout(() => void ask(), FOLLOW_AI_READS_MS);
+    };
+    void ask();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [collectionId, purchaseId, ids, queryClient]);
 }
 
 /** Invalidate a collection's scan reads after an upload, a cut, a pairing, a re-cut or a rename.
