@@ -85,7 +85,12 @@ import type {
 } from "@/lib/tile-identify-history";
 import { IdentifyHistory } from "./identify-history";
 import { MeasuredMark, MeasuredNarrowing } from "./measured-marks";
-import { IdentifiedPieceAside, type IdentifiedPiece } from "./tile-zoom-view";
+import {
+  IDENTIFY_PIECE_MIN_WIDTH,
+  IDENTIFY_SIDE_COLUMN_WIDTH,
+  IdentifiedPieceAside,
+  type IdentifiedPiece,
+} from "./tile-zoom-view";
 import {
   usePurchaseCopiesInfinite,
   type LotCopiesParams,
@@ -772,7 +777,9 @@ export function TileIdentifyDialog({
           display: "flex",
           flex: 1,
           minHeight: 0,
-          gap: "1.25rem",
+          // 1.5 rem, the gap `DialogShell` leaves between an aside and the form on *Set condition*
+          // (#3195), so the column's content lines up with that step's form.
+          gap: "1.5rem",
           padding: "1.25rem 1.5rem",
         }}
       >
@@ -799,11 +806,13 @@ export function TileIdentifyDialog({
 
         <div
           style={{
-            // 32 rem, not 24 (#3189): the *It could be* rows hold a picture to compare against, a
-            // catalogue number line and the AI's reason, and at 24 rem every one of them was
-            // squeezed — chips wrapping three deep and the reason cut mid-sentence. The viewer
-            // gives up the 8 rem, and still takes everything else the window has.
-            width: hasPictures ? "32rem" : "100%",
+            // As wide as the form beside the piece on *Set condition*, the next step (#3195): the
+            // shared column less this row's gap and right padding, so the picture keeps its place
+            // from one step to the other. It was 24 rem, then 32 (#3189) for the *It could be* rows;
+            // the viewer gives up the room and keeps the same floor as on *Set condition*.
+            width: hasPictures
+              ? `min(calc(${IDENTIFY_SIDE_COLUMN_WIDTH} - 3rem), calc(100% - ${IDENTIFY_PIECE_MIN_WIDTH} - 1.5rem))`
+              : "100%",
             flexShrink: 0,
             overflowY: "auto",
             display: "flex",
