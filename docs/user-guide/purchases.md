@@ -2267,6 +2267,13 @@ the piece that turns out to be neither of the stamps you shortlisted it to. The 
 the tile on the strip, which is what makes a sitting plannable — five pieces narrowed to the same
 pair is one comparison, not five.
 
+**An AI assistant can write the list for you.** Connected to your collection, an assistant such as
+Claude can look at a card's waiting pieces and put on each one's list the stamps of **your**
+catalogue it could be — the same rows, read the same way; it never identifies a piece, so the click
+stays yours. How to ask for it, and how to measure first how often it would have been right on cards
+you have already worked through, is in
+[Connecting an AI assistant](agent-api.md#suggesting-what-a-card-scan-tile-could-be).
+
 **Often you do not need to set the piece aside at all, and the app will say so.** If everything on
 your list is a variant of one stamp — *it is Mi 200, but is it watermark A or B?* — then Stamporama
 already has a better answer than a tile in a tray: identify it as **Mi 200** itself. The copy is

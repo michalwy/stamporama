@@ -4572,3 +4572,26 @@ agent that sees a bad first call should not have to finish writing to undo it â€
 after that would write rows the revert has already passed. `reverting` and `reverted` refuse both
 `preview_import` and `apply_import`.
 
+## Card-scan tiles and their shortlist (#3158)
+
+**Why the assistant and not the app.** The AI-integration analysis of 2026-12-13 ranked tile
+identification first and recommended the MCP route before any model inside the app: the collector's
+own Claude subscription does the looking, so there is no API key, no provider, no bill and no new
+secret, and the tiles already identified make a free test set. The owner approved it that day; an
+in-app *Suggest* button or a pre-read of a batch after upload is decided after the pilot.
+
+**Why bytes, against #706.** *Photos are URLs* assumed the agent could fetch the photo route with its
+token. A claude.ai connector cannot: the model sees what a tool answers and nothing it would have to
+fetch with the collection's credential. #2727 had already answered a screenshot as an image block for
+the administrator; the tile reads do the same, reduced, and are the only collection operations that
+do.
+
+**Why a shortlist and never an identification.** A wrong identification files a copy against the
+wrong stamp and the wrong money; a wrong candidate is a row the collector ignores. The shortlist
+(#607) already had the one-click identification the collector wanted, so the assistant writes there
+and the decision stays a click. A tile is not a copy, so the copy-touching boundary is not crossed.
+
+**Why the app scores the pilot.** A model asked to report its own accuracy can miscount, and a model
+that has read the answers cannot make a blind list. So the answers are hidden unless asked for, and
+`check_tile_shortlists` counts. The tree rank is the figure that matters: a picture rarely settles a
+variant, and the app has better tools for that step.

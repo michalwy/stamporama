@@ -1104,6 +1104,63 @@ Two things it will never do, however you ask, and they are absent rather than sw
 
 And with a **read only** token it changes nothing at all, which is the setting to start from.
 
+## Suggesting what a card-scan tile could be
+
+The assistant can help with the slowest part of taking a purchase in: working out what each piece
+cut from a [card scan](purchases.md) is. It **looks at the tile** — the picture itself, handed over
+reduced — **and at your stamps**, and writes on the tile the list you know from *Cannot tell? List
+what it could be…*: the stamps of **your** catalogue it could be, best first. It never identifies a
+piece. On the purchase screen the list is under *It could be*, and pressing one of its rows
+identifies the tile exactly as if you had shortlisted it yourself; a wrong suggestion costs you
+nothing but ignoring it.
+
+What it reads well from a picture: the country, the denomination, inscriptions, the design, the main
+colour, an overprint. What it does not settle: perforation, watermark, shade and plate differences —
+those are what the app's own tools are for (the perforation gauge, the watermark filter, *Compare with
+reference*), and a list that is all variants of one stamp is better answered by identifying the
+piece as that stamp, *variant not yet known*.
+
+A request that works well:
+
+> Go through the waiting tiles of purchase 214, card 3. For each, look at the tile, find the stamps
+> in my collection it could be (same country and denomination, a similar size), compare their
+> pictures, and put the best three to five on the tile's list, best first.
+
+The tools it uses: `list_scan_tiles` (a card's tiles, their size in millimetres when the scan has a
+scale, and any list already on them), `get_scan_tile_image` (one tile's picture), `get_stamp_images`
+(the main pictures of a few of your stamps, small, to compare with) and `add_tile_candidates` /
+`remove_tile_candidates` (the list; these need a token that may write). A finished tile — identified
+or discarded — takes no list.
+
+### Measuring it first, on cards you already identified
+
+Every tile you have identified knows its right answer: the copy it became. So before relying on the
+suggestions you can measure them on your own material, with nothing written anywhere:
+
+1. Ask the assistant to take, say, **200 identified tiles** (`list_scan_tiles` with
+   `state=identified`, **without** `with_answers`), ideally from several purchases and kinds of
+   stamps.
+2. For each, it looks at the tile and makes the shortlist it would have suggested, **without
+   looking up what the tile became**. It writes nothing on these tiles (they take no list anyway).
+3. It hands all the shortlists to `check_tile_shortlists`, up to 50 at a time. The app compares each
+   with what the tile became and answers, per tile, where the right stamp came and where the first
+   stamp of its **variant tree** came, then totals the lists that had it in the top 1, 3 and 5.
+
+The figure to read is the **variant tree, top 5**: how often the right stamp was among the first five
+suggestions, leaving the variant to your tools. If it is high on your cards — above about eight in ten
+— the suggestions are worth having on every card; where it is low (definitives of one design in many
+values, for example), the per-tile answers show which kind of stamp it misses.
+
+A prompt for the pilot:
+
+> Run the accuracy check of tile suggestions: take 200 identified tiles from my last ten purchases,
+> without reading their answers. For each, make a blind shortlist of up to five of my stamps from
+> its picture, then score them all with check_tile_shortlists and tell me the totals and which
+> kinds of stamp it got wrong.
+
+The pictures cost the assistant's context: a tile is about 1,300 tokens at its default size, so a
+long run is better done a card or fifty tiles at a time.
+
 ## For an administrator: feedback reports
 
 When the account that connected the assistant is an [administrator](admin.md) of the instance, the

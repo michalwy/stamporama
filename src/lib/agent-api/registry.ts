@@ -293,6 +293,14 @@ import {
 import { setCopyStampOperation, setCopyValuationOperation } from "./operations/copies";
 import { getLocationRefsOperation, updateCopiesOperation, updateCopyOperation } from "./operations/copy-edits";
 import {
+  addTileCandidatesOperation,
+  checkTileShortlistsOperation,
+  getScanTileImageOperation,
+  getStampImagesOperation,
+  listScanTilesOperation,
+  removeTileCandidatesOperation,
+} from "./operations/scan-tiles";
+import {
   getValuationMethodsOperation,
   setValuationMethodRoleOperation,
 } from "./operations/valuation-methods";
@@ -337,6 +345,14 @@ export const OPERATIONS: readonly Operation[] = [
   updateCopyOperation,
   updateCopiesOperation,
   getLocationRefsOperation,
+  // Card-scan tiles: read with their pictures, and a shortlist suggested — never an identification
+  // (#3158).
+  listScanTilesOperation,
+  getScanTileImageOperation,
+  getStampImagesOperation,
+  addTileCandidatesOperation,
+  removeTileCandidatesOperation,
+  checkTileShortlistsOperation,
   getValuationMethodsOperation,
   setValuationMethodRoleOperation,
   listHoldingsOperation,

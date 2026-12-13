@@ -200,8 +200,7 @@ export const getFeedbackAttachmentOperation: Operation = {
           : {}),
         reduced: read.reduced,
       },
-      read.mimeType,
-      read.bytes.toString("base64")
+      [{ mimeType: read.mimeType, data: read.bytes.toString("base64") }]
     );
   },
 };
