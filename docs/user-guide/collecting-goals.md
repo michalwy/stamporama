@@ -125,7 +125,11 @@ changes not saved asks first; **Delete** and **Pause** / **Resume** are at its f
   the own rows into a new set and picks it for the goal. Goals made before sets existed keep their
   rows as their own. Each row is *from a value, one of these certificate statuses*. The
   value is the stamp's catalogue value in the copy's condition, without a certificate, in the
-  collection's base currency. Several statuses on one row mean any of them. A status asked for from
+  collection's base currency, from the area's main catalogue. When that catalogue's newest edition
+  has no figure for the stamp in that condition yet — say you added next year's edition and have not
+  typed its prices in — the newest older edition that has one is used, and the value is shown as
+  that edition's (*1,400 PLN (2026 edition)*, with the older-edition warning on *To certify*). A
+  *—* or *?* on the newest edition that records anything still means no value. Several statuses on one row mean any of them. A status asked for from
   a higher value also satisfies the rows below it. Below the lowest value nothing is required, and a
   stamp with no catalogue value is *not checked* rather than failed. A stamp whose variants carry
   the prices and it none of its own (an umbrella) is valued at its cheapest variant in that

@@ -65,7 +65,11 @@ preset in use are their own errors); the server actions are `actions/condition-p
   is `getGoalThresholdValues`: the stamp's catalogue value in the copy's condition, **without a
   certificate, as a single**, primary catalogue's latest edition, in base currency — read through
   `getBulkQuickCatalogPriceContext`, the reader behind the *Set condition* field (#593). Do not write
-  a second reader. **An umbrella with no price of its own** takes the lowest of its variants' values
+  a second reader. **Where the latest edition records nothing at that key, the newest older edition
+  that records anything answers** (`pickCatalogCellFor`, copy valuation's rule; the owner,
+  2026-12-13, #3207), and its year travels as `valueEdition` (`getGoalThresholdReadings`) to every
+  place that shows the amount: the mark's panel, *To certify* (with `StalePriceIcon`), the phone, the
+  agent API. A mark on the newest edition that records anything is still *no value*. **An umbrella with no price of its own** takes the lowest of its variants' values
   in that condition (variant edges only, `umbrellaVariantValues`; #3145). No value is *not checked*,
   never zero, and never held against a copy.
 - **Judging.** **The tier first, then the certificate step within a tier** (the owner, 2026-12-13,

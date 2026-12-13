@@ -34,6 +34,8 @@ export interface PhoneGoalMarkSource {
     | { kind: "not_checked" }
     | { kind: "required"; step: { minValue: number }; acceptedStatusIds: readonly string[]; met: boolean };
   value: number | null;
+  /** The year of the older edition the value was read on (#3207); null or absent on the latest. */
+  valueEdition?: number | null;
 }
 
 /** A goal's certificate ladder and what the stamp is worth in each condition that has a price. */
@@ -43,7 +45,12 @@ export interface PhoneGoalRuleSource {
   ladder: readonly CertStepRow[];
   /** The stamp's catalogue value per condition, in the collection's base currency — only the
    *  conditions that have one, in the dictionary's order. */
-  values: readonly { conditionId: string; value: number }[];
+  values: readonly { conditionId: string; value: number; edition?: number }[];
+}
+
+/** An amount, with the older edition it was read on where it is one (#3207): `1,400 PLN (2026 edition)`. */
+function amountAt(value: number, edition: number | null | undefined, names: PhoneGoalNames): string {
+  return edition == null ? names.amount(value) : `${names.amount(value)} (${edition} edition)`;
 }
 
 /** How a screen names things: abbreviations for conditions, names for certificate statuses. */
@@ -151,14 +158,14 @@ export function phoneCertificateLines(rule: PhoneGoalRuleSource, names: PhoneGoa
   }
   const lines: string[] = [];
   const free: string[] = [];
-  for (const { conditionId, value } of rule.values) {
+  for (const { conditionId, value, edition } of rule.values) {
     const requirement = certificateRequirement(rule.ladder, value, null);
     if (requirement.kind !== "required") {
       free.push(names.condition(conditionId));
       continue;
     }
     lines.push(
-      `${names.condition(conditionId)}, ${names.amount(value)} — ${stepText(requirement.step.minValue, requirement.acceptedStatusIds, names)}`
+      `${names.condition(conditionId)}, ${amountAt(value, edition, names)} — ${stepText(requirement.step.minValue, requirement.acceptedStatusIds, names)}`
     );
   }
   if (free.length > 0) lines.push(`${list(free)}: no certificate asked at this value.`);
@@ -188,7 +195,7 @@ export function phoneGoalSections(
       lines.push(mark.status === "missing" ? `Looking for: ${better}.` : `Better would be: ${better}.`);
     }
     if (mark.certificate.kind === "required" && !mark.certificate.met && copy) {
-      const at = mark.value !== null ? ` is at ${names.amount(mark.value)}` : "";
+      const at = mark.value !== null ? ` is at ${amountAt(mark.value, mark.valueEdition, names)}` : "";
       lines.push(
         `${copy}${at} and has no such certificate — ${stepText(mark.certificate.step.minValue, mark.certificate.acceptedStatusIds, names)}.`
       );

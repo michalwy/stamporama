@@ -14,6 +14,7 @@ import type {
   GoalWorklists,
   WorklistGoal,
 } from "@/lib/collecting-goal-worklists";
+import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/shared/use-certificate-statuses";
 import { useInvalidateInventory } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
@@ -280,7 +281,25 @@ export function GoalWorklistSections({
                   }}
                 >
                   <GoalTags goals={[row.goal]} />
-                  <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{amount(row.value)}</span>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.25rem",
+                      fontVariantNumeric: "tabular-nums",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {amount(row.value)}
+                    {row.valueEdition !== null && (
+                      <>
+                        <span style={{ fontWeight: 400, color: "var(--color-text-muted)" }}>
+                          ({row.valueEdition} edition)
+                        </span>
+                        <StalePriceIcon year={row.valueEdition} />
+                      </>
+                    )}
+                  </span>
                   <span style={{ color: "var(--color-text-secondary)" }}>
                     requires {anyOf(row.acceptedStatusIds.map(statusName))} from {amount(row.minValue)}
                   </span>

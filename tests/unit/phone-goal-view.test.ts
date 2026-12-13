@@ -153,6 +153,30 @@ describe("phoneGoalSections — the stamp screen", () => {
   });
 });
 
+describe("an older-edition value (#3207)", () => {
+  it("names the edition beside the amount, on the held copy and in the rule", () => {
+    const [section] = phoneGoalSections(
+      [
+        mark({
+          status: "without_certificate",
+          value: 1400,
+          valueEdition: 2026,
+          certificate: { kind: "required", step: { minValue: 1000 }, acceptedStatusIds: ["photo"], met: false },
+        }),
+      ],
+      [{ goalId: "g1", ladder, values: [{ conditionId: "mnh", value: 1400, edition: 2026 }] }],
+      names
+    );
+    assert.deepEqual(section.lines, [
+      "You hold MNH, #123.",
+      "#123 is at 1,400 PLN (2026 edition) and has no such certificate — from 1,000 PLN: Photo certificate.",
+    ]);
+    assert.deepEqual(section.certificateLines, [
+      "MNH, 1,400 PLN (2026 edition) — from 1,000 PLN: Photo certificate",
+    ]);
+  });
+});
+
 describe("phoneCertificateLines — the certificate rule before buying", () => {
   it("says what is asked for per condition that has a price", () => {
     assert.deepEqual(

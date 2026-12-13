@@ -393,7 +393,12 @@ function GoalLines({
         <span style={LINE}>
           Certificate: from {amount(certificate.step.minValue)} the goal asks for{" "}
           {certificate.acceptedStatusIds.map(statusName).join(" or ")}
-          {mark.value !== null ? `; this one is at ${amount(mark.value)}` : ""} —{" "}
+          {mark.value !== null
+            ? `; this one is at ${amount(mark.value)}${
+                mark.valueEdition !== null ? ` (${mark.valueEdition} edition price)` : ""
+              }`
+            : ""}{" "}
+          —{" "}
           {certificate.met ? "met" : "not met"}.
         </span>
       )}

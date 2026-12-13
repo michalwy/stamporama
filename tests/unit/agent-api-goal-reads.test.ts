@@ -47,6 +47,7 @@ const mark = (over: Partial<GoalMarkRow> = {}): GoalMarkRow => ({
   betterConditionIds: ["mnh", "mh"],
   certificate: { kind: "none" },
   value: null,
+  valueEdition: null,
   ...over,
 });
 
@@ -154,6 +155,18 @@ describe("the certificate requirement", () => {
       "met"
     );
   });
+
+  it("says when the value is an older edition's (#3207)", () => {
+    assert.deepEqual(
+      goalCertificate(
+        { kind: "required", step, acceptedStatusIds: ["gw"], met: true },
+        1400,
+        names.certificateStatuses,
+        2026
+      ),
+      { state: "met", accepted: ["Guarantee"], fromValue: "1000.00", value: "1400.00", valueEdition: 2026 }
+    );
+  });
 });
 
 describe("the goal status on a stamp and on a copy", () => {
@@ -248,6 +261,7 @@ describe("a goal's position", () => {
         betterConditionIds: ["mnh"],
         certificate: { kind: "not_checked" },
         value: null,
+        valueEdition: null,
       },
       {
         catalogNumbers: [{ label: "Mi 7" } as never],
@@ -280,7 +294,13 @@ describe("a To certify row", () => {
   it("is the copy as a holdings row states it, with the goal, the value and the step", () => {
     assert.deepEqual(
       goalToCertify(
-        { goal: { id: "goal-1", name: "Poland" }, value: 1400, minValue: 1000, acceptedStatusIds: ["gw", "photo"] },
+        {
+          goal: { id: "goal-1", name: "Poland" },
+          value: 1400,
+          valueEdition: null,
+          minValue: 1000,
+          acceptedStatusIds: ["gw", "photo"],
+        },
         {
           copyId: "copy-1",
           itemNo: 12,
@@ -309,6 +329,17 @@ describe("a To certify row", () => {
         accepted: ["Guarantee", "Photo certificate"],
       }
     );
+  });
+});
+
+describe("a To certify row read on an older edition", () => {
+  it("names the edition beside the value (#3207)", () => {
+    const row = goalToCertify(
+      { goal: { id: "goal-1", name: "Poland" }, value: 1400, valueEdition: 2026, minValue: 1000, acceptedStatusIds: ["gw"] },
+      { copyId: "copy-1", itemNo: 12, stampId: "stamp-1", catalogNumbers: [] },
+      names.certificateStatuses
+    );
+    assert.deepEqual([row.value, row.valueEdition], ["1400.00", 2026]);
   });
 });
 

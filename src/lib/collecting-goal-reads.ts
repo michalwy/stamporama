@@ -58,6 +58,7 @@ import {
 import { GOAL_SELECT, goalLadderRows, goalScope } from "./collecting-goals";
 import { presetRanking } from "./condition-presets";
 import { COUNTING_CHECKLIST_MEMBER, COUNTS_TOWARDS_SERIES_STAMP } from "./issue-format-series";
+import { pickCatalogCellFor, type RawCatalogPrice } from "./catalog-price";
 import { buildDescendantMap, getCollectionBaseCurrency, safeRateMap } from "./pricing";
 import { closeMootReplacements } from "./replacements";
 import { getBulkQuickCatalogPriceContext } from "./stamps";
@@ -384,13 +385,19 @@ export function thresholdKey(stampId: string, conditionId: string): string {
 /**
  * **The value a certificate threshold is compared with** (ADR-0087 §6), for many stamp × condition
  * pairs at once: the catalogue value of the stamp in that condition, **without a certificate, as a
- * single**, on the latest edition of the primary catalogue of the stamp's area, converted to the
- * collection's base currency.
+ * single**, on the primary catalogue of the stamp's area, converted to the collection's base
+ * currency.
  *
- * It is read through `getBulkQuickCatalogPriceContext` — the bulk shape of the reader behind the
- * *Set condition* step's catalogue value field (#593) — and is **not a second implementation**: the
- * figure here is the figure that field shows for the same stamp and condition with no certificate
- * chosen, in base currency. Value modifiers, the format and a copy's fault discount do not move it.
+ * **The edition** is the latest one that records anything at that key — a price or a mark (the
+ * owner, 2026-12-13, #3207). A new edition added before its figures are typed in leaves the older
+ * edition's figure answering, as copy valuation's `pickCatalogCellFor` has it, and the year of that
+ * older edition is said beside the value ({@link getGoalThresholdReadings}); a mark on the newest
+ * edition that records anything still means *no value*.
+ *
+ * The latest edition is read through `getBulkQuickCatalogPriceContext` — the bulk shape of the
+ * reader behind the *Set condition* step's catalogue value field (#593) — and is **not a second
+ * implementation**: where the latest edition has a figure, it is the figure that field shows for the
+ * same stamp and condition with no certificate chosen, in base currency. Value modifiers, the format and a copy's fault discount do not move it.
  *
  * **An umbrella with no price of its own** in the condition — a stamp whose variants are what the
  * catalogue prices (ADR-0010 §3) — takes the **lowest** of its variants' values in that condition,
@@ -409,6 +416,25 @@ export async function getGoalThresholdValues(
   return (await loadThresholdValues(ownerId, collectionId, subjects)).values;
 }
 
+/** {@link getGoalThresholdValues} with the edition each value was read on, where that is not the
+ *  catalogue's latest one. */
+export interface GoalThresholdReadings {
+  values: Map<string, number | null>;
+  /** By {@link thresholdKey}: the year of the **older** edition a value came from (#3207). A key
+   *  read on the latest edition, or with no value, is absent. */
+  olderEditions: Map<string, number>;
+}
+
+/** {@link getGoalThresholdValues}, saying which values are older-edition prices (#3207). */
+export async function getGoalThresholdReadings(
+  ownerId: string,
+  collectionId: string,
+  subjects: readonly ThresholdSubject[]
+): Promise<GoalThresholdReadings> {
+  const { values, olderEditions } = await loadThresholdValues(ownerId, collectionId, subjects);
+  return { values, olderEditions };
+}
+
 /** The catalogue a stamp's threshold value is read from: its currency, and what one unit of it is
  *  in the collection's base currency — null when the rate could not be had. */
 interface ThresholdCatalogue {
@@ -422,7 +448,7 @@ async function loadThresholdValues(
   ownerId: string,
   collectionId: string,
   subjects: readonly ThresholdSubject[]
-): Promise<{ values: Map<string, number | null>; catalogues: Map<string, ThresholdCatalogue> }> {
+): Promise<OwnThresholdValues> {
   const own = await loadOwnThresholdValues(ownerId, collectionId, subjects);
   const unpriced = new Set(
     [...own.values].filter(([, value]) => value === null).map(([key]) => key)
@@ -433,8 +459,19 @@ async function loadThresholdValues(
     collectionId,
     subjects.filter((s) => unpriced.has(thresholdKey(s.stampId, s.conditionId)))
   );
-  for (const [key, value] of fromVariants) own.values.set(key, value);
+  for (const [key, { value, olderEdition }] of fromVariants) {
+    own.values.set(key, value);
+    if (olderEdition !== null) own.olderEditions.set(key, olderEdition);
+  }
   return own;
+}
+
+/** What {@link loadOwnThresholdValues} answers. */
+interface OwnThresholdValues {
+  values: Map<string, number | null>;
+  /** The year of the older edition a value was read on (#3207); absent on the latest edition. */
+  olderEditions: Map<string, number>;
+  catalogues: Map<string, ThresholdCatalogue>;
 }
 
 /**
@@ -448,8 +485,8 @@ async function umbrellaVariantValues(
   ownerId: string,
   collectionId: string,
   subjects: readonly ThresholdSubject[]
-): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
+): Promise<Map<string, { value: number; olderEdition: number | null }>> {
+  const out = new Map<string, { value: number; olderEdition: number | null }>();
   if (subjects.length === 0) return out;
   const roots = new Set(subjects.map((s) => s.stampId));
   const descendants = await buildDescendantMap(collectionId, roots);
@@ -486,12 +523,15 @@ async function umbrellaVariantValues(
       asked.push({ stampId: variantId, conditionId: s.conditionId });
     }
   }
-  const { values } = await loadOwnThresholdValues(ownerId, collectionId, asked);
+  const { values, olderEditions } = await loadOwnThresholdValues(ownerId, collectionId, asked);
   for (const s of subjects) {
-    let lowest: number | null = null;
+    let lowest: { value: number; olderEdition: number | null } | null = null;
     for (const variantId of variantsOf.get(s.stampId) ?? []) {
-      const value = values.get(thresholdKey(variantId, s.conditionId)) ?? null;
-      if (value !== null && (lowest === null || value < lowest)) lowest = value;
+      const key = thresholdKey(variantId, s.conditionId);
+      const value = values.get(key) ?? null;
+      if (value !== null && (lowest === null || value < lowest.value)) {
+        lowest = { value, olderEdition: olderEditions.get(key) ?? null };
+      }
     }
     if (lowest !== null) out.set(thresholdKey(s.stampId, s.conditionId), lowest);
   }
@@ -503,12 +543,13 @@ async function loadOwnThresholdValues(
   ownerId: string,
   collectionId: string,
   subjects: readonly ThresholdSubject[]
-): Promise<{ values: Map<string, number | null>; catalogues: Map<string, ThresholdCatalogue> }> {
+): Promise<OwnThresholdValues> {
   const values = new Map<string, number | null>();
+  const olderEditions = new Map<string, number>();
   const catalogues = new Map<string, ThresholdCatalogue>();
   const unique = new Map<string, ThresholdSubject>();
   for (const s of subjects) unique.set(thresholdKey(s.stampId, s.conditionId), s);
-  if (unique.size === 0) return { values, catalogues };
+  if (unique.size === 0) return { values, olderEditions, catalogues };
 
   const { catalogs, rows } = await getBulkQuickCatalogPriceContext(
     ownerId,
@@ -518,23 +559,84 @@ async function loadOwnThresholdValues(
   const baseCurrency = await getCollectionBaseCurrency(collectionId);
   const rates = await safeRateMap(collectionId, baseCurrency, [...currencyOf.values()]);
 
+  /** Keys the latest edition records nothing at, with the catalogue to look further back in. */
+  const unrecorded: { key: string; stampId: string; conditionId: string; catalogNameId: string }[] = [];
   for (const key of unique.keys()) values.set(key, null);
   for (const row of rows) {
     const catalogNameId = row.primaryCatalogNameId;
     const recorded = catalogNameId ? row.amounts[catalogNameId] : undefined;
     const currency = catalogNameId ? currencyOf.get(catalogNameId) : undefined;
-    if (!currency) continue;
+    if (!catalogNameId || !currency) continue;
     const rate = currency === baseCurrency ? 1 : (rates.get(currency) ?? null);
     catalogues.set(row.stampId, { currency, rate });
+    const key = thresholdKey(row.stampId, row.conditionId);
+    if (recorded === undefined) {
+      unrecorded.push({ key, stampId: row.stampId, conditionId: row.conditionId, catalogNameId });
+      continue;
+    }
     // A mark (`-`, `?`) is the catalogue saying it gives no price: no value.
-    if (!recorded || !/^\d+(\.\d+)?$/.test(recorded)) continue;
+    if (!/^\d+(\.\d+)?$/.test(recorded)) continue;
     if (rate === null) continue;
-    values.set(
-      thresholdKey(row.stampId, row.conditionId),
-      Math.round(Number(recorded) * rate * 100) / 100
-    );
+    values.set(key, Math.round(Number(recorded) * rate * 100) / 100);
   }
-  return { values, catalogues };
+  await readOlderEditions(collectionId, baseCurrency, unrecorded, values, olderEditions);
+  return { values, olderEditions, catalogues };
+}
+
+/**
+ * **The older-edition fallback** (the owner, 2026-12-13, #3207): for each key the primary
+ * catalogue's latest edition records nothing at, the newest older edition that records anything
+ * there — single, no certificate — answers, by `pickCatalogCellFor`, the rule copy valuation reads a
+ * copy's figure by. A mark there is *no value*, as on the latest edition. One query for them all.
+ */
+async function readOlderEditions(
+  collectionId: string,
+  baseCurrency: string,
+  unrecorded: readonly { key: string; stampId: string; conditionId: string; catalogNameId: string }[],
+  values: Map<string, number | null>,
+  olderEditions: Map<string, number>
+): Promise<void> {
+  if (unrecorded.length === 0) return;
+  const rows = await prisma.stampCatalogPrice.findMany({
+    where: {
+      stampId: { in: [...new Set(unrecorded.map((u) => u.stampId))] },
+      conditionId: { in: [...new Set(unrecorded.map((u) => u.conditionId))] },
+      certificateStatusId: null,
+      formatId: null,
+      catalogEdition: { catalogNameId: { in: [...new Set(unrecorded.map((u) => u.catalogNameId))] } },
+    },
+    select: {
+      stampId: true,
+      price: true,
+      mark: true,
+      currency: true,
+      conditionId: true,
+      certificateStatusId: true,
+      formatId: true,
+      catalogEdition: { select: { year: true, catalogNameId: true } },
+    },
+  });
+  if (rows.length === 0) return;
+  const byStamp = new Map<string, RawCatalogPrice[]>();
+  for (const { stampId, ...price } of rows) {
+    const list = byStamp.get(stampId);
+    if (list) list.push(price);
+    else byStamp.set(stampId, [price]);
+  }
+  const picks = unrecorded.flatMap((u) => {
+    const { picked } = pickCatalogCellFor(byStamp.get(u.stampId) ?? [], u.catalogNameId, u.conditionId, null, null);
+    return picked ? [{ key: u.key, picked }] : [];
+  });
+  if (picks.length === 0) return;
+  const rates = await safeRateMap(collectionId, baseCurrency, [
+    ...new Set(picks.map((p) => p.picked.currency).filter((c) => c !== baseCurrency)),
+  ]);
+  for (const { key, picked } of picks) {
+    const rate = picked.currency === baseCurrency ? 1 : (rates.get(picked.currency) ?? null);
+    if (rate === null) continue;
+    values.set(key, Math.round(picked.amount * rate * 100) / 100);
+    olderEditions.set(key, picked.editionYear);
+  }
 }
 
 // ── The copies held for a position ───────────────────────────────────────────
@@ -556,6 +658,9 @@ export interface GoalHeldCopy {
   /** What a threshold is compared with for this copy; null is no value — or a goal with no ladder,
    *  which asks for none. */
   value: number | null;
+  /** The year of the older edition {@link value} was read on, where the primary catalogue's latest
+   *  edition has nothing for it (#3207); null on the latest edition and with no value. */
+  valueEdition: number | null;
   /** How the copy stands in this goal. */
   judgement: CopyJudgement;
   /** The goal's format row the copy's format is in (#3173): null under *Any format*, undefined when
@@ -657,7 +762,7 @@ async function fileCopies(
     );
     if (judged) subjects.push({ stampId: copy.stampId, conditionId: copy.conditionId });
   }
-  const values = await getGoalThresholdValues(ownerId, collectionId, subjects);
+  const { values, olderEditions } = await getGoalThresholdReadings(ownerId, collectionId, subjects);
 
   const filed = new Map<string, Map<string, GoalHeldCopy[]>>();
   for (const goal of goals) {
@@ -666,10 +771,12 @@ async function fileCopies(
     for (const copy of copies) {
       const positions = answers.positions(goal.id, copy.stampId);
       if (positions.length === 0) continue;
-      const value =
+      const key =
         goal.standard.ladder.length > 0 && copy.conditionId !== null
-          ? (values.get(thresholdKey(copy.stampId, copy.conditionId)) ?? null)
+          ? thresholdKey(copy.stampId, copy.conditionId)
           : null;
+      const value = key === null ? null : (values.get(key) ?? null);
+      const valueEdition = key === null || value === null ? null : (olderEditions.get(key) ?? null);
       const candidateSet = copy.candidateTrees > 0;
       const held: GoalHeldCopy = {
         itemId: copy.id,
@@ -682,6 +789,7 @@ async function fileCopies(
         keepThisOne: copy.keepThisOne,
         candidateSet,
         value,
+        valueEdition,
         judgement: judgeCopy(goal.standard, { ...copy, value, candidateSet }),
         rowId: formatRowOf(goal.formats, copy.formatId),
       };
@@ -1775,6 +1883,8 @@ export interface StampGoalMark {
   betterConditionIds: string[];
   certificate: CertificateRequirement;
   value: number | null;
+  /** The year of the older edition {@link value} was read on (#3207); null on the latest edition. */
+  valueEdition: number | null;
 }
 
 /** A copy held for a goal's position in a format the goal does not collect there (#3173): the
@@ -1857,5 +1967,6 @@ function stampGoalMark(goal: LoadedGoal, positionId: string, reading: GoalPositi
     betterConditionIds: mark.betterConditionIds,
     certificate: mark.certificate,
     value: mark.value,
+    valueEdition: mark.serving?.valueEdition ?? null,
   };
 }
