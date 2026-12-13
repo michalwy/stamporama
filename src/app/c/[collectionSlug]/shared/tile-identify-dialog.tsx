@@ -2,7 +2,16 @@
 
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import { isSelectableTile } from "@/lib/scan-tile-selection";
-import { useCallback, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition, type CSSProperties } from "react";
+import { useParams } from "next/navigation";
+import Link from "next/link";
+import { baseBtn } from "@/app/button-style";
+import {
+  AI_LIKELIHOOD_TEXT,
+  aiShortlistState,
+  type AiShortlistState,
+  type TileAiSettings,
+} from "@/lib/ai-suggestions/tile-ai";
 import { Icon } from "@/app/icons";
 import {
   DialogActions,
@@ -16,10 +25,12 @@ import {
 import {
   addTileCandidateAction,
   assignTileAction,
+  bumpTileSuggestionAction,
   discardTilesAction,
   noteTileAction,
   parkTilesAction,
   removeTileCandidateAction,
+  requestTileSuggestionsAction,
   returnTilesToQueueAction,
   turnTileSideAction,
   unpairTileBackAction,
@@ -226,6 +237,9 @@ interface Props {
    * discarding stay. Which lot the new copy goes onto is asked at the condition step, so all this
    * decides is whether creating one is possible at all. */
   canIdentify: boolean;
+  /** The collection's AI suggestion settings (#3181), or null when it never set them up: whether
+   * the shortlist offers *✦ Suggest*, says it is reading, or says why it cannot. */
+  ai: TileAiSettings | null;
   /** Whether this order was settled from a won auction sale. Used **only to word** the assign
    * list's explanation — that those copies are the lines that were described in order to bid.
    * It decides nothing, which was always its real job. */
@@ -362,6 +376,7 @@ export function TileIdentifyDialog({
   purchaseId,
   tiles,
   canIdentify,
+  ai,
   fromAuction,
   copyHref,
   onIdentifyNew,
@@ -406,6 +421,13 @@ export function TileIdentifyDialog({
    * another parked with nothing listed), and an intersection would drop exactly the narrowing the
    * collector came back to read. `tile-candidates.ts` owns the merge. */
   const merged = mergeTileCandidates(tiles.map((t) => t.tile));
+  /** What the AI has to say beside the shortlist (#3181) — reading, read, or why not. */
+  const aiState = aiShortlistState({ settings: ai, tiles: tiles.map((t) => t.tile) });
+  /** A tile still waiting in the card's AI queue was opened: it is read next, ahead of the card. */
+  const bumpTileId = tile && tile.aiSuggestion?.status === "queued" ? tile.id : null;
+  useEffect(() => {
+    if (bumpTileId) void bumpTileSuggestionAction(bumpTileId);
+  }, [bumpTileId]);
   /** Whether anything is drawn beside the outcomes at all — a swept batch's back-only tile can have
    * no picture left, and the column then takes the whole dialog rather than sitting beside a gap. */
   const hasPictures = pieces.some((p) => p.sides.length > 0);
@@ -813,6 +835,8 @@ export function TileIdentifyDialog({
               onRemove={(stampId) =>
                 run(() => removeTileCandidateAction(ids, stampId), false, true)
               }
+              aiState={aiState}
+              onSuggest={() => run(() => requestTileSuggestionsAction(ids), false, true)}
               onIdentifyAs={(pick) => onIdentifyAs(pick, pieces)}
               // Only with a picture to compare: a swept back-only tile can have none left.
               onCompare={
@@ -1421,6 +1445,8 @@ function CandidateShortlist({
   disabled,
   onAdd,
   onRemove,
+  aiState,
+  onSuggest,
   onIdentifyAs,
   onCompare,
 }: {
@@ -1445,6 +1471,10 @@ function CandidateShortlist({
   disabled: boolean;
   onAdd: () => void;
   onRemove: (stampId: string) => void;
+  /** What the AI has to say here (#3181); `none` draws the shortlist exactly as it was. */
+  aiState: AiShortlistState;
+  /** *✦ Suggest what it could be* / *Suggest again*: read the tile (or the run) now. */
+  onSuggest: () => void;
   onIdentifyAs: (pick: TileStampPick) => void;
   /** Open the reference comparison on a possibility (#1005); absent where there is no picture of the
    * piece to compare. */
@@ -1506,8 +1536,18 @@ function CandidateShortlist({
   // A waiting tile with nothing listed: one quiet line and no panel. This is the ordinary tile —
   // identified where it stands — and the line is here rather than only on a parked one so the
   // narrowing can be written down **while the piece is on screen**, which is when it is in mind.
-  if (candidates.length === 0 && !parked) {
-    return <div style={{ marginBottom: "0.875rem" }}>{add}</div>;
+  const aiRows = candidates.some((c) => c.candidate.ai);
+  // The AI's part, in one place: the sentence it has for this piece, under the rows it filled.
+  const aiLine = <AiShortlistLine state={aiState} disabled={disabled} onSuggest={onSuggest} />;
+
+  if (candidates.length === 0 && !parked && aiState.kind !== "reading") {
+    // Never read, or read with nothing to show: the offer or the sentence, then the quiet line.
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginBottom: "0.875rem" }}>
+        {aiState.kind !== "none" && aiLine}
+        {add}
+      </div>
+    );
   }
 
   return (
@@ -1516,12 +1556,19 @@ function CandidateShortlist({
     >
       <div style={{ display: "flex", alignItems: "baseline", gap: "0.5rem" }}>
         <strong style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
+          {(aiRows || aiState.kind === "reading") && (
+            <span style={{ color: "var(--color-tag-violet)" }} aria-hidden>
+              <Icon name="aiSuggestion" size="sm" />{" "}
+            </span>
+          )}
           It could be
         </strong>
         <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-          {candidates.length === 0
-            ? "— the narrowing you have already done, kept for the trip back"
-            : "— press one to identify it as that stamp"}
+          {aiState.kind === "reading"
+            ? "— reading this tile…"
+            : candidates.length === 0
+              ? "— the narrowing you have already done, kept for the trip back"
+              : "— press one to identify it as that stamp"}
         </span>
       </div>
 
@@ -1573,6 +1620,7 @@ function CandidateShortlist({
         />
       ))}
 
+      {aiState.kind !== "none" && aiState.kind !== "reading" && aiLine}
       {add}
 
       {parent && (
@@ -1584,6 +1632,116 @@ function CandidateShortlist({
       )}
     </div>
   );
+}
+
+/** The violet ✦ every AI mark carries (#3181): rows the AI filled, its line, its offer. */
+function AiSpark() {
+  return (
+    <span style={{ color: "var(--color-tag-violet)" }} aria-hidden>
+      <Icon name="aiSuggestion" size="sm" />
+    </span>
+  );
+}
+
+const aiLinkStyle: CSSProperties = {
+  background: "none",
+  border: "none",
+  padding: 0,
+  font: "inherit",
+  color: "var(--color-action-primary)",
+  cursor: "pointer",
+};
+
+/**
+ * What the AI says beside the shortlist (#3181), in one quiet line: who suggested the rows above
+ * and what it cost, that nothing in the catalogue fits and what the piece reads as, why it is not
+ * reading — or, on a tile it never read, the offer to. The rows themselves stay the collector's to
+ * press; nothing here identifies anything.
+ */
+function AiShortlistLine({
+  state,
+  disabled,
+  onSuggest,
+}: {
+  state: AiShortlistState;
+  disabled: boolean;
+  onSuggest: () => void;
+}) {
+  const { collectionSlug } = useParams<{ collectionSlug: string }>();
+  const settingsHref = collectionSlug ? `/c/${collectionSlug}/settings?tab=ai-suggestions` : null;
+  const again = (
+    <button type="button" onClick={onSuggest} disabled={disabled} style={aiLinkStyle}>
+      Suggest again
+    </button>
+  );
+  const line: CSSProperties = { fontSize: "0.75rem", color: "var(--color-text-muted)" };
+  const notice: CSSProperties = {
+    fontSize: "0.8125rem",
+    color: "var(--color-text-secondary)",
+    padding: "0.5rem 0.625rem",
+    borderRadius: "0.375rem",
+    border: "1px solid var(--color-tag-violet-border)",
+    background: "var(--color-tag-violet-soft)",
+  };
+  switch (state.kind) {
+    case "none":
+    case "reading":
+      return null;
+    case "offer":
+      return (
+        <button
+          type="button"
+          onClick={onSuggest}
+          disabled={disabled}
+          style={{
+            ...baseBtn,
+            alignSelf: "flex-start",
+            fontSize: "0.8125rem",
+            color: "var(--color-tag-violet)",
+            background: "var(--color-tag-violet-soft)",
+            border: "1px solid var(--color-tag-violet-border)",
+            cursor: disabled ? "not-allowed" : "pointer",
+          }}
+        >
+          <Icon name="aiSuggestion" size="sm" /> Suggest what it could be
+        </button>
+      );
+    case "done":
+      return (
+        <div style={line}>
+          <AiSpark /> {state.meta} · {again}
+        </div>
+      );
+    case "nothing":
+      return (
+        <div style={notice}>
+          <AiSpark /> <strong>No stamp in your catalogue fits.</strong>
+          {state.readout && <> It reads: {state.readout.replace(/[.\s]+$/, "")}.</>} Add the issue to
+          the catalogue, then {again}.
+          <div style={{ ...line, marginTop: "0.25rem" }}>{state.meta}</div>
+        </div>
+      );
+    case "blocked":
+      return (
+        <div style={notice}>
+          <AiSpark /> {state.text}
+          {settingsHref && (
+            <>
+              {" "}
+              <Link href={settingsHref} style={{ color: "var(--color-action-primary)" }}>
+                {state.fix === "change" ? "Change it" : "Check it"} in Settings → AI suggestions
+              </Link>
+            </>
+          )}
+        </div>
+      );
+    case "failed":
+      return (
+        <div style={line}>
+          <AiSpark /> {state.text} {again}
+        </div>
+      );
+  }
 }
 
 /**
@@ -1642,6 +1800,31 @@ function CandidateRow({
   );
   const node = members.find((m) => m.stampId === candidate.stampId) ?? null;
   const label = candidateLabel(candidate);
+  /** A row the AI filled (#3181): how sure it was, as a word beside the title, and what it saw, as
+   * one line under it — the row presses the same as any other. */
+  const ai = candidate.ai ?? null;
+  const likelihood = ai && (
+    <span
+      style={{
+        marginLeft: "0.4rem",
+        padding: "0 0.4rem",
+        borderRadius: "999px",
+        fontSize: "0.6875rem",
+        whiteSpace: "nowrap",
+        color: "var(--color-tag-violet)",
+        background: "var(--color-tag-violet-soft)",
+      }}
+    >
+      {AI_LIKELIHOOD_TEXT[ai.likelihood]}
+    </span>
+  );
+  const reason = ai?.reason ? (
+    <span
+      style={{ display: "block", marginTop: "0.15rem", fontSize: "0.75rem", color: "var(--color-text-muted)" }}
+    >
+      {ai.reason}
+    </span>
+  ) : null;
 
   /** What the readings say about this row (#740) — on its own line under the numbers, because it is
    * evidence *about* the row rather than part of naming it. Nothing is drawn where nothing was read
@@ -1687,6 +1870,8 @@ function CandidateRow({
             padding: "0.4rem 0.625rem 0.5rem",
             borderRadius: "0.375rem",
             border: "1px solid var(--color-border)",
+            // The AI's rows carry a violet edge, so whose row it is reads at a glance (#3181).
+            ...(ai && { borderLeft: "3px solid var(--color-tag-violet)" }),
             background: "var(--color-bg-elevated)",
             color: "var(--color-text-primary)",
             font: "inherit",
@@ -1710,12 +1895,14 @@ function CandidateRow({
                   {partial && (
                     <span style={{ color: "var(--color-text-muted)" }}> — {partial}</span>
                   )}
+                  {likelihood}
                 </span>
                 <StampDetailLine collectionId={collectionId}
                   node={node}
                   vendorMap={vendorMap}
                   primaryVendorId={primaryVendorId}
                 />
+                {reason}
                 {marks}
               </div>
             </div>
@@ -1723,6 +1910,8 @@ function CandidateRow({
             <>
               {label}
               {partial && <span style={{ color: "var(--color-text-muted)" }}> — {partial}</span>}
+              {likelihood}
+              {reason}
               {marks}
             </>
           )}

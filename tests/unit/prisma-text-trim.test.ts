@@ -190,6 +190,8 @@ describe("the schema this rule was reasoned about", () => {
     // `isAcceptableRedirectUri` if it carries any whitespace at all.
     // `collectionIds` (an OAuth authorization code's, #2728) holds the ids of the collections the
     // collector ticked, each checked against the account's own before it is stored.
+    // `suggestedStampIds` (a tile's AI read, #3181) holds the ids of the stamps the read suggested,
+    // each one checked against the refs the model was shown before it is stored.
     const found = [...schema.matchAll(/^\s+(\w+)\s+String\[\]/gm)].map((m) => m[1]).sort();
     assert.deepEqual(found, [
       "anchorMarkets",
@@ -207,6 +209,7 @@ describe("the schema this rule was reasoned about", () => {
       "photoPlanUnpublished",
       "redirectUris",
       "setIds",
+      "suggestedStampIds",
     ]);
   });
 });

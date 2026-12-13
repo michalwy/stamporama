@@ -1,4 +1,5 @@
 import { effectiveActsAsVariant, isUnknownVariantStamp } from "./variant-classification";
+import { isAiLikelihood, type AiLikelihood } from "./ai-suggestions/tile-ai";
 
 /**
  * The shortlist a parked tile carries (#607), and the one rule that decides when the shortlist is
@@ -51,6 +52,30 @@ export interface TileCandidate {
    * otherwise its subtype's flag, false when unclassified. What separates *watermark A* from
    * *the overprint* — see {@link sharedVariantParent}. */
   actsAsVariant: boolean;
+  /** Set when the AI read put this stamp on the list (#3181): how likely it judged it, its one-line
+   *  reason, and its place in the AI's order. Absent on a row the collector added. */
+  ai?: TileCandidateAi | null;
+}
+
+export interface TileCandidateAi {
+  likelihood: AiLikelihood;
+  reason: string | null;
+  rank: number;
+}
+
+/** The AI half of a candidate row, from its stored columns — null on the collector's own rows. */
+export function tileCandidateAi(row: {
+  source?: string | null;
+  likelihood?: string | null;
+  reason?: string | null;
+  rank?: number | null;
+}): TileCandidateAi | null {
+  if (row.source !== "ai") return null;
+  return {
+    likelihood: isAiLikelihood(row.likelihood) ? row.likelihood : "possible",
+    reason: row.reason ?? null,
+    rank: row.rank ?? 0,
+  };
 }
 
 /** How a candidate is written in one line — its numbers, then its name. The consumed tile's

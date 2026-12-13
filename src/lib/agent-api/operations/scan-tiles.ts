@@ -145,7 +145,7 @@ export const listScanTilesOperation: Operation = {
   method: "GET",
   path: "/scan-tiles",
   description:
-    "List the tiles cut from card scans — one piece each, waiting to be identified, set aside, identified (it became a copy) or discarded. By default the open ones (waiting and set aside) of the whole collection; narrow with `purchase_id` and `batch`. Each row gives the tile's place (purchase, batch = card, position), which sides were scanned, the cut box's size in millimetres when the scan has a scale (the box is the cut around the stamp, so a little larger than the stamp), the condition marked on it, its note, and its shortlist (`candidates`, the screen's *It could be*). Look at a tile with get_scan_tile_image; put stamps on its shortlist with add_tile_candidates. An identified tile's answer is given only with `with_answers=true` — leave it off while making blind shortlists for an accuracy check (check_tile_shortlists).",
+    "List the tiles cut from card scans — one piece each, waiting to be identified, set aside, identified (it became a copy) or discarded. By default the open ones (waiting and set aside) of the whole collection; narrow with `purchase_id` and `batch`. Each row gives the tile's place (purchase, batch = card, position), which sides were scanned, the cut box's size in millimetres when the scan has a scale (the box is the cut around the stamp, so a little larger than the stamp), the condition marked on it, its note, and its shortlist (`candidates`, the screen's *It could be*; a row the in-app AI suggestions put there says `suggestedByAi` and its `likelihood`). Look at a tile with get_scan_tile_image; put stamps on its shortlist with add_tile_candidates. An identified tile's answer is given only with `with_answers=true` — leave it off while making blind shortlists for an accuracy check (check_tile_shortlists).",
   writes: false,
   parameters: [
     {
@@ -235,7 +235,10 @@ export const listScanTilesOperation: Operation = {
           frontTurn: true,
           backTurn: true,
           markCondition: { select: { name: true } },
-          candidates: { select: { stampId: true }, orderBy: { createdAt: "asc" } },
+          candidates: {
+            select: { stampId: true, source: true, likelihood: true },
+            orderBy: [{ rank: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+          },
           item: { select: { id: true, itemNo: true, stampId: true } },
         },
       }),
@@ -269,7 +272,13 @@ export const listScanTilesOperation: Operation = {
         ...(tile.markCondition ? { markedCondition: tile.markCondition.name } : {}),
         ...(tile.note ? { note: tile.note } : {}),
         ...(tile.candidates.length > 0
-          ? { candidates: tile.candidates.map((c) => stampAnswer(c.stampId, labels)) }
+          ? {
+              candidates: tile.candidates.map((c) => ({
+                ...stampAnswer(c.stampId, labels),
+                // A row the in-app AI read put there (#3181), with how likely it judged it.
+                ...(c.source === "ai" ? { suggestedByAi: true, ...(c.likelihood ? { likelihood: c.likelihood } : {}) } : {}),
+              })),
+            }
           : {}),
         ...(withAnswers && tile.state === "consumed" && tile.item
           ? { identifiedAs: { copyId: tile.item.id, copyNo: tile.item.itemNo, ...stampAnswer(tile.item.stampId, labels) } }

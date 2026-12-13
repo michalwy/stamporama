@@ -8,6 +8,9 @@ import { purchaseKeys } from "@/app/c/[collectionSlug]/purchases/use-purchases-q
 /** How often the section asks again while a scan of the order is waiting or being prepared (#1567).
  * Each ask answers at once; the scan's preparation itself never sits inside a request. */
 const PREPARING_POLL_MS = 2_000;
+/** How often while the AI is reading a card's tiles (#3181): a read takes some seconds, and each
+ *  answer that lands should show up on the tile it belongs to without a reload. */
+const AI_READING_POLL_MS = 4_000;
 
 // Scan batches (#566, re-parented to the purchase by #586). Loaded only while the Card scans section
 // is open: a carton is fifty cards and a card of forty tiles is forty thumbnails.
@@ -23,6 +26,13 @@ export const scansKeys = {
     ["purchase-scans", collectionId, purchaseId] as const,
 };
 
+/** Whether any tile of the order is waiting for, or in, an AI read. */
+export function scansAwaitingAi(data: ScansData): boolean {
+  return data.batches.some((b) =>
+    b.tiles.some((t) => t.aiSuggestion?.status === "queued" || t.aiSuggestion?.status === "running")
+  );
+}
+
 export function useScans(collectionId: string, purchaseId: string, enabled = true) {
   return useQuery<ScansData>({
     queryKey: scansKeys.purchase(collectionId, purchaseId),
@@ -34,10 +44,12 @@ export function useScans(collectionId: string, purchaseId: string, enabled = tru
     enabled,
     // Asked again only while something is on its way to being a card, so a page left open over a
     // finished order costs nothing.
-    refetchInterval: (query) =>
-      query.state.data?.uploads?.some((u) => isScanUploadPending(u.status))
-        ? PREPARING_POLL_MS
-        : false,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (data?.uploads?.some((u) => isScanUploadPending(u.status))) return PREPARING_POLL_MS;
+      if (data && scansAwaitingAi(data)) return AI_READING_POLL_MS;
+      return false;
+    },
   });
 }
 

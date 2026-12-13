@@ -48,9 +48,10 @@ Without a key the page offers *Add a key* and the rest of the app looks exactly 
 
 ### 3. What is sent, and what never is
 
-A tile read sends the tile's picture and, for at most about ten candidate stamps of the collection's
-own catalogue, their catalogue photos, numbers and names. **Never** anything about buyers,
-contacts, prices, sales, purchases or the collector's copies. The settings page says so in one
+A tile read sends the tile's picture; the numbers, names, areas and issues of the catalogue stamps
+its searches find (twenty rows a search); and the catalogue photos of at most ten of them
+(`AI_VIEW_STAMPS_PER_TILE`, #3181). **Never** anything about buyers, contacts, prices, sales,
+purchases or the collector's copies — not even how many copies of a stamp are held. The settings page says so in one
 line. Anthropic does not train on API data.
 
 ### 4. A monthly limit checked before every call, and a ledger it is checked against
@@ -75,6 +76,27 @@ What a read produces goes into the existing *It could be* list (`ScanTileCandida
 AI's; identifying stays the collector's click (#3181). Not for AI here, by the 2026-12-13 analysis
 the owner agreed to: prices, offer texts sent to marketplaces, and verdicts on variants, watermarks
 or forgeries.
+
+### 7. A tile is read by a small tool loop over the collector's own catalogue (#3181)
+
+The model is given the tile's picture and three tools: `search_catalogue` and `view_stamps`, which
+are the Assistant's own `list_stamps` and `get_stamp_images` called in-process with the collection's
+context, and `submit_shortlist`, the answer. It can write nothing; at most six turns and a per-tile
+cost cap. Its answer is **checked before it reaches the tile**: a ref it was not shown by a search
+is dropped (it cannot suggest a stamp from memory), and so is a stamp the collector ruled out for
+that tile (`ScanTileRuledOut`, written by ✕ and cleared by adding the stamp by hand). The answer
+replaces only the tile's AI rows (`ScanTileCandidate.source = "ai"`, with rank, likelihood and
+reason); the collector's own rows stay.
+
+Considered and rejected: narrowing the catalogue in code first and only ranking a fixed candidate
+list (the mockup's first wording). A collection's catalogue is not tagged by colour or design, so a
+code narrowing would be a text search the model can do better itself, several ways in one read.
+
+The work is an in-process table queue (ADR-0018's shape, `scan_tile_suggestion`, one row per tile):
+a front cut queues its open tiles when *When* is *after the cut*; four tiles are read at once; a
+tile opened in the dialog jumps the queue; only a tile still waiting is ever sent — one identified,
+discarded or set aside meanwhile is skipped; a read blocked by the switch, the limit or a refused key is paused and resumes when that
+changes; a busy provider is asked again a minute later, three times at most.
 
 ## Consequences
 

@@ -64,6 +64,7 @@ function tile(id: string, overrides: Partial<ScanTileData> = {}): ScanTileData {
     markedAt: null,
     item: item(),
     candidates: [],
+    aiSuggestion: null,
     outsideDescription: false,
     cutUnreviewed: false,
     ...overrides,

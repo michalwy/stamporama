@@ -1783,6 +1783,7 @@ export function ScansCard({
           // parcel, so nothing downstream could derive them from one pair of sheets.
           tiles={dialogTiles}
           canIdentify={canIdentify}
+          ai={data?.ai ?? null}
           fromAuction={fromAuction}
           // The copies list searches internal numbers, so a copy's own number is the address that
           // reaches it (#268) — the same route "Go to purchase" takes in the other direction. It

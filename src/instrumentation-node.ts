@@ -87,6 +87,7 @@ import { sweepShareLinkVisits } from "@/lib/share-link-visits";
 import { describeMailConfig, readMailConfig } from "@/lib/mail/config";
 import { startMailWorker } from "@/lib/mail/worker";
 import { startScanUploadWorker } from "@/lib/scan-upload-worker";
+import { startAiSuggestionWorker } from "@/lib/ai-suggestions/worker";
 import { logStorageStartup, sweepStorageCache } from "@/lib/storage";
 import { pollAllAllegroEvents, syncAllAllegroCollections } from "@/lib/allegro-sync";
 import {
@@ -447,5 +448,10 @@ export async function start(): Promise<void> {
   // Card scan preparation (#1567): finalizing an upload only queues the scan, and this prepares it.
   await startScanUploadWorker().catch((err) => {
     console.error("[scan-uploads] worker failed to start", err);
+  });
+
+  // AI suggestions for card-scan tiles (#3181): a cut only queues the tiles, and this reads them.
+  await startAiSuggestionWorker().catch((err) => {
+    console.error("[ai-suggestions] worker failed to start", err);
   });
 }

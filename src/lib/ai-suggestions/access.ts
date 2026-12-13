@@ -10,6 +10,7 @@ import {
   withinMonthlyLimit,
 } from "./models";
 import { classifyAiError, type AiFailure } from "./provider-errors";
+import type { AiBlockedReason } from "./shortlist-rules";
 
 // The one place the collector's API key is opened (#3180; ADR-0089). Everything that calls the
 // provider asks here first, and is told either "here is a client, this is the model" or why not —
@@ -18,8 +19,7 @@ import { classifyAiError, type AiFailure } from "./provider-errors";
 /** Where the provider's API is. */
 const ANTHROPIC_API_URL = "https://api.anthropic.com";
 
-/** Why a call may not be made now. */
-export type AiBlockedReason = "off" | "no_key" | "secret_key_missing" | AiKeyProblem | "limit";
+export type { AiBlockedReason };
 
 export type AiAccess =
   | { ok: true; client: Anthropic; model: string; settings: { monthlyLimitCents: number } }
@@ -96,9 +96,17 @@ export function tokenUsageOf(usage: Anthropic.Usage): AiTokenUsage {
 /** Write a billed call to the ledger. Returns its cost in micro-dollars. */
 export async function recordAiUsage(
   collectionId: string,
-  input: { purpose: "check" | "suggest"; model: string; usage: AiTokenUsage; tileId?: string | null }
+  input: {
+    purpose: "check" | "suggest";
+    model: string;
+    usage: AiTokenUsage;
+    tileId?: string | null;
+    /** The cost when the caller summed it request by request — a tile read is several requests, and
+     *  each one is priced on its own prompt's size, so the sum of the tokens would misprice it. */
+    costMicroUsd?: number;
+  }
 ): Promise<number> {
-  const costMicroUsd = requestCostMicroUsd(input.model, input.usage);
+  const costMicroUsd = input.costMicroUsd ?? requestCostMicroUsd(input.model, input.usage);
   await prisma.aiUsage.create({
     data: {
       collectionId,

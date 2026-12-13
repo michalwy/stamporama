@@ -42,7 +42,13 @@ import { batchDeletion, batchDeletionRefusal } from "./scan-batch-deletion";
 import { freePositions, isLockedTile, outsideLocked } from "./scan-recut";
 import { scanSheetCutoff } from "./scan-sheet-cleanup-rules";
 import { resolveScanSheetTtlMs } from "./scan-sheet-retention";
-import { toTileCandidate, type TileCandidate } from "./tile-candidates";
+import { tileCandidateAi, toTileCandidate, type TileCandidate } from "./tile-candidates";
+import {
+  asAiSuggestionStatus,
+  asAiSuggestionTrigger,
+  type TileAiRead,
+  type TileAiSettings,
+} from "./ai-suggestions/tile-ai";
 import { copyBackPlacement, type CopyBackPlacement } from "./late-backs";
 import {
   applyMarkPatch,
@@ -64,6 +70,7 @@ import {
   type QuarterTurn,
 } from "./tile-turn";
 import { VARIANT_FLAG_SELECT } from "./variant-classification";
+import { enqueueAfterCut } from "./ai-suggestions/queue";
 import {
   asBackTurnover,
   isBackTurnover,
@@ -748,19 +755,26 @@ export async function commitCut(
       : [];
 
   const unreviewed = options.unreviewed ?? false;
-  return sheet.side === "front"
-    ? commitFrontCut({ owner, sheetId, batchNo: sheet.batchNo, ordered, crops, unreviewed })
-    : commitBackCut({
-        owner,
-        sheetId,
-        batchNo: sheet.batchNo,
-        sheet,
-        turnover,
-        turn,
-        ordered,
-        crops,
-        unreviewed,
-      });
+  if (sheet.side === "front") {
+    const report = await commitFrontCut({ owner, sheetId, batchNo: sheet.batchNo, ordered, crops, unreviewed });
+    // The new tiles go in line to be read by the AI model (#3181), when the collection has it read
+    // tiles after the cut. Best-effort: a cut never fails over a suggestion.
+    await enqueueAfterCut(owner.collectionId, sheetId).catch((err) => {
+      console.error(`[ai-suggestions] queueing the tiles of sheet ${sheetId} failed`, err);
+    });
+    return report;
+  }
+  return commitBackCut({
+    owner,
+    sheetId,
+    batchNo: sheet.batchNo,
+    sheet,
+    turnover,
+    turn,
+    ordered,
+    crops,
+    unreviewed,
+  });
 }
 
 type Crops = Awaited<ReturnType<typeof cutSheet>>;
@@ -2836,6 +2850,8 @@ export interface ScanTileData {
    * Read for every tile rather than only the parked ones, because the strip and the dialog draw the
    * same `ScanTileData` and a second, narrower read would be a second answer to one question. */
   candidates: TileCandidate[];
+  /** The tile's AI read (#3181), or null when it was never queued. */
+  aiSuggestion: TileAiSuggestion | null;
   /** True when this tile's copy is for a stamp on **none** of the settled auction lot's lines
    * (#567): the parcel holds something its description never announced. Information rather than a
    * problem to hide — always false on a lot that came from no auction. */
@@ -2867,7 +2883,13 @@ export interface ScanBatchData {
   cutUnreviewed: boolean;
 }
 
+/** A tile's AI read, as the dialog draws it (#3181). */
+export type TileAiSuggestion = TileAiRead;
+
 export interface ScansData {
+  /** The collection's AI suggestion settings (#3181), as far as the card screen needs them: whether
+   *  a tile can be read, and when. Null when the collection never set them up. */
+  ai: TileAiSettings | null;
   batches: ScanBatchData[];
   /** Scans whose bytes are in and that are not a card yet (#1567) — waiting their turn, being
    * prepared, failed — and the ones finished since, which is how a page that watched one being
@@ -3133,8 +3155,28 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
                 variants: { select: VARIANT_FLAG_SELECT },
               },
             },
+            // Who put the row there (#3181): the AI's rows carry their likelihood, reason and rank.
+            source: true,
+            rank: true,
+            likelihood: true,
+            reason: true,
           },
-          orderBy: { createdAt: "asc" },
+          // The AI's rows in its own order, then the collector's in the order they were added.
+          orderBy: [{ rank: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+        },
+        // The tile's AI read (#3181), drawn on the dialog's shortlist: waiting, reading, done or why not.
+        aiSuggestion: {
+          select: {
+            status: true,
+            blockedReason: true,
+            trigger: true,
+            model: true,
+            costMicroUsd: true,
+            readout: true,
+            error: true,
+            queuedAt: true,
+            finishedAt: true,
+          },
         },
         item: {
           select: {
@@ -3266,7 +3308,20 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
       note: t.note,
       mark: tileMark(t),
       markedAt: tileMark(t) && t.markedAt ? t.markedAt.toISOString() : null,
-      candidates: t.candidates.map((c) => toTileCandidate(c.stamp)),
+      candidates: t.candidates.map((c) => ({ ...toTileCandidate(c.stamp), ai: tileCandidateAi(c) })),
+      aiSuggestion: t.aiSuggestion
+        ? {
+            status: asAiSuggestionStatus(t.aiSuggestion.status),
+            blockedReason: t.aiSuggestion.blockedReason,
+            trigger: asAiSuggestionTrigger(t.aiSuggestion.trigger),
+            model: t.aiSuggestion.model,
+            costMicroUsd: t.aiSuggestion.costMicroUsd,
+            readout: t.aiSuggestion.readout,
+            error: t.aiSuggestion.error,
+            queuedAt: t.aiSuggestion.queuedAt.toISOString(),
+            finishedAt: t.aiSuggestion.finishedAt?.toISOString() ?? null,
+          }
+        : null,
       item: t.item
         ? {
             id: t.item.id,
@@ -3318,7 +3373,14 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
     });
   }
 
+  const ai = await prisma.aiSuggestionSettings.findUnique({
+    where: { collectionId: owner.collectionId },
+    select: { enabled: true, apiKeySealed: true, runWhen: true, monthlyLimitCents: true },
+  });
   return {
+    ai: ai
+      ? { enabled: ai.enabled, hasKey: ai.apiKeySealed !== null, runWhen: ai.runWhen, monthlyLimitCents: ai.monthlyLimitCents }
+      : null,
     batches: [...batches.values()].sort((a, b) => a.batchNo - b.batchNo),
     uploads: await listScanUploadCards(purchaseId),
     fromAuction: auctionSale != null,

@@ -12,6 +12,7 @@ import {
   monthStartUtc,
 } from "./models";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage, tokenUsageOf } from "./access";
+import { requeuePausedSuggestions } from "./queue";
 
 // Settings → AI suggestions (#3180; ADR-0089): what the page shows and what it may change.
 //
@@ -150,6 +151,8 @@ export async function saveAiApiKey(
     create: { collectionId, ...fresh, enabled: true },
     update: existing?.apiKeySealed ? fresh : { ...fresh, enabled: true },
   });
+  // Tiles paused on the old key (or on having none) are worth trying again with this one.
+  await requeuePausedSuggestions(collectionId);
 }
 
 /** Forget the key and switch suggestions off. The ledger stays: money spent stays spent. */
@@ -211,6 +214,8 @@ export async function updateAiSuggestionSettings(
     create: { collectionId, ...data },
     update: data,
   });
+  // Switched on, or a higher limit: what was paused may go now.
+  await requeuePausedSuggestions(collectionId);
 }
 
 export type AiKeyCheckResult = { ok: true } | { ok: false; kind: string; message: string };
@@ -235,7 +240,9 @@ export async function checkAiApiKey(
   try {
     const response = await access.client.messages.create({
       model: access.model,
-      max_tokens: 16,
+      // Room for the model's short thought before the word: thinking is on by default on the
+      // current models, and counts against this.
+      max_tokens: 256,
       messages: [{ role: "user", content: "Reply with the word ok." }],
     });
     await recordAiUsage(collectionId, {
@@ -244,6 +251,7 @@ export async function checkAiApiKey(
       usage: tokenUsageOf(response.usage),
     });
     await noteAiKeyWorked(collectionId, now);
+    await requeuePausedSuggestions(collectionId);
     return { ok: true };
   } catch (err) {
     const failure = await noteAiFailure(collectionId, err, now);
