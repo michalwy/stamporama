@@ -32,7 +32,7 @@ import { isApiError } from "./errors";
 // -- What an import is ------------------------------------------------------------------------
 
 /** What the rows of an import change. One kind per import: a file is one tool's rows. */
-export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices", "checklists"] as const;
+export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations"] as const;
 
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
@@ -46,6 +46,8 @@ export const IMPORT_KIND_TOOL: Record<ImportKind, string> = {
   catalog_numbers: "update_stamps",
   prices: "set_catalog_prices",
   checklists: "update_checklists",
+  issues: "create_issues",
+  translations: "set_translations",
 };
 
 /** The most rows one file carries (#3108, the owner's figure). */
@@ -61,6 +63,8 @@ export const IMPORT_MAX_ROWS: Record<ImportKind, number> = {
   catalog_numbers: MAX_IMPORT_ROWS,
   prices: MAX_IMPORT_ROWS,
   checklists: 500,
+  issues: MAX_IMPORT_ROWS,
+  translations: MAX_IMPORT_ROWS,
 };
 
 /** The most bytes one file carries: room for ten thousand rows of four hundred bytes each. */
@@ -69,12 +73,15 @@ export const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
 /** The longest line a file carries. A row is one short object; a line past this is not a row. */
 export const MAX_IMPORT_LINE_CHARS = 2_000;
 
-/** The longest line of each kind: a `checklists` row names every stamp of a checklist (#3109). */
+/** The longest line of each kind: a `checklists` row names every stamp of a checklist (#3109), and
+ *  an `issues` row may list a series' numbers one by one in several catalogues (#3110). */
 export const IMPORT_MAX_LINE_CHARS: Record<ImportKind, number> = {
   colnect_ids: MAX_IMPORT_LINE_CHARS,
   catalog_numbers: MAX_IMPORT_LINE_CHARS,
   prices: MAX_IMPORT_LINE_CHARS,
   checklists: 100_000,
+  issues: 10_000,
+  translations: MAX_IMPORT_LINE_CHARS,
 };
 
 /** What a file of `kind` may be: its rows and its longest line. */
@@ -122,6 +129,8 @@ export const IMPORT_ROW_EXAMPLE: Record<ImportKind, string> = {
   catalog_numbers: '{"stampId": "cmb1x…", "catalogNumbers": ["Mi: 124a", "Fi: 456"]}',
   prices: '{"stampId": "cmb1x…", "edition": "Michel Polen 2024", "condition": "MNH", "amount": "12.50"}',
   checklists: '{"checklistId": "cmc7k…", "add": ["cmb1x…", 345], "remove": [346]} or, for a new one, {"issueId": "cmi2p…", "name": "Imperforate", "stamps": ["cmb1x…"]}',
+  issues: '{"area": "Poland", "year": 1950, "name": "Definitives", "catalogNumbers": ["Mi: 500-505", "Fi: 480-485"]}',
+  translations: '{"key": "issue.name.cmi2p…", "language": "de", "text": "Freimarken"}',
 };
 
 /** The fields a row of each kind may carry. `kind` is the export's own tag and is read past. */
@@ -130,6 +139,8 @@ export const IMPORT_ROW_FIELDS: Record<ImportKind, readonly string[]> = {
   catalog_numbers: ["stampId", "stampNo", "catalogNumbers"],
   prices: ["stampId", "stampNo", "edition", "condition", "certificate", "format", "amount", "mark", "currency", "unsettled"],
   checklists: ["checklistId", "issueId", "spanning", "name", "names", "clearNames", "type", "stamps", "add", "remove", "set"],
+  issues: ["area", "year", "name", "names", "catalogNumbers", "stampsFrom", "generateStamps", "sizePreset", "prefixes", "joinedPrefixes"],
+  translations: ["key", "language", "text", "replace"],
 };
 
 // -- The file ---------------------------------------------------------------------------------
@@ -238,7 +249,9 @@ function readRowObject(raw: string, kind: ImportKind): { ok: true; fields: Recor
   const allowed = IMPORT_ROW_FIELDS[kind];
   for (const name of Object.keys(fields)) {
     if (name === "kind" || allowed.includes(name)) continue;
-    return fail(`"${name}" is not a field of a ${kind} row; a row takes ${allowed.join(", ")}. Write it as ${IMPORT_ROW_EXAMPLE[kind]}.`);
+    return fail(
+      `"${name}" is not a field of ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind} row; a row takes ${allowed.join(", ")}. Write it as ${IMPORT_ROW_EXAMPLE[kind]}.`
+    );
   }
   return { ok: true, fields };
 }
@@ -438,6 +451,19 @@ export function importListStampText(stamp: ImportListStamp): string {
   return "stampId" in stamp ? stamp.stampId : `st ${stamp.stampNo}`;
 }
 
+/** `names` — an object of a language and the name in it — as the tools' `"language: name"` lines. */
+function readNames(value: unknown, noName: string): string[] | { reason: string } {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return { reason: '"names" must be an object of a language and the name in it — {"de": "Freimarken"}.' };
+  }
+  const lines: string[] = [];
+  for (const [language, name] of Object.entries(value)) {
+    if (typeof name !== "string" || name.trim() === "") return { reason: `"names" gives "${language}" no name.${noName}` };
+    lines.push(`${language}: ${name}`);
+  }
+  return lines;
+}
+
 /** A `checklists` row: the fields of one `update_checklists` entry and its lists of stamps. */
 export function parseChecklistRow(raw: string): ParsedImportRow<ChecklistImportRow> {
   const object = readRowObject(raw, "checklists");
@@ -455,17 +481,8 @@ export function parseChecklistRow(raw: string): ParsedImportRow<ChecklistImportR
     body.spanning = fields.spanning;
   }
   if (!absent(fields.names)) {
-    const names = fields.names;
-    if (names === null || typeof names !== "object" || Array.isArray(names)) {
-      return fail('"names" must be an object of a language and the name in it — {"de": "Freimarken"}.');
-    }
-    const lines: string[] = [];
-    for (const [language, value] of Object.entries(names)) {
-      if (typeof value !== "string" || value.trim() === "") {
-        return fail(`"names" gives "${language}" no name. A name is text; to take a language's name off, name the language in "clearNames".`);
-      }
-      lines.push(`${language}: ${value}`);
-    }
+    const lines = readNames(fields.names, ' A name is text; to take a language\'s name off, name the language in "clearNames".');
+    if (!Array.isArray(lines)) return fail((lines as { reason: string }).reason);
     if (lines.length > 0) body.names = lines;
   }
   if (!absent(fields.clearNames)) {
@@ -508,15 +525,155 @@ export function importChecklistStampsUnknown(field: ChecklistRowList, unknown: r
   return `"${field}" names ${named}, which ${unknown.length === 1 ? "is no stamp" : "are no stamps"} of this collection. A stamp is named by the \`stampId\` or \`stampNo\` a stamp row of \`export_catalogue\` carries. Nothing of this row would be written.`;
 }
 
+/** A row whose text already has another translation, which only `"replace": true` writes over. */
+export function translationKept(current: string): string {
+  return `The text already has a translation — "${current}" — and is left as it is. A row replaces one only with "replace": true.`;
+}
+
 /** What the apply says of a checklist that is no longer what the preview found. */
 export function checklistChangedSincePreview(name: string): string {
   return `The checklist "${name}" has changed since the preview — its name, type, translated names or stamps — so the row was left alone. Preview a new import to decide on what is there now.`;
 }
 
+// -- A row of issues (#3110) --------------------------------------------------------------------
+
+/** An `issues` row: the body of one `create_issue` call, under that tool's own field names. */
+export interface IssueImportRow {
+  readonly body: Record<string, unknown>;
+}
+
+/** A row's field and the parameter of `create_issue` it is. */
+const ISSUE_ROW_PARAMETERS = [
+  ["catalogNumbers", "catalog_numbers"],
+  ["stampsFrom", "stamps_from"],
+  ["generateStamps", "generate_stamps"],
+  ["sizePreset", "size_preset"],
+  ["joinedPrefixes", "joined_prefixes"],
+] as const;
+
+/**
+ * An `issues` row: one issue of `create_issues`, its fields `create_issue`'s parameters in the
+ * file's spelling. Only the shapes are checked here — text, a bare number, a list of texts — and
+ * the values are `create_issue`'s to judge, by its own parser and its own rules.
+ */
+export function parseIssueRow(raw: string): ParsedImportRow<IssueImportRow> {
+  const object = readRowObject(raw, "issues");
+  if (!object.ok) return object;
+  const { fields } = object;
+  const body: Record<string, unknown> = {};
+
+  for (const [field, name] of [["area", "area"], ["name", "name"], ["sizePreset", "size_preset"]] as const) {
+    if (absent(fields[field])) continue;
+    if (typeof fields[field] !== "string") return fail(`"${field}" must be text.`);
+    body[name] = fields[field];
+  }
+  if (!absent(fields.year)) {
+    if (typeof fields.year !== "number" || !Number.isInteger(fields.year)) return fail('"year" must be a whole number, written bare — 1950.');
+    body.year = fields.year;
+  }
+  if (!absent(fields.generateStamps)) {
+    if (typeof fields.generateStamps !== "boolean") return fail('"generateStamps" must be true or false, written bare.');
+    body.generate_stamps = fields.generateStamps;
+  }
+  if (!absent(fields.names)) {
+    const lines = readNames(fields.names, " A name is text; leave the language out to give it none.");
+    if (!Array.isArray(lines)) return fail((lines as { reason: string }).reason);
+    if (lines.length > 0) body.names = lines;
+  }
+  for (const [field, name] of [
+    ["catalogNumbers", "catalog_numbers"],
+    ["stampsFrom", "stamps_from"],
+    ["prefixes", "prefixes"],
+    ["joinedPrefixes", "joined_prefixes"],
+  ] as const) {
+    if (absent(fields[field])) continue;
+    const list = fields[field];
+    if (!Array.isArray(list) || list.some((entry) => typeof entry !== "string")) {
+      return fail(`"${field}" must be a list of texts — ${field === "catalogNumbers" ? '["Mi: 500-505", "Fi: 480-485"]' : '["Mi: …"]'}.`);
+    }
+    if (list.length > 0) body[name] = list;
+  }
+  return { ok: true, row: { body } };
+}
+
+/** A sentence of `create_issue`, with its parameter names respelled as a file's row writes them. */
+export function issueRowSpelling(sentence: string): string {
+  let out = sentence;
+  for (const [field, name] of ISSUE_ROW_PARAMETERS) out = out.replace(new RegExp(`\\b${name}\\b`, "g"), field);
+  return out;
+}
+
+/** A new issue's stamp numbers as the walk reads them: each number's identity and how it reads. */
+export interface IssueSimRow {
+  readonly line: number;
+  /** True when a stamp of the collection already has one of the numbers: the row creates nothing. */
+  readonly held: boolean;
+  readonly identities: readonly { readonly key: string; readonly label: string }[];
+}
+
+/** The numbers of a row that an earlier row of the file creates, each with that row's line. */
+export interface IssueSimVerdict {
+  readonly line: number;
+  readonly taken: readonly { readonly label: string; readonly line: number }[];
+}
+
+/**
+ * The rows of a file of issues walked in the order of the file, as the apply creates them: a row
+ * creates its stamps unless a stamp of the collection has one of their numbers (`held`) or an
+ * earlier row of the file creates one — and a row that creates nothing takes no number from a
+ * later one.
+ */
+export function simulateIssueRows(rows: readonly IssueSimRow[]): IssueSimVerdict[] {
+  const createdBy = new Map<string, number>();
+  return rows.map((row) => {
+    const taken = row.identities.flatMap((identity) => {
+      const line = createdBy.get(identity.key);
+      return line === undefined ? [] : [{ label: identity.label, line }];
+    });
+    if (!row.held && taken.length === 0) for (const identity of row.identities) createdBy.set(identity.key, row.line);
+    return { line: row.line, taken };
+  });
+}
+
+/** The conflict of a row whose stamps an earlier row of the file creates. */
+export function issueImportConflict(taken: IssueSimVerdict["taken"]): string {
+  const shown = taken.slice(0, 5).map((entry) => `${entry.label} (line ${entry.line})`);
+  const more = taken.length > shown.length ? ` and ${taken.length - shown.length} more` : "";
+  return `An earlier line of this file already creates ${shown.join(", ")}${more}. A catalogue number names one stamp here: take the numbers out of one of the two rows, or leave this row out.`;
+}
+
+// -- A row of translations (#3110) --------------------------------------------------------------
+
+/** A `translations` row: one entry of `set_translations`, with the language the call would carry. */
+export interface TranslationImportRow {
+  readonly key: string;
+  readonly language: string;
+  readonly text: string;
+  /** `set_translations`' `replace`, a row at a time: write over a translation that is there. */
+  readonly replace: boolean;
+}
+
+export function parseTranslationRow(raw: string): ParsedImportRow<TranslationImportRow> {
+  const object = readRowObject(raw, "translations");
+  if (!object.ok) return object;
+  const { fields } = object;
+  for (const field of ["key", "language", "text"] as const) {
+    if (absent(fields[field])) return fail(`A translations row needs "${field}". Write it as ${IMPORT_ROW_EXAMPLE.translations}.`);
+    if (typeof fields[field] !== "string") return fail(`"${field}" must be text.`);
+  }
+  if (!absent(fields.replace) && typeof fields.replace !== "boolean") return fail('"replace" must be true or false, written bare.');
+  const text = (fields.text as string).trim();
+  if (text === "") return fail('"text" is empty. A row writes a translation; a file takes none off.');
+  return {
+    ok: true,
+    row: { key: (fields.key as string).trim(), language: (fields.language as string).trim(), text, replace: fields.replace === true },
+  };
+}
+
 // -- Sentences ----------------------------------------------------------------------------------
 
 /** A row naming a target an earlier row of the file already named — the batch tools' own rule. */
-export function importTargetNamedTwice(what: "stamp" | "cell", earlierLine: number): string {
+export function importTargetNamedTwice(what: "stamp" | "cell" | "text", earlierLine: number): string {
   return `It names the same ${what} as line ${earlierLine}, which was read first. Send each ${what} once.`;
 }
 
@@ -761,6 +918,19 @@ export interface ChecklistPayload {
   readonly update: ChecklistUpdate;
 }
 
+/** What an `issues` row writes: the body `create_issue` is called with at the apply. */
+export interface IssuePayload {
+  readonly body: Record<string, unknown>;
+}
+
+/** What a `translations` row writes: the text, into the language, over what the preview found. */
+export interface TranslationPayload {
+  readonly key: string;
+  readonly language: string;
+  readonly text: string;
+  readonly before: string | null;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -817,6 +987,21 @@ export function readChecklistPayload(value: unknown): ChecklistPayload | null {
 
 function isTextOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";
+}
+
+/** A stored `issues` payload read back, or null when it is not one. */
+export function readIssuePayload(value: unknown): IssuePayload | null {
+  if (!isRecord(value) || !isRecord(value.body)) return null;
+  const plain = (field: unknown) => typeof field === "string" || typeof field === "number" || typeof field === "boolean" || isTextList(field);
+  return Object.values(value.body).every(plain) ? { body: value.body } : null;
+}
+
+/** A stored `translations` payload read back, or null when it is not one. */
+export function readTranslationPayload(value: unknown): TranslationPayload | null {
+  if (!isRecord(value)) return null;
+  const { key, language, text, before } = value;
+  if (typeof key !== "string" || typeof language !== "string" || typeof text !== "string" || !isTextOrNull(before)) return null;
+  return { key, language, text, before };
 }
 
 /** A stored payload read back as its kind's, or null when it is not one — a row of another build. */
@@ -907,7 +1092,7 @@ export interface ImportRowVerdict {
   /** What the result file shows of the row beside its verdict. */
   readonly detail: Record<string, unknown>;
   /** What the apply writes — only on `write`. */
-  readonly payload?: ColnectIdPayload | CatalogNumbersPayload | PricePayload | ChecklistPayload;
+  readonly payload?: ColnectIdPayload | CatalogNumbersPayload | PricePayload | ChecklistPayload | IssuePayload | TranslationPayload;
 }
 
 /** A row of an import as it is stored. */
@@ -928,6 +1113,15 @@ function storedDetail(detail: string | null): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+/**
+ * A row's stored detail with what the apply made of it added (#3110): the ids of the issue and the
+ * stamps a row created, or of its checklist — what the result file hands the program that goes on
+ * to work with them, and what a later revert of the import has to find.
+ */
+export function importDetailWithMade(detail: string | null, made: Record<string, unknown>): string {
+  return JSON.stringify({ ...storedDetail(detail), ...made });
 }
 
 /** One line of the result file: the row's line in the uploaded file, its verdict and reason, what

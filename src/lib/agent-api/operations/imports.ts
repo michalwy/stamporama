@@ -19,9 +19,9 @@ import {
   type AgentImportRecord,
 } from "../../agent-imports";
 import { catalogPriceMarkOf } from "../../catalog-price-mark";
-import { findCatalogDuplicatesForStamps } from "../../duplicate-catalog";
+import { findCatalogDuplicatesForContexts, findCatalogDuplicatesForStamps } from "../../duplicate-catalog";
 import { variantPriceCellKey } from "../../variant-price-cells";
-import type { DuplicateHolder } from "../catalog-edits";
+import { duplicateCatalogNumbers, type DuplicateHolder } from "../catalog-edits";
 import { resolveAxisValue, resolveEdition, type EditionSource } from "../catalog-prices";
 import type { ColnectIdHolder } from "../colnect-ids";
 import { invalidRequest, isApiError, notFound } from "../errors";
@@ -47,6 +47,7 @@ import {
   importApplySteps,
   importChecklistStampsUnknown,
   importCurrencyMismatch,
+  importDetailWithMade,
   importListStampText,
   importProblem,
   importResultLine,
@@ -54,17 +55,25 @@ import {
   importStampUnknown,
   importTargetNamedTwice,
   isImportKind,
+  issueImportConflict,
+  issueRowSpelling,
   parseCatalogNumbersRow,
   parseChecklistRow,
   parseColnectIdRow,
+  parseIssueRow,
   parsePriceRow,
+  parseTranslationRow,
   priceAmountOf,
   readCatalogNumbersPayload,
   readChecklistPayload,
   readColnectIdPayload,
+  readIssuePayload,
   readPricePayload,
+  readTranslationPayload,
   simulateCatalogNumberRows,
   simulateColnectIdRows,
+  simulateIssueRows,
+  translationKept,
   type AgentImportApply,
   type AgentImportCreated,
   type AgentImportPreview,
@@ -79,11 +88,20 @@ import {
   type ImportRowVerdict,
   type ImportStampRef,
   type ImportWarning,
+  type IssuePayload,
   type NumberSimRow,
   type ParsedImportRow,
   type PricePayload,
+  type TranslationPayload,
 } from "../imports";
-import { requiredString } from "../params";
+import { parseParameters, requiredString } from "../params";
+import {
+  parseTranslationKey,
+  translationKey,
+  unknownTranslationTargets,
+  untranslatableTargets,
+  type TranslationTarget,
+} from "../translations";
 import { checklistRefusalSentence, type ChecklistUpdate, type ChecklistUpdateRefusal } from "../../checklist-update-rules";
 import {
   applyChecklistImportRow,
@@ -93,10 +111,20 @@ import {
   type ReadChecklistEntry,
 } from "./checklists";
 import { resolveVocabularyValue, type VocabularyEntry } from "../vocabulary";
-import { loadCatalogueWorld, readStampCatalogNumbers, writeStampCatalogNumbers, type CatalogueWorld } from "./catalog-edits";
+import {
+  createIssueOperation,
+  createPlannedIssue,
+  loadCatalogueWorld,
+  planIssueCreation,
+  readStampCatalogNumbers,
+  writeStampCatalogNumbers,
+  type CatalogueWorld,
+  type IssueCreationPlan,
+} from "./catalog-edits";
 import { UNSETTLED_NEEDS_MAIN_TYPE, loadAxes, loadEditions, mainTypeUmbrellaIds, saveCatalogPriceCell } from "./catalog-prices";
 import { writeStampColnectId } from "./colnect-ids";
 import { loadStampLabels, type StampLabel } from "./stamp-refs";
+import { readTranslationLanguage, readTranslationTexts, writeTranslationText } from "./translations";
 import type { Operation, OperationContext, ParsedParams } from "../types";
 
 // Thousands of changes sent as a file (#3108): `create_import`, `preview_import`, `apply_import`.
@@ -915,7 +943,7 @@ class RowAnsweredAlready extends Error {}
 export async function applyChecklistRow(
   context: OperationContext,
   importId: string,
-  line: number,
+  row: { readonly line: number; readonly detail: string | null },
   payload: ChecklistPayload | null
 ): Promise<Applied> {
   if (!payload) return UNREADABLE_PREVIEW;
@@ -923,7 +951,10 @@ export async function applyChecklistRow(
     let recorded: Applied | null = null;
     const outcome = await applyChecklistImportRow(context, payload.update, async (tx, written) => {
       const applied = await checklistApplied(context, payload.update, written);
-      if (!(await recordAgentImportOutcome(importId, line, applied.outcome, applied.reason ?? null, tx))) {
+      // A checklist the row made is named in the row's detail from here on (#3110).
+      const made = written.status === "created" && written.checklistId ? { checklistId: written.checklistId } : null;
+      const detail = made ? importDetailWithMade(row.detail, made) : undefined;
+      if (!(await recordAgentImportOutcome(importId, row.line, applied.outcome, applied.reason ?? null, tx, detail))) {
         throw new RowAnsweredAlready();
       }
       recorded = applied;
@@ -937,6 +968,253 @@ export async function applyChecklistRow(
   }
 }
 
+// -- issues: `create_issues` (#3110) ----------------------------------------------------------------
+//
+// **A row is one issue of `create_issues`** — the body of one `create_issue` call. The preview reads
+// it with that tool's own parser and runs everything the tool checks before it writes
+// (`planIssueCreation`); what is left is the one check that looks at the collection's stamps — a
+// generated stamp the collection already has — which the preview makes for the whole file at once
+// and walks in the order of the file, so a row whose stamps an earlier row creates is seen too. The
+// apply is the tool's own write (`createPlannedIssue`), which checks all of it again, with the
+// import's record of the row written in the transaction that creates the issue: an issue is not
+// safe to create twice.
+
+function issueDetail(body: Record<string, unknown>, plan: IssueCreationPlan): Record<string, unknown> {
+  return {
+    area: plan.areaName,
+    ...(body.year !== undefined ? { year: body.year } : {}),
+    ...(body.name !== undefined ? { name: body.name } : {}),
+    ...(body.catalog_numbers !== undefined ? { catalogNumbers: body.catalog_numbers } : {}),
+    stamps: plan.stampCount,
+  };
+}
+
+function issueParams(body: Record<string, unknown>): ParsedParams {
+  return parseParameters(createIssueOperation.parameters, { path: {}, query: new URLSearchParams(), body });
+}
+
+async function previewIssues(context: OperationContext, lines: readonly ImportFileRow[]): Promise<PreviewOutput> {
+  const verdicts = new Map<number, ImportRowVerdict>();
+  const world = await loadCatalogueWorld(context);
+
+  // Each row as the issue `create_issue` would make of it — or that tool's refusal.
+  const planned: { line: number; body: Record<string, unknown>; plan: IssueCreationPlan }[] = [];
+  for (const line of lines) {
+    const parsed = parseIssueRow(line.raw);
+    if (!parsed.ok) {
+      verdicts.set(line.line, refusedRow(line.line, parsed.reason));
+      continue;
+    }
+    try {
+      const plan = await planIssueCreation(context, world, issueParams(parsed.row.body));
+      planned.push({ line: line.line, body: parsed.row.body, plan });
+    } catch (err) {
+      const refusal = refusalOf(err);
+      verdicts.set(
+        line.line,
+        refusedRow(line.line, issueRowSpelling(refusal.reason), refusal.accepted.length > 0 ? { accepted: refusal.accepted } : {})
+      );
+    }
+  }
+
+  // The stamps every row would generate, against the collection's — once for the whole file — and
+  // against the rows before it.
+  const checks = await findCatalogDuplicatesForContexts(
+    context.ownerId,
+    context.collectionId,
+    planned.map(({ plan }) => ({ context: plan.prefixContext, candidates: plan.candidates }))
+  );
+  const walked = simulateIssueRows(
+    planned.map(({ line }, at) => ({
+      line,
+      held: checks[at].some((check) => check.stamps.length > 0),
+      identities: checks[at].map((check) => ({ key: check.identityKey, label: check.label })),
+    }))
+  );
+
+  planned.forEach(({ line, body, plan }, at) => {
+    const detail = issueDetail(body, plan);
+    const held = checks[at].filter((check) => check.stamps.length > 0);
+    if (held.length > 0) {
+      // The tool's own refusal of a number the collection has, counted as the collision it is.
+      const duplicate = duplicateCatalogNumbers(held);
+      verdicts.set(line, {
+        line,
+        status: "conflict",
+        reason: duplicate.message,
+        detail: { ...detail, accepted: [...(duplicate.accepted ?? [])] },
+      });
+    } else if (walked[at].taken.length > 0) {
+      verdicts.set(line, { line, status: "conflict", reason: issueImportConflict(walked[at].taken), detail });
+    } else {
+      const payload: IssuePayload = { body };
+      verdicts.set(line, { line, status: "write", detail, payload });
+    }
+  });
+  return { verdicts: inFileOrder(lines, verdicts) };
+}
+
+/**
+ * One row of issues through `create_issue`'s own write, **its outcome and the ids of what it made
+ * recorded in the transaction that creates the issue** — for the reason `applyChecklistRow` gives:
+ * an issue written twice is there twice. A number the collection took since the preview is the
+ * tool's refusal, answered on the row. Exported for the tests, as `applyChecklistRow` is.
+ */
+export async function applyIssueRow(
+  context: OperationContext,
+  world: CatalogueWorld,
+  importId: string,
+  row: { readonly line: number; readonly detail: string | null },
+  payload: IssuePayload | null
+): Promise<Applied> {
+  if (!payload) return UNREADABLE_PREVIEW;
+  try {
+    await createPlannedIssue(context, world, issueParams(payload.body), async (tx, created) => {
+      const detail = importDetailWithMade(row.detail, { issueId: created.id, stampIds: created.stampIds });
+      if (!(await recordAgentImportOutcome(importId, row.line, "written", null, tx, detail))) throw new RowAnsweredAlready();
+    });
+    return { outcome: "written" };
+  } catch (err) {
+    if (err instanceof RowAnsweredAlready) return { outcome: "unchanged" };
+    if (isApiError(err)) return { outcome: "refused", reason: issueRowSpelling(err.message) };
+    return failedWrite(err, "create_issue");
+  }
+}
+
+// -- translations: `set_translations` (#3110) -------------------------------------------------------
+//
+// **A row is one entry of `set_translations`, with the language its call would carry** — a file may
+// span languages, as a file of prices spans editions. The key is read by that tool's own reader, the
+// language checked as it checks one, and the texts read as it reads them; a text that has another
+// translation is kept unless the row says `replace`, as the tool keeps it unless its call does. The
+// apply is the first three kinds' step: the translation as wanted is `unchanged`, one that is no
+// longer what the preview found is left alone, and the write is the tool's.
+
+const TEXT_GONE: Applied = {
+  outcome: "changed_since_preview",
+  reason: "The text is no longer in this collection, so the row was left alone.",
+};
+
+/** A language as a row names it, checked once a call: the checked code, or the tool's refusal. */
+type CheckedLanguage = string | { readonly reason: string; readonly accepted: string[] };
+
+async function checkedLanguage(context: OperationContext, known: Map<string, CheckedLanguage>, raw: string): Promise<CheckedLanguage> {
+  let language = known.get(raw);
+  if (language === undefined) {
+    try {
+      language = await readTranslationLanguage(context, raw);
+    } catch (err) {
+      language = refusalOf(err);
+    }
+    known.set(raw, language);
+  }
+  return language;
+}
+
+async function previewTranslations(context: OperationContext, lines: readonly ImportFileRow[]): Promise<PreviewOutput> {
+  const verdicts = new Map<number, ImportRowVerdict>();
+  const languages = new Map<string, CheckedLanguage>();
+  const firstLine = new Map<string, number>();
+  const read: { line: number; key: string; language: string; text: string; replace: boolean; target: TranslationTarget }[] = [];
+  for (const line of lines) {
+    const parsed = parseTranslationRow(line.raw);
+    if (!parsed.ok) {
+      verdicts.set(line.line, refusedRow(line.line, parsed.reason));
+      continue;
+    }
+    const language = await checkedLanguage(context, languages, parsed.row.language);
+    if (typeof language !== "string") {
+      verdicts.set(line.line, refusedRow(line.line, language.reason, language.accepted.length > 0 ? { accepted: language.accepted } : {}));
+      continue;
+    }
+    let target: TranslationTarget;
+    try {
+      target = parseTranslationKey(parsed.row.key, "key");
+    } catch (err) {
+      const refusal = refusalOf(err);
+      verdicts.set(line.line, refusedRow(line.line, refusal.reason, refusal.accepted.length > 0 ? { accepted: refusal.accepted } : {}));
+      continue;
+    }
+    const key = translationKey(target);
+    const named = `${language} ${key}`;
+    const earlier = firstLine.get(named);
+    if (earlier !== undefined) {
+      verdicts.set(line.line, refusedRow(line.line, importTargetNamedTwice("text", earlier), { key, language }));
+      continue;
+    }
+    firstLine.set(named, line.line);
+    read.push({ line: line.line, key, language, text: parsed.row.text, replace: parsed.row.replace, target });
+  }
+
+  // Every text's own value and its translation, a language at a time.
+  const texts = new Map<string, Awaited<ReturnType<typeof readTranslationTexts>>>();
+  for (const language of new Set(read.map((row) => row.language))) {
+    const targets = read.filter((row) => row.language === language).map((row) => row.target);
+    texts.set(language, await readTranslationTexts(context, language, targets));
+  }
+
+  for (const row of read) {
+    const found = texts.get(row.language)?.get(row.key);
+    const detail = { key: row.key, language: row.language, text: row.text };
+    if (!found) {
+      verdicts.set(row.line, refusedRow(row.line, unknownTranslationTargets([row.key]).message, detail));
+    } else if (found.text === "") {
+      verdicts.set(row.line, refusedRow(row.line, untranslatableTargets([row.key]).message, detail));
+    } else if (found.current === row.text) {
+      verdicts.set(row.line, { line: row.line, status: "unchanged", detail });
+    } else if (found.current !== null && !row.replace) {
+      verdicts.set(row.line, {
+        line: row.line,
+        status: "unchanged",
+        reason: translationKept(found.current),
+        detail: { ...detail, current: found.current },
+      });
+    } else {
+      const payload: TranslationPayload = { key: row.key, language: row.language, text: row.text, before: found.current };
+      verdicts.set(row.line, {
+        line: row.line,
+        status: "write",
+        detail: { ...detail, ...(found.current !== null ? { before: found.current } : {}) },
+        payload,
+      });
+    }
+  }
+  return { verdicts: inFileOrder(lines, verdicts) };
+}
+
+async function applyTranslation(
+  context: OperationContext,
+  languages: Map<string, CheckedLanguage>,
+  payload: TranslationPayload | null
+): Promise<Applied> {
+  if (!payload) return UNREADABLE_PREVIEW;
+  let target: TranslationTarget;
+  try {
+    target = parseTranslationKey(payload.key, "key");
+  } catch {
+    return UNREADABLE_PREVIEW;
+  }
+  // The language again, as the tool checks it on every call: one the collection no longer keeps
+  // translations in is that tool's refusal.
+  const language = await checkedLanguage(context, languages, payload.language);
+  if (typeof language !== "string") return { outcome: "refused", reason: language.reason };
+  const found = (await readTranslationTexts(context, language, [target])).get(payload.key);
+  if (!found) return TEXT_GONE;
+  // Emptied in the collection's own language since the preview: the tool's refusal of such a text.
+  if (found.text === "") return { outcome: "refused", reason: untranslatableTargets([payload.key]).message };
+  const step = importApplyStep({ now: found.current, before: payload.before, wanted: payload.text });
+  if (step === "unchanged") return { outcome: "unchanged" };
+  if (step === "changed_since_preview") {
+    return { outcome: step, reason: changedSincePreview("The translation", payload.before, found.current) };
+  }
+  try {
+    await writeTranslationText(context, target, language, payload.text);
+    return { outcome: "written" };
+  } catch (err) {
+    return failedWrite(err, IMPORT_KIND_TOOL.translations);
+  }
+}
+
 // -- The three operations -------------------------------------------------------------------------
 
 const PREVIEWERS: Record<ImportKind, (context: OperationContext, lines: readonly ImportFileRow[]) => Promise<PreviewOutput>> = {
@@ -944,6 +1222,8 @@ const PREVIEWERS: Record<ImportKind, (context: OperationContext, lines: readonly
   catalog_numbers: async (context, lines) => ({ verdicts: await previewCatalogNumbers(context, lines) }),
   prices: async (context, lines) => ({ verdicts: await previewPrices(context, lines) }),
   checklists: previewChecklists,
+  issues: previewIssues,
+  translations: previewTranslations,
 };
 
 function parsePayload(payload: string | null): unknown {
@@ -1094,6 +1374,7 @@ export async function applyImportRows(
     // taken, so what is applied is what was previewed.
     await prisma.agentImport.update({ where: { id: found.id }, data: { status: "applying" } });
     let world: CatalogueWorld | null = null;
+    const languages = new Map<string, CheckedLanguage>();
     let inTime = true;
     while (inTime) {
       const rows = await nextAgentImportWrites(found.id, APPLY_BATCH);
@@ -1110,7 +1391,12 @@ export async function applyImportRows(
           world ??= await loadCatalogueWorld(context);
           applied = await applyCatalogNumbers(context, world, readCatalogNumbersPayload(payload));
         } else if (found.kind === "checklists") {
-          applied = await applyChecklistRow(context, found.id, row.line, readChecklistPayload(payload));
+          applied = await applyChecklistRow(context, found.id, row, readChecklistPayload(payload));
+        } else if (found.kind === "issues") {
+          world ??= await loadCatalogueWorld(context);
+          applied = await applyIssueRow(context, world, found.id, row, readIssuePayload(payload));
+        } else if (found.kind === "translations") {
+          applied = await applyTranslation(context, languages, readTranslationPayload(payload));
         } else {
           applied = await applyPrice(context, readPricePayload(payload));
         }
@@ -1153,7 +1439,7 @@ export const createImportOperation: Operation = {
   name: "create_import",
   method: "POST",
   path: "/imports",
-  description: `Start a file import: thousands of changes of one kind sent as a file, instead of a hundred at a time through the tools. It answers an \`importId\` and an \`uploadUrl\`. Have your code sandbox send a JSONL file — one JSON object on each line — to that address with a PUT or a POST and no token (\`curl -T changes.jsonl "<uploadUrl>"\`); the link takes one file, within 15 minutes, and the rows never pass through this conversation. Then call \`preview_import\`, show the collector what it would write and what it would not, and \`apply_import\`. Nothing in the catalogue changes before \`apply_import\`. \`kind\` says what every row changes, each on the rules of the tool that does the same a few at a time: \`colnect_ids\` (\`set_stamp_colnect_ids\`) — ${IMPORT_ROW_EXAMPLE.colnect_ids}; \`catalog_numbers\` (\`update_stamps\`) — ${IMPORT_ROW_EXAMPLE.catalog_numbers}, only the catalogues named change; \`prices\` (\`set_catalog_prices\`) — ${IMPORT_ROW_EXAMPLE.prices}, with \`certificate\`, \`format\` and \`unsettled\` where the price is not a plain single's own, and \`mark\` (\`nonexistent\`, \`undeterminable\`) in place of \`amount\` where the catalogue prints — or ?; \`checklists\` (\`update_checklists\`) — one entry of that tool a row, ${IMPORT_ROW_EXAMPLE.checklists}: a change names its \`checklistId\` and any of \`name\`, \`names\` ({"de": "…"}), \`clearNames\`, \`type\`, \`add\` and \`remove\` — or \`set\`, the checklist's whole new content (an export row's \`stampIds\`), alone; a new one names its \`issueId\` or \`"spanning": true\`, its \`name\` and its \`stamps\` — all of them, since no later row of the file can name a checklist the file itself creates. A row names its stamp by \`stampId\` or \`stampNo\`, as the rows of \`export_catalogue\` carry them — never by a catalogue number; in a checklist's lists a stamp id is text and a short number is written bare. A file takes at most ${MAX_IMPORT_ROWS} rows (${IMPORT_MAX_ROWS.checklists} of \`checklists\`). Rows are applied in the order of the file, and a later row sees what an earlier one wrote: renumber a run from its far end first.`,
+  description: `Start a file import: thousands of changes of one kind sent as a file, instead of a hundred at a time through the tools. It answers an \`importId\` and an \`uploadUrl\`. Have your code sandbox send a JSONL file — one JSON object on each line — to that address with a PUT or a POST and no token (\`curl -T changes.jsonl "<uploadUrl>"\`); the link takes one file, within 15 minutes, and the rows never pass through this conversation. Then call \`preview_import\`, show the collector what it would write and what it would not, and \`apply_import\`. Nothing in the catalogue changes before \`apply_import\`. \`kind\` says what every row changes, each on the rules of the tool that does the same a few at a time: \`colnect_ids\` (\`set_stamp_colnect_ids\`) — ${IMPORT_ROW_EXAMPLE.colnect_ids}; \`catalog_numbers\` (\`update_stamps\`) — ${IMPORT_ROW_EXAMPLE.catalog_numbers}, only the catalogues named change; \`prices\` (\`set_catalog_prices\`) — ${IMPORT_ROW_EXAMPLE.prices}, with \`certificate\`, \`format\` and \`unsettled\` where the price is not a plain single's own, and \`mark\` (\`nonexistent\`, \`undeterminable\`) in place of \`amount\` where the catalogue prints — or ?; \`checklists\` (\`update_checklists\`) — one entry of that tool a row, ${IMPORT_ROW_EXAMPLE.checklists}: a change names its \`checklistId\` and any of \`name\`, \`names\` ({"de": "…"}), \`clearNames\`, \`type\`, \`add\` and \`remove\` — or \`set\`, the checklist's whole new content (an export row's \`stampIds\`), alone; a new one names its \`issueId\` or \`"spanning": true\`, its \`name\` and its \`stamps\` — all of them, since no later row of the file can name a checklist the file itself creates; \`issues\` (\`create_issues\`) — one new issue a row, ${IMPORT_ROW_EXAMPLE.issues}, with \`create_issue\`'s other parameters where they are needed: \`names\` ({"de": "…"}), \`stampsFrom\`, \`generateStamps\`, \`sizePreset\`, \`prefixes\`, \`joinedPrefixes\` — the numbers generate the issue's stamps as they do there, and a row whose stamps the collection already has, or an earlier row creates, is a conflict; \`translations\` (\`set_translations\`) — one text a row, ${IMPORT_ROW_EXAMPLE.translations}, the \`key\` as \`find_missing_translations\` gives it; a text that already has another translation is kept unless the row says \`"replace": true\`. A row names its stamp by \`stampId\` or \`stampNo\`, as the rows of \`export_catalogue\` carry them — never by a catalogue number; in a checklist's lists a stamp id is text and a short number is written bare. A file takes at most ${MAX_IMPORT_ROWS} rows (${IMPORT_MAX_ROWS.checklists} of \`checklists\`). Rows are applied in the order of the file, and a later row sees what an earlier one wrote: renumber a run from its far end first.`,
   writes: true,
   parameters: [
     {
@@ -1161,7 +1447,7 @@ export const createImportOperation: Operation = {
       in: "body",
       type: "string",
       required: true,
-      description: "What every row of the file changes: Colnect IDs, catalogue numbers, catalogue prices, or checklists.",
+      description: "What every row of the file changes or creates: Colnect IDs, catalogue numbers, catalogue prices, checklists, new issues, or translations.",
       values: IMPORT_KINDS,
     },
   ],
@@ -1177,7 +1463,7 @@ export const previewImportOperation: Operation = {
   name: "preview_import",
   method: "POST",
   path: "/imports/{import_id}/preview",
-  description: `Judge every row of an uploaded import without changing the catalogue: what \`apply_import\` would write, and what it would not and why. Each row is read on its tool's own rules and walked in the order of the file over what the collection holds now, so a row is \`write\`, \`unchanged\` (the stamp already has that value), \`refused\` (the row itself is wrong: not a row, no such stamp, a value its tool would refuse, a stamp or a cell named twice) or \`conflict\` (it is a well-formed row that collides with another stamp: a Colnect ID or a catalogue number another stamp has, or that an earlier line of the file takes). The answer carries the four counts and the first ${MAX_IMPORT_PROBLEMS} refused and conflicting rows by line; every row is in the file behind \`resultUrl\`. A \`checklists\` file also answers \`update_checklists\`' warnings, which refuse nothing: a stamp a row puts on a checklist that would then be on two of one type of the same issue, and a stamp a row takes off that would then be on no checklist at all. Show the collector the counts, the problems and the warnings before applying. Previewing again, before the import is applied, judges the rows afresh.`,
+  description: `Judge every row of an uploaded import without changing the catalogue: what \`apply_import\` would write, and what it would not and why. Each row is read on its tool's own rules and walked in the order of the file over what the collection holds now, so a row is \`write\`, \`unchanged\` (the stamp already has that value), \`refused\` (the row itself is wrong: not a row, no such stamp, a value its tool would refuse, a stamp or a cell named twice) or \`conflict\` (it is a well-formed row that collides with another stamp: a Colnect ID or a catalogue number another stamp has, or that an earlier line of the file takes). The answer carries the four counts and the first ${MAX_IMPORT_PROBLEMS} refused and conflicting rows by line; every row is in the file behind \`resultUrl\`. In a \`translations\` file a text that already has another translation counts as \`unchanged\` unless its row says \`"replace": true\`; its row in the result file says so. A \`checklists\` file also answers \`update_checklists\`' warnings, which refuse nothing: a stamp a row puts on a checklist that would then be on two of one type of the same issue, and a stamp a row takes off that would then be on no checklist at all. Show the collector the counts, the problems and the warnings before applying. Previewing again, before the import is applied, judges the rows afresh.`,
   writes: true,
   parameters: [IMPORT_ID_PARAMETER],
   result: {
@@ -1192,7 +1478,7 @@ export const applyImportOperation: Operation = {
   method: "POST",
   path: "/imports/{import_id}/apply",
   description:
-    "Write what `preview_import` showed: the rows it counted as `write`, in the order of the file, each through its tool's own write. A row whose stamp, number, price or checklist has changed since the preview is not written and is answered `changed_since_preview`; a row its tool refuses at the write is answered `refused` with the reason; neither stops the others. The call writes for about twenty seconds and then answers: while `complete` is false, call it again to go on from where it stopped. A row is never written twice — calling again after `complete` answers the same counts and writes nothing. Nothing is sent to Colnect or any other service.",
+    "Write what `preview_import` showed: the rows it counted as `write`, in the order of the file, each through its tool's own write. A row whose stamp, number, price, checklist or translation has changed since the preview is not written and is answered `changed_since_preview`; a row its tool refuses at the write is answered `refused` with the reason; neither stops the others. The call writes for about twenty seconds and then answers: while `complete` is false, call it again to go on from where it stopped. A row is never written twice — calling again after `complete` answers the same counts and writes nothing. In the result file, a row that created something names it: `issueId` and `stampIds` (in the order of its numbers) for a new issue, `checklistId` for a new checklist — read them there to go on working with what the file made. Nothing is sent to Colnect or any other service.",
   writes: true,
   parameters: [IMPORT_ID_PARAMETER],
   result: {

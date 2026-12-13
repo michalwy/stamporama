@@ -441,6 +441,9 @@ describe("a file of checklist changes (#3109)", () => {
           [5, "write", "written"],
         ]
       );
+      // The checklist the first row made is named on its row from here on (#3110).
+      assert.equal(rows[0].checklistId, imperforate);
+      assert.deepEqual([rows[0].name, rows[0].creates], ["Imperforate", true], "and the rest of the row's detail is kept");
 
       // A second call: the import is applied, and the new checklist is there once.
       const second = await apply(importId);
@@ -556,22 +559,30 @@ describe("a file of checklist changes (#3109)", () => {
     it("does not write a row that another call answered for while this one was writing it", async () => {
       const issue = await issueOf("Answered");
       const { importId } = await previewed([{ issueId: issue.issueId, name: "Made once", stamps: [issue.ids[0]] }]);
-      const stored = await prisma.agentImportRow.findFirstOrThrow({ where: { importId, line: 1 }, select: { payload: true } });
+      const stored = await prisma.agentImportRow.findFirstOrThrow({ where: { importId, line: 1 }, select: { payload: true, detail: true } });
       const payload = readChecklistPayload(JSON.parse(stored.payload ?? "null"));
       assert.ok(payload, "the preview kept what the apply writes");
 
       // The row as this call read it has no outcome; another call records one before the write.
       assert.equal(await recordAgentImportOutcome(importId, 1, "written", null), true);
       assert.equal(await recordAgentImportOutcome(importId, 1, "refused", "late"), false, "a row is answered for once");
-      await applyChecklistRow(context(), importId, 1, payload);
+      await applyChecklistRow(context(), importId, { line: 1, detail: stored.detail }, payload);
       assert.deepEqual(await checklistsOf(issue.issueId), ["Answered"], "the checklist went with the record that was refused");
       const row = await prisma.agentImportRow.findFirstOrThrow({ where: { importId, line: 1 }, select: { outcome: true, outcomeReason: true } });
       assert.deepEqual([row.outcome, row.outcomeReason], ["written", null]);
 
       // And a row nobody answered for is written with its record, once.
       const fresh = await previewed([{ issueId: issue.issueId, name: "Made once", stamps: [issue.ids[0]] }]);
-      const freshRow = await prisma.agentImportRow.findFirstOrThrow({ where: { importId: fresh.importId, line: 1 }, select: { payload: true } });
-      const written = await applyChecklistRow(context(), fresh.importId, 1, readChecklistPayload(JSON.parse(freshRow.payload ?? "null")));
+      const freshRow = await prisma.agentImportRow.findFirstOrThrow({
+        where: { importId: fresh.importId, line: 1 },
+        select: { payload: true, detail: true },
+      });
+      const written = await applyChecklistRow(
+        context(),
+        fresh.importId,
+        { line: 1, detail: freshRow.detail },
+        readChecklistPayload(JSON.parse(freshRow.payload ?? "null"))
+      );
       assert.equal(written.outcome, "written");
       assert.deepEqual(await checklistsOf(issue.issueId), ["Answered", "Made once"]);
       assert.equal(

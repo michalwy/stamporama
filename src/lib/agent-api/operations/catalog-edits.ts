@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { prisma, type DbTransaction } from "../../db";
 import { effectivePrimaryVendorId, effectiveVendorsForArea } from "../../area-vendor";
 import { readCollectionAreas, type CollectionAreaData } from "../../areas";
 import {
@@ -364,8 +364,16 @@ async function refusePrefixCollisions(
 const PREFIXES_SYNTAX =
   '`"catalogue: prefix"` gives the issue a prefix of its own in that catalogue — `"Mi: GG"` — and the bare catalogue, `"Mi"`, has it follow its area\'s prefix again. An issue cannot state *no prefix*: `"Mi: -"` is refused, and is the area\'s to say with `update_area`.';
 
+/** The size presets of one call's collection, read once a call: a file of issues names one a row (#3110). */
+const sizePresetsOfCall = new WeakMap<OperationContext, ReturnType<typeof getStampSizePresets>>();
+
 async function resolveSizePreset(context: OperationContext, ref: string): Promise<string> {
-  const presets = await getStampSizePresets(context.ownerId, context.collectionId);
+  let known = sizePresetsOfCall.get(context);
+  if (!known) {
+    known = getStampSizePresets(context.ownerId, context.collectionId);
+    sizePresetsOfCall.set(context, known);
+  }
+  const presets = await known;
   return resolveVocabularyValue(ref, presets.map(presetVocabularyEntry), {
     vocabulary: "size preset",
     parameter: "size_preset",
@@ -475,11 +483,31 @@ const NUMBERS_SYNTAX =
 
 // ── Creating an issue ──────────────────────────────────────────────────────
 
-export async function createIssueFromParams(
+/** An issue `create_issue` would make, every rule of the call checked but one: whether a stamp it
+ *  generates is one the collection has ({@link refuseDuplicates}, over `candidates`). */
+export interface IssueCreationPlan {
+  readonly areaId: string;
+  readonly areaName: string;
+  readonly data: Parameters<typeof createIssue>[3];
+  /** Where the generated stamps' numbers get their prefixes: the area, and the prefixes sent. */
+  readonly prefixContext: CatalogPrefixContext;
+  /** The numbers the generated stamps would take — none when the call generates no stamps. */
+  readonly candidates: { catalogVendorId: string; number: string }[];
+  /** How many stamps the call generates. */
+  readonly stampCount: number;
+}
+
+/**
+ * `create_issue`'s body read and checked, nothing written: the area, the year, the names, each
+ * catalogue's numbers, the stamps they generate and the prefixes they are filed under. What
+ * `create_issue` runs before its write, and what a file import's preview runs for each row of
+ * issues (#3110) — which finds the duplicates itself, over the whole file at once.
+ */
+export async function planIssueCreation(
   context: OperationContext,
+  world: CatalogueWorld,
   params: ParsedParams
-): Promise<AgentIssueDetail & { createdStamps: AgentCreatedStamp[] }> {
-  const world = await loadCatalogueWorld(context);
+): Promise<IssueCreationPlan> {
   const areaEntries = world.areas.map((area) => ({ id: area.id, name: area.name, label: area.titleName ?? undefined }));
   const areaId = resolveVocabularyValue(requiredString(params, "area"), areaEntries, {
     vocabulary: "area",
@@ -543,33 +571,57 @@ export async function createIssueFromParams(
   }
   const sizePresetId = presetRef !== null ? await resolveSizePreset(context, presetRef) : null;
 
-  // The prefixes sent decide the generated stamps' identity, as the create form's typed fields do (#377).
-  if (autoCreateStamps) {
-    await refuseDuplicates(
-      context,
-      {
-        areaId,
-        prefixes: Object.fromEntries(
-          ownPrefixes.map((row) => [row.catalogVendorId, { prefix: row.areaPrefix, joined: row.prefixJoined }])
-        ),
-      },
-      candidatesOf(autoCreateStamps)
-    );
-  }
+  return {
+    areaId,
+    areaName: area.name,
+    data: {
+      name,
+      year,
+      catalogNumbers: specs.map((entry) => ({
+        catalogVendorId: entry.catalogVendorId,
+        firstNumber: entry.spec.declared.firstNumber,
+        lastNumber: entry.spec.declared.lastNumber,
+      })),
+      catalogPrefixes: ownPrefixes,
+      translations,
+      autoCreateStamps,
+      sizePresetId,
+    },
+    // The prefixes sent decide the generated stamps' identity, as the create form's typed fields do (#377).
+    prefixContext: {
+      areaId,
+      prefixes: Object.fromEntries(
+        ownPrefixes.map((row) => [row.catalogVendorId, { prefix: row.areaPrefix, joined: row.prefixJoined }])
+      ),
+    },
+    candidates: autoCreateStamps ? candidatesOf(autoCreateStamps) : [],
+    stampCount: autoCreateStamps?.count ?? 0,
+  };
+}
 
-  const created = await createIssue(context.ownerId, context.collectionId, areaId, {
-    name,
-    year,
-    catalogNumbers: specs.map((entry) => ({
-      catalogVendorId: entry.catalogVendorId,
-      firstNumber: entry.spec.declared.firstNumber,
-      lastNumber: entry.spec.declared.lastNumber,
-    })),
-    catalogPrefixes: ownPrefixes,
-    translations,
-    autoCreateStamps,
-    sizePresetId,
-  });
+/**
+ * `create_issue`'s write: the body checked ({@link planIssueCreation}), its generated stamps
+ * refused where the collection has one, and the issue created — answering its id and its stamps'.
+ * `alongside` runs in the transaction that creates the issue (#3110): a file import records there
+ * that its row was written, so an issue is never created twice. Where it is absent this is
+ * `create_issue` without the reading back.
+ */
+export async function createPlannedIssue(
+  context: OperationContext,
+  world: CatalogueWorld,
+  params: ParsedParams,
+  alongside?: (tx: DbTransaction, created: { id: string; stampIds: string[] }) => Promise<void>
+): Promise<{ id: string; stampIds: string[] }> {
+  const plan = await planIssueCreation(context, world, params);
+  await refuseDuplicates(context, plan.prefixContext, plan.candidates);
+  return createIssue(context.ownerId, context.collectionId, plan.areaId, plan.data, alongside ? { alongside } : {});
+}
+
+export async function createIssueFromParams(
+  context: OperationContext,
+  params: ParsedParams
+): Promise<AgentIssueDetail & { createdStamps: AgentCreatedStamp[] }> {
+  const created = await createPlannedIssue(context, await loadCatalogueWorld(context), params);
   const issue = await readIssue(context, Object.freeze({ issue_id: created.id }));
   return { ...issue, createdStamps: await createdStamps(context, created.stampIds) };
 }

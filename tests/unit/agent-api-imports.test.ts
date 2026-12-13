@@ -22,6 +22,7 @@ import {
   importApplySteps,
   importChecklistStampsUnknown,
   importCurrencyMismatch,
+  importDetailWithMade,
   importFileLimits,
   importListStampText,
   importProblem,
@@ -31,19 +32,27 @@ import {
   importStampUnknown,
   importTargetNamedTwice,
   isImportKind,
+  issueImportConflict,
+  issueRowSpelling,
   parseCatalogNumbersRow,
   parseChecklistRow,
   parseColnectIdRow,
+  parseIssueRow,
   parsePriceRow,
+  parseTranslationRow,
   priceAmountOf,
   readCatalogNumbersPayload,
   readChecklistPayload,
   readColnectIdPayload,
   readImportFile,
   readImportLinkSpec,
+  readIssuePayload,
   readPricePayload,
+  readTranslationPayload,
   simulateCatalogNumberRows,
   simulateColnectIdRows,
+  simulateIssueRows,
+  translationKept,
   type NumberSimCheck,
   type NumberSimRow,
   type ParsedImportRow,
@@ -69,24 +78,29 @@ function reason<R>(parsed: ParsedImportRow<R>): string {
 
 describe("an import's kind", () => {
   it("is one of the tools a file can stand in for", () => {
-    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices", "checklists"]);
+    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations"]);
     assert.equal(isImportKind("prices"), true);
     assert.equal(isImportKind("checklists"), true);
-    assert.equal(isImportKind("issues"), false);
+    assert.equal(isImportKind("issues"), true);
+    assert.equal(isImportKind("copies"), false);
     assert.equal(isImportKind(undefined), false);
     assert.deepEqual(IMPORT_KIND_TOOL, {
       colnect_ids: "set_stamp_colnect_ids",
       catalog_numbers: "update_stamps",
       prices: "set_catalog_prices",
       checklists: "update_checklists",
+      issues: "create_issues",
+      translations: "set_translations",
     });
   });
 
   it("decides how long a file and a line may be: a checklist row is a whole checklist, and fewer fit a preview (#3109)", () => {
     assert.deepEqual(importFileLimits(null), { maxRows: MAX_IMPORT_ROWS, maxLineChars: MAX_IMPORT_LINE_CHARS });
-    for (const kind of ["colnect_ids", "catalog_numbers", "prices"] as const) {
+    for (const kind of ["colnect_ids", "catalog_numbers", "prices", "translations"] as const) {
       assert.deepEqual(importFileLimits(kind), { maxRows: 10_000, maxLineChars: 2_000 }, kind);
     }
+    // An issue's numbers may be listed one by one, in several catalogues (#3110).
+    assert.deepEqual(importFileLimits("issues"), { maxRows: IMPORT_MAX_ROWS.issues, maxLineChars: 10_000 });
     assert.deepEqual(importFileLimits("checklists"), { maxRows: 500, maxLineChars: 100_000 });
     assert.deepEqual(Object.keys(IMPORT_MAX_ROWS).sort(), [...IMPORT_KINDS].sort());
     assert.deepEqual(Object.keys(IMPORT_MAX_LINE_CHARS).sort(), [...IMPORT_KINDS].sort());
@@ -101,6 +115,8 @@ describe("an import's kind", () => {
     const [change, creation] = IMPORT_ROW_EXAMPLE.checklists.split(" or, for a new one, ");
     assert.equal(parseChecklistRow(change).ok, true);
     assert.equal(parseChecklistRow(creation).ok, true);
+    assert.equal(parseIssueRow(IMPORT_ROW_EXAMPLE.issues).ok, true);
+    assert.equal(parseTranslationRow(IMPORT_ROW_EXAMPLE.translations).ok, true);
   });
 });
 
@@ -628,5 +644,176 @@ describe("the sentences a row is refused with", () => {
     assert.match(importStampUnknown({ stampId: null, stampNo: 12 }), /No stamp with short number st 12 is in this collection/);
     assert.match(importStampRefsDisagree({ stampId: "s1", stampNo: 12 }), /st 12 is not the stamp with id "s1"/);
     assert.match(importCurrencyMismatch("PLN", "Michel 2024", "EUR"), /states PLN, and Michel 2024 is priced in EUR.*nothing is converted/);
+  });
+});
+
+describe("an issues row (#3110)", () => {
+  it("is the body of one create_issue call, under that tool's own names", () => {
+    const read = row(
+      parseIssueRow(
+        JSON.stringify({
+          kind: "issue",
+          area: "Poland",
+          year: 1950,
+          name: "Definitives",
+          names: { de: "Freimarken", en: "Definitives" },
+          catalogNumbers: ["Mi: 500-505", "Fi: 480-485"],
+          stampsFrom: ["Mi"],
+          generateStamps: true,
+          sizePreset: "Small",
+          prefixes: ["Mi: SP"],
+          joinedPrefixes: ["Mi: true"],
+        })
+      )
+    );
+    assert.deepEqual(read.body, {
+      area: "Poland",
+      name: "Definitives",
+      size_preset: "Small",
+      year: 1950,
+      generate_stamps: true,
+      names: ["de: Freimarken", "en: Definitives"],
+      catalog_numbers: ["Mi: 500-505", "Fi: 480-485"],
+      stamps_from: ["Mi"],
+      prefixes: ["Mi: SP"],
+      joined_prefixes: ["Mi: true"],
+    });
+  });
+
+  it("leaves out what the row leaves out, and an empty list with it", () => {
+    assert.deepEqual(row(parseIssueRow('{"area": "Poland", "name": null, "catalogNumbers": [], "names": {}}')).body, { area: "Poland" });
+  });
+
+  it("checks the shapes and leaves the values to the tool", () => {
+    assert.match(reason(parseIssueRow('{"area": 7}')), /"area" must be text/);
+    assert.match(reason(parseIssueRow('{"area": "Poland", "year": "1950"}')), /"year" must be a whole number, written bare/);
+    assert.match(reason(parseIssueRow('{"area": "Poland", "year": 1950.5}')), /"year" must be a whole number/);
+    assert.match(reason(parseIssueRow('{"area": "Poland", "generateStamps": "no"}')), /"generateStamps" must be true or false/);
+    assert.match(reason(parseIssueRow('{"area": "Poland", "catalogNumbers": "Mi: 1-3"}')), /"catalogNumbers" must be a list of texts — \["Mi: 500-505", "Fi: 480-485"\]/);
+    assert.match(reason(parseIssueRow('{"area": "Poland", "prefixes": [1]}')), /"prefixes" must be a list of texts/);
+    assert.match(reason(parseIssueRow('{"area": "Poland", "names": ["de: X"]}')), /"names" must be an object/);
+    assert.match(reason(parseIssueRow('{"area": "Poland", "names": {"de": ""}}')), /"names" gives "de" no name\. A name is text; leave the language out/);
+    // The tool's own spelling is not a row's, and neither is a field of another kind.
+    assert.match(reason(parseIssueRow('{"area": "Poland", "catalog_numbers": ["Mi: 1"]}')), /"catalog_numbers" is not a field of an issues row; a row takes area, year, name, names, catalogNumbers/);
+    assert.match(reason(parseIssueRow('{"area": "Poland", "issueId": "i1"}')), /"issueId" is not a field/);
+    // A year out of range, an area that is none: the tool's to refuse.
+    assert.equal(parseIssueRow('{"area": "Nowhere", "year": 3000}').ok, true);
+  });
+
+  it("respells the tool's sentences as a row writes its fields", () => {
+    assert.equal(
+      issueRowSpelling('"stamps_from" names "Fi", which has no entry in "catalog_numbers". Send "generate_stamps" false, a "size_preset" or "joined_prefixes".'),
+      '"stampsFrom" names "Fi", which has no entry in "catalogNumbers". Send "generateStamps" false, a "sizePreset" or "joinedPrefixes".'
+    );
+    assert.equal(issueRowSpelling("Use `list_issues`."), "Use `list_issues`.");
+  });
+
+  it("is walked in the order of the file: a number an earlier row creates is taken", () => {
+    const id = (label: string) => ({ key: `k:${label}`, label });
+    const walked = simulateIssueRows([
+      { line: 1, held: false, identities: [id("Mi 1"), id("Mi 2")] },
+      // Its second number is the first row's.
+      { line: 2, held: false, identities: [id("Mi 3"), id("Mi 2")] },
+      // The second row created nothing, so its other number is free.
+      { line: 3, held: false, identities: [id("Mi 3")] },
+      // A row the collection already has a stamp of creates nothing either.
+      { line: 4, held: true, identities: [id("Mi 9")] },
+      { line: 5, held: false, identities: [id("Mi 9")] },
+      // No stamps, no numbers.
+      { line: 6, held: false, identities: [] },
+      { line: 7, held: false, identities: [id("Mi 9"), id("Mi 1")] },
+    ]);
+    assert.deepEqual(
+      walked.map((verdict) => [verdict.line, verdict.taken]),
+      [
+        [1, []],
+        [2, [{ label: "Mi 2", line: 1 }]],
+        [3, []],
+        [4, []],
+        [5, []],
+        [6, []],
+        [7, [{ label: "Mi 9", line: 5 }, { label: "Mi 1", line: 1 }]],
+      ]
+    );
+  });
+
+  it("says which line creates the numbers, and shortens a long list", () => {
+    assert.equal(
+      issueImportConflict([{ label: "Mi·PL 2", line: 1 }]),
+      "An earlier line of this file already creates Mi·PL 2 (line 1). A catalogue number names one stamp here: take the numbers out of one of the two rows, or leave this row out."
+    );
+    const many = Array.from({ length: 8 }, (_, at) => ({ label: `Mi ${at}`, line: 3 }));
+    assert.match(issueImportConflict(many), /creates Mi 0 \(line 3\), Mi 1 \(line 3\), Mi 2 \(line 3\), Mi 3 \(line 3\), Mi 4 \(line 3\) and 3 more\./);
+  });
+
+  it("keeps the body for the apply, and reads back nothing that is not one", () => {
+    const body = { area: "Poland", year: 1950, generate_stamps: false, catalog_numbers: ["Mi: 1-3"] };
+    assert.deepEqual(readIssuePayload(JSON.parse(JSON.stringify({ body }))), { body });
+    assert.equal(readIssuePayload({ body: { area: { name: "Poland" } } }), null);
+    assert.equal(readIssuePayload({ body: { catalog_numbers: [1, 2] } }), null);
+    assert.equal(readIssuePayload({ area: "Poland" }), null);
+    assert.equal(readIssuePayload(null), null);
+  });
+});
+
+describe("a translations row (#3110)", () => {
+  it("is one entry of set_translations with the language its call would carry", () => {
+    assert.deepEqual(row(parseTranslationRow('{"key": " issue.name.i1 ", "language": " de ", "text": "  Freimarken  "}')), {
+      key: "issue.name.i1",
+      language: "de",
+      text: "Freimarken",
+      replace: false,
+    });
+    assert.equal(row(parseTranslationRow('{"key": "issue.name.i1", "language": "de", "text": "A: B", "replace": true}')).replace, true);
+  });
+
+  it("needs its three fields as text, and writes a translation rather than taking one off", () => {
+    assert.match(reason(parseTranslationRow('{"language": "de", "text": "X"}')), /A translations row needs "key"\. Write it as \{"key": "issue\.name\.cmi2p…"/);
+    assert.match(reason(parseTranslationRow('{"key": "issue.name.i1", "text": "X"}')), /needs "language"/);
+    assert.match(reason(parseTranslationRow('{"key": "issue.name.i1", "language": "de"}')), /needs "text"/);
+    assert.match(reason(parseTranslationRow('{"key": "issue.name.i1", "language": "de", "text": 5}')), /"text" must be text/);
+    assert.match(reason(parseTranslationRow('{"key": "issue.name.i1", "language": "de", "text": "  "}')), /"text" is empty\. A row writes a translation; a file takes none off\./);
+    assert.match(reason(parseTranslationRow('{"key": "issue.name.i1", "language": "de", "text": "X", "replace": "yes"}')), /"replace" must be true or false/);
+    assert.match(reason(parseTranslationRow('{"key": "issue.name.i1", "language": "de", "text": "X", "value": "Y"}')), /"value" is not a field of a translations row; a row takes key, language, text, replace/);
+  });
+
+  it("says what is kept, and what a row named twice names", () => {
+    assert.equal(
+      translationKept("Freimarken"),
+      'The text already has a translation — "Freimarken" — and is left as it is. A row replaces one only with "replace": true.'
+    );
+    assert.match(importTargetNamedTwice("text", 4), /same text as line 4, which was read first\. Send each text once\./);
+  });
+
+  it("keeps what the apply writes and what the preview found", () => {
+    const payload = { key: "issue.name.i1", language: "de", text: "Freimarken", before: null };
+    assert.deepEqual(readTranslationPayload(JSON.parse(JSON.stringify(payload))), payload);
+    assert.deepEqual(readTranslationPayload({ ...payload, before: "Marken" })?.before, "Marken");
+    assert.equal(readTranslationPayload({ key: "issue.name.i1", language: "de", text: "X" }), null, "what the preview found must be there");
+    assert.equal(readTranslationPayload({ ...payload, text: 5 }), null);
+    assert.equal(readTranslationPayload("x"), null);
+  });
+});
+
+describe("what a row made (#3110)", () => {
+  it("joins the row's detail, which is otherwise kept as it was", () => {
+    assert.deepEqual(JSON.parse(importDetailWithMade('{"area":"Poland","stamps":3}', { issueId: "i1", stampIds: ["s1", "s2", "s3"] })), {
+      area: "Poland",
+      stamps: 3,
+      issueId: "i1",
+      stampIds: ["s1", "s2", "s3"],
+    });
+    assert.deepEqual(JSON.parse(importDetailWithMade(null, { checklistId: "c1" })), { checklistId: "c1" });
+    assert.deepEqual(JSON.parse(importDetailWithMade("not json", { checklistId: "c1" })), { checklistId: "c1" });
+    // And it reads back on the row's line of the result file.
+    const line = importResultLine({
+      line: 2,
+      status: "write",
+      reason: null,
+      detail: importDetailWithMade('{"name":"Imperforate","creates":true}', { checklistId: "c1" }),
+      outcome: "written",
+      outcomeReason: null,
+    });
+    assert.deepEqual(JSON.parse(line), { line: 2, status: "write", name: "Imperforate", creates: true, checklistId: "c1", outcome: "written" });
   });
 });

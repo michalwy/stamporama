@@ -4461,3 +4461,69 @@ a row — 500 rows in a little over 5 s, 1,000 in 11 s, 2,000 in 25 s — becaus
 writes, row after row, inside one transaction; the apply writes about 60 rows a second, so 500 rows
 are one call of `apply_import`. The cap of 500 rows is that measurement with room for a slower
 machine.
+
+### Issues and translations from a file (#3110)
+
+**The last two kinds the owner named** (2026-12-12, point 3 of his list: *later `issues`
+(`create_issues`), `checklists` (point 2), `translations` (`set_translations`)*). A row of `issues`
+is one issue of `create_issues`; a row of `translations` is one entry of `set_translations`. Each
+stands on its tool's rules and is previewed and applied through the three import operations. No
+table and no operation was added.
+
+**The readings taken where the note did not say** (each under *Decisions taken without the owner*
+in the pull request):
+
+- **A row of issues is `create_issue`'s body as a JSON object, in the file's camelCase** — `area`,
+  `year`, `name`, `names` (an object, language to name), `catalogNumbers`, `stampsFrom`,
+  `generateStamps`, `sizePreset`, `prefixes`, `joinedPrefixes` — which is what an entry of
+  `create_issues` is. The row reader checks shapes only (`parseIssueRow`); the values are judged by
+  the tool's own parser and checks, and its sentences come back respelled for the file
+  (`issueRowSpelling`).
+- **A stamp the collection already has is a `conflict`**, where the tool refuses the call: the
+  owner's own word for the preview's fourth count is a collision with another stamp, and this is
+  one. The sentence is the tool's (`duplicateCatalogNumbers`), the stamps that have the numbers are
+  in `accepted`. **So is a number an earlier row of the same file creates** — the tool would refuse
+  the second call for the first one's stamps, and the preview has to say so before either is
+  written. The earlier row wins; a row that is itself a conflict creates nothing, so it takes no
+  number from a later one.
+- **At the apply an issue is `written` or `refused`, never `changed_since_preview`**: the row has
+  no target that could have changed. A number another stamp took since the preview is the tool's
+  refusal at the write, answered on the row, and the next row goes on.
+- **A row of translations carries its language and its `replace`.** `set_translations` takes both
+  once a call; a file is not a call, and a file of prices already spans editions. A text that has
+  another translation and no `"replace": true` is **`unchanged`, with the reason and the
+  translation it has** — the tool keeps it and reports it under `kept`, which is not a problem to
+  put before the collector, and a row that is neither written nor wrong has no other count.
+- **The same text named twice in one language refuses the later row**, as a stamp named twice does
+  in the first kinds; the tool refuses the whole call for it, and a file never fails whole.
+- **A file takes no translation off**: an empty `text` is refused, as no row of the first kinds
+  clears.
+- **The language is checked again at the write**, as the tool checks it on every call: one the
+  collection no longer lists or prints in is the tool's refusal. A text emptied in the collection's
+  own language since the preview is that too; one that is gone is `changed_since_preview`.
+
+**Why the tool's checks were split from its write rather than called twice.** `create_issue` checks
+and writes in one function, and its last check — the stamps that exist — costs a lookup per call.
+`planIssueCreation` is the part before that check, moved out and writing nothing; the tool and the
+apply go through `createPlannedIssue` (plan, duplicates, write), in the order the tool always had.
+The preview plans every row and then asks for the whole file's stamps **once**
+(`findCatalogDuplicatesForContexts`): each entry in its own prefix context, every candidate back
+with its identity key whether a stamp holds it or not, which is what the walk over the file's own
+rows (`simulateIssueRows`) compares. A test holds it to the single check's answers.
+
+**Why what a row made is written with its outcome.** An issue, like a checklist, is not safe to
+write twice, so `createIssue` takes `alongside` — a write of the caller's inside the creating
+transaction — and the import's record of the row is that write. The same statement puts the ids of
+what was made into the row's stored detail (`importDetailWithMade`: `issueId` and `stampIds` in the
+order of their numbers; `checklistId` for a new checklist, from this change on). The result file
+shows them, and a later `revert_import` (#3111) has nothing else to find them by.
+
+**Measured, on a development machine against the test database** (2026-12-13, not the live
+instance). Issues numbered in two catalogues, six stamps each: 10,000 rows upload in about half a
+second and preview in under two seconds — the same against a collection that already held 12,000
+stamps, and 2,000 rows that all collide in under one — and the apply creates about 20 issues a
+second, so 2,000 issues were five calls of `apply_import`. Translations: 10,000 rows preview in a
+little over a second, and the apply writes about 175 a second, so 10,000 rows were three calls.
+Both kinds keep the 10,000 rows of the first three: the preview is far from its limit, and the
+apply is bounded a call whatever the file's length. An issue's line may be 10,000 characters, for a
+row that lists its numbers one by one.
