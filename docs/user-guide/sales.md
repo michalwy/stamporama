@@ -916,7 +916,7 @@ sides; measuring is for a mouse.
 - **An expiry date gives the buyer a deadline, not a dead link.** While the choice is open, the
   buyer's page shows a *Time left to choose* box under the intro, with a quiet clock counting down every
   second and a line saying until when the choice can be changed, with the weekday, the date and the time
-  in the buyer's own time zone. You pick the date and the time
+  in the buyer's own time zone, and that zone's short name after the time (*CET*, *GMT+1*). You pick the date and the time
   in your own time zone, and the choice closes at exactly that moment (a link saved before times
   could be picked keeps closing at the end of its day, UTC). When the clock runs out the page refreshes itself and the choice is locked,
   exactly as if you had locked it: the link still opens, the buyer still sees the copies they picked

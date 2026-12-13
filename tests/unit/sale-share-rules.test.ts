@@ -90,22 +90,21 @@ describe("the buyer's link (#699)", () => {
     });
   });
 
-  describe("the deadline (#3157)", () => {
+  describe("the deadline (#3157, #3165)", () => {
     // 17 December 2026, 00:39 UTC — a Thursday in Warsaw, still a Wednesday in New York.
     const closes = Date.UTC(2026, 11, 17, 0, 39);
+    // ICU writes a narrow no-break space before *AM* in some versions and a plain one in others.
+    const plain = (text: string) => text.replace(/\s/g, " ");
 
-    it("leads with the weekday, then the time apart, in the page's language", () => {
-      // ICU writes a narrow no-break space before *AM* in some versions and a plain one in others.
-      assert.equal(
-        formatSaleChoiceDeadline(closes, "en", "Europe/Warsaw").replace(/\s/g, " "),
-        "Thursday, December 17, 2026, 1:39 AM"
-      );
-      assert.equal(formatSaleChoiceDeadline(closes, "pl", "Europe/Warsaw"), "czwartek, 17 grudnia 2026, 01:39");
-      assert.equal(formatSaleChoiceDeadline(closes, "de", "Europe/Warsaw"), "Donnerstag, 17. Dezember 2026, 01:39");
+    it("leads with the weekday, then the time apart and its zone, in the page's language", () => {
+      assert.equal(plain(formatSaleChoiceDeadline(closes, "en", "Europe/Warsaw")), "Thursday, December 17, 2026, 1:39 AM GMT+1");
+      assert.equal(formatSaleChoiceDeadline(closes, "pl", "Europe/Warsaw"), "czwartek, 17 grudnia 2026, 01:39 CET");
+      assert.equal(formatSaleChoiceDeadline(closes, "de", "Europe/Warsaw"), "Donnerstag, 17. Dezember 2026, 01:39 MEZ");
     });
 
-    it("takes the weekday from the zone it is written in", () => {
-      assert.match(formatSaleChoiceDeadline(closes, "en", "America/New_York"), /^Wednesday, December 16, 2026, /);
+    it("takes the weekday and the zone from the zone it is written in", () => {
+      assert.equal(plain(formatSaleChoiceDeadline(closes, "en", "America/New_York")), "Wednesday, December 16, 2026, 7:39 PM EST");
+      assert.equal(plain(formatSaleChoiceDeadline(closes, "en", "UTC")), "Thursday, December 17, 2026, 12:39 AM UTC");
     });
   });
 
