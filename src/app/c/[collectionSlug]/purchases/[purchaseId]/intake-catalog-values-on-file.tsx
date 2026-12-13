@@ -17,7 +17,8 @@ import type { CatalogPriceMark } from "@/lib/catalog-price-mark";
  * often simply take one. Two things, both under the field:
  *
  * - **A shortcut for the likeliest figure**: the newest earlier edition of the primary catalogue for
- *   the same condition × certificate (the context's `previousEdition`), with *Use*.
+ *   the same condition × certificate (the context's `previousEdition`), with *Use* — not offered
+ *   once the current edition already has a value on file for it (#3204; the field passes null).
  * - **All values on file**, a link opening a roomy popover of a **fixed size** that scrolls inside
  *   (the owner's preference for popovers): every recorded price of the stamp, those for the condition
  *   being answered first, each with *Use*.

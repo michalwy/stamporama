@@ -78,7 +78,8 @@ import { formControl } from "@/app/control-style";
  * ## What is already on file, one press from the field
  *
  * Under the field the step shows the values already recorded for the stamp (#3115): the primary
- * catalogue's previous edition for the same condition as a one-press shortcut, and every value on
+ * catalogue's previous edition for the same condition as a one-press shortcut — only while the
+ * current edition has nothing on file for it (#3204) — and every value on
  * file — other conditions, other catalogues, older editions — in a popover. *Use* types a figure
  * into the field and nothing more; see `intake-catalog-values-on-file.tsx`. Off the same read as the
  * field, so it follows a change of condition with it.
@@ -362,7 +363,9 @@ export function IntakeCatalogValueField({
       {!loading && (
         <IntakeCatalogValuesOnFile
           values={onFile}
-          previous={previous}
+          // The current edition's figure on file is the one that counts: the older edition's
+          // shortcut would only be noise beside it (#3204). The popover still lists everything.
+          previous={recorded != null ? null : previous}
           primaryCatalogNameId={target.catalogNameId}
           currentEditionYear={target.editionYear}
           currency={target.currency}
