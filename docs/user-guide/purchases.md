@@ -2529,7 +2529,8 @@ long after identification.
 - Collections whose area has no catalogue with an edition never see the field.
 - **What is already on file is one press away**, on a line under the field. When your primary
   catalogue has a value for the same condition in an **older edition**, the line shows it — the year,
-  the older-edition marker and the figure — with **Use**, which types it into the field. Beside it,
+  the older-edition marker and the figure — with **Use**, which types it into the field. Once the
+  current edition already has a value on file, that shortcut is left out. Beside it,
   **All values on file · N** opens a list of every catalogue value recorded for the stamp: those for
   the condition you picked first, then other conditions, certificates and formats, from every
   catalogue and edition, older editions marked. Rows from your primary catalogue's **current
