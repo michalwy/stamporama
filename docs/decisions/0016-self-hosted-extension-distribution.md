@@ -26,7 +26,7 @@ non-store extension has to arrive through **enterprise policy**. That leaves thr
    machine.
 3. **Unpacked forever.** No packaging work, but the daily-use problems above.
 
-Stamporama is self-hosted on the owner's hardware and its release pipeline already builds and
+Stamporama is self-hosted and its release pipeline already builds and
 publishes a multi-arch image per tag. Option 2 matches that shape; option 1 stays as the fallback if
 per-OS policy turns out to be too painful.
 
@@ -39,7 +39,7 @@ from the collector's own Stamporama.
 one committed key, one ID for both flavours — makes them mutually exclusive: Chrome refuses to load
 an unpacked extension whose ID a policy already installed. That is exactly the setup the extension
 exists for, though. Development happens against a local instance while the same browser is used
-for real work against the production collection on the Pi, so both have to be installed at once,
+for real work against the production instance, so both have to be installed at once,
 and the dev build must not be able to touch production data.
 
 So each flavour has its own identity, and `manifest.json` claims neither:
@@ -85,7 +85,7 @@ it up on its next update check.
 
 **The update URL is the policy's, not the manifest's.** `manifest.json` deliberately carries no
 `update_url`. The policy entry is `<extension id>;https://<instance>/assistant/update.xml`, so one
-CRX works for any instance origin — a dev box and the Raspberry Pi install the same bytes and each
+CRX works for any instance origin — a dev box and a production server install the same bytes and each
 updates from itself. `GET /assistant/update.xml` renders the Omaha response from
 `public/assistant/crx-metadata.json`, deriving the absolute `codebase` URL from the request (proxy
 headers first), and is unauthenticated because Chrome fetches it without cookies.

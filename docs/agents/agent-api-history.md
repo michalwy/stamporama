@@ -4283,7 +4283,7 @@ trusting either alone.
 order and nothing else, and both the counts and the file go through it: the stamps, issues and
 checklists are counted as the lengths of those lists, prices and copies by the very queries that
 later write their rows, a batch of five hundred stamps at a time. Twenty thousand stamps are twenty
-thousand ids and one batch of rows in memory, on a Raspberry Pi.
+thousand ids and one batch of rows in memory, even on small hardware.
 
 **Why a POST that declares `writes: false`.** Until this operation every read was a GET and every
 other method wrote, though nothing required it: `writes` is what the scope check reads (#707), not

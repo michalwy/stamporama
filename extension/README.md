@@ -160,7 +160,7 @@ once by hand again. Every version goes through review, so a green job means *sub
 ## Connection profiles (#251)
 
 A **profile** is one instance plus one collection — `{ name, apiBaseUrl, collectionId,
-collectionName, token }`. A dev server and the Raspberry Pi are separate profiles, and so are two
+collectionName, token }`. A dev server and a production instance are separate profiles, and so are two
 collections on the same instance. Only the **active** profile is ever contacted, and its
 `apiBaseUrl` + token are what every request uses.
 
@@ -176,7 +176,7 @@ The target is never inferred: both instances are driven from the same browser on
   confirm.
 
 Each profile carries a **colour derived from its target** (`apiBaseUrl` + collection, hashed, then
-de-collided across the stored set) rather than a configured one: the Raspberry Pi always looks the
+de-collided across the stored set) rather than a configured one: the same instance always looks the
 same, no two profiles look alike, and renaming a profile doesn't change how it looks. Two profiles
 pointing at the same instance *and* collection are rejected — they would be indistinguishable in the
 badge, which is the confusion profiles exist to prevent.

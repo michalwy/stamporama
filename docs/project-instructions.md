@@ -90,14 +90,10 @@ The issue is the brief; do not restate it. Tell each thread:
 
 ## Infrastructure changes
 
-`michalwy/stamporama` is a **public** repository: nothing in it — code, docs, issues, pull
-requests, comments — may reveal infrastructure details (hosts, IPs, network layout, DNS internals,
-credentials, server configuration). From 2026-11-30 (the owner), every change to infrastructure —
-the deployment host, network, DNS, reverse proxy, backups, secrets on the host — is
-**filed as an issue in `michalwy/homelab`** with its "Infra request" issue template (title
-prefix `[infra] `, label `infra-request`), not done or described in
-this repository. A thread that needs an infrastructure change opens that issue (or reports it to you
-to open) and carries on with what it can do without it.
+Deployment and infrastructure are managed outside this repository, and nothing in it — code, docs,
+issues, pull requests, comments — describes them. A thread whose change needs infrastructure work
+(ports, environment variables, secrets, domains) describes the need in its pull request, reports it
+to you to take to the owner, and carries on with what it can do without it.
 
 ## Merges
 
