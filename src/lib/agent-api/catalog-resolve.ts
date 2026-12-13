@@ -63,16 +63,21 @@ export interface ParsedForeignNumber {
    */
   readonly restKey: string;
   /**
-   * The same remainder with its leading letters dropped, which is what lets `"Michel 123a"` —
-   * `"chel123a"` after the vendor strip — reach the same stamp as `"Mi 123a"`.
+   * The same remainder with a lead that is **no part of any identity** dropped: the rest of a
+   * catalogue's full name (`"Michel 123a"` is `"chel123a"` after the vendor strip) and a number
+   * marker (`"Mi.-Nr. 123a"`), which is what lets either reach the same stamp as `"Mi 123a"`.
    *
-   * **Null when the letters dropped are a prefix this collection actually uses**, and that is the
-   * guard rather than an edge case: an area prefix is part of a stamp's catalog identity (#66/#377),
-   * so falling back past a stated `SP` would quietly answer about `Mi·PL 1`. Null also when the
+   * **Null when anything else leads the digits** (#3175). Those letters are either an area prefix,
+   * which is part of a stamp's catalog identity (#66/#377) — falling back past a stated `SP` would
+   * quietly answer about `Mi·PL 1` — or the number's own letters, the `U` of a Fischer official
+   * `U3`, and dropping them answered `Fi PL U3` with every stamp numbered `3`. Null also when the
    * remainder carries no digit run to split on at all.
    */
   readonly numberKey: string | null;
-  /** The bare number the remainder reads as, for the row to state back. Null when there is none. */
+  /**
+   * The number the remainder reads as, for the row to state back — its own letters included
+   * (`"U3"` from `"Fi PL U3"`), the area prefix and any dropped lead not. Null when there is none.
+   */
   readonly number: string | null;
 }
 
@@ -163,7 +168,7 @@ export function leadingCatalogueWord(
  */
 export function parseForeignCatalogNumber(
   input: string,
-  vendors: readonly { id: string; abbreviation: string }[],
+  vendors: readonly { id: string; abbreviation: string; name?: string }[],
   areaPrefixKeys: ReadonlySet<string>
 ): ParsedForeignNumber {
   const { vendorId, rest } = stripCatalogVendor(input, vendors);
@@ -171,12 +176,67 @@ export function parseForeignCatalogNumber(
     vendorId === null ? leadingCatalogueWord(input, areaPrefixKeys) : null;
 
   const parts = parseCatalogNumberParts(rest);
-  const number = parts ? `${parts.base}${parts.suffix}` : null;
-  const droppedPrefix = parts ? normalizeCatalogKey(parts.prefix) : "";
-  const numberKey =
-    parts && !areaPrefixKeys.has(droppedPrefix) ? normalizeCatalogKey(number ?? "") : null;
+  if (!parts) {
+    return { input, vendorId, unknownVendorToken, restKey: rest, numberKey: null, number: null };
+  }
+
+  const leadKey = normalizeCatalogKey(parts.prefix);
+  const vendor = vendorId === null ? undefined : vendors.find((v) => v.id === vendorId);
+  const lead = droppableLead(leadKey, vendor, areaPrefixKeys);
+  const numberKey = leadKey === "" ? rest : lead !== null ? rest.slice(lead.length) : null;
+
+  // The number's own letters are what is left of the lead once a droppable lead and then the
+  // longest area prefix the collection uses are taken off it: `"plu"` is `PL` and the `U` of `U3`.
+  const afterLead = leadKey.slice(lead?.length ?? 0);
+  const areaPrefix = [...areaPrefixKeys]
+    .filter((key) => key !== "" && afterLead.startsWith(key))
+    .reduce((longest, key) => (key.length > longest.length ? key : longest), "");
+  const ownLetters = afterLead.slice(areaPrefix.length);
+  const number = rawTail(input, ownLetters.length + parts.base.length + parts.suffix.length);
 
   return { input, vendorId, unknownVendorToken, restKey: rest, numberKey, number };
+}
+
+/**
+ * Words that say *a number follows* and nothing else — `Nr`, `No` (`Mi.-Nr. 123`, `Fi nr 123`).
+ * Lowercase and normalized, as {@link normalizeCatalogKey} leaves them.
+ */
+const NUMBER_MARKERS = ["nr", "no"] as const;
+
+/**
+ * The longest lead of `leadKey` that is part of no stamp's identity and may be dropped to reach a
+ * number, or null when none is (#3175): the rest of the named catalogue's full name past its
+ * abbreviation (`chel` of `Michel`), a number marker, or the one followed by the other. A lead the
+ * collection uses as an area prefix is never dropped, whatever it spells.
+ */
+function droppableLead(
+  leadKey: string,
+  vendor: { abbreviation: string; name?: string } | undefined,
+  areaPrefixKeys: ReadonlySet<string>
+): string | null {
+  const residues = [""];
+  if (vendor?.name) {
+    const abbreviation = normalizeCatalogKey(vendor.abbreviation);
+    const name = normalizeCatalogKey(vendor.name);
+    if (name.length > abbreviation.length && name.startsWith(abbreviation)) {
+      residues.push(name.slice(abbreviation.length));
+    }
+  }
+  const leads = residues
+    .flatMap((residue) => [residue, ...NUMBER_MARKERS.map((marker) => residue + marker)])
+    .filter((lead) => lead !== "" && leadKey.startsWith(lead) && !areaPrefixKeys.has(lead))
+    .sort((a, b) => b.length - a.length);
+  return leads[0] ?? null;
+}
+
+/**
+ * The last `length` letters and digits of the raw input, in the case they were written — the number
+ * as the agent wrote it (`U3`), where the normalized key would state back `u3`. The characters
+ * counted are exactly the ones {@link normalizeCatalogKey} keeps, so the two lengths agree.
+ */
+function rawTail(input: string, length: number): string {
+  const kept = input.replace(/[^A-Za-z0-9]/g, "");
+  return kept.slice(kept.length - length);
 }
 
 /**

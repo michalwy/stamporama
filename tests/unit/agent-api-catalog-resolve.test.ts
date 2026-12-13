@@ -231,6 +231,69 @@ describe("what is deliberately not read as a catalogue's name", () => {
   });
 });
 
+describe("a number's own letters are matched literally, and a stated prefix narrows (#3175)", () => {
+  // The owner's assistant asked for `Fi PL U3` and was answered with every Fischer stamp numbered
+  // `3`: the fallback dropped `PLU` whole, the `U` of the official stamp's number with the area.
+  const FISCHER = [{ id: "v_fi", name: "Fischer", abbreviation: "Fi" }];
+  const FI_PREFIXES = new Set(["pl", "da", "plgs"]);
+  const FI_STAMPS = [
+    { id: "pl_3", prefix: "PL", number: "3" },
+    { id: "pl_u3", prefix: "PL", number: "U3" },
+    { id: "pl_d3", prefix: "PL", number: "D3" },
+    { id: "da_3", prefix: "DA", number: "3" },
+    { id: "da_u3", prefix: "DA", number: "U3" },
+    { id: "plgs_u3", prefix: "PL-GS", number: "U3" },
+  ];
+
+  function fischer(input: string): { ids: string[]; parsed: ReturnType<typeof parseForeignCatalogNumber> } {
+    const parsed = parseForeignCatalogNumber(input, FISCHER, FI_PREFIXES);
+    const ids = FI_STAMPS.filter((stamp) => {
+      const matched = matchesForeignCatalogNumber(parsed, stampCatalogKeys("Fi", stamp.prefix, stamp.number));
+      if (matched) assert.ok(couldMatchForeignCatalogNumber(parsed, stamp.number), `pre-filter dropped ${stamp.id}`);
+      return matched;
+    }).map((stamp) => stamp.id);
+    return { ids, parsed };
+  }
+
+  it("resolves Fi PL U3 to the one stamp numbered so, in every spelling", () => {
+    for (const input of ["Fi PL U3", "Fi·PL U3", "FiPLU3", "fi pl u 3"]) {
+      assert.deepEqual(fischer(input).ids, ["pl_u3"], input);
+    }
+  });
+
+  it("states the number back with its letters, as written", () => {
+    assert.equal(fischer("Fi PL U3").parsed.number, "U3");
+    assert.equal(fischer("Fi·PL-GS U3").parsed.number, "U3");
+    assert.equal(fischer("Fi 3").parsed.number, "3");
+  });
+
+  it("keeps U and D apart, and apart from the bare number", () => {
+    assert.deepEqual(fischer("Fi PL D3").ids, ["pl_d3"]);
+    assert.deepEqual(fischer("Fi PL 3").ids, ["pl_3"]);
+  });
+
+  it("answers a number with no prefix stated from every area, but only that number", () => {
+    assert.deepEqual(fischer("Fi U3").ids.sort(), ["da_u3", "pl_u3", "plgs_u3"]);
+  });
+
+  it("does not fall back past an area prefix the collection does not use", () => {
+    assert.deepEqual(fischer("Fi XY 3").ids, []);
+  });
+
+  it("still drops a catalogue's full name and a number marker, but never the number's letters", () => {
+    assert.deepEqual(fischer("Fischer PL U3").ids, ["pl_u3"]);
+    assert.deepEqual(fischer("Fischer U3").ids.sort(), ["da_u3", "pl_u3", "plgs_u3"]);
+    assert.deepEqual(fischer("Fi. nr PL U3").ids, ["pl_u3"]);
+    assert.deepEqual(fischer("Fi.-Nr. U3").ids.sort(), ["da_u3", "pl_u3", "plgs_u3"]);
+    assert.deepEqual(fischer("Fischer Nr. 3").ids.sort(), ["da_3", "pl_3"]);
+  });
+
+  it("keeps the stated prefix after a full catalogue name", () => {
+    assert.deepEqual(resolve("Michel PL 200").stampIds, ["s_mi_pl_200"]);
+    assert.equal(resolve("Michel SP 200").verdict, "no_match");
+  });
+});
+
 describe("a number written like a range is one stamp's number, matched exactly (#2875)", () => {
   it("resolves the strip under every spelling of its dash, prefix and catalogue", () => {
     for (const input of ["Mi PL 1022B-1025B", "Mi 1022B–1025B", "Mi·PL 1022B - 1025B", "1022B-1025B"]) {
