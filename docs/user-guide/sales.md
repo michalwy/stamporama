@@ -797,7 +797,12 @@ condition), as the app shows it: its short code in the condition's colour, with 
 hover, both translated where you have a translation in the page's language. Under each copy's pictures there is only the radio and its number; the copy the buyer
 picked is outlined and carries *Your choice* on its picture.
 
-**A unit that is a set of several stamps shows every stamp of each set.** Each set is one frame with
+**A unit that is a set of several stamps is named once.** Its catalogue numbers collapse into ranges,
+one chip per catalogue, the way an offer set's name collapses them: `Fi` | `PL 1661–68`, then *Also*
+`Mi` | `PL 1808–15`, `Yt` | `PL 1660–67`; a gap stays a gap (`PL 1–2, PL 4`). The name is said once
+when the stamps share it, otherwise each distinct name once, separated by `·`.
+
+**It shows every stamp of each set.** Each set is one frame with
 a column per copy, in the set's order: its front over its back, then which stamp of the series it is
 (its main catalogue number) and the copy's own number. There is still **one radio per set**: the buyer
 picks a whole set, and stamps are never mixed between sets, which the line above the sets says. A copy
@@ -810,6 +815,9 @@ rest of this order (n)**, off on every visit: switched on, it lists the sale's o
 copies, sets you already settled, free extras (marked *Free extra*) — with their catalogue numbers,
 condition and pictures, which open in the same viewer. There is no radio on them and, as everywhere on
 the page, no price. With nothing left to choose the page still offers the switch under its note.
+
+At the very foot of the page, under the language switch, a small muted line states the app's version
+(and the day it was released), as the sidebar does in the app.
 
 **The buyer can look as closely as you can.** Clicking a copy's picture opens it in the app's own
 viewer, with **Front** and **Back**, the zoom, and the **Ruler**, **Size**, **Perforation** and

@@ -10,6 +10,7 @@ import {
   type SaleShareView,
 } from "@/lib/sale-share-choice";
 import type { CatalogNumberParts } from "@/lib/offer-labels";
+import { collapseLineNumbers } from "@/lib/sale-share-numbers";
 import { saleShareRefusalMessage } from "@/lib/sale-share-rules";
 import {
   fillCount,
@@ -26,6 +27,7 @@ import { ChoiceConfirm } from "./confirm-choice";
 import { OtherLinePieces } from "./copy-pieces";
 import { Icon } from "@/app/icons";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
+import { getAppReleaseDate, getAppVersionLabel } from "@/lib/version";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { ROW_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
 import { tagColorTokens } from "@/lib/tag-colors";
@@ -217,14 +219,16 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
         )}
         <LanguageSwitch current={language} label={labels.language} />
         <SharedPageFeedback language={language} />
+        <AppVersion />
       </main>
     </>
   );
 }
 
 /** What the line is about, in the buyer's own terms: the catalogue numbers, the stamp's name and the
- *  copies' condition. A line can be a set of several stamps — a series listed as one lot — so every
- *  one of them is named rather than only the first.
+ *  copies' condition. A line can be a set of several stamps — a series listed as one lot — and it is
+ *  named **once**, every catalogue's numbers collapsed into ranges (#3147): one row per stamp ran a
+ *  series to a page of consecutive numbers before its first picture.
  *
  *  The **main number leads**, larger and highlighted, as one chip whose catalogue and number are two
  *  visibly separate parts; the others follow on a quieter line of their own (#2897). Run together
@@ -245,38 +249,35 @@ function LineHead({
   /** Marks a free extra (#2408) among the rest of the order. */
   freeExtra?: boolean;
 }) {
+  // A set is named once, its numbers collapsed into ranges per catalogue (#3147); each copy still
+  // says its own number under its picture.
+  const { main, others, names } = collapseLineNumbers(line.stamps);
   return (
     <>
-      {line.stamps.map((stamp, index) => {
-        const [main, ...others] = stamp.numbers;
-        return (
-          <div key={index} className="ss-stamp">
-            <div className="ss-line-head">
-              {main && <CatalogNumber parts={main} />}
-              {stamp.name && <span className="ss-name">{stamp.name}</span>}
-              {index === 0 &&
-                line.conditions.map((condition) => (
-                  // As the app draws a condition (#2915, `ConditionChip`): the short code in the
-                  // condition's own colour, the full name on hover.
-                  <Tooltip key={condition.label} content={condition.name}>
-                    <span style={conditionChipStyle(condition.color)}>
-                      {condition.label}
-                    </span>
-                  </Tooltip>
-                ))}
-              {index === 0 && freeExtra && <span className="ss-free">{labels.freeExtra}</span>}
-            </div>
-            {others.length > 0 && (
-              <div className="ss-cn-others">
-                <span className="ss-cn-also">{labels.alsoNumbers}</span>
-                {others.map((number) => (
-                  <CatalogNumber key={`${number.catalog}·${number.number}`} parts={number} />
-                ))}
-              </div>
-            )}
+      <div className="ss-stamp">
+        <div className="ss-line-head">
+          {main.map((parts) => (
+            <CatalogNumber key={parts.catalog} parts={parts} />
+          ))}
+          {names.length > 0 && <span className="ss-name">{names.join(" · ")}</span>}
+          {line.conditions.map((condition) => (
+            // As the app draws a condition (#2915, `ConditionChip`): the short code in the
+            // condition's own colour, the full name on hover.
+            <Tooltip key={condition.label} content={condition.name}>
+              <span style={conditionChipStyle(condition.color)}>{condition.label}</span>
+            </Tooltip>
+          ))}
+          {freeExtra && <span className="ss-free">{labels.freeExtra}</span>}
+        </div>
+        {others.length > 0 && (
+          <div className="ss-cn-others">
+            <span className="ss-cn-also">{labels.alsoNumbers}</span>
+            {others.map((number) => (
+              <CatalogNumber key={number.catalog} parts={number} />
+            ))}
           </div>
-        );
-      })}
+        )}
+      </div>
       {!rest && line.copyCount > 1 && (
         <p className="ss-meta">{fillCount(labels.setNote, line.copyCount)}</p>
       )}
@@ -333,6 +334,19 @@ function CatalogNumber({ parts }: { parts: CatalogNumberParts }) {
       {parts.catalog && <span className="ss-cn-cat">{parts.catalog}</span>}
       <span className="ss-cn-no">{parts.number}</span>
     </span>
+  );
+}
+
+/** The running build, quietly at the foot of the page (#3147), as the app's sidebar states it (#90,
+ *  #507): the version, and the UTC day it was released where the image was stamped. No words, so
+ *  nothing to translate — and no hover, whose text would be the one English phrase on the page. */
+function AppVersion() {
+  const releaseDate = getAppReleaseDate();
+  return (
+    <p className="ss-version">
+      {getAppVersionLabel()}
+      {releaseDate && ` · ${releaseDate.slice(0, 10)}`}
+    </p>
   );
 }
 

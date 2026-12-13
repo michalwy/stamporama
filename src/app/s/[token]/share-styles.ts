@@ -22,7 +22,6 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
   margin-top: 1.25rem;
   background: var(--color-bg-elevated);
 }
-.ss-stamp + .ss-stamp { margin-top: 0.5rem; }
 .ss-line-head {
   display: flex;
   align-items: center;
@@ -76,6 +75,7 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
 /* The copies' condition, once for the line (#2897), is the app's own chip (#2915): drawn inline from
    \`ROW_CHIP\` and the condition's colour, so it needs no rule here. */
 .ss-meta { font-size: 0.8125rem; color: var(--color-text-muted); }
+.ss-version { margin: 1.5rem 0 0; text-align: center; font-size: 0.6875rem; color: var(--color-text-muted); opacity: 0.8; font-variant-numeric: tabular-nums; }
 /* The choice sits directly under the stamps it is about, so the rule down its side is not needed to
    tie it to anything — on this page the card already does that. */
 .ss-line .ts-choice { border-left: 0; padding-left: 0; }
