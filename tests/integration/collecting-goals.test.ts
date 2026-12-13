@@ -29,6 +29,7 @@ import { GoalScopeError } from "../../src/lib/collecting-goal-scope-rules";
 import { LadderError } from "../../src/lib/collecting-goal-certificate-rules";
 import { goalHint } from "../../src/lib/collecting-goal-hint-rules";
 import {
+  countCollectionCopiesOutsideGoals,
   getGoalPositions,
   getGoalScopeCounters,
   getGoalsCoveringStamps,
@@ -39,6 +40,12 @@ import {
   readGoalsForStamps,
   thresholdKey,
 } from "../../src/lib/collecting-goal-reads";
+import {
+  acceptGoalReplacement,
+  getGoalWorklists,
+  getStackGoalBests,
+  moveCopyToCollection,
+} from "../../src/lib/collecting-goal-worklists";
 import { getCompletenessReport } from "../../src/lib/completeness-screen";
 import { conditionRecordUses } from "../../src/lib/conditions";
 import { createItem, disposeItem } from "../../src/lib/items";
@@ -1130,6 +1137,156 @@ describe("collecting goals — the reads (#3124)", () => {
     await prisma.user.delete({ where: { id: otherId } });
 
     await prisma.fault.delete({ where: { id: faultId } });
+    await deleteCollectingGoal(userId, goalId);
+    await deleteConditionPreset(userId, presetId);
+  });
+
+  it("derives the stock work lists and takes their actions: suggested, to certify, keep mine (#3127)", async () => {
+    const { collectionId } = d;
+    // No goal: nothing is derived, and Replacements stays as it was.
+    const none = await getGoalWorklists(userId, collectionId);
+    assert.equal(none.hasGoals, false);
+    assert.deepEqual([none.replace, none.toCollection, none.toCertify], [[], [], []]);
+    assert.equal(await countCollectionCopiesOutsideGoals(userId, collectionId), null);
+    assert.deepEqual(await getStackGoalBests(userId, collectionId, [{ key: "k", itemIds: [copy227] }]), {});
+
+    const presetId = await createConditionPreset(userId, collectionId, {
+      name: "Mint first",
+      tiers: [[d.mnh], [d.mh], [d.used]],
+      goodEnoughTiers: 1,
+    });
+    const goalId = await createCollectingGoal(
+      userId,
+      collectionId,
+      goalInput(d, {
+        name: "Stock",
+        presetId,
+        lines: [{ areaId: d.poland, yearFrom: null, yearTo: null, except: false, checklistKinds: null }],
+        ladder: [{ minValue: 1000, certificateStatusIds: [d.guarantee] }],
+      })
+    );
+    const signed = [{ id: goalId, name: "Stock" }];
+    // A mint 227 held for sale: better than the used one in the collection.
+    const stock227 = await createItem(userId, collectionId, {
+      stampId: s227,
+      conditionId: d.mnh,
+      inCollection: false,
+      forSale: true,
+      deliveryState: "delivered",
+    });
+    // The 300 is held only for sale (the fixture's copy).
+    const stock300 = await prisma.item.findFirstOrThrow({
+      where: { collectionId, stampId: s300, forSale: true },
+      select: { id: true },
+    });
+
+    const lists = await getGoalWorklists(userId, collectionId);
+    assert.equal(lists.hasGoals, true);
+    assert.equal(lists.baseCurrency, "PLN");
+    assert.deepEqual(
+      lists.replace.map((r) => [r.key, r.newCopy.id, r.oldCopy.id, r.by, r.goals]),
+      [[`${stock227.id}:${copy227}`, stock227.id, copy227, "tier", signed]]
+    );
+    assert.deepEqual(
+      lists.toCollection.map((r) => [r.key, r.copy.id, r.goals]),
+      [[stock300.id, stock300.id, signed]]
+    );
+    // 226y MNH is worth 1,400 PLN and has no certificate; the used 227 at 50 PLN is asked nothing.
+    assert.deepEqual(
+      lists.toCertify.map((r) => [r.key, r.copy.id, r.goal, r.value, r.minValue, r.acceptedStatusIds]),
+      [[`${goalId}:${copy226y}`, copy226y, signed[0], 1400, 1000, [d.guarantee]]]
+    );
+    assert.deepEqual(lists.totals, { replace: 1, toCollection: 1, toCertify: 1 });
+    assert.equal(lists.notChecked, 0);
+    // A copy in the collection with no price in its condition is not listed: it is counted apart.
+    await prisma.item.update({ where: { id: copy226y }, data: { conditionId: d.mh } });
+    const unpriced = await getGoalWorklists(userId, collectionId);
+    assert.deepEqual([unpriced.toCertify.length, unpriced.notChecked], [0, 1]);
+    await prisma.item.update({ where: { id: copy226y }, data: { conditionId: d.mnh } });
+
+    // The German copy in the collection belongs to no goal; the Polish ones do.
+    assert.equal(await countCollectionCopiesOutsideGoals(userId, collectionId), 1);
+
+    // Scoped to the collection's owner.
+    const otherId = await seedUser("worklists-other");
+    await assert.rejects(() => getGoalWorklists(otherId, collectionId), DENIED);
+    await assert.rejects(() => countCollectionCopiesOutsideGoals(otherId, collectionId), DENIED);
+    await assert.rejects(
+      () => acceptGoalReplacement(otherId, collectionId, { newItemId: stock227.id, oldItemId: copy227 }),
+      DENIED
+    );
+    await prisma.user.delete({ where: { id: otherId } });
+
+    // The duplicate review's hint: among two collection copies of one stamp, the one the goal ranks
+    // best — and nothing for a stack the goal does not tell apart or does not cover.
+    const twin = await createItem(userId, collectionId, {
+      stampId: s227,
+      conditionId: d.mnh,
+      inCollection: true,
+      deliveryState: "delivered",
+    });
+    const german = await prisma.item.findFirstOrThrow({ where: { collectionId, stampId: s400 }, select: { id: true } });
+    assert.deepEqual(
+      await getStackGoalBests(userId, collectionId, [
+        { key: "227", itemIds: [copy227, twin.id] },
+        { key: "alone", itemIds: [copy226y] },
+        { key: "german", itemIds: [german.id] },
+      ]),
+      { "227": [{ goal: signed[0], itemIds: [twin.id] }] }
+    );
+    await prisma.item.delete({ where: { id: twin.id } });
+
+    // *Keep mine* marks the held copy, and the row is gone for good — on this read and the next.
+    await setItemKeepThisOne(userId, copy227, true);
+    assert.deepEqual((await getGoalWorklists(userId, collectionId)).replace, []);
+    assert.deepEqual((await getGoalWorklists(userId, collectionId)).replace, []);
+    await setItemKeepThisOne(userId, copy227, false);
+    assert.equal((await getGoalWorklists(userId, collectionId)).replace.length, 1);
+
+    // Taking the suggestion records the pair the *Replaces* button records, and the copy from stock
+    // takes the replacing copy's disposition: *In collection* alone. Nothing else moves.
+    await acceptGoalReplacement(userId, collectionId, { newItemId: stock227.id, oldItemId: copy227 });
+    assert.deepEqual(
+      (
+        await prisma.itemReplacement.findMany({
+          where: { collectionId, status: "open" },
+          select: { newItemId: true, oldItemId: true },
+        })
+      ).map((pair) => [pair.newItemId, pair.oldItemId]),
+      [[stock227.id, copy227]]
+    );
+    assert.deepEqual(
+      await prisma.item.findUniqueOrThrow({
+        where: { id: stock227.id },
+        select: { inCollection: true, forSale: true, forTrade: true },
+      }),
+      { inCollection: true, forSale: false, forTrade: false }
+    );
+    assert.deepEqual(
+      await prisma.item.findUniqueOrThrow({ where: { id: copy227 }, select: { inCollection: true, forSale: true } }),
+      { inCollection: true, forSale: false }
+    );
+    // The suggestion was derived, so it is gone — and a pair already open is refused, not doubled.
+    assert.deepEqual((await getGoalWorklists(userId, collectionId)).replace, []);
+    await assert.rejects(() =>
+      acceptGoalReplacement(userId, collectionId, { newItemId: stock227.id, oldItemId: copy227 })
+    );
+
+    // *To collection* moves the disposition, and the position is no longer held only in stock.
+    await moveCopyToCollection(userId, collectionId, stock300.id);
+    assert.deepEqual(
+      await prisma.item.findUniqueOrThrow({
+        where: { id: stock300.id },
+        select: { inCollection: true, forSale: true, forTrade: true },
+      }),
+      { inCollection: true, forSale: false, forTrade: false }
+    );
+    assert.deepEqual((await getGoalWorklists(userId, collectionId)).toCollection, []);
+    await assert.rejects(() => moveCopyToCollection(userId, collectionId, "no-such-copy"), /Copy not found/);
+
+    await prisma.itemReplacement.deleteMany({ where: { collectionId } });
+    await prisma.item.delete({ where: { id: stock227.id } });
+    await prisma.item.update({ where: { id: stock300.id }, data: { inCollection: false, forSale: true } });
     await deleteCollectingGoal(userId, goalId);
     await deleteConditionPreset(userId, presetId);
   });

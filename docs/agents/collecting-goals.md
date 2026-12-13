@@ -155,3 +155,27 @@ Paused goals are left out of the first two unless `includePaused` is passed.
   value on file for the picked condition (`incomingThresholdValue`). A run row reads the value on
   file.
 
+## The stock work lists (#3127)
+
+- **Pure rules**: `collecting-goal-suggestion-rules.ts` — `positionSuggestions` (one position of
+  one goal: *replace* per format against the best collection copy of the **same stamp**, never
+  against a kept copy, never one that stands worse or uncomparable in another goal the old copy
+  serves; *to collection* when nothing in the collection fills the position and nothing is on its
+  way out of it), `certifyReading` (*to certify* / *not checked* / nothing) and `rankedBest` (the
+  duplicate review's hint: empty where the goal tells no two copies apart).
+- **One read**: `readGoalsStock` (`collecting-goal-reads.ts`) files every copy in hand —
+  `anyHeldCopiesWhere`, delivered or being sorted — under the positions it answers in every active
+  goal, with its `place`: `collection`, `stock`, or `being_replaced` (the old side of an open pair).
+  `getGoalWorklists` (`collecting-goal-worklists.ts`) derives the three lists from it, signs a row
+  with every goal that suggests the same pair or copy, cuts each list at `WORKLIST_LIMIT` (the
+  totals are returned) and loads pictures only for the copies on a row (`loadReplacementCopies`).
+- **Nothing is stored.** A row leaves when the pair is recorded, the copy is moved, or the held
+  copy is marked *keep this one*. Do not add a table of suggestions or of dismissals: *Keep mine*
+  is the dismissal, and it is the copy's marker.
+- **The writes are existing ones**: `acceptGoalReplacement` = `recordReplacement` (its refusals
+  are the action's) then `updateItem` with `REPLACING_DISPOSITION`; `moveCopyToCollection` =
+  `updateItem` with the same three flags. Neither touches where a copy lies, an offer, or a want.
+- **`countCollectionCopiesOutsideGoals`**: copies marked *In collection* whose stamp is in no
+  goal's scope and answers no goal's position — paused goals included; null with no goal. Shown on
+  the Goals screen as a count with a link to the copies in the collection.
+

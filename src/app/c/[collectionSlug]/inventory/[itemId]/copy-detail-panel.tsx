@@ -180,6 +180,19 @@ export function CopyDetailPanel({
   // one thing this page must not leave behind.
   const { invalidateList: invalidateInventory } = useInvalidateInventory();
   const { toast } = useToast();
+  // *Keep this one* (#3127), set and cleared in place.
+  const [isKeeping, startKeeping] = useTransition();
+  const toggleKeepThisOne = () =>
+    startKeeping(async () => {
+      const { setItemKeepThisOneAction } = await import("@/app/actions/collecting-goals");
+      const result = await setItemKeepThisOneAction(item.id, !item.keepThisOne);
+      if (result.status === "error") {
+        toast({ message: result.message, tone: "error" });
+        return;
+      }
+      router.refresh();
+      void invalidateInventory(collectionId);
+    });
   const onSaved = () => {
     setDialog("none");
     setActionError(undefined);
@@ -296,6 +309,45 @@ export function CopyDetailPanel({
               from the same columns. */}
           <CopyApiReviewChip mark={item.apiReview} chipStyle={STATE_CHIP_BASE} />
           {item.inCollection && <StateChip label="In collection" token="disposition-collection" />}
+          {/* *Keep this one* (#3127; ADR-0087 §9): shown where it is set, and set or cleared here
+              for a copy in the collection — the collecting goals then never propose replacing it
+              and never list it under *To certify*. */}
+          {(item.inCollection || item.keepThisOne) && !item.sold && !item.disposedAt && (
+            <Tooltip
+              content={
+                item.keepThisOne
+                  ? "Keep this one: your goals never propose replacing this copy or list it under To certify. Click to clear."
+                  : "Mark keep this one: your goals will never propose replacing this copy or list it under To certify."
+              }
+            >
+              <button
+                type="button"
+                aria-pressed={item.keepThisOne}
+                disabled={isKeeping}
+                onClick={toggleKeepThisOne}
+                style={{
+                  ...STATE_CHIP_BASE,
+                  cursor: "pointer",
+                  font: "inherit",
+                  fontSize: STATE_CHIP_BASE.fontSize,
+                  ...(item.keepThisOne
+                    ? {
+                        color: "var(--color-accent)",
+                        background: "var(--color-accent-soft)",
+                        borderColor: "var(--color-accent-border)",
+                      }
+                    : {
+                        color: "var(--color-text-muted)",
+                        background: "transparent",
+                        borderColor: "var(--color-border)",
+                        borderStyle: "dashed",
+                      }),
+                }}
+              >
+                {item.keepThisOne ? "Keep this one ✓" : "Keep this one"}
+              </button>
+            </Tooltip>
+          )}
           {item.forSale && <StateChip label="For sale" token="disposition-sale" />}
           {item.forTrade && <StateChip label="For trade" token="disposition-trade" />}
           <StateChip

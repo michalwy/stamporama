@@ -108,4 +108,12 @@ you save:
   row of a run: whether the stamp is missing, whether the piece is better than what you hold, and
   whether its value calls for a certificate. See *What your goals say* in
   [Purchases](purchases.md).
+- **On Inventory → Replacements** — *Suggested* (a better copy outside the collection, or a stamp
+  of a goal held only outside it), *To certify* (copies in the collection whose value calls for a
+  certificate they lack) and a hint on the stacks of the duplicate review. See *What your goals
+  suggest about your stock* in [Inventory](inventory.md).
+- **On the Goals screen** — above the list, how many copies marked *In collection* belong to no
+  goal: either a goal is missing, or the copies belong in stock. The link opens the copies in the
+  collection; nothing is changed for you.
+- **On a copy** — the *Keep this one* marker (see [Inventory](inventory.md)).
 
