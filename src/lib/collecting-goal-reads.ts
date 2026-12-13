@@ -19,9 +19,14 @@ import {
 } from "./collecting-goal-position-rules";
 import {
   checklistKindsFor,
+  lineHolds,
+  normalizeChecklistKinds,
+  normalizeScopeLine,
   resolveGoalScope,
   scopeAreaIds,
   scopeChecklistKinds,
+  stampInScope,
+  type GoalScope,
   type ResolvedGoalScope,
   type ScopeStamp,
 } from "./collecting-goal-scope-rules";
@@ -159,17 +164,21 @@ async function loadScopeStamps(
 const NOWHERE: ScopeStamp = { areaIds: [], issuedYear: null };
 
 /** The kinds of checklists that apply to each stamp in one goal, worked out once per stamp. */
-function kindsOfIn(goal: LoadedGoal, stamps: ReadonlyMap<string, ScopeStamp>) {
+function kindsOfIn(scope: ResolvedGoalScope, stamps: ReadonlyMap<string, ScopeStamp>) {
   const memo = new Map<string, ChecklistKind[]>();
   return (stampId: string): ChecklistKind[] => {
     let kinds = memo.get(stampId);
     if (!kinds) {
-      kinds = checklistKindsFor(goal.scope, stamps.get(stampId) ?? NOWHERE);
+      kinds = checklistKindsFor(scope, stamps.get(stampId) ?? NOWHERE);
       memo.set(stampId, kinds);
     }
     return kinds;
   };
 }
+
+/** All the positions read of a goal: which one it is, and its scope — a saved goal, or the scope an
+ *  editor is still holding (#3125). */
+type ScopedGoal = Pick<LoadedGoal, "id" | "scope">;
 
 /** What the goals answer about the stamps asked: where a copy of each would count. */
 interface GoalAnswers {
@@ -197,7 +206,7 @@ const NO_ANSWERS: GoalAnswers = {
  */
 async function loadAnswers(
   collectionId: string,
-  goals: readonly LoadedGoal[],
+  goals: readonly ScopedGoal[],
   stampIds: Iterable<string>
 ): Promise<GoalAnswers> {
   const asked = [...new Set(stampIds)];
@@ -251,7 +260,7 @@ async function loadAnswers(
   const perGoal = new Map(
     goals.map((goal) => [
       goal.id,
-      { kindsOf: kindsOfIn(goal, stamps), positions: new Map<string, string[]>() },
+      { kindsOf: kindsOfIn(goal.scope, stamps), positions: new Map<string, string[]>() },
     ])
   );
 
@@ -665,10 +674,10 @@ async function loadOwnedGoal(ownerId: string, goalId: string): Promise<{ collect
  */
 async function loadGoalPositions(
   collectionId: string,
-  goal: LoadedGoal
+  scope: ResolvedGoalScope
 ): Promise<Map<string, string[]>> {
-  const kinds = scopeChecklistKinds(goal.scope);
-  const areaIds = scopeAreaIds(goal.scope);
+  const kinds = scopeChecklistKinds(scope);
+  const areaIds = scopeAreaIds(scope);
   if (kinds.length === 0 || areaIds.length === 0) return new Map();
 
   const memberships = await prisma.checklistStamp.findMany({
@@ -708,7 +717,7 @@ async function loadGoalPositions(
     }
     checklist.members.add(m.stampId);
   }
-  return goalPositions([...checklists.values()], kindsOfIn(goal, stamps));
+  return goalPositions([...checklists.values()], kindsOfIn(scope, stamps));
 }
 
 /** One position of a goal: the stamp, and the counted checklists that name it. */
@@ -722,7 +731,7 @@ export interface GoalPosition {
  */
 export async function getGoalPositions(ownerId: string, goalId: string): Promise<GoalPosition[]> {
   const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
-  const positions = await loadGoalPositions(collectionId, goal);
+  const positions = await loadGoalPositions(collectionId, goal.scope);
   return [...positions].map(([stampId, checklistIds]) => ({ stampId, checklistIds }));
 }
 
@@ -741,7 +750,7 @@ export interface GoalReading {
  */
 export async function readGoal(ownerId: string, goalId: string): Promise<GoalReading> {
   const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
-  const positions = await loadGoalPositions(collectionId, goal);
+  const positions = await loadGoalPositions(collectionId, goal.scope);
   if (positions.size === 0) return { goal, positions: [] };
 
   const copies = await loadHeldCopies(collectionId, null);
@@ -802,4 +811,138 @@ export async function getHeldCopiesForPositions(
     );
   }
   return readings;
+}
+
+// ── What an editor is told about a scope (#3125) ─────────────────────────────
+
+/** What one scope line is told: in the order of the lines handed in. */
+export interface GoalScopeLineCounters {
+  /**
+   * The stamps this line brings into the goal that **answer no position** — neither they nor a
+   * stamp they are a variant of is named on a checklist of a kind the goal counts there. Zero for
+   * an *except* line, which brings nothing in.
+   */
+  uncounted: number;
+  /**
+   * For a line with years: the stamps of its area with **no year**, which fall outside it whatever
+   * the span says. Null for a line that names no years, where a stamp without a year is inside.
+   */
+  noYear: number | null;
+}
+
+/** What the goal editor is told about the scope it is holding. */
+export interface GoalScopeCounters {
+  /** How many positions the goal has — what `getGoalPositions` would list. */
+  positions: number;
+  /** The stamps in scope that answer no position, each once whatever lines hold it. */
+  uncounted: number;
+  lines: GoalScopeLineCounters[];
+}
+
+/** Ids a query is asked about at once — well inside the database's limit on bound values. */
+const ASKED_AT_ONCE = 5000;
+
+/**
+ * **The counters of a scope** — saved or not: the editor asks about the lines it is holding, so the
+ * figures move as a line is typed and say what *Save* would make.
+ *
+ * - **positions** are the goal's own (`loadGoalPositions`);
+ * - a stamp is **uncounted** when it is inside the scope — by its own areas and its own year — and
+ *   counts towards a series (#2470), yet answers no position: a copy of it would not show on the
+ *   goal at all. That is the gap in the checklists the counter is there to show. A variant under a
+ *   listed stamp is *not* one: its copy fills the listed stamp's position (#661);
+ * - **no year** is counted over the line's area alone, *except* lines included — an *except* line
+ *   with years does not remove a stamp that has none.
+ *
+ * The scope is normalised first, so what cannot be saved (no kind of checklist chosen) is refused
+ * here in the same words.
+ */
+export async function getGoalScopeCounters(
+  ownerId: string,
+  collectionId: string,
+  input: {
+    checklistKinds: readonly string[];
+    lines: readonly {
+      areaId: string;
+      yearFrom: number | null;
+      yearTo: number | null;
+      except: boolean;
+      checklistKinds: readonly string[] | null;
+    }[];
+  }
+): Promise<GoalScopeCounters> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const scope: GoalScope = {
+    checklistKinds: normalizeChecklistKinds(input.checklistKinds),
+    lines: input.lines.map(normalizeScopeLine),
+  };
+  const areas = await prisma.collectionArea.findMany({
+    where: { collectionId },
+    select: { id: true, parentId: true },
+  });
+  const resolved = resolveGoalScope(scope, areas);
+
+  // Every stamp any line reaches — the *except* lines too, for their *no year* figure.
+  const reached = new Set<string>();
+  for (const line of resolved.lines) for (const id of line.subtree) reached.add(id);
+  if (reached.size === 0) {
+    return {
+      positions: 0,
+      uncounted: 0,
+      lines: resolved.lines.map((line) => ({
+        uncounted: 0,
+        noYear: line.yearFrom === null && line.yearTo === null ? null : 0,
+      })),
+    };
+  }
+
+  const [positions, rows] = await Promise.all([
+    loadGoalPositions(collectionId, resolved),
+    prisma.stamp.findMany({
+      where: {
+        AND: [
+          COUNTS_TOWARDS_SERIES_STAMP,
+          { collectionId, stampAreaLinks: { some: { collectionAreaId: { in: [...reached] } } } },
+        ],
+      },
+      select: {
+        id: true,
+        issuedYear: true,
+        stampAreaLinks: { select: { collectionAreaId: true } },
+      },
+    }),
+  ]);
+  const stamps = new Map<string, ScopeStamp>(
+    rows.map((r) => [
+      r.id,
+      { areaIds: r.stampAreaLinks.map((l) => l.collectionAreaId), issuedYear: r.issuedYear },
+    ])
+  );
+
+  const inScope = [...stamps].filter(([, stamp]) => stampInScope(resolved, stamp)).map(([id]) => id);
+  const uncounted = new Set<string>();
+  const goal: ScopedGoal = { id: "scope", scope: resolved };
+  for (let at = 0; at < inScope.length; at += ASKED_AT_ONCE) {
+    const asked = inScope.slice(at, at + ASKED_AT_ONCE);
+    const answers = await loadAnswers(collectionId, [goal], asked);
+    for (const id of asked) if (answers.positions(goal.id, id).length === 0) uncounted.add(id);
+  }
+
+  return {
+    positions: positions.size,
+    uncounted: uncounted.size,
+    lines: resolved.lines.map((line) => {
+      let lineUncounted = 0;
+      let noYear = 0;
+      const everyYear = { ...line, yearFrom: null, yearTo: null };
+      for (const [id, stamp] of stamps) {
+        if (!line.except && uncounted.has(id) && lineHolds(line, stamp)) lineUncounted += 1;
+        if (stamp.issuedYear === null && lineHolds(everyYear, stamp)) noYear += 1;
+      }
+      return {
+        uncounted: lineUncounted,
+        noYear: line.yearFrom === null && line.yearTo === null ? null : noYear,
+      };
+    }),
+  };
 }

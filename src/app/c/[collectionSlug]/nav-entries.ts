@@ -105,6 +105,11 @@ export const NAV_SECTIONS: Record<SectionKey, NavNode[]> = {
     // of the catalogue is held, and in what — the checklists are only its measure. Right after
     // Inventory, whose copies it counts. The address is still `/completeness`.
     { type: "item", screen: { path: "/completeness", label: "Completeness", icon: "completeness" } },
+    // What is collected and to what standard (#3125; ADR-0087): the collecting goals. Beside
+    // Inventory and Completeness, because a goal is read against both — the copies held and the
+    // checklists that measure them. The screen's own title is *Collecting goals*; the sidebar says
+    // *Goals*, the section naming the rest.
+    { type: "item", screen: { path: "/goals", label: "Goals", icon: "goals" } },
     // Locations and Albums follow Inventory, being where the paper physically sits.
     { type: "item", screen: { path: "/locations", label: "Locations", icon: "locations" } },
     // Albums (#767) sit in Collection rather than in Settings: the *template* is configuration and

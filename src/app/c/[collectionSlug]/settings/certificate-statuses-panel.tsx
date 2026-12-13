@@ -17,6 +17,9 @@ import { nextTagColor, tagColorTokens, type TagColor } from "@/lib/tag-colors";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
 import { formatPricePercent } from "@/lib/certificate-price-fill";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
+import { certificateStatusDeleteNote } from "@/lib/collecting-goal-summaries";
+import { generatedAmount, roundAmount } from "@/lib/decimal-input";
+import { useCollectingGoals } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
 import {
   AddRowAction,
   DetailForm,
@@ -60,6 +63,8 @@ export function CertificateStatusesPanel({
     void queryClient.invalidateQueries({ queryKey: ["certificate-statuses", collectionId] });
     router.refresh();
   }
+
+  const { data: goals } = useCollectingGoals(collectionId);
 
   const list = useReorderable(
     initialStatuses,
@@ -129,8 +134,13 @@ export function CertificateStatusesPanel({
                       title: "Delete certificate status",
                       message: (
                         <>
-                          Delete certificate status <strong>{current.name}</strong>? This cannot be
-                          undone.
+                          Delete certificate status <strong>{current.name}</strong>?{" "}
+                          {/* The goals' requirement rows that go with it, said before the delete
+                              (#3125). */}
+                          {certificateStatusDeleteNote(goals ?? [], current.id, (value) =>
+                            generatedAmount(roundAmount(value))
+                          )}{" "}
+                          This cannot be undone.
                         </>
                       ),
                       run: () => deleteCertificateStatusAction(current.id),

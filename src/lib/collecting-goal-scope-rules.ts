@@ -67,7 +67,7 @@ export function resolveGoalScope(
 }
 
 /** Whether a stamp is inside one line: an area link in the subtree, and the year inside the span. */
-function lineHolds(line: ResolvedGoalScope["lines"][number], stamp: ScopeStamp): boolean {
+export function lineHolds(line: ResolvedGoalScope["lines"][number], stamp: ScopeStamp): boolean {
   if (!stamp.areaIds.some((id) => line.subtree.has(id))) return false;
   return yearSelects(yearRangeValue(line.yearFrom, line.yearTo), stamp.issuedYear);
 }

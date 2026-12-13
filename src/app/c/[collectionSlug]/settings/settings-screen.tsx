@@ -43,6 +43,7 @@ import { IssueFormatsPanel } from "./issue-formats-panel";
 import { StampSizePresetsPanel } from "./stamp-size-presets-panel";
 import { TagsPanel } from "./tags-panel";
 import { AcceptanceProfilesPanel } from "./acceptance-profiles-panel";
+import { ConditionPrioritiesPanel } from "./condition-priorities-panel";
 import { DuplicatesPanel } from "./duplicates-panel";
 import { ValuationMethodPanel } from "./valuation-method-panel";
 import type { ValuationMethod } from "@/lib/piece-valuation";
@@ -1065,6 +1066,10 @@ function SettingsEntryBody({
       // (#533) — and it reads its own list client-side, being the same query the want form's picker
       // reads.
       return <AcceptanceProfilesPanel collectionId={collectionId} />;
+    case "condition-priorities":
+      // Reads its own list client-side (#3125), being the same query the Goals screen's preset
+      // picker reads.
+      return <ConditionPrioritiesPanel collectionId={collectionId} />;
     case "bids":
       return (
         <BidRecommendationPanel

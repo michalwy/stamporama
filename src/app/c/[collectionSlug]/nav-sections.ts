@@ -30,7 +30,7 @@ export const SECTION_ROUTES: Record<SectionKey, string[]> = {
   // Completeness is the Collection's (#2268): how much of the catalogue is held, and in what — the
   // checklists are only its measure. Like Areas, the section moved and the address did not.
   catalog: ["/issues", "/stamps", "/checklists", "/areas"],
-  collection: ["/inventory", "/completeness", "/locations", "/albums"],
+  collection: ["/inventory", "/completeness", "/goals", "/locations", "/albums"],
   selling: ["/offers", "/sales", "/supplies"],
   buying: ["/wants", "/purchases", "/auctions"],
   partners: ["/trades", "/contacts", "/colnect"],

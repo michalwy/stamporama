@@ -32,6 +32,7 @@
  */
 import {
   Album,
+  ArrowDown,
   ArrowDownToLine,
   ArrowLeftRight,
   ArrowLeftToLine,
@@ -149,6 +150,7 @@ import {
   StickyNote,
   Store,
   Tag,
+  Target,
   Tags,
   Trash2,
   Timer,
@@ -195,6 +197,9 @@ const GLYPHS = {
   /** How complete a chosen part of the catalogue is (#2266) — a pie, the share held of a whole.
    *  Not `checklists`' clipboard: that screen edits sets, this one measures them. */
   completeness: ChartPie,
+  /** What is collected and to what standard (#3125) — a target, the thing aimed at. Not `wants`'
+   *  crosshair: a want is one stamp looked for, a goal is the whole range collected. */
+  goals: Target,
   inventory: Layers,
   /** The collection's own division of the philatelic world (#775) — countries and the territories
    *  under them, the tree an issue is filed into. A folded map, deliberately not the `locations`
@@ -362,6 +367,10 @@ const GLYPHS = {
   dragGrip: GripVertical,
   /** Moves something up a hand-sorted order, or into the leading slot. */
   promote: ArrowUp,
+  /** One place up or down an order stepped through with buttons — a tier of a condition priority
+   *  preset, its *good enough* line (#3125). `promote` is the jump to the lead; these are one step. */
+  stepUp: ArrowUp,
+  stepDown: ArrowDown,
 
   // Markers — an icon that says something about the thing beside it.
   warning: TriangleAlert,

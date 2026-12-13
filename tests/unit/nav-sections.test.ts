@@ -16,6 +16,7 @@ describe("sectionForPath", () => {
 
   it("files Completeness under Collection, at its unchanged address (#2268)", () => {
     assert.equal(sectionForPath(`${base}/completeness`, base), "collection");
+    assert.equal(sectionForPath(`${base}/goals`, base), "collection");
     assert.equal(sectionTintForHref(`${base}/completeness`, base), SECTION_TINTS.collection);
   });
 

@@ -32,7 +32,7 @@ Once inside a collection at `/c/[slug]`, the left sidebar shows:
 - **Overview**, above the sections — the one screen about the collection as a whole — with
   [Collection structure](overview.md#collection-structure), its breakdown, indented beneath it
 - Five **sections**, each one a heading you can fold away: **Catalog** (Issues, Stamps and the
-  variant-price worklist under it, Checklists, then Areas), **Collection** (Inventory, Completeness, then
+  variant-price worklist under it, Checklists, then Areas), **Collection** (Inventory, Completeness, [Goals](collecting-goals.md), then
   Locations and Albums), **Selling** (the Offers group, the Marketplaces group, Sales), **Intake** (Want list,
   Intake documents, Auctions) and **Partners** (Trades, Contacts, Colnect — the screens that serve buying
   and selling alike). A subject read through more than one screen carries the extra ones indented
@@ -132,7 +132,7 @@ it serves:
   templates.
 - **Selling** — Collage templates, Carriers, Packing supplies, Buyer messages, Platforms, Allegro,
   Delcampe, Facebook and Philasearch.
-- **Intake** — Acceptance profiles, Bid recommendation and Auction reminder.
+- **Intake** — Acceptance profiles, [Condition priorities](collecting-goals.md#condition-priorities), Bid recommendation and Auction reminder.
 - **Partners** — Colnect.
 - **System** — Assistant & API, [Email](email.md).
 
@@ -181,7 +181,7 @@ setting, so it finds nothing here.
 
 The dictionaries in Settings — the **Catalog** group's Catalogs, Conditions, Certificate statuses,
 Formats (and its Multipliers), Subtypes, the four Attributes lists and Size presets, and beside them
-Scanners, Tags, Hawid stock, Corner ornaments, Carriers, Packing supplies, Acceptance profiles and the token list on
+Scanners, Tags, Hawid stock, Corner ornaments, Carriers, Packing supplies, Acceptance profiles, Condition priorities and the token list on
 Assistant & API — are a **list beside the selected row's detail**. The list is on the left; click a row and its fields open on the right, where
 you change them in place:
 

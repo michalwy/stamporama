@@ -31,6 +31,8 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { FormatFactorsDialog } from "@/app/c/[collectionSlug]/shared/use-format-factors-action";
 import { useCollapsedSet } from "@/app/c/[collectionSlug]/shared/use-collapsed-set";
 import { Icon } from "@/app/icons";
+import { areaDeleteNote } from "@/lib/collecting-goal-summaries";
+import { useCollectingGoals } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
 import { CaretCell, CARET_GLYPH_WIDTH } from "@/app/c/[collectionSlug]/shared/cell-target";
 
 // Persisted collapse state for the area management tree, consistent with the area
@@ -170,6 +172,7 @@ export function AreasPanel({
   collectionValuationMethod,
 }: AreasPanelProps) {
   const router = useRouter();
+  const { data: goals } = useCollectingGoals(collectionId);
   const [dialog, setDialog] = useState<DialogState>({ kind: "none" });
   // The area form can open the translations dialog on top of the area dialog (#293); while it is
   // up the area dialog must not close on Esc / backdrop click.
@@ -768,7 +771,16 @@ export function AreasPanel({
           <DialogShell title="Delete area" onClose={closeDialog}>
             <DialogBody>
               <p style={{ margin: 0, fontSize: "0.9375rem", color: "var(--color-text-primary)", lineHeight: 1.6 }}>
-                {blocked ? blockMessage : `Delete area "${area.name}"? This cannot be undone.`}
+                {/* The goals' scope lines that go with the area, said before the delete (#3125). */}
+                {blocked
+                  ? blockMessage
+                  : [
+                      `Delete area "${area.name}"?`,
+                      areaDeleteNote(goals ?? [], area.id),
+                      "This cannot be undone.",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
               </p>
             </DialogBody>
             {blocked ? (

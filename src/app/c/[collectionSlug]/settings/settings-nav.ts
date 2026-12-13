@@ -67,6 +67,7 @@ export type SettingsEntryKey =
   | "philasearch"
   | "direct"
   | "acceptance"
+  | "condition-priorities"
   | "bids"
   | "auction-reminder"
   | "colnect"
@@ -318,6 +319,15 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
     group: "buying",
     label: "Acceptance profiles",
     hint: "Named rules for which condition, certificate and format a want accepts.",
+  },
+  // What a collecting goal ranks the held copies by (#3125) — beside the acceptance profiles, the
+  // other named set of terms written in the conditions' vocabulary. The goals themselves are a
+  // screen of the Collection section; only the dictionary they point at is configuration.
+  {
+    key: "condition-priorities",
+    group: "buying",
+    label: "Condition priorities",
+    hint: "Orders of preference among the conditions, with a good enough line, that a collecting goal names.",
   },
   {
     key: "bids",

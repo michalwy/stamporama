@@ -17,6 +17,7 @@ import {
   type CollectingGoalData,
   type CollectingGoalInput,
 } from "@/lib/collecting-goals";
+import { getGoalScopeCounters, type GoalScopeCounters } from "@/lib/collecting-goal-reads";
 
 // Server actions for collecting goals (#3124; ADR-0087) and for the copy's *keep this one* marker.
 //
@@ -140,5 +141,23 @@ export async function setItemKeepThisOneAction(
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update the copy. Please try again." };
+  }
+}
+
+/**
+ * What the goal editor is told about the scope it is holding (#3125): the positions, the stamps in
+ * scope that no counted checklist names, and each line's stamps without a year. Asked for a scope
+ * that need not be saved yet; one that cannot be saved answers with the refusal.
+ */
+export async function getGoalScopeCountersAction(
+  collectionId: string,
+  scope: Pick<CollectingGoalInput, "checklistKinds" | "lines">
+): Promise<{ status: "ok"; counters: GoalScopeCounters } | { status: "error"; message: string }> {
+  const session = await getSession();
+  try {
+    return { status: "ok", counters: await getGoalScopeCounters(session.user.id, collectionId, scope) };
+  } catch (err) {
+    const state = toErrorState(err, "Could not count this scope.");
+    return { status: "error", message: state.status === "error" ? state.message : "" };
   }
 }
