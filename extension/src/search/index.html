@@ -197,6 +197,18 @@
       a.row.want-row { border-left: 4px solid var(--warn-on-panel); }
       a.row.want-row.normal { border-left-color: var(--primary-on-panel); }
       a.row.want-row.low { border-left-color: var(--border); }
+      /* A goal row (#3131): a stamp a collecting goal is still looking for. Edged like a want row,
+         in the collection's own green — it is the collection that is being filled — and its chip
+         dashed for a missing stamp, the outline of what is not there yet. */
+      a.row.goal-row { border-left: 4px solid var(--ok-on-panel); }
+      .goal {
+        font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+        border: 1px solid currentColor; color: var(--ok-on-panel); background: var(--sunk);
+        white-space: nowrap;
+      }
+      .goal.missing { border-style: dashed; }
+      .goal.without_certificate { color: var(--warn-on-panel); }
+      .goal-name { font-weight: 600; }
       .lede { color: var(--muted); }
     </style>
   </head>
@@ -234,6 +246,14 @@
       <section id="wantsSection" hidden>
         <h2>On your want list</h2>
         <div class="rows" id="wants"></div>
+      </section>
+
+      <!-- Beside the wants, and never merged with them (#3131): the stamps a collecting goal is still
+           looking for — missing from it, or held and looked for in a better condition or with a
+           certificate. Absent when the instance sends no goal status, or no goal is looking. -->
+      <section id="goalsSection" hidden>
+        <h2>Your goals are looking for</h2>
+        <div class="rows" id="goals"></div>
       </section>
 
       <!-- Then what is in hand. "Have I got this?" is the question the menu entry is clicked with,

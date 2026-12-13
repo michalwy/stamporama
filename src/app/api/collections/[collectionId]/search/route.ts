@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { searchCollection } from "@/lib/collection-search";
+import { loadSearchStampGoals, type CollectionSearchAnswer } from "@/lib/collection-search-goals";
 import { readSearchParam } from "@/lib/text-input";
 
 // "Have I got this?", asked from outside the app (#529) — the endpoint the Assistant's **Find in
@@ -27,7 +28,20 @@ export async function GET(
       collectionId,
       readSearchParam(request.nextUrl.searchParams, "q") ?? ""
     );
-    return NextResponse.json(result);
+    // What the collecting goals say about the stamps found (#3131): one batched read for the page
+    // of hits, added here rather than in `searchCollection`, whose other callers have reads of
+    // their own. Always an array, empty when no goal covers the stamp — an older Assistant ignores
+    // the field, and with no goal defined it costs one query.
+    const goals = await loadSearchStampGoals(
+      ownerId,
+      collectionId,
+      result.stamps.map((stamp) => stamp.stampId)
+    );
+    const answer: CollectionSearchAnswer = {
+      ...result,
+      stamps: result.stamps.map((stamp) => ({ ...stamp, goals: goals.get(stamp.stampId) ?? [] })),
+    };
+    return NextResponse.json(answer);
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

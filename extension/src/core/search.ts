@@ -59,6 +59,25 @@ export interface SearchWants {
   wants: SearchWant[];
 }
 
+/**
+ * One collecting goal's say about a found stamp (#3131), **worded by the instance**: the status
+ * decided there by the goal's own rules, and the sentences written there too — what is held, what
+ * would be better, what certificate the goal asks for at the stamp's value. Nothing here judges a
+ * copy or reads a threshold; the window lists and draws.
+ */
+export interface SearchGoal {
+  goalName: string;
+  /** `missing`, `below_line`, `without_certificate` or `fine`. A word this build does not know is
+   *  not listed: a newer instance may say more than this window can place. */
+  status: string;
+  /** The status in words: *Missing*, *Held, looking for better*, … */
+  headline: string;
+  /** What is held and what would be better. */
+  lines: string[];
+  /** The goal's certificate requirement at the stamp's value; empty when it asks for none. */
+  certificate: string[];
+}
+
 export interface SearchStamp {
   stampId: string;
   name: string | null;
@@ -82,6 +101,10 @@ export interface SearchStamp {
    *  Holding a copy does not close a want, so *held* and *wanted* are independent answers, and the
    *  second is the one that decides a bid. */
   wants: SearchWants | null;
+  /** What the collecting goals say about the stamp (#3131), one entry per goal that covers it.
+   *  **Absent from an instance older than the goals**, empty when no goal covers the stamp — both
+   *  read as *no goal rows*, and the window is then exactly what it was. */
+  goals?: SearchGoal[] | null;
   url: string;
 }
 
@@ -150,6 +173,59 @@ export function wantedRows(stamps: readonly SearchStamp[]): WantedRow[] {
   return stamps
     .flatMap((stamp) => (stamp.wants?.wants ?? []).map((want) => ({ stamp, want })))
     .sort((a, b) => rank[a.want.priority] - rank[b.want.priority]);
+}
+
+/**
+ * One row of the **goals** section (#3131): a stamp a collecting goal is still looking for — missing
+ * from it, held below its line, or held without the certificate it asks for. Its own row, beside
+ * the want rows and never merged with them: a goal is the whole range collected and the standard
+ * it is held to, a want is one stamp looked for, and neither reads the other.
+ *
+ * A stamp in two goals that both look for it is two rows, as a stamp wanted twice is.
+ */
+export interface GoalRow {
+  stamp: SearchStamp;
+  goal: SearchGoal;
+}
+
+/** The statuses a goal row is drawn for, most urgent first. *Fine* is not among them: a goal that
+ *  is content with what is held has nothing to say at an auction. */
+const GOAL_ROW_STATUSES = ["missing", "without_certificate", "below_line"] as const;
+
+/** The stamp's goals as an instance may have sent them — none, from an older one. */
+function goalsOf(stamp: SearchStamp): SearchGoal[] {
+  return Array.isArray(stamp.goals) ? stamp.goals : [];
+}
+
+/** Every goal still looking for one of the matched stamps, missing first, each with its stamp. */
+export function goalRows(stamps: readonly SearchStamp[]): GoalRow[] {
+  const rank = (status: string) => (GOAL_ROW_STATUSES as readonly string[]).indexOf(status);
+  return stamps
+    .flatMap((stamp) => goalsOf(stamp).map((goal) => ({ stamp, goal })))
+    .filter((row) => rank(row.goal.status) >= 0)
+    .sort((a, b) => rank(a.goal.status) - rank(b.goal.status));
+}
+
+/**
+ * The stamps left for the **Stamps** section: those no row above already leads with — not on the
+ * want list, and looked for by no goal. A stamp in a section above is not repeated under *Stamps*,
+ * which would make that section a highlight rather than an answer.
+ */
+export function plainStamps(stamps: readonly SearchStamp[]): SearchStamp[] {
+  const led = new Set(goalRows(stamps).map((row) => row.stamp.stampId));
+  return stamps.filter((stamp) => !stamp.wants && !led.has(stamp.stampId));
+}
+
+/** What the goal row's chip says, by status — short; the row's lines spell it out. */
+export const GOAL_STATUS_LABEL: Record<(typeof GOAL_ROW_STATUSES)[number], string> = {
+  missing: "Missing",
+  without_certificate: "No certificate",
+  below_line: "Looking for better",
+};
+
+/** The chip's word for a row's status. */
+export function goalStatusLabel(status: string): string {
+  return (GOAL_STATUS_LABEL as Record<string, string>)[status] ?? status;
 }
 
 /** One chip of a want's acceptance, and which axis it belongs to — the row tints the three

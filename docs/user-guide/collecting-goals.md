@@ -122,6 +122,8 @@ you save:
 - **Before you buy or swap** — on the lines of an auction lot and on the receive side of a trade:
   whether the line would fill a gap or beat the copy you hold, and whether it has the certificate
   the goal asks for. See *What your goals say about a line* in [Auctions](auctions.md).
+- **In the browser Assistant** — *Find in Stamporama* lists the stamps a goal is still looking
+  for, beside the wanted ones. See *Your goals are looking for* in [the Assistant](assistant.md).
 - **On the phone** — the same answer on a search hit, a browsed stamp and the stamp's screen, with
   what the goal's certificate thresholds ask for per condition before you buy. See *What your goals
   say* in [Stamporama on a phone](phone.md).

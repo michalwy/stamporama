@@ -61,6 +61,10 @@ import {
 } from "../../src/lib/stamps";
 import type { GoalFilterStatus } from "../../src/lib/collecting-goal-mark-rules";
 import { getPhoneGoalMarks, getPhoneStampGoals } from "../../src/lib/phone-goals";
+import { loadSearchStampGoals } from "../../src/lib/collection-search-goals";
+import { createAssistantToken } from "../../src/lib/api-tokens";
+import { authorizeCollectionCaller } from "../../src/lib/route-auth";
+import { formatItemNo } from "../../src/lib/item-number";
 import { getAuctionSaleLineGoals, getTradeReceiveLineGoals } from "../../src/lib/collecting-goal-line-reads";
 import { goalLineAnswer, goalLineReadings } from "../../src/lib/collecting-goal-line-rules";
 import { createAuctionLot, createAuctionSale } from "../../src/lib/auctions";
@@ -1756,6 +1760,64 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     await setCollectingGoalPaused(userId, goalId, true);
     assert.deepEqual(await getAuctionSaleLineGoals(userId, collectionId, saleId), nothing);
     assert.deepEqual(await getTradeReceiveLineGoals(userId, collectionId, trade.id), nothing);
+    await setCollectingGoalPaused(userId, goalId, false);
+  });
+
+  it("gives the search endpoint the goals' say for a batch of stamps, in the token's collection (#3131)", async () => {
+    const { collectionId } = d;
+    const batch = [p1x, p2, p3, p4, p5, g1, stray];
+    const goals = await loadSearchStampGoals(userId, collectionId, batch);
+    // One read for the page of hits; a stamp no goal covers is absent.
+    assert.deepEqual([...goals.keys()].sort(), sorted([p1x, p2, p3, p4, p5]));
+
+    // The statuses are the desk's goal marks, stamp by stamp.
+    const desk = await getGoalMarks(userId, collectionId, batch);
+    for (const [stampId, rows] of goals) {
+      assert.deepEqual(
+        rows.map((row) => [row.goalName, row.status]),
+        desk.byStamp[stampId].map((mark) => [mark.goalName, mark.status])
+      );
+    }
+    const say = (stampId: string) => goals.get(stampId)![0];
+    const itemNo = async (id: string) =>
+      formatItemNo((await prisma.item.findUniqueOrThrow({ where: { id }, select: { itemNo: true } })).itemNo);
+
+    // Missing, and nothing priced: what the goal looks for, and the rule that cannot be checked.
+    assert.deepEqual(say(p3), {
+      goalName: "Poland, papers too",
+      status: "missing",
+      headline: "Missing",
+      lines: ["Looking for: MNH, MH."],
+      certificate: ["No catalogue value, so the certificate rule cannot be checked (from 1000 PLN: Guarantee)."],
+    });
+    // Held below the line: the copy, and what would be better.
+    assert.equal(say(p2).status, "below_line");
+    assert.equal(say(p2).headline, "Held, looking for better");
+    assert.deepEqual(say(p2).lines, [`You hold U, ${await itemNo(c2)}.`, "Better would be: MNH, MH."]);
+    // Fine: sent too — the window decides not to list it.
+    assert.equal(say(p1x).status, "fine");
+    // Held without the certificate its value asks for, and the rule per priced condition.
+    assert.equal(say(p5).status, "without_certificate");
+    assert.deepEqual(say(p5).lines, [
+      `You hold MNH, ${await itemNo(c5)}.`,
+      `${await itemNo(c5)} is at 1400 PLN and has no such certificate — from 1000 PLN: Guarantee.`,
+    ]);
+    assert.deepEqual(say(p5).certificate, ["MNH, 1400 PLN — from 1000 PLN: Guarantee"]);
+
+    // A token opens its own collection and no other; another collection never gets these goals.
+    const strangerId = await seedUser("search-stranger");
+    const elsewhere = await seedCollection(strangerId, "search-stranger", "PLN");
+    const { token } = await createAssistantToken(userId, collectionId, { label: "find", scope: "read", kind: "extension" });
+    assert.equal((await authorizeCollectionCaller(null, `Bearer ${token}`, collectionId))?.ownerId, userId);
+    assert.equal(await authorizeCollectionCaller(null, `Bearer ${token}`, elsewhere.collectionId), null);
+    assert.equal((await loadSearchStampGoals(strangerId, elsewhere.collectionId, batch)).size, 0);
+    await assert.rejects(loadSearchStampGoals(strangerId, collectionId, batch));
+    await cleanupUser(strangerId);
+
+    // No stamps, a paused goal, no goal: an empty answer, never an error.
+    assert.equal((await loadSearchStampGoals(userId, collectionId, [])).size, 0);
+    await setCollectingGoalPaused(userId, goalId, true);
+    assert.equal((await loadSearchStampGoals(userId, collectionId, batch)).size, 0);
     await setCollectingGoalPaused(userId, goalId, false);
   });
 
