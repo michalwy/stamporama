@@ -590,6 +590,85 @@ export interface IssueRunIdentification {
    * tile's front, and only when the stamp has no photo at all. Absent is every stamp left out.
    */
   stampPhotos?: readonly RunStampPhoto[] | null;
+  /**
+   * Two or more stamps the tiles **might be** (#1651, ADR-0065) — *Several possible variants…*
+   * through the run (#3217). A run of one stamp only, and `stampId` is then the first of them: each
+   * copy is given the set once it exists, as the condition step's write gives it. Absent, or fewer
+   * than two, is no set.
+   */
+  candidateStampIds?: readonly string[] | null;
+}
+
+/**
+ * {@link IssueRunIdentification.candidateStampIds} read off a JSON argument, which is no more trusted
+ * than a form field: a list of stamp ids, or null for a value of any other shape.
+ */
+export function runCandidateStampIdsFrom(value: unknown): string[] | null {
+  return Array.isArray(value) && value.every((id) => typeof id === "string" && id !== "")
+    ? (value as string[])
+    : null;
+}
+
+// ── A repeat off the history (#757, #3217) ───────────────────────────────────────────────────────
+
+/**
+ * The answers of an identification being **repeated** (#757), as the run's *For all tiles* opens on
+ * them (#3217) — the condition step's own `prefill`, field for field.
+ */
+export interface RunRepeat {
+  conditionId: string;
+  certificateStatusId: string;
+  formatId: string;
+  locationId: string;
+  locationRef: string;
+  disposition: RunCopyDetails["disposition"];
+  lotId: string;
+}
+
+/** What a repeated answer is checked against: what this collection and this card still offer. */
+export interface RunRepeatOffered {
+  conditionIds: readonly string[];
+  certificateStatusIds: readonly string[];
+  /** The loose formats the run offers (#2401) — null while the dictionary is still being read, when a
+   *  repeated format stands until it can be checked. */
+  formatIds: readonly string[] | null;
+  /** The locations a copy can be filed in. */
+  locationIds: readonly string[];
+  /** The card's open lots — empty where the lot is not asked. */
+  lotIds: readonly string[];
+}
+
+/**
+ * *For all tiles* as a repeat opens it (#757, #3217): the repeated identification's own answers in
+ * place of the remembered ones, the way the condition step opens on them.
+ *
+ * **Every field is the repeat's, an empty one included** — a previous tile with no certificate is an
+ * answer, and the remembered default must not put one on a copy asked to be the same as one without.
+ * The format is among them, which is no reversal of #573: the collector pressed a row that named it.
+ * An answer this collection no longer holds — a condition deleted mid-sitting, a lot since closed —
+ * falls back as a remembered one does: to none, and the lot to the first one offered.
+ */
+export function runSharedFromRepeat(repeat: RunRepeat, offered: RunRepeatOffered): RunCopyDetails {
+  const locationId = offered.locationIds.includes(repeat.locationId) ? repeat.locationId : "";
+  return {
+    conditionId: offered.conditionIds.includes(repeat.conditionId) ? repeat.conditionId : "",
+    certificateStatusId: offered.certificateStatusIds.includes(repeat.certificateStatusId)
+      ? repeat.certificateStatusId
+      : "",
+    formatId:
+      offered.formatIds === null || offered.formatIds.includes(repeat.formatId)
+        ? repeat.formatId
+        : "",
+    lotId:
+      offered.lotIds.length === 0
+        ? ""
+        : offered.lotIds.includes(repeat.lotId)
+          ? repeat.lotId
+          : offered.lotIds[0],
+    // A ref is a place within its location: without the location it names nothing.
+    location: { locationId, locationRef: locationId ? repeat.locationRef : "" },
+    disposition: { ...repeat.disposition },
+  };
 }
 
 // ── The stamp's photo (#3212) ────────────────────────────────────────────────────────────────────
@@ -894,25 +973,36 @@ export function tileIdentifiesThroughRun(chain: { correction: boolean; carriedSt
   return !chain.correction && chain.carriedStamps === 0;
 }
 
-/** The run's words that follow its number of rows (#3216) — one tile reads as one tile. */
-export function runWords(rows: number, stampLabel: string | null) {
+/**
+ * The run's words that follow its number of rows (#3216) — one tile reads as one tile. `candidateSet`
+ * names a set of possible stamps (#1651, #3217) — *Mi 123aI or 123bI* — in place of the one stamp.
+ */
+export function runWords(rows: number, stampLabel: string | null, candidateSet: string | null = null) {
   const one = rows === 1;
-  const stamp = stampLabel ?? "this stamp";
+  const stamp = candidateSet ? `one of ${candidateSet}` : (stampLabel ?? "this stamp");
+  // Which of a set a copy is stays open: it is settled on the copy, with *Identify variant*.
+  const settled = candidateSet ? (one ? " Which one is settled later, on the copy." : " Which one is settled later, on each copy.") : "";
   return {
+    /** The dialog's title for a run of one stamp. */
+    oneStampTitle: `Identify ${rows} ${one ? "tile" : "tiles"} as ${candidateSet ? stamp : (stampLabel ?? "one stamp")}`,
     /** The heading over the shared answers: no number for one tile. */
     sharedHeading: one ? "For all tiles" : `For all ${rows} tiles`,
     /** A run of one stamp, said above the shared answers. */
     oneStampIntro: one
-      ? `The tile is ${stamp}. Give it its own details on the right where it differs.`
-      : `Every tile is ${stamp}. Give a tile its own details on the right where it differs; a tile that is another stamp is taken out of the run (×) and identified on its own.`,
+      ? `The tile is ${stamp}.${settled} Give it its own details on the right where it differs.`
+      : `Every tile is ${stamp}.${settled} Give a tile its own details on the right where it differs; a tile that is another stamp is taken out of the run (×) and identified on its own.`,
     /** The footer while a tile has no condition. */
     conditionMissing: one
       ? "Choose a condition."
       : "Choose a condition — for all tiles, or on each tile still without one.",
     /** What *Identify* is about to create, for a run of one stamp and for a checklist's. */
-    oneStampOutcome: one
-      ? `1 copy of ${stampLabel ?? "the stamp"} will be created, keeping the tile's pictures.`
-      : `${rows} copies of ${stampLabel ?? "the stamp"} will be created — one per tile, each keeping its own pictures.`,
+    oneStampOutcome: candidateSet
+      ? one
+        ? `1 copy will be created as ${stamp}, keeping the tile's pictures.`
+        : `${rows} copies will be created, each as ${stamp} — one per tile, each keeping its own pictures.`
+      : one
+        ? `1 copy of ${stampLabel ?? "the stamp"} will be created, keeping the tile's pictures.`
+        : `${rows} copies of ${stampLabel ?? "the stamp"} will be created — one per tile, each keeping its own pictures.`,
     checklistOutcome: one
       ? "1 copy will be created, keeping the tile's pictures."
       : `${rows} copies will be created — one per tile, each of its own stamp and keeping its own pictures.`,

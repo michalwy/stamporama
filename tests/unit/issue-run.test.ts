@@ -29,6 +29,8 @@ import {
   runTileTags,
   runValueEnter,
   runWords,
+  runCandidateStampIdsFrom,
+  runSharedFromRepeat,
   canTakeOutOfRun,
   tileIdentifiesThroughRun,
   runValueKeys,
@@ -1105,5 +1107,123 @@ describe("a run of one row: one tile is the special case of several (#3216)", ()
     );
     assert.equal(runWords(1, null).oneStampOutcome, "1 copy of the stamp will be created, keeping the tile's pictures.");
     assert.match(runWords(3, null).oneStampIntro, /^Every tile is this stamp\./);
+  });
+});
+
+describe("a repeat and a set of possible stamps through the run (#3217)", () => {
+  const repeat = {
+    conditionId: "mnh",
+    certificateStatusId: "cert",
+    formatId: "pair",
+    locationId: "box",
+    locationRef: "A12",
+    disposition: { inCollection: false, forSale: true, forTrade: true },
+    lotId: "lot-2",
+  };
+  const offered = {
+    conditionIds: ["mnh", "used"],
+    certificateStatusIds: ["cert"],
+    formatIds: ["pair", "block"],
+    locationIds: ["box"],
+    lotIds: ["lot-1", "lot-2"],
+  };
+
+  it("opens For all tiles on the repeated identification's own answers", () => {
+    assert.deepEqual(runSharedFromRepeat(repeat, offered), {
+      conditionId: "mnh",
+      certificateStatusId: "cert",
+      formatId: "pair",
+      lotId: "lot-2",
+      location: { locationId: "box", locationRef: "A12" },
+      disposition: { inCollection: false, forSale: true, forTrade: true },
+    });
+  });
+
+  it("repeats an empty answer as an answer: no certificate, no format, no location", () => {
+    const bare = runSharedFromRepeat(
+      { ...repeat, certificateStatusId: "", formatId: "", locationId: "", locationRef: "" },
+      offered
+    );
+    assert.equal(bare.certificateStatusId, "");
+    assert.equal(bare.formatId, "");
+    assert.deepEqual(bare.location, { locationId: "", locationRef: "" });
+  });
+
+  it("drops an answer the collection no longer holds, and takes the first lot offered for one that is gone", () => {
+    const stale = runSharedFromRepeat(repeat, {
+      conditionIds: ["used"],
+      certificateStatusIds: [],
+      formatIds: ["block"],
+      locationIds: [],
+      lotIds: ["lot-1"],
+    });
+    assert.equal(stale.conditionId, "");
+    assert.equal(stale.certificateStatusId, "");
+    assert.equal(stale.formatId, "");
+    // A ref is a place within its location: it goes with it.
+    assert.deepEqual(stale.location, { locationId: "", locationRef: "" });
+    assert.equal(stale.lotId, "lot-1");
+    // The disposition is the copy's own and is never checked against a dictionary.
+    assert.deepEqual(stale.disposition, repeat.disposition);
+  });
+
+  it("asks no lot where the card asks none, and keeps a format until the dictionary can check it", () => {
+    assert.equal(runSharedFromRepeat(repeat, { ...offered, lotIds: [] }).lotId, "");
+    // The formats are read after the dialog opens: the repeated one stands meanwhile…
+    assert.equal(runSharedFromRepeat(repeat, { ...offered, formatIds: null }).formatId, "pair");
+    // …and one of a piece kind is never among the loose formats the run offers (#2401).
+    assert.equal(
+      runSharedFromRepeat({ ...repeat, formatId: "on-cover" }, offered).formatId,
+      ""
+    );
+  });
+
+  it("does not hand the repeat's own disposition object on", () => {
+    const shared = runSharedFromRepeat(repeat, offered);
+    assert.notEqual(shared.disposition, repeat.disposition);
+  });
+
+  it("reads a set of possible stamps off a JSON argument as a list of ids or nothing", () => {
+    assert.deepEqual(runCandidateStampIdsFrom(["a", "b"]), ["a", "b"]);
+    assert.deepEqual(runCandidateStampIdsFrom([]), []);
+    assert.equal(runCandidateStampIdsFrom(null), null);
+    assert.equal(runCandidateStampIdsFrom(undefined), null);
+    assert.equal(runCandidateStampIdsFrom("a,b"), null);
+    assert.equal(runCandidateStampIdsFrom(["a", 7]), null);
+    assert.equal(runCandidateStampIdsFrom(["a", ""]), null);
+    assert.equal(runCandidateStampIdsFrom({ 0: "a" }), null);
+  });
+
+  it("names a set in place of the stamp: one of them, settled later on the copy", () => {
+    const one = runWords(1, "Mi 123aI", "Mi 123aI or 123bI");
+    assert.equal(one.oneStampTitle, "Identify 1 tile as one of Mi 123aI or 123bI");
+    assert.equal(
+      one.oneStampIntro,
+      "The tile is one of Mi 123aI or 123bI. Which one is settled later, on the copy. Give it its own details on the right where it differs."
+    );
+    assert.equal(
+      one.oneStampOutcome,
+      "1 copy will be created as one of Mi 123aI or 123bI, keeping the tile's pictures."
+    );
+
+    const three = runWords(3, "Mi 85", "Mi 85 or 101");
+    assert.equal(three.oneStampTitle, "Identify 3 tiles as one of Mi 85 or 101");
+    assert.equal(
+      three.oneStampIntro,
+      "Every tile is one of Mi 85 or 101. Which one is settled later, on each copy. Give a tile its own details on the right where it differs; a tile that is another stamp is taken out of the run (×) and identified on its own."
+    );
+    assert.equal(
+      three.oneStampOutcome,
+      "3 copies will be created, each as one of Mi 85 or 101 — one per tile, each keeping its own pictures."
+    );
+    // The rest of the run's words do not depend on the set.
+    assert.equal(three.sharedHeading, "For all 3 tiles");
+    assert.equal(three.conditionMissing, runWords(3, "Mi 85").conditionMissing);
+  });
+
+  it("titles a run of one stamp as before", () => {
+    assert.equal(runWords(1, "Fi·PL 1384").oneStampTitle, "Identify 1 tile as Fi·PL 1384");
+    assert.equal(runWords(4, "Fi·PL 1290").oneStampTitle, "Identify 4 tiles as Fi·PL 1290");
+    assert.equal(runWords(2, null).oneStampTitle, "Identify 2 tiles as one stamp");
   });
 });

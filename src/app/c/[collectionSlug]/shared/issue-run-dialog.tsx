@@ -66,6 +66,7 @@ import {
   runValueEnter,
   canTakeOutOfRun,
   runWords,
+  runSharedFromRepeat,
   runValueKeys,
   runValueSlots,
   runValueTabTarget,
@@ -79,6 +80,7 @@ import {
   type RunCopyOverrides,
   type RunCorrections,
   type RunDetailField,
+  type RunRepeat,
   type RunRow,
   type RunTileOwnTags,
   type RunVariantSlot,
@@ -244,6 +246,21 @@ export interface IssueRunDialogProps {
    * *Assign in turn*: every tile is this stamp, and one that is not is taken out of the run.
    */
   oneStampId?: string | null;
+  /**
+   * A **set of possible stamps** in place of the one stamp (#1651, #3217) — *Several possible
+   * variants…*: `oneStampId` is then its first, which the stamp's tools on the right act on, and
+   * every copy is created as one of the set. `label` names the set, *Mi 123aI or 123bI*. No
+   * *Replaces…*: a piece that is one of several stamps is not yet a copy of any one of them (#1937).
+   */
+  candidates?: { stampIds: readonly string[]; label: string } | null;
+  /**
+   * The identification being **repeated** (#757, #3217) — a row of *Just identified*, pressed. *For
+   * all tiles* opens on its answers instead of the remembered ones, each labelled **as repeated**
+   * where the remembered one is labelled *last used*; the tiles' own marks still become their own
+   * details on the right. Absent on every other way in, which is what keeps a repeat an action and
+   * not a default.
+   */
+  repeat?: RunRepeat | null;
   /** The run, in the order the tiles were ticked. */
   pieces: IdentifiedPiece[];
   /** The lot question (#586), or absent where there is none — a card that belongs to no order. */
@@ -337,6 +354,8 @@ export function IssueRunDialog({
   checklistId,
   issue,
   oneStampId = null,
+  candidates = null,
+  repeat = null,
   pieces,
   lotChoice,
   isPending,
@@ -370,7 +389,8 @@ export function IssueRunDialog({
   const membersLoading = runChecklist.isLoading || issuesLoading;
   const checklistGone =
     !runChecklist.isLoading && !runChecklist.isError && checklist === null;
-  const { data: formats = [] } = useCollectionFormats(collectionId);
+  const { data: formats = [], isSuccess: formatsLoaded } =
+    useCollectionFormats(collectionId);
   // What the Format fields offer (#2401, #3216): the run identifies loose stamps, so none of a piece
   // kind — a cover or a fragment is identified through *Identify as a piece*, as the condition step
   // has it. `formats` stays the dictionary every name is read from.
@@ -652,20 +672,39 @@ export function IssueRunDialog({
   const anyPerforation = members.some((m) => m.attributes.perforation);
 
   // ── The shared details, remembered the way the condition step remembers them ────────────────
+  const lotOptions = lotChoice?.lots ?? [];
+  /** A repeat's answers (#757, #3217) as *For all tiles* opens on them — null on every other way in.
+   * Read once, as the dialog opens: the formats may not be in yet, so a repeated format stands until
+   * it can be checked, below. */
+  const [repeatedAnswers] = useState(() =>
+    repeat
+      ? runSharedFromRepeat(repeat, {
+          conditionIds: conditions.map((c) => c.id),
+          certificateStatusIds: certificateStatuses.map((c) => c.id),
+          formatIds: null,
+          locationIds: locations.filter((l) => l.assignable).map((l) => l.id),
+          lotIds: lotOptions.map((l) => l.id),
+        })
+      : null,
+  );
   const [conditionId, setSharedConditionId] = useState(() => {
+    if (repeatedAnswers) return repeatedAnswers.conditionId;
     const last = readLast(LS_LAST_CONDITION, collectionId);
     return conditions.some((c) => c.id === last) ? last : "";
   });
   const [certificateStatusId, setSharedCertificateStatusId] = useState(() => {
+    if (repeatedAnswers) return repeatedAnswers.certificateStatusId;
     const last = readLast(LS_LAST_CERT, collectionId);
     return certificateStatuses.some((c) => c.id === last) ? last : "";
   });
-  /** Whether each shared field still holds the remembered value it opened on (#1550) — said beside
-   * it as *last used*, as the condition step says it, until the collector changes it. */
+  /** Whether each shared field still holds the value it opened on (#1550) — said beside it as *last
+   * used*, or *as repeated* on a repeat (#3217), as the condition step says it, until the collector
+   * changes it. An empty one is labelled neither way: it was not seeded from anywhere. */
   const [sharedFromLast, setSharedFromLast] = useState({
     condition: conditionId !== "",
     certificate: certificateStatusId !== "",
   });
+  const sharedOrigin = repeatedAnswers ? ("repeated" as const) : ("last-used" as const);
   const setConditionId = (value: string) => {
     setSharedConditionId(value);
     setSharedFromLast((s) => ({ ...s, condition: false }));
@@ -674,9 +713,21 @@ export function IssueRunDialog({
     setSharedCertificateStatusId(value);
     setSharedFromLast((s) => ({ ...s, certificate: false }));
   };
-  // Never remembered (#573): a sticky format would mark every later single as a block.
-  const [formatId, setFormatId] = useState("");
+  // Never remembered (#573): a sticky format would mark every later single as a block. A repeat
+  // brings its own (#757) — the collector pressed a row that named it, so it was asked for.
+  const [formatId, setFormatId] = useState(repeatedAnswers?.formatId ?? "");
+  // A repeated format this screen does not offer — deleted since, or of a piece kind — is no
+  // answer: it falls back to none, as the condition step has it. Adjusted while rendering, once the
+  // dictionary is in, rather than in an effect that would draw the stale one first.
+  if (
+    formatsLoaded &&
+    formatId &&
+    !offeredFormats.some((f) => f.id === formatId)
+  ) {
+    setFormatId("");
+  }
   const [location, setLocation] = useState(() => {
+    if (repeatedAnswers) return repeatedAnswers.location;
     const last = readLast(LS_LAST_LOCATION, collectionId);
     return {
       locationId: locations.some((l) => l.id === last && l.assignable)
@@ -686,6 +737,7 @@ export function IssueRunDialog({
     };
   });
   const [disposition, setDisposition] = useState(() => {
+    if (repeatedAnswers) return repeatedAnswers.disposition;
     const flags = new Set(
       readLast(LS_LAST_DISPOSITION, collectionId).split(",").filter(Boolean),
     );
@@ -695,9 +747,9 @@ export function IssueRunDialog({
       forTrade: flags.has("forTrade"),
     });
   });
-  const lotOptions = lotChoice?.lots ?? [];
   const [lotId, setLotId] = useState(() => {
     if (!lotChoice || lotOptions.length === 0) return "";
+    if (repeatedAnswers) return repeatedAnswers.lotId;
     const last = readLast(
       LS_LAST_SCAN_LOT,
       `${collectionId}:${lotChoice.purchaseId}`,
@@ -1331,13 +1383,16 @@ export function IssueRunDialog({
         overrides: overrides.get(a.tileId) ?? null,
         faults: faultsOf(inRun[i]),
         tags: tagsOf(inRun[i]),
-        replacesItemId: replacesOf(a.tileId, a.stampId),
+        // A piece that is one of several stamps replaces no copy (#1937).
+        replacesItemId: candidates ? null : replacesOf(a.tileId, a.stampId),
         valueModifier: (() => {
           const parsed = parsedModifierOf(a.tileId);
           return parsed.ok ? parsed.value : null;
         })(),
       })),
       stampPhotos: runStampPhotoAnswers(stampPhotoChoices, assignments, stampPhotoTilesOf),
+      // The stamps the tiles might be (#1651, #3217), the run's one stamp first.
+      candidateStampIds: candidates ? [...candidates.stampIds] : null,
     });
   }
 
@@ -1376,7 +1431,11 @@ export function IssueRunDialog({
     return `#${turnOf.get(tileId) ?? "?"} (tile ${(piece?.position ?? 0) + 1})`;
   };
   // The words that follow the number of rows (#3216): one tile reads as one tile.
-  const words = runWords(inRun.length, oneStampId ? labelOf(oneStampId) : null);
+  const words = runWords(
+    inRun.length,
+    oneStampId ? labelOf(oneStampId) : null,
+    oneStampId ? (candidates?.label ?? null) : null,
+  );
   const oneRow = inRun.length === 1;
   const summary = checklistGone
     ? oneStampId
@@ -1527,8 +1586,11 @@ export function IssueRunDialog({
     anyValueField;
   /** The tiles still without a stamp (#1523) and the tiles on an umbrella (#1247), counted at the top
    * so a long run need not be scrolled to find them. */
+  // Not for one row, which says it on the row (#3216), nor for a set of possible stamps, which is
+  // the collector's own answer to *which variant* (#3217).
+  const umbrellasCounted = onUmbrella.size > 0 && !oneRow && !candidates;
   const runCounts =
-    (blockers.length > 0 && !membersLoading) || (onUmbrella.size > 0 && !oneRow) ? (
+    (blockers.length > 0 && !membersLoading) || umbrellasCounted ? (
       <>
         {blockers.length > 0 && !membersLoading && (
           <span style={{ color: "var(--color-error)" }}>
@@ -1536,7 +1598,7 @@ export function IssueRunDialog({
             {blockers.length} without a stamp.
           </span>
         )}
-        {onUmbrella.size > 0 && !oneRow && (
+        {umbrellasCounted && (
           <span style={{ color: "var(--color-warning)" }}>
             {" "}
             {onUmbrella.size} on an umbrella.
@@ -1553,7 +1615,7 @@ export function IssueRunDialog({
       <DialogShell
         title={
           oneStampId
-            ? `Identify ${inRun.length} ${inRun.length === 1 ? "tile" : "tiles"} as ${labelOf(oneStampId) ?? "one stamp"}`
+            ? words.oneStampTitle
             : `Identify as the stamps of ${runTitle}`
         }
         onClose={onClose}
@@ -1679,7 +1741,7 @@ export function IssueRunDialog({
                   <LabelWithError htmlFor="run-condition">
                     Condition
                     <SeedOriginNote
-                      origin={sharedFromLast.condition ? "last-used" : null}
+                      origin={sharedFromLast.condition ? sharedOrigin : null}
                     />
                   </LabelWithError>
                   <ConditionSelect
@@ -1761,7 +1823,7 @@ export function IssueRunDialog({
                     <LabelWithError htmlFor="run-cert">
                       Certificate
                       <SeedOriginNote
-                        origin={sharedFromLast.certificate ? "last-used" : null}
+                        origin={sharedFromLast.certificate ? sharedOrigin : null}
                       />
                     </LabelWithError>
                     <CertificateSelect
@@ -2140,13 +2202,10 @@ export function IssueRunDialog({
                                 minWidth: 0,
                               }}
                             >
-                              {/* Inert: the row is the button that takes this tile in hand. */}
-                              {named && (
-                                <CatalogNumberChips chips={named.chips} />
-                              )}
-                              {(!named ||
-                                named.name ||
-                                named.chips.length === 0) && (
+                              {/* Inert: the row is the button that takes this tile in hand. A set
+                                  of possible stamps (#3217) is named as a set, as the copy will
+                                  be — never by its first stamp alone. */}
+                              {candidates ? (
                                 <span
                                   style={{
                                     overflow: "hidden",
@@ -2154,12 +2213,31 @@ export function IssueRunDialog({
                                     whiteSpace: "nowrap",
                                   }}
                                 >
-                                  {named
-                                    ? named.name || "(unnamed stamp)"
-                                    : label}
+                                  One of {candidates.label}
                                 </span>
+                              ) : (
+                                <>
+                                  {named && (
+                                    <CatalogNumberChips chips={named.chips} />
+                                  )}
+                                  {(!named ||
+                                    named.name ||
+                                    named.chips.length === 0) && (
+                                    <span
+                                      style={{
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      {named
+                                        ? named.name || "(unnamed stamp)"
+                                        : label}
+                                    </span>
+                                  )}
+                                </>
                               )}
-                              {onUmbrella.has(a.tileId) && (
+                              {onUmbrella.has(a.tileId) && !candidates && (
                                 <Tooltip content="This stamp has variants of its own. Pick the variant the tile is, or Identify creates an unknown-variant copy.">
                                   <span style={WARNING_FLAG}>umbrella</span>
                                 </Tooltip>
@@ -2433,7 +2511,8 @@ export function IssueRunDialog({
                                 ? [hintFormOf(j)]
                                 : [],
                             )}
-                            canReplace
+                            // Not for a set of possible stamps (#1937, #3217).
+                            canReplace={!candidates}
                             inCollection={d.disposition.inCollection}
                             replacesItemId={replacesOf(a.tileId, a.stampId)}
                             takenItemIds={assignments.flatMap((other, j) => {
@@ -2494,7 +2573,9 @@ export function IssueRunDialog({
                           />
                           {/* Each row its own *Replaces…* (#1937), beside the dispositions it
                               decides (#1972): choosing a copy makes *In collection* alone the row's
-                              own. */}
+                              own. Not for a set of possible stamps (#3217): such a piece is not
+                              yet a copy of any one of them. */}
+                          {!candidates && (
                           <ReplacesButton
                             collectionId={collectionId}
                             stampId={a.stampId}
@@ -2510,6 +2591,7 @@ export function IssueRunDialog({
                               )
                             }
                           />
+                          )}
                         </span>
                       </div>
                     )}
@@ -2577,6 +2659,7 @@ export function IssueRunDialog({
                     })()}
                     loading={membersLoading}
                     action={editStamp.button}
+                    candidateSet={candidates?.label ?? null}
                   >
                     {stampTools}
                   </OneStampSection>
@@ -3130,16 +3213,24 @@ export function IssueRunDialog({
             })()}
             previews={[]}
             scanning={scanning}
-            // The row's own *Replaces…*, from the comparison where the choice is made (#2883).
-            replaces={{
-              value: replacesOf(inRun[comparingIndex].tileId, comparingStampId),
-              onChange: (itemId) =>
-                chooseReplaces(
-                  inRun[comparingIndex].tileId,
-                  comparingStampId,
-                  itemId,
-                ),
-            }}
+            // The row's own *Replaces…*, from the comparison where the choice is made (#2883) —
+            // not for a set of possible stamps (#3217).
+            replaces={
+              candidates
+                ? undefined
+                : {
+                    value: replacesOf(
+                      inRun[comparingIndex].tileId,
+                      comparingStampId,
+                    ),
+                    onChange: (itemId) =>
+                      chooseReplaces(
+                        inRun[comparingIndex].tileId,
+                        comparingStampId,
+                        itemId,
+                      ),
+                  }
+            }
             focusItemId={comparingFocus}
             onClose={() => {
               setComparingId(null);
@@ -3174,6 +3265,7 @@ function OneStampSection({
   photoUrl,
   loading,
   action,
+  candidateSet,
   children,
 }: {
   named: {
@@ -3185,15 +3277,26 @@ function OneStampSection({
   loading: boolean;
   /** *Edit stamp…*, at the heading's end (#3212). */
   action?: React.ReactNode;
+  /** A set of possible stamps (#1651, #3217), named — the card is then its first stamp's. */
+  candidateSet?: string | null;
   /** The stamp's tools, under its card (#3212): the copies held of it and its photo choice. */
   children?: React.ReactNode;
 }) {
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
       <div style={HEADING_ROW}>
-        <h3 style={SECTION_HEADING}>The stamp</h3>
+        <h3 style={SECTION_HEADING}>
+          {candidateSet ? "The possible stamps" : "The stamp"}
+        </h3>
         {action}
       </div>
+      {candidateSet && (
+        <p style={{ ...MUTED, fontSize: "0.8125rem" }}>
+          One of <strong>{candidateSet}</strong>. Which one is settled later, on
+          the copy; the card, the copies held and the picture below are the
+          first one&rsquo;s.
+        </p>
+      )}
       {loading && !named ? (
         <p style={MUTED}>Loading the stamp…</p>
       ) : (
@@ -3225,7 +3328,7 @@ function OneStampSection({
           </div>
         </div>
       )}
-      <p style={MUTED}>Every tile of the run is this stamp.</p>
+      {!candidateSet && <p style={MUTED}>Every tile of the run is this stamp.</p>}
       {children}
     </section>
   );

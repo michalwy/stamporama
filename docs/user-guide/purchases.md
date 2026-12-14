@@ -1311,19 +1311,15 @@ says the piece has none.
   follows *For all tiles*, which opens on your last used choices, labelled **last used**. A tile
   marked with a condition only has *no certificate* of its own, whatever certificate the rest get.
   This holds for one tile as for forty: one tile's marked condition is on the right as its own, and
-  *For all tiles* still shows the last used one.
-- **The condition step** — where it still opens: a repeat from *Just identified*, *one of several
-  possible variants* and *Identify as a piece…* (*Identify again* opens on what the copy is). It opens
-  with the tile's marked condition and certificate, labelled **from tile**; a tile with no marks
-  opens with your last used choices, labelled **last used**. The certificate of a tile marked with a
-  condition only shows *None*, labelled **from tile**; a tile marked with a certificate only opens
-  with that certificate and your last used condition. Change a field and its label goes, since the
-  value is then your own answer. With several tiles in that step: when they are all marked alike, it
-  opens on that mark and your answer applies to all of them. When only some are marked, or their
-  marks differ, the marked tiles **keep their marks** and the condition and certificate you give
-  apply to the rest — the step says so before anything is created (*3 tiles keep their marked MNG*).
-  A tile marked with a condition only counts as marked *None* for the certificate (*1 tile keeps no
-  certificate, as marked*).
+  *For all tiles* still shows the last used one. After a row pressed in **Just identified**, *For
+  all tiles* opens on that identification's answers instead, labelled **as repeated**; a marked
+  tile's marks are still its own details.
+- **The condition step** — where it still opens for a tile: *Identify as a piece…* (*Identify again*
+  opens on what the copy is). It takes one tile, and opens with the tile's marked condition and
+  certificate, labelled **from tile**; a tile with no marks opens with your last used choices,
+  labelled **last used**. The certificate of a tile marked with a condition only shows *None*,
+  labelled **from tile**; a tile marked with a certificate only opens with that certificate and your
+  last used condition. Change a field and its label goes, since the value is then your own answer.
 
 **Faults in identification.** Every identification asks for the new copy's **Faults**, the
 same field the copy's own dialog has: pick from your list, or type a new name and press Enter (it is
@@ -1338,10 +1334,7 @@ piece.
 - **The condition step**: the field sits under **More details**, after the certificate and format,
   labelled **from tile** when it opened on the tile's marks. **Tags** sit beside it on the same row,
   each taking half, and each grows downwards as you add more; Tab goes from *Faults* to *Tags*, then
-  to the value modifier. With several tiles in that step: when they are all marked with the same
-  faults, the field opens on them and they go on every copy. Otherwise it opens empty, the tiles
-  marked with faults **keep their own**, and the faults you give apply to the rest — the step says so
-  (*2 tiles keep their marked faults*).
+  to the value modifier.
 - **Identify again** does not ask: it corrects what the copy is, and the copy's faults are changed in
   its own dialog.
 
@@ -1356,7 +1349,7 @@ folded. It opens **empty**, never with the last tile's, since a modifier belongs
 comes to — *Catalog value 10.00 EUR · +200 % (Stempel Danzig) → 30.00 EUR* — before any reduction for
 faults: on a loose stamp from the figure in **Catalog value** (for a single; a multiple's value is that
 figure times its format's factor, so no line is shown), on a piece from its **Computed value**, which
-the line follows as you type. **Several tiles** in this step all take it.
+the line follows as you type.
 
 **The identify screen** — one tile or several — asks per tile, never for all of them: under a tile's
 *its own details*, the box **Value modifier — this tile's only** holds the same three fields
@@ -1374,9 +1367,7 @@ press Enter (it is added to your list when the copy is created). Every identific
 no tags**: the field opens with the tags **from tile**, labelled so, and is otherwise empty —
 the last identification's tags are never filled in.
 
-- **Several tiles in the condition step** all take the tags you give. The field opens on the tags
-  marked on **every** one of them; a tile marked with more **keeps** those as well, and the step says
-  so (*2 tiles keep the tags marked on them besides the tags below*).
+- **The condition step** opens on the tags marked on its tile.
 - **The identify screen** — one tile or several: **Tags** under *For all tiles* reach every tile. Under a tile's *its own details*, its
   **Tags** field shows everything its copy will get — add a tag there for that tile only, or take one
   of the run's off it. Its row then says *own tags*, and **As for all** gives it the run's tags back.
@@ -1664,10 +1655,19 @@ document. Assigning is done by picking a copy from the list itself. There are th
   identified as one from the start, below: if you only notice here, **Back** to the picker, close
   it, and press **Identify as a piece…** in the tile dialog instead.
 
-  **The condition step** is the older form with one set of answers. It still opens for **Identify
-  again**, for a row pressed in **Just identified**, for **Several possible variants…** and for
-  **Identify as a piece…** — and it is how copies are added on a purchase with no scan. The rest of
-  this entry describes it.
+  **Several possible variants…** in the picker, and a row pressed in **Just identified**, open
+  this same screen. A set of possible variants is named in the title, the intro and the row — *One
+  of Mi 123aI or 123bI* — and *The stamp* on the right becomes *The possible stamps*: its card, the
+  copies held, the stamp photo and the row's catalog value are the **first** stamp's of the set.
+  Each copy is created as one of the set, to be settled later on the copy
+  ([When the piece could be one of several stamps](inventory.md#when-the-piece-could-be-one-of-several-stamps)),
+  and **Replaces…** is not offered, since such a piece is not yet a copy of any one of them. A
+  repeat opens with *For all tiles* filled from the identification you pressed — see *Just
+  identified* below.
+
+  **The condition step** is the older form with one set of answers, for **one** tile. It still opens
+  for **Identify again** and for **Identify as a piece…** — and it is how copies are added on a
+  purchase with no scan. The rest of this entry describes it.
 
   The box at the top of that step names the stamp you picked by its catalogue numbers as chips, and
   with more than one open lot it asks **which lot** beside the condition, as above.
@@ -1822,8 +1822,8 @@ collection's, then those being sorted; click one to compare it with the tile in 
 photo**, which shows the stamp's current photo beside every tile's front so you can click the one
 that should become the stamp's photo (see *A better picture for the stamp* below).
 
-Two routes still answer the **condition step**, once for every tile ticked — one or several: tiles
-identified as *one of several possible variants*, and a row pressed in **Just identified**.
+Tiles identified as *one of several possible variants*, and a row pressed in **Just identified**,
+open this window too — for one tile and for several.
 
 **Each copy keeps its own picture.** These are fifteen photographs of fifteen pieces of paper, not
 fifteen copies of one image — each tile's own crops go onto its own copy, exactly as they do when you
@@ -1876,13 +1876,25 @@ you know from every other list, and the copy number it became. Press one and thi
 other, but the runs interleave — two of a stamp, one of another, then back to the first — so the one
 you want is often not the one immediately before.
 
+**Pressing a row opens the identify screen with *For all tiles* already filled** from that
+identification — its condition, certificate, format, location and ref, dispositions and lot — each
+labelled **as repeated** where your own remembered choice would say *last used*, and nothing is
+created until you confirm. It works for one tile and for several ticked: every tile takes the
+repeated answers, a tile's own marks stay its own details on the right, and a row's catalog value
+is filled from what is on file. Faults, tags and a value modifier are never repeated — they belong
+to one piece. A lot that is not on this order falls back to the order's first open lot, and an
+answer you have since deleted is left empty. **Back** from there goes to the stamp picker and drops
+the repeat: the next stamp you pick opens on your ordinary remembered choices.
+
 **Each identification appears once.** Ten copies of one stamp taken in one after another is one row,
 not ten — the list is ten *different* things to press, which is the depth it exists to give. Two rows
 are separate when they would read differently: a different stamp, a different condition, a
 different format, or different stamps on the piece. A **piece** — a cover or a fragment — is listed
 too, marked *piece — not repeated*, but pressing it does nothing: the next cover is rarely franked
 the same way, so a piece is identified through **Identify as a piece…**, and its row is there for you
-to recognise. Where two otherwise identical intakes differed only in something the row does not
+to recognise. A copy you described beyond its stamp in its own dialog — its stamp given a format of
+its own — is marked *several stamps*: it repeats through the condition step, onto **one** tile, and
+with several tiles ticked its row is listed only (*repeated one tile at a time*). Where two otherwise identical intakes differed only in something the row does not
 show — a certificate, a location, its ref, the lot — the **most recent** one stands for them, and it
 is that one's answers you get.
 
@@ -2121,8 +2133,8 @@ spans **every batch of the order** (or, for a card that belongs to no order, of 
 because the same stamp turns up on the next sheet of the same lot. A copy you have since deleted
 drops off the list by itself.
 
-It is the *stamp* that this saves you. Everything else the condition step asks — condition,
-certificate, location and its ref, disposition, the lot — already comes back on its own from the last
+It is the *stamp* that this saves you. Everything else *For all tiles* asks — condition,
+certificate, location, disposition, the lot — already comes back on its own from the last
 copy you took in; the stamp deliberately does not, because the next tile is normally a different one.
 So the whole of "the same again" is *and the same stamp*, and it is worth a press rather than a walk
 through the browse popup.
@@ -2587,8 +2599,7 @@ never chose is much harder to spot than a missing one, which at least reads as *
 On the identify screen — a tile or several identified from a scan — the value is typed **on the
 tile's row**, as described with the tiles above (*Identify as a new copy*): the cursor starts there
 and Enter identifies. What follows describes the same field in the **condition step**,
-which is how copies are added with no scan and where *Identify again*, a repeat and a set of
-possible variants still go.
+which is how copies are added with no scan and where *Identify again* and a piece still go.
 
 Straight under the condition row there is one optional **Catalog value**
 field. Identifying a stamp is the one moment you already have the paper catalogue open at that very stamp, so entering the figure
@@ -2871,20 +2882,16 @@ shown but cannot be chosen. *Replaces* is offered when you identify tiles **as o
 for a piece that is one of several possible variants, a piece carrying several stamps, or **Identify
 again**.
 
-**Keeping or swapping one piece of several.** Identifying several tiles as one stamp from the browse
-popup does this through each tile's own **Disposition** and **Replaces…** in the series window. On the
-condition step — the two routes above that still answer it once for every tile — every piece takes
-the disposition on the form, but one of them is often the piece worth keeping. Under each piece's picture stand **In collection** and, when the stamp has a copy in your
-collection, the same **Replaces** button. **In collection** sends that piece alone into your
-collection; **Replaces** picks the held copy that piece takes the place of, and the piece goes into
-the collection with a replacement recorded, exactly as for one tile. Pieces with neither pressed
-follow the form. You can mark as many pieces as you like, but a held copy can be replaced by one
-piece only — a copy another piece already replaces shows *Chosen for #1 · tile 3* in the picker.
-The box at the top counts what will be created (*2 for sale, 1 into the collection, replacing
-#1234*), and a line under **Disposition** names each piece going its own way. In the comparison
-window, open one of the pieces on the left and the bottom of the window offers **#2 · tile 4
-replaces #1234** for the copy on the right. The held copy stays where it lies until you mark the pair
-**Done** on Replacements, which puts it on the sale card being packed and marks it for sale.
+**Keeping or swapping one piece of several.** Several tiles identified as one stamp each have their
+own row on the identify screen, and the row decides it — every piece takes *For all tiles*, but one
+of them is often the piece worth keeping. A row's **Disposition** chips send that piece alone into
+your collection, and its **Replaces…** picks the held copy that piece takes the place of: the piece
+goes into the collection with a replacement recorded, exactly as for one tile. Rows you leave alone
+follow *For all tiles*. You can do this on as many rows as you like, but a held copy can be replaced
+by one piece only. The comparison window, opened from a row's held line or a thumbnail of a held
+copy, offers the same choice for the copy on the right. The held copy stays where it lies until you
+mark the pair **Done** on Replacements, which puts it on the sale card being packed and marks it for
+sale.
 
 While the lot is **open**, each copy shows a **live estimated cost-basis** (prefixed with
 `~`) — the share of the lot's pool it would receive if you closed the lot right now, computed

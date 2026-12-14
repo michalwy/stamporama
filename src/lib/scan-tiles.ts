@@ -523,6 +523,11 @@ async function resolveTileLot(
  * the order given, which is what keeps their internal numbers running the way the run reads; each is
  * an ordinary `intakeStamps` of one copy, so the arrived-order rule, the format and the dispositions
  * stay that function's.
+ *
+ * **A run of one stamp can name a set of possible stamps** (#1651, #3217) — *Several possible
+ * variants…*, which the condition step's write served before one tile and several became one screen.
+ * The set is checked with everything else, and each copy is given it through the copy's own write
+ * (`setCopyStamp`) as soon as it exists, exactly as `identifyTilesAsNewCopies` gives it.
  */
 export async function identifyTilesAsChecklistStamps(
   ownerId: string,
@@ -544,6 +549,10 @@ export async function identifyTilesAsChecklistStamps(
     }
   }
 
+  // Two or more stamps the tiles might be (#1651, #3217) — fewer is no set, as the condition step's
+  // write reads it.
+  const candidateStampIds =
+    input.candidateStampIds && input.candidateStampIds.length > 1 ? input.candidateStampIds : null;
   if (input.checklistId === null) {
     // A run of one stamp (#3008): several tiles as the same stamp, each copy with its own details.
     // Every tile is that stamp, and the stamp is this collection's — nothing else is offered.
@@ -559,7 +568,35 @@ export async function identifyTilesAsChecklistStamps(
         throw new ScanValidationError(`${tileName(i)} is not the stamp the tiles are identified as.`);
       }
     }
+    // The stamps the tiles might be (#1651, #3217), checked here — before the first copy exists —
+    // where the condition step's write meets a wrong set on its first copy: the set leads with the
+    // stamp the run names, and every one of them is this collection's.
+    if (candidateStampIds) {
+      if (candidateStampIds[0] !== stampId) {
+        throw new ScanValidationError(
+          "The possible stamps must start with the stamp the tiles are identified as."
+        );
+      }
+      const distinct = [...new Set(candidateStampIds)];
+      const known = await prisma.stamp.count({ where: { id: { in: distinct }, collectionId } });
+      if (known !== distinct.length) {
+        throw new ScanValidationError("Stamp not found in this collection.");
+      }
+      // *Replaces…* is a loose stamp's (#1937): a piece that is one of several stamps is not yet a
+      // copy of any one of them, so it takes no held copy's place.
+      if (input.tiles.some((t) => t.replacesItemId)) {
+        throw new ScanValidationError(
+          "A piece that is one of several possible stamps replaces no copy. Settle which stamp it is first."
+        );
+      }
+    }
   } else {
+    // A set is one answer for every tile, so it has no place in a run that gives each tile its own.
+    if (candidateStampIds) {
+      throw new ScanValidationError(
+        "Several possible stamps can only be given to tiles identified as one stamp."
+      );
+    }
     // A tile may take any stamp of the checklist, or be corrected to any other stamp of the issues
     // it covers (#1225) — never one from outside them, which is what a stale or forged list would
     // be. The covered issues are `getRunChecklist`'s, the very read the dialog offered its choices
@@ -641,6 +678,9 @@ export async function identifyTilesAsChecklistStamps(
       forSale: a.disposition.forSale,
       forTrade: a.disposition.forTrade,
     });
+    // The stamps the piece might be (#1651, #3217), through the copy's own write, once the copy
+    // exists and before its pictures arrive — the order the condition step's write keeps.
+    if (candidateStampIds) await setCopyStamp(ownerId, copy.itemId, candidateStampIds);
     // A run's faults are the tile's own and nothing else (#1558): there is no shared answer for them.
     await giveNewCopiesFaults(collectionId, [
       { itemId: copy.itemId, entries: input.tiles[i].faults ?? [] },

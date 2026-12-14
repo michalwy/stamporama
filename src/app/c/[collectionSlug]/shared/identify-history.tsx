@@ -8,7 +8,11 @@ import type { CollectionAreaData } from "@/lib/areas";
 import { catalogChipLabels, catalogLabel } from "@/lib/area-vendor";
 import { CatalogNumberChips } from "./catalog-number-chips";
 import { formatItemNo } from "@/lib/item-number";
-import type { IdentifyHistoryAnswers, IdentifyHistoryEntry } from "@/lib/tile-identify-history";
+import {
+  historyRowRepeats,
+  type IdentifyHistoryAnswers,
+  type IdentifyHistoryEntry,
+} from "@/lib/tile-identify-history";
 
 /**
  * What has just been identified on this screen (#757), beside the piece being identified now — each
@@ -21,17 +25,22 @@ import type { IdentifyHistoryAnswers, IdentifyHistoryEntry } from "@/lib/tile-id
  *
  * Pressing a row **fills the form and stops at the ordinary confirm**, which is the whole of #595's
  * saving and its whole safeguard: the stamp is the one answer intake does not remember on its own,
- * and a consumed tile has no undo short of deleting the copy.
+ * and a consumed tile has no undo short of deleting the copy. The form is the identify screen's
+ * *For all tiles* (#3217), for one tile and for several.
  */
 export function IdentifyHistory({
   collectionId,
   areas,
   entries,
+  tiles,
   canIdentify,
   disabled,
   onRepeat,
 }: {
   collectionId: string;
+  /** How many tiles are in hand — a row that carries more than its stamp repeats onto one only
+   * (#3217, `historyRowRepeats`). */
+  tiles: number;
   /** The area tree, for the catalogue prefixes — a stamp is named by its primary vendor's number
    * with that vendor's prefix (#377), the way every other list in the app names one. */
   areas: CollectionAreaData[];
@@ -75,6 +84,7 @@ export function IdentifyHistory({
           key={entry.tileId}
           collectionId={collectionId}
           entry={entry}
+          tiles={tiles}
           maps={maps}
           formatAbbreviation={
             formats.find((f) => f.id === entry.answers.formatId)?.abbreviation ?? null
@@ -91,6 +101,7 @@ export function IdentifyHistory({
 function IdentifyHistoryRow({
   collectionId,
   entry,
+  tiles,
   maps,
   formatAbbreviation,
   canIdentify,
@@ -99,6 +110,7 @@ function IdentifyHistoryRow({
 }: {
   collectionId: string;
   entry: IdentifyHistoryEntry;
+  tiles: number;
   maps: AreaVendorMaps;
   /** The format's abbreviation, or null for a single and for a collection that defines none — the
    * same field #595's button named only when the piece was not a single. */
@@ -110,8 +122,10 @@ function IdentifyHistoryRow({
   const photoUrl = (variant: "thumb" | "full") =>
     entry.photoId ? `/api/collections/${collectionId}/photos/${entry.photoId}/${variant}` : null;
   // A piece is listed and not repeated (#2401): it is identified through *Identify as a piece*, and
-  // its row is here to be recognised — the next cover is rarely franked the same way.
-  const blocked = disabled || !canIdentify || entry.piece;
+  // its row is here to be recognised — the next cover is rarely franked the same way. A copy that
+  // carries more than its stamp repeats onto one tile only (#3217).
+  const listedOnly = !historyRowRepeats(entry, tiles);
+  const blocked = disabled || !canIdentify || listedOnly;
 
   /** The number the stamp is reached for by, **prefixed** — `Mi·DE-BM 68`, not `68` — for the
    * picture's hover label. One rule with the copies list, because the collector is matching this
@@ -159,7 +173,7 @@ function IdentifyHistoryRow({
           color: "var(--color-text-primary)",
           font: "inherit",
           fontSize: "0.8125rem",
-          cursor: entry.piece ? "default" : blocked ? "not-allowed" : "pointer",
+          cursor: listedOnly ? "default" : blocked ? "not-allowed" : "pointer",
           opacity: disabled ? 0.6 : 1,
         }}
       >
@@ -221,11 +235,17 @@ function IdentifyHistoryRow({
                 {entry.answers.stamps.length > 1 ? "piece, several stamps" : "piece"} — not repeated
               </span>
             ) : (
-              entry.answers.stamps.length > 0 && (
+              entry.answers.stamps.length > 0 &&
+              (listedOnly ? (
+                // Repeated through the condition step, which takes one tile (#3217).
+                <span style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}>
+                  several stamps — repeated one tile at a time
+                </span>
+              ) : (
                 <span style={{ color: "var(--color-accent)", whiteSpace: "nowrap" }}>
                   several stamps
                 </span>
-              )
+              ))
             )}
           </span>
           {/* The copy it became, in the number the copies list is searched by (#268) — said quietly,
