@@ -2024,6 +2024,14 @@ so you can copy a column of numbers off the catalogue page without selecting any
   field becomes the shared kind.
 - Values already on file are filled in and can be typed over. **A field with no value yet is framed
   in amber**; the note above the run counts them.
+- **What else is on file is one press away, on a line under the row's value** — the same line the
+  single tile's step shows under its *Catalog value* field. When your primary catalogue has a value
+  for the row's condition in an **older edition** and none in the current one, the line shows it with
+  **Use**, which fills the row's value as typing would. **All values on file · N** opens the same
+  list of every value recorded for the stamp, with **Use** per row and the current edition
+  highlighted. A value in another currency has no **Use**; a row with nothing on file shows no line.
+  Only the row that carries the field shows the line — not a row that says *as #1*, and not a row on
+  an umbrella, whose variants are priced under it.
 - `1,50` and `1.50` are both accepted. The figure is always the single's, whatever format you file
   the piece as.
 - **The whole run's values arrive together** — every row's field and every umbrella's variants at

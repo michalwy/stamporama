@@ -109,6 +109,10 @@ import {
 import { catalogValueSubjectKey } from "@/lib/intake-catalog-value";
 import { HeldCopiesCompareDialog } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/held-copies-compare-dialog";
 import { HeldCopyThumbs } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/held-copy-thumbs";
+import {
+  IntakeCatalogValuesOnFile,
+  type PreviousEditionValue,
+} from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-catalog-values-on-file";
 import { useStampPhotos } from "@/app/c/[collectionSlug]/stamps/use-stamps-query";
 import { effectiveStampPhotoChoice } from "@/lib/tile-stamp-photo";
 import { compareLocation, entriesAsSummaries } from "@/lib/held-copies";
@@ -137,7 +141,11 @@ import { FoldLine } from "./fold-line";
 import { useCollectionFaults } from "./use-faults";
 import { useCollectionTags } from "./use-tags";
 import { CatalogNumberChips } from "./catalog-number-chips";
-import { CertificateStatusChip, ConditionChip } from "./dictionary-chip";
+import {
+  CertificateStatusChip,
+  ConditionCertificateChips,
+  ConditionChip,
+} from "./dictionary-chip";
 import { NumericInput } from "./numeric-input";
 import { StampDetailLine, StampTitle } from "./issue-view";
 import { StampFormDialog } from "./stamp-form-dialog";
@@ -965,6 +973,12 @@ export function IssueRunDialog({
       else tabThroughValues(e, key);
     },
   });
+  /** *Use* on a row's values-on-file line (#3213): the figure goes into the row's field as typing
+   * would, and the cursor with it. */
+  const takeValueOnFile = (key: string, price: string) => {
+    setTypedPrices((prev) => new Map(prev).set(key, price));
+    priceInputs.current.get(key)?.focus();
+  };
   const subjectFields = priceSubjects.map((s) => priceField(s.key));
   const runCatalogs = new Set(
     subjectFields.flatMap((f) => (f ? [f.value.catalogNameId] : [])),
@@ -1918,6 +1932,15 @@ export function IssueRunDialog({
                 const label = labelOf(a.stampId) ?? "…";
                 const named = chipsOf(a.stampId);
                 const umbrella = onUmbrella.has(a.tileId);
+                /** The subject whose values on file the row shows under its field (#3213): its own,
+                 * where the row carries the field and is not an umbrella's. */
+                const onFileKey =
+                  !umbrella && slot.key != null && slot.entryIndex === i
+                    ? slot.key
+                    : null;
+                const onFile = onFileKey
+                  ? (runValues.rows.get(onFileKey)?.onFile ?? null)
+                  : null;
                 const subjectLabel = `${condition?.abbreviation ?? ""}${certificate ? ` ${certificate.abbreviation}` : ""}`;
                 return (
                   // The row's frame holds both of its lines (#1583): the tile, its stamp and value
@@ -2193,6 +2216,39 @@ export function IssueRunDialog({
                         </button>
                       </Tooltip>
                     </div>
+                    {/* What is already on file for the row's value (#3213), under its field as the
+                        single tile's step has it (#3115): the previous edition with *Use*, and every
+                        value in the popover. Only on the row that carries the field — a row saying
+                        *as #n* shows that row's figure, and an umbrella's row has no field at all. */}
+                    {onFileKey && onFile && a.stampId && condition && field?.catalog && (
+                      <RunValuesOnFile
+                        // Per subject, so a row given another stamp or condition starts closed.
+                        key={onFileKey}
+                        stampId={a.stampId}
+                        conditionId={d.conditionId}
+                        certificateStatusId={d.certificateStatusId || null}
+                        generation={runValues.generation}
+                        // Not beside a current-edition value already on file (#3204).
+                        previous={
+                          field.value.recorded != null
+                            ? null
+                            : onFile.previousEdition
+                        }
+                        count={onFile.count}
+                        primaryCatalogNameId={field.value.catalogNameId}
+                        currentEditionYear={field.catalog.editionYear}
+                        currency={field.catalog.currency}
+                        subject={
+                          <ConditionCertificateChips
+                            collectionId={collectionId}
+                            condition={condition}
+                            certificate={certificate}
+                          />
+                        }
+                        disabled={isPending || savingPrices}
+                        onUse={(price) => takeValueOnFile(onFileKey, price)}
+                      />
+                    )}
                     {/* An umbrella's variants, priced on its row (#2161) as the single tile prices
                         them (#1337): a field per variant down the tree, under the row and lined up
                         with its value, so Tab goes through them and on to the next row. */}
@@ -3278,6 +3334,94 @@ function TakeOutSpacer() {
     <span aria-hidden style={{ ...TAKE_OUT_BUTTON, visibility: "hidden" }}>
       <Icon name="close" size="sm" />
     </span>
+  );
+}
+
+/**
+ * The values already on file for one row's value (#3213) — the single tile's line (#3115) under the
+ * row's field, right-aligned with it. The shortcut and the count come with the run's one read of its
+ * values; **the list is read when the popover is first opened**, by the single tile's own read, and
+ * again after anything the run saves (`generation`).
+ */
+function RunValuesOnFile({
+  stampId,
+  conditionId,
+  certificateStatusId,
+  generation,
+  previous,
+  count,
+  primaryCatalogNameId,
+  currentEditionYear,
+  currency,
+  subject,
+  disabled,
+  onUse,
+}: {
+  stampId: string;
+  conditionId: string;
+  certificateStatusId: string | null;
+  /** The run's read generation: a save starts a new one, and the list is read again. */
+  generation: number;
+  previous: PreviousEditionValue | null;
+  count: number;
+  primaryCatalogNameId: string;
+  currentEditionYear: number;
+  currency: string;
+  subject: React.ReactNode;
+  disabled: boolean;
+  onUse: (price: string) => void;
+}) {
+  const [opened, setOpened] = useState(false);
+  const list = useQuery({
+    queryKey: [
+      "issueRunValuesOnFile",
+      generation,
+      stampId,
+      conditionId,
+      certificateStatusId ?? "",
+    ] as const,
+    queryFn: async () => {
+      const { getQuickCatalogPriceContextAction } =
+        await import("@/app/actions/stamps");
+      const r = await getQuickCatalogPriceContextAction(
+        stampId,
+        conditionId,
+        certificateStatusId,
+        null,
+      );
+      if (r.status !== "success") throw new Error(r.message);
+      return r.context.otherPrices;
+    },
+    enabled: opened,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  if (!previous && count === 0) return null;
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "flex-end",
+        // Under the value, short of the row's take-out button.
+        padding: "0 2rem 0.375rem 0.5rem",
+        marginTop: "-0.25rem",
+      }}
+    >
+      <IntakeCatalogValuesOnFile
+        values={list.data ?? null}
+        count={count}
+        onOpen={() => setOpened(true)}
+        error={list.isError ? list.error.message : null}
+        previous={previous}
+        primaryCatalogNameId={primaryCatalogNameId}
+        currentEditionYear={currentEditionYear}
+        currency={currency}
+        subject={subject}
+        conditionChosen
+        disabled={disabled}
+        onUse={onUse}
+      />
+    </div>
   );
 }
 
