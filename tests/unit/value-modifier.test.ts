@@ -18,6 +18,7 @@ import {
   valueModifierHint,
   valueModifierLabel,
   valueModifierSummary,
+  valueModifierFrom,
 } from "../../src/lib/value-modifier";
 
 // A copy's catalogue value adjusted on the copy (#2357): catalogue value × (1 + percent) + amount,
@@ -281,5 +282,34 @@ describe("the modifier typed before it is saved (#2398)", () => {
     assert.equal(readValueModifier({ percent: 0, amount: null, note: null }), null);
     assert.equal(readValueModifier({ percent: -150, amount: null, note: null }), null);
     assert.equal(readValueModifier({ percent: null, amount: null, note: "only a note" }), null);
+  });
+});
+
+describe("a modifier sent as JSON to be written (#3215)", () => {
+  it("reads it as the form's three fields are read, normalized", () => {
+    assert.deepEqual(valueModifierFrom({ percent: 200, amount: "-1,5", note: " Danzig " }), {
+      percent: 200,
+      amount: "-1.50",
+      note: "Danzig",
+    });
+    assert.deepEqual(valueModifierFrom({ percent: null, amount: "5", note: null }), {
+      percent: null,
+      amount: "5.00",
+      note: null,
+    });
+  });
+
+  it("reads none as none: absent, null, blank or zero", () => {
+    assert.equal(valueModifierFrom(undefined), null);
+    assert.equal(valueModifierFrom(null), null);
+    assert.equal(valueModifierFrom({ percent: null, amount: null, note: "only a note" }), null);
+    assert.equal(valueModifierFrom({ percent: 0, amount: "0", note: null }), null);
+  });
+
+  it("refuses what is no modifier with a sentence, where a preview is valued without", () => {
+    assert.throws(() => valueModifierFrom({ percent: -150, amount: null, note: null }), /more than 100 %/);
+    assert.throws(() => valueModifierFrom({ percent: "1.5", amount: null, note: null }), /whole number/);
+    assert.throws(() => valueModifierFrom({ percent: null, amount: "abc", note: null }), /must be a number/);
+    assert.throws(() => valueModifierFrom("200"), /not valid/);
   });
 });

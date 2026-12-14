@@ -1789,6 +1789,71 @@ describe("identifying scan tiles into copies (#567)", () => {
     assert.equal(await prisma.item.count({ where: { collectionId } }), copiesBefore);
   });
 
+  it("gives one tile of a run its own value modifier, and no other tile's copy one (#3215)", async () => {
+    const { tileIds } = await orderWithTiles();
+    const { checklistId, stampIds } = await issueWithStamps(["Modifier A", "Modifier B"]);
+    const outcomes = await identifyTilesAsChecklistStamps(userId, {
+      checklistId,
+      shared: runShared(),
+      tiles: [
+        { tileId: tileIds[0], stampId: stampIds[0] },
+        {
+          tileId: tileIds[1],
+          stampId: stampIds[1],
+          valueModifier: { percent: 200, amount: "-1.50", note: "Stempel Danzig" },
+        },
+      ],
+    });
+    const modifierOf = async (itemId: string) => {
+      const row = await prisma.item.findUniqueOrThrow({
+        where: { id: itemId },
+        select: { valueModifierPercent: true, valueModifierAmount: true, valueModifierNote: true },
+      });
+      return {
+        percent: row.valueModifierPercent,
+        amount: row.valueModifierAmount?.toFixed(2) ?? null,
+        note: row.valueModifierNote,
+      };
+    };
+    // The modifier is the tile's own: the run has no shared one, so the other copy has none.
+    assert.deepEqual(await modifierOf(outcomes[0].itemId), { percent: null, amount: null, note: null });
+    // …and the tile's copy carries it exactly as a copy identified on its own does (#2398).
+    assert.deepEqual(await modifierOf(outcomes[1].itemId), {
+      percent: 200,
+      amount: "-1.50",
+      note: "Stempel Danzig",
+    });
+  });
+
+  it("refuses a run whose tile has a modifier that is none, before any copy exists (#3215)", async () => {
+    const { tileIds } = await orderWithTiles();
+    const { checklistId, stampIds } = await issueWithStamps(["Modifier C", "Modifier D"]);
+    const copiesBefore = await prisma.item.count({ where: { collectionId } });
+    for (const valueModifier of [
+      { percent: 0, amount: null, note: null },
+      { percent: -150, amount: null, note: null },
+      { percent: null, amount: null, note: "only a note" },
+    ]) {
+      await assert.rejects(
+        () =>
+          identifyTilesAsChecklistStamps(userId, {
+            checklistId,
+            shared: runShared(),
+            tiles: [
+              { tileId: tileIds[0], stampId: stampIds[0] },
+              { tileId: tileIds[1], stampId: stampIds[1], valueModifier },
+            ],
+          }),
+        // Said as a sentence that names the tile, not as a failed write.
+        (e) => e instanceof ScanValidationError && /^Tile \d+: .*(modifier|percentage)/.test(e.message)
+      );
+    }
+    // The first tile's copy was not created either: the run is refused whole.
+    assert.equal(await prisma.item.count({ where: { collectionId } }), copiesBefore);
+    const tiles = await prisma.scanTile.findMany({ where: { id: { in: tileIds } }, select: { itemId: true } });
+    assert.ok(tiles.every((t) => t.itemId === null));
+  });
+
   it("refuses the whole run before creating anything when any tile cannot be worked (#1220)", async () => {
     const { tileIds } = await orderWithTiles();
     const { checklistId, stampIds } = await issueWithStamps(["Only"]);

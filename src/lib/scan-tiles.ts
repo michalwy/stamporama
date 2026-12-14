@@ -590,6 +590,16 @@ export async function identifyTilesAsChecklistStamps(
     }
   }
   await assertRunAnswersExist(collectionId, answers);
+  // Each tile's value modifier (#3215), refused as a sentence before the first copy exists (#2398).
+  for (const [i, t] of input.tiles.entries()) {
+    try {
+      assertValueModifier(t.valueModifier);
+    } catch (e) {
+      throw new ScanValidationError(
+        `${tileName(i)}: ${e instanceof Error ? e.message : "The value modifier is not valid."}`
+      );
+    }
+  }
   // Each stamp's picture (#3212), checked before the first copy exists as #1340's one answer is.
   const stampPhotos = chosenRunStampPhotos(tiles, input.tiles, answers, input.stampPhotos ?? []);
   // The copies the rows replace (#1937), each row its own — refused before the first copy exists.
@@ -640,6 +650,14 @@ export async function identifyTilesAsChecklistStamps(
     await giveNewCopiesTags(collectionId, [
       { itemId: copy.itemId, entries: input.tiles[i].tags ?? [] },
     ]);
+    // The tile's own value modifier (#3215), on its copy as the single tile's step puts it (#2398).
+    const modifier = input.tiles[i].valueModifier;
+    if (modifier) {
+      await prisma.item.update({
+        where: { id: copy.itemId },
+        data: valueModifierColumns(modifier),
+      });
+    }
     // Each copy gets **its own** tile's pictures — #596's rule, unchanged.
     await consumeTile(tile.id, copy.itemId);
     // #149's auto-seed, unless the collector answered for this stamp (#3212).

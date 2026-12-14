@@ -7,6 +7,7 @@ import type { ChecklistKind } from "./checklist-kind";
 import type { FaultEntry } from "./fault-entry";
 import { tagEntryKey, type TagEntry } from "./tag-entry";
 import { unsettledRowStampId } from "./variant-price-cells";
+import type { ValueModifier } from "./valuation";
 
 /**
  * *Identify ticked tiles as the stamps of a checklist, in turn* (#1220, #1225) — the pure half.
@@ -509,6 +510,11 @@ export interface IssueRunTile {
   tags?: readonly TagEntry[] | null;
   /** A copy already held that this tile's copy replaces (#1937) — each row its own; absent is none. */
   replacesItemId?: string | null;
+  /**
+   * The copy's value modifier (#3215, the copy dialog's #2357) — **always the tile's own**, as its
+   * faults are: a modifier is a catalogue exception read off one piece. Absent or null is none.
+   */
+  valueModifier?: ValueModifier | null;
 }
 
 /**

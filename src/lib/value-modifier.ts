@@ -103,6 +103,24 @@ export function parseValueModifierInput(
   return { ok: true, value: { percent, amount, note: note || null } };
 }
 
+/**
+ * A modifier that arrived as JSON rather than as a form's three fields (#3215 — a run of tiles sends
+ * each tile's), read **as those fields are read**: a JSON argument is no more trusted than a form
+ * field, so its parts go through {@link parseValueModifierInput} again and come out normalized, or
+ * are refused with that function's sentence. Null or absent is none. This is the **write's** reader:
+ * {@link readValueModifier} is the preview's, which is never refused and values without.
+ */
+export function valueModifierFrom(value: unknown): ValueModifier | null {
+  if (value == null) return null;
+  if (typeof value !== "object") throw new Error("The value modifier is not valid.");
+  const parts = value as Record<string, unknown>;
+  const text = (part: unknown) =>
+    typeof part === "string" || typeof part === "number" ? String(part) : "";
+  const parsed = parseValueModifierInput(text(parts.percent), text(parts.amount), text(parts.note));
+  if (!parsed.ok) throw new Error(parsed.message);
+  return parsed.value;
+}
+
 /** A value modifier (#2357) is refused here with a sentence rather than by the columns' CHECKs as a
  *  failed save: a percentage below −100, or a modifier that changes nothing. Absent is not checked. */
 export function assertValueModifier(modifier: ValueModifier | null | undefined): void {
