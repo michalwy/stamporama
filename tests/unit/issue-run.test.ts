@@ -28,6 +28,9 @@ import {
   runStart,
   runTileTags,
   runValueEnter,
+  runWords,
+  canTakeOutOfRun,
+  tileIdentifiesThroughRun,
   runValueKeys,
   runValueSlots,
   runValueTabTarget,
@@ -808,13 +811,23 @@ describe("a checklist's stamps, in turn (#1220, #1225)", () => {
 
     describe("Enter (#2540)", () => {
       it("identifies with every value filled, and asks first while rows have none", () => {
-        assert.equal(runValueEnter(true, 0), "identify");
-        assert.equal(runValueEnter(true, 2), "ask");
+        assert.equal(runValueEnter(true, 0, 4), "identify");
+        assert.equal(runValueEnter(true, 2, 4), "ask");
       });
 
       it("does nothing while the run cannot be identified, values or not", () => {
-        assert.equal(runValueEnter(false, 0), "nothing");
-        assert.equal(runValueEnter(false, 2), "nothing");
+        assert.equal(runValueEnter(false, 0, 4), "nothing");
+        assert.equal(runValueEnter(false, 2, 4), "nothing");
+      });
+
+      it("never asks in a run of one row: Enter in its empty field identifies at once (#3216)", () => {
+        // One tile, or a longer run with every other tile taken out: the rule is the row count's.
+        assert.equal(runValueEnter(true, 1, 1), "identify");
+        assert.equal(runValueEnter(true, 0, 1), "identify");
+        // Two rows are a run a row can be overlooked in, so the question stays (#2540).
+        assert.equal(runValueEnter(true, 1, 2), "ask");
+        // And a run that cannot be identified does nothing at any count.
+        assert.equal(runValueEnter(false, 1, 1), "nothing");
       });
 
       it("sends Go back to the first empty field of the first row missing a value", () => {
@@ -1034,5 +1047,63 @@ describe("the stamp's photo in a run (#3212)", () => {
         { stampId: "B", tileId: null },
       ]
     );
+  });
+});
+
+describe("a run of one row: one tile is the special case of several (#3216)", () => {
+  it("opens the run for a picked stamp at any tile count, and keeps the condition step for a correction and a piece", () => {
+    assert.equal(tileIdentifiesThroughRun({ correction: false, carriedStamps: 0 }), true);
+    // *Identify again* re-answers a copy, and a piece carrying several stamps is no loose stamp.
+    assert.equal(tileIdentifiesThroughRun({ correction: true, carriedStamps: 0 }), false);
+    assert.equal(tileIdentifiesThroughRun({ correction: false, carriedStamps: 2 }), false);
+    assert.equal(tileIdentifiesThroughRun({ correction: true, carriedStamps: 1 }), false);
+  });
+
+  it("gives the last row left no ×, at any number of tiles ticked", () => {
+    assert.equal(canTakeOutOfRun(1), false);
+    assert.equal(canTakeOutOfRun(2), true);
+    assert.equal(canTakeOutOfRun(12), true);
+    // An emptied run draws no row at all; the rule still answers.
+    assert.equal(canTakeOutOfRun(0), false);
+  });
+
+  it("words one row as one tile, and several as before", () => {
+    const one = runWords(1, "Fi·PL 1384");
+    assert.equal(one.sharedHeading, "For all tiles");
+    assert.equal(
+      one.oneStampIntro,
+      "The tile is Fi·PL 1384. Give it its own details on the right where it differs."
+    );
+    assert.equal(one.conditionMissing, "Choose a condition.");
+    assert.equal(one.oneStampOutcome, "1 copy of Fi·PL 1384 will be created, keeping the tile's pictures.");
+    assert.equal(one.checklistOutcome, "1 copy will be created, keeping the tile's pictures.");
+
+    const four = runWords(4, "Fi·PL 1290");
+    assert.equal(four.sharedHeading, "For all 4 tiles");
+    assert.equal(
+      four.oneStampIntro,
+      "Every tile is Fi·PL 1290. Give a tile its own details on the right where it differs; a tile that is another stamp is taken out of the run (×) and identified on its own."
+    );
+    assert.equal(
+      four.conditionMissing,
+      "Choose a condition — for all tiles, or on each tile still without one."
+    );
+    assert.equal(
+      four.oneStampOutcome,
+      "4 copies of Fi·PL 1290 will be created — one per tile, each keeping its own pictures."
+    );
+    assert.equal(
+      four.checklistOutcome,
+      "4 copies will be created — one per tile, each of its own stamp and keeping its own pictures."
+    );
+  });
+
+  it("names a stamp it has no label for without breaking the sentence", () => {
+    assert.equal(
+      runWords(1, null).oneStampIntro,
+      "The tile is this stamp. Give it its own details on the right where it differs."
+    );
+    assert.equal(runWords(1, null).oneStampOutcome, "1 copy of the stamp will be created, keeping the tile's pictures.");
+    assert.match(runWords(3, null).oneStampIntro, /^Every tile is this stamp\./);
   });
 });

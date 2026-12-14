@@ -1301,45 +1301,52 @@ identifying. They can be changed until the tile is identified. A tile that has b
 discarded shows no mark any more — the copy's own condition is what counts from then on.
 
 **What identifying does with them.** A mark only **seeds** the identification — the copy takes what
-you confirm there. Every identification dialog opens with the tile's marked condition and
-certificate, labelled **from tile**; a tile with no marks opens with your last used choices,
-labelled **last used**, as before. **A tile marked with a condition and no certificate is identified
-with no certificate** — the certificate field shows *None*, labelled **from tile** — never
-with the last used one: marking the condition and leaving the certificate empty says the piece has
-none. A tile marked with a certificate only opens with that certificate and your last used condition.
-Change a field and its label goes, since the value is then your own answer.
+you confirm there. **A tile marked with a condition and no certificate is identified with no
+certificate**, never with the last used one: marking the condition and leaving the certificate empty
+says the piece has none.
 
-- **Several tiles identified as one stamp**: when they are all marked alike, the step opens on that
-  mark and your answer applies to all of them. When only some are marked, or their marks differ, the
-  marked tiles **keep their marks** and the condition and certificate you give apply to the rest —
-  the step says so before anything is created (*3 tiles keep their marked MNG*). A tile marked with a
-  condition only counts as marked *None* for the certificate (*1 tile keeps no certificate, as
-  marked*).
-- **A run identified as the stamps of a checklist**: each marked tile's marks become its own details,
-  so its row says *own condition* — *from tile* — exactly as an override does, and tiles
-  without marks follow the run's shared value. A tile marked with a condition only has *no
-  certificate* of its own, whatever certificate the run gives the rest.
+- **The identify screen** — one tile or several identified as a stamp, and a run identified as the
+  stamps of a checklist: each marked tile's marks become **its own details**, on the right, so its
+  row says *own condition* — *marked on the tile* — exactly as an override does. What is not marked
+  follows *For all tiles*, which opens on your last used choices, labelled **last used**. A tile
+  marked with a condition only has *no certificate* of its own, whatever certificate the rest get.
+  This holds for one tile as for forty: one tile's marked condition is on the right as its own, and
+  *For all tiles* still shows the last used one.
+- **The condition step** — where it still opens: a repeat from *Just identified*, *one of several
+  possible variants* and *Identify as a piece…* (*Identify again* opens on what the copy is). It opens
+  with the tile's marked condition and certificate, labelled **from tile**; a tile with no marks
+  opens with your last used choices, labelled **last used**. The certificate of a tile marked with a
+  condition only shows *None*, labelled **from tile**; a tile marked with a certificate only opens
+  with that certificate and your last used condition. Change a field and its label goes, since the
+  value is then your own answer. With several tiles in that step: when they are all marked alike, it
+  opens on that mark and your answer applies to all of them. When only some are marked, or their
+  marks differ, the marked tiles **keep their marks** and the condition and certificate you give
+  apply to the rest — the step says so before anything is created (*3 tiles keep their marked MNG*).
+  A tile marked with a condition only counts as marked *None* for the certificate (*1 tile keeps no
+  certificate, as marked*).
 
-**Faults in identification.** Every identification dialog asks for the new copy's **Faults**, the
+**Faults in identification.** Every identification asks for the new copy's **Faults**, the
 same field the copy's own dialog has: pick from your list, or type a new name and press Enter (it is
-added to your list when the copy is created). The field opens with the faults **from tile**,
-labelled so, and an unmarked tile opens with **no faults** — never with the last tile's, since a fault
-belongs to one piece. The field sits under **More details**, after the certificate and format, with
-the rest of what describes the piece. **Tags** sit beside it on the same row, each taking half, and
-each grows downwards as you add more; Tab goes from *Faults* to *Tags*, then to the value modifier.
+added to your list when the copy is created). The field opens with the faults marked on the tile, and
+an unmarked tile opens with **no faults** — never with the last tile's, since a fault belongs to one
+piece.
 
-- **Several tiles identified as one stamp**: when they are all marked with the same faults, the field
-  opens on them and they go on every copy. Otherwise it opens empty, the tiles marked with faults
-  **keep their own**, and the faults you give apply to the rest — the step says so (*2 tiles keep
-  their marked faults*).
-- **A run**: faults are always a tile's own, under *its own details*, straight after its condition,
-  certificate and format, with the tile's **Tags** beside them — there is no *for all tiles* answer
-  for faults. Each tile opens on the faults marked on it, and its row says how many it has.
+- **The identify screen** — one tile or several: faults are always a tile's own, under *its own
+  details*, straight after its condition, certificate and format, with the tile's **Tags** beside
+  them — there is no *for all tiles* answer for faults. Each tile opens on the faults marked on it,
+  and its row says how many it has.
+- **The condition step**: the field sits under **More details**, after the certificate and format,
+  labelled **from tile** when it opened on the tile's marks. **Tags** sit beside it on the same row,
+  each taking half, and each grows downwards as you add more; Tab goes from *Faults* to *Tags*, then
+  to the value modifier. With several tiles in that step: when they are all marked with the same
+  faults, the field opens on them and they go on every copy. Otherwise it opens empty, the tiles
+  marked with faults **keep their own**, and the faults you give apply to the rest — the step says so
+  (*2 tiles keep their marked faults*).
 - **Identify again** does not ask: it corrects what the copy is, and the copy's faults are changed in
   its own dialog.
 
-**Value modifier in identification.** Under **More details** on a loose stamp, and under a piece's
-price panel and **Computed value**, the step offers the copy's
+**Value modifier in identification.** In the condition step — under **More details** on a loose
+stamp, and under a piece's price panel and **Computed value** — the step offers the copy's
 [value modifier](inventory.md#adjusting-a-copys-catalog-value) — **Value modifier** (a percentage),
 **Amount** and **Modifier note**, the copy dialog's own fields and rules — for a cancellation or usage
 the catalog prices apart, read off the piece in hand. Most copies never take one, so it is folded:
@@ -1349,11 +1356,11 @@ folded. It opens **empty**, never with the last tile's, since a modifier belongs
 comes to — *Catalog value 10.00 EUR · +200 % (Stempel Danzig) → 30.00 EUR* — before any reduction for
 faults: on a loose stamp from the figure in **Catalog value** (for a single; a multiple's value is that
 figure times its format's factor, so no line is shown), on a piece from its **Computed value**, which
-the line follows as you type. **Several tiles identified as one stamp** in this step all take it.
+the line follows as you type. **Several tiles** in this step all take it.
 
-**A run** asks per tile, never for the whole run: under a tile's *its own details*, the box **Value
-modifier — this tile's only** holds the same three fields (**Percent**, **Amount**, **Modifier
-note**), empty for every tile. A tile with a modifier says so in its row — *value modifier +200 % ·
+**The identify screen** — one tile or several — asks per tile, never for all of them: under a tile's
+*its own details*, the box **Value modifier — this tile's only** holds the same three fields
+(**Percent**, **Amount**, **Modifier note**), empty for every tile. A tile with a modifier says so in its row — *value modifier +200 % ·
 Stempel Danzig* — and for a single of a stamp priced in one field the line under the fields shows
 what the row's catalogue value comes to. A modifier that is none (zero, or a note alone) stops
 **Identify** on that tile, before any value or copy is saved.
@@ -1367,10 +1374,10 @@ press Enter (it is added to your list when the copy is created). Every identific
 no tags**: the field opens with the tags **from tile**, labelled so, and is otherwise empty —
 the last identification's tags are never filled in.
 
-- **Several tiles identified as one stamp** all take the tags you give. The field opens on the tags
+- **Several tiles in the condition step** all take the tags you give. The field opens on the tags
   marked on **every** one of them; a tile marked with more **keeps** those as well, and the step says
   so (*2 tiles keep the tags marked on them besides the tags below*).
-- **A run**: **Tags** under *For all N tiles* reach every tile. Under a tile's *its own details*, its
+- **The identify screen** — one tile or several: **Tags** under *For all tiles* reach every tile. Under a tile's *its own details*, its
   **Tags** field shows everything its copy will get — add a tag there for that tile only, or take one
   of the run's off it. Its row then says *own tags*, and **As for all** gives it the run's tags back.
   A tile marked with tags opens with them as its own, *from tile*.
@@ -1619,19 +1626,51 @@ the dialog shows, never its footer: **Identify as a new copy is always the main 
 right**, on a purchase and on an opening balance alike, so your hand goes to the same place on every
 document. Assigning is done by picking a copy from the list itself. There are three answers:
 
-- **Identify as a new copy** — the stockbook path. It leads into the same browse popup and condition
-  step as [Add stamps](#identifying-stamps-intake), with the same remembered choices, and the tile's
-  images move onto the copy it creates. There is no photo uploader in that step, because the pictures
-  are already in hand. A whole-set button is not offered either: a tile is one piece.
+- **Identify as a new copy** — the stockbook path. It leads into the same browse popup as
+  [Add stamps](#identifying-stamps-intake), and the stamp you pick opens **the identify screen** —
+  the same window whether you identify one tile or several — with the same remembered choices. The
+  tile's images move onto the copy it creates, so nothing asks for photos: the pictures are already
+  in hand. A whole-set button is not offered either: a tile is one piece.
 
-  The box at the top of that step names the stamp you picked by its **catalogue numbers as chips** —
-  the main catalogue's highlighted and first, the others after it, as on the Issues screen — so the
-  number you check the piece against is the one that stands out.
+  **One tile is a run with one row.** The window is the one described under *Identify N tiles as one
+  stamp* below, drawn the same way: the tile on the left in the large viewer with every tool; in the
+  middle *For all tiles* — condition, lot, location with its ref, disposition, and certificate,
+  format and tags under **▸ More details**, opening on your last used choices — and the tile's row
+  with its **catalog value** field; on the right *The stamp* with its tools, and the tile's **own
+  details**, where a condition marked on the tile, its faults, its tags and its value modifier are.
+  **The cursor starts in the row's value field: type the value and press Enter**, and the tile is
+  identified. Only four things differ from several tiles:
 
-  If the order has more than one open lot, that step also asks **which lot** the copy belongs to, in
-  a field beside the condition — the question a card cannot answer, because one card routinely holds
-  pieces from several. Your last answer leads, since a card, or a run of them, is usually worked
-  through before you start the next. With a single lot nothing is asked at all.
+  1. the words are in the singular — *Identify 1 tile as …*, *The tile is …*, *For all tiles*
+     without a number;
+  2. **Previous** and **Next** are greyed, there being no other tile to step to;
+  3. the row has no **×** — there is nothing to take out of a run of one, and **Back** returns to
+     the picker (the last row left of a longer run has none either);
+  4. **Enter in an empty value field identifies at once**, where a run of several first asks *Some
+     values are missing*, so that a row is not overlooked.
+
+  The title and the row name the stamp you picked by its **catalogue numbers as chips** — the main
+  catalogue's highlighted and first, the others after it, as on the Issues screen — so the number
+  you check the piece against is the one that stands out.
+
+  If the order has more than one open lot, **Lot** is asked beside the condition — the question a
+  card cannot answer, because one card routinely holds pieces from several. Your last answer leads,
+  since a card, or a run of them, is usually worked through before you start the next. With a single
+  lot nothing is asked at all.
+
+  This is the identification of a **loose stamp**: **Format** offers singles, pairs, blocks and the
+  like, but not the formats of kind *On cover* or *On piece* — for one tile and for a run of several
+  alike — and there is no way to add a second stamp. A tile that is a cover or a fragment is
+  identified as one from the start, below: if you only notice here, **Back** to the picker, close
+  it, and press **Identify as a piece…** in the tile dialog instead.
+
+  **The condition step** is the older form with one set of answers. It still opens for **Identify
+  again**, for a row pressed in **Just identified**, for **Several possible variants…** and for
+  **Identify as a piece…** — and it is how copies are added on a purchase with no scan. The rest of
+  this entry describes it.
+
+  The box at the top of that step names the stamp you picked by its catalogue numbers as chips, and
+  with more than one open lot it asks **which lot** beside the condition, as above.
 
   **What most copies never take is folded under one line, ▸ More details**: the certificate, the
   format, faults, tags and, on a loose stamp, the value modifier. Folded, the line lists those fields;
@@ -1643,11 +1682,8 @@ document. Assigning is done by picking a copy from the list itself. There are th
   must be chosen. The fold is not remembered: the next tile starts folded again unless something is
   set.
 
-  This is the identification of a **loose stamp**: its **Format** offers singles, pairs, blocks and
-  the like, but not the formats of kind *On cover* or *On piece*, and it has no way to add a second
-  stamp. A tile that is a cover or a fragment is identified as one from the start, below — if you only
-  notice in the condition step, **Back** to the picker and close it, and press **Identify as a piece…**
-  in the tile dialog instead.
+  For a loose stamp the step's **Format** leaves out the formats of kind *On cover* or *On piece*
+  too, and it has no way to add a second stamp.
 
   **A cover, a fragment or an FDC: Identify as a piece…** sits in the tile dialog's footer beside
   **Identify as a new copy**. It works on **one** tile — with several ticked it is greyed out, a piece
@@ -1767,10 +1803,11 @@ they lie on the card — so a ticked run can be identified together, **set aside
 one thing it cannot do is *assign to a copy on this order*: a copy has one front and one back, so
 assigning is about one piece and stays on the single tile's dialog.
 
-**Identify N tiles as one stamp** starts like one tile — pick the stamp — and then opens the **same
-window as identifying tiles as the stamps of a set** (below), with **every tile already on the stamp
-you picked**: the piece in the large viewer on the left, *For all N tiles* and the run in the middle,
-and *The stamp* with the tile's **own details** on the right. It creates **one copy per tile**, all of
+**Identify N tiles as one stamp** starts like one tile — pick the stamp — and opens the **same
+window one tile opens**, which is also the window of tiles identified as the stamps of a set
+(below), with **every tile already on the stamp you picked**: the piece in the large viewer on the
+left, *For all N tiles* and the run in the middle, and *The stamp* with the tile's **own details**
+on the right. It creates **one copy per tile**, all of
 that stamp. Answer once under *For all N tiles* — condition, certificate, format, lot, location,
 disposition, tags — and give a tile **its own** condition, certificate, format, faults, tags, lot,
 location or disposition (with **Replaces…**) where it differs: two used and one mint in one pass.
@@ -1780,14 +1817,13 @@ stamp list, no *Assign in turn* and no *New stamp on this checklist* — there i
 the one stamp. The count is stated before anything is created: on the bar, under the run, and on the
 confirm button.
 
-*The stamp* on the right carries the stamp's own tools, the ones the condition step has for one
-tile: **Edit stamp…** at the heading's end, **thumbnails of the copies you hold** of it — your
+*The stamp* on the right carries the stamp's own tools: **Edit stamp…** at the heading's end, **thumbnails of the copies you hold** of it — your
 collection's, then those being sorted; click one to compare it with the tile in hand — and **Stamp
 photo**, which shows the stamp's current photo beside every tile's front so you can click the one
 that should become the stamp's photo (see *A better picture for the stamp* below).
 
-Two routes still answer the **condition step** once for every tile, as before: a run identified as
-*one of several possible variants*, and **Just identified** pressed with several tiles ticked.
+Two routes still answer the **condition step**, once for every tile ticked — one or several: tiles
+identified as *one of several possible variants*, and a row pressed in **Just identified**.
 
 **Each copy keeps its own picture.** These are fifteen photographs of fifteen pieces of paper, not
 fifteen copies of one image — each tile's own crops go onto its own copy, exactly as they do when you
@@ -1896,8 +1932,8 @@ Above the stamp list sit the tools of **the stamp the tile in hand has taken**, 
 step along the run: **Edit stamp…** at the heading's end opens the usual *Edit stamp* dialog over that
 stamp — what you typed in the run stays, and the rows read the stamp's numbers and values again after
 **Save**; **thumbnails of the copies you already hold** of it open the comparison with the tile in
-hand; and **Stamp photo** offers the tile's front as the stamp's photo, as the condition step does
-for one tile. A tile with no stamp yet has none of the three.
+hand; and **Stamp photo** offers the tile's front as the stamp's photo. A tile with no stamp yet has
+none of the three.
 
 The window takes the whole browser window, so the picture gets everything the two columns beside it
 leave.
@@ -1948,7 +1984,8 @@ leave.
   tell the variant.
 - **More tiles than stamps leaves the extra tiles with no stamp.** Give each one a stamp, take it out
   of the run with the small **×** at the end of its row (nothing is deleted: it stays ticked on the
-  card, and *Taken out* puts it back; Tab passes over the ×), or add
+  card, and *Taken out* puts it back; Tab passes over the ×; the last row left has no ×, since
+  **Back** is what leaves a run of one), or add
   the missing stamp with **+ New stamp on this checklist** — it joins the checklist at the end, and a
   tile still waiting for its turn takes it. (A checklist spanning issues has no such link: add the
   stamp from its issue first.)
@@ -2020,6 +2057,8 @@ so you can copy a column of numbers off the catalogue page without selecting any
   *Go back* (or Escape) puts the cursor in the first empty value field. Clicking *Identify* does not
   ask — the footer already says how many values are missing. While the run cannot be identified
   yet — a tile without a stamp or a condition — Enter does nothing, as the button does nothing.
+  **With one row, Enter never asks**: one tile — or the last row left of a longer run — is
+  identified at once, value or no value, since there is no other row to overlook.
 - **The row you are typing on is the tile in hand.** Moving into a row's value — Tab, Shift+Tab or a
   click in the field, and the same for a variant's price or a chip on the row — highlights that row,
   shows its tile in the viewer on the left and its stamp on the right, so each value is checked
@@ -2033,7 +2072,7 @@ so you can copy a column of numbers off the catalogue page without selecting any
 - Values already on file are filled in and can be typed over. **A field with no value yet is framed
   in amber**; the note above the run counts them.
 - **What else is on file is one press away, on a line under the row's value** — the same line the
-  single tile's step shows under its *Catalog value* field. When your primary catalogue has a value
+  condition step shows under its *Catalog value* field. When your primary catalogue has a value
   for the row's condition in an **older edition** and none in the current one, the line shows it with
   **Use**, which fills the row's value as typing would. **All values on file · N** opens the same
   list of every value recorded for the stamp, with **Use** per row and the current edition
@@ -2046,7 +2085,7 @@ so you can copy a column of numbers off the catalogue page without selecting any
   once, however many umbrellas the run holds; until then each row says *Reading…*. Reassigning a
   tile or changing a condition reads only the rows that changed: the others keep their fields and
   whatever you typed in them.
-- **An umbrella in the run asks for its variants' prices**, as identifying a single tile does,
+- **A tile on an umbrella asks for its variants' prices** — one tile or one of several —
   because the catalogue prices each variant rather than the stamp. Under a row on a stamp with
   variants of its own comes one line per variant down its tree, indented as the tree is and labelled
   by its catalogue number, each with a price field lined up under the row's value — for the same
@@ -2109,19 +2148,25 @@ batch has both — which is half of what condition is judged on, gum and hinge m
 back. Each step opens fitted to its own panel; the zoom you set is kept across a front/back flip,
 as it is here.
 
-The **condition step** is the same size as this dialog — the whole browser window, less a narrow
-margin — so moving from one to the other does not resize anything. Its form keeps a fixed column, wide
+The **identify screen** takes the whole browser window too. It has two columns beside the picture —
+the answers and the run in the middle, the stamp and the tile's own details on the right — so the
+picture is narrower there than in this dialog, and it moves as you step from one to the other; a
+tall stamp is shown as large as before, a wide piece somewhat smaller at **Fit**. This is the same
+for one tile and for several.
+
+The **condition step**, where it still opens, is the same size as this dialog — the whole browser
+window, less a narrow margin — so moving from one to the other does not resize anything. Its form keeps a fixed column, wide
 enough for *Faults* and *Tags* side by side, and the piece takes the rest, so at **Fit** the piece is as large as the window allows; on a small window the
 picture gives way before the form does. Without a piece to show, the step is its usual form, in two columns: the piece's description on the left, where it goes and its photos on the right.
 
-**A wrong number on the stamp? Fix it without leaving the step.** The box at the top of the
-condition step names the stamp you picked by its catalogue numbers; **Edit stamp…** at its right
-end opens the same *Edit stamp* dialog as everywhere else — numbers, name, dates, prices — over that
-stamp. What you have already answered on the step stays as it was, and after **Save** the box shows
-the new numbers and the catalog value field reads the stamp again. It is there for a single stamp;
-a whole set and a piece carrying several stamps have no one stamp to edit. With several tiles in one
-window, **Edit stamp…** sits beside the stamp on the right — *The stamp*, or the tile in hand's
-*its stamp* — and works the same way.
+**A wrong number on the stamp? Fix it without leaving the screen.** On the identify screen — one
+tile or several — **Edit stamp…** sits beside the stamp on the right: *The stamp*, or the tile in
+hand's *its stamp* in a run of a set. It opens the same *Edit stamp* dialog as everywhere else —
+numbers, name, dates, prices — over that stamp. What you have already answered stays as it was, and
+after **Save** the rows show the new numbers and the catalog value fields read the stamp again. In
+the condition step the button is at the right end of the box that names the stamp, and works the
+same way; it is there for a single stamp — a whole set and a piece carrying several stamps have no
+one stamp to edit.
 
 It appears **only where there is a picture of that piece** — which means the scan-tile path and
 nothing else. Adding stamps by hand shows no picture at all, and deliberately does not fall back to
@@ -2191,8 +2236,8 @@ still gives the copy number, which is what you read when you want the detail rat
 #### A better picture for the stamp
 
 The stamp's own photo usually comes from the first copy identified as it, and the first copy is
-often a poor one. The condition step has a **Stamp photo** section that shows the stamp's current photo, or *No photo*, beside the tile's front, with
-**Use the tile's front as the stamp's photo**. The box starts ticked when the stamp has no photo,
+often a poor one. The identify screen has, under *The stamp* on the right, a **Stamp photo** section that shows the stamp's current photo, or *No photo*, beside the tile's front, with
+**Use the tile's front as the stamp's photo** — and so has the condition step, where it still opens. The box starts ticked when the stamp has no photo,
 which is the automatic first picture made visible. It starts unticked when the stamp already has
 one, so a photo is only ever replaced when you tick the box. The **ⓘ** beside *Stamp photo* sums up what
 ticking it changes.
@@ -2206,8 +2251,7 @@ ticking it changes.
   you chose yourself, it is left alone, and so is everything above it.
 - Rest the pointer on either picture to see it enlarged, as on any other thumbnail — the choice is
   about centring, colour and the cancel, which the small squares cannot show.
-- With several tiles ticked as one stamp, every tile's front is shown — in the window for several
-  tiles, under *The stamp* on the right. Click the one you want.
+- With several tiles ticked as one stamp, every tile's front is shown. Click the one you want.
 - Identifying tiles **as the stamps of a set** asks per stamp: the section sits above the stamp list
   and belongs to the stamp the tile in hand has taken. A stamp you never look at keeps the default —
   its first picture when it has none, nothing otherwise.
@@ -2305,7 +2349,7 @@ can see at a glance what is on the list without leaving the popup; pressing it a
 Each stamp you add becomes a row on the tile — the picker's own row, with its picture, its catalogue
 numbers, its price and how many copies you already hold, which is what you actually compare a piece
 against under the lamp. Coming back, pressing one **identifies the tile as that stamp**, going on to
-the usual condition step and its confirm; the × beside it rules a possibility out when the lamp
+the identify screen and its confirm; the × beside it rules a possibility out when the lamp
 settles it. Nothing is forced: **Identify as a new copy** is where it always was, one click away, for
 the piece that turns out to be neither of the stamps you shortlisted it to. The list also shows under
 the tile on the strip, which is what makes a sitting plannable — five pieces narrowed to the same
@@ -2540,6 +2584,12 @@ never chose is much harder to spot than a missing one, which at least reads as *
 
 #### The catalogue value, while the catalogue is still open
 
+On the identify screen — a tile or several identified from a scan — the value is typed **on the
+tile's row**, as described with the tiles above (*Identify as a new copy*): the cursor starts there
+and Enter identifies. What follows describes the same field in the **condition step**,
+which is how copies are added with no scan and where *Identify again*, a repeat and a set of
+possible variants still go.
+
 Straight under the condition row there is one optional **Catalog value**
 field. Identifying a stamp is the one moment you already have the paper catalogue open at that very stamp, so entering the figure
 costs you a field; entering it a month later means finding the stamp again, on paper and in the app,
@@ -2596,8 +2646,11 @@ the message says why — a figure you read off the catalogue is not dropped quie
 
 Identify a card-scan tile as a stamp that has **variants of its own** — an umbrella, typically
 because the picture cannot tell you which variant it is — and the catalogue in front of you lists a
-price for each variant rather than one for the stamp. So instead of the single field, the step shows
-a **Variant prices** section with a price field for each variant, right there in the dialog.
+price for each variant rather than one for the stamp. **On the identify screen** the variants'
+prices are asked **under the tile's row**, one line per variant, and are saved with the row's value
+when you press **Identify** (see *A tile on an umbrella asks for its variants' prices* above). **In
+the condition step**, instead of the single field, the step shows a **Variant prices** section with
+a price field for each variant, right there in the dialog; the rest of this section describes it.
 
 - **One row per variant down the tree**, indented as the tree is. The stamp you picked has no row
   of its own: its value is in the heading. The fields are for your primary catalogue's latest

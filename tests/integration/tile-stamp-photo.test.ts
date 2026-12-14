@@ -486,4 +486,45 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     await run([{ stampId, tileId: inRun }]);
     assert.ok(await mainShows(stampId, front));
   });
+
+  it("one tile through the run replaces the variant's poor picture and the umbrella's, as the condition step does (#3216)", async () => {
+    // #1340's first case, on the write one tile now goes through: a run with one row.
+    const { umbrella, variants } = await tree("5a");
+    const [variant] = variants;
+    const one = (tileId: string, stampPhotos?: { stampId: string; tileId: string | null }[]) =>
+      identifyTilesAsChecklistStamps(userId, {
+        checklistId: null,
+        stampId: variant,
+        shared: runShared(),
+        tiles: [{ tileId, stampId: variant }],
+        stampPhotos,
+      });
+
+    // The first copy: its picture seeds 5a and is propagated up to 5 (#149, #347).
+    const [poor] = await tiles();
+    const poorFront = await frontOf(poor);
+    await one(poor);
+    assert.ok(await mainShows(variant, poorFront));
+    assert.ok(await mainShows(umbrella, poorFront));
+
+    // A better copy with nothing answered: the stamp has a picture, so nothing changes.
+    const [, better] = await tiles();
+    const betterFront = await frontOf(better);
+    const [, untouched] = await tiles();
+    await one(untouched);
+    assert.ok(await mainShows(variant, poorFront), "absent is the auto-seed, which never replaces");
+
+    // …and with the tile chosen, it replaces both.
+    await one(better, [{ stampId: variant, tileId: better }]);
+    assert.ok(await mainShows(variant, betterFront));
+    assert.ok(await mainShows(umbrella, betterFront), "the umbrella showed the replaced picture");
+    assert.equal(await prisma.photo.count({ where: { stampId: variant } }), 1);
+    assert.equal(await prisma.photo.count({ where: { stampId: umbrella } }), 1);
+    assert.equal(
+      (await prisma.photo.findUniqueOrThrow({ where: { id: poorFront } })).stampId,
+      null,
+      "the poor picture still belongs to its own copy"
+    );
+    assert.equal(await frontOfCopy(better), betterFront);
+  });
 });
