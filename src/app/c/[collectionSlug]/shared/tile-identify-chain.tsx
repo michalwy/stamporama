@@ -61,9 +61,14 @@ import { parseTileOwnWays } from "@/lib/tile-own-way";
 import { runCorrectionFormFields, runCorrectionOf, tileIdentifiesThroughRun } from "@/lib/issue-run";
 
 /**
- * The chain a **scan tile** is identified through (#567): the stamp picker, then the condition step,
+ * The chain a **scan tile** is identified through (#567): the stamp picker, then the identify screen
  * and the write at the end of it — including a repeat off the identification history (#757, #595
  * before it) and *Identify again* (#584).
+ *
+ * **The identify screen is the run** (`IssueRunDialog`, #3216–#3218): a stamp picked for the ticked
+ * tiles opens it whether one tile is ticked or several, and one tile is a run with one row. The
+ * condition step (`IntakeConditionDialog`) is what a piece (#2401) and a copy that carries more than
+ * its stamp (#750) are identified through — always one tile.
  *
  * It was moved out of `purchase-detail-panel.tsx` by #725, for a Card scans screen that ran it with
  * no order behind it; that screen was retired onto opening balances (#1326), and the chain stays its
@@ -834,8 +839,8 @@ export function TileIdentifyChainDialogs({
           // *Used or mint?* is read off the piece, and gum and hinge marks are on its back — so the
           // piece is beside the field asking, both sides, at the size the tile dialog showed it
           // (#592). Only here: the two other entries into this dialog have no picture of the piece.
-          // Several pieces (#596) are all shown, which is where the collector's assertion that they
-          // are one stamp in one condition gets its last look before it becomes N copies.
+          // One piece: every route into this step hands it one tile (#3216–#3218) — several tiles as
+          // one stamp are the run's.
           pieces={tileIntake}
           // What is about to exist, said before anything is created — the rule every bulk action on
           // this screen follows.
@@ -846,9 +851,7 @@ export function TileIdentifyChainDialogs({
                 // like an intake would leave the collector wondering whether they now hold two
                 // copies of the piece in their tweezers.
                 "Save the identification"
-              : tileIntake.length === 1
-                ? "Identify the tile"
-                : `Identify ${tileIntake.length} tiles`
+              : "Identify the tile"
           }
           // A repeat off the history (#757) arrives here with another tile's answers rather than
           // through the picker. Null on every other route in, which is what keeps this an action and
@@ -861,11 +864,13 @@ export function TileIdentifyChainDialogs({
           // A better picture of the stamp than the one it has is found here, with the piece in hand
           // (#1340) — on a correction too, which is the same dialog and the same moment.
           offerStampPhoto
-          // *Replaces…* (#1937): the piece in hand taking a held copy's place, decided here where the
-          // held copies are compared. A loose stamp only — a piece that is one of several variants is
-          // not yet a copy of any one of them. Several tiles each get their own choice under their
-          // picture (#2969), since a copy is replaced by one copy. Not on a correction, which
-          // re-answers what a copy is rather than identifying one.
+          // *Replaces…* (#1937): the piece in hand taking a held copy's place, decided where the held
+          // copies are compared. A loose stamp only, and never on a correction — so since a loose
+          // stamp is identified through the run (#3216–#3218), where *Replaces…* now is, nothing
+          // that reaches this step is offered it: a piece is not a loose stamp, and a copy carrying
+          // more than its stamp lists its stamps, which the step offers no replacement beside. The
+          // step's own *Replaces…*, and the choice per piece that several tiles had (#2969), stay
+          // in the code unreached until the owner's decision on removing them is recorded in #3217.
           offerReplaces={
             !tileCorrection && tileIdentifyAs === "loose" && !candidates
           }
@@ -932,9 +937,8 @@ export function TileIdentifyChainDialogs({
                 )
               );
             }
-            // Every ticked tile, in the order it was ticked (#2526) — the order the copies are created
-            // and numbered in (#596). Each one is handed its own tile's images by the write; nothing here is shared
-            // between them but the answers on this form.
+            // The step's one tile (#3216–#3218), as the list the action takes; the write hands the
+            // copy its own tile's images.
             const tileIds = tileIntake.map((p) => p.tileId);
             const correction = tileCorrection;
             run(

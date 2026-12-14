@@ -165,8 +165,8 @@ you save:
 
 ## Where a goal speaks
 
-- **When you take a copy in** — under the *You hold* line of the *Set condition* step and on every
-  row of a run: whether the stamp is missing, whether the piece is better than what you hold, and
+- **When you take a copy in** — on every row of the identify screen, and under the *You hold* line
+  of the condition step: whether the stamp is missing, whether the piece is better than what you hold, and
   whether its value calls for a certificate. See *What your goals say* in
   [Purchases](purchases.md).
 - **On Inventory → Replacements** — *Suggested* (a better copy outside the collection, or a stamp

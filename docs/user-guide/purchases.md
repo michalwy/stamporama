@@ -1400,7 +1400,7 @@ been swept by the retention setting there is nothing deeper to fetch, and the ti
 what you see; by then the card has been worked through and the close look is over.
 
 **Open it large when the panel is too small.** Wherever the tile sits in a column beside a form —
-while identifying it, in *Browse stamps*, in the condition step, in a series run or in a
+while identifying it, in *Browse stamps*, on the identify screen, in the condition step or in a
 comparison — the last button in its toolbar opens the large **Measure and mark** window over the
 dialog you are in. It is the same viewer, as large as your browser window: everything you had on the
 tile goes with it — the side, the tool, the ruler or gauge line, your marks (and Undo), the
@@ -1776,7 +1776,7 @@ document. Assigning is done by picking a copy from the list itself. There are th
 
 **Duplicates you can see on the card: tick them and identify them together.** Fifteen of a
 definitive is an ordinary find in a stockbook, and walking each one through the browse popup and the
-condition step is fifteen passes over a decision you took once. Every tile still waiting has a
+identify screen is fifteen passes over a decision you took once. Every tile still waiting has a
 **tick box in the strip above its picture**, and a click anywhere in that top-right corner ticks it;
 tick the ones that are the same stamp in the same condition and
 a bar appears above the batches saying how many are selected. The batch header has a box of its own
@@ -2155,7 +2155,7 @@ the first time round.
 
 **The piece stays on screen for the whole of identifying it.** Choosing *Identify as a new copy*
 used to leave the picture behind on this dialog: the browse popup, any issue or stamp you created
-inside it, and the condition step that followed all showed nothing of the tile, so *used or mint?*
+inside it, and the step that followed all showed nothing of the tile, so *used or mint?*
 was answered from memory — forty times per card. Now the tile comes with you. It is the **same
 viewer** you have here, beside each of those dialogs rather than above them: wheel or `+`/`−` to
 zoom, drag to move, `0` to fit, `1:1` for the scan's own pixels, and **Front / Back** where the
