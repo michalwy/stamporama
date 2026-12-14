@@ -888,6 +888,7 @@ export function TileIdentifyDialog({
               collectionId={collectionId}
               areas={areas}
               entries={history}
+              tiles={pieces.length}
               canIdentify={canIdentify}
               disabled={pending}
               onRepeat={(answers) => onRepeat(answers, pieces)}

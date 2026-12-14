@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { ScanBatchData, ScanTileData } from "../../src/lib/scan-sheets";
-import { identifyHistory } from "../../src/lib/tile-identify-history";
+import { historyRowRepeats, identifyHistory } from "../../src/lib/tile-identify-history";
 
 /** A copy as a consumed tile reports it. Only the fields the history reads are varied; the rest are
  * the ordinary answers of an intake. */
@@ -329,5 +329,51 @@ describe("identifyHistory", () => {
       tile(`t${i}`, { item: item({ stampId: `s${i}`, createdAt: `2026-09-04T10:0${i}:00.000Z` }) })
     );
     assert.equal(identifyHistory([batch(1, tiles)], 2).length, 2);
+  });
+});
+
+describe("historyRowRepeats (#3217)", () => {
+  /** The history's rows for one loose stamp, one copy whose entry was given a component format by
+   * hand, and one piece. */
+  const rows = () => {
+    const history = identifyHistory([
+      batch(1, [
+        tile("loose", { item: item({ createdAt: "2026-09-04T10:00:00.000Z" }) }),
+        tile("described", {
+          item: item({
+            createdAt: "2026-09-04T10:01:00.000Z",
+            stamps: [{ ...item().stamps[0], formatId: "f-pair" }],
+          }),
+        }),
+        tile("cover", {
+          item: item({ conditionId: null, formatId: "f-cover", createdAt: "2026-09-04T10:02:00.000Z" }),
+        }),
+      ]),
+    ]);
+    return new Map(history.map((e) => [e.tileId, e]));
+  };
+
+  it("repeats a loose stamp onto one tile or several", () => {
+    const loose = rows().get("loose");
+    assert.ok(loose);
+    assert.equal(loose.answers.stamps.length, 0);
+    assert.equal(historyRowRepeats(loose, 1), true);
+    assert.equal(historyRowRepeats(loose, 4), true);
+  });
+
+  it("repeats a copy that carries more than its stamp onto one tile only", () => {
+    const described = rows().get("described");
+    assert.ok(described);
+    assert.equal(described.piece, false);
+    assert.equal(described.answers.stamps.length, 1);
+    assert.equal(historyRowRepeats(described, 1), true);
+    assert.equal(historyRowRepeats(described, 2), false);
+  });
+
+  it("never repeats a piece (#2401)", () => {
+    const cover = rows().get("cover");
+    assert.ok(cover);
+    assert.equal(historyRowRepeats(cover, 1), false);
+    assert.equal(historyRowRepeats(cover, 3), false);
   });
 });

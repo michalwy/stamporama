@@ -117,6 +117,23 @@ export interface IdentifyHistoryEntry {
   answers: Omit<IdentifyHistoryAnswers, "label">;
 }
 
+/**
+ * Whether a row of the history can be pressed for the tiles in hand (#757, #3217).
+ *
+ * A piece is listed and never repeated (#2401). Every other row repeats onto one tile or several,
+ * through the run — except a copy that **carries more than its stamp** (a component format given to
+ * it by hand on the copy): the run creates plain loose copies, so that one repeats through the
+ * condition step, which takes one tile. With several ticked its row is listed only, rather than
+ * repeated as less than it says.
+ */
+export function historyRowRepeats(
+  entry: { piece: boolean; answers: { stamps: readonly unknown[] } },
+  tiles: number
+): boolean {
+  if (entry.piece) return false;
+  return entry.answers.stamps.length === 0 || tiles <= 1;
+}
+
 /** A consumed tile that still has its copy is an identification; anything else is not.
  *
  * A copy deleted afterwards leaves the tile consumed with `item` null — it has neither a picture to

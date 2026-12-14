@@ -167,10 +167,11 @@ function pickedFromSelection(
 }
 
 /** Which dialog of the chain is up. `picker` picks the stamp; `condition` is the condition step, kept
- * by a correction, a piece, a repeat off the history and a set of candidates (#3216); `piece-picker`
- * is *Identify as a piece*'s picker, ticking every stamp on it (#2401); `issue-picker` browses for a
- * checklist (#1220, #1225); `issue-run` is the run itself — the stamps of a checklist over several
- * tiles, or one stamp over one tile or several (#3008, #3216). */
+ * by a correction and a piece — one tile each (#3216, #3217); `piece-picker` is *Identify as a
+ * piece*'s picker, ticking every stamp on it (#2401); `issue-picker` browses for a checklist (#1220,
+ * #1225); `issue-run` is the run itself — the stamps of a checklist over several tiles, or one stamp
+ * over one tile or several (#3008, #3216), a repeat off the history and a set of possible stamps
+ * included (#3217). */
 export type TileStep = "none" | "picker" | "piece-picker" | "condition" | "issue-picker" | "issue-run";
 
 /** The checklist a run is built on (#1225), and the issue row it was picked from. */
@@ -437,6 +438,11 @@ export function useTileIdentifyChain(input: {
     // answer is the record being repeated, and the chain resumes at the step that would have
     // followed it — with the fields filled and the ordinary confirm still to press. Which row it
     // was is the caller's to know; the chain is handed the answers and nothing else.
+    //
+    // That step is the run (#3217), *For all tiles* filled from the repeated identification — one
+    // tile or several, as a stamp picked is (#3216). Only a copy that carries more than its stamp
+    // still repeats through the condition step, and the history offers that row for one tile alone
+    // (`historyRowRepeats`).
     onRepeatIdentification: (answers, pieces) => {
       setTileIntake(pieces);
       setTileSelection({
@@ -450,11 +456,17 @@ export function useTileIdentifyChain(input: {
       // A piece is never repeated (#2401): its row in the history is listed, not offered.
       setTileIdentifyAs("loose");
       setTileCorrection(null);
-      // The stamps on the piece are part of what is repeated (#750): the next cover franked the same
-      // way is identified the way this one was, rather than as its first stamp alone.
-      setTileStamps(draftsFromAnswers(answers.stamps));
       setTileLeadPick(null);
       setError(undefined);
+      if (tileIdentifiesThroughRun({ correction: false, carriedStamps: answers.stamps.length })) {
+        setTileStamps(null);
+        setTileRunChecklist({ checklistId: null, issue: null, oneStampId: answers.stampId });
+        setTileStep("issue-run");
+        return;
+      }
+      // The stamps on the piece are part of what is repeated (#750): the next piece described the
+      // same way is identified the way this one was, rather than as its first stamp alone.
+      setTileStamps(draftsFromAnswers(answers.stamps));
       setTileStep("condition");
     },
   };
@@ -740,6 +752,22 @@ export function TileIdentifyChainDialogs({
             setTileLeadPick(null);
             setPickingSet(false);
             setError(undefined);
+            // A set goes where a stamp picked goes (#3217): the run, in one-stamp mode on the set's
+            // first stamp, the set in place of the stamp. A correction keeps the condition step.
+            if (
+              tileIdentifiesThroughRun({
+                correction: tileCorrection !== null,
+                carriedStamps: tileStamps?.length ?? 0,
+              })
+            ) {
+              setTileRunChecklist({
+                checklistId: null,
+                issue: null,
+                oneStampId: stamps[0].stampId,
+              });
+              setTileStep("issue-run");
+              return;
+            }
             setTileStep("condition");
           }}
           onClose={() => setPickingSet(false)}
@@ -1013,6 +1041,19 @@ export function TileIdentifyChainDialogs({
           checklistId={tileRunChecklist.checklistId}
           issue={tileRunChecklist.issue}
           oneStampId={tileRunChecklist.oneStampId ?? null}
+          // The stamps the tiles might be (#1651, #3217), in place of the one stamp — only on the
+          // run they were picked for, which is the one their first stamp names.
+          candidates={
+            candidates && tileRunChecklist.oneStampId === candidates[0]?.stampId
+              ? {
+                  stampIds: candidates.map((c) => c.stampId),
+                  label: pickedSetLabel(candidates),
+                }
+              : null
+          }
+          // A repeat off the history (#757, #3217): *For all tiles* opens on that identification's
+          // answers. Null on every other way in.
+          repeat={tileRunChecklist.oneStampId !== undefined ? tileRepeat : null}
           pieces={tileIntake}
           lotChoice={lotChoice}
           isPending={isPending}
@@ -1020,8 +1061,12 @@ export function TileIdentifyChainDialogs({
           onBack={() => {
             if (!isPending) {
               setError(undefined);
-              // A run of one stamp goes back to the stamp picker it came from (#3008).
+              // A run of one stamp goes back to the stamp picker (#3008) — a repeat too, which
+              // skipped it: *Back* is the collector saying this tile is **not** the same as the
+              // last (#595), so the repeat is retired and the stamp picked next arrives at the
+              // ordinary remembered defaults.
               const fromPicker = tileRunChecklist.oneStampId !== undefined;
+              setTileRepeat(null);
               setTileRunChecklist(null);
               setTileStep(fromPicker ? "picker" : "issue-picker");
             }
@@ -1045,7 +1090,8 @@ export function TileIdentifyChainDialogs({
                   ...r,
                   refresh: identifiedScope(
                     made.map((c) => c.itemId),
-                    made.map((c) => c.stampId)
+                    // …and every stamp of a set (#3217): a copy that might be one is shown under each.
+                    [...made.map((c) => c.stampId), ...(input.candidateStampIds ?? [])]
                   ),
                 };
               },

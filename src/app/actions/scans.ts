@@ -51,7 +51,11 @@ import {
   removeTileCandidate,
   returnTilesToQueue,
 } from "@/lib/scan-tiles";
-import { runStampPhotosFrom, type IssueRunIdentification } from "@/lib/issue-run";
+import {
+  runCandidateStampIdsFrom,
+  runStampPhotosFrom,
+  type IssueRunIdentification,
+} from "@/lib/issue-run";
 import { parseItemStampEntries } from "@/lib/item-stamp-entries";
 import type { ScanOwnerRef } from "@/lib/scan-sheets";
 import type { ArrivingCopy } from "@/lib/arriving-copy";
@@ -488,6 +492,8 @@ export async function identifyTilesAsChecklistStampsAction(
       })),
       // Each stamp's picture (#3212), read the same way.
       stampPhotos: runStampPhotosFrom(input.stampPhotos),
+      // And the stamps the tiles might be (#1651, #3217).
+      candidateStampIds: runCandidateStampIdsFrom(input.candidateStampIds),
     });
     return { status: "success", outcomes };
   } catch (e) {
