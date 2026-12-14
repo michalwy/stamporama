@@ -25,7 +25,7 @@ Each row shows:
   *For trade* violet — on the rows, the filters, the copy page, the Overview and the held-copies
   lines. Where you choose a disposition (adding or identifying a copy, the run, storing a lot), the
   ones you picked take their colour and the others stay grey. When you identify a piece (the
-  condition step and the run), *In collection* cannot be combined with *For sale* or *For trade*:
+  identify screen and the condition step), *In collection* cannot be combined with *For sale* or *For trade*:
   pressing one clears the other.
 - The copy's **catalog value** (see [Copy value and holdings total](#copy-value-and-holdings-total)).
 - Its **cost-basis** — what the copy actually cost you — when it came from a
@@ -1299,8 +1299,8 @@ be ticked again: it raises that entry's quantity by one rather than adding a sec
 same goes for a stamp typed into the search box beside **Browse…**, which still adds just the one.
 
 A copy added by hand starts as one stamp, and becomes a carrier when you say so here. A tile cut from
-a card scan can be identified as a carrier straight away — **Another stamp on this piece…** in the
-identification's condition step, see [Card scans](purchases.md#working-through-the-tiles). Take the
+a card scan can be identified as a carrier straight away — **Identify as a piece…** in the tile's
+dialog, see [Card scans](purchases.md#working-through-the-tiles). Take the
 list back down to one row and it is an ordinary copy of that stamp again.
 
 ### A piece has no condition
