@@ -642,12 +642,15 @@ describe("export_catalogue and one-time file links (#3107)", () => {
       assert.deepEqual(statuses, [200, 410, 410]);
     });
 
-    it("stops working when its quarter of an hour is up", async () => {
+    it("stops working when its quarter of an hour is up", async (t) => {
       const answer = await exportOf({ area: "Poland", include: ["stamps"] });
       const key = keyOf(answer.url);
       const keyHash = createHash("sha256").update(key, "utf8").digest("hex");
-      await prisma.agentFileLink.update({ where: { keyHash }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      // The clock moves past the link's time rather than the row into the past (#3144): an expired
+      // row can be swept by any test file minting a link alongside this one, and then reads 404.
+      t.mock.timers.enable({ apis: ["Date"], now: Date.now() + AGENT_FILE_LINK_TTL_MS + 1000 });
       const response = await follow(key);
+      t.mock.timers.reset();
       assert.equal(response.status, 410);
       assert.match(((await response.json()) as { error: string }).error, /expired/);
       // And it was not spent by the attempt: it is refused for its time, not marked used.
@@ -726,14 +729,20 @@ describe("export_catalogue and one-time file links (#3107)", () => {
       assert.equal((await follow(key, { "x-forwarded-for": "203.0.113.78" })).status, 200);
     });
 
-    it("sweeps links past their time when the next one is made", async () => {
+    it("sweeps links past their time when the next one is made", async (t) => {
+      // The old link runs out a minute from now, and the next one is made with the clock past that
+      // (#3144): minted already expired, the row could be swept by a test file minting a link
+      // alongside this one before this test looked at it. A minute ahead sweeps no link another
+      // test is still using: those have most of their quarter of an hour left.
       const old = await mintAgentFileLink(
         { collectionId, purpose: "catalogue_export", spec: {} },
-        new Date(Date.now() - AGENT_FILE_LINK_TTL_MS - 60_000)
+        new Date(Date.now() - AGENT_FILE_LINK_TTL_MS + 60_000)
       );
       const oldHash = createHash("sha256").update(old.key, "utf8").digest("hex");
       assert.ok(await prisma.agentFileLink.findUnique({ where: { keyHash: oldHash } }));
+      t.mock.timers.enable({ apis: ["Date"], now: old.expiresAt.getTime() + 1000 });
       await exportOf({ area: "Poland", include: ["stamps"] });
+      t.mock.timers.reset();
       assert.equal(await prisma.agentFileLink.findUnique({ where: { keyHash: oldHash } }), null);
     });
 

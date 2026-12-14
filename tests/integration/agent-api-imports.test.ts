@@ -6,6 +6,7 @@ import { createAssistantToken } from "../../src/lib/api-tokens";
 import { createAgentImport } from "../../src/lib/agent-imports";
 import { findCatalogDuplicatesForStamp, findCatalogDuplicatesForStamps } from "../../src/lib/duplicate-catalog";
 import { resetRateLimits } from "../../src/lib/rate-limit";
+import { AGENT_FILE_LINK_TTL_MS } from "../../src/lib/agent-file-link-rules";
 import { IMPORT_ABANDONED_AFTER_MS, MAX_IMPORT_BYTES, MAX_IMPORT_ROWS } from "../../src/lib/agent-api/imports";
 import { applyImportRows } from "../../src/lib/agent-api/operations/imports";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
@@ -511,10 +512,15 @@ describe("the file import (#3108)", () => {
       assert.equal(await prisma.agentImportRow.count({ where: { importId: created.importId } }), winner.body.rows);
     });
 
-    it("stops working when its time is up", async () => {
+    it("stops working when its time is up", async (t) => {
       const created = await create("colnect_ids");
-      await prisma.agentFileLink.updateMany({ where: { collectionId }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      // The clock moves past the link's time, not the link's row into the past (#3144): a row
+      // already expired is fair game for the sweep that any test file running alongside this one
+      // makes when it mints a link (`mintAgentFileLink`), and a swept row answers 404, not 410.
+      // Only `Date` is mocked, and only for the send, which refuses before anything is minted.
+      t.mock.timers.enable({ apis: ["Date"], now: Date.now() + AGENT_FILE_LINK_TTL_MS + 1000 });
       const late = await send(created.uploadUrl, fileOf([row()]));
+      t.mock.timers.reset();
       assert.equal(late.status, 410);
       assert.match(String(late.body.error), /expired/);
       assert.equal(await prisma.agentImportRow.count({ where: { importId: created.importId } }), 0);
