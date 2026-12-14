@@ -10,7 +10,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { DIALOG_MAX_HEIGHT, DIALOG_MAX_WIDTH, DialogShell } from "@/app/dialog-shell";
@@ -383,8 +382,6 @@ export function IdentifiedPieceAside({
   turning,
   runOrder,
   pairing,
-  pieceControl,
-  onOpenChange,
 }: {
   collectionId: string;
   pieces: IdentifiedPiece[];
@@ -405,21 +402,11 @@ export function IdentifiedPieceAside({
   /** The open viewer is one of a compared pair (#1641). A run showing the grid has no viewer, so
    * nothing to pair. */
   pairing?: ViewerPairing;
-  /** What is drawn under each piece of the grid (#2969) — the step's own choice for that piece, such
-   * as going into the collection rather than the way of the rest. Absent draws nothing. */
-  pieceControl?: (piece: IdentifiedPiece) => ReactNode;
-  /** Which piece of several is open in the loupe, null while the grid is shown (#2969) — so a
-   * caller can act on the piece being looked at. */
-  onOpenChange?: (tileId: string | null) => void;
 }) {
   const shown = pieces.filter((p) => p.sides.length > 0);
   const [openId, setOpenId] = useState<string | null>(null);
   const openedIndex = shown.findIndex((p) => p.tileId === openId);
   const opened = openedIndex === -1 ? null : shown[openedIndex];
-  const openedTileId = shown.length > 1 ? (opened?.tileId ?? null) : null;
-  useEffect(() => {
-    onOpenChange?.(openedTileId);
-  }, [onOpenChange, openedTileId]);
   /** The open piece's large window is up (#1442) — the arrows then belong to it: stepping to the next
    * piece underneath would swap the picture the window is working on for another. */
   const [enlarged, setEnlarged] = useState(false);
@@ -548,7 +535,6 @@ export function IdentifiedPieceAside({
       turns={new Map(pieces.map((p, i) => [p.tileId, i + 1]))}
       runOrder={runOrder}
       onOpen={setOpenId}
-      pieceControl={pieceControl}
     />
   );
 }
@@ -568,14 +554,12 @@ function IdentifiedPieceGrid({
   turns,
   runOrder,
   onOpen,
-  pieceControl,
 }: {
   collectionId: string;
   pieces: IdentifiedPiece[];
   turns: ReadonlyMap<string, number>;
   runOrder?: boolean;
   onOpen: (tileId: string) => void;
-  pieceControl?: (piece: IdentifiedPiece) => ReactNode;
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
@@ -596,9 +580,6 @@ function IdentifiedPieceGrid({
             <strong>{pieces.length} pieces</strong>, in the order you ticked them, being identified as
             one stamp. Check them against each other before you confirm — click one to look at it
             closely.
-            {pieceControl && (
-              <> Each follows the form unless you choose otherwise under it.</>
-            )}
           </>
         )}
       </p>
@@ -616,7 +597,6 @@ function IdentifiedPieceGrid({
         {pieces.map((piece) => {
           const shownSide =
             piece.sides.find((s) => s.side === (piece.side ?? "front")) ?? piece.sides[0];
-          const control = pieceControl?.(piece);
           return (
             <div key={piece.tileId} style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
             <ThumbPreview
@@ -661,7 +641,6 @@ function IdentifiedPieceGrid({
               </span>
             </button>
             </ThumbPreview>
-            {control}
             </div>
           );
         })}

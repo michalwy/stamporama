@@ -96,9 +96,10 @@ it — a copy number is never reused (#268). The collection cascades.
   in the collection, when one tile is identified as one stamp; and per row of a run. Choosing a copy
   ticks *In collection* on the new copy — since #1972, an icon beside the dispositions opening a
   picker of those copies as pictures, and the choice turns the other dispositions off. The copy to replace is checked before the copy is created
-  (identification's whole-or-nothing rule, #596) and the pair is written once it exists. With
-  several tiles identified as one stamp (#2969), each piece gets its own *Replaces* (and an *In
-  collection* for that piece alone) under its picture, one pair per piece replacing a copy.
+  (identification's whole-or-nothing rule, #596) and the pair is written once it exists. Since
+  every loose stamp is identified on the run (#3216), *Replaces* is a row's own there, one pair per
+  row, for one tile and for several; the choice under each picture that the older step gave several
+  tiles (#2969) was removed with that step's own *Replaces* (#3217).
 - **Inventory → Replacements**: the open pairs with both copies' pictures and the old copy's place,
   the recently closed ones, *Done* and *Cancel*.
 - **Review duplicates** on the same screen (#1938): the stamps held *In collection* more than once,

@@ -115,9 +115,10 @@ export function IntakeGoalHintLines({
   /** On a run row: the buttons stay out of the Tab order (#1223). */
   inRun?: boolean;
   onToCollection: () => void;
-  onReplace: (itemId: string) => void;
+  /** Pressed only where `canReplace`: a form with no *Replaces* button passes neither. */
+  onReplace?: (itemId: string) => void;
   /** Open the *Replaces* picker: more than one held copy could be replaced. */
-  onChooseReplace: () => void;
+  onChooseReplace?: () => void;
   onCompare?: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -226,7 +227,7 @@ export function IntakeGoalHintLines({
               <button
                 type="button"
                 tabIndex={tabIndex}
-                onClick={() => (action.choose ? onChooseReplace() : onReplace(action.itemId))}
+                onClick={() => (action.choose ? onChooseReplace?.() : onReplace?.(action.itemId))}
                 style={LINK}
               >
                 {action.choose || !hint.against?.itemNo
