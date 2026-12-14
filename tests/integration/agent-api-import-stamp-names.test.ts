@@ -200,6 +200,9 @@ describe("a file of stamp names (#3193)", () => {
     const partly = await stampOf("Adler");
     const cleared = await stampOf("Mermaid", { de: "Meerjungfrau" });
     const [own, foreign, both] = [await stampOf(null), await stampOf(null), await stampOf(null)];
+    // An id no stamp has: the first stamp's with its last character changed — to another one, or an
+    // id that happens to end in "x" would name the first stamp again and be refused as a repeat.
+    const nobodyId = bare.id.slice(0, -1) + (bare.id.endsWith("x") ? "y" : "x");
 
     const { preview: answer } = await previewed([
       { stampId: bare.id, name: "Eagle", names: { pl: "Orzeł" } },
@@ -210,7 +213,7 @@ describe("a file of stamp names (#3193)", () => {
       { stampId: cleared.id, clear: ["name", "de"] },
       { stampId: bare.id, name: "Twice" },
       { stampId: otherStampId, name: "Not mine" },
-      { stampId: bare.id.slice(0, -1) + "x", name: "Nobody" },
+      { stampId: nobodyId, name: "Nobody" },
       { stampNo: own.stampNo, names: { en: "Eagle" } },
       { stampNo: foreign.stampNo, names: { fr: "Aigle" } },
       { stampId: both.id, names: { pl: "Orzeł" }, clear: ["PL"] },
