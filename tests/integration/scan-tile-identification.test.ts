@@ -1768,6 +1768,27 @@ describe("identifying scan tiles into copies (#567)", () => {
     assert.equal(await prisma.item.count({ where: { collectionId } }), copiesBefore);
   });
 
+  it("refuses a stamp's picture from a tile the run identifies as another stamp (#3212)", async () => {
+    const { tileIds } = await orderWithTiles();
+    const { checklistId, stampIds } = await issueWithStamps(["Photo A", "Photo B"]);
+    const copiesBefore = await prisma.item.count({ where: { collectionId } });
+    await assert.rejects(
+      () =>
+        identifyTilesAsChecklistStamps(userId, {
+          checklistId,
+          shared: runShared(),
+          tiles: [
+            { tileId: tileIds[0], stampId: stampIds[0] },
+            { tileId: tileIds[1], stampId: stampIds[1] },
+          ],
+          // The second tile is Photo B: its front is no picture of Photo A.
+          stampPhotos: [{ stampId: stampIds[0], tileId: tileIds[1] }],
+        }),
+      (e) => e instanceof ScanValidationError && /identified as that stamp/.test(e.message)
+    );
+    assert.equal(await prisma.item.count({ where: { collectionId } }), copiesBefore);
+  });
+
   it("refuses the whole run before creating anything when any tile cannot be worked (#1220)", async () => {
     const { tileIds } = await orderWithTiles();
     const { checklistId, stampIds } = await issueWithStamps(["Only"]);

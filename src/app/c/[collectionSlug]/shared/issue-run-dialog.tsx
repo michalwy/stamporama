@@ -17,6 +17,8 @@ import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   ConfirmDialog,
+  DIALOG_MAX_HEIGHT,
+  DIALOG_MAX_WIDTH,
   DialogActions,
   DialogSecondaryButton,
   DialogShell,
@@ -54,6 +56,8 @@ import {
   firstMissingValueKey,
   mergeRunValues,
   refreshRunValues,
+  runStampPhotoAnswers,
+  runStampPhotoTiles,
   runStart,
   runTileTags,
   runValueEnter,
@@ -104,6 +108,9 @@ import {
 } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { catalogValueSubjectKey } from "@/lib/intake-catalog-value";
 import { HeldCopiesCompareDialog } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/held-copies-compare-dialog";
+import { HeldCopyThumbs } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/held-copy-thumbs";
+import { useStampPhotos } from "@/app/c/[collectionSlug]/stamps/use-stamps-query";
+import { effectiveStampPhotoChoice } from "@/lib/tile-stamp-photo";
 import { compareLocation, entriesAsSummaries } from "@/lib/held-copies";
 import { buildLocationPath } from "@/lib/location-path";
 import { IntakeHoldingsLine } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-holdings-line";
@@ -134,6 +141,8 @@ import { CertificateStatusChip, ConditionChip } from "./dictionary-chip";
 import { NumericInput } from "./numeric-input";
 import { StampDetailLine, StampTitle } from "./issue-view";
 import { StampFormDialog } from "./stamp-form-dialog";
+import { TileStampPhotoField, pieceFrontPhotoId } from "./tile-stamp-photo-field";
+import { useEditPickedStamp } from "./use-edit-picked-stamp";
 import { Tooltip } from "./tooltip";
 import { useAreaVendorMaps } from "./use-area-vendor-maps";
 import { useInvalidateStampsAndIssues } from "./use-invalidate-stamps-and-issues";
@@ -240,6 +249,14 @@ const SECTION_HEADING: React.CSSProperties = {
   fontSize: "0.8125rem",
   fontWeight: 600,
   color: "var(--color-text-secondary)",
+};
+
+/** A section heading with its one action at the far end — *Edit stamp…* beside the stamp (#3212). */
+const HEADING_ROW: React.CSSProperties = {
+  display: "flex",
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  gap: "0.75rem",
 };
 
 const MUTED: React.CSSProperties = {
@@ -1099,6 +1116,104 @@ export function IssueRunDialog({
     });
   }
 
+  /** The row whose held copies are open beside its tile (#1583) — the single tile's comparison
+   * (#1207), reached from the run's held line. */
+  const [comparingId, setComparingId] = useState<string | null>(null);
+  /** The held copy the comparison opens on, when a thumbnail opened it (#3212) — null for the list. */
+  const [comparingFocus, setComparingFocus] = useState<string | null>(null);
+  const comparingIndex = comparingId
+    ? inRun.findIndex((p) => p.tileId === comparingId)
+    : -1;
+  const comparingStampId =
+    comparingIndex >= 0 ? assignments[comparingIndex].stampId : null;
+
+  // ── The stamp in hand: its editor, its held copies, its picture (#3212) ───────────────────────
+  /** The stamp the right column's tools act on: the run's one stamp, or the tile in hand's. */
+  const stampInHand = oneStampId ?? activeAssignment?.stampId ?? null;
+  // *Edit stamp…* (#3112's editor, beside the stamp): a save re-reads the members through the shared
+  // invalidation — chips, names and pictures redraw — and the run's catalogue values, which the
+  // editor can change. Nothing typed in the run is touched.
+  const editStamp = useEditPickedStamp({
+    collectionId,
+    stampId: stampInHand,
+    disabled: isPending || savingPrices,
+    onSaved: () => {
+      void runChecklist.refetch();
+      rereadValues();
+    },
+  });
+  // The stamp's picture (#1340, answered per stamp in a run): the collector's own answers, each held
+  // against the stamp it was given for. A stamp nobody touched keeps its default — on when it has no
+  // photo — which is the write's auto-seed.
+  const [stampPhotoChoices, setStampPhotoChoices] = useState<
+    ReadonlyMap<string, { on: boolean; tileId: string }>
+  >(new Map());
+  const { data: stampInHandPhotos } = useStampPhotos(collectionId, stampInHand);
+  const stampPhotoTilesOf = (stampId: string) =>
+    runStampPhotoTiles(stampId, assignments, resolved, (tileId) => {
+      const piece = inRun.find((p) => p.tileId === tileId);
+      return piece ? pieceFrontPhotoId(piece) !== null : false;
+    });
+  /** The tiles whose front the stamp in hand can take — singles of that stamp with a front. */
+  const photoTiles = stampInHand ? stampPhotoTilesOf(stampInHand) : [];
+  const stampPhoto = (() => {
+    if (!stampInHand || photoTiles.length === 0) return null;
+    const own = stampPhotoChoices.get(stampInHand);
+    // An answer whose tile is no longer offered: *on* goes back to the default, *off* stands.
+    const standing = !own
+      ? null
+      : photoTiles.includes(own.tileId)
+        ? own
+        : own.on
+          ? null
+          : { on: false, tileId: photoTiles[0] };
+    return effectiveStampPhotoChoice({
+      stampId: stampInHand,
+      choice: standing ? { stampId: stampInHand, ...standing } : null,
+      stampPhotoCount: stampInHandPhotos?.length,
+      defaultTileId: photoTiles[0],
+    });
+  })();
+  /** Under the stamp in hand: the copies held of it, to look at, and whether a tile's front becomes
+   * its photo — what the single tile's step shows beside the stamp (#1621, #1340). */
+  const stampTools =
+    stampInHand && active ? (
+      <>
+        <HeldCopyThumbs
+          // Per stamp, so another tile's stamp starts from its own read.
+          key={stampInHand}
+          collectionId={collectionId}
+          stampId={stampInHand}
+          conditions={conditions}
+          certificateStatuses={certificateStatuses}
+          // A run's tiles are not identified yet, so none has a copy of its own to leave out.
+          excludeItemId={null}
+          onOpen={(itemId) => {
+            setComparingFocus(itemId);
+            setComparingId(active.tileId);
+          }}
+        />
+        <TileStampPhotoField
+          collectionId={collectionId}
+          // The tiles that can give the picture; with none, the stamp's own tiles, so the field can
+          // say why it offers nothing.
+          pieces={inRun.filter((p, i) =>
+            photoTiles.length > 0
+              ? photoTiles.includes(p.tileId)
+              : assignments[i].stampId === stampInHand,
+          )}
+          stampPhotos={stampInHandPhotos}
+          offered={photoTiles.length > 0}
+          on={stampPhoto?.on}
+          tileId={stampPhoto?.tileId ?? ""}
+          disabled={isPending}
+          onChange={(next) =>
+            setStampPhotoChoices((prev) => new Map(prev).set(stampInHand, next))
+          }
+        />
+      </>
+    ) : null;
+
   async function submit(typed: ReadonlyMap<string, string> = typedPrices) {
     // The prices go **first** and on their own (#593's rule): a figure read off the paper catalogue
     // must not be dropped in silence, so a failed write stops here and nothing is created. A retry
@@ -1149,6 +1264,7 @@ export function IssueRunDialog({
         tags: tagsOf(inRun[i]),
         replacesItemId: replacesOf(a.tileId, a.stampId),
       })),
+      stampPhotos: runStampPhotoAnswers(stampPhotoChoices, assignments, stampPhotoTilesOf),
     });
   }
 
@@ -1276,15 +1392,6 @@ export function IssueRunDialog({
     );
   };
 
-  /** The row whose held copies are open beside its tile (#1583) — the single tile's comparison
-   * (#1207), reached from the run's held line. */
-  const [comparingId, setComparingId] = useState<string | null>(null);
-  const comparingIndex = comparingId
-    ? inRun.findIndex((p) => p.tileId === comparingId)
-    : -1;
-  const comparingStampId =
-    comparingIndex >= 0 ? assignments[comparingIndex].stampId : null;
-
   /** The row whose pictures are open enlarged side by side (#1920), by tile so a row taken out or
    * re-pointed meanwhile is still the one shown — read from the run as it stands, so a new stamp or
    * tile on the row is what the overlay shows. */
@@ -1374,9 +1481,10 @@ export function IssueRunDialog({
         // Wider since #1229, so a run row holds its value field on the same line as the rest, and
         // again since #1583, so its held line and disposition chips fit on the line below it, and
         // since #1584, so a variant nested in the stamp list keeps its chips and price on one line,
-        // and since #1920 by the run rows' second picture.
-        maxWidth="min(98vw, 142rem)"
-        height="92vh"
+        // and since #1920 by the run rows' second picture. The window's own size since #3212, as the
+        // tile dialog takes it (#1598): the picture gets whatever the two columns beside it leave.
+        maxWidth={DIALOG_MAX_WIDTH}
+        height={DIALOG_MAX_HEIGHT}
         // A stamp being created over this dialog owns Escape, as the picker hands it over — and so
         // does the missing-values question, whose Escape is *Go back*.
         dismissable={!addingStamp && !askingMissing}
@@ -2319,7 +2427,10 @@ export function IssueRunDialog({
                       return photo ? photoThumbUrl(collectionId, photo.id) : null;
                     })()}
                     loading={membersLoading}
-                  />
+                    action={editStamp.button}
+                  >
+                    {stampTools}
+                  </OneStampSection>
                 ) : (
                 <section
                   style={{
@@ -2328,9 +2439,12 @@ export function IssueRunDialog({
                     gap: "0.375rem",
                   }}
                 >
-                  <h3 style={SECTION_HEADING}>
-                    #{activeIndex + 1} — its stamp
-                  </h3>
+                  <div style={HEADING_ROW}>
+                    <h3 style={SECTION_HEADING}>
+                      #{activeIndex + 1} — its stamp
+                    </h3>
+                    {editStamp.button}
+                  </div>
                   {activeAssignment.corrected && (
                     <div>
                       <button
@@ -2344,6 +2458,7 @@ export function IssueRunDialog({
                       </button>
                     </div>
                   )}
+                  {stampTools}
                   {(anyPerforation || watermarks.length > 0) && (
                     <MeasuredNarrowing
                       gauge={gauge}
@@ -2799,12 +2914,18 @@ export function IssueRunDialog({
                   itemId,
                 ),
             }}
-            onClose={() => setComparingId(null)}
+            focusItemId={comparingFocus}
+            onClose={() => {
+              setComparingId(null);
+              setComparingFocus(null);
+            }}
           />,
           document.body,
         )}
       {/* An umbrella row's *Full grid…* (#2161) — the grid portals itself out of the panel. */}
       {fullGrid.dialog}
+      {/* The stamp in hand's editor (#3212) — portalled to the body by its own hook. */}
+      {editStamp.dialog}
     </>
   );
 }
@@ -2826,6 +2947,8 @@ function OneStampSection({
   named,
   photoUrl,
   loading,
+  action,
+  children,
 }: {
   named: {
     stampId: string;
@@ -2834,10 +2957,17 @@ function OneStampSection({
   } | null;
   photoUrl: string | null;
   loading: boolean;
+  /** *Edit stamp…*, at the heading's end (#3212). */
+  action?: React.ReactNode;
+  /** The stamp's tools, under its card (#3212): the copies held of it and its photo choice. */
+  children?: React.ReactNode;
 }) {
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
-      <h3 style={SECTION_HEADING}>The stamp</h3>
+      <div style={HEADING_ROW}>
+        <h3 style={SECTION_HEADING}>The stamp</h3>
+        {action}
+      </div>
       {loading && !named ? (
         <p style={MUTED}>Loading the stamp…</p>
       ) : (
@@ -2870,6 +3000,7 @@ function OneStampSection({
         </div>
       )}
       <p style={MUTED}>Every tile of the run is this stamp.</p>
+      {children}
     </section>
   );
 }

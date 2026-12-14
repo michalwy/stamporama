@@ -577,6 +577,81 @@ export interface IssueRunIdentification {
   shared: RunCopyDetails;
   /** The run, in the order the tiles were ticked — the order the copies are created and numbered in. */
   tiles: readonly IssueRunTile[];
+  /**
+   * Whether a stamp of the run takes a tile's picture, and whose (#3212) — #1340's answer, given
+   * **per stamp** since a run can hold several. A stamp left out is #149's auto-seed: its first
+   * tile's front, and only when the stamp has no photo at all. Absent is every stamp left out.
+   */
+  stampPhotos?: readonly RunStampPhoto[] | null;
+}
+
+// ── The stamp's photo (#3212) ────────────────────────────────────────────────────────────────────
+
+/** One stamp's answer to *use a tile's front as the stamp's photo* in a run (#3212). */
+export interface RunStampPhoto {
+  stampId: string;
+  /**
+   * A tile of the run identified as this stamp — its front becomes the stamp's main picture,
+   * replacing the one it has — or null, which gives the stamp nothing even when it has no photo.
+   */
+  tileId: string | null;
+}
+
+/**
+ * The tiles of a run whose front can become `stampId`'s photo, in the run's order (#3212): the tiles
+ * identified as that stamp, as a single in the default format (#346 — a pair's or a block's picture
+ * misrepresents the stamp), that have a front. A run tile carries one stamp, so #2370 never arises.
+ */
+export function runStampPhotoTiles(
+  stampId: string,
+  assignments: readonly RunAssignment[],
+  resolved: readonly RunCopyDetails[],
+  hasFront: (tileId: string) => boolean
+): string[] {
+  return assignments.flatMap((a, i) =>
+    a.stampId === stampId && !resolved[i]?.formatId && hasFront(a.tileId) ? [a.tileId] : []
+  );
+}
+
+/**
+ * What the run sends as {@link IssueRunIdentification.stampPhotos} (#3212): the collector's own
+ * answers, each for as long as it still stands.
+ *
+ * A stamp nobody touched is left out — the write's auto-seed *is* that default (`tile-stamp-photo`).
+ * *Off* stands while the stamp is in the run. *On* stands while its tile is still one the stamp is
+ * offered (`offeredTiles`, {@link runStampPhotoTiles}); a tile since taken out, given another stamp
+ * or a format takes the answer with it, and the stamp is back to its default rather than sent to be
+ * refused.
+ */
+export function runStampPhotoAnswers(
+  choices: ReadonlyMap<string, { on: boolean; tileId: string }>,
+  assignments: readonly RunAssignment[],
+  offeredTiles: (stampId: string) => readonly string[]
+): RunStampPhoto[] {
+  const inRun = new Set(assignments.flatMap((a) => (a.stampId ? [a.stampId] : [])));
+  const out: RunStampPhoto[] = [];
+  for (const [stampId, choice] of choices) {
+    if (!inRun.has(stampId)) continue;
+    if (!choice.on) out.push({ stampId, tileId: null });
+    else if (offeredTiles(stampId).includes(choice.tileId)) out.push({ stampId, tileId: choice.tileId });
+  }
+  return out;
+}
+
+/**
+ * {@link IssueRunIdentification.stampPhotos} read off a JSON argument, which is no more trusted than
+ * a form field: the well-formed entries, and nothing for a value of any other shape — a stamp with
+ * no answer is the auto-seed, which is what an unreadable answer should fall back to.
+ */
+export function runStampPhotosFrom(value: unknown): RunStampPhoto[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown): RunStampPhoto[] => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const { stampId, tileId } = entry as { stampId?: unknown; tileId?: unknown };
+    if (typeof stampId !== "string" || !stampId) return [];
+    if (tileId === null) return [{ stampId, tileId: null }];
+    return typeof tileId === "string" && tileId ? [{ stampId, tileId }] : [];
+  });
 }
 
 // ── Catalogue values ─────────────────────────────────────────────────────────────────────────────

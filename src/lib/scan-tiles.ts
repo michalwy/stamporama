@@ -34,6 +34,7 @@ import { OWN_WAY_DISPOSITION, ownWaysConflict, type TileOwnWay } from "./tile-ow
 import {
   resolveRunCopyDetails,
   type IssueRunIdentification,
+  type RunStampPhoto,
   type RunCopyDetails,
 } from "./issue-run";
 
@@ -589,6 +590,8 @@ export async function identifyTilesAsChecklistStamps(
     }
   }
   await assertRunAnswersExist(collectionId, answers);
+  // Each stamp's picture (#3212), checked before the first copy exists as #1340's one answer is.
+  const stampPhotos = chosenRunStampPhotos(tiles, input.tiles, answers, input.stampPhotos ?? []);
   // The copies the rows replace (#1937), each row its own — refused before the first copy exists.
   await assertReplaceable(
     collectionId,
@@ -639,8 +642,16 @@ export async function identifyTilesAsChecklistStamps(
     ]);
     // Each copy gets **its own** tile's pictures — #596's rule, unchanged.
     await consumeTile(tile.id, copy.itemId);
-    await seedStampImage(ownerId, copy.itemId);
+    // #149's auto-seed, unless the collector answered for this stamp (#3212).
+    if (!stampPhotos.has(input.tiles[i].stampId as string)) {
+      await seedStampImage(ownerId, copy.itemId);
+    }
     outcomes.push(copy);
+  }
+  // The collector's own answers (#3212), once every copy exists: each chosen tile's front — the same
+  // row, now on its copy — becomes its stamp's picture.
+  for (const photoId of stampPhotos.values()) {
+    if (photoId) await giveStampTilePhoto(ownerId, photoId);
   }
   await recordReplacements(
     collectionId,
@@ -1267,6 +1278,51 @@ function chosenStampPhoto(
   const front = tile.photos.find((p) => p.role === "front");
   if (!front) throw new ScanValidationError("That tile has no front picture to give the stamp.");
   return front.id;
+}
+
+/**
+ * A run's answers to *use a tile's front as the stamp's photo* (#3212), checked before anything is
+ * written: by stamp, the front photo that becomes its picture, or null for *give it nothing*. A
+ * stamp absent from the map is left to the auto-seed.
+ *
+ * {@link chosenStampPhoto}'s rules, per stamp — the tile is one of the run's, a single in the default
+ * format, and has a front — plus the two a run adds: the stamp is one the run identifies, and the
+ * tile is identified **as that stamp**, since a run holds several and a tile's picture is a picture
+ * of its own stamp only.
+ */
+function chosenRunStampPhotos(
+  tiles: readonly { id: string; photos: readonly { id: string; role: string | null }[] }[],
+  runTiles: readonly { tileId: string; stampId: string | null }[],
+  answers: readonly { formatId: string }[],
+  stampPhotos: readonly RunStampPhoto[]
+): Map<string, string | null> {
+  const chosen = new Map<string, string | null>();
+  for (const { stampId, tileId } of stampPhotos) {
+    if (chosen.has(stampId)) {
+      throw new ScanValidationError("The stamp's picture was answered twice for one stamp.");
+    }
+    if (!runTiles.some((t) => t.stampId === stampId)) {
+      throw new ScanValidationError("The stamp's picture was answered for a stamp this run does not identify.");
+    }
+    if (tileId === null) {
+      chosen.set(stampId, null);
+      continue;
+    }
+    const index = runTiles.findIndex((t) => t.tileId === tileId);
+    if (index >= 0 && runTiles[index].stampId !== stampId) {
+      throw new ScanValidationError(
+        "The stamp's picture has to come from a tile identified as that stamp."
+      );
+    }
+    chosen.set(
+      stampId,
+      chosenStampPhoto(tiles, tileId, {
+        formatId: index >= 0 ? answers[index].formatId || null : null,
+        stampCount: 1,
+      })
+    );
+  }
+  return chosen;
 }
 
 /** The stamps a list of entries describes, summed as `Item.stampCount` sums them (ADR-0044 §4). */

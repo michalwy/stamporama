@@ -20,6 +20,9 @@ import {
   runBlockers,
   runChoices,
   runPriceSubjects,
+  runStampPhotoAnswers,
+  runStampPhotoTiles,
+  runStampPhotosFrom,
   runStart,
   runTileTags,
   runValueEnter,
@@ -838,5 +841,95 @@ describe("reading a run's values (#2260)", () => {
     cache = mergeRunValues(cache, 0, [subject("A")], { trees: {}, rows: [{ ...subject("A"), amount: "1" }], catalogs: [] }, (c) => c.id);
     assert.equal(cache.rows.get("A|mnh|")?.amount, "1");
     assert.equal(cache.fresh.size, 0);
+  });
+});
+
+// A stamp's photo answered in a run (#3212): #1340's choice, per stamp.
+describe("the stamp's photo in a run (#3212)", () => {
+  const details = (formatId = ""): RunCopyDetails => ({
+    conditionId: "used",
+    certificateStatusId: "",
+    formatId,
+    lotId: "",
+    location: { locationId: "", locationRef: "" },
+    disposition: { inCollection: false, forSale: false, forTrade: false },
+  });
+  const assigned = (tileId: string, stampId: string | null) => ({ tileId, stampId, corrected: false });
+  const run = [assigned("t1", "A"), assigned("t2", "A"), assigned("t3", "B"), assigned("t4", null)];
+  const resolved = [details(), details("pair"), details(), details()];
+  const allFronts = () => true;
+
+  it("offers a stamp the fronts of its own tiles that are singles, in the run's order", () => {
+    assert.deepEqual(runStampPhotoTiles("A", run, resolved, allFronts), ["t1"]);
+    assert.deepEqual(
+      runStampPhotoTiles("A", run, [details(), details(), details(), details()], allFronts),
+      ["t1", "t2"]
+    );
+    assert.deepEqual(runStampPhotoTiles("B", run, resolved, allFronts), ["t3"]);
+    // A tile cut from the back alone has no front to give.
+    assert.deepEqual(runStampPhotoTiles("B", run, resolved, (t) => t !== "t3"), []);
+    assert.deepEqual(runStampPhotoTiles("C", run, resolved, allFronts), []);
+  });
+
+  it("sends only the answers the collector gave, each while it stands", () => {
+    const offered = (stampId: string) => runStampPhotoTiles(stampId, run, resolved, allFronts);
+    // Nobody touched anything: every stamp is left to the auto-seed.
+    assert.deepEqual(runStampPhotoAnswers(new Map(), run, offered), []);
+    assert.deepEqual(
+      runStampPhotoAnswers(
+        new Map([
+          ["A", { on: true, tileId: "t1" }],
+          ["B", { on: false, tileId: "t3" }],
+        ]),
+        run,
+        offered
+      ),
+      [
+        { stampId: "A", tileId: "t1" },
+        { stampId: "B", tileId: null },
+      ]
+    );
+  });
+
+  it("drops an answer whose tile left the stamp, and one for a stamp no longer in the run", () => {
+    const offered = (stampId: string) => runStampPhotoTiles(stampId, run, resolved, allFronts);
+    assert.deepEqual(
+      runStampPhotoAnswers(
+        new Map([
+          // t2 has a format now: the stamp is back to its default, not sent to be refused.
+          ["A", { on: true, tileId: "t2" }],
+          // The stamp was given to no tile in the end.
+          ["C", { on: false, tileId: "t9" }],
+        ]),
+        run,
+        offered
+      ),
+      []
+    );
+    // *Off* stands whatever became of the tile it was last pointing at.
+    assert.deepEqual(
+      runStampPhotoAnswers(new Map([["A", { on: false, tileId: "t2" }]]), run, offered),
+      [{ stampId: "A", tileId: null }]
+    );
+  });
+
+  it("reads the answers off a JSON argument, keeping only the well-formed ones", () => {
+    assert.deepEqual(runStampPhotosFrom(undefined), []);
+    assert.deepEqual(runStampPhotosFrom("A"), []);
+    assert.deepEqual(
+      runStampPhotosFrom([
+        { stampId: "A", tileId: "t1" },
+        { stampId: "B", tileId: null },
+        { stampId: "C" },
+        { stampId: 7, tileId: "t1" },
+        { stampId: "D", tileId: 3 },
+        null,
+        "x",
+      ]),
+      [
+        { stampId: "A", tileId: "t1" },
+        { stampId: "B", tileId: null },
+      ]
+    );
   });
 });
