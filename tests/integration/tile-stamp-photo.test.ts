@@ -15,7 +15,13 @@ import {
   identifyTilesAsNewCopies,
   reidentifyTileCopy,
 } from "../../src/lib/scan-tiles";
-import type { RunCopyDetails } from "../../src/lib/issue-run";
+import {
+  runCorrectionFormFields,
+  runCorrectionOf,
+  type RunCopyDetails,
+  type RunStampPhoto,
+} from "../../src/lib/issue-run";
+import { tileReidentificationFromForm } from "../../src/lib/tile-identify-form";
 import { getStorage, variantKey } from "../../src/lib/storage";
 import type { Box } from "../../src/lib/scan-boxes";
 
@@ -526,5 +532,49 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
       "the poor picture still belongs to its own copy"
     );
     assert.equal(await frontOfCopy(better), betterFront);
+  });
+
+  it("offers the same choice when an identification is corrected through the run (#584, #3218)", async () => {
+    // *Identify again* as the run submits it: its one row as the correction's own form, read as the
+    // action reads it, into the correction's one write.
+    const correct = (tileId: string, stampId: string, stampPhotos?: RunStampPhoto[]) => {
+      const answers = runCorrectionOf({
+        checklistId: null,
+        stampId,
+        shared: runShared(),
+        tiles: [{ tileId, stampId }],
+        stampPhotos,
+      });
+      assert.ok(answers);
+      const fd = new FormData();
+      for (const [name, value] of runCorrectionFormFields(answers)) fd.set(name, value);
+      const correction = tileReidentificationFromForm(fd);
+      assert.ok(correction);
+      return reidentifyTileCopy(userId, tileId, correction);
+    };
+    const { variants } = await tree("5a", "5b", "5c");
+    const [a, b, c] = variants;
+    const [held, corrected] = await tiles();
+    const heldFront = await frontOf(held);
+    const correctedFront = await frontOf(corrected);
+    await identifyTileAsNewCopy(userId, held, { stampId: b, conditionId });
+    await identifyTileAsNewCopy(userId, corrected, { stampId: a, conditionId });
+    assert.ok(await mainShows(b, heldFront));
+
+    // It was 5b after all. Nothing answered is the auto-seed, which never replaces a picture…
+    await correct(corrected, b);
+    assert.ok(await mainShows(b, heldFront));
+    // …told *no*, the stamp is given nothing, even one that has no picture at all…
+    await correct(corrected, c, [{ stampId: c, tileId: null }]);
+    assert.equal(await prisma.photo.count({ where: { stampId: c } }), 0);
+    // …another tile's picture is refused, as it always was…
+    await assert.rejects(() => correct(corrected, b, [{ stampId: b, tileId: held }]), ScanValidationError);
+    assert.ok(await mainShows(b, heldFront));
+    // …and the corrected tile's own, chosen, replaces the one 5b has.
+    await correct(corrected, b, [{ stampId: b, tileId: corrected }]);
+    assert.ok(await mainShows(b, correctedFront));
+    // Left unanswered, a stamp with no picture is seeded with the copy's front.
+    await correct(corrected, c);
+    assert.ok(await mainShows(c, correctedFront));
   });
 });

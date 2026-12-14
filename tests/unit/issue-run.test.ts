@@ -30,6 +30,8 @@ import {
   runValueEnter,
   runWords,
   runCandidateStampIdsFrom,
+  runCorrectionFormFields,
+  runCorrectionOf,
   runSharedFromRepeat,
   canTakeOutOfRun,
   tileIdentifiesThroughRun,
@@ -40,6 +42,7 @@ import {
   treeOrder,
   unfoldedRows,
   withoutAssigned,
+  type IssueRunIdentification,
   type RunCopyDetails,
   type RunMember,
   type RunRow,
@@ -1053,12 +1056,12 @@ describe("the stamp's photo in a run (#3212)", () => {
 });
 
 describe("a run of one row: one tile is the special case of several (#3216)", () => {
-  it("opens the run for a picked stamp at any tile count, and keeps the condition step for a correction and a piece", () => {
-    assert.equal(tileIdentifiesThroughRun({ correction: false, carriedStamps: 0 }), true);
-    // *Identify again* re-answers a copy, and a piece carrying several stamps is no loose stamp.
-    assert.equal(tileIdentifiesThroughRun({ correction: true, carriedStamps: 0 }), false);
-    assert.equal(tileIdentifiesThroughRun({ correction: false, carriedStamps: 2 }), false);
-    assert.equal(tileIdentifiesThroughRun({ correction: true, carriedStamps: 1 }), false);
+  it("opens the run for a picked stamp at any tile count, and keeps the condition step for a piece", () => {
+    assert.equal(tileIdentifiesThroughRun({ carriedStamps: 0 }), true);
+    // A piece carrying more than its stamp is no loose stamp. Since #3218 the rule no longer asks
+    // whether the tile is being corrected: *Identify again* is routed as an identification is.
+    assert.equal(tileIdentifiesThroughRun({ carriedStamps: 2 }), false);
+    assert.equal(tileIdentifiesThroughRun({ carriedStamps: 1 }), false);
   });
 
   it("gives the last row left no ×, at any number of tiles ticked", () => {
@@ -1225,5 +1228,205 @@ describe("a repeat and a set of possible stamps through the run (#3217)", () => 
     assert.equal(runWords(1, "Fi·PL 1384").oneStampTitle, "Identify 1 tile as Fi·PL 1384");
     assert.equal(runWords(4, "Fi·PL 1290").oneStampTitle, "Identify 4 tiles as Fi·PL 1290");
     assert.equal(runWords(2, null).oneStampTitle, "Identify 2 tiles as one stamp");
+  });
+});
+
+describe("Identify again through the run: a correction is its one row (#3218)", () => {
+  const shared: RunCopyDetails = {
+    conditionId: "mnh",
+    certificateStatusId: "cert",
+    formatId: "",
+    lotId: "",
+    location: { locationId: "box", locationRef: " A12 " },
+    disposition: { inCollection: true, forSale: false, forTrade: false },
+  };
+  const run = (over: Partial<IssueRunIdentification> = {}): IssueRunIdentification => ({
+    checklistId: null,
+    stampId: "s1",
+    shared,
+    tiles: [{ tileId: "t1", stampId: "s1" }],
+    ...over,
+  });
+  const formOf = (fields: [string, string][]) => Object.fromEntries(fields);
+
+  it("re-answers the copy with the row's answers: For all tiles, and its own where it has one", () => {
+    assert.deepEqual(runCorrectionOf(run()), {
+      stampId: "s1",
+      candidateStampIds: null,
+      conditionId: "mnh",
+      certificateStatusId: "cert",
+      locationId: "box",
+      locationRef: "A12",
+      formatId: null,
+      inCollection: true,
+      forSale: false,
+      forTrade: false,
+    });
+    const own = runCorrectionOf(
+      run({
+        tiles: [
+          {
+            tileId: "t1",
+            stampId: "s1",
+            overrides: {
+              conditionId: "used",
+              certificateStatusId: "",
+              formatId: "pair",
+              location: { locationId: "", locationRef: "" },
+              disposition: { inCollection: false, forSale: true, forTrade: true },
+            },
+          },
+        ],
+      })
+    );
+    assert.deepEqual(own, {
+      stampId: "s1",
+      candidateStampIds: null,
+      conditionId: "used",
+      // An answer emptied on the row is the collector clearing it on the copy.
+      certificateStatusId: null,
+      locationId: null,
+      locationRef: null,
+      formatId: "pair",
+      inCollection: false,
+      forSale: true,
+      forTrade: true,
+    });
+  });
+
+  it("carries a set of possible stamps, and none where the run has none", () => {
+    assert.deepEqual(runCorrectionOf(run({ candidateStampIds: ["s1", "s2"] }))?.candidateStampIds, ["s1", "s2"]);
+    // A set of one is no set, and a correction without one drops the copy's.
+    assert.equal(runCorrectionOf(run({ candidateStampIds: ["s1"] }))?.candidateStampIds, null);
+    assert.equal(runCorrectionOf(run({ candidateStampIds: null }))?.candidateStampIds, null);
+  });
+
+  it("answers the stamp's picture in the correction's three states", () => {
+    // Nobody touched it: the field is left out, which the write reads as its auto-seed.
+    assert.equal("stampPhotoTileId" in runCorrectionOf(run())!, false);
+    assert.equal(runCorrectionOf(run({ stampPhotos: [{ stampId: "s1", tileId: "t1" }] }))?.stampPhotoTileId, "t1");
+    assert.equal(runCorrectionOf(run({ stampPhotos: [{ stampId: "s1", tileId: null }] }))?.stampPhotoTileId, null);
+    // Another stamp's answer is not this copy's.
+    assert.equal("stampPhotoTileId" in runCorrectionOf(run({ stampPhotos: [{ stampId: "s9", tileId: "t1" }] }))!, false);
+  });
+
+  it("reads nothing a correction does not change: lot, faults, tags, value modifier, Replaces", () => {
+    const answers = runCorrectionOf(
+      run({
+        shared: { ...shared, lotId: "lot-2" },
+        tiles: [
+          {
+            tileId: "t1",
+            stampId: "s1",
+            faults: [{ id: "f1", name: "thin" }],
+            tags: [{ id: "g1", name: "show", color: null }],
+            replacesItemId: "copy-7",
+            valueModifier: { percent: 50, amount: null, note: null },
+          },
+        ],
+      })
+    );
+    assert.deepEqual(Object.keys(answers!).sort(), [
+      "candidateStampIds",
+      "certificateStatusId",
+      "conditionId",
+      "forSale",
+      "forTrade",
+      "formatId",
+      "inCollection",
+      "locationId",
+      "locationRef",
+      "stampId",
+    ]);
+  });
+
+  it("is no correction for anything but one stamp over one tile", () => {
+    assert.equal(runCorrectionOf(run({ checklistId: "c1", stampId: null })), null);
+    assert.equal(runCorrectionOf(run({ stampId: null })), null);
+    assert.equal(runCorrectionOf(run({ tiles: [] })), null);
+    assert.equal(
+      runCorrectionOf(run({ tiles: [{ tileId: "t1", stampId: "s1" }, { tileId: "t2", stampId: "s1" }] })),
+      null
+    );
+    // The one row left without a stamp, or given another, is not the run's stamp corrected.
+    assert.equal(runCorrectionOf(run({ tiles: [{ tileId: "t1", stampId: null }] })), null);
+    assert.equal(runCorrectionOf(run({ tiles: [{ tileId: "t1", stampId: "s2" }] })), null);
+  });
+
+  it("writes the condition step's own form: a field left out is one the action reads as empty", () => {
+    assert.deepEqual(formOf(runCorrectionFormFields(runCorrectionOf(run())!)), {
+      stampId: "s1",
+      conditionId: "mnh",
+      certificateStatusId: "cert",
+      locationId: "box",
+      locationRef: "A12",
+      inCollection: "true",
+      forSale: "false",
+      forTrade: "false",
+    });
+    assert.deepEqual(
+      formOf(
+        runCorrectionFormFields(
+          runCorrectionOf(
+            run({
+              candidateStampIds: ["s1", "s2"],
+              stampPhotos: [{ stampId: "s1", tileId: null }],
+              tiles: [{ tileId: "t1", stampId: "s1", overrides: { formatId: "pair", certificateStatusId: "" } }],
+            })
+          )!
+        )
+      ),
+      {
+        stampId: "s1",
+        candidateStampIds: '["s1","s2"]',
+        conditionId: "mnh",
+        locationId: "box",
+        locationRef: "A12",
+        formatId: "pair",
+        inCollection: "true",
+        forSale: "false",
+        forTrade: "false",
+        // Empty is *no*; a tile id is *yes, this tile's*; left out is the auto-seed.
+        stampPhotoTileId: "",
+      }
+    );
+    assert.equal(
+      formOf(runCorrectionFormFields(runCorrectionOf(run({ stampPhotos: [{ stampId: "s1", tileId: "t1" }] }))!))
+        .stampPhotoTileId,
+      "t1"
+    );
+  });
+
+  it("says the copy is changed, never created", () => {
+    const words = runWords(1, "Fi·PL 1384", null, true);
+    assert.equal(words.oneStampTitle, "Identify the tile again as Fi·PL 1384");
+    assert.equal(
+      words.oneStampIntro,
+      "The tile is already a copy. Saving changes what that copy is — Fi·PL 1384 — and creates no new one."
+    );
+    assert.equal(words.oneStampOutcome, "The copy is changed to Fi·PL 1384. No new copy is created.");
+    assert.equal(words.confirmLabel, "Save the identification");
+    assert.equal(words.sharedHeading, "For all tiles");
+    assert.equal(words.conditionMissing, "Choose a condition.");
+    for (const sentence of Object.values(words)) assert.doesNotMatch(sentence, /will be created|Identify 1 tile/);
+
+    const set = runWords(1, "Mi 123aI", "Mi 123aI or 123bI", true);
+    assert.equal(set.oneStampTitle, "Identify the tile again as one of Mi 123aI or 123bI");
+    assert.equal(
+      set.oneStampIntro,
+      "The tile is already a copy. Saving changes what that copy is — one of Mi 123aI or 123bI — and creates no new one. Which one is settled later, on the copy."
+    );
+    assert.equal(set.oneStampOutcome, "The copy is changed to one of Mi 123aI or 123bI. No new copy is created.");
+  });
+
+  it("keeps the identification's button for every other run", () => {
+    assert.equal(runWords(1, "Fi·PL 1384").confirmLabel, "Identify 1 tile");
+    assert.equal(runWords(4, null).confirmLabel, "Identify 4 tiles");
+    assert.equal(runWords(2, "Mi 85", "Mi 85 or 101").confirmLabel, "Identify 2 tiles");
+  });
+
+  it("routes a correction as an identification: the run, unless the copy carries more than its stamp", () => {
+    assert.equal(tileIdentifiesThroughRun({ carriedStamps: 0 }), true);
+    assert.equal(tileIdentifiesThroughRun({ carriedStamps: 3 }), false);
   });
 });

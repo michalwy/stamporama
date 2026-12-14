@@ -261,6 +261,16 @@ export interface IssueRunDialogProps {
    * not a default.
    */
   repeat?: RunRepeat | null;
+  /**
+   * The copy being **corrected** (#584, #3218) — *Identify again* on a tile that already became one,
+   * as the run with one row. *For all tiles* opens on what the copy is (`answers`), labelled from
+   * nowhere, and nothing is seeded from the tile's marks. What a correction does not change is not
+   * asked: no lot, no faults, no tags, no value modifier and no *Replaces…*. The copy is left out of
+   * the copies held beside the piece — it is the piece (#1207) — and every sentence says the copy is
+   * changed, never created. The caller writes through the correction's own write
+   * (`runCorrectionOf`), and passes no `lotChoice`.
+   */
+  correction?: { itemId: string; answers: RunRepeat } | null;
   /** The run, in the order the tiles were ticked. */
   pieces: IdentifiedPiece[];
   /** The lot question (#586), or absent where there is none — a card that belongs to no order. */
@@ -356,7 +366,8 @@ export function IssueRunDialog({
   oneStampId = null,
   candidates = null,
   repeat = null,
-  pieces,
+  correction = null,
+  pieces: ticked,
   lotChoice,
   isPending,
   error,
@@ -364,6 +375,15 @@ export function IssueRunDialog({
   onClose,
   onSubmit,
 }: IssueRunDialogProps) {
+  // A correction opens on what the copy is (#584, #3218), never on what was marked on the tile
+  // before it became that copy: the marks seed nothing here — no own details, no faults, no tags.
+  // Keyed on whether, not on the object the caller builds anew each render: the pieces keep their
+  // identity for as long as the tiles do.
+  const correcting = correction !== null;
+  const pieces = useMemo(
+    () => (correcting ? ticked.map((p) => ({ ...p, mark: null })) : ticked),
+    [correcting, ticked],
+  );
   const maps = useAreaVendorMaps(areas, collectionId);
   /** The checklist as the run reads it: its stamps in its own order, and the issues it covers — or,
    * for a run of one stamp (#3008), that stamp and the issues it is on, read the same way. */
@@ -673,38 +693,40 @@ export function IssueRunDialog({
 
   // ── The shared details, remembered the way the condition step remembers them ────────────────
   const lotOptions = lotChoice?.lots ?? [];
-  /** A repeat's answers (#757, #3217) as *For all tiles* opens on them — null on every other way in.
-   * Read once, as the dialog opens: the formats may not be in yet, so a repeated format stands until
-   * it can be checked, below. */
-  const [repeatedAnswers] = useState(() =>
-    repeat
-      ? runSharedFromRepeat(repeat, {
+  /** A repeat's answers (#757, #3217), or the corrected copy's own (#584, #3218), as *For all tiles*
+   * opens on them — null on every other way in. Read once, as the dialog opens: the formats may not
+   * be in yet, so such a format stands until it can be checked, below. */
+  const [openingAnswers] = useState(() => {
+    const opening = correction ? correction.answers : repeat;
+    return opening
+      ? runSharedFromRepeat(opening, {
           conditionIds: conditions.map((c) => c.id),
           certificateStatusIds: certificateStatuses.map((c) => c.id),
           formatIds: null,
           locationIds: locations.filter((l) => l.assignable).map((l) => l.id),
           lotIds: lotOptions.map((l) => l.id),
         })
-      : null,
-  );
+      : null;
+  });
   const [conditionId, setSharedConditionId] = useState(() => {
-    if (repeatedAnswers) return repeatedAnswers.conditionId;
+    if (openingAnswers) return openingAnswers.conditionId;
     const last = readLast(LS_LAST_CONDITION, collectionId);
     return conditions.some((c) => c.id === last) ? last : "";
   });
   const [certificateStatusId, setSharedCertificateStatusId] = useState(() => {
-    if (repeatedAnswers) return repeatedAnswers.certificateStatusId;
+    if (openingAnswers) return openingAnswers.certificateStatusId;
     const last = readLast(LS_LAST_CERT, collectionId);
     return certificateStatuses.some((c) => c.id === last) ? last : "";
   });
   /** Whether each shared field still holds the value it opened on (#1550) — said beside it as *last
    * used*, or *as repeated* on a repeat (#3217), as the condition step says it, until the collector
-   * changes it. An empty one is labelled neither way: it was not seeded from anywhere. */
+   * changes it. An empty one is labelled neither way: it was not seeded from anywhere — and neither
+   * is a correction's (#3218), which is what the copy is. */
   const [sharedFromLast, setSharedFromLast] = useState({
-    condition: conditionId !== "",
-    certificate: certificateStatusId !== "",
+    condition: !correction && conditionId !== "",
+    certificate: !correction && certificateStatusId !== "",
   });
-  const sharedOrigin = repeatedAnswers ? ("repeated" as const) : ("last-used" as const);
+  const sharedOrigin = openingAnswers ? ("repeated" as const) : ("last-used" as const);
   const setConditionId = (value: string) => {
     setSharedConditionId(value);
     setSharedFromLast((s) => ({ ...s, condition: false }));
@@ -714,8 +736,9 @@ export function IssueRunDialog({
     setSharedFromLast((s) => ({ ...s, certificate: false }));
   };
   // Never remembered (#573): a sticky format would mark every later single as a block. A repeat
-  // brings its own (#757) — the collector pressed a row that named it, so it was asked for.
-  const [formatId, setFormatId] = useState(repeatedAnswers?.formatId ?? "");
+  // brings its own (#757) — the collector pressed a row that named it, so it was asked for — and a
+  // correction opens on the copy's (#3218).
+  const [formatId, setFormatId] = useState(openingAnswers?.formatId ?? "");
   // A repeated format this screen does not offer — deleted since, or of a piece kind — is no
   // answer: it falls back to none, as the condition step has it. Adjusted while rendering, once the
   // dictionary is in, rather than in an effect that would draw the stale one first.
@@ -727,7 +750,7 @@ export function IssueRunDialog({
     setFormatId("");
   }
   const [location, setLocation] = useState(() => {
-    if (repeatedAnswers) return repeatedAnswers.location;
+    if (openingAnswers) return openingAnswers.location;
     const last = readLast(LS_LAST_LOCATION, collectionId);
     return {
       locationId: locations.some((l) => l.id === last && l.assignable)
@@ -737,7 +760,7 @@ export function IssueRunDialog({
     };
   });
   const [disposition, setDisposition] = useState(() => {
-    if (repeatedAnswers) return repeatedAnswers.disposition;
+    if (openingAnswers) return openingAnswers.disposition;
     const flags = new Set(
       readLast(LS_LAST_DISPOSITION, collectionId).split(",").filter(Boolean),
     );
@@ -749,7 +772,7 @@ export function IssueRunDialog({
   });
   const [lotId, setLotId] = useState(() => {
     if (!lotChoice || lotOptions.length === 0) return "";
-    if (repeatedAnswers) return repeatedAnswers.lotId;
+    if (openingAnswers) return openingAnswers.lotId;
     const last = readLast(
       LS_LAST_SCAN_LOT,
       `${collectionId}:${lotChoice.purchaseId}`,
@@ -1297,8 +1320,9 @@ export function IssueRunDialog({
           stampId={stampInHand}
           conditions={conditions}
           certificateStatuses={certificateStatuses}
-          // A run's tiles are not identified yet, so none has a copy of its own to leave out.
-          excludeItemId={null}
+          // A run's tiles are not identified yet, so none has a copy of its own to leave out —
+          // but a correction's has (#3218): the copy it re-answers is the piece on screen (#1207).
+          excludeItemId={correction?.itemId ?? null}
           onOpen={(itemId) => {
             setComparingFocus(itemId);
             setComparingId(active.tileId);
@@ -1383,8 +1407,9 @@ export function IssueRunDialog({
         overrides: overrides.get(a.tileId) ?? null,
         faults: faultsOf(inRun[i]),
         tags: tagsOf(inRun[i]),
-        // A piece that is one of several stamps replaces no copy (#1937).
-        replacesItemId: candidates ? null : replacesOf(a.tileId, a.stampId),
+        // A piece that is one of several stamps replaces no copy (#1937), and neither does a
+        // correction (#3218).
+        replacesItemId: candidates || correction ? null : replacesOf(a.tileId, a.stampId),
         valueModifier: (() => {
           const parsed = parsedModifierOf(a.tileId);
           return parsed.ok ? parsed.value : null;
@@ -1435,6 +1460,7 @@ export function IssueRunDialog({
     inRun.length,
     oneStampId ? labelOf(oneStampId) : null,
     oneStampId ? (candidates?.label ?? null) : null,
+    correction !== null,
   );
   const oneRow = inRun.length === 1;
   const summary = checklistGone
@@ -1848,7 +1874,9 @@ export function IssueRunDialog({
                   )}
                 </div>
                 {/* The run's tags (#1599): every tile takes them, and a tile can add its own or drop
-                    one of these under its own details. Empty to start — never the last run's. */}
+                    one of these under its own details. Empty to start — never the last run's. Not
+                    on a correction (#3218): the copy's tags are changed on the copy. */}
+                {!correction && (
                 <div>
                   <LabelWithError htmlFor="run-tags">
                     Tags (optional)
@@ -1862,6 +1890,7 @@ export function IssueRunDialog({
                     onChange={setSharedTags}
                   />
                 </div>
+                )}
               </FoldLine>
             </section>
 
@@ -2511,8 +2540,11 @@ export function IssueRunDialog({
                                 ? [hintFormOf(j)]
                                 : [],
                             )}
-                            // Not for a set of possible stamps (#1937, #3217).
-                            canReplace={!candidates}
+                            // Not for a set of possible stamps (#1937, #3217), nor on a
+                            // correction (#3218), which re-answers what a copy is.
+                            canReplace={!candidates && !correction}
+                            // The copy being corrected is the piece in hand (#1207).
+                            excludeItemId={correction?.itemId ?? null}
                             inCollection={d.disposition.inCollection}
                             replacesItemId={replacesOf(a.tileId, a.stampId)}
                             takenItemIds={assignments.flatMap((other, j) => {
@@ -2574,8 +2606,8 @@ export function IssueRunDialog({
                           {/* Each row its own *Replaces…* (#1937), beside the dispositions it
                               decides (#1972): choosing a copy makes *In collection* alone the row's
                               own. Not for a set of possible stamps (#3217): such a piece is not
-                              yet a copy of any one of them. */}
-                          {!candidates && (
+                              yet a copy of any one of them. Nor on a correction (#3218). */}
+                          {!candidates && !correction && (
                           <ReplacesButton
                             collectionId={collectionId}
                             stampId={a.stampId}
@@ -2838,7 +2870,9 @@ export function IssueRunDialog({
                     .filter((f) => RUN_PIECE_FIELDS.includes(f))
                     .map((field) => ownField(field, active.tileId))}
                   {/* The tile's faults and tags side by side, each half the row (#1640), as in the
-                      condition step: both are short lists of chips. */}
+                      condition step: both are short lists of chips. Not on a correction (#3218),
+                      which re-answers what the copy is: its faults and tags are changed on it. */}
+                  {!correction && (
                   <div
                     style={{
                       display: "flex",
@@ -3005,10 +3039,12 @@ export function IssueRunDialog({
                       );
                     })()}
                   </div>
+                  )}
                   {/* The tile's value modifier (#3215) — its own and nothing else, with its faults:
                       a catalogue exception read off this piece. The condition step's three fields
-                      (#2398), and what they come to under them. */}
-                  {(() => {
+                      (#2398), and what they come to under them. Asked with the faults, so not on a
+                      correction either (#3218). */}
+                  {!correction && (() => {
                     const tileId = active.tileId;
                     const draft = modifierDraftOf(tileId);
                     const parsed = parsedModifierOf(tileId);
@@ -3096,7 +3132,7 @@ export function IssueRunDialog({
               ? "Working…"
               : savingPrices
                 ? "Saving the catalog values…"
-                : `Identify ${inRun.length} ${inRun.length === 1 ? "tile" : "tiles"}`
+                : words.confirmLabel
           }
           cancelLabel="Back"
           onCancel={onBack}
@@ -3184,8 +3220,9 @@ export function IssueRunDialog({
             stampLabel={labelOf(comparingStampId) ?? ""}
             conditions={conditions}
             certificateStatuses={certificateStatuses}
-            // A run's tiles are not identified yet, so none has a copy of its own to leave out.
-            excludeItemId={null}
+            // A run's tiles are not identified yet, so none has a copy of its own to leave out —
+            // but a correction's has (#3218).
+            excludeItemId={correction?.itemId ?? null}
             pieces={[inRun[comparingIndex]]}
             // The row's answers as they stand, line by line beside the held copy's (#3012).
             pieceDetails={(() => {
@@ -3214,9 +3251,9 @@ export function IssueRunDialog({
             previews={[]}
             scanning={scanning}
             // The row's own *Replaces…*, from the comparison where the choice is made (#2883) —
-            // not for a set of possible stamps (#3217).
+            // not for a set of possible stamps (#3217), nor on a correction (#3218).
             replaces={
-              candidates
+              candidates || correction
                 ? undefined
                 : {
                     value: replacesOf(
