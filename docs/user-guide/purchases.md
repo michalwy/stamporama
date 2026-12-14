@@ -1349,9 +1349,17 @@ folded. It opens **empty**, never with the last tile's, since a modifier belongs
 comes to — *Catalog value 10.00 EUR · +200 % (Stempel Danzig) → 30.00 EUR* — before any reduction for
 faults: on a loose stamp from the figure in **Catalog value** (for a single; a multiple's value is that
 figure times its format's factor, so no line is shown), on a piece from its **Computed value**, which
-the line follows as you type. **Several tiles identified as one stamp** all take it. A run of a
-checklist and **Identify again** do not ask; change a copy's modifier in its own dialog or, on a piece,
-in its Valuation window.
+the line follows as you type. **Several tiles identified as one stamp** in this step all take it.
+
+**A run** asks per tile, never for the whole run: under a tile's *its own details*, the box **Value
+modifier — this tile's only** holds the same three fields (**Percent**, **Amount**, **Modifier
+note**), empty for every tile. A tile with a modifier says so in its row — *value modifier +200 % ·
+Stempel Danzig* — and for a single of a stamp priced in one field the line under the fields shows
+what the row's catalogue value comes to. A modifier that is none (zero, or a note alone) stops
+**Identify** on that tile, before any value or copy is saved.
+
+**Identify again** does not ask; change a copy's modifier in its own dialog or, on a piece, in its
+Valuation window.
 
 **Tags in identification.** Every identification dialog also asks for the new copy's **Tags**, beside
 *Faults* — the field the copy's own dialog has: pick a tag from your list, or type a new name and

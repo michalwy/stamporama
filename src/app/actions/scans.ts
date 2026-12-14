@@ -36,7 +36,7 @@ import {
 import { parseTileOwnAnswers, type MarkPatch } from "@/lib/tile-marks";
 import { parseTileOwnWays } from "@/lib/tile-own-way";
 import { faultEntriesFrom, parseFaultEntries } from "@/lib/fault-entry";
-import { parseValueModifierInput } from "@/lib/value-modifier";
+import { parseValueModifierInput, valueModifierFrom } from "@/lib/value-modifier";
 import { parseTagEntries, tagEntriesFrom } from "@/lib/tag-entry";
 import type { Box } from "@/lib/scan-boxes";
 import {
@@ -483,6 +483,8 @@ export async function identifyTilesAsChecklistStampsAction(
         faults: faultEntriesFrom(t.faults) ?? [],
         // And its tags (#1599), read the same way.
         tags: tagEntriesFrom(t.tags) ?? [],
+        // And its value modifier (#3215), read as the condition step's three fields are.
+        valueModifier: valueModifierFrom(t.valueModifier),
       })),
       // Each stamp's picture (#3212), read the same way.
       stampPhotos: runStampPhotosFrom(input.stampPhotos),

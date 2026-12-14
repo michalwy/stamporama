@@ -117,6 +117,13 @@ import {
 } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-catalog-values-on-file";
 import { useStampPhotos } from "@/app/c/[collectionSlug]/stamps/use-stamps-query";
 import { effectiveStampPhotoChoice } from "@/lib/tile-stamp-photo";
+import {
+  EMPTY_VALUE_MODIFIER_DRAFT,
+  parseValueModifierInput,
+  type ValueModifierDraft,
+} from "@/lib/value-modifier";
+import { modifyValue } from "@/lib/valuation";
+import { normalizeDecimalInput } from "@/lib/decimal-input";
 import { compareLocation, entriesAsSummaries } from "@/lib/held-copies";
 import { buildLocationPath } from "@/lib/location-path";
 import { IntakeHoldingsLine } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-holdings-line";
@@ -152,6 +159,11 @@ import { NumericInput } from "./numeric-input";
 import { StampDetailLine, StampTitle } from "./issue-view";
 import { StampFormDialog } from "./stamp-form-dialog";
 import { TileStampPhotoField, pieceFrontPhotoId } from "./tile-stamp-photo-field";
+import {
+  ValueModifierFields,
+  ValueModifierResult,
+  valueModifierDraftSummary,
+} from "./value-modifier-fields";
 import { useEditPickedStamp } from "./use-edit-picked-stamp";
 import { Tooltip } from "./tooltip";
 import { useAreaVendorMaps } from "./use-area-vendor-maps";
@@ -484,6 +496,25 @@ export function IssueRunDialog({
     const chosen = replaces.get(tileId);
     return chosen && chosen.stampId === stampId ? chosen.itemId : null;
   };
+  /**
+   * A tile's value modifier (#3215, the copy dialog's #2357) as typed — **the tile's own and nothing
+   * else**, as its faults are: a modifier is a catalogue exception read off one piece, so the run has
+   * no shared answer for it. Empty to start, never the last run's (#2398).
+   */
+  const [modifiers, setModifiers] = useState<
+    ReadonlyMap<string, ValueModifierDraft>
+  >(new Map());
+  /** Why a tile's modifier does not read as one — said on that tile when *Identify* is pressed. */
+  const [modifierError, setModifierError] = useState<{
+    tileId: string;
+    message: string;
+  } | null>(null);
+  const modifierDraftOf = (tileId: string) =>
+    modifiers.get(tileId) ?? EMPTY_VALUE_MODIFIER_DRAFT;
+  const parsedModifierOf = (tileId: string) => {
+    const draft = modifierDraftOf(tileId);
+    return parseValueModifierInput(draft.percent, draft.amount, draft.note);
+  };
   const { data: faultDictionary } = useCollectionFaults(collectionId);
   /** The faults a tile's copy is created with: the collector's, or the ones marked on the tile. */
   const faultsOf = (piece: IdentifiedPiece): FaultEntry[] =>
@@ -533,6 +564,12 @@ export function IssueRunDialog({
       return tag ? [{ id: tag.id, name: tag.name, color: tag.color }] : [];
     });
   const inRun = pieces.filter((p) => !removed.has(p.tileId));
+  /** The same refusal for the footer, naming the row — said only while that tile is in the run. */
+  const modifierRefusal = (() => {
+    if (!modifierError) return undefined;
+    const index = inRun.findIndex((p) => p.tileId === modifierError.tileId);
+    return index === -1 ? undefined : `#${index + 1}: ${modifierError.message}`;
+  })();
   const assignments = assignInTurn(
     inRun.map((p) => p.tileId),
     sequence,
@@ -1230,6 +1267,16 @@ export function IssueRunDialog({
     ) : null;
 
   async function submit(typed: ReadonlyMap<string, string> = typedPrices) {
+    // A tile's value modifier that does not read as one (#3215) stops the run here, on that tile,
+    // before anything is written — the condition step's own refusal (#2398).
+    for (const a of assignments) {
+      const parsed = parsedModifierOf(a.tileId);
+      if (!parsed.ok) {
+        setActiveId(a.tileId);
+        setModifierError({ tileId: a.tileId, message: parsed.message });
+        return;
+      }
+    }
     // The prices go **first** and on their own (#593's rule): a figure read off the paper catalogue
     // must not be dropped in silence, so a failed write stops here and nothing is created. A retry
     // after a later refusal writes nothing twice — the fields now prefill from what is on file.
@@ -1278,6 +1325,10 @@ export function IssueRunDialog({
         faults: faultsOf(inRun[i]),
         tags: tagsOf(inRun[i]),
         replacesItemId: replacesOf(a.tileId, a.stampId),
+        valueModifier: (() => {
+          const parsed = parsedModifierOf(a.tileId);
+          return parsed.ok ? parsed.value : null;
+        })(),
       })),
       stampPhotos: runStampPhotoAnswers(stampPhotoChoices, assignments, stampPhotoTilesOf),
     });
@@ -1898,6 +1949,11 @@ export function IssueRunDialog({
                   faultsFromMarks ||
                   tagsFromMarks;
                 const isActive = piece.tileId === active?.tileId;
+                /** The tile's value modifier as its row names it (#3215), or that it is not one. */
+                const modifierText = valueModifierDraftSummary(
+                  modifierDraftOf(a.tileId),
+                  valueFields[i]?.catalog?.currency ?? null,
+                ).text;
                 const sameAs = a.stampId
                   ? assignments
                       .filter(
@@ -1924,6 +1980,8 @@ export function IssueRunDialog({
                   tileFaults.length > 0
                     ? `${tileFaults.length} ${tileFaults.length === 1 ? "fault" : "faults"}`
                     : null,
+                  // The tile's value modifier (#3215), named so a set one is never out of sight.
+                  modifierText ? `value modifier ${modifierText}` : null,
                   fromMarks ? "marked on the tile" : null,
                 ]
                   .filter(Boolean)
@@ -2830,6 +2888,83 @@ export function IssueRunDialog({
                       );
                     })()}
                   </div>
+                  {/* The tile's value modifier (#3215) — its own and nothing else, with its faults:
+                      a catalogue exception read off this piece. The condition step's three fields
+                      (#2398), and what they come to under them. */}
+                  {(() => {
+                    const tileId = active.tileId;
+                    const draft = modifierDraftOf(tileId);
+                    const parsed = parsedModifierOf(tileId);
+                    const modifier = parsed.ok ? parsed.value : null;
+                    const refusal =
+                      modifierError?.tileId === tileId
+                        ? modifierError.message
+                        : undefined;
+                    // What it comes to, where the tile has one catalogue figure to adjust: a single
+                    // of a stamp that is no umbrella, as in the condition step.
+                    const field = valueFields[activeIndex];
+                    const typed = field?.value.amount.trim() ?? "";
+                    const figure = Number(normalizeDecimalInput(typed));
+                    const result =
+                      modifier &&
+                      field &&
+                      !onUmbrella.has(tileId) &&
+                      resolved[activeIndex].formatId === "" &&
+                      typed !== "" &&
+                      Number.isFinite(figure)
+                        ? {
+                            from: "Catalog value",
+                            fullAmount: figure.toFixed(2),
+                            amount: modifyValue(figure, modifier).toFixed(2),
+                            currency: field.catalog?.currency ?? null,
+                            modifier,
+                          }
+                        : null;
+                    const set = modifier !== null || !parsed.ok;
+                    return (
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "0.375rem",
+                          padding: "0.375rem 0.5rem",
+                          borderRadius: "0.375rem",
+                          border: `1px solid ${set ? "var(--color-accent)" : "var(--color-border)"}`,
+                          background: set
+                            ? "var(--color-accent-soft)"
+                            : "transparent",
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: "0.8125rem",
+                            color: "var(--color-text-secondary)",
+                          }}
+                        >
+                          <strong>Value modifier</strong>
+                          <span style={{ color: "var(--color-text-muted)" }}>
+                            {" "}
+                            — this tile&apos;s only
+                          </span>
+                        </div>
+                        <ValueModifierFields
+                          idPrefix={`run-value-modifier-${tileId}`}
+                          percentLabel="Percent"
+                          value={draft}
+                          onChange={(next) => {
+                            setModifiers((prev) =>
+                              new Map(prev).set(tileId, next),
+                            );
+                            setModifierError(null);
+                          }}
+                          disabled={isPending}
+                          inputStyle={INPUT_STYLE}
+                          error={refusal}
+                        />
+                        {result && <ValueModifierResult {...result} />}
+                      </div>
+                    );
+                  })()}
                   {fields
                     .filter((f) => !RUN_PIECE_FIELDS.includes(f))
                     .map((field) => ownField(field, active.tileId))}
@@ -2852,7 +2987,7 @@ export function IssueRunDialog({
           actionRef={confirmRef}
           disabled={isPending || !canConfirm}
           cancelDisabled={isPending}
-          error={priceError ?? error}
+          error={modifierRefusal ?? priceError ?? error}
           leading={
             <span
               style={{

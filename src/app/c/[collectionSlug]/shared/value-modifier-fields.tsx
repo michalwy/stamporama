@@ -83,6 +83,7 @@ export function ValueModifierFields({
   disabled,
   inputStyle,
   error,
+  percentLabel = "Value modifier",
 }: {
   idPrefix: string;
   value: ValueModifierDraft;
@@ -91,6 +92,9 @@ export function ValueModifierFields({
   inputStyle: React.CSSProperties;
   /** Why what is typed is not a modifier, beside the first label. */
   error?: string;
+  /** The first field's label — *Percent* where a heading above the fields already names the
+   *  modifier (#3215, a run tile's own details). */
+  percentLabel?: string;
 }) {
   return (
     <div style={{ display: "grid", gridTemplateColumns: "6.5rem 7.5rem 1fr", gap: "0.75rem" }}>
@@ -98,7 +102,7 @@ export function ValueModifierFields({
         <LabelWithError htmlFor={`${idPrefix}-percent`}>
           {/* The label is a block; the tooltip's default `inline-flex` wrapper would drop it (#1752). */}
           <Tooltip content={VALUE_MODIFIER_HINT} style={{ display: "flex", width: "fit-content" }}>
-            <span>Value modifier</span>
+            <span>{percentLabel}</span>
           </Tooltip>
         </LabelWithError>
         <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
