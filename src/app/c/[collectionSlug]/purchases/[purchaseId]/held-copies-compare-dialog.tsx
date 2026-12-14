@@ -122,7 +122,6 @@ export function HeldCopiesCompareDialog({
   previews,
   scanning,
   replaces,
-  pieceReplaces,
   pieceDetails = null,
   onClose,
 }: {
@@ -146,15 +145,6 @@ export function HeldCopiesCompareDialog({
   replaces?: {
     value: string | null;
     onChange: (itemId: string | null) => void;
-  };
-  /** Each piece's own *Replaces…* (#2969), when several pieces are identified as one stamp: offered
-   * for the piece open in this piece column, the step handling it as the choice under that piece. */
-  pieceReplaces?: {
-    valueOf: (tileId: string) => string | null;
-    onChange: (tileId: string, itemId: string | null) => void;
-    /** The copies the other pieces replace, by the piece's name. */
-    takenBy: (tileId: string) => ReadonlyMap<string, string>;
-    pieceName: (tileId: string) => string;
   };
   /** The piece's answers in the identification as they stand (#3012), shown line by line beside the
    * held copy's; null where the step has none to give. */
@@ -187,15 +177,13 @@ export function HeldCopiesCompareDialog({
   // the collection, or already being replaced) is not offered here either.
   const { data: replaceable } = useReplaceableCopies(
     collectionId,
-    replaces || pieceReplaces ? stampId : null,
+    replaces ? stampId : null,
     excludeItemId,
   );
   const replaceCandidate =
-    (replaces || pieceReplaces) && chosen && !isLoading && !isError
+    replaces && chosen && !isLoading && !isError
       ? (replaceable?.find((c) => c.id === chosen.id) ?? null)
       : null;
-  // The piece open in the piece column (#2969) — the one a per-piece *Replaces* is for.
-  const [openPieceId, setOpenPieceId] = useState<string | null>(null);
 
   const shownPieces = useMemo(
     () => (pieces ?? []).filter((p) => p.sides.length > 0),
@@ -282,7 +270,6 @@ export function HeldCopiesCompareDialog({
             previews={previews}
             scanning={scanning}
             pairing={pair.pairing.piece}
-            onOpenChange={pieceReplaces ? setOpenPieceId : undefined}
           />
           {pieceDetails && (
             <div style={{ gridRow: DETAILS_ROW, minWidth: 0 }}>
@@ -449,91 +436,11 @@ export function HeldCopiesCompareDialog({
             onClear={() => replaces.onChange(null)}
           />
         )}
-        {pieceReplaces && replaceCandidate && (
-          <PieceReplacesAction
-            itemNo={formatItemNo(replaceCandidate.itemNo)}
-            pieceId={openPieceId}
-            unavailable={
-              replaceCandidate.unavailable ??
-              (openPieceId
-                ? (() => {
-                    const other = pieceReplaces
-                      .takenBy(openPieceId)
-                      .get(replaceCandidate.id);
-                    return other ? `Chosen for ${other}` : null;
-                  })()
-                : null)
-            }
-            replaces={pieceReplaces}
-            candidateId={replaceCandidate.id}
-            onChosen={onClose}
-          />
-        )}
         <DialogSecondaryButton onClick={onClose}>
           Back to the identification
         </DialogSecondaryButton>
       </DialogFooter>
     </DialogShell>
-  );
-}
-
-/** Each piece's own *Replaces* for the held copy in the viewer (#2969): for the piece open in the
- * piece column — none open asks for one, since which of several pieces replaces it is the question. */
-function PieceReplacesAction({
-  itemNo,
-  pieceId,
-  unavailable,
-  replaces,
-  candidateId,
-  onChosen,
-}: {
-  itemNo: string;
-  pieceId: string | null;
-  unavailable: string | null;
-  replaces: NonNullable<Parameters<typeof HeldCopiesCompareDialog>[0]["pieceReplaces"]>;
-  candidateId: string;
-  onChosen: () => void;
-}) {
-  const note: React.CSSProperties = {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "0.375rem",
-    fontSize: "0.8125rem",
-    color: "var(--color-text-secondary)",
-  };
-  if (unavailable) return <span style={note}>{unavailable}</span>;
-  if (!pieceId) {
-    return (
-      <span style={note}>
-        <Icon name="replace" size="xs" /> Open a piece to choose which one replaces {itemNo}
-      </span>
-    );
-  }
-  const name = replaces.pieceName(pieceId);
-  if (replaces.valueOf(pieceId) === candidateId) {
-    return (
-      <>
-        <span style={note}>
-          <Icon name="replace" size="xs" /> {name} replaces {itemNo}
-        </span>
-        <DialogSecondaryButton onClick={() => replaces.onChange(pieceId, null)}>
-          Replaces nothing
-        </DialogSecondaryButton>
-      </>
-    );
-  }
-  return (
-    <DialogPrimaryButton
-      type="button"
-      onClick={() => {
-        replaces.onChange(pieceId, candidateId);
-        onChosen();
-      }}
-    >
-      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-        <Icon name="replace" size="xs" /> {name} replaces {itemNo}
-      </span>
-    </DialogPrimaryButton>
   );
 }
 
@@ -639,14 +546,12 @@ function IncomingColumn({
   previews,
   scanning,
   pairing,
-  onOpenChange,
 }: {
   collectionId: string;
   pieces?: IdentifiedPiece[];
   previews: PhotoEditorPreview[];
   scanning: ScanningSetup;
   pairing: ViewerPairing;
-  onOpenChange?: (tileId: string | null) => void;
 }) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   return (
@@ -659,7 +564,6 @@ function IncomingColumn({
             pieces={pieces}
             scanning={scanning}
             pairing={pairing}
-            onOpenChange={onOpenChange}
           />
         </div>
       ) : previews.length > 0 ? (

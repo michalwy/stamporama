@@ -57,7 +57,6 @@ import type { IdentifyHistoryAnswers } from "@/lib/tile-identify-history";
 import type { TileStampPick } from "./tile-identify-dialog";
 import type { IssueListItem } from "@/lib/issues";
 import { IssueRunDialog } from "./issue-run-dialog";
-import { parseTileOwnWays } from "@/lib/tile-own-way";
 import { runCorrectionFormFields, runCorrectionOf, tileIdentifiesThroughRun } from "@/lib/issue-run";
 
 /**
@@ -864,16 +863,9 @@ export function TileIdentifyChainDialogs({
           // A better picture of the stamp than the one it has is found here, with the piece in hand
           // (#1340) — on a correction too, which is the same dialog and the same moment.
           offerStampPhoto
-          // *Replaces…* (#1937): the piece in hand taking a held copy's place, decided where the held
-          // copies are compared. A loose stamp only, and never on a correction — so since a loose
-          // stamp is identified through the run (#3216–#3218), where *Replaces…* now is, nothing
-          // that reaches this step is offered it: a piece is not a loose stamp, and a copy carrying
-          // more than its stamp lists its stamps, which the step offers no replacement beside. The
-          // step's own *Replaces…*, and the choice per piece that several tiles had (#2969), stay
-          // in the code unreached until the owner's decision on removing them is recorded in #3217.
-          offerReplaces={
-            !tileCorrection && tileIdentifyAs === "loose" && !candidates
-          }
+          // No *Replaces…* (#1937) here: the piece in hand taking a held copy's place is a loose
+          // stamp's question, and a loose stamp is identified on the run (#3216–#3218), which asks
+          // it per row.
           // The tiles' marks (#1550) — given with the card in hand before identifying — seed the
           // condition and certificate, each labelled with where it came from. Not on a correction,
           // which opens on what the copy already is.
@@ -962,15 +954,7 @@ export function TileIdentifyChainDialogs({
                 // copy. (`shared/scans-card.tsx` states the rule the other outcomes follow.) A
                 // correction touches both for the same reason: the copy changed, and the tile's
                 // square is what says what it became.
-                else {
-                  void onIdentified();
-                  if (
-                    fd.get("replacesItemId") ||
-                    parseTileOwnWays(fd.get("tileOwnWays")).some((w) => w.replacesItemId)
-                  ) {
-                    replacementsChanged();
-                  }
-                }
+                else void onIdentified();
                 return {
                   ...r,
                   refresh: identifiedScope(

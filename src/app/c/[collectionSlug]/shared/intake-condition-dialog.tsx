@@ -71,18 +71,6 @@ import {
   type HintForm,
 } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-goal-hints";
 import { HeldCopyThumbs } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/held-copy-thumbs";
-import {
-  ReplacesButton,
-  useReplaceableCopies,
-} from "@/app/c/[collectionSlug]/inventory/replacements/replaces-field";
-import { REPLACING_DISPOSITION } from "@/lib/replacement-rules";
-import { Tooltip } from "./tooltip";
-import { formatItemNo } from "@/lib/item-number";
-import {
-  ownWaySummary,
-  tileOwnWays,
-  type PieceWay,
-} from "@/lib/tile-own-way";
 import { IntakeCatalogValueField } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-catalog-value";
 import {
   IDENTIFY_PIECE_MIN_WIDTH,
@@ -366,87 +354,6 @@ function DispositionChips({
   );
 }
 
-/** A disposition in words, for the count of what is about to exist (#2969) — *for sale*, *in
- * collection and for trade*; null when it names none. */
-function dispositionSaid(values: {
-  inCollection: boolean;
-  forSale: boolean;
-  forTrade: boolean;
-}): string | null {
-  const on = DISPOSITION_FLAGS.filter((d) => values[d.key]).map((d) =>
-    d.label.toLowerCase(),
-  );
-  return on.length === 0 ? null : on.join(" and ");
-}
-
-/**
- * The choice under one piece of several (#2969): *In collection* for this piece alone, and the same
- * *Replaces…* as a single tile's, which once chosen stands for both — a piece replacing a held copy is
- * going into the collection. Neither pressed is *As the rest*: the piece takes the form's answer.
- */
-function PieceWayControl({
-  collectionId,
-  stampId,
-  way,
-  takenBy,
-  disabled,
-  onChange,
-}: {
-  collectionId: string;
-  stampId: string;
-  way: PieceWay | null;
-  takenBy: ReadonlyMap<string, string>;
-  disabled?: boolean;
-  onChange: (way: PieceWay | null) => void;
-}) {
-  const kept = way !== null;
-  return (
-    <span
-      style={{
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: "0.25rem",
-      }}
-    >
-      {way?.kind !== "replaces" && (
-        <Tooltip
-          content={
-            kept
-              ? "This piece goes into the collection — press to let it follow the form"
-              : "This piece only into the collection; the rest follow the form"
-          }
-        >
-          <button
-            type="button"
-            aria-pressed={kept}
-            disabled={disabled}
-            onClick={() => onChange(kept ? null : { kind: "collection" })}
-            style={{
-              ...CHIP,
-              cursor: disabled ? "default" : "pointer",
-              fontWeight: kept ? 600 : 500,
-              ...dispositionToggleColors("inCollection", kept),
-            }}
-          >
-            <Icon name={kept ? "check" : "add"} size="xs" /> In collection
-          </button>
-        </Tooltip>
-      )}
-      <ReplacesButton
-        collectionId={collectionId}
-        stampId={stampId}
-        value={way?.kind === "replaces" ? way.itemId : null}
-        takenBy={takenBy}
-        disabled={disabled}
-        onChange={(itemId) =>
-          onChange(itemId ? { kind: "replaces", itemId } : { kind: "collection" })
-        }
-      />
-    </span>
-  );
-}
-
 /** "optional" after a label, small and muted (#2894), rather than "(optional)" in the label itself. */
 function OptionalNote() {
   return (
@@ -661,12 +568,6 @@ export interface IntakeConditionDialogProps {
    * `stampPhotoTileId` (`tile-stamp-photo.ts`).
    */
   offerStampPhoto?: boolean;
-  /**
-   * Offer *Replaces…* over the stamp's copies in the collection (#1937) — the scan-tile chain, when
-   * one tile is identified as one stamp. Choosing a copy ticks *In collection* and sends
-   * `replacesItemId`, recorded as a replacement pair with the new copy.
-   */
-  offerReplaces?: boolean;
   onBack: () => void;
   onClose: () => void;
   onSubmit: (formData: FormData) => void;
@@ -696,7 +597,6 @@ function IntakeConditionDialog({
   correctedCopyId,
   priceVariantsInGrid,
   offerStampPhoto,
-  offerReplaces,
   seedFromMarks,
   askFaults,
   askTags,
@@ -917,14 +817,6 @@ function IntakeConditionDialog({
       ? "last-used"
       : null,
   );
-  // The copy the piece replaces (#1937), held against the pick for the same reason: a copy of the
-  // previous stamp is never an answer about this one.
-  const [replacesItemId, setReplacesItemId] = useState<string | null>(null);
-  // The pieces of several going their own way (#2969), by tile — held against the pick for the same
-  // reason. A piece absent is *As the rest*.
-  const [pieceWays, setPieceWays] = useState<ReadonlyMap<string, PieceWay>>(
-    () => new Map(),
-  );
   const [formatSelection, setFormatSelection] = useState(selection);
   if (formatSelection !== selection) {
     setFormatSelection(selection);
@@ -932,8 +824,6 @@ function IntakeConditionDialog({
       setFormatId("");
       setFormatOrigin(null);
     }
-    setReplacesItemId(null);
-    setPieceWays(new Map());
   }
   // Fetched here rather than threaded through the purchase screen, the reason the copy dialog
   // fetches it: it is one more dictionary and the screens that need it are not the ones that have it.
@@ -1016,61 +906,7 @@ function IntakeConditionDialog({
   // is held in a ref (the derive-on-change loop in PhotoEditor never depends on it) and written
   // onto the FormData on submit; Save waits while any staged upload is still in flight.
   const singleStamp = selection.kind === "stamp";
-  // *Replaces…* (#1937): one stamp on the piece, so there is one stamp whose copies it can replace.
   const listsStamps = carriedStamps !== undefined && carriedStamps.length > 0;
-  const severalPieces = (pieces?.length ?? 0) > 1;
-  const replacing =
-    offerReplaces === true && singleStamp && !listsStamps && !severalPieces;
-  // Several pieces as one stamp (#2969): no single answer to *Replaces…*, so each piece is given its
-  // own choice under its picture — *In collection*, or replacing a held copy.
-  const perPieceWays =
-    offerReplaces === true && singleStamp && !listsStamps && severalPieces;
-  // The stamp's copies a piece can replace, for naming the chosen ones by number — the picker's own
-  // query, so it is one fetch.
-  const { data: replaceableCopies } = useReplaceableCopies(
-    collectionId,
-    perPieceWays && selection.kind === "stamp" ? selection.stampId : null,
-    null,
-  );
-  /** A piece as the grid labels it — its turn among the ticked ones and its tile on the card. */
-  const pieceName = (tileId: string) => {
-    const index = pieces?.findIndex((p) => p.tileId === tileId) ?? -1;
-    const piece = index === -1 ? undefined : pieces?.[index];
-    return piece ? `#${index + 1} · tile ${piece.position + 1}` : "another piece";
-  };
-  const setPieceWay = (tileId: string, way: PieceWay | null) =>
-    setPieceWays((prev) => {
-      const next = new Map(prev);
-      if (way) next.set(tileId, way);
-      else next.delete(tileId);
-      return next;
-    });
-  /** The held copies the other pieces replace, by the piece's name (#2969). */
-  const takenByOthers = (tileId: string) =>
-    new Map(
-      [...pieceWays].flatMap(([other, way]) =>
-        other !== tileId && way.kind === "replaces"
-          ? [[way.itemId, pieceName(other)] as const]
-          : [],
-      ),
-    );
-  const heldCopyLabel = (itemId: string) => {
-    const copy = replaceableCopies?.find((c) => c.id === itemId);
-    return copy ? formatItemNo(copy.itemNo) : "a held copy";
-  };
-  // The pieces going their own way, in the order of the pieces.
-  const ownWays = perPieceWays
-    ? tileOwnWays(
-        (pieces ?? []).map((p) => p.tileId),
-        pieceWays,
-      )
-    : [];
-  // Choosing a copy makes *In collection* alone the disposition (#1972) — from the button beside
-  // the dispositions and from the comparison alike (#2883).
-  const chooseReplaces = (itemId: string | null) => {
-    setReplacesItemId(itemId);
-    if (itemId) setDisposition({ ...REPLACING_DISPOSITION });
-  };
   // Several stamps, counted as `Item.stampCount` counts them — one stamp as a block is still one.
   const carriedStampCount = listsStamps
     ? carriedStamps.reduce((sum, line) => sum + line.entry.quantity, 0)
@@ -1299,8 +1135,6 @@ function IntakeConditionDialog({
     fd.set("inCollection", String(disposition.inCollection));
     fd.set("forSale", String(disposition.forSale));
     fd.set("forTrade", String(disposition.forTrade));
-    if (replacing && replacesItemId) fd.set("replacesItemId", replacesItemId);
-    if (ownWays.length > 0) fd.set("tileOwnWays", JSON.stringify(ownWays));
     if (photos) {
       fd.set("photoChangeSet", JSON.stringify(photoValueRef.current.changeSet));
     }
@@ -1549,11 +1383,6 @@ function IntakeConditionDialog({
   // A goal over the stamp asks for a certificate at this value: the certificate field is shown
   // outright, not folded away (this amends #3017).
   const certificateAsked = goalsAskCertificate(goalHints, hintStampId, hintForm);
-  // The hint's *Replace…* where several held copies could be replaced: the picker of the *Replaces*
-  // button itself, opened for the collector.
-  const [replacesOpenSignal, setReplacesOpenSignal] = useState<
-    number | undefined
-  >(undefined);
   const moreDetails = (
     <div style={{ marginTop: "0.75rem" }}>
       <FoldLine
@@ -1792,20 +1621,6 @@ function IntakeConditionDialog({
         collectionId={collectionId}
         pieces={pieces}
         scanning={scanning}
-        pieceControl={
-          perPieceWays && selection.kind === "stamp"
-            ? (piece) => (
-                <PieceWayControl
-                  collectionId={collectionId}
-                  stampId={selection.stampId}
-                  way={pieceWays.get(piece.tileId) ?? null}
-                  takenBy={takenByOthers(piece.tileId)}
-                  disabled={isPending}
-                  onChange={(way) => setPieceWay(piece.tileId, way)}
-                />
-              )
-            : undefined
-        }
       />
     ) : undefined;
   const columns = !pieceAside;
@@ -2111,25 +1926,6 @@ function IntakeConditionDialog({
                     >
                       <strong>{copyCount} copies</strong> will be created — one
                       per tile, each keeping its own pictures.
-                      {/* Which go their own way (#2969), said before anything is created. */}
-                      {ownWays.length > 0 && (
-                        <>
-                          {" "}
-                          <strong>
-                            {ownWaySummary(
-                              copyCount,
-                              dispositionSaid(disposition),
-                              ownWays.length,
-                              ownWays.flatMap((w) =>
-                                w.replacesItemId
-                                  ? [heldCopyLabel(w.replacesItemId)]
-                                  : [],
-                              ),
-                            )}
-                          </strong>
-                          .
-                        </>
-                      )}
                       {/* The tiles marked before identifying keep their marks (#1550); the answers below
                           apply to the rest. Said before anything is created, as the count is. */}
                       {keepersSaid.length > 0 && (
@@ -2177,18 +1973,15 @@ function IntakeConditionDialog({
                       stampId={hintStampId}
                       conditions={conditions}
                       form={hintForm}
-                      canReplace={replacing}
+                      // No *Replaces* on this step: a piece in hand that replaces a held copy is
+                      // a loose stamp's, identified on the run (#3216), which has the button.
+                      canReplace={false}
                       excludeItemId={correctedCopyId ?? null}
                       inCollection={disposition.inCollection}
-                      replacesItemId={replacing ? replacesItemId : null}
                       onToCollection={() =>
                         setDisposition((d) =>
                           toggleIdentifyDisposition(d, "inCollection", true),
                         )
-                      }
-                      onReplace={chooseReplaces}
-                      onChooseReplace={() =>
-                        setReplacesOpenSignal((n) => (n ?? 0) + 1)
                       }
                       onCompare={() => setComparing(null)}
                     />
@@ -2375,20 +2168,7 @@ function IntakeConditionDialog({
                 <div style={{ marginTop: "0.75rem" }}>
                   <LabelWithError htmlFor="">
                     Disposition
-                    {ownWays.length > 0 ? (
-                      <span
-                        style={{
-                          marginLeft: "0.375rem",
-                          fontSize: "0.75rem",
-                          fontWeight: 400,
-                          color: "var(--color-text-muted)",
-                        }}
-                      >
-                        for the pieces left as the rest
-                      </span>
-                    ) : (
-                      <OptionalNote />
-                    )}
+                    <OptionalNote />
                   </LabelWithError>
                   <div
                     style={{
@@ -2408,46 +2188,7 @@ function IntakeConditionDialog({
                         )
                       }
                     />
-                    {/* Which held copy the piece takes the place of (#1937), beside the dispositions
-                        (#1972) because choosing one decides them: a copy replacing one in the
-                        collection is going there itself, and nowhere else. */}
-                    {replacing && selection.kind === "stamp" && (
-                      <ReplacesButton
-                        collectionId={collectionId}
-                        stampId={selection.stampId}
-                        excludeItemId={correctedCopyId ?? null}
-                        value={replacesItemId}
-                        disabled={isPending}
-                        onChange={chooseReplaces}
-                        openSignal={replacesOpenSignal}
-                      />
-                    )}
                   </div>
-                  {/* The pieces going their own way (#2969), each in words, under the answer the rest
-                      take — the choice itself is made under the piece's picture. */}
-                  {ownWays.map((w) => (
-                    <div
-                      key={w.tileId}
-                      style={{
-                        marginTop: "0.375rem",
-                        fontSize: "0.75rem",
-                        color: "var(--color-text-secondary)",
-                      }}
-                    >
-                      <strong>{pieceName(w.tileId)}</strong> goes its own way: in
-                      the collection
-                      {w.replacesItemId ? (
-                        <>
-                          , replacing{" "}
-                          <strong>{heldCopyLabel(w.replacesItemId)}</strong> — it
-                          stays where it is until the pair is done on
-                          Replacements.
-                        </>
-                      ) : (
-                        "."
-                      )}
-                    </div>
-                  ))}
                 </div>
 
                 {/* The stamp's photo (#1340): beside the disposition because it is one more thing this
@@ -2557,32 +2298,6 @@ function IntakeConditionDialog({
             pieces={pieces}
             previews={photos ? photoPreviews : []}
             scanning={scanning}
-            // The same *Replaces…*, from the comparison where the choice is made (#2883).
-            replaces={
-              replacing
-                ? { value: replacesItemId, onChange: chooseReplaces }
-                : undefined
-            }
-            // Each piece its own *Replaces…* (#2969), for the piece open in the comparison.
-            pieceReplaces={
-              perPieceWays
-                ? {
-                    valueOf: (tileId) => {
-                      const way = pieceWays.get(tileId);
-                      return way?.kind === "replaces" ? way.itemId : null;
-                    },
-                    onChange: (tileId, itemId) =>
-                      setPieceWay(
-                        tileId,
-                        itemId
-                          ? { kind: "replaces", itemId }
-                          : { kind: "collection" },
-                      ),
-                    takenBy: (tileId) => takenByOthers(tileId),
-                    pieceName,
-                  }
-                : undefined
-            }
             onClose={() => setComparing(false)}
           />,
           document.body,
