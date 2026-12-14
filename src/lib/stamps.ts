@@ -2269,6 +2269,23 @@ export interface BulkQuickPriceRow {
   amounts: Record<string, string>;
   /** The area those catalogs came from, for orientation on a grid spanning several. */
   areaName: string | null;
+  /** What else is on file beside the row's primary field (#3213) — only where the read was asked
+   *  for it (`onFile`). */
+  onFile?: BulkValuesOnFile;
+}
+
+/**
+ * What is on file for one row **beside the figure its primary field holds** (#3213): the summary of
+ * the one-row read's reference panel (`otherPrices`, `previousEdition`) that a row of many has room
+ * for. The list itself stays the one-row read's.
+ */
+export interface BulkValuesOnFile {
+  /** `QuickCatalogTarget.previousEdition` for the row's primary catalogue: its newest earlier
+   *  edition's price on the same condition × certificate, at the single. */
+  previousEdition: QuickCatalogTarget["previousEdition"];
+  /** How many recorded prices the stamp has — any catalogue, edition, condition, certificate and
+   *  format — without the one the primary field itself holds: what *All values on file* lists. */
+  count: number;
 }
 
 /**
@@ -2282,7 +2299,9 @@ export interface BulkQuickPriceRow {
  *
  * The two things it does *not* carry are the one-row dialog's reference panels — every other
  * recorded price, and the shown format's derivation. A grid of thirty rows has no room for either,
- * and both are one click away on the row's own `+ CV`.
+ * and both are one click away on the row's own `+ CV`. With `onFile` it carries the **summary** of
+ * the first (#3213) — the primary catalogue's previous edition and how many values are on file —
+ * for a caller that shows a line of it per row and reads the list itself when it is opened.
  *
  * Columns are the **union** across the rows, because a komplet spans areas and a column per row's
  * area would be a grid nobody could scan; a row simply has no input under a catalog its own area
@@ -2291,7 +2310,8 @@ export interface BulkQuickPriceRow {
  */
 export async function getBulkQuickCatalogPriceContext(
   ownerId: string,
-  subjects: BulkQuickPriceSubject[]
+  subjects: BulkQuickPriceSubject[],
+  options: { onFile?: boolean } = {}
 ): Promise<{ catalogs: BulkQuickPriceCatalog[]; rows: BulkQuickPriceRow[] }> {
   if (subjects.length === 0) return { catalogs: [], rows: [] };
   const stampIds = [...new Set(subjects.map((s) => s.stampId))];
@@ -2422,7 +2442,7 @@ export async function getBulkQuickCatalogPriceContext(
     ])
   );
 
-  const rows = subjects.map((subject) => {
+  const rows: BulkQuickPriceRow[] = subjects.map((subject) => {
     const link = linkOf(subject.stampId);
     const areaId = link?.collectionAreaId ?? null;
     const applicable = areaId ? (candidatesByArea.get(areaId) ?? new Set<string>()) : new Set<string>();
@@ -2450,7 +2470,74 @@ export async function getBulkQuickCatalogPriceContext(
     };
   });
 
-  return { catalogs, rows };
+  if (!options.onFile) return { catalogs, rows };
+
+  // Every recorded price of the stamps — any edition, condition, certificate and format: the rows
+  // the one-row read lists as `otherPrices`, read once for all of them and summarized per row by
+  // that read's own rules. Newest edition first, so the first match is the latest earlier edition.
+  const onFile = await prisma.stampCatalogPrice.findMany({
+    where: { stampId: { in: stampIds } },
+    select: {
+      stampId: true,
+      catalogEditionId: true,
+      conditionId: true,
+      certificateStatusId: true,
+      formatId: true,
+      price: true,
+      mark: true,
+      currency: true,
+      catalogEdition: { select: { year: true, catalogNameId: true } },
+    },
+    orderBy: { catalogEdition: { year: "desc" } },
+  });
+  const onFileByStamp = new Map<string, typeof onFile>();
+  for (const p of onFile) {
+    const list = onFileByStamp.get(p.stampId);
+    if (list) list.push(p);
+    else onFileByStamp.set(p.stampId, [p]);
+  }
+  const editionYearOf = new Map(withEdition.map((c) => [c.catalogNameId, c.editionYear]));
+
+  return {
+    catalogs,
+    rows: rows.map((row) => {
+      const own = onFileByStamp.get(row.stampId) ?? [];
+      const primary = row.primaryCatalogNameId;
+      const editionId = primary ? editionOf.get(primary) : undefined;
+      const editionYear = primary ? editionYearOf.get(primary) : undefined;
+      // No primary catalogue: no field, so nothing of the stamp's is "in the field".
+      if (!primary || !editionId || editionYear === undefined) {
+        return { ...row, onFile: { previousEdition: null, count: own.length } };
+      }
+      const sameAxes = (p: (typeof onFile)[number]) =>
+        p.conditionId === row.conditionId &&
+        p.certificateStatusId === row.certificateStatusId &&
+        p.formatId === null;
+      const previous = own.find(
+        (p) =>
+          p.catalogEdition.catalogNameId === primary &&
+          p.catalogEditionId !== editionId &&
+          p.catalogEdition.year < editionYear &&
+          sameAxes(p)
+      );
+      // The figure the field holds is not listed under it (`splitValuesOnFile`).
+      const inField = own.filter((p) => p.catalogEditionId === editionId && sameAxes(p)).length;
+      return {
+        ...row,
+        onFile: {
+          previousEdition: previous
+            ? {
+                editionYear: previous.catalogEdition.year,
+                price: priceCellInput(previous),
+                mark: catalogPriceMarkOf(previous.mark),
+                currency: previous.currency,
+              }
+            : null,
+          count: own.length - inField,
+        },
+      };
+    }),
+  };
 }
 
 /** One catalog value to set from the quick-price editor: a raw amount for a specific catalog

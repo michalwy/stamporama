@@ -34,6 +34,11 @@ import type { CatalogPriceMark } from "@/lib/catalog-price-mark";
  *
  * The popover is an **escape layer** of its own (#1733's reason): it opens over the Set condition
  * dialog, so Escape closes it alone and the dialog needs to know nothing about it.
+ *
+ * **A row of the run shows the same line** (#3213), under its own value field. A run reads its
+ * values in one read for all its rows, which has room for the shortcut and the count but not for
+ * every stamp's list — so there `values` is null until the popover is first opened (`onOpen`), the
+ * link counts off `count` meanwhile, and the popover says it is reading.
  */
 
 export interface ValueOnFile {
@@ -126,6 +131,9 @@ function shown(v: { price: string; mark: CatalogPriceMark | null; currency: stri
 
 export function IntakeCatalogValuesOnFile({
   values,
+  count: knownCount,
+  onOpen,
+  error = null,
   previous,
   primaryCatalogNameId,
   currentEditionYear,
@@ -135,8 +143,15 @@ export function IntakeCatalogValuesOnFile({
   disabled,
   onUse,
 }: {
-  /** Every value on file for the stamp, newest edition first (the context's `otherPrices`). */
-  values: ValueOnFile[];
+  /** Every value on file for the stamp, newest edition first (the context's `otherPrices`) — or
+   * null while a caller that reads the list only once it is opened has not read it yet (#3213). */
+  values: ValueOnFile[] | null;
+  /** How many values the list will hold, for a caller whose `values` are not read yet. */
+  count?: number;
+  /** The popover is being opened — where such a caller starts its read. */
+  onOpen?: () => void;
+  /** That read failed: said in the popover in place of the list. */
+  error?: string | null;
   /** The primary catalogue's newest earlier edition on the same axes, or null. */
   previous: PreviousEditionValue | null;
   primaryCatalogNameId: string;
@@ -153,8 +168,11 @@ export function IntakeCatalogValuesOnFile({
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const { same, other } = splitValuesOnFile(values, primaryCatalogNameId);
-  const count = same.length + other.length;
+  const split = values ? splitValuesOnFile(values, primaryCatalogNameId) : null;
+  const same = split?.same ?? [];
+  const other = split?.other ?? [];
+  // Off the list once it is read; before that, off what the caller's own read counted.
+  const count = split ? same.length + other.length : (knownCount ?? 0);
   const canUse = conditionChosen && !disabled;
 
   if (!previous && count === 0) return null;
@@ -200,7 +218,10 @@ export function IntakeCatalogValuesOnFile({
           type="button"
           tabIndex={-1}
           aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            if (!open) onOpen?.();
+            setOpen((o) => !o);
+          }}
           style={LINK_BUTTON}
         >
           All values on file · {count} ▸
@@ -211,6 +232,7 @@ export function IntakeCatalogValuesOnFile({
           anchor={triggerRef}
           same={same}
           other={other}
+          status={error ? error : split ? null : "Reading the values on file…"}
           isCurrent={(v) => v.catalogNameId === primaryCatalogNameId && v.editionYear === currentEditionYear}
           currency={currency}
           subject={subject}
@@ -231,6 +253,7 @@ function ValuesOnFilePopover({
   anchor,
   same,
   other,
+  status,
   isCurrent,
   currency,
   subject,
@@ -242,6 +265,8 @@ function ValuesOnFilePopover({
   anchor: React.RefObject<HTMLButtonElement | null>;
   same: ValueOnFile[];
   other: ValueOnFile[];
+  /** In place of the list while it is not there (#3213): being read, or why it could not be. */
+  status: string | null;
   /** The primary catalogue's current edition (#3198): highlighted. */
   isCurrent: (v: ValueOnFile) => boolean;
   currency: string;
@@ -368,6 +393,11 @@ function ValuesOnFilePopover({
         </button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" }}>
+        {status && (
+          <p style={{ margin: 0, padding: "0.75rem 1rem", fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
+            {status}
+          </p>
+        )}
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8125rem" }}>
           <tbody>
             {same.length > 0 && (
