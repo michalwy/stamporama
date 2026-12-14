@@ -51,7 +51,7 @@ import {
   removeTileCandidate,
   returnTilesToQueue,
 } from "@/lib/scan-tiles";
-import type { IssueRunIdentification } from "@/lib/issue-run";
+import { runStampPhotosFrom, type IssueRunIdentification } from "@/lib/issue-run";
 import { parseItemStampEntries } from "@/lib/item-stamp-entries";
 import type { ScanOwnerRef } from "@/lib/scan-sheets";
 import type { ArrivingCopy } from "@/lib/arriving-copy";
@@ -484,6 +484,8 @@ export async function identifyTilesAsChecklistStampsAction(
         // And its tags (#1599), read the same way.
         tags: tagEntriesFrom(t.tags) ?? [],
       })),
+      // Each stamp's picture (#3212), read the same way.
+      stampPhotos: runStampPhotosFrom(input.stampPhotos),
     });
     return { status: "success", outcomes };
   } catch (e) {

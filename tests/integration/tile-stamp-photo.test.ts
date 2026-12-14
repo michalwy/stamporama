@@ -11,9 +11,11 @@ import { createPurchase } from "../../src/lib/purchases";
 import { ScanValidationError, commitCut, uploadSheet } from "../../src/lib/scan-sheets";
 import {
   identifyTileAsNewCopy,
+  identifyTilesAsChecklistStamps,
   identifyTilesAsNewCopies,
   reidentifyTileCopy,
 } from "../../src/lib/scan-tiles";
+import type { RunCopyDetails } from "../../src/lib/issue-run";
 import { getStorage, variantKey } from "../../src/lib/storage";
 import type { Box } from "../../src/lib/scan-boxes";
 
@@ -369,5 +371,119 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     assert.ok(await mainShows(b, heldFront));
     await reidentifyTileCopy(userId, corrected, { stampId: b, conditionId, stampPhotoTileId: corrected });
     assert.ok(await mainShows(b, correctedFront));
+  });
+
+  // ── The run (#3212): the same answer, given per stamp ─────────────────────────────────────────
+
+  const runShared = (over: Partial<RunCopyDetails> = {}): RunCopyDetails => ({
+    conditionId,
+    certificateStatusId: "",
+    formatId: "",
+    lotId: "",
+    location: { locationId: "", locationRef: "" },
+    disposition: { inCollection: false, forSale: false, forTrade: false },
+    ...over,
+  });
+
+  /** A bare stamp of this collection. */
+  async function stamp(name: string): Promise<string> {
+    return (await prisma.stamp.create({ data: { collectionId, name } })).id;
+  }
+
+  it("a run gives the stamp the chosen tile's front, replacing the picture it has (#3212)", async () => {
+    const stampId = await stamp("Run photo, chosen");
+    // The stamp already has a picture, from a copy identified earlier.
+    const [earlier] = await tiles();
+    const earlierFront = await frontOf(earlier);
+    await identifyTileAsNewCopy(userId, earlier, { stampId, conditionId });
+    assert.ok(await mainShows(stampId, earlierFront));
+
+    // Two tiles as that one stamp, and the collector picks the second one's front.
+    const [first, second] = await tiles();
+    const secondFront = await frontOf(second);
+    await identifyTilesAsChecklistStamps(userId, {
+      checklistId: null,
+      stampId,
+      shared: runShared(),
+      tiles: [
+        { tileId: first, stampId },
+        { tileId: second, stampId },
+      ],
+      stampPhotos: [{ stampId, tileId: second }],
+    });
+    assert.ok(await mainShows(stampId, secondFront));
+    assert.equal(await prisma.photo.count({ where: { stampId } }), 1, "replaced, not added");
+    // The tile's own picture went to its copy, as every tile's does.
+    assert.equal(await frontOfCopy(second), secondFront);
+  });
+
+  it("a run gives a stamp nothing when told so, and auto-seeds the stamps left unanswered (#3212)", async () => {
+    const refused = await stamp("Run photo, refused");
+    const unanswered = await stamp("Run photo, unanswered");
+    const [a, b] = await tiles();
+    const bFront = await frontOf(b);
+    // A checklist run would hold two stamps; two runs of one stamp pin the same two answers.
+    await identifyTilesAsChecklistStamps(userId, {
+      checklistId: null,
+      stampId: refused,
+      shared: runShared(),
+      tiles: [{ tileId: a, stampId: refused }],
+      stampPhotos: [{ stampId: refused, tileId: null }],
+    });
+    assert.equal(
+      await prisma.photo.count({ where: { stampId: refused } }),
+      0,
+      "null is the collector turning the first picture off"
+    );
+    await identifyTilesAsChecklistStamps(userId, {
+      checklistId: null,
+      stampId: unanswered,
+      shared: runShared(),
+      tiles: [{ tileId: b, stampId: unanswered }],
+    });
+    assert.ok(await mainShows(unanswered, bFront), "absent is #149's auto-seed, unchanged");
+  });
+
+  it("a run refuses a picture from outside it, from a piece with a format, or answered twice — before any copy exists (#3212)", async () => {
+    const stampId = await stamp("Run photo, refusals");
+    const other = await stamp("Run photo, another stamp");
+    const [inRun, outside] = await tiles();
+    const run = (stampPhotos: { stampId: string; tileId: string | null }[], formatOf = "") =>
+      identifyTilesAsChecklistStamps(userId, {
+        checklistId: null,
+        stampId,
+        shared: runShared({ formatId: formatOf }),
+        tiles: [{ tileId: inRun, stampId }],
+        stampPhotos,
+      });
+
+    await assert.rejects(
+      () => run([{ stampId, tileId: outside }]),
+      (e) => e instanceof ScanValidationError && /a tile being identified/.test(e.message)
+    );
+    await assert.rejects(
+      () => run([{ stampId, tileId: inRun }], formatId),
+      (e) => e instanceof ScanValidationError && /has a format/.test(e.message)
+    );
+    await assert.rejects(
+      () => run([{ stampId: other, tileId: inRun }]),
+      (e) => e instanceof ScanValidationError && /does not identify/.test(e.message)
+    );
+    await assert.rejects(
+      () =>
+        run([
+          { stampId, tileId: inRun },
+          { stampId, tileId: null },
+        ]),
+      (e) => e instanceof ScanValidationError && /twice/.test(e.message)
+    );
+    // Refused whole: the tile is still waiting and no copy was made.
+    assert.equal((await prisma.scanTile.findUniqueOrThrow({ where: { id: inRun } })).itemId, null);
+    assert.equal(await prisma.item.count({ where: { stampId } }), 0);
+
+    // And the same tile, as a single, gives the picture.
+    const front = await frontOf(inRun);
+    await run([{ stampId, tileId: inRun }]);
+    assert.ok(await mainShows(stampId, front));
   });
 });

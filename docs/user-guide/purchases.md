@@ -1772,6 +1772,12 @@ stamp list, no *Assign in turn* and no *New stamp on this checklist* — there i
 the one stamp. The count is stated before anything is created: on the bar, under the run, and on the
 confirm button.
 
+*The stamp* on the right carries the stamp's own tools, the ones the condition step has for one
+tile: **Edit stamp…** at the heading's end, **thumbnails of the copies you hold** of it — your
+collection's, then those being sorted; click one to compare it with the tile in hand — and **Stamp
+photo**, which shows the stamp's current photo beside every tile's front so you can click the one
+that should become the stamp's photo (see *A better picture for the stamp* below).
+
 Two routes still answer the **condition step** once for every tile, as before: a run identified as
 *one of several possible variants*, and **Just identified** pressed with several tiles ticked.
 
@@ -1877,6 +1883,16 @@ lot side by side, location with its ref, disposition, and certificate, format an
 **▸ More details** line as the condition step) and **the run**: every tile in turn with
 the stamp it has taken, named by its catalogue-number chips with the main catalogue's highlighted. On the right is the tile in hand again: **its stamp** — the checklist's
 stamps first, then the other stamps of its issue — and **its own details**.
+
+Above the stamp list sit the tools of **the stamp the tile in hand has taken**, and they change as you
+step along the run: **Edit stamp…** at the heading's end opens the usual *Edit stamp* dialog over that
+stamp — what you typed in the run stays, and the rows read the stamp's numbers and values again after
+**Save**; **thumbnails of the copies you already hold** of it open the comparison with the tile in
+hand; and **Stamp photo** offers the tile's front as the stamp's photo, as the condition step does
+for one tile. A tile with no stamp yet has none of the three.
+
+The window takes the whole browser window, so the picture gets everything the two columns beside it
+leave.
 
 - **When you ticked as many tiles as the checklist has stamps, the tiles take them in turn** — the
   card holds the whole set. They go in the checklist's own order — the order its issue's
@@ -2081,7 +2097,9 @@ condition step names the stamp you picked by its catalogue numbers; **Edit stamp
 end opens the same *Edit stamp* dialog as everywhere else — numbers, name, dates, prices — over that
 stamp. What you have already answered on the step stays as it was, and after **Save** the box shows
 the new numbers and the catalog value field reads the stamp again. It is there for a single stamp;
-a whole set and a piece carrying several stamps have no one stamp to edit.
+a whole set and a piece carrying several stamps have no one stamp to edit. With several tiles in one
+window, **Edit stamp…** sits beside the stamp on the right — *The stamp*, or the tile in hand's
+*its stamp* — and works the same way.
 
 It appears **only where there is a picture of that piece** — which means the scan-tile path and
 nothing else. Adding stamps by hand shows no picture at all, and deliberately does not fall back to
@@ -2166,9 +2184,13 @@ ticking it changes.
   you chose yourself, it is left alone, and so is everything above it.
 - Rest the pointer on either picture to see it enlarged, as on any other thumbnail — the choice is
   about centring, colour and the cancel, which the small squares cannot show.
-- With several tiles ticked as one stamp, every tile's front is shown. Click the one you want.
+- With several tiles ticked as one stamp, every tile's front is shown — in the window for several
+  tiles, under *The stamp* on the right. Click the one you want.
+- Identifying tiles **as the stamps of a set** asks per stamp: the section sits above the stamp list
+  and belongs to the stamp the tile in hand has taken. A stamp you never look at keeps the default —
+  its first picture when it has none, nothing otherwise.
 - A piece given a **format** (a pair, a block) is not offered, because its picture is not a picture
-  of the single stamp.
+  of the single stamp. Among several tiles, only those left as singles are shown.
 - A piece carrying **several stamps**, or filed as a **cover** or a **fragment**, has no Stamp photo
   section at all: its picture is of none of its stamps, so it never becomes any stamp's photo — not
   even the automatic first picture of a stamp that has none. Adding a second stamp, or choosing a
