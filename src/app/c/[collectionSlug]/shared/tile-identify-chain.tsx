@@ -58,6 +58,7 @@ import type { TileStampPick } from "./tile-identify-dialog";
 import type { IssueListItem } from "@/lib/issues";
 import { IssueRunDialog } from "./issue-run-dialog";
 import { parseTileOwnWays } from "@/lib/tile-own-way";
+import { tileIdentifiesThroughRun } from "@/lib/issue-run";
 
 /**
  * The chain a **scan tile** is identified through (#567): the stamp picker, then the condition step,
@@ -165,10 +166,11 @@ function pickedFromSelection(
   };
 }
 
-/** Which dialog of the chain is up. The first three are one piece's — or one stamp's for a run
- * (#596); `piece-picker` is *Identify as a piece*'s picker, ticking every stamp on it (#2401); the
- * last two are a run identified as the stamps of a checklist (#1220, #1225): the picker browsed for a
- * checklist, then the run itself. */
+/** Which dialog of the chain is up. `picker` picks the stamp; `condition` is the condition step, kept
+ * by a correction, a piece, a repeat off the history and a set of candidates (#3216); `piece-picker`
+ * is *Identify as a piece*'s picker, ticking every stamp on it (#2401); `issue-picker` browses for a
+ * checklist (#1220, #1225); `issue-run` is the run itself — the stamps of a checklist over several
+ * tiles, or one stamp over one tile or several (#3008, #3216). */
 export type TileStep = "none" | "picker" | "piece-picker" | "condition" | "issue-picker" | "issue-run";
 
 /** The checklist a run is built on (#1225), and the issue row it was picked from. */
@@ -177,9 +179,9 @@ export interface TileRunChecklist {
   checklistId: string | null;
   issue: IssueListItem | null;
   /**
-   * Several tiles identified as **one stamp** (#3008) go through the run's form rather than the
-   * condition step's single answer, so each copy can have its own details — the series view, every
-   * tile on this stamp.
+   * Tiles identified as **one stamp** — one tile or several (#3008, #3216) — go through the run's
+   * form rather than the condition step's single answer, so each copy can have its own details: the
+   * series view, every tile on this stamp, one row for one tile.
    */
   oneStampId?: string;
 }
@@ -381,13 +383,10 @@ export function useTileIdentifyChain(input: {
           chips: pick.chips,
           name: pick.name,
         });
-        // Several tiles as one stamp (#3008): the run's form, every tile on this stamp.
-        if (pieces.length > 1) {
-          setTileRunChecklist({ checklistId: null, issue: null, oneStampId: pick.stampId });
-          setTileStep("issue-run");
-          return;
-        }
-        setTileStep("condition");
+        // One tile or several as one stamp (#3008, #3216): the run's form, every tile on this
+        // stamp — one tile is a run with one row.
+        setTileRunChecklist({ checklistId: null, issue: null, oneStampId: pick.stampId });
+        setTileStep("issue-run");
         return;
       }
       setTileStep("picker");
@@ -694,10 +693,16 @@ export function TileIdentifyChainDialogs({
               ]);
             }
             setError(undefined);
-            // Several tiles as one stamp (#3008) go through the series view — its form, every tile
-            // on the stamp picked — so each copy can have its own condition and the rest. One tile,
-            // a correction and a piece carrying several stamps keep the condition step.
-            if (tileIntake.length > 1 && !tileCorrection && !(tileStamps && tileStamps.length > 0)) {
+            // A loose stamp goes through the series view — its form, every tile on the stamp
+            // picked — whether one tile is being identified or several (#3008, #3216): one tile is
+            // a run with one row. A correction and a piece carrying several stamps keep the
+            // condition step.
+            if (
+              tileIdentifiesThroughRun({
+                correction: tileCorrection !== null,
+                carriedStamps: tileStamps?.length ?? 0,
+              })
+            ) {
               setTileRunChecklist({ checklistId: null, issue: null, oneStampId: picked.stampId });
               setTileStep("issue-run");
               return;

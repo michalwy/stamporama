@@ -862,10 +862,61 @@ export function runRowValueKeys(
  * or first **ask**, when rows still have no value, since Enter can follow the last figure typed
  * where a click is a deliberate choice. With identifying not possible (a blocker, a tile without a
  * condition, a write in flight) **nothing**, as the disabled button does nothing.
+ *
+ * **A run of one row never asks** (#3216): the question is there so that a row is not overlooked,
+ * and with one row the empty field is the one Enter was pressed in — a stamp with no price would
+ * otherwise be asked about every time.
  */
-export function runValueEnter(canConfirm: boolean, rowsMissing: number): "identify" | "ask" | "nothing" {
+export function runValueEnter(
+  canConfirm: boolean,
+  rowsMissing: number,
+  rows: number
+): "identify" | "ask" | "nothing" {
   if (!canConfirm) return "nothing";
-  return rowsMissing > 0 ? "ask" : "identify";
+  return rowsMissing > 0 && rows > 1 ? "ask" : "identify";
+}
+
+/**
+ * Whether a row of the run has its × (#3216): the last row left has none — there is nothing to take
+ * out of a run of one, and *Back* is what leaves it. The rule is the last row's, at any number of
+ * tiles ticked: a run of four with three taken out has one row, and that row has no ×.
+ */
+export function canTakeOutOfRun(rows: number): boolean {
+  return rows > 1;
+}
+
+/**
+ * Whether a stamp picked for the ticked tiles opens the run (#3008, #3216) rather than the condition
+ * step — at any number of tiles, one tile being a run with one row. A correction (*Identify again*)
+ * and a piece already described as carrying several stamps keep the condition step.
+ */
+export function tileIdentifiesThroughRun(chain: { correction: boolean; carriedStamps: number }): boolean {
+  return !chain.correction && chain.carriedStamps === 0;
+}
+
+/** The run's words that follow its number of rows (#3216) — one tile reads as one tile. */
+export function runWords(rows: number, stampLabel: string | null) {
+  const one = rows === 1;
+  const stamp = stampLabel ?? "this stamp";
+  return {
+    /** The heading over the shared answers: no number for one tile. */
+    sharedHeading: one ? "For all tiles" : `For all ${rows} tiles`,
+    /** A run of one stamp, said above the shared answers. */
+    oneStampIntro: one
+      ? `The tile is ${stamp}. Give it its own details on the right where it differs.`
+      : `Every tile is ${stamp}. Give a tile its own details on the right where it differs; a tile that is another stamp is taken out of the run (×) and identified on its own.`,
+    /** The footer while a tile has no condition. */
+    conditionMissing: one
+      ? "Choose a condition."
+      : "Choose a condition — for all tiles, or on each tile still without one.",
+    /** What *Identify* is about to create, for a run of one stamp and for a checklist's. */
+    oneStampOutcome: one
+      ? `1 copy of ${stampLabel ?? "the stamp"} will be created, keeping the tile's pictures.`
+      : `${rows} copies of ${stampLabel ?? "the stamp"} will be created — one per tile, each keeping its own pictures.`,
+    checklistOutcome: one
+      ? "1 copy will be created, keeping the tile's pictures."
+      : `${rows} copies will be created — one per tile, each of its own stamp and keeping its own pictures.`,
+  };
 }
 
 /**

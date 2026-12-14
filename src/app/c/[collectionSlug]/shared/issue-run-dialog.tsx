@@ -32,6 +32,7 @@ import {
 import { defaultTreeSelectButtonClassName } from "@/app/tree-select";
 import { addStampToIssueAction } from "@/app/actions/issues";
 import type { CollectionAreaData } from "@/lib/areas";
+import { formatsToIdentifyAs } from "@/lib/piece-valuation";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
 import type { StampConditionData } from "@/lib/conditions";
 import type { IssueListItem, StampNodeData } from "@/lib/issues";
@@ -63,6 +64,8 @@ import {
   runStart,
   runTileTags,
   runValueEnter,
+  canTakeOutOfRun,
+  runWords,
   runValueKeys,
   runValueSlots,
   runValueTabTarget,
@@ -368,6 +371,10 @@ export function IssueRunDialog({
   const checklistGone =
     !runChecklist.isLoading && !runChecklist.isError && checklist === null;
   const { data: formats = [] } = useCollectionFormats(collectionId);
+  // What the Format fields offer (#2401, #3216): the run identifies loose stamps, so none of a piece
+  // kind — a cover or a fragment is identified through *Identify as a piece*, as the condition step
+  // has it. `formats` stays the dictionary every name is read from.
+  const offeredFormats = formatsToIdentifyAs(formats, "loose");
   const locationTree = useMemo(() => buildLocationTree(locations), [locations]);
 
   /** Every stamp of the covered issues, once, with the issue it is read under. */
@@ -716,7 +723,7 @@ export function IssueRunDialog({
   /** The fields this collection and this card ask at all. */
   const fields = RUN_DETAIL_FIELDS.filter(
     (f) =>
-      (f !== "formatId" || formats.length > 0) && (f !== "lotId" || asksForLot),
+      (f !== "formatId" || offeredFormats.length > 0) && (f !== "lotId" || asksForLot),
   );
 
   const resolved = assignments.map((a) =>
@@ -941,7 +948,7 @@ export function IssueRunDialog({
     if (e.nativeEvent.isComposing) return;
     e.preventDefault();
     const typed = new Map(typedPrices).set(key, e.currentTarget.value);
-    switch (runValueEnter(canConfirm && !isPending, valuesMissing)) {
+    switch (runValueEnter(canConfirm && !isPending, valuesMissing, inRun.length)) {
       case "identify":
         void submit(typed);
         return;
@@ -1368,6 +1375,9 @@ export function IssueRunDialog({
     const piece = pieces.find((p) => p.tileId === tileId);
     return `#${turnOf.get(tileId) ?? "?"} (tile ${(piece?.position ?? 0) + 1})`;
   };
+  // The words that follow the number of rows (#3216): one tile reads as one tile.
+  const words = runWords(inRun.length, oneStampId ? labelOf(oneStampId) : null);
+  const oneRow = inRun.length === 1;
   const summary = checklistGone
     ? oneStampId
       ? "That stamp no longer exists. Go back and pick another."
@@ -1377,12 +1387,15 @@ export function IssueRunDialog({
       : membersLoading
         ? "Reading the checklist's stamps…"
         : blockers.length > 0
-          ? `${blockers.map(tileName).join(", ")} ${blockers.length === 1 ? "has" : "have"} no stamp — give ${blockers.length === 1 ? "it one" : "each one"}, or take ${blockers.length === 1 ? "it" : "them"} out of the run.`
+          ? oneRow
+            ? // The last row has no × (#3216), so taking it out is not offered.
+              `${tileName(blockers[0])} has no stamp — give it one.`
+            : `${blockers.map(tileName).join(", ")} ${blockers.length === 1 ? "has" : "have"} no stamp — give ${blockers.length === 1 ? "it one" : "each one"}, or take ${blockers.length === 1 ? "it" : "them"} out of the run.`
           : withoutCondition.length > 0
-            ? "Choose a condition — for all tiles, or on each tile still without one."
+            ? words.conditionMissing
             : oneStampId
-              ? `${inRun.length} ${inRun.length === 1 ? "copy" : "copies"} of ${labelOf(oneStampId) ?? "the stamp"} will be created — one per tile, each keeping its own pictures.`
-              : `${inRun.length} ${inRun.length === 1 ? "copy" : "copies"} will be created — one per tile, each of its own stamp and keeping its own pictures.`;
+              ? words.oneStampOutcome
+              : words.checklistOutcome;
 
   const activeOwn = active ? (overrides.get(active.tileId) ?? {}) : {};
   /** One of the active tile's own-details fields: its own value, or the shared one it follows. */
@@ -1414,7 +1427,7 @@ export function IssueRunDialog({
           />
         ) : field === "formatId" ? (
           <FormatSelect
-            formats={formats}
+            formats={offeredFormats}
             value={value.formatId}
             onChange={(v) => setOwn(tileId, "formatId", v)}
             disabled={isPending}
@@ -1515,7 +1528,7 @@ export function IssueRunDialog({
   /** The tiles still without a stamp (#1523) and the tiles on an umbrella (#1247), counted at the top
    * so a long run need not be scrolled to find them. */
   const runCounts =
-    (blockers.length > 0 && !membersLoading) || onUmbrella.size > 0 ? (
+    (blockers.length > 0 && !membersLoading) || (onUmbrella.size > 0 && !oneRow) ? (
       <>
         {blockers.length > 0 && !membersLoading && (
           <span style={{ color: "var(--color-error)" }}>
@@ -1523,7 +1536,7 @@ export function IssueRunDialog({
             {blockers.length} without a stamp.
           </span>
         )}
-        {onUmbrella.size > 0 && (
+        {onUmbrella.size > 0 && !oneRow && (
           <span style={{ color: "var(--color-warning)" }}>
             {" "}
             {onUmbrella.size} on an umbrella.
@@ -1637,12 +1650,7 @@ export function IssueRunDialog({
           >
             <p style={{ ...MUTED, fontSize: "0.8125rem" }}>
               {oneStampId ? (
-                <>
-                  Every tile is {labelOf(oneStampId) ?? "this stamp"}. Give a
-                  tile its own details on the right where it differs; a tile
-                  that is another stamp is taken out of the run (×) and
-                  identified on its own.
-                </>
+                words.oneStampIntro
               ) : unassignedStart === null ? (
                 <>
                   The tiles take this checklist&rsquo;s stamps in its own order,
@@ -1664,7 +1672,7 @@ export function IssueRunDialog({
                 gap: "0.625rem",
               }}
             >
-              <h3 style={SECTION_HEADING}>For all {inRun.length} tiles</h3>
+              <h3 style={SECTION_HEADING}>{words.sharedHeading}</h3>
               {/* Condition and lot side by side, a column each (#3017), as in the condition step. */}
               <div style={THREE_COLUMNS}>
                 <div style={{ minWidth: 0 }}>
@@ -1738,7 +1746,7 @@ export function IssueRunDialog({
                 summary={
                   runMoreDetails ?? (
                     <span style={{ color: "var(--color-text-muted)" }}>
-                      {formats.length > 0
+                      {offeredFormats.length > 0
                         ? "certificate, format, tags"
                         : "certificate, tags"}
                     </span>
@@ -1764,12 +1772,12 @@ export function IssueRunDialog({
                       disabled={isPending}
                     />
                   </div>
-                  {formats.length > 0 && (
+                  {offeredFormats.length > 0 && (
                     <div style={{ minWidth: 0 }}>
                       <LabelWithError htmlFor="run-format">Format</LabelWithError>
                       <FormatSelect
                         id="run-format"
-                        formats={formats}
+                        formats={offeredFormats}
                         value={formatId}
                         onChange={setFormatId}
                         disabled={isPending}
@@ -1866,22 +1874,36 @@ export function IssueRunDialog({
                   </p>
                 ) : !anyValueField ? (
                   <p style={MUTED}>
-                    This checklist&rsquo;s area has no primary catalog with an
-                    edition to record a value on.
+                    {oneStampId ? "This stamp" : "This checklist"}&rsquo;s area
+                    has no primary catalog with an edition to record a value on.
                   </p>
                 ) : (
                   <p style={MUTED}>
-                    Type each catalog value on its row and press Tab for the
-                    next; Tab from the last goes to <em>Identify</em>. Tiles of
-                    one stamp in one condition share a value, typed on the first
-                    of them.
+                    {oneRow ? (
+                      // One row (#3216): nothing to Tab to and nothing shared, so the note says
+                      // what the collector does with one tile — type the value, press Enter.
+                      <>
+                        Type the catalog value on the row and press Enter to
+                        identify.
+                      </>
+                    ) : (
+                      <>
+                        Type each catalog value on its row and press Tab for the
+                        next; Tab from the last goes to <em>Identify</em>. Tiles
+                        of one stamp in one condition share a value, typed on
+                        the first of them.
+                      </>
+                    )}
                     {asksForVariants &&
-                      " A tile on an umbrella asks for its variants’ prices under its row, and shows the lowest of them."}
+                      (oneRow
+                        ? " The tile is on an umbrella: its variants’ prices are asked under the row, which shows the lowest of them."
+                        : " A tile on an umbrella asks for its variants’ prices under its row, and shows the lowest of them.")}
                     {valuesMissing > 0 && (
                       <span style={{ color: "var(--color-warning)" }}>
                         {" "}
-                        {valuesMissing} {valuesMissing === 1 ? "has" : "have"}{" "}
-                        no value yet.
+                        {oneRow
+                          ? "It has no value yet."
+                          : `${valuesMissing} ${valuesMissing === 1 ? "has" : "have"} no value yet.`}
                       </span>
                     )}
                     {runCounts}
@@ -2256,6 +2278,7 @@ export function IssueRunDialog({
                           {...fieldProps(slot.key)}
                         />
                       )}
+                      {canTakeOutOfRun(inRun.length) ? (
                       <Tooltip content="Take this tile out of the run — nothing is deleted, and it stays ticked on the card">
                         <button
                           type="button"
@@ -2274,6 +2297,17 @@ export function IssueRunDialog({
                           <Icon name="close" size="sm" />
                         </button>
                       </Tooltip>
+                      ) : (
+                        // The last row left has no × (#3216): there is nothing to take out, and
+                        // *Back* leaves the run. Its room is kept, so the row is laid out as every
+                        // row of a longer run is.
+                        <span
+                          aria-hidden
+                          style={{ ...TAKE_OUT_BUTTON, visibility: "hidden" }}
+                        >
+                          <Icon name="close" size="sm" />
+                        </span>
+                      )}
                     </div>
                     {/* What is already on file for the row's value (#3213), under its field as the
                         single tile's step has it (#3115): the previous edition with *Use*, and every

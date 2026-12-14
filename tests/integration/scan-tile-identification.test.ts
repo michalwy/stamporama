@@ -2302,4 +2302,319 @@ describe("identifying scan tiles into copies (#567)", () => {
       assert.equal(tile.state, "unidentified");
     }
   });
+
+  // ── One tile through the run (#3216): one tile is a run with one row ───────────────────────────
+  //
+  // Picking a stamp for one tile opens the run's form, so the single tile's cases are held here on
+  // the run's write too, with one tile in it. Each is told against `identifyTilesAsNewCopies` — the
+  // write the condition step makes — rather than against figures of its own.
+
+  /** What a copy is, as the two writes must agree on it — nothing that names the copy or its order. */
+  async function copyAsWritten(itemId: string) {
+    const item = await prisma.item.findUniqueOrThrow({
+      where: { id: itemId },
+      select: {
+        stampId: true,
+        conditionId: true,
+        certificateStatusId: true,
+        formatId: true,
+        locationId: true,
+        locationRef: true,
+        inCollection: true,
+        forSale: true,
+        forTrade: true,
+        deliveryState: true,
+        franking: true,
+        valuationMethod: true,
+        valueModifierPercent: true,
+        valueModifierAmount: true,
+        valueModifierNote: true,
+        faults: { select: { fault: { select: { name: true } } } },
+        tags: { select: { tag: { select: { name: true } } } },
+        stamps: { orderBy: { sortOrder: "asc" }, select: { stampId: true, quantity: true, formatId: true } },
+        photos: { orderBy: { sortOrder: "asc" }, select: { role: true, sortOrder: true, tileId: true } },
+      },
+    });
+    return {
+      ...item,
+      valueModifierAmount: item.valueModifierAmount?.toFixed(2) ?? null,
+      faults: item.faults.map((f) => f.fault.name).sort(),
+      tags: item.tags.map((t) => t.tag.name).sort(),
+    };
+  }
+
+  it("makes of one tile through the run the copy the condition step makes for the same answers (#3216)", async () => {
+    const viaStep = await orderWithTiles();
+    const viaRun = await orderWithTiles();
+    const stamp = (await prisma.stamp.create({ data: { collectionId, name: "One row" } })).id;
+    const location = await prisma.location.create({
+      data: { collectionId, code: `R${Date.now()}`, name: "One-row box" },
+    });
+    const fault = await prisma.fault.create({
+      data: { collectionId, name: `Thin ${Math.random()}`, sortOrder: 61 },
+    });
+    const tag = await prisma.tag.create({ data: { collectionId, name: `one-row-${Math.random()}` } });
+    const typedFault = `Typed fault ${Math.random()}`;
+    const typedTag = `typed-tag-${Math.random()}`;
+    const faults = [
+      { id: fault.id, name: fault.name },
+      { id: null, name: typedFault },
+    ];
+    const tags = [
+      { id: tag.id, name: tag.name, color: null },
+      { id: null, name: typedTag, color: null },
+    ];
+    const valueModifier = { percent: 150, amount: "2.00", note: "Stempel Danzig" };
+
+    // Every answer the two screens share for a loose stamp, none left at its default.
+    const stepCopy = await identifyTileAsNewCopy(userId, viaStep.tileIds[0], {
+      lotId: viaStep.lotId,
+      stampId: stamp,
+      conditionId: mintConditionId,
+      certificateStatusId,
+      formatId,
+      locationId: location.id,
+      locationRef: "A12",
+      inCollection: false,
+      forSale: true,
+      forTrade: true,
+      faults,
+      tags,
+      valueModifier,
+    });
+    const [runCopy] = await identifyTilesAsChecklistStamps(userId, {
+      checklistId: null,
+      stampId: stamp,
+      shared: {
+        conditionId: mintConditionId,
+        certificateStatusId,
+        formatId,
+        lotId: viaRun.lotId,
+        location: { locationId: location.id, locationRef: "A12" },
+        disposition: { inCollection: false, forSale: true, forTrade: true },
+      },
+      tiles: [{ tileId: viaRun.tileIds[0], stampId: stamp, faults, tags, valueModifier }],
+    });
+
+    const step = await copyAsWritten(stepCopy.itemId);
+    assert.deepEqual(await copyAsWritten(runCopy.itemId), step);
+    // …and the answers were answers: nothing above is the default either write would have filled in.
+    assert.equal(step.conditionId, mintConditionId);
+    assert.equal(step.certificateStatusId, certificateStatusId);
+    assert.equal(step.formatId, formatId);
+    assert.equal(step.locationRef, "A12");
+    assert.deepEqual(step.faults, [fault.name, typedFault].sort());
+    assert.deepEqual(step.tags, [tag.name, typedTag].sort());
+    assert.equal(step.valueModifierPercent, 150);
+    assert.deepEqual(step.photos, [{ role: "front", sortOrder: 0, tileId: null }]);
+    // A typed fault and a typed tag were born once, whichever write met them first.
+    assert.equal(await prisma.fault.count({ where: { collectionId, name: typedFault } }), 1);
+    assert.equal(await prisma.tag.count({ where: { collectionId, name: typedTag } }), 1);
+
+    // Each copy is on its own order's lot, and each tile became its copy.
+    const lotOf = async (itemId: string) =>
+      (await prisma.item.findUniqueOrThrow({ where: { id: itemId }, select: { lotId: true } })).lotId;
+    assert.equal(await lotOf(stepCopy.itemId), viaStep.lotId);
+    assert.equal(await lotOf(runCopy.itemId), viaRun.lotId);
+    for (const [tileId, itemId] of [
+      [viaStep.tileIds[0], stepCopy.itemId],
+      [viaRun.tileIds[0], runCopy.itemId],
+    ]) {
+      const tile = await prisma.scanTile.findUniqueOrThrow({ where: { id: tileId } });
+      assert.equal(tile.state, "consumed");
+      assert.equal(tile.itemId, itemId);
+    }
+
+    // The strip and *Just identified* read both the same way: what the copy is, by its tile.
+    const consumedOn = async (purchaseId: string, tileId: string) => {
+      const { batches } = await listScans(userId, { purchaseId });
+      const [entry] = identifyHistory(batches);
+      const tile = batches[0].tiles.find((t) => t.id === tileId);
+      return {
+        stampName: tile?.item?.stampName,
+        condition: tile?.item?.conditionAbbreviation,
+        hasFront: Boolean(tile?.item?.frontPhotoId),
+        tileFront: tile?.frontPhotoId,
+        answers: { ...entry.answers, lotId: "" },
+      };
+    };
+    assert.deepEqual(
+      await consumedOn(viaRun.purchaseId, viaRun.tileIds[0]),
+      await consumedOn(viaStep.purchaseId, viaStep.tileIds[0])
+    );
+  });
+
+  it("leaves one tile through the run at the same defaults as the condition step, with nothing answered but the condition (#3216)", async () => {
+    const viaStep = await orderWithTiles();
+    const viaRun = await orderWithTiles();
+    const stepCopy = await identifyTileAsNewCopy(userId, viaStep.tileIds[0], { stampId, conditionId });
+    const [runCopy] = await identifyTilesAsChecklistStamps(userId, {
+      checklistId: null,
+      stampId,
+      shared: runShared({
+        certificateStatusId: "",
+        disposition: { inCollection: false, forSale: false, forTrade: false },
+      }),
+      tiles: [{ tileId: viaRun.tileIds[0], stampId }],
+    });
+    assert.deepEqual(await copyAsWritten(runCopy.itemId), await copyAsWritten(stepCopy.itemId));
+    // The other tile of each card is untouched: a run of one row is about its one tile.
+    for (const tileId of [viaStep.tileIds[1], viaRun.tileIds[1]]) {
+      assert.equal((await prisma.scanTile.findUniqueOrThrow({ where: { id: tileId } })).state, "unidentified");
+    }
+  });
+
+  it("asks one tile through the run for a lot only when the order has more than one, and refuses another order's (#3216)", async () => {
+    const order = await orderWithTiles();
+    const one = (tileId: string, lotId: string) =>
+      identifyTilesAsChecklistStamps(userId, {
+        checklistId: null,
+        stampId,
+        shared: runShared({ lotId }),
+        tiles: [{ tileId, stampId }],
+      });
+    // One lot answers it silently, as the condition step's write does.
+    const [first] = await one(order.tileIds[0], "");
+    assert.equal((await prisma.item.findUniqueOrThrow({ where: { id: first.itemId } })).lotId, order.lotId);
+
+    // A second lot makes it unanswerable from the card: refused in the condition step's own words.
+    const second = await createLot(userId, order.purchaseId, 40);
+    await assert.rejects(
+      () => one(order.tileIds[1], ""),
+      (e: unknown) => e instanceof ScanValidationError && e.message === "Choose which lot this copy belongs to."
+    );
+    // A lot of another order is what a stale remembered answer looks like.
+    const elsewhere = await newOrder();
+    await assert.rejects(
+      () => one(order.tileIds[1], elsewhere.lotId),
+      (e: unknown) => e instanceof ScanValidationError && e.message === "That lot is not on this order."
+    );
+    assert.equal(
+      (await prisma.scanTile.findUniqueOrThrow({ where: { id: order.tileIds[1] } })).state,
+      "unidentified"
+    );
+    // Told which, it lands there.
+    const [onSecond] = await one(order.tileIds[1], second);
+    assert.equal((await prisma.item.findUniqueOrThrow({ where: { id: onSecond.itemId } })).lotId, second);
+  });
+
+  it("identifies one parked tile through the run, spending its doubt and its shortlist (#597, #607, #3216)", async () => {
+    const { purchaseId, tileIds } = await orderWithTiles();
+    await addTileCandidate(userId, [tileIds[0]], variantAId);
+    await parkTile(userId, tileIds[0], "watermark?");
+    await addTileCandidate(userId, [tileIds[0]], variantBId);
+    assert.equal(await countParkedTiles({ collectionId, purchaseId }), 1);
+
+    // Straight from `parked`, as the condition step's write takes it: no un-parking step in front.
+    const [copy] = await identifyTilesAsChecklistStamps(userId, {
+      checklistId: null,
+      stampId: variantAId,
+      shared: runShared(),
+      tiles: [{ tileId: tileIds[0], stampId: variantAId }],
+    });
+    const consumed = await prisma.scanTile.findUniqueOrThrow({ where: { id: tileIds[0] } });
+    assert.equal(consumed.state, "consumed");
+    assert.equal(consumed.itemId, copy.itemId);
+    assert.equal(await countParkedTiles({ collectionId, purchaseId }), 0);
+    assert.equal(
+      await prisma.photo.count({ where: { itemId: copy.itemId } }),
+      1,
+      "the parked tile's own picture is what the copy got"
+    );
+    // Nothing of the narrowing survives the identification (#607).
+    assert.equal(await prisma.scanTileCandidate.count({ where: { tileId: tileIds[0] } }), 0);
+
+    // …and the batch is finished with once its last tile leaves the queue, whichever write took it.
+    const midway = await prisma.scanSheet.findFirstOrThrow({ where: { purchaseId } });
+    assert.equal(midway.batchDoneAt, null, "one tile is still waiting");
+    await identifyTilesAsChecklistStamps(userId, {
+      checklistId: null,
+      stampId: variantAId,
+      shared: runShared(),
+      tiles: [{ tileId: tileIds[1], stampId: variantAId }],
+    });
+    assert.ok((await prisma.scanSheet.findFirstOrThrow({ where: { purchaseId } })).batchDoneAt);
+  });
+
+  it("lets one tile through the run replace a held copy, as the condition step's write does (#1937, #3216)", async () => {
+    const { tileIds } = await orderWithTiles();
+    const stamp = (await prisma.stamp.create({ data: { collectionId, name: "One row replaces" } })).id;
+    const old = await heldCopy(stamp);
+    const taken = await heldCopy(stamp);
+    const copiesBefore = await prisma.item.count({ where: { collectionId } });
+
+    const one = (tileId: string, replacesItemId: string) =>
+      identifyTilesAsChecklistStamps(userId, {
+        checklistId: null,
+        stampId: stamp,
+        shared: runShared(),
+        tiles: [{ tileId, stampId: stamp, replacesItemId }],
+      });
+    const [outcome] = await one(tileIds[0], old);
+    assert.deepEqual(await openPairsReplacing(old), [{ newItemId: outcome.itemId, oldItemId: old }]);
+    // The old copy lies where it lay, still in the collection; the new one is the run's answer.
+    assert.deepEqual(
+      await prisma.item.findUniqueOrThrow({ where: { id: old }, select: { inCollection: true, forSale: true } }),
+      { inCollection: true, forSale: false }
+    );
+    assert.equal(
+      (await prisma.item.findUniqueOrThrow({ where: { id: outcome.itemId } })).inCollection,
+      true
+    );
+
+    // A copy already being replaced is refused before anything exists, in the same words.
+    await assert.rejects(
+      () => one(tileIds[1], old),
+      (e: unknown) => e instanceof ScanValidationError && /already being replaced/.test(e.message)
+    );
+    assert.equal(await prisma.item.count({ where: { collectionId } }), copiesBefore + 1);
+    assert.equal((await prisma.scanTile.findUniqueOrThrow({ where: { id: tileIds[1] } })).state, "unidentified");
+    assert.deepEqual(await openPairsReplacing(taken), []);
+  });
+
+  it("surfaces one tile identified through the run as a stamp on none of the sale's lines (#3216)", async () => {
+    const { purchaseId, lotId, tileIds } = await orderWithTiles();
+    const seller = await prisma.contact.create({
+      data: { collectionId, name: "One-row seller", seller: true },
+      select: { id: true },
+    });
+    const platform = await prisma.platform.create({
+      data: { collectionId, name: `One-row house ${Math.random()}` },
+      select: { id: true },
+    });
+    const sale = await prisma.auctionSale.create({
+      data: {
+        collectionId,
+        sellerId: seller.id,
+        platformId: platform.id,
+        name: "One-row sale",
+        currency: "EUR",
+        purchaseId,
+      },
+      select: { id: true },
+    });
+    await prisma.auctionLot.create({
+      data: {
+        auctionSaleId: sale.id,
+        auctionLotNo: 1,
+        endsAt: new Date("2026-02-01"),
+        purchaseLotId: lotId,
+        lines: { create: [{ stampId: describedStampId, conditionId }] },
+      },
+    });
+    const one = (tileId: string, stamp: string) =>
+      identifyTilesAsChecklistStamps(userId, {
+        checklistId: null,
+        stampId: stamp,
+        shared: runShared({ certificateStatusId: "" }),
+        tiles: [{ tileId, stampId: stamp }],
+      });
+    await one(tileIds[0], describedStampId);
+    await one(tileIds[1], stampId);
+    const { batches, fromAuction } = await listScans(userId, { purchaseId });
+    assert.equal(fromAuction, true);
+    const tiles = batches[0].tiles;
+    assert.equal(tiles.find((t) => t.id === tileIds[0])?.outsideDescription, false);
+    assert.equal(tiles.find((t) => t.id === tileIds[1])?.outsideDescription, true);
+  });
 });
