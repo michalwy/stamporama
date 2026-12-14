@@ -2056,6 +2056,12 @@ so you can copy a column of numbers off the catalogue page without selecting any
   - The note above the run counts an umbrella's row as having **no value yet** while none of its
     variants is priced, and still counts it *on an umbrella*.
   - The variants' prices are saved with the rest of the run's values, before any copy is created.
+  - **A stamp that can also be the main type** shows its **main type** row first and, under it, a
+    row marked **unsettled**: the price of a copy not yet settled between the main type and its
+    variants. Left empty it means the cheapest of the rest, so an empty unsettled field is never
+    framed in amber, is not counted as a missing value and is not where *Go back* puts the cursor.
+    What you type there is saved with the run's other values when you press **Identify**. A stamp
+    without that option shows its variants as before.
     The tile still becomes an unknown-variant copy of the umbrella, valued at the lowest of its
     variants' prices.
 
@@ -2617,8 +2623,8 @@ a **Variant prices** section with a price field for each variant, right there in
   and its variants. The heading then shows the **main type's price** (plainly, never a `≈` rollup)
   and counts the main type with the variants, for example *0.50 PLN · all 2 types priced*. The
   cursor starts in the main type's field. The same
-  **main type** row appears under such a stamp's row in a run of tiles identified as a set, and in
-  the full grid.
+  **main type** and **unsettled** rows appear under such a stamp's row in a run of tiles identified
+  as a set, and in the full grid.
 - The same applies when several tiles are identified as one stamp. A stamp without variants keeps
   the single field. In a run of tiles identified as a set, a tile on an umbrella asks for its
   variants' prices under its own row — see *Catalogue values while the catalogue is open* in

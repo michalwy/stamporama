@@ -66,6 +66,7 @@ import type {
 import { enforceStampCatalogDuplicates } from "@/lib/duplicate-catalog";
 import { normalizeDecimalInput } from "@/lib/decimal-input";
 import { parsePriceCellInput } from "@/lib/catalog-price-mark";
+import { quickSetRowCatalogPrices } from "@/lib/variant-prices";
 import { parseTranslationValues } from "@/lib/translations";
 import { parseStampAttributes, parseStampSizeInput } from "@/lib/stamp-attribute-kinds";
 import { setStampTagEntries } from "@/lib/tags";
@@ -217,6 +218,9 @@ export type BulkQuickPriceSaveState =
  * The writes are sequential and a failure stops there, reporting how many rows went in. Nothing is
  * rolled back: each row is an independent fact, and unwriting nine good rows because the tenth's
  * catalog vanished would throw away exactly the typing this dialog exists to save.
+ *
+ * A row may be **an umbrella's unsettled row** (#3214, `unsettledRowId`) — a checklist run's, whose
+ * values are saved through here: its figure goes to the umbrella's unsettled price on the same cell.
  */
 export async function quickSetCatalogPricesBulkAction(
   rows: BulkQuickPriceRowInput[]
@@ -245,7 +249,9 @@ export async function quickSetCatalogPricesBulkAction(
   let savedRows = 0;
   for (const { row, entries } of parsed) {
     try {
-      await quickSetCatalogPrices(
+      // A stamp's row is `quickSetCatalogPrices`' own; a checklist run's unsettled row (#3214) goes
+      // to the umbrella's unsettled price on the same cell.
+      await quickSetRowCatalogPrices(
         session.user.id,
         row.stampId,
         row.conditionId,

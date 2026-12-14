@@ -7,9 +7,11 @@ import { valuateItemsByIds } from "../../src/lib/item-valuation";
 import {
   getVariantPriceGrid,
   getVariantSubtrees,
+  quickSetRowCatalogPrices,
   setVariantCatalogPrice,
 } from "../../src/lib/variant-prices";
 import { unsettledRowId } from "../../src/lib/variant-price-cells";
+import { getRunCatalogValues } from "../../src/lib/issue-run-values";
 
 // #2873 — an umbrella that can also be the main type (Fischer 768 beside its variant 768a). The
 // owner's decisions of 2026-12-07: off by default and then nothing changes; the umbrella's own price
@@ -183,13 +185,116 @@ describe("an umbrella that can also be the main type (#2873)", () => {
     assert.ok(grid.rows.some((r) => r.stampId === unsettledRowId(main)));
     assert.ok(grid.prices.some((p) => p.stampId === unsettledRowId(main) && p.amount === "4.00"));
 
-    // The checklist run's subtree read prices the main type on the umbrella's own row, and leaves
-    // the unsettled price to the full grid (#3202).
+    // The subtree read prices the main type on the umbrella's own row (#3202), and has the
+    // unsettled row only for a reader that asks for it — the checklist run does (#3214).
     const tree = (await getVariantSubtrees(userId, [main]))[main];
     const runRow = tree.find((r) => r.stampId === main)!;
     assert.equal(runRow.identified, true);
     assert.equal(runRow.mainType, true);
     assert.ok(!tree.some((r) => r.stampId === unsettledRowId(main)));
+    const withUnsettled = (await getVariantSubtrees(userId, [main], { unsettled: true }))[main];
+    assert.deepEqual(withUnsettled, grid.rows, "the grid's own rows, unsettled row included");
+  });
+
+  describe("the checklist run prices the unsettled row (#3214)", () => {
+    const catalogNameOf = async () =>
+      (await prisma.catalogEdition.findUniqueOrThrow({ where: { id: catalogEditionId } })).catalogNameId;
+    const read = async (stampId: string) =>
+      getRunCatalogValues(userId, {
+        subjects: [{ stampId, conditionId, certificateStatusId: null }],
+        umbrellaIds: [stampId],
+      });
+    const unsettledOnFile = (stampId: string) =>
+      prisma.stampUnsettledPrice.findMany({
+        where: { stampId },
+        select: { catalogEditionId: true, conditionId: true, certificateStatusId: true, formatId: true, price: true },
+      });
+
+    it("reads the tree with the main type and the unsettled row, each with a field", async () => {
+      const { main, a, b } = await fischerTree();
+      await setOption(main, true);
+      const catalogNameId = await catalogNameOf();
+      const { trees, rows } = await read(main);
+      assert.deepEqual(
+        trees[main].map((r) => [r.stampId, r.mainType === true]),
+        [[main, true], [unsettledRowId(main), false], [a, false], [b, false]]
+      );
+      const unsettled = rows.find((r) => r.stampId === unsettledRowId(main));
+      assert.ok(unsettled, "the unsettled row is answered like any other");
+      assert.equal(unsettled.primaryCatalogNameId, catalogNameId);
+      assert.deepEqual(unsettled.catalogNameIds, [catalogNameId]);
+      // Nothing recorded yet: the field is there, empty.
+      assert.deepEqual(unsettled.amounts, {});
+      // The main type's price is the umbrella's own, on its own row.
+      assert.equal(rows.find((r) => r.stampId === main)?.amounts[catalogNameId], "30.00");
+    });
+
+    it("shows an umbrella without the option what it showed before", async () => {
+      const { main, a, b } = await fischerTree();
+      const { trees, rows } = await read(main);
+      assert.deepEqual(trees[main].map((r) => r.stampId), [main, a, b]);
+      assert.equal(trees[main][0].mainType, undefined);
+      assert.ok(!rows.some((r) => r.stampId === unsettledRowId(main)));
+    });
+
+    it("writes a typed unsettled price through the run's write, and reads it back", async () => {
+      const { main } = await fischerTree();
+      await setOption(main, true);
+      const catalogNameId = await catalogNameOf();
+      await quickSetRowCatalogPrices(userId, unsettledRowId(main), conditionId, null, [
+        { catalogNameId, amount: 3.2 },
+      ]);
+      // On the catalogue's latest edition, at the single — where the run writes every value.
+      const onFile = await unsettledOnFile(main);
+      assert.equal(onFile.length, 1);
+      assert.equal(onFile[0].catalogEditionId, catalogEditionId);
+      assert.equal(onFile[0].conditionId, conditionId);
+      assert.equal(onFile[0].certificateStatusId, null);
+      assert.equal(onFile[0].formatId, null);
+      assert.equal(onFile[0].price?.toFixed(2), "3.20");
+      // The main type's own price is untouched: the unsettled price is no catalogue price of the stamp.
+      const own = await prisma.stampCatalogPrice.findMany({ where: { stampId: main } });
+      assert.deepEqual(own.map((p) => p.price?.toFixed(2)), ["30.00"]);
+
+      const { rows } = await read(main);
+      assert.equal(rows.find((r) => r.stampId === unsettledRowId(main))?.amounts[catalogNameId], "3.20");
+
+      // Typed over, it replaces the one on file — never a second row.
+      await quickSetRowCatalogPrices(userId, unsettledRowId(main), conditionId, null, [
+        { catalogNameId, amount: 4 },
+      ]);
+      assert.deepEqual((await unsettledOnFile(main)).map((p) => p.price?.toFixed(2)), ["4.00"]);
+      // …and a copy still unsettled is worth it.
+      const copy = await createItem(userId, collectionId, { stampId: main, conditionId, asMainType: false });
+      assert.equal((await value(copy.id)).amount, "4.00");
+    });
+
+    it("writes an ordinary stamp's row as the quick editor does", async () => {
+      const { a } = await fischerTree();
+      const catalogNameId = await catalogNameOf();
+      await quickSetRowCatalogPrices(userId, a, conditionId, null, [{ catalogNameId, amount: 12 }]);
+      const own = await prisma.stampCatalogPrice.findMany({ where: { stampId: a } });
+      assert.deepEqual(own.map((p) => p.price?.toFixed(2)), ["12.00"]);
+      assert.equal((await prisma.stampUnsettledPrice.count({ where: { stampId: a } })), 0);
+    });
+
+    it("refuses an unsettled price for an umbrella without the option, and for another collector", async () => {
+      const { main } = await fischerTree();
+      const catalogNameId = await catalogNameOf();
+      await assert.rejects(
+        quickSetRowCatalogPrices(userId, unsettledRowId(main), conditionId, null, [
+          { catalogNameId, amount: 3 },
+        ]),
+        /can also be the main type/
+      );
+      await setOption(main, true);
+      await assert.rejects(
+        quickSetRowCatalogPrices("someone-else", unsettledRowId(main), conditionId, null, [
+          { catalogNameId, amount: 3 },
+        ])
+      );
+      assert.equal(await prisma.stampUnsettledPrice.count({ where: { stampId: main } }), 0);
+    });
   });
 
   it("a copy is moved between main type and unsettled by its edit, and settled as the main type by identification", async () => {
