@@ -1313,9 +1313,10 @@ says the piece has none.
   This holds for one tile as for forty: one tile's marked condition is on the right as its own, and
   *For all tiles* still shows the last used one. After a row pressed in **Just identified**, *For
   all tiles* opens on that identification's answers instead, labelled **as repeated**; a marked
-  tile's marks are still its own details.
+  tile's marks are still its own details. **Identify again** opens *For all tiles* on what the copy
+  is, with no label, and takes nothing from marks.
 - **The condition step** — where it still opens for a tile: *Identify as a piece…* (*Identify again*
-  opens on what the copy is). It takes one tile, and opens with the tile's marked condition and
+  on a piece opens on what the copy is). It takes one tile, and opens with the tile's marked condition and
   certificate, labelled **from tile**; a tile with no marks opens with your last used choices,
   labelled **last used**. The certificate of a tile marked with a condition only shows *None*,
   labelled **from tile**; a tile marked with a certificate only opens with that certificate and your
@@ -1663,11 +1664,13 @@ document. Assigning is done by picking a copy from the list itself. There are th
   ([When the piece could be one of several stamps](inventory.md#when-the-piece-could-be-one-of-several-stamps)),
   and **Replaces…** is not offered, since such a piece is not yet a copy of any one of them. A
   repeat opens with *For all tiles* filled from the identification you pressed — see *Just
-  identified* below.
+  identified* below. **Identify again** on a loose stamp opens this screen too, with the tile as
+  its one row and *For all tiles* filled from the copy — see *Got it wrong?* below.
 
   **The condition step** is the older form with one set of answers, for **one** tile. It still opens
-  for **Identify again** and for **Identify as a piece…** — and it is how copies are added on a
-  purchase with no scan. The rest of this entry describes it.
+  for **Identify as a piece…** and for **Identify again** on a piece or on a copy that carries more
+  than its one stamp — and it is how copies are added on a purchase with no scan. The rest of this
+  entry describes it.
 
   The box at the top of that step names the stamp you picked by its catalogue numbers as chips, and
   with more than one open lot it asks **which lot** beside the condition, as above.
@@ -2198,33 +2201,45 @@ deleted later, the dialog says so: the images went with it, and the tile stays a
 was worked through.
 
 **Got it wrong? Identify it again from the tile.** **Identify again** sits beside *Open copy* and
-runs the **whole identification** a second time — the same catalogue picker, the same condition step,
-with the piece on screen throughout, exactly as identifying it the first time did. Being wrong about
+runs the **whole identification** a second time — the same catalogue picker, then the same identify
+screen, with the piece on screen throughout, exactly as identifying it the first time did. Being wrong about
 which stamp a piece is usually means being wrong about what you read off it, so the correction can
 say everything the identification said: the stamp, the condition, the certificate, the format, the
 location and its ref, the dispositions, and the catalogue value while the paper catalogue is open at
 the right page.
 
-A **piece** — a cover or a fragment — is corrected as a piece: the picker opens as *Identify as a
-piece…* does, with the stamps it carries already ticked in their order, and the condition step opens
-as a piece's on its list, its format and the rest of its answers. Untick a stamp to take it off,
-tick another to add it; **Change the stamps on this piece…** is where quantities, formats and the
-order are changed. A loose stamp is corrected in the ordinary picker. To turn a piece back into a
-loose stamp, or a loose stamp into a piece, use the copy's own **Edit** dialog.
+A **loose stamp** is corrected in the ordinary picker and on the **identify screen** — the one a
+first identification uses, with the tile as its one row. A stamp picked, or **Several possible
+variants…**, opens it. A **piece** — a cover or a fragment — is corrected as a piece: the picker
+opens as *Identify as a piece…* does, with the stamps it carries already ticked in their order, and
+the condition step opens as a piece's on its list, its format and the rest of its answers. Untick a
+stamp to take it off, tick another to add it; **Change the stamps on this piece…** is where
+quantities, formats and the order are changed. A copy that is no piece but carries more than its
+one stamp — a quantity or a format given to its stamp in the copy's dialog — keeps the condition
+step as well. To turn a piece back into a loose stamp, or a loose stamp into a piece, use the copy's
+own **Edit** dialog.
 
-Two things differ from a first identification. The picker marks the stamp the copy is pointing at
+Three things differ from a first identification. The picker marks the stamp the copy is pointing at
 now as **current** on its own row, so you can see what you are replacing while you choose the
 replacement — and you can still create the issue or the stamp on the spot if the right answer is not
-in the catalogue yet. The condition step opens on **what the copy is now** rather than on the
-choices remembered from the last card, so every field you were right about is already correct and
-you change only what was wrong; an emptied field is you clearing it, so unticking the certificate
-takes it off the copy. The confirm reads **Save the identification**, because nothing is created:
-the copy keeps its number, its lot and its images, and a changed stamp is written into its refinement
-history exactly as the same correction made from the copies list is.
+in the catalogue yet. The screen opens on **what the copy is now** rather than on the choices
+remembered from the last card — *For all tiles* holds the copy's condition, certificate, format,
+location with its ref and dispositions, with no *last used* label, and nothing is taken from marks —
+so every field you were right about is already correct and you change only what was wrong, there or
+under the tile's own details; an emptied field is you clearing it, so choosing no certificate takes
+it off the copy. And every sentence says what will happen: the title reads *Identify the tile again
+as …*, the line at the bottom *The copy is changed to … No new copy is created.*, and the confirm
+**Save the identification**, because nothing is created: the copy keeps its number, its lot and its
+images, and a changed stamp is written into its refinement history exactly as the same correction
+made from the copies list is.
 
-**Which lot the copy is on is not asked**, and that is deliberate: a copy takes its cost basis from
-its lot, so moving it between lots is a decision about money rather than about what the piece is.
-Use the copies list for that. Everything else — the piece two squares along settling the shade, the
+**What a correction does not change is not asked.** There is no **Lot**, and that is deliberate: a
+copy takes its cost basis from its lot, so moving it between lots is a decision about money rather
+than about what the piece is. Use the copies list for that. There are no **Tags**, no **Faults**
+and no **Value modifier** on the screen: those are changed on the copy, in its own dialog. And there
+is no **Replaces…**: a copy that takes another's place is recorded under
+[Replacing a copy with a better one](inventory.md#replacing-a-copy-with-a-better-one). The copy being corrected is the piece in your hand, so it is left out of the copies held
+that are shown beside it. Everything else — the piece two squares along settling the shade, the
 gauge reading 14 rather than 14½ — you can now answer without leaving the card and hunting that one
 copy down among the parcel's hundreds.
 
@@ -2599,7 +2614,7 @@ never chose is much harder to spot than a missing one, which at least reads as *
 On the identify screen — a tile or several identified from a scan — the value is typed **on the
 tile's row**, as described with the tiles above (*Identify as a new copy*): the cursor starts there
 and Enter identifies. What follows describes the same field in the **condition step**,
-which is how copies are added with no scan and where *Identify again* and a piece still go.
+which is how copies are added with no scan and where a piece still goes.
 
 Straight under the condition row there is one optional **Catalog value**
 field. Identifying a stamp is the one moment you already have the paper catalogue open at that very stamp, so entering the figure

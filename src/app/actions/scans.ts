@@ -1,11 +1,6 @@
 "use server";
 
-import {
-  isFranking,
-  isValuationMethod,
-  type Franking,
-  type ValuationMethod,
-} from "@/lib/piece-valuation";
+import { isValuationMethod, type ValuationMethod } from "@/lib/piece-valuation";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
@@ -57,6 +52,12 @@ import {
   type IssueRunIdentification,
 } from "@/lib/issue-run";
 import { parseItemStampEntries } from "@/lib/item-stamp-entries";
+import {
+  frankingOf,
+  parseCandidateStampIds,
+  stampPhotoTileIdOf,
+  tileReidentificationFromForm,
+} from "@/lib/tile-identify-form";
 import type { ScanOwnerRef } from "@/lib/scan-sheets";
 import type { ArrivingCopy } from "@/lib/arriving-copy";
 
@@ -338,17 +339,6 @@ export type TilesOutcomeActionState =
   | { status: "error"; message: string };
 
 /**
- * The condition step's answer to *use the tile's photo as the stamp's photo* (#1340), in the three
- * states `TileIdentification.stampPhotoTileId` reads: the field absent is the auto-seed, empty is
- * *no*, and a tile id is *yes, this tile's*.
- */
-function stampPhotoTileId(formData: FormData): string | null | undefined {
-  const v = formData.get("stampPhotoTileId");
-  if (typeof v !== "string") return undefined;
-  return v.trim() === "" ? null : v.trim();
-}
-
-/**
  * Identify one or several tiles into **new copies** — the stockbook path, and ordinary intake
  * entered from a tile instead of from a stamp picker.
  *
@@ -411,7 +401,7 @@ export async function identifyTilesAction(
       // How the piece was franked (#2359) and its own method (#2369), asked beside the stamps on it.
       franking: frankingOf(formData),
       valuationMethod: valuationMethodOf(formData),
-      stampPhotoTileId: stampPhotoTileId(formData),
+      stampPhotoTileId: stampPhotoTileIdOf(formData),
       // The tiles keeping their own marked condition, certificate or faults (#1550, #1558), as the
       // step said.
       tileAnswers: parseTileOwnAnswers(formData.get("tileAnswers")),
@@ -439,29 +429,12 @@ export async function identifyTilesAction(
   }
 }
 
-/** The `franking` field (#2359): present only while the step describes a piece. */
-function frankingOf(formData: FormData): Franking | undefined {
-  const raw = formData.get("franking");
-  return isFranking(raw) ? raw : undefined;
-}
-
 /** The `valuationMethod` field (#2369): absent unless the step describes a piece, `""` for *As
  *  inherited*. */
 function valuationMethodOf(formData: FormData): ValuationMethod | null | undefined {
   if (!formData.has("valuationMethod")) return undefined;
   const raw = formData.get("valuationMethod");
   return isValuationMethod(raw) ? raw : null;
-}
-
-/** The `candidateStampIds` field (#1651): a JSON list of stamp ids, or null when absent or unreadable. */
-function parseCandidateStampIds(raw: FormDataEntryValue | null): string[] | null {
-  if (typeof raw !== "string" || raw === "") return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.every((id) => typeof id === "string") ? parsed : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -528,7 +501,8 @@ export async function assignTileAction(
  *
  * `FormData` for exactly the reason `identifyTilesAction` takes it: this is the very form the
  * condition dialog submits, reached through the very picker, so the correction and the
- * identification are one vocabulary rather than two. What it does **not** read is `lotId` — the copy
+ * identification are one vocabulary rather than two — and the form the run's one row is turned into
+ * when *Identify again* goes through the run (#3218, `runCorrectionFormFields`). What it does **not** read is `lotId` — the copy
  * has a lot, and moving it between lots is a decision about money rather than about what the piece
  * is — nor a `photoChangeSet`, the tile's crops already being this copy's front and back.
  */
@@ -537,31 +511,11 @@ export async function reidentifyTileAction(
   formData: FormData
 ): Promise<ScanActionState> {
   const session = await getSession();
-  const str = (name: string): string | null => {
-    const v = formData.get(name);
-    return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
-  };
-  const stampId = str("stampId");
-  if (!stampId) return { status: "error", message: "Select the stamp this piece actually is." };
-  // No condition is a piece's answer (#2383); the domain refuses a loose stamp without one.
-  const conditionId = str("conditionId");
+  // The form's own reading (`tile-identify-form`), shared by both screens that submit it (#3218).
+  const correction = tileReidentificationFromForm(formData);
+  if (!correction) return { status: "error", message: "Select the stamp this piece actually is." };
   try {
-    await reidentifyTileCopy(session.user.id, tileId, {
-      stampId,
-      // The stamps the piece might be (#1651), when the step was given a set.
-      candidateStampIds: parseCandidateStampIds(formData.get("candidateStampIds")),
-      conditionId,
-      certificateStatusId: str("certificateStatusId"),
-      locationId: str("locationId"),
-      locationRef: str("locationRef"),
-      formatId: str("formatId"),
-      inCollection: formData.get("inCollection") === "true",
-      forSale: formData.get("forSale") === "true",
-      forTrade: formData.get("forTrade") === "true",
-      stamps: parseItemStampEntries(formData.get("stamps")),
-      franking: frankingOf(formData),
-      stampPhotoTileId: stampPhotoTileId(formData),
-    });
+    await reidentifyTileCopy(session.user.id, tileId, correction);
     return { status: "success" };
   } catch (e) {
     return {

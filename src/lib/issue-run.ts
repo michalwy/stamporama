@@ -671,6 +671,85 @@ export function runSharedFromRepeat(repeat: RunRepeat, offered: RunRepeatOffered
   };
 }
 
+// ── A correction (#584, #3218) ───────────────────────────────────────────────────────────────────
+
+/**
+ * What a correction through the run re-answers on its copy (#584, #3218) — the correction's own
+ * write, field for field (`TileReidentification` less a cover's stamps and franking, which a loose
+ * stamp has none of). No lot, no faults, no tags, no value modifier and no *Replaces…*: *Identify
+ * again* corrects what the copy is, and those are changed on the copy.
+ */
+export interface RunCorrection {
+  stampId: string;
+  /** The set the piece might be (#1651), or null — a correction without one drops a set. */
+  candidateStampIds: string[] | null;
+  /** Null where the row has none; the write refuses a loose stamp without one. */
+  conditionId: string | null;
+  certificateStatusId: string | null;
+  locationId: string | null;
+  locationRef: string | null;
+  formatId: string | null;
+  inCollection: boolean;
+  forSale: boolean;
+  forTrade: boolean;
+  /** The stamp's picture (#1340): the corrected tile for *yes*, null for *no*, absent for the
+   *  auto-seed — the collector never answered. */
+  stampPhotoTileId?: string | null;
+}
+
+/**
+ * The run's one row as a correction (#584, #3218): the row's answers resolved as the run resolves
+ * them — *For all tiles*, and the row's own where it has one — an empty answer being the collector
+ * **clearing** it, since the screen opened on what the copy is.
+ *
+ * Null for anything but a run of one stamp over one tile: a correction re-answers one copy.
+ */
+export function runCorrectionOf(input: IssueRunIdentification): RunCorrection | null {
+  if (input.checklistId !== null || !input.stampId || input.tiles.length !== 1) return null;
+  const [tile] = input.tiles;
+  if (tile.stampId !== input.stampId) return null;
+  const details = resolveRunCopyDetails(input.shared, tile.overrides);
+  const photo = (input.stampPhotos ?? []).find((p) => p.stampId === input.stampId);
+  const candidates = input.candidateStampIds ?? [];
+  return {
+    stampId: input.stampId,
+    candidateStampIds: candidates.length > 1 ? [...candidates] : null,
+    conditionId: details.conditionId || null,
+    certificateStatusId: details.certificateStatusId || null,
+    locationId: details.location.locationId || null,
+    locationRef: details.location.locationRef.trim() || null,
+    formatId: details.formatId || null,
+    inCollection: details.disposition.inCollection,
+    forSale: details.disposition.forSale,
+    forTrade: details.disposition.forTrade,
+    ...(photo ? { stampPhotoTileId: photo.tileId } : {}),
+  };
+}
+
+/**
+ * {@link RunCorrection} as the fields `reidentifyTileAction` reads — the condition step's own form,
+ * so a correction keeps its one write whichever screen gave the answers. A field left out is one the
+ * action reads as empty: *no certificate*, *no location*, and for the picture *never answered*.
+ */
+export function runCorrectionFormFields(correction: RunCorrection): [string, string][] {
+  const fields: [string, string][] = [["stampId", correction.stampId]];
+  if (correction.candidateStampIds) {
+    fields.push(["candidateStampIds", JSON.stringify(correction.candidateStampIds)]);
+  }
+  for (const key of ["conditionId", "certificateStatusId", "locationId", "locationRef", "formatId"] as const) {
+    const value = correction[key];
+    if (value) fields.push([key, value]);
+  }
+  for (const key of ["inCollection", "forSale", "forTrade"] as const) {
+    fields.push([key, String(correction[key])]);
+  }
+  // Absent is the auto-seed, empty is *no*, a tile id is *yes, this tile's* (#1340).
+  if (correction.stampPhotoTileId !== undefined) {
+    fields.push(["stampPhotoTileId", correction.stampPhotoTileId ?? ""]);
+  }
+  return fields;
+}
+
 // ── The stamp's photo (#3212) ────────────────────────────────────────────────────────────────────
 
 /** One stamp's answer to *use a tile's front as the stamp's photo* in a run (#3212). */
@@ -966,23 +1045,45 @@ export function canTakeOutOfRun(rows: number): boolean {
 
 /**
  * Whether a stamp picked for the ticked tiles opens the run (#3008, #3216) rather than the condition
- * step — at any number of tiles, one tile being a run with one row. A correction (*Identify again*)
- * and a piece already described as carrying several stamps keep the condition step.
+ * step — at any number of tiles, one tile being a run with one row, and a correction (*Identify
+ * again*, #3218) being that row filled from its copy. Only a piece already described as carrying
+ * more than its stamp keeps the condition step, a correction of one included.
  */
-export function tileIdentifiesThroughRun(chain: { correction: boolean; carriedStamps: number }): boolean {
-  return !chain.correction && chain.carriedStamps === 0;
+export function tileIdentifiesThroughRun(chain: { carriedStamps: number }): boolean {
+  return chain.carriedStamps === 0;
 }
 
 /**
  * The run's words that follow its number of rows (#3216) — one tile reads as one tile. `candidateSet`
  * names a set of possible stamps (#1651, #3217) — *Mi 123aI or 123bI* — in place of the one stamp.
  */
-export function runWords(rows: number, stampLabel: string | null, candidateSet: string | null = null) {
+export function runWords(
+  rows: number,
+  stampLabel: string | null,
+  candidateSet: string | null = null,
+  correction = false
+) {
   const one = rows === 1;
   const stamp = candidateSet ? `one of ${candidateSet}` : (stampLabel ?? "this stamp");
   // Which of a set a copy is stays open: it is settled on the copy, with *Identify variant*.
   const settled = candidateSet ? (one ? " Which one is settled later, on the copy." : " Which one is settled later, on each copy.") : "";
+  const named = candidateSet ? stamp : (stampLabel ?? "the stamp");
+  // A correction (#584, #3218) is one row, and creates nothing: every sentence that would promise a
+  // copy says instead that the copy the tile already became is changed.
+  if (correction) {
+    return {
+      oneStampTitle: `Identify the tile again as ${candidateSet ? stamp : (stampLabel ?? "one stamp")}`,
+      sharedHeading: "For all tiles",
+      oneStampIntro: `The tile is already a copy. Saving changes what that copy is — ${stamp} — and creates no new one.${settled}`,
+      conditionMissing: "Choose a condition.",
+      oneStampOutcome: `The copy is changed to ${named}. No new copy is created.`,
+      checklistOutcome: "The copy is changed. No new copy is created.",
+      confirmLabel: "Save the identification",
+    };
+  }
   return {
+    /** The confirm button. */
+    confirmLabel: `Identify ${rows} ${one ? "tile" : "tiles"}`,
     /** The dialog's title for a run of one stamp. */
     oneStampTitle: `Identify ${rows} ${one ? "tile" : "tiles"} as ${candidateSet ? stamp : (stampLabel ?? "one stamp")}`,
     /** The heading over the shared answers: no number for one tile. */

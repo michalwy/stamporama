@@ -58,7 +58,7 @@ import type { TileStampPick } from "./tile-identify-dialog";
 import type { IssueListItem } from "@/lib/issues";
 import { IssueRunDialog } from "./issue-run-dialog";
 import { parseTileOwnWays } from "@/lib/tile-own-way";
-import { tileIdentifiesThroughRun } from "@/lib/issue-run";
+import { runCorrectionFormFields, runCorrectionOf, tileIdentifiesThroughRun } from "@/lib/issue-run";
 
 /**
  * The chain a **scan tile** is identified through (#567): the stamp picker, then the condition step,
@@ -167,11 +167,12 @@ function pickedFromSelection(
 }
 
 /** Which dialog of the chain is up. `picker` picks the stamp; `condition` is the condition step, kept
- * by a correction and a piece — one tile each (#3216, #3217); `piece-picker` is *Identify as a
- * piece*'s picker, ticking every stamp on it (#2401); `issue-picker` browses for a checklist (#1220,
- * #1225); `issue-run` is the run itself — the stamps of a checklist over several tiles, or one stamp
- * over one tile or several (#3008, #3216), a repeat off the history and a set of possible stamps
- * included (#3217). */
+ * by a piece and by a copy that carries more than its stamp, a correction of either included — one
+ * tile each (#3216, #3217, #3218); `piece-picker` is *Identify as a piece*'s picker, ticking every
+ * stamp on it (#2401); `issue-picker` browses for a checklist (#1220, #1225); `issue-run` is the run
+ * itself — the stamps of a checklist over several tiles, or one stamp over one tile or several
+ * (#3008, #3216), a repeat off the history and a set of possible stamps included (#3217), and a
+ * loose stamp's correction as its one row (#3218). */
 export type TileStep = "none" | "picker" | "piece-picker" | "condition" | "issue-picker" | "issue-run";
 
 /** The checklist a run is built on (#1225), and the issue row it was picked from. */
@@ -276,10 +277,12 @@ export function useTileIdentifyChain(input: {
   /**
    * The tile whose identification is being **corrected** — *Identify again* on a tile that already
    * became a copy. Null on every ordinary intake, and what it changes is only the chain's two ends:
-   * the condition step opens on the copy's own answers instead of the remembered defaults, and the
-   * submit re-answers that copy instead of creating one.
+   * the last step opens on the copy's own answers instead of the remembered defaults, and the
+   * submit re-answers that copy instead of creating one. The last step is the identification's own
+   * (#3218): the run with one row for a loose stamp, the condition step for a piece and for a copy
+   * that carries more than its stamp — and either way the write is the correction's one write.
    *
-   * The whole middle — the picker, the issue and stamp dialogs it can open, the condition step's own
+   * The whole middle — the picker, the issue and stamp dialogs it can open, the last step's own
    * fields, the catalogue value (#593), the piece beside all of them (#592) — is the identification's
    * unchanged. Being wrong about which stamp a piece is usually means being wrong about what was
    * read off it, so the correction has to be able to say everything the identification said; a
@@ -394,7 +397,7 @@ export function useTileIdentifyChain(input: {
     },
     // *Identify again*: the same chain, over a tile that already became a copy. It enters at the
     // picker like an ordinary identification — the stamp is the answer being corrected, so it is
-    // asked first — and what it carries is the copy's current answers, so the condition step opens
+    // asked first — and what it carries is the copy's current answers, so the step after it opens
     // on what the copy *is* rather than on defaults remembered from another card.
     onReidentifyTile: (piece, copy) => {
       setTileIntake([piece]);
@@ -458,7 +461,7 @@ export function useTileIdentifyChain(input: {
       setTileCorrection(null);
       setTileLeadPick(null);
       setError(undefined);
-      if (tileIdentifiesThroughRun({ correction: false, carriedStamps: answers.stamps.length })) {
+      if (tileIdentifiesThroughRun({ carriedStamps: answers.stamps.length })) {
         setTileStamps(null);
         setTileRunChecklist({ checklistId: null, issue: null, oneStampId: answers.stampId });
         setTileStep("issue-run");
@@ -707,14 +710,9 @@ export function TileIdentifyChainDialogs({
             setError(undefined);
             // A loose stamp goes through the series view — its form, every tile on the stamp
             // picked — whether one tile is being identified or several (#3008, #3216): one tile is
-            // a run with one row. A correction and a piece carrying several stamps keep the
-            // condition step.
-            if (
-              tileIdentifiesThroughRun({
-                correction: tileCorrection !== null,
-                carriedStamps: tileStamps?.length ?? 0,
-              })
-            ) {
+            // a run with one row, and a correction (#3218) is that row opened on its copy. A piece
+            // carrying more than its stamp keeps the condition step, a correction of one included.
+            if (tileIdentifiesThroughRun({ carriedStamps: tileStamps?.length ?? 0 })) {
               setTileRunChecklist({ checklistId: null, issue: null, oneStampId: picked.stampId });
               setTileStep("issue-run");
               return;
@@ -753,13 +751,8 @@ export function TileIdentifyChainDialogs({
             setPickingSet(false);
             setError(undefined);
             // A set goes where a stamp picked goes (#3217): the run, in one-stamp mode on the set's
-            // first stamp, the set in place of the stamp. A correction keeps the condition step.
-            if (
-              tileIdentifiesThroughRun({
-                correction: tileCorrection !== null,
-                carriedStamps: tileStamps?.length ?? 0,
-              })
-            ) {
+            // first stamp, the set in place of the stamp — a correction to a set too (#3218).
+            if (tileIdentifiesThroughRun({ carriedStamps: tileStamps?.length ?? 0 })) {
               setTileRunChecklist({
                 checklistId: null,
                 issue: null,
@@ -1054,8 +1047,17 @@ export function TileIdentifyChainDialogs({
           // A repeat off the history (#757, #3217): *For all tiles* opens on that identification's
           // answers. Null on every other way in.
           repeat={tileRunChecklist.oneStampId !== undefined ? tileRepeat : null}
+          // *Identify again* (#584, #3218): the one row opens on what the copy is, and the submit
+          // below re-answers that copy. Only a run of one stamp is ever a correction's.
+          correction={
+            tileCorrection && tileRunChecklist.oneStampId !== undefined
+              ? { itemId: tileCorrection.itemId, answers: tileCorrection.prefill }
+              : null
+          }
           pieces={tileIntake}
-          lotChoice={lotChoice}
+          // Not asked on a correction, for the condition step's reason: the copy has a lot, and
+          // which one is a question about money rather than about what the piece is.
+          lotChoice={tileCorrection ? undefined : lotChoice}
           isPending={isPending}
           error={error}
           onBack={() => {
@@ -1074,6 +1076,40 @@ export function TileIdentifyChainDialogs({
           onClose={resetTileIntake}
           onSubmit={(input) => {
             setError(undefined);
+            // A correction (#584, #3218) re-answers the copy the tile already became, through the
+            // correction's own write and the very fields the condition step submits to it — built
+            // from the run's one row — so the copy is corrected whichever screen gave the answers,
+            // and never made twice.
+            const correction = tileCorrection;
+            if (correction) {
+              const answers = runCorrectionOf(input);
+              if (!answers) {
+                setError("A correction re-answers one copy. Go back and pick its stamp again.");
+                return;
+              }
+              const fd = new FormData();
+              for (const [name, value] of runCorrectionFormFields(answers)) fd.set(name, value);
+              run(
+                async () => {
+                  const scans = await import("@/app/actions/scans");
+                  const r = await scans.reidentifyTileAction(correction.tileId, fd);
+                  if (r.status === "error") setError(r.message);
+                  // Both namespaces, as the condition step's correction re-reads them: the copy
+                  // changed, and the tile's square is what says what it became.
+                  else void onIdentified();
+                  return {
+                    ...r,
+                    refresh: identifiedScope(
+                      [correction.itemId],
+                      // The stamp the copy was, the one it is now, and every stamp of a set.
+                      [correction.stampId, answers.stampId, ...(answers.candidateStampIds ?? [])]
+                    ),
+                  };
+                },
+                () => resetTileIntake()
+              );
+              return;
+            }
             run(
               async () => {
                 const scans = await import("@/app/actions/scans");

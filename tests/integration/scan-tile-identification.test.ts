@@ -48,10 +48,13 @@ import {
 import type { Box } from "../../src/lib/scan-boxes";
 import {
   assignInTurn,
+  runCorrectionFormFields,
+  runCorrectionOf,
   runSharedFromRepeat,
   type IssueRunIdentification,
   type RunCopyDetails,
 } from "../../src/lib/issue-run";
+import { tileReidentificationFromForm } from "../../src/lib/tile-identify-form";
 import {
   getChecklistsForIssue,
   getOneStampRun,
@@ -2831,5 +2834,264 @@ describe("identifying scan tiles into copies (#567)", () => {
       (await prisma.item.findUniqueOrThrow({ where: { id: itemId }, select: { lotId: true } })).lotId;
     assert.equal(await lotOf(onSameCard.itemId), first.lotId);
     assert.equal(await lotOf(onNextCard.itemId), next.lotId);
+  });
+
+  // ── *Identify again* through the run (#584, #3218) ──────────────────────────────────────────────
+
+  /**
+   * A correction as the run submits it (#3218): its one row turned into the correction's own form
+   * and read as `reidentifyTileAction` reads it — everything of that caller but the session — then
+   * handed to the one write a correction has. The cases below are #584's own, through this caller.
+   */
+  async function correctThroughRun(tileId: string, input: IssueRunIdentification) {
+    const answers = runCorrectionOf(input);
+    assert.ok(answers, "a run of one stamp over one tile is a correction");
+    const fd = new FormData();
+    for (const [name, value] of runCorrectionFormFields(answers)) fd.set(name, value);
+    const correction = tileReidentificationFromForm(fd);
+    assert.ok(correction, "the form names its stamp");
+    return reidentifyTileCopy(userId, tileId, correction);
+  }
+  const oneRow = (
+    tileId: string,
+    stamp: string,
+    shared: RunCopyDetails,
+    over: Partial<IssueRunIdentification> = {}
+  ): IssueRunIdentification => ({
+    checklistId: null,
+    stampId: stamp,
+    shared,
+    tiles: [{ tileId, stampId: stamp }],
+    ...over,
+  });
+  const noDisposition = { inCollection: false, forSale: false, forTrade: false };
+
+  it("identifies a consumed tile's copy again through the run — the whole answer, and the same copy (#584, #3218)", async () => {
+    const { purchaseId, tileIds } = await orderWithTiles();
+    const location = await prisma.location.create({
+      data: { collectionId, code: `C${Date.now()}`, name: "Corrections box" },
+    });
+    // Two copies made alike: one corrected through the run, its twin by the write as the condition
+    // step has always called it.
+    const outcome = await identifyTileAsNewCopy(userId, tileIds[0], {
+      stampId: baseStampId,
+      conditionId,
+      certificateStatusId,
+    });
+    const twin = await identifyTileAsNewCopy(userId, tileIds[1], {
+      stampId: baseStampId,
+      conditionId,
+      certificateStatusId,
+    });
+    const photoId = (await prisma.photo.findFirstOrThrow({ where: { itemId: outcome.itemId } })).id;
+    const copiesBefore = await prisma.item.count({ where: { lot: { purchaseId } } });
+
+    // #584's mistake caught on the card: the watermark variant, mint rather than used, a pair, and
+    // the certificate belonged to the piece it was confused with — answered on the row itself.
+    const corrected = await correctThroughRun(
+      tileIds[0],
+      oneRow(tileIds[0], variantAId, runShared(), {
+        tiles: [
+          {
+            tileId: tileIds[0],
+            stampId: variantAId,
+            overrides: {
+              conditionId: mintConditionId,
+              certificateStatusId: "",
+              formatId,
+              location: { locationId: location.id, locationRef: "C3" },
+              disposition: { inCollection: false, forSale: true, forTrade: false },
+            },
+          },
+        ],
+      })
+    );
+    assert.equal(corrected.itemId, outcome.itemId, "the same copy, corrected — never a second one");
+    assert.equal(corrected.itemNo, outcome.itemNo);
+    assert.equal(await prisma.item.count({ where: { lot: { purchaseId } } }), copiesBefore, "no copy was created");
+
+    await reidentifyTileCopy(userId, tileIds[1], {
+      stampId: variantAId,
+      conditionId: mintConditionId,
+      certificateStatusId: null,
+      formatId,
+      locationId: location.id,
+      locationRef: "C3",
+      inCollection: false,
+      forSale: true,
+      forTrade: false,
+    });
+    const written = await copyAsWritten(outcome.itemId);
+    assert.equal(written.stampId, variantAId);
+    assert.equal(written.conditionId, mintConditionId);
+    assert.equal(written.formatId, formatId);
+    assert.equal(written.locationId, location.id);
+    assert.equal(written.locationRef, "C3");
+    assert.equal(written.forSale, true);
+    assert.equal(written.inCollection, false);
+    // An answer emptied on the row is the collector **clearing** it: the certificate comes off.
+    assert.equal(written.certificateStatusId, null);
+    assert.deepEqual(await copyAsWritten(twin.itemId), written, "the copy the condition step's correction leaves");
+
+    // The images stay where they went, and the changed stamp is in the copy's refinement history.
+    assert.equal((await prisma.photo.findUniqueOrThrow({ where: { id: photoId } })).itemId, outcome.itemId);
+    const history = await prisma.itemVariantHistory.findMany({
+      where: { itemId: outcome.itemId },
+      select: { fromStampId: true, toStampId: true },
+    });
+    assert.deepEqual(history, [{ fromStampId: baseStampId, toStampId: variantAId }]);
+
+    // The tile still says what it became, and carries what the next correction opens on.
+    const { batches } = await listScans(userId, { purchaseId });
+    const tile = batches[0].tiles.find((t) => t.id === tileIds[0]);
+    assert.equal(tile?.state, "consumed");
+    assert.equal(tile?.item?.stampId, variantAId);
+    assert.equal(tile?.item?.conditionId, mintConditionId);
+    assert.equal(tile?.item?.formatId, formatId);
+  });
+
+  it("corrects through the run only what the piece is: never the lot, the faults, the tags, the modifier or a replaced copy (#584, #3218)", async () => {
+    const { purchaseId, lotId, tileIds } = await orderWithTiles();
+    const otherLotId = await createLot(userId, purchaseId, 40);
+    const fault = await prisma.fault.create({
+      data: { collectionId, name: `Thin ${Date.now()}`, sortOrder: 0 },
+    });
+    const tag = await prisma.tag.create({ data: { collectionId, name: `Show ${Date.now()}` } });
+    const held = await heldCopy(stampId);
+    // A copy with everything a correction leaves alone: its lot, a fault, a tag, a value modifier.
+    const [outcome] = await identifyTilesAsChecklistStamps(userId, {
+      checklistId: null,
+      stampId,
+      shared: runShared({ lotId, certificateStatusId: "", disposition: noDisposition }),
+      tiles: [
+        {
+          tileId: tileIds[0],
+          stampId,
+          faults: [{ id: fault.id, name: fault.name }],
+          tags: [{ id: tag.id, name: tag.name, color: null }],
+          valueModifier: { percent: 50, amount: null, note: "thin" },
+        },
+      ],
+    });
+    const before = await copyAsWritten(outcome.itemId);
+    assert.deepEqual(before.faults, [fault.name]);
+    assert.deepEqual(before.tags, [tag.name]);
+    assert.equal(before.valueModifierPercent, 50);
+    const lotBefore = await prisma.item.findUniqueOrThrow({
+      where: { id: outcome.itemId },
+      select: { lotId: true, deliveryState: true },
+    });
+    assert.equal(lotBefore.lotId, lotId);
+
+    // The run's row can carry all of these for an identification; a correction reads none of them.
+    await correctThroughRun(
+      tileIds[0],
+      oneRow(tileIds[0], variantBId, runShared({ lotId: otherLotId, certificateStatusId: "", disposition: noDisposition }), {
+        tiles: [
+          {
+            tileId: tileIds[0],
+            stampId: variantBId,
+            overrides: { lotId: otherLotId },
+            faults: [],
+            tags: [],
+            valueModifier: null,
+            replacesItemId: held,
+          },
+        ],
+      })
+    );
+
+    const after = await copyAsWritten(outcome.itemId);
+    assert.equal(after.stampId, variantBId);
+    assert.deepEqual(after, { ...before, stampId: variantBId, stamps: after.stamps });
+    assert.deepEqual(
+      await prisma.item.findUniqueOrThrow({
+        where: { id: outcome.itemId },
+        select: { lotId: true, deliveryState: true },
+      }),
+      lotBefore,
+      "the lot the money came from, and the delivery axis, are untouched"
+    );
+    assert.deepEqual(await openPairsReplacing(held), [], "a correction replaces no copy");
+  });
+
+  it("refuses a correction through the run on a tile that became no copy, or one whose copy is gone (#584, #3218)", async () => {
+    const { tileIds } = await orderWithTiles();
+    // Still waiting: there is nothing to correct, and identifying is the move.
+    await assert.rejects(
+      () => correctThroughRun(tileIds[0], oneRow(tileIds[0], stampId, runShared())),
+      ScanValidationError
+    );
+
+    const outcome = await identifyTileAsNewCopy(userId, tileIds[1], { stampId, conditionId });
+    // A loose stamp always has a condition: a row with none is refused, by the write, as it was.
+    await assert.rejects(
+      () => correctThroughRun(tileIds[1], oneRow(tileIds[1], variantAId, runShared({ conditionId: "" }))),
+      ConditionRequiredError
+    );
+    // A stamp from another collection is refused by the copy write itself.
+    await assert.rejects(() => correctThroughRun(tileIds[1], oneRow(tileIds[1], foreignStampId, runShared())));
+    assert.equal(
+      (await prisma.item.findUniqueOrThrow({ where: { id: outcome.itemId }, select: { stampId: true } })).stampId,
+      stampId,
+      "a refused correction leaves the copy as it was"
+    );
+
+    await prisma.item.delete({ where: { id: outcome.itemId } });
+    await assert.rejects(
+      () => correctThroughRun(tileIds[1], oneRow(tileIds[1], variantBId, runShared())),
+      ScanValidationError
+    );
+  });
+
+  it("corrects through the run to one of several stamps, and a correction without a set drops it (#1651, #3218)", async () => {
+    const { tileIds } = await orderWithTiles();
+    const set = [stampId, describedStampId];
+    const outcome = await identifyTileAsNewCopy(userId, tileIds[0], { stampId, conditionId });
+    const twin = await identifyTileAsNewCopy(userId, tileIds[1], { stampId, conditionId });
+    assert.deepEqual(await stampAsWritten(outcome.itemId), { stampId, candidateTrees: 0, candidates: [] });
+
+    // *Several possible variants…* on a correction: the run names the set, the copy is given it.
+    await correctThroughRun(
+      tileIds[0],
+      oneRow(tileIds[0], stampId, runShared({ certificateStatusId: "" }), { candidateStampIds: set })
+    );
+    await reidentifyTileCopy(userId, tileIds[1], { stampId, conditionId, candidateStampIds: set });
+    const asSet = await stampAsWritten(outcome.itemId);
+    assert.deepEqual(asSet.candidates, [...set].sort());
+    assert.ok(asSet.candidateTrees >= 1);
+    assert.deepEqual(await stampAsWritten(twin.itemId), asSet, "as the condition step's correction leaves it");
+
+    // …and a correction to one stamp re-answers the set too.
+    await correctThroughRun(tileIds[0], oneRow(tileIds[0], stampId, runShared({ certificateStatusId: "" })));
+    assert.deepEqual(await stampAsWritten(outcome.itemId), { stampId, candidateTrees: 0, candidates: [] });
+  });
+
+  it("is no correction for a checklist's run or for several tiles: nothing is written (#3218)", async () => {
+    const { tileIds } = await orderWithTiles();
+    const outcome = await identifyTileAsNewCopy(userId, tileIds[0], { stampId, conditionId });
+    const before = await copyAsWritten(outcome.itemId);
+    assert.equal(
+      runCorrectionOf({
+        checklistId: null,
+        stampId: variantAId,
+        shared: runShared(),
+        tiles: [
+          { tileId: tileIds[0], stampId: variantAId },
+          { tileId: tileIds[1], stampId: variantAId },
+        ],
+      }),
+      null
+    );
+    assert.equal(
+      runCorrectionOf({
+        checklistId: "some-checklist",
+        stampId: null,
+        shared: runShared(),
+        tiles: [{ tileId: tileIds[0], stampId: variantAId }],
+      }),
+      null
+    );
+    assert.deepEqual(await copyAsWritten(outcome.itemId), before);
   });
 });
