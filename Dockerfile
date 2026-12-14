@@ -1,4 +1,4 @@
-FROM node:26.14.0-alpine AS base
+FROM node:26.15.0-alpine AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 # Node 25 and later no longer bundle corepack, so it is installed from npm, pinned. 0.36.0 is the
