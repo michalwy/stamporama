@@ -2248,6 +2248,8 @@ export interface BulkQuickPriceCatalog {
   catalogNameId: string;
   catalogLabel: string;
   vendorAbbreviation: string;
+  /** The edition the column's values land on — the catalogue's latest. */
+  editionId: string;
   editionYear: number;
   currency: string;
 }
@@ -2399,6 +2401,7 @@ export async function getBulkQuickCatalogPriceContext(
       catalogNameId: c.catalogNameId,
       catalogLabel: c.catalogLabel,
       vendorAbbreviation: c.vendorAbbreviation,
+      editionId: c.editionId,
       editionYear: c.editionYear,
       currency: c.currency,
     }))

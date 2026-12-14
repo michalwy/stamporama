@@ -22,6 +22,7 @@ import { compareCatalogSortKeys } from "./catalog-sort-key";
 import { roundAmount } from "./decimal-input";
 import { catalogPriceMarkOf, type CatalogPriceMark } from "./catalog-price-mark";
 import { withIssueAncestorsAndVariants } from "./checklist-branches";
+import { quickSetCatalogPrices, type QuickCatalogPriceEntry } from "./stamps";
 
 // The variant price grid (#618): a grid over a **tree**, because that is the shape of the source.
 //
@@ -492,9 +493,9 @@ function mainTypeStampIds(stamps: readonly GridStamp[]): Set<string> {
 }
 
 /**
- * The main-type rows of a subtree (#2873, #3202) — `withUnsettledRows` without the unsettled row: the
- * checklist run prices the main type as one more variant on the umbrella's row, through the ordinary
- * catalogue-price write, and leaves the unsettled price to the full grid.
+ * The main-type rows of a subtree (#2873, #3202) — `withUnsettledRows` without the unsettled row, for
+ * a reader that prices the main type as one more variant and has no cell for the unsettled price (a
+ * piece's price fields). The checklist run asks for the unsettled row as well (#3214).
  */
 function withMainTypeRows(rows: VariantPriceRow[], stamps: readonly GridStamp[]): VariantPriceRow[] {
   const mainType = mainTypeStampIds(stamps);
@@ -527,14 +528,19 @@ async function unsettledPriceRows(stamps: readonly GridStamp[]) {
 /**
  * Several stamps' own subtrees in one read (#2260): per stamp, exactly the rows `getVariantPriceGrid`
  * draws for `{ kind: "stamp", stampId, subtree: true }` — the same tree, order, labels and
- * `identified` flags, a main-type row included but no unsettled row (#3202) — without the grid's
+ * `identified` flags, a main-type row included (#3202) — without the grid's
  * dictionaries, editions, prices and multipliers, which a checklist run asking about seven umbrellas
  * at once does not draw. One authorization check, one
  * descendant walk and one stamp read for all of them, where the grid makes each per opening.
+ *
+ * **The unsettled row is there only when asked for** (`unsettled`, #3214): the checklist run, which
+ * has a field for it under the umbrella's row, asks; a reader with no cell for it gets the tree
+ * without, as before.
  */
 export async function getVariantSubtrees(
   ownerId: string,
-  stampIds: readonly string[]
+  stampIds: readonly string[],
+  options: { unsettled?: boolean } = {}
 ): Promise<Record<string, VariantPriceRow[]>> {
   const rootIds = [...new Set(stampIds)];
   if (rootIds.length === 0) return {};
@@ -576,7 +582,10 @@ export async function getVariantSubtrees(
   const out: Record<string, VariantPriceRow[]> = {};
   for (const [rootId, ids] of subtreeOf) {
     const subtree = stamps.filter((s) => ids.has(s.id));
-    out[rootId] = withMainTypeRows(flattenTree(subtree, sortOrderByStamp, labelOf), subtree);
+    const rows = flattenTree(subtree, sortOrderByStamp, labelOf);
+    out[rootId] = options.unsettled
+      ? withUnsettledRows(rows, subtree)
+      : withMainTypeRows(rows, subtree);
   }
   return out;
 }
@@ -844,6 +853,43 @@ async function setUnsettledPrice(ownerId: string, write: VariantPriceWrite): Pro
         formatId: write.formatId ?? null,
         ...data,
       },
+    });
+  }
+}
+
+/**
+ * The quick editor's write for **a row that may be an umbrella's unsettled row** (#3214) — what a
+ * checklist run saves its values through. A stamp's row is `quickSetCatalogPrices`' own; an unsettled
+ * row writes the umbrella's unsettled price to the same cell that write would reach: the catalogue's
+ * latest edition, at the single. Every axis is checked by the cell write it goes through, so an
+ * edition, condition or certificate of another collection is refused there.
+ */
+export async function quickSetRowCatalogPrices(
+  ownerId: string,
+  rowId: string,
+  conditionId: string,
+  certificateStatusId: string | null,
+  entries: QuickCatalogPriceEntry[]
+): Promise<void> {
+  if (unsettledRowStampId(rowId) === null) {
+    await quickSetCatalogPrices(ownerId, rowId, conditionId, certificateStatusId, entries);
+    return;
+  }
+  if (entries.length === 0) throw new Error("Enter at least one catalog value.");
+  for (const entry of entries) {
+    const edition = await prisma.catalogEdition.findFirst({
+      where: { catalogNameId: entry.catalogNameId },
+      orderBy: { year: "desc" },
+      select: { id: true },
+    });
+    if (!edition) throw new Error("That catalog has no editions yet.");
+    await setVariantCatalogPrice(ownerId, {
+      stampId: rowId,
+      catalogEditionId: edition.id,
+      conditionId,
+      certificateStatusId: certificateStatusId ?? null,
+      formatId: null,
+      amount: entry.amount,
     });
   }
 }

@@ -6,6 +6,7 @@ import {
 import type { ChecklistKind } from "./checklist-kind";
 import type { FaultEntry } from "./fault-entry";
 import { tagEntryKey, type TagEntry } from "./tag-entry";
+import { unsettledRowStampId } from "./variant-price-cells";
 
 /**
  * *Identify ticked tiles as the stamps of a checklist, in turn* (#1220, #1225) — the pure half.
@@ -682,6 +683,30 @@ export interface RunUmbrellaVariant {
  */
 export type RunVariantsOf = (stampId: string) => readonly RunUmbrellaVariant[] | null;
 
+/**
+ * The rows of an umbrella's tree the run asks a price for (#2161), off the tree as the variant grid
+ * reads it: every stamp below the umbrella, in tree order. The umbrella's own row is not one of them
+ * — its figure follows from theirs — **unless it can also be the main type** (#3202): then its row is
+ * the main type's price, asked first, and the *unsettled* row under it (#3214) is asked as well.
+ */
+export function runUmbrellaVariants(
+  rows: readonly { stampId: string; identified: boolean; mainType?: boolean }[],
+  umbrellaId: string
+): RunUmbrellaVariant[] {
+  return rows
+    .filter((r) => r.stampId !== umbrellaId || r.mainType === true)
+    .map((r) => ({ stampId: r.stampId, identified: r.identified }));
+}
+
+/**
+ * Whether a variant slot is an umbrella's **unsettled** row (#3214). Its field is typed and saved
+ * like a variant's, but an empty one is an answer — such a copy is worth the lowest of the others —
+ * so it is never counted as a value still missing.
+ */
+export function isUnsettledSlot(slot: Pick<RunVariantSlot, "stampId">): boolean {
+  return unsettledRowStampId(slot.stampId) !== null;
+}
+
 const noVariants: RunVariantsOf = () => null;
 
 /**
@@ -851,7 +876,11 @@ export function firstMissingValueKey(
   for (const i of [...missingRows].sort((a, b) => a - b)) {
     const slot = slots[i];
     if (!slot) continue;
-    const empty = runRowValueKeys(slot, i, hasField).find((key) => amountOf(key).trim() === "");
+    // An empty unsettled price is not a missing value (#3214): the cursor does not go there.
+    const optional = new Set((slot.variants ?? []).filter(isUnsettledSlot).map((v) => v.key));
+    const empty = runRowValueKeys(slot, i, hasField).find(
+      (key) => !optional.has(key) && amountOf(key).trim() === ""
+    );
     if (empty) return empty;
   }
   return null;

@@ -52,6 +52,8 @@ import {
   runChoices,
   runPriceSubjects,
   runSubjectsToRead,
+  runUmbrellaVariants,
+  isUnsettledSlot,
   emptyRunValues,
   firstMissingValueKey,
   mergeRunValues,
@@ -780,12 +782,11 @@ export function IssueRunDialog({
   const treeOf = runValues.trees;
   /** Every stamp under an umbrella, in tree order — empty while its tree is being read, so the row
    * asks for nothing meanwhile rather than for a price of the umbrella. An umbrella that can also be
-   * the main type asks for the main type's price first, on its own row of the tree (#3202). */
+   * the main type asks for the main type's price first, on its own row of the tree (#3202), and for
+   * its unsettled price under it (#3214). */
   const variantsOf: RunVariantsOf = (stampId) => {
     if (!isUmbrella(stampId)) return null;
-    return (treeOf.get(stampId) ?? [])
-      .filter((r) => r.stampId !== stampId || r.mainType)
-      .map((r) => ({ stampId: r.stampId, identified: r.identified }));
+    return runUmbrellaVariants(treeOf.get(stampId) ?? [], stampId);
   };
   /** The prices this run can record — one per stamp × condition × certificate, never per tile, and
    * on an umbrella's row its variants' (#2161). */
@@ -2280,7 +2281,7 @@ export function IssueRunDialog({
                             umbrellaValue(id, a.stampId as string, d)
                           }
                           labelOf={(row) =>
-                            `#${i + 1} ${row.label}${row.mainType ? " main type" : ""} ${subjectLabel} catalog value`
+                            `#${i + 1} ${row.label}${row.mainType ? " main type" : ""}${isUnsettledSlot(row) ? " unsettled" : ""} ${subjectLabel} catalog value`
                           }
                           fieldProps={fieldProps}
                           onFullGrid={() =>
@@ -3151,6 +3152,7 @@ function RowValue({
   reading,
   currency,
   label,
+  optional = false,
   disabled,
   inputRef,
   onChange,
@@ -3167,8 +3169,12 @@ function RowValue({
   /** Named per row only where the run's catalogs differ; otherwise it is in the heading. */
   currency: string | null;
   label: string;
+  /** A field whose empty state is an answer (#3214's unsettled price): never framed as missing. */
+  optional?: boolean;
 } & RunFieldProps) {
-  const empty = amount != null && amount.trim() === "";
+  const blank = amount != null && amount.trim() === "";
+  /** Blank where a value is expected — what the amber frame and the warning dash say. */
+  const empty = blank && !optional;
   return (
     <span
       style={{
@@ -3236,7 +3242,7 @@ function RowValue({
                 : "var(--color-text-secondary)",
             }}
           >
-            {empty ? "—" : amount}
+            {blank ? "—" : amount}
           </span>
           <span
             style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}
@@ -3545,11 +3551,27 @@ function RunVariantPrices({
                 }}
               >
                 <span style={{ fontWeight: 500 }}>{row.label}</span>
-                {row.name && (
-                  <span style={{ color: "var(--color-text-muted)" }}>
-                    {" "}
-                    {row.name}
-                  </span>
+                {isUnsettledSlot(row) ? (
+                  // The umbrella's unsettled price (#3214): what a copy not yet settled between the
+                  // main type and its variants is worth. Empty is an answer, and the row says which.
+                  <Tooltip content="What a copy not yet settled between the main type and its variants is worth. Left empty, such a copy is worth the lowest of them.">
+                    <span
+                      style={{
+                        color: "var(--color-text-muted)",
+                        fontStyle: "italic",
+                      }}
+                    >
+                      {" "}
+                      unsettled — empty means the cheapest of the rest
+                    </span>
+                  </Tooltip>
+                ) : (
+                  row.name && (
+                    <span style={{ color: "var(--color-text-muted)" }}>
+                      {" "}
+                      {row.name}
+                    </span>
+                  )
                 )}
                 {row.mainType && (
                   <span style={{ color: "var(--color-text-muted)" }}>
@@ -3583,6 +3605,8 @@ function RunVariantPrices({
                   reading={readingOf(v.key)}
                   currency={currencyOf(v.key)}
                   label={labelOf(row)}
+                  // An empty unsettled price is an answer, not a value still missing (#3214).
+                  optional={isUnsettledSlot(v)}
                   {...fieldProps(v.key)}
                 />
               )}

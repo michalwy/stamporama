@@ -10,6 +10,8 @@ import {
   mergeRunValues,
   refreshRunValues,
   runSubjectsToRead,
+  runUmbrellaVariants,
+  isUnsettledSlot,
   withUmbrellaVariants,
   hasOwnTags,
   nextWithoutStamp,
@@ -37,6 +39,7 @@ import {
   type RunMember,
   type RunRow,
 } from "../../src/lib/issue-run";
+import { unsettledRowId } from "../../src/lib/variant-price-cells";
 
 // Identifying ticked tiles as the stamps of a checklist, in turn (#1220, #1225): which stamp each tile
 // takes, which stamps it can be corrected to, and which answer each copy is created with.
@@ -680,6 +683,106 @@ describe("a checklist's stamps, in turn (#1220, #1225)", () => {
         const slots = runValueSlots(run, resolvedFor(run), variantsOf);
         const [, a] = runPriceSubjects(run, resolvedFor(run), variantsOf);
         assert.deepEqual(runValueKeys(slots, (key) => key !== a.key).length, 1);
+      });
+
+      describe("an umbrella that can also be the main type (#3202, #3214)", () => {
+        // The tree as the run's read answers it: m is the main type on its own row, its unsettled
+        // row under it, then its variants.
+        const unsettled = unsettledRowId("m");
+        const withFlag = [
+          { stampId: "m", identified: true, mainType: true },
+          { stampId: unsettled, identified: true },
+          { stampId: "ma", identified: true },
+          { stampId: "mb", identified: true },
+        ];
+        const withoutFlag = [
+          { stampId: "m", identified: false },
+          { stampId: "ma", identified: true },
+          { stampId: "mb", identified: true },
+        ];
+        const mainTypeVariants = (id: string) => (id === "m" ? runUmbrellaVariants(withFlag, "m") : null);
+
+        it("asks for the main type, the unsettled price and the variants with the flag on", () => {
+          assert.deepEqual(
+            runUmbrellaVariants(withFlag, "m").map((v) => v.stampId),
+            ["m", unsettled, "ma", "mb"]
+          );
+        });
+
+        it("asks for the variants alone with the flag off, as before", () => {
+          assert.deepEqual(
+            runUmbrellaVariants(withoutFlag, "m").map((v) => v.stampId),
+            ["ma", "mb"]
+          );
+        });
+
+        it("gives the unsettled price a field of its own, walked by Tab after the main type's", () => {
+          const run = assignInTurn(["t1"], ["m"]);
+          const resolved = resolvedFor(run);
+          const slots = runValueSlots(run, resolved, mainTypeVariants);
+          assert.deepEqual(
+            slots[0].variants?.map((v) => [v.stampId, v.entryIndex, isUnsettledSlot(v)]),
+            [["m", 0, false], [unsettled, 0, true], ["ma", 0, false], ["mb", 0, false]]
+          );
+          const subjects = runPriceSubjects(run, resolved, mainTypeVariants);
+          assert.deepEqual(
+            stampsOf(runValueKeys(slots, () => true), subjects),
+            ["m", unsettled, "ma", "mb"]
+          );
+        });
+
+        it("writes a typed unsettled price under the unsettled row, and nothing for an empty one", () => {
+          const run = assignInTurn(["t1"], ["m"]);
+          const resolved = resolvedFor(run);
+          const subjects = runPriceSubjects(run, resolved, mainTypeVariants);
+          const keyOf = (stampId: string) => subjects.find((s) => s.stampId === stampId)!.key;
+          const field = (amount: string, recorded: string | null = null) => ({
+            catalogNameId: "mi",
+            amount,
+            recorded,
+            loading: false,
+          });
+          const typed = new Map([
+            [keyOf("m"), field("5")],
+            [keyOf(unsettled), field("3,20")],
+            [keyOf("ma"), field("")],
+          ]);
+          assert.deepEqual(
+            changedRunPrices(subjects, (key) => typed.get(key) ?? null).map((w) => [w.stampId, w.entries[0].amount]),
+            [["m", "5"], [unsettled, "3,20"]]
+          );
+          // Left empty, or left as it is on file: nothing is written for it.
+          const untouched = new Map([
+            [keyOf("m"), field("5")],
+            [keyOf(unsettled), field("")],
+          ]);
+          assert.deepEqual(
+            changedRunPrices(subjects, (key) => untouched.get(key) ?? null).map((w) => w.stampId),
+            ["m"]
+          );
+          const onFile = new Map([[keyOf(unsettled), field("3.20", "3.20")]]);
+          assert.deepEqual(changedRunPrices(subjects, (key) => onFile.get(key) ?? null), []);
+        });
+
+        it("never sends Go back to an empty unsettled price", () => {
+          const run = assignInTurn(["t1"], ["m"]);
+          const resolved = resolvedFor(run);
+          const slots = runValueSlots(run, resolved, mainTypeVariants);
+          const subjects = runPriceSubjects(run, resolved, mainTypeVariants);
+          const keyOf = (stampId: string) => subjects.find((s) => s.stampId === stampId)!.key;
+          // The main type is priced; the unsettled price and both variants are empty.
+          const filled = new Set([keyOf("m")]);
+          assert.equal(
+            firstMissingValueKey(slots, [0], () => true, (k) => (filled.has(k) ? "5" : "")),
+            keyOf("ma")
+          );
+          // With nothing else empty there is no field to go back to.
+          const allButUnsettled = new Set([keyOf("m"), keyOf("ma"), keyOf("mb")]);
+          assert.equal(
+            firstMissingValueKey(slots, [0], () => true, (k) => (allButUnsettled.has(k) ? "5" : "")),
+            null
+          );
+        });
       });
     });
 
