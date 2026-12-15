@@ -1104,6 +1104,26 @@ Two things it will never do, however you ask, and they are absent rather than sw
 
 And with a **read only** token it changes nothing at all, which is the setting to start from.
 
+## Seeing an issue as a sheet
+
+When the assistant has entered an issue or tidied one, ask it to **show the issue sheet**. In
+Claude's apps it appears as a card in the conversation: the issue's name and numbers, a row of
+pictures, how many stamps and variants it has and how many you hold, and a chip for each kind of
+gap. **Open sheet** shows the whole issue full screen:
+
+- a table of its stamps, a variant under its stamp — the picture, the catalogue numbers, the value
+  and name, the price per condition from the area's main catalogue in its newest edition, and what
+  you hold of it; a price not entered, and a checklist stamp you do not hold, say **missing** in
+  place;
+- beside it, **To fix**: stamps without a picture, prices not entered, and names without a
+  translation into a language you list or print in; and each checklist with what it still misses;
+- **Open in Stamporama** opens the issue in the app.
+
+The sheet **changes nothing**. **Ask Claude to fix** puts one message in the conversation naming the
+issue and each gap, and the assistant fills the prices and the translations with what it can already
+do — asking you where it is not sure. Pictures are yours to add in Stamporama; the assistant only
+tells you which stamps still need one. A client that draws no views gets the same facts as text.
+
 ## Suggesting what a card-scan tile could be
 
 The assistant can help with the slowest part of taking a purchase in: working out what each piece

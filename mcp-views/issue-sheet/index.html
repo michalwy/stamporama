@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Issue sheet</title>
+  </head>
+  <body>
+    <main id="sheet" data-mode="inline">
+      <p id="status" role="status">Waiting for the sheet.</p>
+
+      <section id="card" hidden>
+        <header class="card-head">
+          <h1 class="title"></h1>
+          <span class="meta muted"></span>
+        </header>
+        <div class="strip"></div>
+        <p class="counts"></p>
+        <div class="chips"></div>
+        <div class="actions">
+          <button type="button" class="primary" data-do="open">Open sheet</button>
+          <button type="button" data-do="fix">Ask Claude to fix</button>
+        </div>
+      </section>
+
+      <section id="full" hidden>
+        <header class="full-head">
+          <div>
+            <h1 class="title"></h1>
+            <span class="meta muted"></span>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="link" data-do="app">Open in Stamporama</button>
+            <button type="button" class="link" data-do="close">Back to the card</button>
+          </div>
+        </header>
+        <div class="full-body">
+          <div class="table-wrap">
+            <table>
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+            <p class="foot muted"></p>
+          </div>
+          <aside>
+            <section class="panel" id="to-fix">
+              <h2></h2>
+              <div class="groups"></div>
+              <button type="button" class="primary" data-do="fix">Ask Claude to fix all</button>
+            </section>
+            <section class="panel" id="checklists">
+              <h2>Checklists</h2>
+              <div class="lists"></div>
+            </section>
+          </aside>
+        </div>
+        <p class="note muted">Read-only view of what is recorded. Changes go through the conversation.</p>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

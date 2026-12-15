@@ -64,11 +64,20 @@ export interface ViewDeclaration {
  * `shared/` is not a view — and `tests/unit/mcp-views.test.ts` holds the two together, so a view
  * cannot be built and not offered, or offered and not built.
  *
- * Empty since #3237, which is the foundation: the pipeline, the protocol and the pictures. The
- * first views are #3238 (auction review), #3239 (issue sheet) and #3240 (sales). To add one, see
+ * The foundation is #3237: the pipeline, the protocol and the pictures. The views planned on it
+ * are #3238 (auction review), #3239 (issue sheet) and #3240 (sales). To add one, see
  * `docs/agents/mcp-views.md`.
  */
-export const VIEW_DECLARATIONS: readonly ViewDeclaration[] = [];
+export const VIEW_DECLARATIONS: readonly ViewDeclaration[] = [
+  {
+    // #3239: `show_issue_sheet`'s answer — an issue's stamps with their prices and holdings, its
+    // checklists and its gaps. It writes nothing; *Ask Claude to fix* is a message to the chat.
+    name: "issue-sheet",
+    title: "Issue sheet",
+    description:
+      "One issue as a sheet: its stamps in tree order with their pictures, numbers, prices and the copies held, its checklists, and what is still missing.",
+  },
+];
 
 /** A declared view and its built document, as the MCP wrapper serves it. */
 export function declaredView(declaration: ViewDeclaration, html: string): McpView {

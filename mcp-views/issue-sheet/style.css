@@ -1,0 +1,265 @@
+/* The issue sheet (#3239), after the shared base: the `--view-*` tokens only, never a colour. */
+
+main {
+  padding: 14px 16px;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.05rem;
+}
+
+h2 {
+  font-size: var(--view-text-size);
+  margin-bottom: 8px;
+}
+
+.muted {
+  color: var(--view-text-muted);
+}
+
+.small {
+  font-size: var(--view-text-small);
+}
+
+#status {
+  color: var(--view-text-muted);
+}
+
+#status[hidden] {
+  display: none;
+}
+
+button {
+  padding: 7px 12px;
+  border: var(--view-border-width) solid var(--view-border);
+  border-radius: var(--view-radius);
+  background: var(--view-background);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--view-text);
+  color: var(--view-background);
+  border-color: var(--view-text);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+button.link {
+  border: none;
+  background: none;
+  padding: 4px 0;
+  color: var(--view-ring);
+  font-weight: 500;
+}
+
+.chip {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: var(--view-text-small);
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--view-surface);
+}
+
+.chip.gap {
+  color: var(--view-warning);
+}
+
+.chip.ok,
+.chip.missing {
+  color: var(--view-success);
+}
+
+.thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--view-radius-small);
+  background: var(--view-surface);
+  overflow: hidden;
+  font-size: 0.625rem;
+  color: var(--view-text-muted);
+}
+
+.thumb.none {
+  border: var(--view-border-width) dashed var(--view-border);
+  background: none;
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* -- The card ------------------------------------------------------------------------- */
+
+#card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#card[hidden],
+#full[hidden] {
+  display: none;
+}
+
+.card-head,
+.full-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.strip {
+  display: flex;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.chips,
+.actions,
+.head-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* -- The sheet ------------------------------------------------------------------------ */
+
+.full-head {
+  margin-bottom: 12px;
+}
+
+.full-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 16px;
+  align-items: start;
+}
+
+/* A narrow frame: the panels go under the table. */
+@media (max-width: 760px) {
+  .full-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--view-text-small);
+}
+
+th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--view-text-muted);
+  padding: 6px 8px;
+  border-bottom: var(--view-border-width) solid var(--view-border);
+  white-space: nowrap;
+}
+
+td {
+  padding: 6px 8px;
+  border-bottom: var(--view-border-width) solid var(--view-border);
+  vertical-align: middle;
+}
+
+th.num,
+td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+td.pic {
+  width: 56px;
+}
+
+tr.variant td.pic {
+  padding-left: calc(8px + var(--depth, 1) * 14px);
+}
+
+td.numbers b {
+  display: block;
+  white-space: nowrap;
+}
+
+td.numbers span {
+  display: block;
+  white-space: nowrap;
+}
+
+td.name.gap-name::after {
+  content: " · no translation";
+  color: var(--view-warning);
+  font-size: 0.75rem;
+}
+
+td.held {
+  white-space: nowrap;
+}
+
+.foot {
+  margin-top: 8px;
+  font-size: var(--view-text-small);
+}
+
+aside {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panel {
+  border: var(--view-border-width) solid var(--view-border);
+  border-radius: var(--view-radius);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.between {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.note {
+  margin-top: 12px;
+  font-size: var(--view-text-small);
+}
