@@ -2376,7 +2376,8 @@ Each row shows:
   covers only those stamps and is **not** the whole set's price. When Colnect has no offers for
   any of the set's stamps, the note says **no offers**, as it does for a single stamp. Click a figure to price the
   offer just under it. **↗** beside the column's name opens Colnect's market page for the offer's
-  first stamp in a new tab.
+  first stamp in a new tab; in the popup, **↗** beside each stamp opens that stamp's market in the
+  offer's condition, and beside *Whole set on Colnect* the listing itself.
 
 ### Listing an offer from its row
 
