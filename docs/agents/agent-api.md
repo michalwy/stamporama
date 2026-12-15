@@ -176,6 +176,8 @@ the same heading in the history.
 - Decisions: currency named by the caller (default base; one rate does both halves, ADR-0029 §5); fees are two optional parameters echoed back — **omitting fees overstates the bid**, and the answer says so; stamps are named through `search_collection`; several lines in `match_wants`' shape, one grade per line, a fixed premium charged once per lot (answers not additive). **An unsettled grade is a range, never a guess** (#1623): `condition`, `possible_conditions` or `condition_unknown`, exactly one; anchored at each grade (`lotLineRangeOf`), plain figures are the low end, `high` the top.
 - **Three unanswerable cases stay three**: `unanchoredLines`, `unconvertibleLines`, a level the fees consume (`allIn` without `bid`); none anchored → `fair` null. A stamp not in the collection is refused. **It creates nothing.**
 
+- **`review_auction_listings`** (#3238, read, POST for the size of a batch): a batch of found listings judged by the five reads above and below in one answer, drawn in the `auction-review` view (`mcp-views.md`). Listings and lines are `name=value` strings (`;;` is a `;`); what the agent misspells is refused whole, a stamp number that names no single stamp is an answer per line.
+
 ## Following the auctions already tracked, and keeping the register
 
 - **Following tracked auctions** (#1036, read): `list_auction_watchlist`, `summarize_auction_exposure` (*Committed* / *At ceiling*, base currency), `find_tracked_auction_lots` (*tracked* / *not tracked* / *unrecognized*) — the screen's own reads whole (#575). The watchlist carries the range (#1623): low end plus `catalogueValueHigh` / `recommendedHigh`.

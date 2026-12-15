@@ -173,6 +173,7 @@ import {
   getProfitAndLossOperation,
 } from "./operations/attention";
 import { recommendBidOperation } from "./operations/bids";
+import { reviewAuctionListingsOperation } from "./operations/auction-review";
 import {
   findTrackedAuctionLotsOperation,
   listAuctionWatchlistOperation,
@@ -541,6 +542,9 @@ export const OPERATIONS: readonly Operation[] = [
   findMissingTranslationsOperation,
   setTranslationsOperation,
   recommendBidOperation,
+  // The auction review (#3238): the listings the assistant found, judged in one call and drawn in
+  // the `auction-review` view.
+  reviewAuctionListingsOperation,
 ];
 
 interface Bound {

@@ -1053,6 +1053,29 @@ parcel, as before. **Every lot and sale it writes is marked
 as it was. A seller you have never bought from is not created by
 adding a lot; the assistant adds them as a contact first, as it does for a purchase.
 
+**In Claude, a batch of listings comes back as cards — the auction review.** When the assistant
+browses Allegro or Philasearch for you, it can hand everything it found to Stamporama in one go, and
+Claude shows a card in the conversation instead of paragraphs: up to three listings worth a look,
+each with its photo, what it does for your goals and today's price against *Fair*, how many there
+were, and what your open bids already add up to. **Open full review** shows them all under tabs —
+*Worth a look*, *Watching*, *Over walk-away*, *Nothing for goals*, *All* — each with:
+
+- **the photo**, loaded straight from Allegro or Philasearch (Stamporama fetches nothing; a photo
+  that does not load shows a placeholder, and the link takes you to the listing);
+- **its stamps**, as your own catalogue stamps with a thumbnail, each with what it does for your
+  [collecting goals](collecting-goals.md) — *Fills gap*, *Better*, *Same tier* — and whether the
+  certificate it carries answers what the goal asks for. A number that matches two of your stamps,
+  or none, is shown as such rather than guessed;
+- **the three figures** — bargain floor, fair and walk-away — on one scale with today's price,
+  exactly as [What a lot is worth bidding](auctions.md#what-a-lot-is-worth-bidding) works them out;
+- **Watch · ceiling *Fair*** — one press adds the lot to your Auctions screen, with its stamps and
+  your ceiling set to the *Fair* figure, marked *To review · API* like anything the assistant
+  writes. **Nothing bids.** A listing you already follow shows how it stands instead, and is never
+  added twice. **Skip** only hides it from this review.
+
+Listings that do nothing for your goals are still shown, under their own tab. In a client that does
+not draw cards (Claude Code, for one) the same review comes back as a short table.
+
 **It can record what stamps fetched at other people's auctions**, with a writing token — the
 realised prices it reads off Philasearch or a house's results, often a whole page at a time. They are
 your [price observations](collections.md#price-observations), exactly as if you had typed them into

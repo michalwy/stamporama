@@ -420,7 +420,10 @@ describe("auction reads (#1036)", () => {
     // still caught: `place_bid`, `close_lot` and `settle_auction_sale` stay red. #1628 added the
     // sixth, recording how an auction ended — closed with its price, or cancelled — and nothing that
     // reopens or settles a lot.
-    const READS = ["find_tracked_auction_lots", "list_auction_watchlist", "summarize_auction_exposure"];
+    // #3238 added a fourth read, the auction review: a batch of found listings judged in one call. It
+    // is a POST only because a batch does not fit a query string, and it writes nothing.
+    const POSTED_READS = ["review_auction_listings"];
+    const READS = ["find_tracked_auction_lots", "list_auction_watchlist", "summarize_auction_exposure", ...POSTED_READS];
     const OPENED_BY_1627 = [
       "add_auction_lot",
       "set_auction_lot_ceiling",
@@ -441,7 +444,7 @@ describe("auction reads (#1036)", () => {
       );
       for (const operation of auctionOperations) {
         const opened = OPENED.includes(operation.name);
-        assert.equal(operation.method === "GET", !opened, operation.name);
+        assert.equal(operation.method === "GET", !opened && !POSTED_READS.includes(operation.name), operation.name);
         assert.equal(operation.writes, opened, operation.name);
       }
       assert.deepEqual(OPERATIONS.map((operation) => operation.name).filter(writeShaped).sort(), OPENED);

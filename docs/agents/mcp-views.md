@@ -7,7 +7,7 @@ wrapper's (`agent-api.md`, *The MCP wrapper*). This file is **how to add one and
 
 **State:** the foundation (#3237) — the protocol, the view-only tools, the pictures and the build —
 and the views listed under *The views* below. With one declared, the endpoint declares the
-`resources` capability. #3238 (auction review) and #3240 (sales) are the others planned.
+`resources` capability. #3240 (sales) is the other planned.
 
 ## What a view may do
 
@@ -68,6 +68,18 @@ and the views listed under *The views* below. With one declared, the endpoint de
 
 ## The views
 
+- **`auction-review`** (#3238; `operations/auction-review.ts`, `mcp-views/auction-review/`). The
+  listings the assistant found, judged in one read: the tool **calls the single operations** where
+  their parameters can say the question (`readTrackedAuctionLots`, `readGoalMatches` per grade,
+  `readAuctionExposure`) and **the function they call** where they cannot (`recommendBidForLines`
+  takes a grade per line; `recommend_bid` one per call) — never a second rule; the integration test
+  compares it with all five. A line's stamp resolves per line (`resolveStampRefsEach`): a number
+  naming no single stamp is shown, not refused. Each listing carries `watch`, the exact
+  `add_auction_lot` arguments (ceiling **Fair, all-in**, the owner 2026-12-15); the view sends them on
+  **Watch** only; **Skip** is the view's alone. Lot photos: `AUCTION_PHOTO_ORIGINS`
+  (`auction-review-shape.ts`, import-free, shared with the view) is both the sandbox's
+  `csp.resourceDomains` and the filter the tool passes a photo through. The shape file and
+  `model.ts` are what `pnpm test:unit` holds of the view.
 - **`issue-sheet`** (#3239) — drawn for `show_issue_sheet` (`operations/issue-sheet.ts`, put together
   in the pure `issue-sheet.ts`): one issue's stamps in tree order with pictures, numbers, the
   primary catalogue's newest-edition prices per condition (single, no certificate) and the copies
