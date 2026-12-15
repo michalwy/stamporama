@@ -135,6 +135,12 @@ section, where **Try again** prepares it once more from what was already uploade
 throws it away. Left alone, it is cleaned up after a while like any upload that never finished
 ([how scans are prepared](purchases.md#while-the-scan-is-uploading)).
 
+**Card scan looks like one already uploaded** — amber. A front scan held because it looks like a
+scan already in the collection, on this order or another. It waits for you on the order's **Card
+scans** section, which names where the other one went: **Upload anyway** makes it a card after all,
+**Discard** throws it away. Left alone, it is cleaned up after a while like a scan that could not be
+prepared.
+
 **Sales recorded by an agent, to review** — blue. A sale your [AI assistant](agent-api.md) recorded,
 or added a line to, that you have not confirmed yet. Nothing is at risk — the sale counts and moves
 through its statuses like any other — but an assistant can match the wrong buyer or read a price

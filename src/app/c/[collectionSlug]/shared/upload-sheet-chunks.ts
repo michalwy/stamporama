@@ -186,6 +186,17 @@ export async function retrySheetPreparation(collectionId: string, uploadId: stri
   }
 }
 
+/** *Upload anyway* (#3273): prepare a scan held because it looks like one already uploaded. */
+export async function uploadSheetAnyway(collectionId: string, uploadId: string): Promise<void> {
+  const res = await fetch(`${uploadsBase(collectionId)}/${uploadId}/anyway`, {
+    method: "POST",
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new SheetUploadError(body.error ?? "Failed to upload the scan anyway.");
+  }
+}
+
 /** Throw away a scan that could not be prepared (#1567), one that could not be sent, or the report of
  * one a closed page never sent (#1568). */
 export async function discardSheetUpload(collectionId: string, uploadId: string): Promise<void> {

@@ -10,6 +10,7 @@ import { isAcceptedMime, MAX_UPLOAD_BYTES } from "./photos/process";
 import { uploadTtlMs } from "./photos";
 import {
   assertScanOwner,
+  DuplicateScanError,
   ScanAuthError,
   ScanValidationError,
   commitDetectedCut,
@@ -20,10 +21,12 @@ import {
 } from "./scan-sheets";
 import { chunkCount, chunkRange, resolveUploadChunkBytes } from "./upload-chunk-rules";
 import { isBackTurnover } from "./back-turnover";
+import { closestDuplicate, fromStoredHash } from "./perceptual-hash";
 import {
   asScanUploadStatus,
   canDiscardScanUpload,
   canRetryScanUpload,
+  canUploadDuplicateAnyway,
   isScanUploadOnItsWay,
   SCAN_UPLOAD_ON_ITS_WAY,
   SCAN_UPLOAD_STALL_MS,
@@ -280,6 +283,7 @@ interface UploadRow {
   turnover: string | null;
   frontUploadId: string | null;
   commitDetectedCut: boolean;
+  allowDuplicate: boolean;
   mime: string;
   totalBytes: number;
   chunkBytes: number;
@@ -301,6 +305,7 @@ const UPLOAD_SELECT = {
   turnover: true,
   frontUploadId: true,
   commitDetectedCut: true,
+  allowDuplicate: true,
   mime: true,
   totalBytes: true,
   chunkBytes: true,
@@ -465,6 +470,32 @@ export async function retryScanUpload(
   return progressOf(await loadUpload(ownerId, uploadId));
 }
 
+/**
+ * *Upload anyway* (#3273): a scan held because it looks like one already uploaded goes back in the
+ * queue, from the parts already on the server, and is not compared again. It takes a new place at
+ * the back, as a retry does.
+ */
+export async function uploadDuplicateAnyway(
+  ownerId: string,
+  uploadId: string
+): Promise<ScanUploadProgress> {
+  const upload = await loadUpload(ownerId, uploadId);
+  if (!canUploadDuplicateAnyway(asScanUploadStatus(upload.status))) {
+    throw new ScanValidationError("Only a scan held as a possible duplicate can be uploaded anyway.");
+  }
+  await prisma.scanUpload.updateMany({
+    where: { id: upload.id, status: "duplicate" },
+    data: {
+      status: "queued",
+      queuedAt: new Date(),
+      allowDuplicate: true,
+      duplicateOfSheetId: null,
+      error: null,
+    },
+  });
+  return progressOf(await loadUpload(ownerId, uploadId));
+}
+
 function progressOf(upload: Pick<UploadRow, "id" | "status" | "error" | "sheetId">): ScanUploadProgress {
   return {
     id: upload.id,
@@ -543,6 +574,13 @@ export async function requeueStalledScanUploads(): Promise<number> {
  * between. The row names its sheet inside the transaction all the same, which is what keeps a
  * restart from preparing it twice. A cut that fails is logged and never fails the scan: the card
  * is there, and waits for its cut as one detection found nothing on does.
+ *
+ * **A front that looks like a scan already uploaded is held** (#3273): its perceptual hash is
+ * compared with the collection's front scans before anything is stored, and a close one leaves the
+ * row `duplicate`, naming that scan, with the parts kept — *Upload anyway* queues it again and it is
+ * not compared a second time; *Discard* throws it away. Nothing is refused: the collector decides.
+ * The hold is reported by throwing {@link DuplicateScanError}, which the worker does not count as a
+ * failure. Backs are not compared — a back joins a card and never makes tiles of its own.
  */
 export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet> {
   const upload = await prisma.scanUpload.findUniqueOrThrow({
@@ -578,38 +616,76 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
     }
   }, createWriteStream(scan));
 
-  const sheet = await uploadSheet(
-    upload.collection.ownerId,
-    { purchaseId: upload.purchaseId },
-    {
-      source: { path: scan },
-      mime: upload.mime,
-      side: upload.side as SheetSide,
-      batchNo: upload.batchNo ?? undefined,
-      label: upload.label,
-      scanningProfileId: upload.scanningProfileId,
-      turnover: upload.turnover,
-    },
-    async (tx, sheetId) => {
-      // `update`, not `updateMany`: a scan discarded while it was being prepared has no row, and
-      // this throwing is what rolls the sheet back rather than leaving a card nobody asked for.
-      await tx.scanUpload.update({
-        where: { id: upload.id, status: "preparing" },
-        data: { status: upload.commitDetectedCut ? "preparing" : "done", sheetId, error: null },
-      });
-      // The backs sent with this front (#2163) join the card it has just become.
-      if (upload.side === "front") {
-        const { batchNo } = await tx.scanSheet.findUniqueOrThrow({
-          where: { id: sheetId },
-          select: { batchNo: true },
+  const screen =
+    upload.side === "front" && !upload.allowDuplicate
+      ? async (dhash: bigint) => {
+          const sheets = await prisma.scanSheet.findMany({
+            where: {
+              collectionId: upload.collectionId,
+              side: "front",
+              dhash: { not: null },
+              // A front sent to replace a batch's uncut scan is not a copy of the scan it replaces.
+              ...(upload.batchNo != null
+                ? { NOT: { purchaseId: upload.purchaseId, batchNo: upload.batchNo } }
+                : {}),
+            },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: { id: true, dhash: true },
+          });
+          const match = closestDuplicate(
+            dhash,
+            sheets.map((s) => ({ id: s.id, hash: s.dhash == null ? null : fromStoredHash(s.dhash) }))
+          );
+          if (match) throw new DuplicateScanError(match.id);
+        }
+      : undefined;
+
+  let sheet: UploadedSheet;
+  try {
+    sheet = await uploadSheet(
+      upload.collection.ownerId,
+      { purchaseId: upload.purchaseId },
+      {
+        source: { path: scan },
+        mime: upload.mime,
+        side: upload.side as SheetSide,
+        batchNo: upload.batchNo ?? undefined,
+        label: upload.label,
+        scanningProfileId: upload.scanningProfileId,
+        turnover: upload.turnover,
+        screen,
+      },
+      async (tx, sheetId) => {
+        // `update`, not `updateMany`: a scan discarded while it was being prepared has no row, and
+        // this throwing is what rolls the sheet back rather than leaving a card nobody asked for.
+        await tx.scanUpload.update({
+          where: { id: upload.id, status: "preparing" },
+          data: { status: upload.commitDetectedCut ? "preparing" : "done", sheetId, error: null },
         });
-        await tx.scanUpload.updateMany({
-          where: { frontUploadId: upload.id, batchNo: null },
-          data: { batchNo },
-        });
+        // The backs sent with this front (#2163) join the card it has just become.
+        if (upload.side === "front") {
+          const { batchNo } = await tx.scanSheet.findUniqueOrThrow({
+            where: { id: sheetId },
+            select: { batchNo: true },
+          });
+          await tx.scanUpload.updateMany({
+            where: { frontUploadId: upload.id, batchNo: null },
+            data: { batchNo },
+          });
+        }
       }
+    );
+  } catch (err) {
+    if (err instanceof DuplicateScanError) {
+      // Held, parts kept for *Upload anyway*; the joined copy goes, the parts are enough to join again.
+      await prisma.scanUpload.updateMany({
+        where: { id: upload.id, status: "preparing" },
+        data: { status: "duplicate", duplicateOfSheetId: err.sheetId, error: null },
+      });
+      await rm(scan, { force: true });
     }
-  );
+    throw err;
+  }
 
   await rm(uploadDir(upload.id), { recursive: true, force: true });
 

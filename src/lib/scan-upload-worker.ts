@@ -5,6 +5,7 @@ import {
   prepareScanUpload,
   requeueStalledScanUploads,
 } from "./scan-uploads";
+import { DuplicateScanError } from "./scan-sheets";
 
 /**
  * In-process worker preparing uploaded card scans (#1567; ADR-0018).
@@ -54,6 +55,11 @@ async function drain(): Promise<void> {
       try {
         await prepareScanUpload(uploadId);
       } catch (err) {
+        // Held as a lookalike (#3273): the row already says so and waits for the collector.
+        if (err instanceof DuplicateScanError) {
+          console.log(`[scan-uploads] scan ${uploadId} looks like one already uploaded; held`);
+          continue;
+        }
         console.error(`[scan-uploads] preparing scan ${uploadId} failed`, err);
         await failScanUpload(uploadId, err);
       }

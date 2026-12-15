@@ -39,14 +39,18 @@ async function assertOwner(ownerId: string, collectionId: string): Promise<void>
   if (!found) throw new Error("Collection not found");
 }
 
-/** Preparations that failed and are still waiting for a retry or a discard. Newest first. */
+/** Preparations that failed and are still waiting for a retry or a discard. Newest first.
+ *
+ * With `held`, instead: scans held because they look like one already uploaded (#3273), waiting for
+ * *Upload anyway* or *Discard* — the same kind of wait, on a decision only the collector can take. */
 export async function failedScanPreparations(
   ownerId: string,
   collectionId: string,
-  limit: number
+  limit: number,
+  which: "failed" | "held" = "failed"
 ): Promise<{ total: number; uploads: ScanNotice[] }> {
   await assertOwner(ownerId, collectionId);
-  const where = { collectionId, status: "failed" };
+  const where = { collectionId, status: which === "held" ? "duplicate" : "failed" };
   const [total, rows] = await Promise.all([
     prisma.scanUpload.count({ where }),
     prisma.scanUpload.findMany({
@@ -70,7 +74,9 @@ export async function failedScanPreparations(
     uploads: rows.map((row) => ({
       id: row.id,
       label: scanCardTitle(row),
-      detail: `${intakeDocumentRef(row.purchase)}${row.error ? ` · ${row.error}` : ""}`,
+      detail: `${intakeDocumentRef(row.purchase)}${
+        which === "held" ? " · Looks like a scan already uploaded" : row.error ? ` · ${row.error}` : ""
+      }`,
       at: row.updatedAt,
       purchaseId: row.purchaseId,
     })),

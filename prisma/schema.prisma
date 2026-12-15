@@ -4851,6 +4851,11 @@ model ScanSheet {
    * *Cut not reviewed* while either sheet carries it. Cleared by this sheet's next commit by hand, by
    * a re-cut of the batch, and by *The cut is fine*. */
   cutUnreviewed  Boolean  @default(false)
+  /** The scan's perceptual hash (#3273): a 64-bit dHash of its `view` derivative, stored signed
+   * because PostgreSQL's `bigint` is (`perceptual-hash.ts`). What a scan added later is compared
+   * with, so a card uploaded a second time is noticed before it becomes a second batch of the same
+   * tiles. Null on a sheet the backfill could not read (its bytes were swept). */
+  dhash          BigInt?
   createdAt      DateTime @default(now())
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
@@ -4861,7 +4866,9 @@ model ScanSheet {
   /** Every picture cut from this sheet (#1915), on a tile or on the copy it became. */
   photos     Photo[]
   /** The background preparation that made this sheet (#1567), while its row is kept. */
-  upload     ScanUpload?
+  upload     ScanUpload? @relation("ScanUploadSheet")
+  /** Scans held because they look like this one (#3273), waiting for *Upload anyway* or *Discard*. */
+  lookalikeUploads ScanUpload[] @relation("ScanUploadDuplicateOf")
 
   // A purchase's batches are unique by side here; the **purchase-less** ones cannot be, Postgres
   // treating nulls as distinct, so the migration adds a partial unique index on
@@ -4870,6 +4877,7 @@ model ScanSheet {
   @@unique([purchaseId, batchNo, side])
   @@index([collectionId])
   @@index([collectionId, batchNo])
+  @@index([collectionId, dhash])
   @@index([purchaseId])
   @@index([scanningProfileId])
   @@map("scan_sheet")
@@ -4943,6 +4951,11 @@ model ScanTile {
   /** Why a tile was discarded (#567) — junk, damaged beyond interest, unidentifiable. For a
    * stockbook bought sight-unseen this is the only record of what was actually inside. */
   note         String?
+  /** The perceptual hash of the tile's front crop as it stands (#3273) — 64-bit dHash, stored
+   * signed (`perceptual-hash.ts`), written at the cut and again when the front is turned. Tiles of
+   * one card whose hashes are close are drawn with *looks like tile N*; nothing is grouped or
+   * identified by it. Null on a back-only tile, and on one the backfill could not read. */
+  frontDhash   BigInt?
   createdAt    DateTime @default(now())
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
@@ -5201,11 +5214,18 @@ model ScanUpload {
    * that transaction, and the worker leaves the back queued while the front is still on its way.
    * `SetNull`: a front discarded first leaves the back with no card, which its preparation says. */
   frontUploadId  String?
+  /** The sheet a held scan looks like (#3273), while `status` is `duplicate`: the card names where
+   * that scan went (order, batch, date) and offers *Upload anyway*. `SetNull`: a batch deleted
+   * meanwhile leaves a scan that no longer looks like anything, which *Upload anyway* still takes. */
+  duplicateOfSheetId String?
+  /** *Upload anyway* was pressed (#3273): the preparation does not compare this scan again. */
+  allowDuplicate Boolean  @default(false)
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   purchase   Purchase   @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
   scanningProfile ScanningProfile? @relation(fields: [scanningProfileId], references: [id], onDelete: SetNull)
-  sheet      ScanSheet? @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  sheet      ScanSheet? @relation("ScanUploadSheet", fields: [sheetId], references: [id], onDelete: Cascade)
+  duplicateOf ScanSheet? @relation("ScanUploadDuplicateOf", fields: [duplicateOfSheetId], references: [id], onDelete: SetNull)
   frontUpload ScanUpload?  @relation("ScanUploadBacks", fields: [frontUploadId], references: [id], onDelete: SetNull)
   backUploads ScanUpload[] @relation("ScanUploadBacks")
 
@@ -5214,6 +5234,7 @@ model ScanUpload {
   @@index([updatedAt])
   @@index([status, queuedAt])
   @@index([frontUploadId])
+  @@index([duplicateOfSheetId])
   @@map("scan_upload")
 }
 

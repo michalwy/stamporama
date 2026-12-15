@@ -3,6 +3,8 @@
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { lookalikeText } from "@/lib/perceptual-hash";
 import { Icon, type IconSize } from "@/app/icons";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import {
@@ -151,6 +153,7 @@ import {
   SheetUploadError,
   discardSheetUpload,
   retrySheetPreparation,
+  uploadSheetAnyway,
 } from "./upload-sheet-chunks";
 import { enqueueCardPairs, enqueueScans, onScanSent, useQueuedScans } from "./scan-upload-queue";
 import { usePersistentString } from "./lot-view-prefs";
@@ -163,6 +166,7 @@ import {
   type ScanPair,
 } from "@/lib/alternating-scan-pairs";
 import {
+  duplicateOfText,
   isScanUploadPending,
   isScanUploadShown,
   newlyDoneUploads,
@@ -1010,6 +1014,18 @@ export function ScansCard({
     }
   };
 
+  /** *Upload anyway* (#3273): prepare a scan held because it looks like one already uploaded. */
+  const uploadAnyway = async (card: ScanUploadCard) => {
+    setError(null);
+    try {
+      await uploadSheetAnyway(collectionId, card.id);
+      watchedUploads.current.add(card.id);
+      refresh();
+    } catch (err) {
+      setError(err instanceof SheetUploadError ? err.message : "Failed to upload the scan anyway.");
+    }
+  };
+
   /** Throw away a scan that could not be prepared, or the report of one a closed page never sent. */
   const discardPreparation = async (card: ScanUploadCard) => {
     setError(null);
@@ -1783,7 +1799,11 @@ export function ScansCard({
           card={card}
           busy={pending}
           onRetry={() => void retryPreparation(card)}
+          onUploadAnyway={() => void uploadAnyway(card)}
           onDiscard={() => void discardPreparation(card)}
+          duplicateHref={
+            card.duplicateOf ? `/c/${collectionSlug}/purchases/${card.duplicateOf.purchaseId}` : null
+          }
         />
       ))}
       {/* The header's *Add card scans* again, under the last scan (#1826): a stack is scanned in
@@ -4393,6 +4413,10 @@ function TileCell({
               fits* — read across the strip, it says which squares already have an answer waiting
               in their dialog. Only on a tile still waiting; a settled one says what it became. */}
           {aiBadge && <TileAiBadge text={aiBadge} />}
+          {/* **Looks like another tile on this card** (#3273): near-identical fronts, by perceptual
+              hash — a hint for ticking them together, never an action. Only on a tile still to be
+              identified; the read sends nothing for any other. */}
+          {tile.looksLike && tile.looksLike.length > 0 && <TileLookalikeBadge positions={tile.looksLike} />}
         </span>
         {tile.state === "consumed" ? (
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -4912,6 +4936,31 @@ function TileAiBadge({ text }: { text: string }) {
   );
 }
 
+/** A tile's *looks like tile N* on its label row (#3273): ≈ and the first tile it looks like, with a
+ * + when there are more; the whole list is in the square's hover and the tile's dialog. */
+function TileLookalikeBadge({ positions }: { positions: readonly number[] }) {
+  return (
+    <span
+      aria-label={lookalikeText(positions)}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "0.1rem",
+        color: "var(--color-text-secondary)",
+        fontWeight: 600,
+        whiteSpace: "nowrap",
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      <span aria-hidden>≈</span>
+      <span aria-hidden>
+        {scanTileNumber(positions[0])}
+        {positions.length > 1 ? "+" : ""}
+      </span>
+    </span>
+  );
+}
+
 function TileStateBadge({ state, chrome }: { state: ScanTileData["state"]; chrome: ScanTileChrome }) {
   // The third mark (#597) is **parked**, and it is drawn like the other two rather than as a
   // variation of either: filled, so it reads as something that was decided, in the *this is waiting
@@ -4962,7 +5011,10 @@ function TileStateBadge({ state, chrome }: { state: ScanTileData["state"]; chrom
 }
 
 function tileTitle(tile: ScanTileData): string {
-  const head = `Tile ${tile.position + 1}`;
+  // Near-identical tiles on the card (#3273) are named in the head, so every open tile's hover says it.
+  const head = `Tile ${tile.position + 1}${
+    tile.looksLike && tile.looksLike.length > 0 ? ` (${lookalikeText(tile.looksLike).toLowerCase()})` : ""
+  }`;
   if (tile.state === "consumed") {
     if (!tile.item) {
       return `${head} · became a copy that has since been deleted, so its images went with it`;
@@ -5286,25 +5338,41 @@ function CutReportBanner({
  *
  * Or, since #1568, it **never arrived**: the page sending it closed first. Nothing of it was kept, so
  * there is nothing to retry — the note says which file to choose again, and is dismissed once read.
+ *
+ * Or, since #3273, it is **held because it looks like a scan already uploaded**: the card names where
+ * that one went (order, batch, date, with a link) and offers *Upload anyway* beside *Discard*. A
+ * warning, never a refusal — the collector decides.
  */
 function PreparingScanCard({
   card,
   busy,
   onRetry,
+  onUploadAnyway,
   onDiscard,
+  duplicateHref,
 }: {
   card: ScanUploadCard;
   busy: boolean;
   onRetry: () => void;
+  onUploadAnyway: () => void;
   onDiscard: () => void;
+  /** Where the scan a held one looks like went (#3273), or null. */
+  duplicateHref: string | null;
 }) {
   const failed = card.status === "failed";
   const interrupted = card.status === "interrupted";
+  const duplicate = card.status === "duplicate";
   const title = scanCardTitle(card);
   return (
     <div
       style={{
-        border: `1px solid ${failed || interrupted ? "var(--color-error-border)" : "var(--color-border)"}`,
+        border: `1px solid ${
+          failed || interrupted
+            ? "var(--color-error-border)"
+            : duplicate
+              ? "var(--color-warning-border)"
+              : "var(--color-border)"
+        }`,
         borderRadius: "0.5rem",
         padding: "0.75rem",
         display: "flex",
@@ -5317,7 +5385,11 @@ function PreparingScanCard({
         <span
           style={{
             fontSize: "0.8125rem",
-            color: failed || interrupted ? "var(--color-error)" : "var(--color-text-muted)",
+            color: failed || interrupted
+              ? "var(--color-error)"
+              : duplicate
+                ? "var(--color-warning)"
+                : "var(--color-text-muted)",
           }}
         >
           {scanUploadStatusText(card.status)}
@@ -5338,9 +5410,34 @@ function PreparingScanCard({
             Dismiss
           </SmallButton>
         )}
+        {duplicate && (
+          <>
+            <SmallButton onClick={onUploadAnyway} disabled={busy}>
+              Upload anyway
+            </SmallButton>
+            <SmallButton onClick={onDiscard} disabled={busy} danger>
+              <Icon name="delete" size="sm" /> Discard
+            </SmallButton>
+          </>
+        )}
       </div>
       {failed && card.error && (
         <span style={{ fontSize: "0.8125rem", color: "var(--color-error)" }}>{card.error}</span>
+      )}
+      {duplicate && (
+        <span style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
+          {duplicateOfText(
+            card.duplicateOf,
+            card.duplicateOf
+              ? new Date(card.duplicateOf.uploadedAt).toLocaleDateString(undefined, { dateStyle: "medium" })
+              : ""
+          )}{" "}
+          {duplicateHref && (
+            <Link href={duplicateHref} style={{ color: "var(--color-accent)" }}>
+              Open it
+            </Link>
+          )}
+        </span>
       )}
     </div>
   );

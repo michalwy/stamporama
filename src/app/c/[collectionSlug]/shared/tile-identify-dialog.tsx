@@ -1,5 +1,6 @@
 "use client";
 
+import { lookalikeText } from "@/lib/perceptual-hash";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import { isSelectableTile } from "@/lib/scan-tile-selection";
 import {
@@ -837,6 +838,20 @@ export function TileIdentifyDialog({
               have to invent a merge; what the return sitting needs from this surface is to see the
               doubts that were written, which is what this says. */}
           {parked && !tile && <ParkedRunNotes tiles={tiles.map((t) => t.tile)} />}
+          {/* Near-identical pieces on the same card (#3273): a hint, never an action — ticking
+              them together on the strip is how they are identified in one go. */}
+          {tile && !settled && tile.looksLike && tile.looksLike.length > 0 && (
+            <p
+              style={{
+                margin: "0 0 0.875rem",
+                fontSize: "0.8125rem",
+                color: "var(--color-text-secondary)",
+              }}
+            >
+              <strong>≈ {lookalikeText(tile.looksLike)}</strong> on this card. Tick them together on
+              the strip to identify them in one go.
+            </p>
+          )}
           {/* What the piece could be (#607) — under the note, because the note says what to check and
               the shortlist says what to check it *against*. Both above the outcomes, since coming
               back to a parked tile is reading those two and then answering.
