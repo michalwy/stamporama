@@ -179,7 +179,10 @@ app has no view of its own.
   green. The dependency review reads its changelog by hand.
 - **`@modelcontextprotocol/client`** — a build-time dependency: the view-side library's peer, whose
   protocol code is bundled into every view. It joins the *MCP SDK* group, so it moves with the server
-  package in one pull request.
+  package in one pull request. Being the peer of a runtime dependency, **its own dependencies count
+  as production ones to `pnpm audit --prod`** — `cross-spawn`, which its stdio transport uses to
+  start a server process and which neither a view nor this server ever runs. The lockfile holds a
+  patched version of it for that reason.
 - **`esbuild`** — the bundler, a build-time dependency at the version the browser extension's build
   already pins. It stays in the weekly batch: what it produces is checked on every pull request by
   the view-build tests.

@@ -65,7 +65,11 @@ release that adds a protocol revision does not add it to the endpoint: the lists
 
 `@modelcontextprotocol/client` is in the same group since #3237: it is the peer of the MCP Apps
 library below and its protocol code is bundled into every view, so it moves with the server package
-in one pull request and is read with it.
+in one pull request and is read with it. **`pnpm audit --prod` reads the client's own
+dependencies as production ones**, because it is the peer of a runtime dependency — `cross-spawn`
+among them, which its stdio transport uses to start a server process and which nothing here ever
+runs. An advisory there is answered by moving the locked version to a patched one (#3237 did, to
+7.1.2), not by an exception in the audit.
 
 ## The MCP Apps library, in particular (#3237)
 
