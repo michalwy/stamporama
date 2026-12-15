@@ -6,6 +6,7 @@ import {
   cancelQueuedListings,
   enqueueListingRuns,
   listingQueueBusy,
+  listingQueueProgress,
   listingRunsToPrefetch,
   liveListingRun,
   nextListingRun,
@@ -14,6 +15,7 @@ import {
   type ListingHandoffView,
   type ListingRun,
 } from "@/lib/listing-runs";
+import { runProgressTitle } from "@/lib/background-run";
 import type { AssistantHandoff } from "../assistant-handoff";
 
 // The Listing screen's queue (#2816): the ticked rows listed one after another through the page's one
@@ -93,6 +95,20 @@ export function useListingQueue({
   useEffect(() => {
     if (!busy) asked.current.clear();
   }, [busy]);
+
+  // The queue's progress in the tab's title while it runs (#3245, as #3101's market run does): the
+  // collector is on the platform's tab, and a title that changes in the background also keeps Memory
+  // Saver from discarding this one — and the queue with it. The handoff itself holds the Web Lock.
+  const progress = listingQueueProgress(runs);
+  useEffect(() => {
+    if (!busy) return;
+    const title = document.title;
+    const shown = runProgressTitle(title, "Listing", progress.done, progress.total);
+    document.title = shown;
+    return () => {
+      if (document.title === shown) document.title = title;
+    };
+  }, [busy, progress.done, progress.total]);
 
   const enqueue = useCallback(
     (batch: readonly PrepareOffer[]) => {
