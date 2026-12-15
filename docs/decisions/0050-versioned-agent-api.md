@@ -13,8 +13,9 @@ carries twenty-six operations* are quoted rather than deleted: the first was tru
 them. *Two gaps filed against the track afterwards are still open — #1036 (auction reads) and #1037
 (resolving foreign catalog-number strings)* is quoted for the same reason: both have landed, #1037
 adding `resolve_catalog_numbers` and #1036 three auction reads, and #1036's are read-only by the
-collector's decision rather than by accident (`docs/agents/agent-api.md`). The MCP wrapper over this same registry is #709, landed — **how** it is built, and why it
-takes no dependency, is [ADR-0051](0051-hand-rolled-mcp-transport.md).
+collector's decision rather than by accident (`docs/agents/agent-api.md`). The MCP wrapper over this same registry is #709, landed — **how** it is built is
+[ADR-0090](0090-mcp-endpoint-on-the-official-sdk.md) (on the official SDK since #3235), which
+supersedes [ADR-0051](0051-hand-rolled-mcp-transport.md) (hand-written, no dependency).
 
 It rests on #253 (`AssistantToken`) and on `src/lib/route-auth.ts`, and it adds **no table and no
 migration**.
@@ -152,6 +153,11 @@ unauthenticated reader something and buys the collector nothing: the agent that 
 already holds a token.
 
 ### 8. The MCP wrapper is hand-written, and that is its own decision
+
+> **Superseded by [ADR-0090](0090-mcp-endpoint-on-the-official-sdk.md)** (#3235, the owner,
+> 2026-12-15): the wrapper speaks the protocol through the official SDK. What this section says
+> about the Prisma-free split still holds — the module that calls the SDK is pure and the unit
+> suite holds it — and the rest is the record of #709.
 
 §3 said *two wrappers* and left open how the second one is built. **It is a hand-written module
 rather than `@modelcontextprotocol/sdk`** (#709), and the deciding reason is the Prisma-free split:

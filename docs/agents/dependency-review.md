@@ -30,8 +30,8 @@ Renovate pull requests*).
      anything that touches what is sent to or published on a marketplace or external service
      (Allegro, Delcampe, Facebook, Colnect) — the extension's and integrations' clients included.
    - **Everything else** — patch and minor of a never-alone group (framework, TanStack, Prisma,
-     Postgres image, PDF, icons, Markdown, image processing, Node and pnpm toolchain) or a batch
-     that did not automerge.
+     Postgres image, PDF, icons, Markdown, image processing, Node and pnpm toolchain, the MCP SDK)
+     or a batch that did not automerge.
 2. **Read the changelog** of every package in it, for every version between the old and the new one
    — Renovate's pull request body links the release notes; follow them to the source when it only
    summarises. Check the reason the group is never-alone (its `description` in `renovate.json`)
@@ -50,6 +50,18 @@ Renovate pull requests*).
      (§ 4) and read `main`'s run (§ 5). A changelog that does touch the reason is escalated instead.
 5. **No issue to close.** Renovate pull requests carry no `Refs #NNN`; the thread's report is the
    record.
+
+## The MCP SDK, in particular (#3235)
+
+`@modelcontextprotocol/server` is never-alone because **what a connected assistant is told is
+decided inside it** ([ADR-0090](../decisions/0090-mcp-endpoint-on-the-official-sdk.md) §7). Read its
+changelog for anything that changes an answer on the wire: a refusal's code, status or wording, a
+result field or a default, the revisions it serves, the legacy transport's or `createMcpHandler`'s
+options. `tests/unit/agent-api-mcp.test.ts` pins what ADR-0090 §5 and §6 list, so a green run
+covers those; **a test there that fails on a bump is the finding, not an obstacle** — an assertion
+on one of the SDK's own sentences may be updated with it, and anything else goes into the report. A
+release that adds a protocol revision does not add it to the endpoint: the lists in
+`src/lib/agent-api/mcp.ts` do, in their own issue.
 
 ## The report
 

@@ -13,11 +13,15 @@
 // buys is that `pnpm test:unit` holds the entire protocol layer — the handshake, the tool schemas,
 // the error mapping — rather than only the half an integration test can reach.
 //
-// **No SDK.** `@modelcontextprotocol/sdk` writes its HTTP transport against Node's
-// `IncomingMessage`/`ServerResponse`, and an App Router route handler is handed a Web `Request` and
-// must return a Web `Response`; bridging the two is more code than what is below, with a failure
-// mode no suite here can see. Streamable HTTP for a stateless server is one `POST` carrying
-// JSON-RPC 2.0 and a handful of methods, which is a pure function from a message to a message.
+// **The protocol is the official SDK's since #3235** (ADR-0090, which supersedes ADR-0051). From
+// #709 it was written here by hand, because the SDK of the day wrote its HTTP transport against
+// Node's `IncomingMessage`/`ServerResponse` and an App Router route handler is handed a Web
+// `Request`. `@modelcontextprotocol/server` 2 has a web-standard transport, a stateless handler for
+// both eras and a server that takes the JSON Schemas generated here, so the handshake, the
+// per-request `_meta` and header checks and `server/discover` are its work now. What this module
+// still owns is everything that is *Stamporama's*: which tools exist and what their schemas say,
+// what a call does, which failures are the agent's to read — and a short list of answers kept at
+// the edge, stated where the adapter begins.
 //
 // ## Two eras on one endpoint (#1222)
 //
@@ -28,14 +32,14 @@
 //   the client's capabilities in `params._meta`, mirrors its method and tool name into
 //   `Mcp-Method` / `Mcp-Name` headers, and gets a result carrying `resultType`. `server/discover`
 //   is the one new method, and the specification makes it a `MUST`.
-// - **Legacy** (2025-06-18, 2025-03-26, 2024-11-05): exactly what #709 built — `initialize`,
-//   `tools/list`, `tools/call` and `ping`, answered byte for byte as before, so a client that works
-//   today keeps working.
+// - **Legacy** (2025-06-18, 2025-03-26, 2024-11-05): what #709 built — `initialize`, `tools/list`,
+//   `tools/call` and `ping`, with none of the modern result fields, so a client that works today
+//   keeps working.
 //
 // A request is modern when its `MCP-Protocol-Version` header names a modern revision **or** its body
 // declares a revision in `_meta`. The second half matters: a body that declares 2026-07-28 while its
 // header says something else, or says nothing, is refused as a header mismatch rather than quietly
-// served under legacy rules it did not ask for.
+// served under legacy rules it did not ask for. The SDK makes that call (`isLegacyRequest`).
 //
 // ## Which failures are protocol errors and which are tool errors
 //
@@ -66,22 +70,34 @@
 // Revision 2025-11-25 (SEP-1303) moved **input validation errors** to the tool-execution side for
 // exactly that reason, and 2026-07-28 keeps it there — so for a modern client this is the
 // specification's own split, and it stays a deviation only towards a client still on 2025-06-18.
-// ADR-0051 §5 carries both halves.
+// ADR-0090 §5 carries both halves.
 
+import {
+  McpServer,
+  ProtocolError,
+  WebStandardStreamableHTTPServerTransport,
+  createMcpHandler,
+  isLegacyRequest,
+  type CallToolResult,
+  type ListToolsResult,
+  type SdkLogger,
+} from "@modelcontextprotocol/server";
 import { forbidden, invalidRequest, isApiError } from "./errors";
 import { listParameters } from "./list";
+import type { McpCollection, McpReach } from "./mcp-reach";
 import { parameterSchema, validateOperations } from "./openapi";
 import { parseParameters } from "./params";
 import type { ScopedOperation } from "./scope";
 import { ImageAnswer, type Operation, type OperationContext, type ParameterSpec } from "./types";
 
 /**
- * **The MCP revision this implementation was written against, pinned deliberately.**
+ * **The newest MCP revision this endpoint answers, pinned deliberately.**
  *
- * This is hand-rolled against a moving specification (ADR-0051), and the failure mode of that is
- * **silent**: a client stops connecting months from now with nothing in this repository having
- * changed. So the revision is named here, in the ADR and in the user guide, and it is the one to
- * check a new revision's changelog against:
+ * The SDK implements the protocol (ADR-0090), but **which revisions this endpoint answers is still
+ * decided here**: the lists below are handed to the SDK and checked against the request before it,
+ * so a dependency bump alone neither adds a revision nor quietly drops one —
+ * `tests/unit/agent-api-mcp.test.ts` fails if the SDK stops serving a revision listed here. The
+ * specification this was last read against:
  * <https://modelcontextprotocol.io/specification/2026-07-28/>
  *
  * It was `2025-06-18` from #709 until #1222, when the collector's own client began asking for
@@ -92,12 +108,12 @@ import { ImageAnswer, type Operation, type OperationContext, type ParameterSpec 
  * 1. **The endpoint says so itself.** A client sending `MCP-Protocol-Version` for a revision not in
  *    the list below is refused with `400` and the route logs it — so the first client newer than
  *    this build announces the drift in the server log rather than as an unexplained failure. That
- *    refusal is the specification's own requirement, and it doubles as the alarm.
- * 2. A revision appears at the URL above whose changelog touches the Streamable HTTP transport,
- *    `server/discover`, `tools/list`, `tools/call` or the per-request `_meta` fields — the things
- *    implemented here.
- * 3. A legacy client negotiates down: `initialize` answered with `LATEST_LEGACY_MCP_PROTOCOL_VERSION`
- *    rather than with what the client asked for means the client is older, which is fine.
+ *    refusal is the specification's own requirement, and it doubles as the alarm. The remedy is a
+ *    reviewed bump of the SDK to a version that serves the revision, and one line in these lists.
+ * 2. A legacy client negotiates down: `initialize` answered with `LATEST_LEGACY_MCP_PROTOCOL_VERSION`
+ *    rather than with what the client asked for means this endpoint does not list that revision.
+ *    The SDK already speaks `2025-11-25`, which is not listed because the hand-written layer never
+ *    answered to it; a client offering it is told `2025-06-18` and proceeds.
  */
 export const MCP_PROTOCOL_VERSION = "2026-07-28";
 
@@ -138,7 +154,7 @@ export const SUPPORTED_MCP_PROTOCOL_VERSIONS: readonly string[] = [
  */
 export const ASSUMED_MCP_PROTOCOL_VERSION = "2025-03-26";
 
-/** Whether this build speaks a revision. Used by the handshake and by the header check. */
+/** Whether this build speaks a revision. Used by the header check in front of the SDK. */
 export function isSupportedProtocolVersion(value: unknown): value is string {
   return typeof value === "string" && SUPPORTED_MCP_PROTOCOL_VERSIONS.includes(value);
 }
@@ -230,8 +246,9 @@ export const JSON_RPC = {
  *
  * `status` is the HTTP status, because 2026-07-28 names one for several refusals (`400` for a header
  * or `_meta` fault, `404` for an unknown method). Everything else stays `200`: the transport worked.
- * `refusedRevision` is set only on the unsupported-revision refusal, so the route can log it — that
- * log line is the staleness alarm (ADR-0051 §4).
+ * It is the SDK's status for whatever the SDK answered. `refusedRevision` is set only on the
+ * unsupported-revision refusal, so the route can log it — that log line is the staleness alarm
+ * (ADR-0090 §4).
  */
 export type McpOutcome =
   | {
@@ -298,24 +315,11 @@ export interface McpDispatchOptions {
 // right or wrong. So `collection` is added to each tool here, taken out again before the shared
 // parser sees the arguments, and never reaches a handler except as `context.collectionId`.
 
-/** A collection a credential reaches. */
-export interface McpCollection {
-  readonly id: string;
-  readonly slug: string;
-  readonly name: string;
-}
-
-/** What a credential reaches: every collection of its account, or a fixed set. */
-export interface McpReach {
-  /** A grant for all collections, including ones made later. `collections` is still the list now. */
-  readonly all: boolean;
-  readonly collections: readonly McpCollection[];
-}
-
-/** The reach of a credential pinned to one collection — an Assistant token's. */
-export function pinnedReach(collection: McpCollection): McpReach {
-  return { all: false, collections: [collection] };
-}
+// The reach itself — `McpReach`, `McpCollection`, `pinnedReach` — is declared in `mcp-reach.ts` and
+// re-exported here. `route-auth.ts` builds one for every credential and is imported by every API
+// route, and since #3235 this module loads the MCP SDK; importing the three from here would make
+// every route pay for a library only `/api/mcp` uses.
+export { pinnedReach, type McpCollection, type McpReach } from "./mcp-reach";
 
 /** The name of the argument every collection tool gains, and of the tool that lists the choices. */
 export const COLLECTION_ARGUMENT = "collection";
@@ -490,32 +494,6 @@ export function buildCallerToolList(operations: readonly Operation[]): readonly 
   return [...buildToolList(operations), listCollectionsTool];
 }
 
-/** The legacy `initialize` result: what this server is and what it can do. */
-export function buildInitializeResult(options: {
-  readonly appVersion: string;
-  readonly requestedProtocolVersion?: unknown;
-}): Record<string, unknown> {
-  // The legacy revisions' own rule: answer with the requested revision where it is supported, and
-  // otherwise with another one this server supports — which should be the latest. It is not an
-  // error; the client reads the answer and decides whether it can proceed. **Only a legacy revision
-  // can be the answer**: a client that sent `initialize` is speaking a revision with a handshake, so
-  // one that asks for 2026-07-28 here is answered with the newest revision that has one.
-  const protocolVersion =
-    typeof options.requestedProtocolVersion === "string" &&
-    LEGACY_MCP_PROTOCOL_VERSIONS.includes(options.requestedProtocolVersion)
-      ? options.requestedProtocolVersion
-      : LATEST_LEGACY_MCP_PROTOCOL_VERSION;
-
-  return {
-    protocolVersion,
-    // `listChanged: false` is the honest declaration: the tool list is generated from a registry
-    // compiled into the build, so it cannot change while a session is open.
-    capabilities: { tools: { listChanged: false } },
-    serverInfo: { name: MCP_SERVER_NAME, version: options.appVersion },
-    instructions: MCP_INSTRUCTIONS,
-  };
-}
-
 /**
  * Split one MCP `arguments` object back into the request shapes the declarations describe, so that
  * `parseParameters` — the REST surface's own parser — does the rest.
@@ -592,6 +570,10 @@ function toolError(body: unknown, message: string): Record<string, unknown> {
  * **after** the operation is resolved, because the answer depends on which one was picked, and
  * **before** any parameter is parsed, because there is no point validating inputs for a call that
  * will not be made (#707).
+ *
+ * **It throws a `ProtocolError` for what is the client's fault and not the agent's** — an unknown
+ * tool, a call with no name — which the SDK answers as a JSON-RPC error with the code and `data`
+ * given here. Anything else it throws is a defect, and `guarded` keeps it out of the answer.
  */
 export async function callOperationTool(
   options: McpDispatchOptions,
@@ -599,7 +581,7 @@ export async function callOperationTool(
   rawArguments: unknown
 ): Promise<Record<string, unknown>> {
   if (typeof toolName !== "string" || toolName.length === 0) {
-    throw jsonRpcFailure(
+    throw new ProtocolError(
       JSON_RPC.invalidParams,
       'A tools/call needs a "name". Send the name of a tool from tools/list.'
     );
@@ -607,14 +589,14 @@ export async function callOperationTool(
   const isListCollections = toolName === LIST_COLLECTIONS_TOOL;
   const operation = options.operations.find((candidate) => candidate.name === toolName);
   if (!operation && !isListCollections) {
-    throw jsonRpcFailure(
+    throw new ProtocolError(
       JSON_RPC.invalidParams,
       `This instance has no tool named "${toolName}". Call tools/list for the tools it offers.`,
       { accepted: [...options.operations.map((candidate) => candidate.name), LIST_COLLECTIONS_TOOL] }
     );
   }
   if (rawArguments !== undefined && (typeof rawArguments !== "object" || Array.isArray(rawArguments))) {
-    throw jsonRpcFailure(
+    throw new ProtocolError(
       JSON_RPC.invalidParams,
       'The "arguments" of a tools/call must be a JSON object of named values.'
     );
@@ -648,32 +630,6 @@ export async function callOperationTool(
     if (isApiError(error)) return toolError(error.toBody(), error.message);
     throw error;
   }
-}
-
-/**
- * A JSON-RPC-shaped failure, thrown so that `handleMcpMessage` can attach the request's own id.
- *
- * It is deliberately not an `ApiError`: those are the agent's to read and become tool errors, and
- * these are the client's.
- */
-class JsonRpcFailure extends Error {
-  readonly code: number;
-  readonly data?: unknown;
-
-  constructor(code: number, message: string, data?: unknown) {
-    super(message);
-    this.name = "JsonRpcFailure";
-    this.code = code;
-    if (data !== undefined) this.data = data;
-  }
-}
-
-function jsonRpcFailure(code: number, message: string, data?: unknown): JsonRpcFailure {
-  return new JsonRpcFailure(code, message, data);
-}
-
-function respond(id: JsonRpcId, result: unknown): McpOutcome {
-  return { kind: "response", status: 200, body: { jsonrpc: "2.0", id, result } };
 }
 
 function refuse(
@@ -721,6 +677,278 @@ export function readRequestId(message: unknown): JsonRpcId {
   return (isRecord(message) ? readId(message) : undefined) ?? null;
 }
 
+// ── The protocol itself: the official SDK, behind one function (#3235, ADR-0090) ──────────────
+//
+// Until #3235 everything below this line was written by hand — the dispatch, the handshake, the
+// `_meta` and mirrored-header checks, `server/discover` (ADR-0051). It is now
+// `@modelcontextprotocol/server`, and what is left here is the adapter between the SDK and this
+// endpoint's two fixed points: the route, which has already limited, authenticated and parsed the
+// request, and the operation registry, which is the only source of tools.
+//
+// **`handleMcpMessage` is still the seam: a function from one parsed message to one outcome.** The
+// route calls it exactly as before, and so does `tests/unit/agent-api-mcp.test.ts`, which is how the
+// migration was checked — the suite that held the hand-written protocol holds the SDK-backed one.
+//
+// **What is still decided here rather than by the SDK, and why** (ADR-0090 has each at length):
+//
+// 1. *A revision this build does not answer* is refused before the SDK sees the request, so the
+//    refusal names this build's own list and the route can log it. The SDK answers the same
+//    situation differently per era and names only its own modern revisions.
+// 2. *A batch* is refused. The SDK serves one to a legacy revision that had batching; this endpoint
+//    never has, and nothing a client could do with one is worth a second code path.
+// 3. *Something that is not a message* keeps its own sentence.
+// 4. *`subscriptions/listen`* is refused as an unknown method. The SDK would open an event stream
+//    for it, and this endpoint has nothing to send on one: the tool list changes with a deploy.
+// 5. *What the hand-written dispatch never read* is filled in or dropped rather than refused: an
+//    `initialize` without `capabilities` or `clientInfo`, a `tools/call` whose `arguments` is `null`.
+//    A client that connects and calls today still does.
+// 6. *A defect in a handler* is never relayed. The SDK would answer with the error's own message.
+// 7. *An unknown method* is named in the refusal, with what the server does offer.
+
+/** Says nothing: every refusal the SDK reports is a client's fault, and a defect is rethrown below. */
+const SILENT_SDK_LOGGER: SdkLogger = { debug() {}, warn() {} };
+
+/** The 2026-07-28 method that opens a server-to-client event stream. See 4 above. */
+const SUBSCRIPTIONS_LISTEN_METHOD = "subscriptions/listen";
+
+/**
+ * The address on the request handed to the SDK. It is never fetched and never echoed: the SDK reads
+ * a `Request` for its method and headers, and the real one has already been consumed by the route.
+ */
+const SDK_REQUEST_URL = "http://localhost/api/mcp";
+
+/** What stands in for a `clientInfo` a legacy client did not send. Never shown to anyone. */
+const UNNAMED_CLIENT = { name: "unnamed-client", version: "0" } as const;
+
+/**
+ * One server for one request, as the SDK's stateless serving wants it: the tools of this caller's
+ * registry, and nothing registered beside them.
+ *
+ * **The two handlers are set on the low-level server on purpose.** `McpServer.registerTool` wants a
+ * schema object per tool and validates the arguments itself; the tools here are generated from
+ * `OPERATIONS` as JSON Schema and their arguments are validated by `parseParameters`, the REST
+ * surface's own parser, whose refusals carry #706's accepted values. Registering each tool a second
+ * way would make two validators that have to agree. It is still an `McpServer` rather than a bare
+ * `Server`, so the pieces that sit beside tools (resources, for one) can be registered on it later.
+ *
+ * `defects` collects whatever a handler threw that was not meant for the client — see `guarded`.
+ */
+function buildServer(options: McpDispatchOptions, defects: unknown[]): McpServer {
+  const product = new McpServer(
+    { name: MCP_SERVER_NAME, version: options.appVersion },
+    {
+      // `listChanged: false` is the honest declaration: the tool list is generated from a registry
+      // compiled into the build, so it cannot change while a session is open.
+      capabilities: { tools: { listChanged: false } },
+      instructions: MCP_INSTRUCTIONS,
+      supportedProtocolVersions: [...SUPPORTED_MCP_PROTOCOL_VERSIONS],
+      cacheHints: { "server/discover": MCP_CACHE_HINTS, "tools/list": MCP_CACHE_HINTS },
+      logger: SILENT_SDK_LOGGER,
+    }
+  );
+  // Every tool, in one page. The registry is a compiled-in array of a size a person maintains, so
+  // paging it would be machinery with nothing behind it — and a client that receives no
+  // `nextCursor` knows it has the whole list.
+  product.server.setRequestHandler("tools/list", () =>
+    guarded(defects, () => ({
+      tools: buildCallerToolList(options.operations) as unknown as ListToolsResult["tools"],
+    }))
+  );
+  product.server.setRequestHandler("tools/call", (request) =>
+    guarded(
+      defects,
+      async () =>
+        (await callOperationTool(
+          options,
+          request.params.name,
+          request.params.arguments
+        )) as CallToolResult
+    )
+  );
+  return product;
+}
+
+/**
+ * Run a handler so that **a defect never reaches the client as text**.
+ *
+ * The SDK answers a handler's throw with the error's own message, which is right for a
+ * `ProtocolError` — an unknown tool, with the names that do exist — and wrong for everything else:
+ * an internal message is written for a maintainer reading a log (#706). So anything that is not a
+ * `ProtocolError` is kept aside and replaced with a bare internal error, and `handleMcpMessage`
+ * rethrows what was kept once the exchange is over. The route then logs it and answers with its own
+ * sentence, exactly as it did when this dispatch was hand-written.
+ */
+async function guarded<T>(defects: unknown[], run: () => T | Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ProtocolError) throw error;
+    defects.push(error);
+    throw new ProtocolError(JSON_RPC.internalError, "Internal error");
+  }
+}
+
+/**
+ * The request the SDK reads: the three headers the protocol mirrors, and the two a JSON client
+ * sends. It carries no body — both entries are handed the parsed message instead.
+ *
+ * `Content-Type` and `Accept` are written here rather than copied, because the SDK refuses a request
+ * without them (`415`, `406`) and this endpoint never has: the body has been parsed as JSON by the
+ * time this runs, and the answer is JSON whatever the client said it accepts.
+ */
+function sdkRequest(headers: McpRequestHeaders): Request {
+  const sent = new Headers({
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+  });
+  if (headers.protocolVersion !== null) sent.set("mcp-protocol-version", headers.protocolVersion);
+  if (headers.method !== null) sent.set("mcp-method", headers.method);
+  if (headers.name !== null) sent.set("mcp-name", headers.name);
+  return new Request(SDK_REQUEST_URL, { method: "POST", headers: sent });
+}
+
+/** An SDK answer with its body read, so the server behind it can be closed before it is used. */
+interface SdkAnswer {
+  readonly status: number;
+  readonly text: string;
+}
+
+async function readAnswer(response: Response): Promise<SdkAnswer> {
+  const type = response.headers.get("content-type") ?? "";
+  if (response.body !== null && !type.includes("application/json")) {
+    // Both entries are told to answer in JSON, so this is the SDK doing something this adapter was
+    // not written for — an event stream, most likely. Reading it could wait for ever.
+    await response.body.cancel().catch(() => {});
+    throw new Error(`The MCP SDK answered with "${type}" where one JSON message was expected.`);
+  }
+  return { status: response.status, text: await response.text() };
+}
+
+/**
+ * A legacy request (2025-06-18 and older): a fresh server on the SDK's web-standard Streamable HTTP
+ * transport, stateless and answering JSON.
+ *
+ * **Wired by hand rather than through `createMcpHandler`'s own legacy fallback**, which builds the
+ * same transport without `enableJsonResponse` and so answers every request as an event stream. This
+ * endpoint has always answered one JSON message, and the SDK's own advice for serving the older
+ * revisions differently is this: route on `isLegacyRequest` in front of a strict modern handler.
+ */
+async function serveLegacy(
+  request: Request,
+  message: Record<string, unknown>,
+  options: McpDispatchOptions,
+  defects: unknown[],
+  reported: unknown[]
+): Promise<SdkAnswer> {
+  const product = buildServer(options, defects);
+  product.server.onerror = (error) => reported.push(error);
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await product.connect(transport);
+  try {
+    return await readAnswer(await transport.handleRequest(request, { parsedBody: message }));
+  } finally {
+    await transport.close().catch(() => {});
+    await product.close().catch(() => {});
+  }
+}
+
+/**
+ * A modern request (2026-07-28): the SDK's own stateless handler, which checks the `_meta` envelope
+ * and the mirrored headers, answers `server/discover`, and marks every result `complete`.
+ *
+ * `legacy: "reject"` because the legacy leg is above, and `responseMode: "json"` because this
+ * endpoint answers one JSON message. A handler is made per request for the same reason a server is:
+ * what it serves depends on the caller, and it holds nothing worth keeping between two of them.
+ */
+async function serveModern(
+  request: Request,
+  message: Record<string, unknown>,
+  options: McpDispatchOptions,
+  defects: unknown[],
+  reported: unknown[]
+): Promise<SdkAnswer> {
+  const handler = createMcpHandler(() => buildServer(options, defects), {
+    legacy: "reject",
+    responseMode: "json",
+    logger: SILENT_SDK_LOGGER,
+    onerror: (error) => reported.push(error),
+  });
+  try {
+    return await readAnswer(await handler.fetch(request, { parsedBody: message }));
+  } finally {
+    await handler.close();
+  }
+}
+
+/**
+ * A message as the SDK will accept it, where the hand-written dispatch accepted it as it came.
+ *
+ * **A legacy `initialize`.** The old handshake read `protocolVersion` and nothing else, so a client
+ * that leaves out `capabilities` or `clientInfo` — or the revision itself — has always been
+ * answered. The SDK refuses all three as an internal error carrying a validation dump, which reads
+ * as a broken server. Nothing filled in here is stored or acted on: the endpoint is stateless and
+ * asks a client for nothing, so what a client says it can do changes no answer.
+ *
+ * **A `tools/call` with `arguments: null`.** The specification makes `arguments` optional and some
+ * clients send `null` for a tool that takes none. It has always meant *no arguments* here.
+ *
+ * Everything else is the SDK's to judge, and a message it refuses is refused.
+ */
+function tolerated(message: Record<string, unknown>, legacy: boolean): Record<string, unknown> {
+  const params = isRecord(message.params) ? message.params : {};
+  if (message.method === "tools/call" && params.arguments === null) {
+    const kept = { ...params };
+    delete kept.arguments;
+    return { ...message, params: kept };
+  }
+  if (!legacy || message.method !== "initialize") return message;
+  const clientInfo = params.clientInfo;
+  return {
+    ...message,
+    params: {
+      ...params,
+      protocolVersion:
+        typeof params.protocolVersion === "string"
+          ? params.protocolVersion
+          : LATEST_LEGACY_MCP_PROTOCOL_VERSION,
+      capabilities: isRecord(params.capabilities) ? params.capabilities : {},
+      clientInfo:
+        isRecord(clientInfo) &&
+        typeof clientInfo.name === "string" &&
+        typeof clientInfo.version === "string"
+          ? clientInfo
+          : UNNAMED_CLIENT,
+    },
+  };
+}
+
+/**
+ * The sentence an unknown method is refused with. The SDK says *Method not found* and no more; this
+ * names the method and what there is instead, which is what a person reading a client's log needs.
+ * `revision` is the modern revision the request was served under, or `null` for a legacy one.
+ */
+function unknownMethodMessage(method: string, revision: string | null): string {
+  return revision === null
+    ? `This server does not implement "${method}". It offers tools only: initialize, tools/list, tools/call and ping.`
+    : `This server does not implement "${method}" in MCP revision ${revision}. It offers server/discover, tools/list and tools/call.`;
+}
+
+/** The SDK's answer as a JSON-RPC response, or `null` when it is not one. */
+function readJsonRpcResponse(text: string): JsonRpcResponse | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || parsed.jsonrpc !== "2.0") return null;
+  if (!("result" in parsed) && !isRecord(parsed.error)) return null;
+  return parsed as unknown as JsonRpcResponse;
+}
+
 /**
  * Handle one JSON-RPC message, in whichever era it arrived in.
  *
@@ -730,6 +958,9 @@ export function readRequestId(message: unknown): JsonRpcId {
  *
  * `headers` defaults to none, which is a legacy client that sent no `MCP-Protocol-Version` — the
  * shape every call made before #1222 had.
+ *
+ * **It throws only for a defect**: a handler's own failure, rethrown as it was thrown, or an answer
+ * from the SDK that is not one JSON-RPC message. The route logs either and answers without relaying.
  */
 export async function handleMcpMessage(
   message: unknown,
@@ -739,7 +970,7 @@ export async function handleMcpMessage(
   const declared = headers.protocolVersion;
   if (declared !== null && !isSupportedProtocolVersion(declared)) {
     // **The specification requires this `400`, and it is also this build's staleness alarm**
-    // (ADR-0051 §4). 2026-07-28 fixes the code and the shape of `data`, and a dual-era client
+    // (ADR-0090 §4). 2026-07-28 fixes the code and the shape of `data`, and a dual-era client
     // reads exactly that to tell a modern server that wants another revision from a legacy one —
     // so every era is answered with it, which the legacy revisions (a `400`, code unspecified) allow.
     return {
@@ -771,218 +1002,69 @@ export async function handleMcpMessage(
       'Send one JSON-RPC 2.0 message: an object with "jsonrpc", "method" and, for a request, "id".'
     );
   }
+  const method = message.method;
 
-  const params = isRecord(message.params) ? message.params : {};
-  const meta = isRecord(params._meta) ? params._meta : {};
-  const modern = isModernProtocolVersion(declared) || meta[MCP_META.protocolVersion] !== undefined;
+  // **Which era a request is in is the SDK's call**: modern when its `MCP-Protocol-Version` header
+  // names a modern revision or its body declares one in `_meta`, legacy otherwise. The second half
+  // matters — a body that declares 2026-07-28 while its header says nothing is refused as a header
+  // mismatch rather than quietly served under legacy rules it did not ask for.
+  const request = sdkRequest(headers);
+  const legacy = await isLegacyRequest(request, message);
+  // The revision a modern request is served under. An absent header with a modern body is refused
+  // by the SDK before this is ever put in a sentence.
+  const revision = legacy ? null : (declared ?? MCP_PROTOCOL_VERSION);
 
-  try {
-    return modern
-      ? await handleModernMessage(message, message.method, params, meta, options, headers)
-      : await handleLegacyMessage(message, message.method, params, options);
-  } catch (error) {
-    if (error instanceof JsonRpcFailure) {
-      return refuse(200, readId(message) ?? null, error.code, error.message, error.data);
-    }
-    throw error;
-  }
-}
-
-/** The dispatch #709 built, unchanged: `initialize`, `ping`, and results without `resultType`. */
-async function handleLegacyMessage(
-  message: Record<string, unknown>,
-  method: string,
-  params: Record<string, unknown>,
-  options: McpDispatchOptions
-): Promise<McpOutcome> {
-  const id = readId(message);
-
-  // A notification carries no id and is answered with nothing at all. `notifications/initialized`
-  // is the one every client sends; the rest are accepted and dropped rather than refused, because
-  // a notification a server does not act on is not an error.
-  if (id === undefined) return { kind: "accepted" };
-
-  switch (method) {
-    case "initialize":
-      return respond(
-        id,
-        buildInitializeResult({
-          appVersion: options.appVersion,
-          requestedProtocolVersion: params.protocolVersion,
-        })
-      );
-    case "ping":
-      return respond(id, {});
-    case "tools/list":
-      // Every tool, in one page. The registry is a compiled-in array of a size a person maintains,
-      // so paging it would be machinery with nothing behind it — and a client that receives no
-      // `nextCursor` knows it has the whole list.
-      return respond(id, { tools: buildCallerToolList(options.operations) });
-    case "tools/call":
-      return respond(id, await callOperationTool(options, params.name, params.arguments));
-    default:
-      return refuse(
-        200,
-        id,
-        JSON_RPC.methodNotFound,
-        `This server does not implement "${method}". It offers tools only: initialize, tools/list, tools/call and ping.`
-      );
-  }
-}
-
-/**
- * The methods that mirror a body value into `Mcp-Name`, and which value. Only the one this server
- * implements is checked; the other two are answered `404` before a header would matter.
- */
-const MCP_NAME_SOURCE: Readonly<Record<string, string>> = { "tools/call": "name" };
-
-/**
- * An `Mcp-Name` value as the client meant it. A value that is not plain header-safe ASCII arrives as
- * `=?base64?…?=`, and the specification makes the server decode it before comparing. `null` for a
- * sentinel that does not decode — which can match no body value, and so is refused as a mismatch.
- */
-export function decodeMcpHeaderValue(value: string): string | null {
-  const sentinel = /^=\?base64\?([A-Za-z0-9+/]*={0,2})\?=$/.exec(value);
-  if (!sentinel) return value.startsWith("=?base64?") && value.endsWith("?=") ? null : value;
-  try {
-    const bytes = Uint8Array.from(atob(sentinel[1]), (char) => char.charCodeAt(0));
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Revision 2026-07-28: every request self-describing, no handshake, no `ping`.
- *
- * **The order of the checks is the order a client can act on them**: first the revision, which
- * decides whether anything else in the request means what it seems to; then the `_meta` fields the
- * specification makes required; then the mirrored headers, which only mean anything once the body
- * they mirror is known to be well-formed.
- */
-async function handleModernMessage(
-  message: Record<string, unknown>,
-  method: string,
-  params: Record<string, unknown>,
-  meta: Record<string, unknown>,
-  options: McpDispatchOptions,
-  headers: McpRequestHeaders
-): Promise<McpOutcome> {
-  const id = readId(message);
-
-  // 2026-07-28 defines no client-to-server notification over Streamable HTTP and no header rules for
-  // one, so a notification is accepted and dropped exactly as a legacy one is.
-  if (id === undefined) return { kind: "accepted" };
-
-  const bodyRevision = meta[MCP_META.protocolVersion];
-  if (headers.protocolVersion === null) {
+  if (!legacy && method === SUBSCRIPTIONS_LISTEN_METHOD && readId(message) !== undefined) {
     return refuse(
-      400,
-      id,
-      JSON_RPC.headerMismatch,
-      `A request declaring MCP revision ${String(bodyRevision)} in _meta must send the same revision in the MCP-Protocol-Version header.`
+      404,
+      readRequestId(message),
+      JSON_RPC.methodNotFound,
+      unknownMethodMessage(method, revision)
     );
   }
-  if (typeof bodyRevision !== "string") {
-    return refuse(
-      400,
-      id,
-      JSON_RPC.invalidParams,
-      `A request in MCP revision ${headers.protocolVersion} must carry params._meta["${MCP_META.protocolVersion}"].`
+
+  const defects: unknown[] = [];
+  const reported: unknown[] = [];
+  const served = tolerated(message, legacy);
+  const answer = legacy
+    ? await serveLegacy(request, served, options, defects, reported)
+    : await serveModern(request, served, options, defects, reported);
+
+  if (defects.length > 0) throw defects[0];
+
+  // A JSON-RPC **notification** carries no id and gets no reply at all. `notifications/initialized`
+  // is the one every client sends; the rest are accepted and dropped rather than refused, because a
+  // notification a server does not act on is not an error.
+  if (answer.status === 202) return { kind: "accepted" };
+
+  const body = readJsonRpcResponse(answer.text);
+  if (body === null || answer.status >= 500) {
+    throw new Error(
+      `The MCP SDK answered "${method}" with HTTP ${answer.status} and no usable JSON-RPC message.`,
+      { cause: reported.at(-1) }
     );
-  }
-  if (bodyRevision !== headers.protocolVersion) {
-    return refuse(
-      400,
-      id,
-      JSON_RPC.headerMismatch,
-      `The MCP-Protocol-Version header says ${headers.protocolVersion} and params._meta says ${bodyRevision}; send the same revision in both.`
-    );
-  }
-  if (!isRecord(meta[MCP_META.clientCapabilities])) {
-    return refuse(
-      400,
-      id,
-      JSON_RPC.invalidParams,
-      `A request in MCP revision ${bodyRevision} must carry params._meta["${MCP_META.clientCapabilities}"], an object ({} when the client offers none).`
-    );
-  }
-  if (headers.method !== method) {
-    return refuse(
-      400,
-      id,
-      JSON_RPC.headerMismatch,
-      headers.method === null
-        ? `A request in MCP revision ${bodyRevision} must send its method in the Mcp-Method header.`
-        : `The Mcp-Method header says "${headers.method}" and the body says "${method}"; send the same method in both.`
-    );
-  }
-  const nameSource = MCP_NAME_SOURCE[method];
-  if (nameSource !== undefined) {
-    const bodyName = params[nameSource];
-    const headerName = headers.name === null ? null : decodeMcpHeaderValue(headers.name);
-    if (headerName === null || headerName !== bodyName) {
-      return refuse(
-        400,
-        id,
-        JSON_RPC.headerMismatch,
-        headers.name === null
-          ? `A ${method} in MCP revision ${bodyRevision} must send params.${nameSource} in the Mcp-Name header.`
-          : `The Mcp-Name header does not match params.${nameSource}; send the same value in both.`
-      );
-    }
   }
 
-  switch (method) {
-    case "server/discover":
-      return respond(id, complete(options, buildDiscoverResult()));
-    case "tools/list":
-      return respond(
-        id,
-        complete(options, { tools: buildCallerToolList(options.operations), ...MCP_CACHE_HINTS })
-      );
-    case "tools/call":
-      return respond(
-        id,
-        complete(options, await callOperationTool(options, params.name, params.arguments))
-      );
-    default:
-      // `404` is the specification's own status for an unknown method in this revision, and the
-      // JSON-RPC body is what tells it apart from a server that has no MCP endpoint here at all.
-      // `initialize` and `ping` land here on purpose: neither exists in 2026-07-28.
-      return refuse(
-        404,
-        id,
-        JSON_RPC.methodNotFound,
-        `This server does not implement "${method}" in MCP revision ${bodyRevision}. It offers server/discover, tools/list and tools/call.`
-      );
+  if (body.error?.code === JSON_RPC.methodNotFound) {
+    return {
+      kind: "response",
+      status: answer.status,
+      body: { ...body, error: { ...body.error, message: unknownMethodMessage(method, revision) } },
+    };
   }
+  // The SDK refuses a revision too, when a request names one in its body that the header check above
+  // never saw — no header at all, most often. The answer is the SDK's; the alarm is still ours, and
+  // it rings only for a revision this build really does not list.
+  const requested = refusedBySdk(body);
+  if (requested !== undefined && !isSupportedProtocolVersion(requested)) {
+    return { kind: "response", status: answer.status, body, refusedRevision: requested };
+  }
+  return { kind: "response", status: answer.status, body };
 }
 
-/**
- * The `server/discover` result, less what every modern result carries (`complete` adds those).
- * What `initialize` said once per session, said on request instead: the revisions, the capability,
- * and the instructions an agent is meant to read once.
- */
-export function buildDiscoverResult(): Record<string, unknown> {
-  return {
-    supportedVersions: [...SUPPORTED_MCP_PROTOCOL_VERSIONS],
-    // `listChanged: false` for the reason the handshake gives it: the list is compiled into the build.
-    capabilities: { tools: { listChanged: false } },
-    instructions: MCP_INSTRUCTIONS,
-    ...MCP_CACHE_HINTS,
-  };
-}
-
-/**
- * A modern result: `resultType` first, which 2026-07-28 makes required on every result, and the
- * server's identity in `_meta`, which it asks for on every result because there is no longer a
- * handshake to have said it in.
- */
-function complete(options: McpDispatchOptions, result: Record<string, unknown>): Record<string, unknown> {
-  return {
-    resultType: "complete",
-    ...result,
-    _meta: { [MCP_META.serverInfo]: { name: MCP_SERVER_NAME, version: options.appVersion } },
-  };
+/** The revision an SDK answer says it refused, when the answer is that refusal. */
+function refusedBySdk(body: JsonRpcResponse): string | undefined {
+  if (body.error?.code !== JSON_RPC.unsupportedProtocolVersion) return undefined;
+  const data = body.error.data;
+  return isRecord(data) && typeof data.requested === "string" ? data.requested : undefined;
 }

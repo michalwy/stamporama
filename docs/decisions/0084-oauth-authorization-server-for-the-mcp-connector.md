@@ -6,7 +6,10 @@ Accepted, implemented in #2715. Requested by the owner on 2026-11-27: the MCP se
 a custom connector in claude.ai, as two of his other projects already do. It sits on
 [ADR-0050](0050-versioned-agent-api.md) (REST is the contract, MCP a thin wrapper) and
 [ADR-0051](0051-hand-rolled-mcp-transport.md) (the transport is hand-written), and follows the
-second one's reasoning. It adds **no dependency**, **three tables** and one migration that touches
+second one's reasoning. **ADR-0051 has since been superseded by
+[ADR-0090](0090-mcp-endpoint-on-the-official-sdk.md)** (#3235: the endpoint speaks MCP through the
+official SDK); the two security deviations §6 re-reads were carried into ADR-0090 §5 unchanged, and
+the OAuth server below is still hand-written, for the first of its three reasons. It adds **no dependency**, **three tables** and one migration that touches
 nothing existing.
 
 **Amended by #2728** (the owner, 2026-11-27): a grant reaches **several collections, or all of the

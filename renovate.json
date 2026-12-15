@@ -38,7 +38,9 @@
         "!better-auth",
         "!node",
         "!pnpm",
-        "!@google-cloud/storage"
+        "!@google-cloud/storage",
+        "!@modelcontextprotocol/server",
+        "!@modelcontextprotocol/core"
       ],
       "groupName": "weekly dependency batch",
       "automerge": true
@@ -117,6 +119,12 @@
       "description": "NEVER ALONE — one of the two storage backends (ADR-0011).",
       "groupName": "Cloud storage",
       "matchDepNames": ["@google-cloud/storage"],
+      "automerge": false
+    },
+    {
+      "description": "NEVER ALONE — the MCP SDK (ADR-0090 §7, #3235). /api/mcp is served through @modelcontextprotocol/server, so what a connected assistant is told — a refusal's code and wording, a result field, a default, which protocol revisions exist — is decided inside this library, and a release can change it without one line of this repository changing. tests/unit/agent-api-mcp.test.ts pins what ADR-0090 §5 and §6 list (the revisions served, the tool schemas untouched, nothing offered beyond tools, no event stream, no relayed defect); the changelog is what covers the rest, so somebody reads it before a bump merges. @modelcontextprotocol/core is the server package's exactly-pinned companion and arrives only through it today; it is named so that the rule is already correct if it is ever depended on directly, as @tanstack/react-table is above.",
+      "groupName": "MCP SDK",
+      "matchDepNames": ["@modelcontextprotocol/server", "@modelcontextprotocol/core"],
       "automerge": false
     },
 

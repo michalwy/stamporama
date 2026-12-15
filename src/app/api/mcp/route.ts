@@ -26,10 +26,13 @@ import { MCP_LIMIT } from "@/lib/endpoint-rate-limits";
 // may reach several collections** — `resolveMcpCaller` says which, and a call names one of them with
 // the wrapper's `collection` argument (`agent-api.md` § *Which collection a call acts on*).
 //
-// **This file is the transport and nothing else.** Every protocol decision — the handshake, the
-// tool schemas, which failures are JSON-RPC errors and which are tool errors — is in the pure
-// `src/lib/agent-api/mcp.ts`, where `pnpm test:unit` can hold it. What is here is the part that
-// genuinely needs a request: reading the token, and turning an outcome into a `Response`.
+// **This file is the HTTP edge and nothing else.** The protocol is the official MCP SDK's since
+// #3235 (ADR-0090), and it is reached through the pure `src/lib/agent-api/mcp.ts` — the tool
+// schemas, which failures are JSON-RPC errors and which are tool errors, and the adapter that hands
+// one parsed message to the SDK — where `pnpm test:unit` can hold it. What is here is the part that
+// genuinely needs a request, and it runs **before** the SDK sees anything: the rate limit, the
+// credential and its `401`, the body parsed as JSON; and afterwards, an outcome turned into a
+// `Response`.
 //
 // **Streamable HTTP, stateless.** One `POST` carrying one JSON-RPC message, answered with one
 // JSON-RPC message. A session id is something a server **may** assign and this one does not: there
@@ -37,7 +40,8 @@ import { MCP_LIMIT } from "@/lib/endpoint-rate-limits";
 // authorised from its own header. `GET` and `DELETE` are refused with `405`, which is the answer
 // the specification names for a server offering no SSE stream and for one that does not let a
 // client terminate a session — so a client that would like either is told plainly rather than left
-// waiting on a channel that never sends anything.
+// waiting on a channel that never sends anything. **Neither is ever handed to the SDK**, whose
+// transport would open a stream for the first.
 //
 // **One requirement of that transport is deliberately not implemented, and it is a `MUST`.** The
 // specification tells a Streamable HTTP server to validate the `Origin` header against DNS
@@ -48,7 +52,9 @@ import { MCP_LIMIT } from "@/lib/endpoint-rate-limits";
 // route answers no CORS headers to, so the browser never sends it. An `Origin` check would refuse
 // requests that are already refused, while breaking the ordinary case of a client that legitimately
 // sets one. It is written down rather than silently skipped, because a `MUST` that a later reader
-// finds missing should read as a decision and not as an oversight (ADR-0051).
+// finds missing should read as a decision and not as an oversight (ADR-0090 §5, carried over from
+// ADR-0051). The SDK can make that check and is not asked to: the request it is handed is built in
+// `mcp.ts` and carries no `Origin`.
 
 /**
  * The one place the endpoint's own 401 is spelled, so its body is the shape `/api/v1`'s is.
@@ -103,7 +109,8 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
 
   try {
     // The headers 2026-07-28 mirrors out of the body. Reading them is the transport's job; what
-    // they must say, and which era a request is in, is decided in the pure module (#1222).
+    // they must say, and which era a request is in, is the SDK's to decide, behind the pure module
+    // (#1222, #3235).
     const headers = {
       protocolVersion: request.headers.get("MCP-Protocol-Version"),
       method: request.headers.get("Mcp-Method"),
@@ -142,24 +149,27 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
 
     if (outcome.refusedRevision !== undefined) {
       // **The specification requires the `400` behind this, and this line is the staleness alarm.**
-      // A hand-rolled implementation of a moving specification drifts silently (ADR-0051); the first
-      // client newer than this build is the thing that notices, so it says so in the log here rather
-      // than failing for a reason nobody can see. A client sending **no** header is not refused —
-      // the specification lets a server assume `2025-03-26` for it, which this build speaks.
+      // The revisions this endpoint answers are pinned, and a pinned list falls behind a moving
+      // specification silently (ADR-0090 §4); the first client newer than this build is the thing
+      // that notices, so it says so in the log here rather than failing for a reason nobody can
+      // see. A client sending **no** header is not refused — the specification lets a server assume
+      // `2025-03-26` for it, which this build speaks.
       console.warn(
-        `[api/mcp] a client asked for MCP revision ${outcome.refusedRevision}; this build speaks ${SUPPORTED_MCP_PROTOCOL_VERSIONS.join(", ")}. If this repeats, the implementation is behind the specification — see ADR-0051.`
+        `[api/mcp] a client asked for MCP revision ${outcome.refusedRevision}; this build speaks ${SUPPORTED_MCP_PROTOCOL_VERSIONS.join(", ")}. If this repeats, the endpoint is behind the specification: bump the MCP SDK and list the revision — see ADR-0090.`
       );
     }
 
     // Most JSON-RPC errors ride in the body with a `200`: the HTTP status describes the transport,
     // and the transport worked. The exceptions are the ones 2026-07-28 names a status for — a header
-    // or `_meta` fault and an unsupported revision (`400`), an unknown method (`404`) — and the pure
-    // module says which.
+    // or `_meta` fault and an unsupported revision (`400`), an unknown method (`404`) — and a message
+    // that is not JSON-RPC at all (`400`). The outcome carries the status the SDK chose.
     return NextResponse.json(outcome.body, { status: outcome.status });
   } catch (error) {
-    // Anything that reaches here is a defect on our side. Its message is deliberately not relayed —
-    // an internal message is written for a maintainer reading a log, and putting it in front of an
-    // agent spends context on a sentence it cannot act on (#706).
+    // Anything that reaches here is a defect on our side — a handler's own failure, which the pure
+    // module keeps out of the SDK's answer and rethrows, or an answer from the SDK that is not one
+    // JSON-RPC message. Its message is deliberately not relayed: an internal message is written for
+    // a maintainer reading a log, and putting it in front of an agent spends context on a sentence
+    // it cannot act on (#706).
     console.error("[api/mcp] unhandled", error);
     return NextResponse.json(
       jsonRpcErrorResponse(

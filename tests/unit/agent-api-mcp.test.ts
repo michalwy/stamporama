@@ -1,5 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  DEFAULT_NEGOTIATED_PROTOCOL_VERSION,
+  PROTOCOL_VERSION_META_KEY,
+  SERVER_INFO_META_KEY,
+  SUPPORTED_PROTOCOL_VERSIONS,
+} from "@modelcontextprotocol/server";
 import {
   ASSUMED_MCP_PROTOCOL_VERSION,
   COLLECTION_ARGUMENT,
@@ -14,7 +24,6 @@ import {
   SUPPORTED_MCP_PROTOCOL_VERSIONS,
   buildCallerToolList,
   buildToolList,
-  decodeMcpHeaderValue,
   handleMcpMessage,
   isModernProtocolVersion,
   isSupportedProtocolVersion,
@@ -34,9 +43,19 @@ import {
   parseListWindow,
 } from "../../src/lib/agent-api/list";
 import { notFound } from "../../src/lib/agent-api/errors";
-import type { Operation, OperationContext, ParsedParams } from "../../src/lib/agent-api/types";
+import {
+  ImageAnswer,
+  type Operation,
+  type OperationContext,
+  type ParsedParams,
+} from "../../src/lib/agent-api/types";
 
 // The whole of #709's protocol layer, held here rather than in the integration suite.
+//
+// **Since #3235 the protocol under these cases is the official SDK** (ADR-0090), and this file is
+// how the move was checked: `handleMcpMessage` kept its signature, so the cases written against the
+// hand-rolled dispatch ran against the SDK-backed one as they stood. Three assertions changed with
+// it, each marked where it is, and the block *the SDK behind the wrapper* at the end is new.
 //
 // **The tools are generated from the operation list and the operation list is an argument**, so
 // everything below runs over fixtures — which is what makes the criterion *adding an operation to
@@ -543,8 +562,8 @@ describe("the window conventions survive the wrapper", () => {
 
 describe("the pinned protocol revision", () => {
   it("speaks the revision it was written against, newest first", () => {
-    // Pinned deliberately: this is hand-rolled against a moving specification, and the drift is
-    // silent (ADR-0051). If this constant is edited, the ADR and the user guide say so too.
+    // Pinned deliberately: which revisions this endpoint answers is decided here and not by a
+    // dependency bump (ADR-0090). If this constant is edited, the ADR and the user guide say so too.
     // `2025-06-18` from #709 until #1222.
     assert.equal(MCP_PROTOCOL_VERSION, "2026-07-28");
     assert.equal(SUPPORTED_MCP_PROTOCOL_VERSIONS[0], MCP_PROTOCOL_VERSION);
@@ -636,7 +655,11 @@ describe("revision 2026-07-28: no handshake, every request self-describing (#122
   it("answers server/discover, which the revision makes a MUST, with what initialize used to say", async () => {
     const result = await modernResult(modern("server/discover"), headersFor("server/discover"));
     assert.equal(result.resultType, "complete");
-    assert.deepEqual(result.supportedVersions, [...SUPPORTED_MCP_PROTOCOL_VERSIONS]);
+    // Changed with #3235. The hand-rolled answer listed all four revisions; the SDK lists the
+    // handshake-free ones only, because a legacy revision is negotiated by `initialize` and cannot be
+    // used the way this result is — per request. A client reading the old list could not have acted
+    // on its legacy entries from here either.
+    assert.deepEqual(result.supportedVersions, [...MODERN_MCP_PROTOCOL_VERSIONS]);
     assert.deepEqual(result.capabilities, { tools: { listChanged: false } });
     assert.match(String(result.instructions), /get_collection_vocabulary/);
     assert.equal(result.ttlMs, 0);
@@ -665,7 +688,7 @@ describe("revision 2026-07-28: no handshake, every request self-describing (#122
     assert.deepEqual(JSON.parse(toolText(answer)), { items: [], total: 0, nextCursor: null });
 
     // An input validation error is a tool execution error in this revision by the specification's
-    // own division, not only by #706's choice (ADR-0051 §5).
+    // own division, not only by #706's choice (ADR-0090 §5).
     const refusal = await modernResult(
       modern("tools/call", { name: READING.name, arguments: { conditon: "MNH" } }),
       headersFor("tools/call", READING.name)
@@ -709,7 +732,10 @@ describe("revision 2026-07-28: no handshake, every request self-describing (#122
     it("refuses a request that declares the revision in its header but not in _meta", async () => {
       const message = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
       const error = await modernRefusal(message, headersFor("tools/list"), 400, JSON_RPC.invalidParams);
-      assert.match(error.message, /io\.modelcontextprotocol\/protocolVersion/);
+      // Changed with #3235: the sentence is the SDK's, and it names the whole missing envelope
+      // (`_meta`) where the hand-rolled one named the first key it looked for inside it.
+      assert.match(error.message, /_meta/);
+      assert.match(error.message, /2026-07-28/);
     });
 
     it("refuses a request with no clientCapabilities, which the revision requires even when empty", async () => {
@@ -769,12 +795,38 @@ describe("revision 2026-07-28: no handshake, every request self-describing (#122
       assert.equal(result.isError, undefined);
     });
 
-    it("decodes the sentinel and nothing else", () => {
-      assert.equal(decodeMcpHeaderValue("get_stamp"), "get_stamp");
-      assert.equal(decodeMcpHeaderValue("=?base64?SGVsbG8sIOS4lueVjA==?="), "Hello, 世界");
+    it("decodes the sentinel and nothing else", async () => {
+      // Changed with #3235: `decodeMcpHeaderValue` is gone because the SDK decodes the header, so
+      // the same four values are checked where they are read — on a call. A header that decodes to
+      // the body's name gets past the header check; one that does not decode matches no name.
+      const call = (name: string) => modern("tools/call", { name, arguments: {} });
+
+      const plain = await modernResult(call(READING.name), headersFor("tools/call", READING.name));
+      assert.equal(plain.isError, undefined);
+
+      // Past the header check, and refused for the reason that is left: there is no such tool.
+      const decoded = await modernRefusal(
+        call("Hello, 世界"),
+        headersFor("tools/call", "=?base64?SGVsbG8sIOS4lueVjA==?="),
+        200,
+        JSON_RPC.invalidParams
+      );
+      assert.match(decoded.message, /no tool named "Hello, 世界"/);
+
       // A sentinel that does not decode can match no body value.
-      assert.equal(decodeMcpHeaderValue("=?base64?not base64!?="), null);
-      assert.equal(decodeMcpHeaderValue("=?base64?/w==?="), null, "bytes that are not UTF-8");
+      await modernRefusal(
+        call(READING.name),
+        headersFor("tools/call", "=?base64?not base64!?="),
+        400,
+        JSON_RPC.headerMismatch
+      );
+      // … and neither can bytes that are not UTF-8.
+      await modernRefusal(
+        call(READING.name),
+        headersFor("tools/call", "=?base64?/w==?="),
+        400,
+        JSON_RPC.headerMismatch
+      );
     });
   });
 
@@ -1003,5 +1055,268 @@ describe("which collection a call acts on (#2728)", () => {
     assert.match(MCP_INSTRUCTIONS, /list_collections/);
     assert.match(MCP_INSTRUCTIONS, /optional `collection`/);
     assert.doesNotMatch(MCP_INSTRUCTIONS, /No tool takes a collection id/);
+  });
+});
+
+// ── The SDK behind the wrapper (#3235, ADR-0090) ─────────────────────────────
+//
+// Everything above ran against the hand-rolled protocol and now runs against the official SDK. These
+// cases are about the join itself: what is handed to the SDK and comes back untouched, what the
+// adapter still answers at the edge, and what a dependency bump must not be able to change quietly.
+describe("the SDK behind the wrapper (#3235)", () => {
+  function modern(method: string, params: Record<string, unknown> = {}, id: string | number = 1) {
+    return {
+      jsonrpc: "2.0",
+      id,
+      method,
+      params: {
+        ...params,
+        _meta: {
+          [MCP_META.protocolVersion]: MCP_PROTOCOL_VERSION,
+          "io.modelcontextprotocol/clientInfo": { name: "test-client", version: "0" },
+          [MCP_META.clientCapabilities]: {},
+        },
+      },
+    };
+  }
+
+  function headersFor(method: string, name: string | null = null): McpRequestHeaders {
+    return { protocolVersion: MCP_PROTOCOL_VERSION, method, name };
+  }
+
+  /** A response in either era, with whatever status and body it has. */
+  async function answerTo(message: unknown, headers?: McpRequestHeaders, opts = options()) {
+    const outcome = await handleMcpMessage(message, opts, headers);
+    assert.ok(outcome.kind === "response", "expected a response, not an accepted notification");
+    return outcome;
+  }
+
+  it("pins only revisions the SDK serves, and spells the protocol's names as the SDK does", async () => {
+    // **The tripwire for a dependency bump.** The lists in `mcp.ts` decide what this endpoint
+    // answers; the SDK decides what can be answered at all. A bump that drops a revision listed
+    // here would otherwise surface as a client that no longer connects.
+    for (const revision of LEGACY_MCP_PROTOCOL_VERSIONS) {
+      assert.ok(SUPPORTED_PROTOCOL_VERSIONS.includes(revision), `the SDK no longer serves ${revision}`);
+      const handshake = await answerTo(request("initialize", { protocolVersion: revision }));
+      assert.equal((handshake.body.result as { protocolVersion: string }).protocolVersion, revision);
+    }
+    for (const revision of MODERN_MCP_PROTOCOL_VERSIONS) {
+      const message = modern("server/discover");
+      (message.params._meta as Record<string, unknown>)[MCP_META.protocolVersion] = revision;
+      const discovered = await answerTo(message, { ...headersFor("server/discover"), protocolVersion: revision });
+      assert.equal(discovered.status, 200, `the SDK no longer serves ${revision}`);
+      assert.deepEqual(
+        (discovered.body.result as { supportedVersions: string[] }).supportedVersions,
+        [...MODERN_MCP_PROTOCOL_VERSIONS]
+      );
+    }
+    assert.equal(ASSUMED_MCP_PROTOCOL_VERSION, DEFAULT_NEGOTIATED_PROTOCOL_VERSION);
+    assert.equal(MCP_META.protocolVersion, PROTOCOL_VERSION_META_KEY);
+    assert.equal(MCP_META.clientCapabilities, CLIENT_CAPABILITIES_META_KEY);
+    assert.equal(MCP_META.serverInfo, SERVER_INFO_META_KEY);
+  });
+
+  it("hands a client the generated tools untouched, in both eras", async () => {
+    // The tools are JSON Schema generated from the registry, and the SDK is given them as they are.
+    // A library that tidied a schema on the way out — dropped a keyword, reordered `required` —
+    // would change what every client is told without one line here changing.
+    const generated = JSON.parse(JSON.stringify(buildCallerToolList([READING, WRITING])));
+    const legacy = await answerTo(request("tools/list"));
+    assert.deepEqual((legacy.body.result as { tools: unknown }).tools, generated);
+    const current = await answerTo(modern("tools/list"), headersFor("tools/list"));
+    assert.deepEqual((current.body.result as { tools: unknown }).tools, generated);
+  });
+
+  it("carries an image answer as image blocks, in both eras", async () => {
+    const pictured: Operation = {
+      ...READING,
+      parameters: [],
+      result: { kind: "object", description: "A tile and what it could be." },
+      handler: async () =>
+        new ImageAnswer({ tileId: "tile-1" }, [
+          { mimeType: "image/webp", data: "AAAA" },
+          { mimeType: "image/png", data: "BBBB", label: "Shortlist 1" },
+        ]),
+    };
+    const expected = [
+      { type: "text", text: JSON.stringify({ tileId: "tile-1" }) },
+      { type: "image", data: "AAAA", mimeType: "image/webp" },
+      { type: "text", text: "Shortlist 1" },
+      { type: "image", data: "BBBB", mimeType: "image/png" },
+    ];
+    const opts = options({ operations: [pictured] });
+    const legacy = await answerTo(request("tools/call", { name: READING.name }), undefined, opts);
+    assert.deepEqual((legacy.body.result as { content: unknown }).content, expected);
+    const current = await answerTo(
+      modern("tools/call", { name: READING.name, arguments: {} }),
+      headersFor("tools/call", READING.name),
+      opts
+    );
+    assert.deepEqual((current.body.result as { content: unknown }).content, expected);
+  });
+
+  it("completes a handshake that leaves out what this endpoint never read", async () => {
+    // The hand-rolled handshake read `protocolVersion` and nothing else, so these connected. The SDK
+    // alone refuses each as an internal error; the adapter fills in the three fields first.
+    const full = await answerTo(
+      request("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: { roots: { listChanged: true } },
+        clientInfo: { name: "a-client", version: "9" },
+      })
+    );
+    const bare = await answerTo(request("initialize", { protocolVersion: "2025-03-26" }));
+    assert.deepEqual(bare.body.result, full.body.result);
+    assert.equal(bare.status, 200);
+    // A `clientInfo` that is there but is not one is replaced, not relayed into a refusal.
+    const odd = await answerTo(
+      request("initialize", { protocolVersion: "2025-03-26", capabilities: [], clientInfo: "me" })
+    );
+    assert.deepEqual(odd.body.result, full.body.result);
+    assert.equal((full.body.result as { instructions: string }).instructions, MCP_INSTRUCTIONS);
+  });
+
+  it("reads arguments: null as no arguments, as the hand-rolled dispatch did", async () => {
+    // Optional in the specification, and `null` is what some clients send for a tool that takes
+    // none. The SDK alone refuses it as invalid params.
+    const bare: Operation = {
+      ...READING,
+      parameters: [],
+      result: { kind: "object", description: "The vocabularies." },
+      handler: async () => ({ conditions: [] }),
+    };
+    const opts = options({ operations: [bare] });
+    const legacy = await answerTo(
+      request("tools/call", { name: bare.name, arguments: null }),
+      undefined,
+      opts
+    );
+    assert.deepEqual(JSON.parse(toolText(legacy.body.result as Record<string, unknown>)), { conditions: [] });
+    const current = await answerTo(
+      modern("tools/call", { name: bare.name, arguments: null }),
+      headersFor("tools/call", bare.name),
+      opts
+    );
+    assert.equal(current.status, 200);
+    assert.deepEqual(JSON.parse(toolText(current.body.result as Record<string, unknown>)), { conditions: [] });
+  });
+
+  it("rings the staleness alarm when the SDK is the one that refuses a revision", async () => {
+    // A body declaring a revision with no header at all never meets the header check, so the SDK
+    // refuses it. The route still has to hear about it — and only when the revision is truly one
+    // this build does not list.
+    const message = modern("tools/list");
+    (message.params._meta as Record<string, unknown>)[MCP_META.protocolVersion] = "2027-01-01";
+    const refused = await answerTo(message, { protocolVersion: null, method: "tools/list", name: null });
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body.error?.code, JSON_RPC.unsupportedProtocolVersion);
+    assert.equal(refused.refusedRevision, "2027-01-01");
+
+    // The control: a legacy revision misplaced in `_meta` is refused by the SDK as well, and it is
+    // not news — this build lists it.
+    (message.params._meta as Record<string, unknown>)[MCP_META.protocolVersion] = "2025-06-18";
+    const misplaced = await answerTo(message, { protocolVersion: null, method: "tools/list", name: null });
+    assert.equal(misplaced.status, 400);
+    assert.equal(misplaced.refusedRevision, undefined);
+  });
+
+  it("offers nothing the registry does not: no resources, prompts, logging or completion", async () => {
+    // The SDK implements all of these; none is declared, so none is served. This is what would go
+    // red if a later change registered one by accident — or if a bump began answering one unasked.
+    for (const method of [
+      "resources/list",
+      "resources/templates/list",
+      "resources/read",
+      "prompts/list",
+      "logging/setLevel",
+      "completion/complete",
+      "tasks/list",
+    ]) {
+      const legacy = await answerTo(request(method, {}));
+      assert.equal(legacy.status, 200, method);
+      assert.equal(legacy.body.error?.code, JSON_RPC.methodNotFound, method);
+      assert.match(legacy.body.error?.message ?? "", /It offers tools only/, method);
+
+      const current = await answerTo(modern(method), headersFor(method));
+      assert.equal(current.status, 404, method);
+      assert.equal(current.body.error?.code, JSON_RPC.methodNotFound, method);
+    }
+  });
+
+  it("refuses subscriptions/listen rather than opening a stream nothing would be sent on", async () => {
+    // The one modern method the SDK answers with an event stream whatever the response mode. The
+    // adapter answers it first: a stream here would hold a connection open for a tool list that
+    // changes only with a deploy.
+    const current = await answerTo(
+      modern("subscriptions/listen", { notifications: { toolsListChanged: true } }, 7),
+      headersFor("subscriptions/listen")
+    );
+    assert.equal(current.status, 404);
+    assert.equal(current.body.id, 7);
+    assert.equal(current.body.error?.code, JSON_RPC.methodNotFound);
+    assert.match(current.body.error?.message ?? "", /subscriptions\/listen/);
+
+    const legacy = await answerTo(request("subscriptions/listen", {}));
+    assert.equal(legacy.status, 200);
+    assert.equal(legacy.body.error?.code, JSON_RPC.methodNotFound);
+  });
+
+  it("does not relay a defect in either era, whichever handler it is in", async () => {
+    // The legacy `tools/call` case is above (*does not relay an internal message…*). The SDK would
+    // answer each of these with the error's own text; the adapter keeps the error and rethrows it,
+    // so the route logs it and answers with its own sentence.
+    const broken: Operation = {
+      ...READING,
+      handler: async () => {
+        throw new Error("connection string leaked into the message");
+      },
+    };
+    await assert.rejects(
+      () =>
+        handleMcpMessage(
+          modern("tools/call", { name: READING.name, arguments: {} }),
+          options({ operations: [broken] }),
+          headersFor("tools/call", READING.name)
+        ),
+      /connection string/
+    );
+
+    // A registry entry that cannot be published is a defect too, and `tools/list` is where it shows.
+    const malformed = options({ operations: [READING, { ...WRITING, name: READING.name }] });
+    await assert.rejects(() => handleMcpMessage(request("tools/list"), malformed));
+    await assert.rejects(() =>
+      handleMcpMessage(modern("tools/list"), malformed, headersFor("tools/list"))
+    );
+  });
+
+  it("is loaded by the MCP route and by no other module under src/", () => {
+    // `mcp.ts` loads the SDK, which costs a fraction of a second and several megabytes the first
+    // time a process evaluates it. One route speaks the protocol, so one route pays. The trap is
+    // `route-auth.ts`, which every API route imports and which needs a reach: it takes that from
+    // `mcp-reach.ts`. A static read on purpose — importing the modules to find out would load them.
+    const src = path.join(fileURLToPath(new URL("../..", import.meta.url)), "src");
+    const sources = (readdirSync(src, { recursive: true }) as string[])
+      .filter((file) => /\.tsx?$/.test(file))
+      .map((file) => file.split(path.sep).join("/"));
+    assert.ok(sources.includes("lib/agent-api/mcp.ts"), "the walk reaches the module it is about");
+
+    // By its alias or by a relative path from anywhere, and as `./mcp` from its own directory.
+    const fromAnywhere = /from\s+["'](?:@\/lib\/agent-api\/mcp|(?:\.\.?\/)+(?:[\w-]+\/)*agent-api\/mcp)["']/;
+    const fromBeside = /from\s+["']\.\/mcp["']/;
+    const importers = sources.filter((file) => {
+      const text = readFileSync(path.join(src, file), "utf8");
+      return fromAnywhere.test(text) || (file.startsWith("lib/agent-api/") && fromBeside.test(text));
+    });
+    assert.deepEqual(importers, ["app/api/mcp/route.ts"]);
+
+    const reach = readFileSync(path.join(src, "lib/agent-api/mcp-reach.ts"), "utf8");
+    assert.doesNotMatch(reach, /^import /m, "mcp-reach.ts imports nothing, which is the point of it");
+  });
+
+  it("answers with the id it was sent, text or number", async () => {
+    assert.equal((await answerTo(request("ping", undefined, "abc"))).body.id, "abc");
+    assert.equal((await answerTo(request("ping", undefined, 41))).body.id, 41);
+    const current = await answerTo(modern("tools/list", {}, "list-1"), headersFor("tools/list"));
+    assert.equal(current.body.id, "list-1");
   });
 });

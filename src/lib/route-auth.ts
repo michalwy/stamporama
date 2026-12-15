@@ -5,7 +5,9 @@ import { auth } from "./auth";
 import { prisma } from "./db";
 import { recordAssistantTokenUse, verifyAssistantToken } from "./api-tokens";
 import { findReachableCollection, verifyOAuthAccessToken } from "./oauth-server";
-import { pinnedReach, type McpReach } from "./agent-api/mcp";
+// From `mcp-reach.ts`, never from `mcp.ts`: that one loads the MCP SDK, and this module is in the
+// import graph of every API route (#3235).
+import { pinnedReach, type McpReach } from "./agent-api/mcp-reach";
 import { assertOperationScope, type ScopedOperation } from "./agent-api/scope";
 import { scopeAllowsWrite, type AssistantTokenScope } from "./assistant-token-scope";
 

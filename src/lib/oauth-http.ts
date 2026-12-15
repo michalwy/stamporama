@@ -14,7 +14,8 @@ import { clientAddress, rateLimit } from "./rate-limit";
 //
 // **None of them answers CORS headers.** claude.ai and every desktop client call them from a server
 // or a native process; a page in a browser is the one caller that would need them, and none of these
-// is meant to be driven by one. It also leaves ADR-0051's first deviation exactly where it was.
+// is meant to be driven by one. It also leaves the endpoint's first deviation (ADR-0090 §5, carried
+// over from ADR-0051) exactly where it was.
 
 /** The instance's public base URL for this request (`oauth-rules.ts`, `oauthBaseUrl`). */
 export function requestBaseUrl(request: NextRequest): string {
