@@ -70,3 +70,11 @@ export function aiTypicalReadText(ms: number | null): string | null {
   const s = ms / 1000;
   return `a read takes about ${s < 10 ? s.toFixed(1) : Math.round(s)} s`;
 }
+
+/** A month's second reads by Sonnet (#3272) as the usage line prints it — `3 second reads by Sonnet
+ *  (0.08 USD)` — or null for none. */
+export function aiEscalationText(m: { escalations: number; escalationMicroUsd: number }): string | null {
+  if (m.escalations <= 0) return null;
+  const usd = (Math.ceil(m.escalationMicroUsd / 10_000) / 100).toFixed(2);
+  return `${m.escalations} second ${m.escalations === 1 ? "read" : "reads"} by Sonnet (${usd} USD)`;
+}

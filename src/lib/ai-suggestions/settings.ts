@@ -44,6 +44,20 @@ export interface AiUsageMonth {
   /** How long a tile read typically took that month, in milliseconds — the median (#3191); null
    *  before any read with its time kept. */
   typicalReadMs: number | null;
+  /** Second reads by Sonnet when the first read was unsure (#3272), and what they cost — inside
+   *  `spentMicroUsd`, never on top of it. */
+  escalations: number;
+  escalationMicroUsd: number;
+  /** The hit rate split by the model whose rows the collector saw (#3272), most identified first. */
+  byModel: AiModelHits[];
+}
+
+/** One model's share of a month's identified tiles. */
+export interface AiModelHits {
+  model: string;
+  identified: number;
+  firstRight: number;
+  onList: number;
 }
 
 /** Everything the page shows. Carries **no secret**: this crosses to the browser. */
@@ -57,6 +71,8 @@ export interface AiSuggestionStatus {
   model: string;
   runWhen: AiRunWhen;
   monthlyLimitCents: number;
+  /** Read an unsure tile once more with Sonnet (#3272). */
+  escalateWhenUnsure: boolean;
   /** Whether the instance can seal a key at all (`STAMPORAMA_SECRET_KEY`). */
   secretKeyConfigured: boolean;
   thisMonth: AiUsageMonth;
@@ -69,17 +85,29 @@ const DEFAULTS = {
   model: DEFAULT_AI_MODEL,
   runWhen: "after_cut" as AiRunWhen,
   monthlyLimitCents: 500,
+  escalateWhenUnsure: true,
 };
 
 function emptyMonth(month: string): AiUsageMonth {
-  return { month, tiles: 0, spentMicroUsd: 0, identified: 0, firstRight: 0, onList: 0, typicalReadMs: null };
+  return {
+    month,
+    tiles: 0,
+    spentMicroUsd: 0,
+    identified: 0,
+    firstRight: 0,
+    onList: 0,
+    typicalReadMs: null,
+    escalations: 0,
+    escalationMicroUsd: 0,
+    byModel: [],
+  };
 }
 
 async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMonth[]> {
   const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 12, 1));
   const rows = await prisma.aiUsage.findMany({
     where: { collectionId, createdAt: { gte: since } },
-    select: { createdAt: true, costMicroUsd: true, purpose: true, outcome: true, durationMs: true },
+    select: { createdAt: true, costMicroUsd: true, purpose: true, model: true, outcome: true, durationMs: true },
   });
   const months = new Map<string, AiUsageMonth>();
   const durations = new Map<string, number[]>();
@@ -88,6 +116,10 @@ async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMon
     const m = months.get(key) ?? emptyMonth(key);
     m.spentMicroUsd += r.costMicroUsd;
     if (r.purpose === "suggest") m.tiles += 1;
+    if (r.purpose === "escalate") {
+      m.escalations += 1;
+      m.escalationMicroUsd += r.costMicroUsd;
+    }
     if (r.purpose === "suggest" && r.durationMs !== null) {
       const list = durations.get(key);
       if (list) list.push(r.durationMs);
@@ -98,9 +130,18 @@ async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMon
       m.identified += 1;
       if (r.outcome === "first") m.firstRight += 1;
       if (r.outcome === "first" || r.outcome === "listed") m.onList += 1;
+      let hits = m.byModel.find((h) => h.model === r.model);
+      if (!hits) {
+        hits = { model: r.model, identified: 0, firstRight: 0, onList: 0 };
+        m.byModel.push(hits);
+      }
+      hits.identified += 1;
+      if (r.outcome === "first") hits.firstRight += 1;
+      if (r.outcome === "first" || r.outcome === "listed") hits.onList += 1;
     }
     months.set(key, m);
   }
+  for (const m of months.values()) m.byModel.sort((a, b) => b.identified - a.identified || a.model.localeCompare(b.model));
   for (const [key, list] of durations) {
     const m = months.get(key);
     if (m) m.typicalReadMs = medianMs(list);
@@ -134,6 +175,7 @@ export async function getAiSuggestionStatus(
     model: row && isAiModel(row.model) ? row.model : DEFAULTS.model,
     runWhen: row && isAiRunWhen(row.runWhen) ? row.runWhen : DEFAULTS.runWhen,
     monthlyLimitCents: row?.monthlyLimitCents ?? DEFAULTS.monthlyLimitCents,
+    escalateWhenUnsure: row?.escalateWhenUnsure ?? DEFAULTS.escalateWhenUnsure,
     secretKeyConfigured: secretKeyConfigured(),
     thisMonth,
     earlierMonths: months.filter((m) => m.month !== thisKey).slice(0, 12),
@@ -205,16 +247,24 @@ export interface AiSuggestionSettingsInput {
   model?: string;
   runWhen?: string;
   monthlyLimitCents?: number;
+  escalateWhenUnsure?: boolean;
 }
 
-/** Change the switch, the model, when tiles are read, or the monthly limit. */
+/** Change the switch, the model, when tiles are read, the monthly limit, or the second read (#3272). */
 export async function updateAiSuggestionSettings(
   ownerId: string,
   collectionId: string,
   input: AiSuggestionSettingsInput
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const data: { enabled?: boolean; model?: string; runWhen?: string; monthlyLimitCents?: number } = {};
+  const data: {
+    enabled?: boolean;
+    model?: string;
+    runWhen?: string;
+    monthlyLimitCents?: number;
+    escalateWhenUnsure?: boolean;
+  } = {};
+  if (input.escalateWhenUnsure !== undefined) data.escalateWhenUnsure = input.escalateWhenUnsure === true;
   if (input.model !== undefined) {
     if (!isAiModel(input.model)) throw new Error("Choose one of the offered models.");
     data.model = input.model;

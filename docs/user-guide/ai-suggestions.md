@@ -35,6 +35,13 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
   its models on data sent through the API.
 - **Model** — *Claude Haiku 5.5*, about 1.30 USD per 1000 tiles, is the one to start with. *Claude
   Sonnet 5.5*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough.
+- **Second read** — *Ask Sonnet when Haiku is unsure*, **on** to start. When Haiku calls none of its
+  suggestions *most likely*, or finds nothing that fits, the tile is read once more by Sonnet, and
+  Sonnet's suggestions replace Haiku's. That costs about 0.025 USD a tile, only on the tiles Haiku
+  could not settle, inside the same monthly limit: when the limit is reached the second read is not
+  made and Haiku's suggestions stay. If Sonnet cannot answer either, Haiku's suggestions stay too.
+  **Suggest again** on a tile is read by the chosen model only, never a second time. With Sonnet as
+  the chosen model the switch changes nothing.
 - **When** — *As soon as a card is cut* reads every tile in the background right after the cut, so
   the shortlists are ready within a minute or two. *Only when I press Suggest* reads a tile only when
   you ask.
@@ -42,10 +49,15 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
   month's spend reaches it, suggestions pause until the 1st of the next month or until you raise it.
   Months are calendar months in UTC.
 - **This month** — what has been spent against the limit and how many tiles were read, and how long a
-  read typically takes (*a read takes about 6.4 s*), with earlier months below. Once you have identified some of the tiles read that month, it also says how the AI
+  read typically takes (*a read takes about 6.4 s*), and how many second reads Sonnet made and what
+  they cost (*3 second reads by Sonnet (0.08 USD)*, inside the month's spend), with earlier months
+  below. Once you have identified some of the tiles read that month, it also says how the AI
   did on your own picks: *the first suggestion was right on 551 of 598 identified tiles (92%), the
   right stamp was on the list on 587 (98%)*. The *First right* column gives the same first figure
-  for earlier months. This is what tells you whether the cheaper model is good enough.
+  for earlier months. This is what tells you whether the cheaper model is good enough. Once tiles
+  answered by more than one model have been identified — Haiku's, and Sonnet's second reads — the
+  same figures follow for each model on its own: a tile counts for the model whose suggestions you
+  saw.
 
 ## On the tile
 
@@ -104,6 +116,8 @@ What you may see instead:
 - **No stamp in your catalogue fits** — with what the AI read off the piece and its likely years, so
   you know what to add. If the stamp is not in your catalogue, add the issue, then **Suggest again**.
   If it is, a catalogue photo of the stamp helps the AI recognise it next time.
+- **not sure — asking Sonnet for a second read…** — Haiku was unsure of the tile and Sonnet is
+  reading it once more (see *Second read* above).
 - **AI suggestions are paused: this month's limit … is reached** — nothing is sent until the next
   month or until you raise the limit; the waiting tiles are read then.
 - **AI suggestions are not working: …** — the key was refused or the account has no credit. The rest

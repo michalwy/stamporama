@@ -74,7 +74,7 @@ export async function removeAiApiKeyAction(collectionId: string): Promise<AiSett
 
 export async function updateAiSuggestionSettingsAction(
   collectionId: string,
-  input: { enabled?: boolean; model?: string; runWhen?: string; monthlyLimitCents?: number }
+  input: { enabled?: boolean; model?: string; runWhen?: string; monthlyLimitCents?: number; escalateWhenUnsure?: boolean }
 ): Promise<AiSettingsActionState> {
   const session = await getSession();
   try {
