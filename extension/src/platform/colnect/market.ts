@@ -36,8 +36,49 @@ const MARKET_LANG = "en";
  *  more than two thousand on sale is not one whose price is decided by the tail. */
 export const COLNECT_MARKET_MAX_PAGES = 10;
 
-/** The pause between two pages, or two items, of one read — a person paging through, not a burst. */
-export const COLNECT_MARKET_INTERVAL_MS = 1_000;
+/** The least pause between two requests of one read — two pages of a stamp's list, two stamps, two lot
+ *  pages (#3247). A set offer's read is many requests in a row (every stamp's list, then the lots that
+ *  could be the offer, #3087), and at one a second Colnect answered with its Human Challenge page; so
+ *  inside a read Colnect is asked no faster than between two offers' reads on the page
+ *  (`MARKET_READ_MIN_GAP_MS` + jitter, #2867): one request every 2–4 s, ~3 s on average. */
+export const COLNECT_MARKET_INTERVAL_MS = 2_000;
+
+/** A random extra on each pause, drawn afresh every time, so the requests do not fall on a fixed rhythm
+ *  (#3247, the page's own model, #2867). */
+export const COLNECT_MARKET_INTERVAL_JITTER_MS = 2_000;
+
+/** One pause of a read: {@link COLNECT_MARKET_INTERVAL_MS} plus a random 0–{@link COLNECT_MARKET_INTERVAL_JITTER_MS}
+ *  (`random` is `Math.random`'s shape). */
+export function colnectMarketPauseMs(random: () => number = Math.random): number {
+  return COLNECT_MARKET_INTERVAL_MS + Math.floor(random() * (COLNECT_MARKET_INTERVAL_JITTER_MS + 1));
+}
+
+/**
+ * What the collector reads when Colnect has challenged the browser (#3247). The read stops at once:
+ * **the Assistant never answers the challenge or tries to get round it**, and every further request
+ * would be one more "suspicious" one. Colnect lets the browser back after a short wait.
+ */
+export const COLNECT_CHALLENGE_MESSAGE =
+  "Colnect showed its Human Challenge page (\u201cyou have made many suspicious requests\u201d), so the Assistant stopped asking it. Wait a few minutes before you resume";
+
+/** The same stop for a `429 Too Many Requests` (#3247). */
+export const COLNECT_TOO_MANY_REQUESTS_MESSAGE =
+  "Colnect answered \u201ctoo many requests\u201d (HTTP 429), so the Assistant stopped asking it. Wait a few minutes before you resume";
+
+/**
+ * Whether a page Colnect answered with is its **Human Challenge** (#3247) rather than the page asked for:
+ * "Help › Human Challenge — You have made many suspicious requests and your access will be blocked if
+ * you continue. Please verify that you are not a robot." (seen by the owner on 2026-12-15, on a read of
+ * set offers). Only a page that holds neither a market list nor a lot's pictures can be one — a page
+ * that does is read as it always was, whatever else it carries — and it is recognised by its words or by
+ * a challenge widget. Only recognised: nothing here touches the challenge.
+ */
+export function isColnectChallengePage(doc: Document): boolean {
+  if (doc.querySelector('[class~="sales-list"], [class~="sale-pictures"]')) return false;
+  const text = `${doc.title ?? ""} ${doc.body?.textContent ?? ""}`;
+  if (/human challenge|many suspicious requests|verify that you are not a robot/i.test(text)) return true;
+  return doc.querySelector('[class~="g-recaptcha"], [class~="h-captcha"], [class~="cf-turnstile"], [data-sitekey]') !== null;
+}
 
 /** How long one page of the read may take to arrive (#2786). Colnect answers in well under a second;
  *  a fetch with no limit was one of the ways a read could wait for ever. */

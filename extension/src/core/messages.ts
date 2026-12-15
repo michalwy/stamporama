@@ -517,7 +517,8 @@ export interface ColnectMarketFetchRequest {
 }
 export type ColnectMarketFetchResponse =
   | { ok: true; signedInAs: string | null; item: MarketItemRead }
-  | { ok: false; error: string };
+  /** `challenged`: Colnect answered with its Human Challenge page or a `429` (#3247) — the read stops. */
+  | { ok: false; error: string; challenged?: true };
 
 // background → content script on a **colnect.com** page: read one lot's own sale page (#3087) — which
 // items it holds, in which condition. Reads only, for the market list's reason.
@@ -525,7 +526,10 @@ export interface ColnectSaleFetchRequest {
   type: "colnect-sale-fetch";
   saleCode: string;
 }
-export type ColnectSaleFetchResponse = { ok: true; items: ColnectSaleItemRead[] } | { ok: false; error: string };
+export type ColnectSaleFetchResponse =
+  | { ok: true; items: ColnectSaleItemRead[] }
+  /** `challenged`: as {@link ColnectMarketFetchResponse}'s — a lot page that meets it ends the read (#3247). */
+  | { ok: false; error: string; challenged?: true };
 
 export type BackgroundRequest =
   | MatchRequest

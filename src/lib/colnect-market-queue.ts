@@ -14,8 +14,8 @@
 
 /** The least time between one offer's read and the next — counted from the moment the Assistant answered
  *  the last read (its last Colnect page) to the next one handed over, so the time spent keeping a read
- *  counts towards it. On top of the Assistant's own second between pages within one read
- *  (`COLNECT_MARKET_INTERVAL_MS`). */
+ *  counts towards it. Inside one read the Assistant keeps the same pace between its own requests
+ *  (`COLNECT_MARKET_INTERVAL_MS` + jitter, 2–4 s, #3247), so a set offer's many pages are no denser. */
 export const MARKET_READ_MIN_GAP_MS = 2_000;
 
 /** A random extra added to the gap, drawn afresh for each read (the owner, 2026-12-07, #2867 — Link

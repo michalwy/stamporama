@@ -591,8 +591,17 @@ An offer on Colnect has a [Colnect market card](offers.md#checking-the-colnect-m
 **Check Colnect market** button asks the Assistant to read what Colnect's marketplace asks for the
 offer's stamps — every condition, every page of listings, cheapest first. It does so from a Colnect
 tab it finds open (or opens in the background), in your own Colnect session, the way
-[closing a listing](#closing-a-colnect-listing) does, one page a second. It only reads: nothing on
-Colnect is clicked, changed or posted, and nothing is read until you press the button.
+[closing a listing](#closing-a-colnect-listing) does, unhurried: 2 to 4 seconds between any two pages
+(a random pause each time), the same pace the Listing keeps between two offers. An offer holding a
+whole series is many pages — every stamp's listings, and the lots that could be the same set — so it
+takes a little longer than a single stamp. It only reads: nothing on Colnect is clicked, changed or
+posted, and nothing is read until you press the button.
+
+If Colnect stops the browser with its **Human Challenge** page (*"You have made many suspicious
+requests…"*), or answers *too many requests*, the Assistant stops reading at once and says so — it
+never answers the challenge for you. A run on the Listing stops there too, keeping the offers it did
+not read for **Resume**. Wait a few minutes before you resume; Colnect lets the browser back on its
+own.
 
 The listings go back to the offer's screen, which keeps them and draws the strips. If Colnect shows
 something other than its market list — you are signed out, its protection page is in the way — the

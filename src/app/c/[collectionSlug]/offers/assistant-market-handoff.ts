@@ -25,10 +25,11 @@ const RESULT_ATTRIBUTE = "data-market-result";
  *  seconds to open and ten more to take the script (`colnect-tab.ts`), and the Assistant gives each
  *  item a minute of its own (`COLNECT_MARKET_ITEM_TIMEOUT_MS`, #2786) — so the Assistant's own error,
  *  which names the item and what to do, normally arrives first. A read that also opens lots (#3087)
- *  gets the two minutes the Assistant allows its lot pages (`COLNECT_LOT_PAGES_TIMEOUT_MS`), and a
- *  little more. */
+ *  gets the two minutes the Assistant allows its lot pages (`COLNECT_LOT_PAGES_TIMEOUT_MS`), plus the
+ *  last lot page's own half minute and its 2–4 s pause (#3247), so the Assistant's answer still comes
+ *  first. */
 export function marketTimeoutMs(itemCount: number, lots = false): number {
-  return 60_000 + 65_000 * Math.max(1, itemCount) + (lots ? 130_000 : 0);
+  return 60_000 + 65_000 * Math.max(1, itemCount) + (lots ? 160_000 : 0);
 }
 
 /** How far a read has got — the extension's own vocabulary, mirrored. `done` carries the read. */

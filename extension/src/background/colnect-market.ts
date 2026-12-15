@@ -13,7 +13,7 @@ import type {
   ColnectSaleFetchRequest,
   ColnectSaleFetchResponse,
 } from "../core/messages";
-import { COLNECT_MARKET_INTERVAL_MS } from "../platform/colnect/market";
+import { colnectMarketPauseMs } from "../platform/colnect/market";
 import { colnectTab } from "./colnect-tab";
 import { TimeLimitError, withTimeLimit } from "./time-limit";
 
@@ -32,7 +32,7 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** How long one item's read may take in the Colnect tab (#2786). A read is a second a page and ten
+/** How long one item's read may take in the Colnect tab (#2786). A read is 2–4 s a page (#3247) and ten
  *  pages at most, each fetch bounded on its own (`COLNECT_MARKET_FETCH_TIMEOUT_MS`); a tab that has
  *  not answered by then is not going to, and waiting on it held the offer's card on *Reading Colnect…*
  *  and this run's in-flight guard with it. Mirrored by the page's own wait. */
@@ -47,8 +47,21 @@ export const COLNECT_LOT_PAGES_TIMEOUT_MS = 120_000;
 /** One lot page's own limit — a fetch is bounded already; this covers a tab that stopped answering. */
 const LOT_PAGE_TIMEOUT_MS = 30_000;
 
-/** Read every item of the task. Never throws: every branch is an answer the page can show. */
-export async function runColnectMarket(task: MarketTask): Promise<ColnectMarketResponse> {
+/** How the run waits between two requests — a test's own clock in its place. */
+export interface ColnectMarketRunOptions {
+  wait?: (ms: number) => Promise<unknown>;
+}
+
+/**
+ * Read every item of the task. Never throws: every branch is an answer the page can show.
+ *
+ * **Every request of the read is paced alike** (#3247): `colnectMarketPauseMs()` (2–4 s) before each
+ * stamp after the first and before each lot page — the content script keeps the same pause between a
+ * stamp's own pages. **Colnect's Human Challenge (or a `429`) on any page ends the read at once** with
+ * the content script's words: the page stops the run there and keeps the offers not read (#3101).
+ */
+export async function runColnectMarket(task: MarketTask, options: ColnectMarketRunOptions = {}): Promise<ColnectMarketResponse> {
+  const wait = options.wait ?? pause;
   if (inFlight.has(task.offerId)) {
     return { ok: false, error: "Colnect's market is already being read for this offer. Wait for that to finish." };
   }
@@ -62,7 +75,7 @@ export async function runColnectMarket(task: MarketTask): Promise<ColnectMarketR
     const items: MarketItemRead[] = [];
     let signedInAs: string | null = null;
     for (const [i, item] of task.items.entries()) {
-      if (i > 0) await pause(COLNECT_MARKET_INTERVAL_MS);
+      if (i > 0) await wait(colnectMarketPauseMs());
       let res: ColnectMarketFetchResponse;
       try {
         res = (await withTimeLimit(
@@ -82,6 +95,7 @@ export async function runColnectMarket(task: MarketTask): Promise<ColnectMarketR
         }
         return { ok: false, error: `The Assistant lost touch with the Colnect page while reading ${item.label} (${message(e)}).` };
       }
+      if (res && !res.ok && res.challenged) return { ok: false, error: res.error };
       if (!res?.ok) {
         return { ok: false, error: `Colnect's market for ${item.label} could not be read: ${res?.error ?? "the Colnect page did not answer"}.` };
       }
@@ -90,7 +104,8 @@ export async function runColnectMarket(task: MarketTask): Promise<ColnectMarketR
     }
 
     // The lots that could be the offer (#3087), each read once off its own page. A lot page that
-    // cannot be read is one lot not checked, never the end of the read: the singles stand on their own.
+    // cannot be read is one lot not checked, never the end of the read: the singles stand on their own —
+    // save Colnect's challenge (#3247), which ends it.
     let lots: MarketLotRead[] | undefined;
     let lotsUnchecked = 0;
     if (task.wholeOffer) {
@@ -102,7 +117,11 @@ export async function runColnectMarket(task: MarketTask): Promise<ColnectMarketR
           lotsUnchecked = candidates.length - i;
           break;
         }
-        await pause(COLNECT_MARKET_INTERVAL_MS);
+        await wait(colnectMarketPauseMs());
+        if (Date.now() >= deadline) {
+          lotsUnchecked = candidates.length - i;
+          break;
+        }
         let res: ColnectSaleFetchResponse | undefined;
         try {
           res = (await withTimeLimit(
@@ -113,6 +132,8 @@ export async function runColnectMarket(task: MarketTask): Promise<ColnectMarketR
         } catch {
           res = undefined;
         }
+        // Colnect has challenged the browser: one more lot page would be one more suspicious request.
+        if (res && !res.ok && res.challenged) return { ok: false, error: res.error };
         if (!res?.ok) {
           lotsUnchecked += 1;
           continue;
