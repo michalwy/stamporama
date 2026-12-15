@@ -1054,6 +1054,23 @@ export function tileIdentifiesThroughRun(chain: { carriedStamps: number }): bool
 }
 
 /**
+ * Where *Back* on the run leads (#3236) — the screen the run was entered from.
+ *
+ * A stamp pressed on the tile dialog's *It could be* shortlist — an AI suggestion included, or the
+ * parent offered in a candidate's place — skips the picker, so Back returns to that dialog rather
+ * than to a picker the collector never saw. A run of one stamp entered otherwise goes back to the
+ * stamp picker (#3008) — a repeat off the history too, which is retired on the way (#595) — and a
+ * checklist's run to the checklist picker.
+ */
+export function runBackTarget(run: {
+  oneStampId: string | undefined;
+  fromTileDialog: boolean;
+}): "tile-dialog" | "picker" | "issue-picker" {
+  if (run.oneStampId === undefined) return "issue-picker";
+  return run.fromTileDialog ? "tile-dialog" : "picker";
+}
+
+/**
  * The run's words that follow its number of rows (#3216) — one tile reads as one tile. `candidateSet`
  * names a set of possible stamps (#1651, #3217) — *Mi 123aI or 123bI* — in place of the one stamp.
  */

@@ -35,6 +35,7 @@ import {
   runSharedFromRepeat,
   canTakeOutOfRun,
   tileIdentifiesThroughRun,
+  runBackTarget,
   runValueKeys,
   runValueSlots,
   runValueTabTarget,
@@ -1428,5 +1429,19 @@ describe("Identify again through the run: a correction is its one row (#3218)", 
   it("routes a correction as an identification: the run, unless the copy carries more than its stamp", () => {
     assert.equal(tileIdentifiesThroughRun({ carriedStamps: 0 }), true);
     assert.equal(tileIdentifiesThroughRun({ carriedStamps: 3 }), false);
+  });
+});
+
+describe("Back on the run leads where it was entered from (#3236)", () => {
+  it("returns to the tile dialog after a stamp pressed on its shortlist, an AI suggestion included", () => {
+    assert.equal(runBackTarget({ oneStampId: "s1", fromTileDialog: true }), "tile-dialog");
+  });
+
+  it("returns to the stamp picker for a stamp picked there, or a repeat off the history", () => {
+    assert.equal(runBackTarget({ oneStampId: "s1", fromTileDialog: false }), "picker");
+  });
+
+  it("returns to the checklist picker for a checklist's run", () => {
+    assert.equal(runBackTarget({ oneStampId: undefined, fromTileDialog: false }), "issue-picker");
   });
 });

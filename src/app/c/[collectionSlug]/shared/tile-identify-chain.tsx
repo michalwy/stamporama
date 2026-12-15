@@ -57,7 +57,12 @@ import type { IdentifyHistoryAnswers } from "@/lib/tile-identify-history";
 import type { TileStampPick } from "./tile-identify-dialog";
 import type { IssueListItem } from "@/lib/issues";
 import { IssueRunDialog } from "./issue-run-dialog";
-import { runCorrectionFormFields, runCorrectionOf, tileIdentifiesThroughRun } from "@/lib/issue-run";
+import {
+  runBackTarget,
+  runCorrectionFormFields,
+  runCorrectionOf,
+  tileIdentifiesThroughRun,
+} from "@/lib/issue-run";
 
 /**
  * The chain a **scan tile** is identified through (#567): the stamp picker, then the identify screen
@@ -219,9 +224,17 @@ export interface TileIdentifyChainState {
    * picked from. */
   tileRunChecklist: TileRunChecklist | null;
   setTileRunChecklist: (picked: TileRunChecklist | null) => void;
+  /** How to get back to the tile dialog a stamp was picked in (#3236) — set only when the chain
+   * was entered with the stamp already known, off that dialog's *It could be* shortlist. */
+  tileBackToDialog: (() => void) | null;
   resetTileIntake: () => void;
-  /** What `ScansCard.onIdentifyTiles` is given. */
-  onIdentifyTiles: (pieces: IdentifiedPiece[], pick?: TileStampPick) => void;
+  /** What `ScansCard.onIdentifyTiles` is given. `backToDialog` reopens the tile dialog the pick was
+   * made in, for *Back* on the step the pick leads to (#3236). */
+  onIdentifyTiles: (
+    pieces: IdentifiedPiece[],
+    pick?: TileStampPick,
+    backToDialog?: () => void
+  ) => void;
   /** What `ScansCard.onIdentifyAsPiece` is given (#2401) — one tile, identified as a piece. */
   onIdentifyAsPiece: (pieces: IdentifiedPiece[]) => void;
   /** What `ScansCard.onIdentifyIssueRun` is given (#1220) — the run, in the order it was ticked. */
@@ -312,6 +325,13 @@ export function useTileIdentifyChain(input: {
    * the corrections, the overrides — is about one checklist and is rightly lost when it changes.
    */
   const [tileRunChecklist, setTileRunChecklist] = useState<TileRunChecklist | null>(null);
+  /**
+   * The way back to the tile dialog (#3236), when the stamp was pressed on its shortlist — an AI
+   * suggestion, a candidate, or the parent offered in a candidate's place. The picker was skipped,
+   * so *Back* returns to where the pick was made rather than to a picker never seen. Null on every
+   * other way in.
+   */
+  const [tileBackToDialog, setTileBackToDialog] = useState<(() => void) | null>(null);
   function resetTileIntake() {
     setTileStep("none");
     setTileIntake([]);
@@ -322,6 +342,7 @@ export function useTileIdentifyChain(input: {
     setTileStamps(null);
     setTileLeadPick(null);
     setTileRunChecklist(null);
+    setTileBackToDialog(null);
     setError(undefined);
   }
   return {
@@ -342,6 +363,7 @@ export function useTileIdentifyChain(input: {
     setTileLeadPick,
     tileRunChecklist,
     setTileRunChecklist,
+    tileBackToDialog,
     resetTileIntake,
     // A ticked run as the stamps of a checklist (#1220, #1225): the checklist is asked first, through
     // the picker that can create its issue, and the run's own dialog follows. Nothing an ordinary identification
@@ -355,6 +377,7 @@ export function useTileIdentifyChain(input: {
       setTileStamps(null);
       setTileLeadPick(null);
       setTileRunChecklist(null);
+      setTileBackToDialog(null);
       setError(undefined);
       setTileStep("issue-picker");
     },
@@ -368,15 +391,18 @@ export function useTileIdentifyChain(input: {
       setTileCorrection(null);
       setTileStamps(null);
       setTileLeadPick(null);
+      setTileBackToDialog(null);
       setError(undefined);
       setTileStep("piece-picker");
     },
-    onIdentifyTiles: (pieces, pick) => {
+    onIdentifyTiles: (pieces, pick, backToDialog) => {
       setTileIntake(pieces);
       setTileRepeat(null);
       setTileIdentifyAs("loose");
       setTileStamps(null);
       setTileLeadPick(null);
+      // Wrapped: a function handed to a state setter is called as an updater.
+      setTileBackToDialog(pick && backToDialog ? () => backToDialog : null);
       setError(undefined);
       if (pick) {
         // The stamp is already known (#607): a candidate pressed on a parked tile's shortlist, or
@@ -415,6 +441,7 @@ export function useTileIdentifyChain(input: {
       // the save sends the whole list back, so a stamp struck off here comes off the copy.
       setTileStamps(draftsFromAnswers(isPieceCopy ? stampAnswers(copy) : carriedStampAnswers(copy)));
       setTileLeadPick(null);
+      setTileBackToDialog(null);
       setError(undefined);
       setTileCorrection({
         tileId: piece.tileId,
@@ -464,6 +491,7 @@ export function useTileIdentifyChain(input: {
       setTileIdentifyAs("loose");
       setTileCorrection(null);
       setTileLeadPick(null);
+      setTileBackToDialog(null);
       setError(undefined);
       if (tileIdentifiesThroughRun({ carriedStamps: answers.stamps.length })) {
         setTileStamps(null);
@@ -561,6 +589,7 @@ export function TileIdentifyChainDialogs({
     setTileLeadPick,
     tileRunChecklist,
     setTileRunChecklist,
+    tileBackToDialog,
     resetTileIntake,
   } = chain;
   // What names a stamp the chain holds only as numbers — a cover's other stamps, come off a copy —
@@ -1051,14 +1080,26 @@ export function TileIdentifyChainDialogs({
           onBack={() => {
             if (!isPending) {
               setError(undefined);
-              // A run of one stamp goes back to the stamp picker (#3008) — a repeat too, which
-              // skipped it: *Back* is the collector saying this tile is **not** the same as the
-              // last (#595), so the repeat is retired and the stamp picked next arrives at the
-              // ordinary remembered defaults.
-              const fromPicker = tileRunChecklist.oneStampId !== undefined;
+              // Back to where the run was entered from (#3236). A stamp pressed on the tile
+              // dialog's shortlist — an AI suggestion included — skipped the picker, so the chain
+              // closes and that dialog opens again on the same tiles. A run of one stamp otherwise
+              // goes back to the stamp picker (#3008) — a repeat too, which skipped it: *Back* is
+              // the collector saying this tile is **not** the same as the last (#595), so the
+              // repeat is retired and the stamp picked next arrives at the ordinary remembered
+              // defaults.
+              const target = runBackTarget({
+                oneStampId: tileRunChecklist.oneStampId,
+                fromTileDialog: tileBackToDialog !== null,
+              });
+              if (target === "tile-dialog" && tileBackToDialog) {
+                const reopen = tileBackToDialog;
+                resetTileIntake();
+                reopen();
+                return;
+              }
               setTileRepeat(null);
               setTileRunChecklist(null);
-              setTileStep(fromPicker ? "picker" : "issue-picker");
+              setTileStep(target === "picker" ? "picker" : "issue-picker");
             }
           }}
           onClose={resetTileIntake}

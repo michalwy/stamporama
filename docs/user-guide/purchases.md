@@ -2376,7 +2376,9 @@ can see at a glance what is on the list without leaving the popup; pressing it a
 Each stamp you add becomes a row on the tile — the picker's own row, with its picture, its catalogue
 numbers, its price and how many copies you already hold, which is what you actually compare a piece
 against under the lamp. Coming back, pressing one **identifies the tile as that stamp**, going on to
-the identify screen and its confirm; the × beside it rules a possibility out when the lamp
+the identify screen and its confirm — and **Back** there brings you back to the tile, with its list
+as you left it, rather than to the stamp picker you never opened. The same goes for a stamp the AI
+suggested. The × beside a row rules a possibility out when the lamp
 settles it. Nothing is forced: **Identify as a new copy** is where it always was, one click away, for
 the piece that turns out to be neither of the stamps you shortlisted it to. The list also shows under
 the tile on the strip, which is what makes a sitting plannable — five pieces narrowed to the same

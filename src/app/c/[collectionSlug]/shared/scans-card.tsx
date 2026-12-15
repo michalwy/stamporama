@@ -278,8 +278,14 @@ interface Props {
    * **The stamp may already be known** (#607): a candidate pressed on a parked tile's shortlist, or
    * the parent offered in place of one — in which case `pick` rides along and the panel enters the
    * chain at the condition step instead of the picker, the picker's question having been answered.
-   * Everything after that is identical, confirm included. */
-  onIdentifyTiles: (pieces: IdentifiedPiece[], pick?: TileStampPick) => void;
+   * Everything after that is identical, confirm included — except *Back* on that step, which
+   * reopens the tile dialog the pick was made in through `backToDialog` (#3236), the picker never
+   * having been seen. */
+  onIdentifyTiles: (
+    pieces: IdentifiedPiece[],
+    pick?: TileStampPick,
+    backToDialog?: () => void
+  ) => void;
   /** *Identify as a piece* (#2401): the same handover, into the chain's piece mode. */
   onIdentifyAsPiece: (pieces: IdentifiedPiece[]) => void;
   /** *As the stamps of a checklist* (#1220, #1225): the ticked run handed up **in the order it was
@@ -1837,8 +1843,15 @@ export function ScansCard({
           // handover with the picker's answer already given, so the chain resumes at the condition
           // step.
           onIdentifyAs={(pick, pieces) => {
+            // *Back* on the step this leads to returns here (#3236) — the same tile, or the same
+            // ticked run, which closing leaves ticked — since the pick was made here and the
+            // picker was never seen.
+            const reopenTileId = selectionOpen ? null : tileId;
             closeDialog();
-            onIdentifyTiles(pieces, pick);
+            onIdentifyTiles(pieces, pick, () => {
+              if (reopenTileId) setTileId(reopenTileId);
+              else setSelectionOpen(true);
+            });
           }}
           // The correction leaves this dialog the way every identification does — the chain it opens
           // shows the piece the whole way, so keeping the tile dialog under it would be the same
