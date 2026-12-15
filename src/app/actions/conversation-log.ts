@@ -12,6 +12,8 @@ import {
   type ConversationEntryInput,
 } from "@/lib/conversation-log";
 import { isConversationChannel, isConversationDirection } from "@/lib/conversation-log-rules";
+import { draftBuyerReply, translateBuyerMessage, type BuyerMessageResult } from "@/lib/ai-suggestions/buyer-message";
+import type { DraftReply, MessageTranslation } from "@/lib/ai-suggestions/buyer-message-rules";
 import { ConversationAttachmentError, removeConversationAttachment } from "@/lib/conversation-attachments";
 
 // Server actions for the *Conversation* card (#2149): the collector adds, corrects and deletes
@@ -102,5 +104,25 @@ export async function removeConversationAttachmentAction(attachmentId: string): 
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to remove the file. Please try again.");
+  }
+}
+
+/** Translate a buyer's message into the collector's language (#3269). Nothing is stored. */
+export async function translateBuyerMessageAction(entryId: string): Promise<BuyerMessageResult<MessageTranslation>> {
+  const session = await getSession();
+  try {
+    return await translateBuyerMessage(session.user.id, entryId);
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : "Failed to translate the message." };
+  }
+}
+
+/** Draft a reply in the buyer's language for the collector to copy (#3269). Nothing is stored or sent. */
+export async function draftBuyerReplyAction(entryId: string, instruction: string): Promise<BuyerMessageResult<DraftReply>> {
+  const session = await getSession();
+  try {
+    return await draftBuyerReply(session.user.id, entryId, instruction);
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : "Failed to draft a reply." };
   }
 }

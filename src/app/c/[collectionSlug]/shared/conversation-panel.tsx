@@ -14,6 +14,8 @@ import { PhotoLightbox, THUMB_OBJECT_FIT, ThumbPreview } from "@/app/photo-viewe
 import { useToast } from "@/app/toast-provider";
 import { useEscapeLayer } from "@/app/escape-stack";
 import { usePersistedFlag } from "@/app/c/[collectionSlug]/shared/use-persisted-flag";
+import { useAiAvailable } from "@/app/c/[collectionSlug]/shared/use-ai-available";
+import { BuyerMessageAi } from "@/app/c/[collectionSlug]/shared/buyer-message-ai";
 import { formatInstant, fromLocalInputValue, toLocalInputValue } from "../auctions/auction-format";
 import { formatEntityNo } from "@/lib/quick-jump";
 import {
@@ -558,6 +560,8 @@ function EntryRow({
   onView: (index: number) => void;
   onRemoveFile: (attachment: ConversationAttachmentData) => void;
 }) {
+  // Translate and Draft reply under a buyer's message (#3269), with a key saved and suggestions on.
+  const aiAvailable = useAiAvailable(collectionId);
   return (
     <li
       style={{
@@ -610,6 +614,7 @@ function EntryRow({
             {entry.quote}
           </blockquote>
         )}
+        {aiAvailable && entry.direction === "from_buyer" && <BuyerMessageAi entryId={entry.id} />}
         {entry.attachments.length > 0 && (
           <AttachmentStrip
             collectionId={collectionId}

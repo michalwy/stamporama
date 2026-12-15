@@ -281,7 +281,11 @@ export function AiSuggestionsPanel({
           <p style={helpTextStyle}>
             For a translation you ask for: the text, what kind of text it is, and the language.
           </p>
-          <p style={helpTextStyle}>Nothing about buyers, prices, sales or your copies.</p>
+          <p style={helpTextStyle}>
+            For a buyer&rsquo;s message you translate or answer: the words of the messages only, never
+            names or addresses.
+          </p>
+          <p style={helpTextStyle}>Nothing else about buyers, and nothing about prices, sales or your copies.</p>
         </SettingsFieldCard>
 
         <SettingsFieldCard
