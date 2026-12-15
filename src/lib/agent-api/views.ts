@@ -87,6 +87,22 @@ export const VIEW_DECLARATIONS: readonly ViewDeclaration[] = [
       "Auction listings the assistant found, as cards: the photo, the stamps each holds and what they do for the collecting goals, the bid figures beside today's price, and Watch.",
     sandbox: { csp: { resourceDomains: [...AUCTION_PHOTO_ORIGINS] } },
   },
+  // #3240: a proposal for a buyer — its lots with pictures, prices changed and lots taken off
+  // through the proposal tools, and the message copied to the collector's clipboard.
+  {
+    name: "proposal",
+    title: "Proposal",
+    description:
+      "A proposal for a buyer: its lots with their pictures and prices, the total and the message to copy. Prices are changed and lots taken off with the proposal tools; nothing reaches the buyer from here.",
+    sandbox: { permissions: { clipboardWrite: {} } },
+  },
+  // #3240: the open sales and what each waits for, read-only.
+  {
+    name: "sales-to-handle",
+    title: "Sales to handle",
+    description:
+      "The open sales, oldest first, with the next step of each and whether it waits on the buyer or on the collector. Read-only: each sale opens in Stamporama.",
+  },
 ];
 
 /** A declared view and its built document, as the MCP wrapper serves it. */

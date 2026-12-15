@@ -376,6 +376,30 @@ buyer who asked for more. It can:
   a Facebook post leaves its lots in the post. A *Sold* proposal is refused, with the app's reason. As
   in the app, it cannot be undone.
 
+### Seeing a proposal and your open sales in Claude
+
+Where Claude draws pictures beside its answers — Claude on the web, the desktop app and the phone
+apps — two answers come with a small view of their own:
+
+- **A proposal** (*show me Marek's proposal*). Beside the answer is a card: the buyer, where the
+  proposal stands, its lots' pictures, how many lots and the total, with **Open proposal** and **Copy
+  message**. **Open proposal** shows the whole proposal: each lot with its copies' pictures, its title,
+  number and price, the total and the message for the buyer. While the proposal is being prepared you
+  can **change a lot's price** in its box — it is saved the moment you leave the box — and **take a lot
+  off** with its **✕**, each exactly as on the proposal's screen and refused for the same reasons. A
+  proposal made from a Facebook post has no ✕: its lots change on the post. A proposal already sent,
+  sold or declined is shown as it stands. **Copy message** puts the message on your clipboard and
+  nothing else: nothing is sent, the proposal is not marked sent, and the link for the buyer is still
+  made and sent from Stamporama.
+- **Your sales to handle** (*what sales are waiting?*). A list of the open sales, oldest first, each
+  with its buyer, marketplace, sets, what the buyer pays and its next step — *Awaiting payment*, *Buyer
+  choosing copies* with when the [copy-choice link](sales.md) runs out, *Copies to choose*, *Ready to
+  pack*, *Packed · ship it* and, for a Colnect sale, *Shipped · rate the buyer* — with tabs *Waiting on
+  buyer* and *Waiting on you*, and **Open in Stamporama** on every row. It only shows: every step is
+  taken on the sale's own screen.
+
+Elsewhere, and to the assistant itself, the same answers come as text.
+
 **It does not mark a proposal sent, decline it, or make its link or document for the buyer** — what
 reaches the buyer stays on the proposal's screen — **nor does it publish the post** a proposal was
 made from: putting it up in the group stays yours. **Nor does it tick or untick a lot**: the picks are

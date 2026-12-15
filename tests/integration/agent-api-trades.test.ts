@@ -365,6 +365,9 @@ describe("the checklist and trade operations (#712)", () => {
       //     a Proposal for one contact, as the post's own *Make a proposal…* does.
       //     `preview_proposal_delete` and `delete_proposal` (#2642) are two more: such a Proposal
       //     deleted as the app's *Delete proposal…* does — nothing goes to the buyer.
+      //     `show_proposal` (#3240) is one more: such a Proposal drawn as a view for the collector;
+      //     it reads, and its view copies the message to the collector's clipboard — nothing goes to
+      //     the buyer.
       //   - `cancel_sale` (#2500) cancels one of the collector's own sales the buyer never paid for:
       //     it is kept as a record in this collection and nothing goes to the buyer — `cancel` is
       //     forbidden here for a trade, which is a partner's too.
@@ -386,6 +389,7 @@ describe("the checklist and trade operations (#712)", () => {
         "create_proposal_from_post",
         "preview_proposal_delete",
         "delete_proposal",
+        "show_proposal",
       ]);
       const offenders = OPERATIONS.filter((operation) => {
         if (exempt.has(operation.name)) return false;

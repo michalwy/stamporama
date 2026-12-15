@@ -7,7 +7,7 @@ wrapper's (`agent-api.md`, *The MCP wrapper*). This file is **how to add one and
 
 **State:** the foundation (#3237) — the protocol, the view-only tools, the pictures and the build —
 and the views listed under *The views* below. With one declared, the endpoint declares the
-`resources` capability. #3240 (sales) is the other planned.
+`resources` capability. All three planned views (#3238, #3239, #3240) are in.
 
 ## What a view may do
 
@@ -92,6 +92,21 @@ and the views listed under *The views* below. With one declared, the endpoint de
   screen where the host offers it, and expands in place where it does not. The view's reading and
   the message are the DOM-free `mcp-views/issue-sheet/sheet.ts`, held by
   `tests/unit/mcp-view-issue-sheet.test.ts`.
+- **`proposal`** and **`sales-to-handle`** (#3240) — drawn for `show_proposal` and
+  `show_sales_to_handle` (pure side `sale-view-reads.ts`):
+  - **`proposal`** — inline a card (buyer, status, the lots' offer pictures, count, total, *Open
+    proposal*, *Copy message*); full screen, or opened in place where the host has none, the whole
+    proposal with each lot's first copies' pictures. **Its two writes are `set_proposal_lot_price`
+    (the price box's change) and `remove_proposal_lot` (✕)**, each one press for one change, refused by
+    the domain with its sentence, and followed by a fresh `show_proposal`. ✕ is not drawn on a proposal
+    from a Facebook post (`lotsRemovable`), and nothing is editable unless it is `preparing`.
+    *Copy message* is `navigator.clipboard.writeText` under `permissions.clipboardWrite`, falling back
+    to the selected text; it marks nothing sent and makes no link.
+  - **`sales-to-handle`** — read-only; calls no tool. Steps and their words are `saleNextStep` and
+    `saleNextStepWords` in `sale-view-reads.ts`, which imports nothing at run time so the view bundles
+    it and the tool's text uses the same words.
+  - **`url`** on both answers is `appBaseUrl()` + the screen's path (null where the instance has no
+    address), opened with the host's `openLink`.
 
 ## The pictures tool
 

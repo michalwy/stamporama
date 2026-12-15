@@ -1,0 +1,132 @@
+/* The sales-to-handle view (#3240). Colours only through the `--view-*` tokens of `shared/base.css`. */
+
+main {
+  padding: 14px 16px;
+}
+
+.muted {
+  color: var(--view-text-muted);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 400;
+}
+
+.tabs {
+  display: inline-flex;
+  border: var(--view-border-width) solid var(--view-border);
+  border-radius: var(--view-radius);
+  overflow: hidden;
+}
+
+.tab {
+  cursor: pointer;
+  border: none;
+  background: var(--view-background);
+  padding: 6px 12px;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.tab + .tab {
+  border-left: var(--view-border-width) solid var(--view-border);
+}
+
+.tab.selected {
+  background: var(--view-text);
+  color: var(--view-background);
+}
+
+.tab .count {
+  opacity: 0.75;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th {
+  text-align: left;
+  font-weight: 600;
+  font-size: var(--view-text-small);
+  color: var(--view-text-muted);
+  padding: 6px 8px;
+  border-bottom: var(--view-border-width) solid var(--view-border);
+}
+
+td {
+  padding: 8px;
+  border-bottom: var(--view-border-width) solid var(--view-border);
+  vertical-align: middle;
+}
+
+.sale-no,
+.total {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sets {
+  white-space: nowrap;
+}
+
+.pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: var(--view-text-small);
+  font-weight: 600;
+  background: var(--view-surface);
+  border: var(--view-border-width) solid var(--view-border);
+}
+
+.pill.buyer {
+  color: var(--view-ring);
+}
+
+.pill.you {
+  color: var(--view-warning);
+}
+
+.pill.rate_buyer {
+  color: var(--view-success);
+}
+
+.open {
+  text-align: right;
+  white-space: nowrap;
+}
+
+button.link {
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  color: var(--view-ring);
+}
+
+.empty {
+  padding: 16px 0;
+}
+
+.foot,
+.status {
+  font-size: var(--view-text-small);
+  margin: 10px 0 0;
+}
+
+.status:empty {
+  display: none;
+}
