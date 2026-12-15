@@ -1,0 +1,385 @@
+/* The auction review (#3238): an inline card of the listings worth a look, and the full review. */
+
+main {
+  padding: 12px;
+}
+
+.status {
+  margin: 0;
+  color: var(--view-text-muted);
+  font-size: var(--view-text-small);
+}
+
+.muted {
+  color: var(--view-text-muted);
+}
+
+.small {
+  font-size: var(--view-text-small);
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.head h1 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+/* Buttons */
+button {
+  cursor: pointer;
+  border: var(--view-border-width) solid var(--view-border);
+  border-radius: var(--view-radius);
+  background: var(--view-background);
+  padding: 6px 12px;
+  font-weight: 600;
+  font-size: var(--view-text-small);
+  min-height: 32px;
+}
+
+button.primary {
+  background: var(--view-text);
+  color: var(--view-background);
+  border-color: var(--view-text);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+button.link {
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: 0;
+  font-weight: 500;
+  color: var(--view-ring);
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Chips */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: var(--view-text-small);
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--view-surface);
+  color: var(--view-text-muted);
+}
+
+.chip.fills,
+.chip.met {
+  background: color-mix(in srgb, var(--view-success) 16%, transparent);
+  color: var(--view-success);
+}
+
+.chip.better {
+  background: color-mix(in srgb, var(--view-ring) 16%, transparent);
+  color: var(--view-ring);
+}
+
+.chip.same {
+  color: var(--view-text);
+}
+
+.chip.unmet,
+.chip.warn {
+  background: color-mix(in srgb, var(--view-warning) 16%, transparent);
+  color: var(--view-warning);
+}
+
+.chip.bad {
+  background: color-mix(in srgb, var(--view-danger) 14%, transparent);
+  color: var(--view-danger);
+}
+
+.chip.watching {
+  background: var(--view-text);
+  color: var(--view-background);
+}
+
+/* Photos */
+.photo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--view-surface);
+  border-radius: var(--view-radius);
+  overflow: hidden;
+  color: var(--view-text-muted);
+  font-size: var(--view-text-small);
+  text-align: center;
+}
+
+.photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Inline card */
+.strip {
+  display: flex;
+  gap: 10px;
+  margin: 12px 0;
+  overflow-x: auto;
+}
+
+.mini {
+  flex: 0 0 170px;
+  border: var(--view-border-width) solid var(--view-border);
+  border-radius: var(--view-radius);
+  overflow: hidden;
+}
+
+.mini .photo {
+  height: 92px;
+  border-radius: 0;
+}
+
+.mini .body {
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mini .title {
+  font-weight: 600;
+  font-size: var(--view-text-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Full review */
+.summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.exposure {
+  display: flex;
+  gap: 18px;
+}
+
+.exposure div {
+  display: flex;
+  flex-direction: column;
+}
+
+.tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: var(--view-border-width) solid var(--view-border);
+  border-radius: var(--view-radius);
+  overflow: hidden;
+  margin: 12px 0 4px;
+}
+
+.tabs button {
+  border: 0;
+  border-right: var(--view-border-width) solid var(--view-border);
+  border-radius: 0;
+  font-weight: 500;
+}
+
+.tabs button:last-child {
+  border-right: 0;
+}
+
+.tabs button[aria-selected="true"] {
+  background: var(--view-text);
+  color: var(--view-background);
+}
+
+.listing {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr) 250px;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: var(--view-border-width) solid var(--view-border);
+}
+
+.listing.dim {
+  opacity: 0.62;
+}
+
+.listing .photo {
+  height: 108px;
+}
+
+.listing h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.meta {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 3px 0 8px;
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.line .thumb {
+  width: 26px;
+  height: 32px;
+  flex: 0 0 26px;
+  border-radius: var(--view-radius-small);
+  background: var(--view-surface);
+  overflow: hidden;
+}
+
+.line .thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.line .number {
+  font-weight: 600;
+  min-width: 64px;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.now {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.now strong {
+  font-size: 1.1rem;
+}
+
+.scale {
+  position: relative;
+  height: 24px;
+}
+
+.scale .track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 9px;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.scale .tick {
+  position: absolute;
+  top: 5px;
+  width: 1px;
+  height: 14px;
+  background: var(--view-text-muted);
+}
+
+.scale .marker {
+  position: absolute;
+  top: 2px;
+  width: 12px;
+  height: 20px;
+  margin-left: -6px;
+  border-radius: var(--view-radius-small);
+  background: var(--view-text);
+  border: 2px solid var(--view-background);
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  text-align: center;
+}
+
+.figures div:first-child {
+  text-align: left;
+}
+
+.figures div:last-child {
+  text-align: right;
+}
+
+.figures strong {
+  display: block;
+  font-size: var(--view-text-small);
+}
+
+.verdict {
+  font-size: var(--view-text-small);
+  font-weight: 600;
+}
+
+.verdict.good {
+  color: var(--view-success);
+}
+
+.verdict.bad {
+  color: var(--view-danger);
+}
+
+.note {
+  font-size: var(--view-text-small);
+  color: var(--view-text-muted);
+}
+
+.note.error {
+  color: var(--view-danger);
+}
+
+.foot {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: var(--view-border-width) solid var(--view-border);
+}
+
+@media (max-width: 640px) {
+  .listing {
+    grid-template-columns: 90px minmax(0, 1fr);
+  }
+
+  .listing .side {
+    grid-column: 1 / -1;
+  }
+
+  .listing .photo {
+    height: 80px;
+  }
+}

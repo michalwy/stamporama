@@ -12,6 +12,7 @@
 // from is `view-registry.ts`, which is server-side.
 
 import type { McpUiAppResourceConfig } from "@modelcontextprotocol/ext-apps/server";
+import { AUCTION_PHOTO_ORIGINS, AUCTION_REVIEW_VIEW } from "./auction-review-shape";
 import type { Operation } from "./types";
 
 /** Every view's address starts with this: the scheme the extension requires, and this server's name. */
@@ -64,8 +65,8 @@ export interface ViewDeclaration {
  * `shared/` is not a view — and `tests/unit/mcp-views.test.ts` holds the two together, so a view
  * cannot be built and not offered, or offered and not built.
  *
- * The foundation is #3237: the pipeline, the protocol and the pictures. The views planned on it
- * are #3238 (auction review), #3239 (issue sheet) and #3240 (sales). To add one, see
+ * The foundation is #3237: the pipeline, the protocol and the pictures. The views on it are #3238
+ * (auction review), #3239 (issue sheet) and, planned, #3240 (sales). To add one, see
  * `docs/agents/mcp-views.md`.
  */
 export const VIEW_DECLARATIONS: readonly ViewDeclaration[] = [
@@ -76,6 +77,15 @@ export const VIEW_DECLARATIONS: readonly ViewDeclaration[] = [
     title: "Issue sheet",
     description:
       "One issue as a sheet: its stamps in tree order with their pictures, numbers, prices and the copies held, its checklists, and what is still missing.",
+  },
+  {
+    // #3238: `review_auction_listings`. Lot photos load from the marketplaces' image hosts — those,
+    // and only those, are opened in its sandbox; the app fetches none of them.
+    name: AUCTION_REVIEW_VIEW,
+    title: "Auction review",
+    description:
+      "Auction listings the assistant found, as cards: the photo, the stamps each holds and what they do for the collecting goals, the bid figures beside today's price, and Watch.",
+    sandbox: { csp: { resourceDomains: [...AUCTION_PHOTO_ORIGINS] } },
   },
 ];
 
