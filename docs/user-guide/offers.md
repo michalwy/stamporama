@@ -2575,7 +2575,12 @@ while no strategy is saved); **Mark ready**, **Check covers**, **Regenerate phot
   and a failure is written on its row while the queue carries on. Ticked offers that cannot be listed
   through the Assistant as they stand are left out, and a message says how many. While a form waits
   for your Save, the listing photos of the next five offers are already being made, so the next form
-  usually opens right after you save.
+  usually opens right after you save. If a listing you saved could not be recorded here — Stamporama
+  did not answer, or refused to activate the offer — its row says so **with the listing's address**
+  on the platform, and the queue moves on; record it with **Publish…** and that address rather than
+  posting it again (the platform refuses a second listing of the same item in the same condition).
+  While the queue runs, the tab's title shows how far it has got (*(3/10) Listing · …*), and the page
+  keeps going while you are on the platform's tab.
 - **⚡ List all on <platform> (N)**, on **Ready for listing** with nothing ticked, does the same for
   **every offer on the tab** that the filters (platform, group, area, year) match — not only the rows
   loaded so far: the rest of the list is read first (the button says *Loading the list…*), then the

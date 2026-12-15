@@ -193,3 +193,44 @@ export function listingRunLabel(run: ListingRun): string {
       return `Failed: ${run.message ?? "unknown error"}`;
   }
 }
+
+/**
+ * What the page says when a listing was **posted** on the platform but could not be recorded on its
+ * offer (#3245) — the activation refused it, or never answered at all. The listing exists and the
+ * offer does not know, so the message names the listing's own address and the one act that records
+ * it: without the address the collector has to go and find the entry on the platform first, and
+ * posting the offer again is refused there as a duplicate.
+ */
+export function postedNotRecordedMessage(moduleName: string | null | undefined, listedUrl: string, reason: string): string {
+  const where = moduleName?.trim() || "the platform";
+  const why = reason.trim() || "unknown error";
+  return `Posted on ${where} at ${listedUrl}, but this offer could not be activated: ${why}. Record it with Publish… and that address.`;
+}
+
+/** The reason a call that **threw** gives (#3245) — a network failure, or a page left over from an
+ *  earlier deployment whose server actions are gone — in a form a message can carry. */
+export function thrownReason(e: unknown): string {
+  const text = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+  return text.trim() ? `${text.trim()} (reload the page)` : "Stamporama did not answer (reload the page)";
+}
+
+/**
+ * Whether a listing handoff in this state is still under way on the page's side (#3245): photos or
+ * kit being made, the form being filled, waiting for the collector's Save, or the Save's answer being
+ * recorded. While it is, the page holds a Web Lock so that Chrome does not freeze it in the background
+ * — the collector is on the platform's tab exactly then, and a frozen page is one that cannot record
+ * the listing it is handed.
+ */
+export function listingHandoffUnderWay(state: string | null | undefined): boolean {
+  return (
+    state === "generating" || state === "loading" || state === "running" || state === "filled" || state === "listed"
+  );
+}
+
+/** How far the queue has got, for the tab title (#3245): finished runs of all runs. */
+export function listingQueueProgress(runs: readonly ListingRun[]): { done: number; total: number } {
+  return {
+    done: runs.filter((r) => r.status === "done" || r.status === "failed" || r.status === "skipped").length,
+    total: runs.length,
+  };
+}

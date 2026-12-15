@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ListingBlocker } from "@/lib/listing-preconditions";
 import { evaluatePhotoReadiness } from "@/lib/offer-photo-readiness";
+import { backgroundRunLockName, holdWebLock } from "@/lib/background-run";
+import { listingHandoffUnderWay, postedNotRecordedMessage, thrownReason } from "@/lib/listing-runs";
 import type { OfferPhotoPlanView } from "./use-offers-query";
 
 // The page half of the **listing handoff** (#407, part of #155): how an offer crosses from
@@ -398,9 +400,14 @@ export function useAssistantHandoff(
     synced.current = handoff.requestId;
     const { offerId } = handoff;
     void (async () => {
-      const { markOfferListingSyncedAction } = await import("@/app/actions/offers");
-      await markOfferListingSyncedAction(offerId);
-      onUpdated?.(offerId);
+      // A throw here (#3245) leaves only the "changed since listed" flag up; the edit itself is saved.
+      try {
+        const { markOfferListingSyncedAction } = await import("@/app/actions/offers");
+        await markOfferListingSyncedAction(offerId);
+        onUpdated?.(offerId);
+      } catch (e) {
+        console.warn("[listing] could not mark the listing as up to date", e);
+      }
     })();
   }, [handoff, onUpdated]);
 
@@ -415,11 +422,22 @@ export function useAssistantHandoff(
 
     const { offerId, requestId } = handoff;
     void (async () => {
-      const { publishOfferAction } = await import("@/app/actions/offers");
-      const result = await publishOfferAction(offerId, url);
+      // A refusal comes back as a result; a call that **throws** — a network failure, a page left over
+      // from an earlier deployment — used to leave the handoff in `listed` for ever, the queue waiting
+      // on it and the offer unrecorded, while the extension had already counted the listing as home
+      // (#3245). Both now end the handoff, with the listing's address in the message.
+      let outcome: { ok: true } | { ok: false; reason: string };
+      try {
+        const { publishOfferAction } = await import("@/app/actions/offers");
+        const result = await publishOfferAction(offerId, url);
+        outcome =
+          result.status === "success" ? { ok: true } : { ok: false, reason: result.message ?? "unknown error" };
+      } catch (e) {
+        outcome = { ok: false, reason: thrownReason(e) };
+      }
       setHandoff((current) => {
         if (current?.requestId !== requestId) return current;
-        return result.status === "success"
+        return outcome.ok
           ? {
               ...current,
               state: "activated",
@@ -428,14 +446,23 @@ export function useAssistantHandoff(
           : {
               ...current,
               state: "error",
-              // The listing exists; only the record does not. Saying which is which is the whole
-              // message, since the collector's next act is on this screen and not on the platform.
-              message: `The listing was posted, but this offer could not be activated: ${result.message ?? "unknown error"}`,
+              // The listing exists; only the record does not. Saying which is which — and where the
+              // listing is — is the whole message, since the collector's next act is on this screen.
+              message: postedNotRecordedMessage(current.report?.moduleName, url, outcome.reason),
             };
       });
-      if (result.status === "success") onActivated?.(offerId);
+      if (outcome.ok) onActivated?.(offerId);
     })();
   }, [handoff, onActivated]);
+
+  // Kept awake in the background while a handoff is under way (#3245, as #3101 does for the market
+  // run): the collector is on the platform's tab exactly then, and a frozen page cannot record the
+  // listing it is handed.
+  const underWay = listingHandoffUnderWay(handoff?.state);
+  useEffect(() => {
+    if (!underWay) return;
+    return holdWebLock(navigator.locks, backgroundRunLockName("listing"));
+  }, [underWay]);
 
   const dismiss = useCallback(() => setHandoff(null), []);
 

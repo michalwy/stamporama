@@ -7,14 +7,18 @@ import {
   gatherRemainingPages,
   readGatherPageSize,
   LISTING_PHOTO_LOOKAHEAD,
+  listingHandoffUnderWay,
   listingQueueBusy,
+  listingQueueProgress,
   listingRunLabel,
   listingRunSummary,
   listingRunsToPrefetch,
   liveListingRun,
   nextListingRun,
   patchListingRun,
+  postedNotRecordedMessage,
   skipRunningListing,
+  thrownReason,
   type ListingRun,
 } from "../../src/lib/listing-runs";
 
@@ -142,5 +146,53 @@ describe("Gathering the list asks for larger pages, capped (#3093)", () => {
     for (const value of [null, undefined, "", "0", "-5", "2.5", "abc", "10x"]) {
       assert.equal(readGatherPageSize(value), undefined, String(value));
     }
+  });
+});
+
+describe("a listing posted but not recorded (#3245)", () => {
+  it("names the listing's address, the reason and the act that records it", () => {
+    const m = postedNotRecordedMessage("Colnect", "https://colnect.com/en/market/sale/h3gy3g", "network error");
+    assert.match(m, /^Posted on Colnect at https:\/\/colnect\.com\/en\/market\/sale\/h3gy3g/);
+    assert.match(m, /could not be activated: network error\./);
+    assert.match(m, /Publish…/);
+  });
+
+  it("falls back to neutral words for a missing platform name or reason", () => {
+    const m = postedNotRecordedMessage(null, "https://example.test/x", "  ");
+    assert.match(m, /^Posted on the platform at https:\/\/example\.test\/x/);
+    assert.match(m, /unknown error/);
+  });
+
+  it("turns a thrown error into a reason that asks for a reload", () => {
+    assert.equal(thrownReason(new Error("Failed to fetch")), "Failed to fetch (reload the page)");
+    assert.equal(thrownReason("boom"), "boom (reload the page)");
+    assert.equal(thrownReason(undefined), "Stamporama did not answer (reload the page)");
+  });
+
+  it("ends the queue's run as failed with that message, so the next form opens", () => {
+    const message = postedNotRecordedMessage("Colnect", "https://colnect.com/en/market/sale/x", "boom");
+    const run: ListingRun = { offerId: "a", offerNo: 1, status: "running", message: null };
+    const ended = liveListingRun(run, { offerId: "a", state: "error", message });
+    assert.equal(ended.status, "failed");
+    assert.equal(ended.message, message);
+    assert.equal(nextListingRun([ended, { offerId: "b", offerNo: 2, status: "queued", message: null }])?.offerId, "b");
+  });
+});
+
+describe("keeping a listing handoff awake (#3245)", () => {
+  it("holds while the handoff is under way and lets go once it has ended", () => {
+    for (const s of ["generating", "loading", "running", "filled", "listed"]) assert.equal(listingHandoffUnderWay(s), true, s);
+    for (const s of ["activated", "unread", "updated", "error", null, undefined]) assert.equal(listingHandoffUnderWay(s), false, String(s));
+  });
+
+  it("counts finished runs of all runs for the tab title", () => {
+    const runs: ListingRun[] = [
+      { offerId: "a", offerNo: 1, status: "done", message: null },
+      { offerId: "b", offerNo: 2, status: "failed", message: "x" },
+      { offerId: "c", offerNo: 3, status: "skipped", message: null },
+      { offerId: "d", offerNo: 4, status: "running", message: null },
+      { offerId: "e", offerNo: 5, status: "queued", message: null },
+    ];
+    assert.deepEqual(listingQueueProgress(runs), { done: 3, total: 5 });
   });
 });
