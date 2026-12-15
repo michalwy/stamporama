@@ -22,11 +22,19 @@ import {
   reorderAlbumEntriesAction,
   setAlbumEntryLayoutAction,
   reprintAlbumPageAction,
+  setAlbumChecklistKindsAction,
   unprintAlbumPageAction,
   updateAlbumPresetAction,
   type AlbumActionState,
 } from "@/app/actions/albums";
 import type { AlbumData, AlbumEntryData } from "@/lib/albums";
+import type { AlbumGathering } from "@/lib/album-goal";
+import {
+  ALBUM_KIND_CHOICES,
+  ALBUM_KIND_CHOICE_LABELS,
+  albumKindChoice,
+  albumYearsLabel,
+} from "@/lib/album-goal-rules";
 import type { AlbumPlanOverview } from "@/lib/album-plan";
 import type { AlbumSheetSketch, AlbumSheetSummary } from "@/lib/album-editor";
 import {
@@ -224,6 +232,9 @@ interface AlbumScreenProps {
   printedReport: AlbumPrintedReport;
   /** The area's name in the album's language, offered in place of the default-language name (#1311). */
   nameSuggestion: string | null;
+  /** Where the album's contents come from (#3261): its goal, how many checklists are waiting to be
+   *  gathered, and the entries the goal no longer names. */
+  gathering: AlbumGathering;
 }
 
 export function AlbumScreen({
@@ -234,6 +245,7 @@ export function AlbumScreen({
   sheets,
   printedReport,
   nameSuggestion,
+  gathering,
 }: AlbumScreenProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -271,6 +283,12 @@ export function AlbumScreen({
   const [presetError, setPresetError] = useState<string | null>(null);
   const presetFormRef = useRef<HTMLFormElement>(null);
   const [isPending, startTransition] = useTransition();
+  // An album on a goal (#3261) gathers what the goal names; with none it gathers from its area, as
+  // every album did. `outside` marks the entries the album would not gather today — kept, never
+  // removed for the collector.
+  const goal = gathering.goal;
+  const years = albumYearsLabel(album.yearFrom, album.yearTo);
+  const outside = new Set(gathering.outsideEntryIds);
 
   if (syncedFrom !== entries) {
     setSyncedFrom(entries);
@@ -697,6 +715,23 @@ export function AlbumScreen({
           {entry.checklistName}
           <SpecialisedMark kind={entry.checklistKind} />
         </span>
+        {outside.has(entry.id) && (
+          // Marked, never removed (#3261): the goal shrank, the album's years or checklists changed,
+          // or the entry was added by hand — and a printed card may already carry it.
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+            <Tooltip content="The album would not gather this checklist today: it names no stamp of the goal inside the album's years, or its kind is not one the album counts. It stays in the album and prints until you remove it.">
+              <span style={WARN_CHIP}>outside the goal</span>
+            </Tooltip>
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => setConfirm(entry)}
+              style={{ ...FIGURE_BTN, fontSize: "0.75rem", cursor: isPending ? "default" : "pointer" }}
+            >
+              Remove
+            </button>
+          </span>
+        )}
         {entry.ordersItsOwn && (
           <Tooltip content="This album prints these stamps in its own order, not the checklist's">
             <span style={CHIP}>Own order</span>
@@ -843,6 +878,18 @@ export function AlbumScreen({
             />
           )}
           <p style={{ ...MUTED, margin: 0 }}>
+            {goal && (
+              <>
+                Goal{" "}
+                <Link
+                  href={`/c/${collectionSlug}/goals/${goal.id}`}
+                  style={{ color: "var(--color-accent)", textDecoration: "none" }}
+                >
+                  {goal.name}
+                </Link>
+                {years ? ` · ${years}` : ""} ·{" "}
+              </>
+            )}
             Printed in {languageLabel(album.language)} · {album.pageWidthMm} × {album.pageHeightMm} mm ·{" "}
             {album.blocksPerBand === 1
               ? "one checklist per band"
@@ -1150,23 +1197,62 @@ export function AlbumScreen({
       {view.tab === "entries" && (
         <>
           <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginBottom: "1rem" }}>
-            <Tooltip content={`Picks up checklists that have appeared under ${album.name}'s area since you last looked. It only ever adds.`}>
+            <Tooltip
+              content={
+                goal
+                  ? `Picks up the checklists the goal "${goal.name}" names that this album does not hold yet. It only ever adds.`
+                  : `Picks up checklists that have appeared under ${album.name}'s area since you last looked. It only ever adds.`
+              }
+            >
               <button
                 type="button"
                 disabled={isPending}
                 onClick={() => run(() => gatherAlbumEntriesAction(album.id, album.collectionId))}
                 style={{ ...DOWNLOAD_BTN, cursor: isPending ? "default" : "pointer" }}
               >
-                Gather new checklists
+                Gather new checklists{gathering.waiting > 0 ? ` (${gathering.waiting})` : ""}
               </button>
             </Tooltip>
-            {/* Whether gathering takes specialised checklists too (#1617). An entry already on one
-                stays listed and printed either way. */}
-            <SpecialisedChecklistsToggle />
+            {goal ? (
+              // Which kinds of checklist the album gathers (#3261): the goal's, unless the album
+              // states its own. Changing it moves no entry — it changes what is waiting and what is
+              // marked outside the goal.
+              <Tooltip content="Which checklists this album gathers. As the goal follows the kinds the goal — or a line of it — counts; any other choice is this album's own. Changing it adds and removes nothing by itself.">
+                <label
+                  style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem", ...MUTED }}
+                >
+                  Checklists
+                  <select
+                    aria-label="Checklists this album gathers"
+                    value={albumKindChoice(album.checklistKinds)}
+                    disabled={isPending}
+                    onChange={(e) => {
+                      const choice = e.target.value;
+                      run(() => setAlbumChecklistKindsAction(album.id, choice));
+                    }}
+                    style={PRINT_MODE_SELECT}
+                  >
+                    {ALBUM_KIND_CHOICES.map((choice) => (
+                      <option key={choice} value={choice}>
+                        {ALBUM_KIND_CHOICE_LABELS[choice]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </Tooltip>
+            ) : (
+              // Whether gathering takes specialised checklists too (#1617). An entry already on one
+              // stays listed and printed either way.
+              <SpecialisedChecklistsToggle />
+            )}
             <span style={{ marginLeft: "auto", display: "flex", gap: "1rem" }}>
               <Tooltip
                 align="end"
-                content="Gathered from the album's area and everything under it, in catalog order. Drag a row to change the order the album prints them in."
+                content={
+                  goal
+                    ? "Gathered from the album's goal, in catalog order. Drag a row to change the order the album prints them in."
+                    : "Gathered from the album's area and everything under it, in catalog order. Drag a row to change the order the album prints them in."
+                }
               >
                 <span style={HINT}>Order</span>
               </Tooltip>
@@ -1175,7 +1261,11 @@ export function AlbumScreen({
               </Tooltip>
               <Tooltip
                 align="end"
-                content="A checklist that spans several issues has no area and cannot be gathered — add one of those from its own screen."
+                content={
+                  goal
+                    ? "The album gathers a checklist that names at least one stamp of its goal, inside the album's years, of a kind chosen under Checklists. A checklist spanning issues can also be added by hand from the Checklists screen."
+                    : "A checklist that spans several issues has no area and cannot be gathered — add one of those from its own screen."
+                }
               >
                 <span style={HINT}>A checklist is missing</span>
               </Tooltip>
@@ -1183,7 +1273,9 @@ export function AlbumScreen({
           </div>
           {items.length === 0 && (
             <p style={{ ...MUTED, ...CARD_STYLE, padding: "1rem" }}>
-              Nothing to print yet: this area has no checklists.
+              {goal
+                ? "Nothing to print yet: the goal names no checklist this album gathers."
+                : "Nothing to print yet: this area has no checklists."}
             </p>
           )}
           {renderChapters(entryChapters, ["entry", "entries"], renderEntryRow)}

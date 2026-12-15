@@ -3,7 +3,20 @@ import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
 import { assertAlbumFrameOrnament } from "./album-ornament-store";
-import { areaSubtreeIds } from "./areas";
+import {
+  ALBUM_SOURCE_SELECT,
+  albumCandidates,
+  albumOwnKinds,
+  countGoalAlbumChecklists,
+  getAlbumGoalChoice,
+  goalCoversAlbumArea,
+  goalsCoveringAreas,
+  listAlbumGoalChoices,
+  readAlbumGathering,
+  type AlbumGathering,
+  type AlbumGoalChoice,
+} from "./album-goal";
+import { AlbumGoalError, normalizeAlbumYears } from "./album-goal-rules";
 import { compareCatalogSortKeys } from "./catalog-sort-key";
 import { orderedChecklistStampIds } from "./checklists";
 import { normalizeLanguage } from "./languages";
@@ -32,7 +45,8 @@ import {
 } from "./album-corrections";
 import type { AlbumBlockBreak, AlbumTextRole } from "./album-layout";
 import { albumPrintModeOffered, asAlbumPrintMode, type AlbumPrintMode } from "./album-print-mode";
-import { asChecklistKind, shownChecklistWhere, type ChecklistKind } from "./checklist-kind";
+import { asChecklistKind, type ChecklistKind } from "./checklist-kind";
+import { normalizeChecklistKinds } from "./collecting-goal-scope-rules";
 import {
   asAlbumFreeElementKind,
   asAlbumFreeTextAlign,
@@ -153,6 +167,11 @@ const ALBUM_SELECT = {
   id: true,
   collectionId: true,
   collectionAreaId: true,
+  goalId: true,
+  yearFrom: true,
+  yearTo: true,
+  countStandard: true,
+  countSpecialised: true,
   name: true,
   language: true,
   dismissedNameSuggestion: true,
@@ -165,7 +184,18 @@ type AlbumRow = Prisma.AlbumGetPayload<{ select: typeof ALBUM_SELECT }>;
 export interface AlbumData extends AlbumRenderPreset {
   id: string;
   collectionId: string;
+  /** The area the album is made on: what suggests its name and gives a page range its prefix — and
+   *  what the album gathers from while it has no goal. */
   collectionAreaId: string;
+  /** The collecting goal the album takes its contents from (#3261), or null — it gathers from its
+   *  area's subtree, as every album did before. */
+  goalId: string | null;
+  /** The album's own span of years inside its goal; either end may be open, both null is every year
+   *  of the goal. Read only with a goal. */
+  yearFrom: number | null;
+  yearTo: number | null;
+  /** The album's own choice of checklist kinds; null is *as the goal*. Read only with a goal. */
+  checklistKinds: ChecklistKind[] | null;
   name: string;
   language: string;
   /** The area's translated name this album was offered and turned down (#1311), or null. */
@@ -173,9 +203,10 @@ export interface AlbumData extends AlbumRenderPreset {
 }
 
 /** The six choice columns come back as `string`; everything else is already its own type. */
-function toAlbumData(row: AlbumRow): AlbumData {
+function toAlbumData({ countStandard, countSpecialised, ...row }: AlbumRow): AlbumData {
   return {
     ...row,
+    checklistKinds: albumOwnKinds({ countStandard, countSpecialised }),
     borderStyle: asAlbumBorderStyle(row.borderStyle),
     boxBorderStyle: asAlbumBoxBorderStyle(row.boxBorderStyle),
     labelPosition: asAlbumLabelPosition(row.labelPosition),
@@ -185,13 +216,22 @@ function toAlbumData(row: AlbumRow): AlbumData {
   };
 }
 
-/** An album on the list screen: what it is, what it is about, and how much of it there is. */
+/** An album on the list screen: what it is, where its contents come from, and how much of it
+ *  there is. */
 export interface AlbumSummary {
   id: string;
   name: string;
   language: string;
   collectionAreaId: string;
   areaName: string;
+  /** The goal the album takes its contents from (#3261), or null — it gathers from its area. */
+  goal: { id: string; name: string } | null;
+  /** The album's own years inside that goal; both null is every year of the goal. */
+  yearFrom: number | null;
+  yearTo: number | null;
+  /** For an album with no goal: the goals covering its area, each offered as *Link*. Empty for an
+   *  album on a goal. */
+  linkGoals: { id: string; name: string }[];
   entryCount: number;
 }
 
@@ -206,15 +246,27 @@ export async function getAlbums(ownerId: string, collectionId: string): Promise<
       language: true,
       collectionAreaId: true,
       collectionArea: { select: { name: true } },
+      goal: { select: { id: true, name: true } },
+      yearFrom: true,
+      yearTo: true,
       _count: { select: { entries: true } },
     },
   });
+  // What an album still gathering from its area could be linked to — never linked for the collector.
+  const covering = await goalsCoveringAreas(
+    collectionId,
+    rows.filter((row) => row.goal === null).map((row) => row.collectionAreaId)
+  );
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
     language: row.language,
     collectionAreaId: row.collectionAreaId,
     areaName: row.collectionArea.name,
+    goal: row.goal,
+    yearFrom: row.goal ? row.yearFrom : null,
+    yearTo: row.goal ? row.yearTo : null,
+    linkGoals: row.goal ? [] : (covering.get(row.collectionAreaId) ?? []),
     entryCount: row._count.entries,
   }));
 }
@@ -229,8 +281,17 @@ export async function getAlbum(ownerId: string, albumId: string): Promise<AlbumD
 /** What creating an album needs beyond its preset. */
 export interface AlbumInput {
   name: string;
-  collectionAreaId: string;
   language: string;
+  /**
+   * The collecting goal the album takes its contents from (#3261). With one, the album's area is
+   * the goal's own (`albumAreaForGoal`) and `collectionAreaId` is not read.
+   */
+  goalId?: string | null;
+  /** The album's own years inside the goal; read only with a goal. */
+  yearFrom?: number | null;
+  yearTo?: number | null;
+  /** The area an album with no goal is made on and gathers from. Required without a goal. */
+  collectionAreaId?: string;
 }
 
 function rethrowNameClash(err: unknown, name: string): never {
@@ -240,31 +301,59 @@ function rethrowNameClash(err: unknown, name: string): never {
   throw err;
 }
 
+/** Where a new album's contents come from: a goal with the area it gives, or an area alone. */
+async function resolveNewAlbumSource(
+  collectionId: string,
+  input: AlbumInput
+): Promise<{
+  collectionAreaId: string;
+  goalId: string | null;
+  yearFrom: number | null;
+  yearTo: number | null;
+}> {
+  if (input.goalId) {
+    const goal = await getAlbumGoalChoice(collectionId, input.goalId);
+    if (!goal) throw new AlbumGoalError("Collecting goal not found in this collection.");
+    if (!goal.areaId) {
+      throw new AlbumGoalError(
+        `The goal "${goal.name}" has no scope line yet, so there is nothing to make an album of.`
+      );
+    }
+    const years = normalizeAlbumYears(input.yearFrom ?? null, input.yearTo ?? null);
+    return { collectionAreaId: goal.areaId, goalId: goal.id, ...years };
+  }
+  const area = input.collectionAreaId
+    ? await prisma.collectionArea.findFirst({
+        where: { id: input.collectionAreaId, collectionId },
+        select: { id: true },
+      })
+    : null;
+  if (!area) throw new Error("Area not found in this collection.");
+  return { collectionAreaId: area.id, goalId: null, yearFrom: null, yearTo: null };
+}
+
 /**
- * Create an album on an area, seeded from a template.
+ * Create an album on a collecting goal — or, with none, on an area — seeded from a template.
  *
  * `templateId` **copies** that template's values (#308's rule) and is then forgotten; null seeds
  * `DEFAULT_ALBUM_PRESET`, which is the geometry of the collector's own AlbumEasy sources rather than
  * a page size somebody made up (#766).
  *
  * The album's entries are gathered immediately, because an album with no entries is indistinguishable
- * from one whose area holds nothing, and the difference matters on the very first screen.
+ * from one whose source holds nothing, and the difference matters on the very first screen.
  */
 export async function createAlbum(
   ownerId: string,
   collectionId: string,
   input: AlbumInput,
   templateId: string | null,
-  /** Whether the first gathering takes specialised checklists too (#1617). */
+  /** Whether the first gathering takes specialised checklists too (#1617). Read only for an album
+   *  with no goal: a goal counts by the kinds stored on it (#3261). */
   includeSpecialised = false
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const area = await prisma.collectionArea.findFirst({
-    where: { id: input.collectionAreaId, collectionId },
-    select: { id: true },
-  });
-  if (!area) throw new Error("Area not found in this collection.");
+  const source = await resolveNewAlbumSource(collectionId, input);
 
   let preset: AlbumRenderPreset = DEFAULT_ALBUM_PRESET;
   if (templateId) {
@@ -289,7 +378,7 @@ export async function createAlbum(
     const created = await prisma.album.create({
       data: {
         collectionId,
-        collectionAreaId: input.collectionAreaId,
+        ...source,
         name: input.name,
         language: normalizeLanguage(input.language) ?? input.language,
         ...preset,
@@ -305,29 +394,97 @@ export async function createAlbum(
   return albumId;
 }
 
-/** Rename an album or change the language it is printed in.
+/** Rename an album, change the language it is printed in, or — for an album on a goal — its own
+ *  years inside the goal (#3261).
  *
  *  A language change re-plans every live page — headings are longer in some languages and longer
  *  headings wrap (#755) — and leaves printed pages in the language they were printed in, where #778
- *  reports the divergence like any other. No rule of its own. */
+ *  reports the divergence like any other. No rule of its own.
+ *
+ *  **Changing the years moves no entry**: gathering is the collector's own press of the button, and
+ *  an entry the new years leave out stays, marked *outside the goal*. Years handed in for an album
+ *  with no goal are not stored — there is no goal for them to narrow. */
 export async function updateAlbum(
   ownerId: string,
   albumId: string,
-  input: Pick<AlbumInput, "name" | "language">
+  input: Pick<AlbumInput, "name" | "language" | "yearFrom" | "yearTo">
 ): Promise<void> {
   const collectionId = await resolveAlbumCollection(albumId);
   await assertCollectionOwner(ownerId, collectionId);
+  const album = await prisma.album.findUnique({ where: { id: albumId }, select: { goalId: true } });
+  const years =
+    album?.goalId && (input.yearFrom !== undefined || input.yearTo !== undefined)
+      ? normalizeAlbumYears(input.yearFrom ?? null, input.yearTo ?? null)
+      : {};
   try {
     await prisma.album.update({
       where: { id: albumId },
       data: {
         name: input.name,
         language: normalizeLanguage(input.language) ?? input.language,
+        ...years,
       },
     });
   } catch (err) {
     rethrowNameClash(err, input.name);
   }
+}
+
+/**
+ * The album's own choice of checklist kinds (#3261): null follows the goal — its kinds, or a line's
+ * where the line states its own — otherwise at least one kind. Like the years, it moves no entry:
+ * what the choice leaves out stays, marked *outside the goal*, and what it adds waits for *Gather
+ * new checklists*. Refused for an album with no goal, which gathers by the per-browser switch.
+ */
+export async function setAlbumChecklistKinds(
+  ownerId: string,
+  albumId: string,
+  kinds: readonly string[] | null
+): Promise<void> {
+  const collectionId = await resolveAlbumCollection(albumId);
+  await assertCollectionOwner(ownerId, collectionId);
+  const album = await prisma.album.findUnique({ where: { id: albumId }, select: { goalId: true } });
+  if (!album?.goalId) {
+    throw new AlbumGoalError("Only an album made from a collecting goal has a checklist choice of its own.");
+  }
+  const chosen = kinds === null ? null : normalizeChecklistKinds(kinds);
+  await prisma.album.update({
+    where: { id: albumId },
+    data: {
+      countStandard: chosen === null ? null : chosen.includes("standard"),
+      countSpecialised: chosen === null ? null : chosen.includes("specialised"),
+    },
+  });
+}
+
+/**
+ * **Link** an album still gathering from its area to a collecting goal that covers that area (#3261)
+ * — the collector's own act, one album at a time: nothing links an album for him, not a migration
+ * and not a read (the owner, 2026-12-15).
+ *
+ * Linking sets the goal, with no years and no checklist choice of the album's own, **keeps the
+ * area**, and gathers what the goal names and the album lacks. Additive, as gathering always is: no
+ * entry is removed or moved, so no printed card changes, and *Printed cards* reports what the new
+ * checklists move, as it does for any gathered one. An entry the goal does not cover stays, marked
+ * *outside the goal*.
+ *
+ * Returns how many entries were added.
+ */
+export async function linkAlbumToGoal(ownerId: string, albumId: string, goalId: string): Promise<number> {
+  const album = await prisma.album.findUnique({ where: { id: albumId }, select: ALBUM_SOURCE_SELECT });
+  if (!album) throw new Error("Album not found.");
+  await assertCollectionOwner(ownerId, album.collectionId);
+  if (album.goalId !== null) {
+    throw new AlbumGoalError("This album already takes its contents from a collecting goal.");
+  }
+  const covers = await goalCoversAlbumArea(album.collectionId, goalId, album.collectionAreaId);
+  if (covers === null) throw new AlbumGoalError("Collecting goal not found in this collection.");
+  if (!covers) throw new AlbumGoalError("That goal does not cover this album's area.");
+  await prisma.album.update({
+    where: { id: albumId },
+    data: { goalId, yearFrom: null, yearTo: null, countStandard: null, countSpecialised: null },
+  });
+  return gatherAlbumEntries(ownerId, albumId);
 }
 
 /**
@@ -611,47 +768,39 @@ export async function getAlbumEntries(
 }
 
 /**
- * Gather the checklists of the album's area subtree that are not in it yet, appending them in
- * catalog order.
+ * Gather the checklists the album's source names that are not in it yet, appending them in catalog
+ * order.
  *
- * **Additive.** Nothing is removed: an entry the collector added by hand, or one whose issue has
- * since moved out of the area, is a decision about a card and not a stale row. The one thing that
- * removes an entry is deleting the checklist, which the database cascades.
+ * **The source is the album's collecting goal** (#3261): a checklist naming at least one stamp of
+ * the goal, inside the album's years, of a kind the album counts — a checklist spanning issues
+ * included (`album-goal.ts`, `album-goal-rules.ts`). **With no goal it is the album's area**, every
+ * album's rule before that: the checklists whose issue lies in the area's subtree. There a checklist
+ * with **no issue** (`issueId` null — one that spans issues) has no area and cannot be gathered at
+ * all; the screen states it rather than leaving it to be discovered.
  *
- * A checklist with **no issue** (`issueId` null — one that spans issues) has no area and cannot be
- * gathered at all. That is the only exception in the whole model, and the screen states it rather
- * than leaving it to be discovered.
+ * **Additive.** Nothing is removed: an entry the collector added by hand, or one the source has
+ * since stopped naming, is a decision about a card and not a stale row. The one thing that removes
+ * an entry is deleting the checklist, which the database cascades.
  *
  * Returns how many entries were added, so a refresh can say so.
  */
 export async function gatherAlbumEntries(
   ownerId: string,
   albumId: string,
-  /** Whether specialised checklists are gathered too (#1617). Off, only the standard ones are: the
-   *  switch decides what is offered, and an album gathering every colour-variant checklist of its
-   *  area is the clutter it exists to keep out. */
+  /** Whether specialised checklists are gathered too (#1617) — **read only for an album with no
+   *  goal**. Off, only the standard ones are: the switch decides what is offered, and an album
+   *  gathering every colour-variant checklist of its area is the clutter it exists to keep out. An
+   *  album on a goal counts by the kinds stored on the goal, its lines and the album. */
   includeSpecialised = false
 ): Promise<number> {
   const album = await prisma.album.findUnique({
     where: { id: albumId },
-    select: { collectionId: true, collectionAreaId: true },
+    select: ALBUM_SOURCE_SELECT,
   });
   if (!album) throw new Error("Album not found.");
   await assertCollectionOwner(ownerId, album.collectionId);
 
-  const areaIds = await areaSubtreeIds(album.collectionId, album.collectionAreaId);
-  const candidates = await prisma.checklist.findMany({
-    where: {
-      collectionId: album.collectionId,
-      issue: { collectionAreaId: { in: areaIds } },
-      ...shownChecklistWhere(includeSpecialised),
-    },
-    select: {
-      id: true,
-      sortOrder: true,
-      issue: { select: { year: true, primaryCatalogSortKey: true } },
-    },
-  });
+  const candidates = await albumCandidates(album, includeSpecialised);
 
   const existing = new Set(
     (
@@ -686,6 +835,42 @@ export async function gatherAlbumEntries(
     skipDuplicates: true,
   });
   return missing.length;
+}
+
+/**
+ * Where an album's contents come from and what that leaves to do (#3261): its goal, how many
+ * checklists *Gather new checklists* would add, and the entries the goal no longer names.
+ * `includeSpecialised` is the per-browser switch, read only for an album with no goal.
+ */
+export async function getAlbumGathering(
+  ownerId: string,
+  albumId: string,
+  includeSpecialised = false
+): Promise<AlbumGathering | null> {
+  const collectionId = await resolveAlbumCollection(albumId);
+  await assertCollectionOwner(ownerId, collectionId);
+  return readAlbumGathering(albumId, includeSpecialised);
+}
+
+/** The collection's collecting goals as *New album* offers them (#3261), in the goals' own order. */
+export async function getAlbumGoalChoices(
+  ownerId: string,
+  collectionId: string
+): Promise<AlbumGoalChoice[]> {
+  await assertCollectionOwner(ownerId, collectionId);
+  return listAlbumGoalChoices(collectionId);
+}
+
+/** How many checklists a new album on a goal would gather under these years (#3261) — counted
+ *  before the album exists, by the rule that will gather them. */
+export async function countAlbumGoalChecklists(
+  ownerId: string,
+  collectionId: string,
+  goalId: string,
+  years: { yearFrom: number | null; yearTo: number | null }
+): Promise<number> {
+  await assertCollectionOwner(ownerId, collectionId);
+  return countGoalAlbumChecklists(collectionId, goalId, normalizeAlbumYears(years.yearFrom, years.yearTo));
 }
 
 /** Add one checklist by hand — the only way a checklist that spans issues can get into an album. */

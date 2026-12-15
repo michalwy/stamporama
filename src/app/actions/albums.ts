@@ -30,10 +30,13 @@ import {
   type AlbumFreeElementInput,
   clearAlbumBoxAdjustments,
   clearAlbumEntryStampOrder,
+  countAlbumGoalChecklists,
   createAlbum,
   deleteAlbum,
   deleteAlbumTextBlock,
   gatherAlbumEntries,
+  linkAlbumToGoal,
+  setAlbumChecklistKinds,
   dismissAlbumNameSuggestion,
   getAlbum,
   getAlbumEntries,
@@ -87,6 +90,8 @@ import {
   AlbumPrintError,
 } from "@/lib/album-printing";
 import { albumPlanContext } from "@/lib/album-plan";
+import { AlbumGoalError, albumChoiceKinds, isAlbumKindChoice } from "@/lib/album-goal-rules";
+import { GoalScopeError, parseScopeYears } from "@/lib/collecting-goal-scope-rules";
 import { asAlbumPrintMode } from "@/lib/album-print-mode";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 
@@ -126,6 +131,10 @@ function toErrorState(
   if (err instanceof AlbumPrintError) return { status: "error", message: err.message };
   // A mode a checklist spanning issues cannot take (#1509).
   if (err instanceof AlbumPrintModeError) return { status: "error", message: err.message };
+  // A goal, years or a checklist choice an album cannot take (#3261).
+  if (err instanceof AlbumGoalError || err instanceof GoalScopeError) {
+    return { status: "error", message: err.message };
+  }
   return { status: "error", message: fallback };
 }
 
@@ -133,11 +142,17 @@ function readAlbumForm(formData: FormData) {
   const str = (key: string) => ((formData.get(key) as string | null) ?? "").trim();
   return {
     name: str("name"),
+    goalId: str("goalId") || null,
     collectionAreaId: str("collectionAreaId"),
+    /** The album's years as typed, or null when the form has no such field. */
+    years: formData.has("years") ? str("years") : null,
     language: str("language"),
     templateId: str("templateId") || null,
   };
 }
+
+const ALBUM_YEARS_HELP =
+  "Years are a year (1928), a span (1918-1926) or an open span (1927-, -1918); leave them empty for all the goal's years.";
 
 export async function createAlbumAction(
   collectionId: string,
@@ -146,13 +161,19 @@ export async function createAlbumAction(
   const session = await getSession();
   const input = readAlbumForm(formData);
   if (!input.name) return { status: "error", message: "Name is required." };
-  if (!input.collectionAreaId) return { status: "error", message: "An area is required." };
+  if (!input.goalId && !input.collectionAreaId) {
+    return { status: "error", message: "Choose a collecting goal, or an area for an album without one." };
+  }
   if (!input.language) return { status: "error", message: "A language is required." };
+  const years = input.goalId ? parseScopeYears(input.years ?? "") : { yearFrom: null, yearTo: null };
+  if (!years) return { status: "error", message: ALBUM_YEARS_HELP };
   try {
     await createAlbum(
       session.user.id,
       collectionId,
-      { name: input.name, collectionAreaId: input.collectionAreaId, language: input.language },
+      input.goalId
+        ? { name: input.name, language: input.language, goalId: input.goalId, ...years }
+        : { name: input.name, language: input.language, collectionAreaId: input.collectionAreaId },
       input.templateId,
       await readIncludeSpecialised(collectionId)
     );
@@ -170,14 +191,71 @@ export async function updateAlbumAction(
   const input = readAlbumForm(formData);
   if (!input.name) return { status: "error", message: "Name is required." };
   if (!input.language) return { status: "error", message: "A language is required." };
+  // Only an album on a goal has the field; without it the years are left as they are.
+  const years = input.years === null ? {} : parseScopeYears(input.years);
+  if (!years) return { status: "error", message: ALBUM_YEARS_HELP };
   try {
     await updateAlbum(session.user.id, albumId, {
       name: input.name,
       language: input.language,
+      ...years,
     });
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to save the album. Please try again.");
+  }
+}
+
+/** What *New album* says a goal would give it (#3261): the checklists it would gather under the
+ *  years typed, or why those years cannot be read. Counted by the rule that gathers. */
+export async function countAlbumGoalChecklistsAction(
+  collectionId: string,
+  goalId: string,
+  yearsText: string
+): Promise<{ status: "counted"; count: number } | { status: "error"; message: string }> {
+  const session = await getSession();
+  const years = parseScopeYears(yearsText);
+  if (!years) return { status: "error", message: ALBUM_YEARS_HELP };
+  try {
+    const count = await countAlbumGoalChecklists(session.user.id, collectionId, goalId, years);
+    return { status: "counted", count };
+  } catch (err) {
+    return toErrorState(err, "Could not count the goal's checklists.");
+  }
+}
+
+/**
+ * Link an album still gathering from its area to a goal covering that area (#3261) — the
+ * collector's own press, per album. It only adds: the checklists the goal names and the album lacks.
+ */
+export async function linkAlbumToGoalAction(albumId: string, goalId: string): Promise<AlbumActionState> {
+  const session = await getSession();
+  try {
+    const added = await linkAlbumToGoal(session.user.id, albumId, goalId);
+    return {
+      status: "success",
+      message:
+        added === 0
+          ? "Linked. The goal names no checklist this album lacks."
+          : `Linked. ${added === 1 ? "One checklist" : `${added} checklists`} of the goal added.`,
+    };
+  } catch (err) {
+    return toErrorState(err, "Failed to link the album. Please try again.");
+  }
+}
+
+/** The album's own choice of checklist kinds, or *as the goal* (#3261). Moves no entry. */
+export async function setAlbumChecklistKindsAction(
+  albumId: string,
+  choice: string
+): Promise<AlbumActionState> {
+  const session = await getSession();
+  if (!isAlbumKindChoice(choice)) return { status: "error", message: "Unknown checklist choice." };
+  try {
+    await setAlbumChecklistKinds(session.user.id, albumId, albumChoiceKinds(choice));
+    return { status: "success" };
+  } catch (err) {
+    return toErrorState(err, "Failed to save the checklist choice. Please try again.");
   }
 }
 
@@ -382,11 +460,12 @@ export async function deleteAlbumAction(albumId: string): Promise<AlbumActionSta
   }
 }
 
-/** Pick up checklists that have appeared in the area since the album was made. Additive: nothing an
- *  entry says is removed, because an entry is a decision about a card. */
+/** Pick up checklists the album's goal — or, with none, its area — names since the album was made.
+ *  Additive: nothing an entry says is removed, because an entry is a decision about a card. */
 export async function gatherAlbumEntriesAction(
   albumId: string,
-  /** The album's collection, whose specialised-checklists switch decides what is gathered (#1617). */
+  /** The album's collection, whose specialised-checklists switch decides what an album with no goal
+   *  gathers (#1617); an album on a goal counts by the kinds stored (#3261). */
   collectionId: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
@@ -400,7 +479,7 @@ export async function gatherAlbumEntriesAction(
       status: "success",
       message:
         added === 0
-          ? "No new checklists in this area."
+          ? "No new checklists to gather."
           : added === 1
             ? "One checklist added."
             : `${added} checklists added.`,

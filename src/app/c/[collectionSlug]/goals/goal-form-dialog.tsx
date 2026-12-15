@@ -1050,8 +1050,8 @@ export function GoalDeleteDialog({
       message={
         <>
           Delete the goal <strong>{goalName}</strong> with its scope lines and certificate requirements?
-          No stamp or copy changes. To keep the goal and only silence it, pause it instead. This cannot be
-          undone.
+          No stamp or copy changes. An album made from this goal keeps every entry and gathers from its
+          area again. To keep the goal and only silence it, pause it instead. This cannot be undone.
         </>
       }
       actionLabel="Delete"

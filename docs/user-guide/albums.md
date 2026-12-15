@@ -2,10 +2,14 @@
 
 **Collection → Albums** is where you plan pages to print, mount and file.
 
-An album covers one **area**, gathers that area's [checklists](collections.md#checklists) in catalog
-order, and lays them onto sheets. Every slot on a checklist gets a box, whether or not you own a
+An album takes its contents from a [collecting goal](collecting-goals.md) — or, where you have none
+for it, from one **area** — gathers the [checklists](collections.md#checklists) that belong to it in
+catalog order, and lays them onto sheets. Every slot on a checklist gets a box, whether or not you own a
 copy — so a page is a want list until it is full, and the box is already the right size when the
 stamp arrives.
+
+The list shows each album with its **Contents**: *Goal Poland to 1939 · 1918–1926* for an album on a
+goal, with its own years where it has them, or *Area Poland* for one gathering from an area.
 
 The parts that decide how a page *looks* — page size, spacing, fonts, hawid clearances, the four
 texts — are an [album template](collections.md#album-templates) in Settings, alongside your
@@ -13,17 +17,26 @@ texts — are an [album template](collections.md#album-templates) in Settings, a
 
 ## Making an album
 
-**+ New album** asks for four things:
+**+ New album** asks for:
 
 - **Name** — printed at the top of every page, and available to a footer. It is **suggested from
-  the area you pick, spelled in the album's language**, and keeps following both until you type a
+  the area you pick — or, with a goal, from the area the goal's lines share — spelled in the album's
+  language**, and keeps following both until you type a
   name of your own; from that moment it is yours and changing the area or the language never touches
   it again. The suggestion is the area's *own* name — an area you only use for grouping is suggested
   under its own name, not its parent's, because that is the branch you chose. Where you have written
   a [title name translation](platforms.md#title-names-per-language) for the album's language, that is
   the spelling you get; where you have not, the area's plain name. The language is never added to the name — an album
   printed in Polish is called *Rzesza Niemiecka*, not *Deutsches Reich (polski)*.
-- **Area** — entries are gathered from it and everything under it. Pick it from the same
+- **Collecting goal** — what the album is made of. Under the choice the dialog says what the goal
+  covers, line by line, which kinds of checklists it counts and **how many checklists the album would
+  gather**. The last choice, *No goal — gather from one area*, makes an album the way every album
+  was made before goals; a collection with no goals is asked for an area straight away.
+- **Years in this album** (optional, with a goal) — a span inside the goal, written as on a goal's
+  line: `1918-1926`, `1927-`, `-1918`, or one year. It **only narrows** the goal, and it is what
+  turns one goal into several volumes: *Poland 1918–1926* and *Poland 1927–1939* are two albums on
+  one goal. The count under the goal follows what you type.
+- **Area** (with no goal) — entries are gathered from it and everything under it. Pick it from the same
   searchable, collapsible area tree the rest of the app uses; any area will do, including one
   you only use for grouping, since the album reads the whole branch below it.
 - **Language** — see below; it is more than the words.
@@ -33,6 +46,50 @@ texts — are an [album template](collections.md#album-templates) in Settings, a
   defaults.
 
 The album gathers its entries straight away.
+
+An album on a goal still stands on one area — the one all of the goal's lines share (*Poland* for a
+goal of *Second Republic*, *Postage Due* and *Port Gdańsk*). That area suggests the name and gives a
+[sheet's range](#sheets) its prefix. A goal with no line of its own cannot have an album: there is
+nothing to make one of.
+
+**⋮ → Rename, change language or years** changes an album's years later. Changing them moves
+nothing: see [Entries](#entries).
+
+### What an album on a goal gathers
+
+A checklist is gathered when it **names at least one stamp of the goal** — a stamp inside one of the
+goal's lines and in none of its *Except* lines — that is also **inside the album's years**, and the
+checklist is of a **kind that counts**: the kinds the goal counts, or a line's own where the line
+says otherwise, unless the album [states its own](#entries).
+
+- The checklist is then gathered and printed **whole**, also when only some of its stamps are the
+  goal's. A card is laid out for a checklist; the goal chooses checklists, it does not cut them.
+- A checklist that **spans several issues** is gathered like any other, since it is asked which
+  stamps it names, not which area it lies in.
+- The years are read from each **stamp's own year**, as on a goal's line. A stamp with no year is
+  inside an album that names no years and outside one that names any.
+- The *Show specialised checklists* switch is **not read**: what an album on a goal gathers is stored
+  with the goal and the album, so it is the same in every browser.
+- A goal's formats (singles, blocks, sheets) change nothing here: a page's boxes are the checklist's.
+
+### Linking an album you already have to a goal
+
+An album made before goals — or made with *No goal* — goes on gathering from its area exactly as it
+did, and nothing links it for you. Where one of your goals covers the album's area (a line on that
+area or on one above it), the list offers it beside the album: *Goal Poland to 1939 covers it ·
+**Link***.
+
+**Link** asks first, then sets the goal on the album, with no years of its own, and gathers the
+goal's checklists the album does not hold yet. It **only adds**: no entry is removed or moved, the
+album stays on its area, and **no printed card changes**. Entries the goal does not name stay in the
+album, marked *outside the goal*. There is no way to unlink again short of deleting the goal.
+
+### Deleting a goal, or an area, an album stands on
+
+- **Deleting a goal** unlinks its albums. Each keeps every entry and every printed card, and gathers
+  from its area again. **Pausing** a goal changes nothing about an album.
+- **An area an album stands on cannot be deleted**: Areas refuses and names the albums. Delete the
+  album first — deliberately, because the album is the record of what is in your binder.
 
 ### When the area gets a name in the album's language later
 
@@ -211,7 +268,8 @@ back.
 
 An album opens across the whole window, in three layers.
 
-**The header** names the album and holds what you do to all of it: **Page editor** (the main one),
+**The header** names the album — and, for an album on a goal, the goal (a link to its page) and the
+album's own years — and holds what you do to all of it: **Page editor** (the main one),
 **Download PDF** with its *print at 100 %* reminder beside it, **Mark printed…**, **Cutting list** and
 **Page template…**.
 
@@ -246,13 +304,26 @@ The **Entries** tab lists the checklists in the order the album prints them. Dra
 order — across chapters too; a checklist dragged among another year's starts a chapter of its own
 there, exactly as the pages would print it.
 
-- **Gather new checklists** picks up checklists that have appeared in the area since you last looked.
+- **Gather new checklists** picks up the checklists the album's goal names — or, with no goal, the
+  ones that have appeared in its area — since you last looked, and the button says how many are
+  waiting: *Gather new checklists (3)*.
   It only ever *adds*: an entry you put there by hand, or one whose issue has since moved elsewhere,
   stays where you put it. To take one out, use **Remove from album** — the checklist itself is
   untouched, you are only saying it is not in this binder.
-- A checklist that **spans several issues** has no area, so it cannot be gathered. Add one of those
-  from the [Checklists](collections.md#checklists-that-span-several-issues) screen: **⋮ → Add to
-  album…** on its row.
+- **Checklists**, on an album with a goal, chooses which kinds the album gathers: **As the goal**
+  (the goal's kinds, or a line's own), **Standard**, **Specialised** or **Standard and
+  specialised**. Any choice but the first is this album's own and replaces the goal's for it. An
+  album with no goal has the *Show specialised checklists* switch here instead.
+- **outside the goal** marks an entry the album would not gather today: the goal lost the line it
+  came from, the album's years or its checklist choice changed, or you added the entry by hand. It
+  **stays in the album and prints** until you press **Remove** beside the mark — nothing is ever
+  taken out for you, because a card in your binder may already carry it. Changing the goal, the
+  years or the choice therefore never moves an entry: it changes what is waiting to be gathered and
+  what is marked.
+- A checklist that **spans several issues** has no area, so an album with no goal cannot gather it.
+  Add one of those from the [Checklists](collections.md#checklists-that-span-several-issues) screen:
+  **⋮ → Add to album…** on its row. An album on a goal gathers it itself where it names a stamp of
+  the goal.
 - **Own order** on a row means this album prints that checklist's stamps in an order of its own
   rather than the one set on the checklist. **Follow the checklist's order** puts it back. A row
   following the checklist follows it whichever way the checklist gets its order — its own, or the

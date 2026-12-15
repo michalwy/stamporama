@@ -1539,6 +1539,21 @@ model Album {
   // The prefix above is the deliberate contrast: it is taken from this column precisely because a
   // footer names the binder rather than the stamps on the sheet.
   collectionAreaId String
+  // The collecting goal the album takes its contents from (#3261), or null — an album that gathers
+  // from `collectionAreaId`'s subtree, as every album did before and as one whose goal was deleted
+  // does again (`SetNull`: it keeps every entry). Never set by a migration or on read: the collector
+  // links an existing album by hand.
+  goalId           String?
+  // The album's own span of years inside the goal (#3261), so one goal can fill several binders.
+  // Either end may be open; both null is every year of the goal. It only narrows the goal, and is
+  // read only while `goalId` is set.
+  yearFrom         Int?
+  yearTo           Int?
+  // The album's own choice of checklist kinds (#3261): both null is *as the goal* — the goal's
+  // kinds, or the line's where a line states its own — otherwise both stated, at least one on
+  // (CHECK). Read only while `goalId` is set.
+  countStandard    Boolean?
+  countSpecialised Boolean?
   name             String
   // The area's translated name this album was offered and turned down (#1311). An album named after
   // its area in the default language is offered the area's name in the album's language once one
@@ -1639,7 +1654,11 @@ model Album {
   updatedAt DateTime @updatedAt
 
   collection     Collection     @relation(fields: [collectionId], references: [id], onDelete: Cascade)
-  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+  // `NoAction` since #3261 (it was `Cascade`): deleting an area an album is on is refused, instead
+  // of deleting the album and the record of its printed cards with it. Not `Restrict`, so a whole
+  // collection — which cascades to its albums and its areas in one statement — still deletes.
+  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: NoAction)
+  goal           CollectingGoal? @relation(fields: [goalId], references: [id], onDelete: SetNull)
   entries        AlbumEntry[]
   printedPages   AlbumPrintedPage[]
   textBlocks     AlbumTextBlock[]
@@ -1650,6 +1669,7 @@ model Album {
   @@unique([collectionId, name])
   @@index([collectionId])
   @@index([collectionAreaId])
+  @@index([goalId])
   @@map("album")
 }
 
@@ -3718,7 +3738,9 @@ model CollectionArea {
   collectionAreaCatalogs CollectionAreaCatalog[]
   collectionAreaVendors  CollectionAreaVendor[]
   issues                 Issue[]
-  /** Albums anchored on this area (#767) — entries are gathered from its subtree. */
+  /** Albums made on this area (#767): one with no goal gathers from its subtree, and every album
+   *  takes its name suggestion and page-range prefix from it. An area an album is on cannot be
+   *  deleted (#3261). */
   albums                 Album[]
   formatFactors          StampFormatFactor[]
   platformCategoryLessons PlatformCategoryLesson[]
@@ -8642,6 +8664,8 @@ model CollectingGoal {
   certSteps  CollectingGoalCertStep[]
   formatRows CollectingGoalFormatRow[]
   formats    CollectingGoalFormat[]
+  /** The albums that take their contents from this goal (#3261); deleting the goal unlinks them. */
+  albums     Album[]
 
   @@unique([collectionId, name])
   @@index([collectionId, sortOrder])

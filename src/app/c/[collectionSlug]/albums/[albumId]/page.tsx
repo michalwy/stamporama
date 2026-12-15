@@ -6,6 +6,8 @@ import { getCollectionBySlug } from "@/lib/collections";
 import { albumPlanContext, albumPlanOverview, planAlbumFrom } from "@/lib/album-plan";
 import { getAlbumPrintedReport } from "@/lib/album-printing";
 import { albumSheetSummaries } from "@/lib/album-editor";
+import { getAlbumGathering } from "@/lib/albums";
+import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 import { AlbumScreen } from "./album-screen";
 
 export const metadata = { title: "Album" };
@@ -33,10 +35,16 @@ export default async function AlbumDetailPage({ params }: AlbumPageProps) {
   // The comparison against paper (#778). A second read, and it has to be: it plans each printed card
   // again on its own, from its own entries, which is not something the album's plan produces — the
   // live plan steps over a printed sheet rather than laying it out.
-  const [printedReport, sheets] = await Promise.all([
+  //
+  // Where the album's contents come from (#3261) is a third: its goal, how many checklists *Gather
+  // new checklists* would add, and the entries the goal no longer names. The per-browser switch is
+  // read for an album with no goal only.
+  const [printedReport, sheets, gathering] = await Promise.all([
     getAlbumPrintedReport(session.user.id, albumId),
     albumSheetSummaries(context, plan),
+    getAlbumGathering(session.user.id, albumId, await readIncludeSpecialised(collection.id)),
   ]);
+  if (!gathering) notFound();
 
   return (
     <AlbumScreen
@@ -47,6 +55,7 @@ export default async function AlbumDetailPage({ params }: AlbumPageProps) {
       sheets={sheets}
       printedReport={printedReport}
       nameSuggestion={plan.nameSuggestion}
+      gathering={gathering}
     />
   );
 }
