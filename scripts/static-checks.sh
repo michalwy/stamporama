@@ -45,6 +45,15 @@ if ! scripts/ensure-prisma-client.sh; then
   exit 1
 fi
 
+# The built MCP views, for the same reason and in the same place (#3237): `src/generated/mcp-views.ts`
+# is read by the typecheck and by the build, which run together below. `pnpm build` carries the same
+# step as a pre-script; having run here it finds the module already as it would write it and leaves
+# it alone, which is what makes that pre-script safe beside a running `tsc`.
+if ! pnpm exec tsx scripts/build-mcp-views.ts; then
+  echo "::error title=views::building the MCP views failed"
+  exit 1
+fi
+
 # `next typegen` writes `.next/types/` and `next-env.d.ts`. Doing it here, alone, means the build
 # below finds `next-env.d.ts` already correct and leaves it alone — Next rewrites that file only
 # when its content would change.

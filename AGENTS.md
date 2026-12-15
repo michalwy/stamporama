@@ -121,6 +121,7 @@ changed: read it only when changing one of them.
 | Photos, binary assets, background jobs, retention | [`storage-and-jobs.md`](docs/agents/storage-and-jobs.md) |
 | The `extension/` package, Colnect matcher, marketplace marks | [`extension.md`](docs/agents/extension.md) · [history](docs/agents/extension-history.md) |
 | `/api/v1`, the operation registry, OpenAPI, the MCP wrapper | [`agent-api.md`](docs/agents/agent-api.md) · [history](docs/agents/agent-api-history.md) |
+| MCP views (MCP Apps): `mcp-views/`, the view build, view-only tools, pictures for a view | [`mcp-views.md`](docs/agents/mcp-views.md) |
 | Colnect list sync: mappings, snapshots, the discrepancy report | [`colnect-list-sync.md`](docs/agents/colnect-list-sync.md) |
 | Allegro: API access, sync worklist, profiles, publishing | [`allegro.md`](docs/agents/allegro.md) |
 | Delcampe: platform marker, profiles, Easy Uploader | [`delcampe.md`](docs/agents/delcampe.md) |

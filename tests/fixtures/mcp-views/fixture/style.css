@@ -1,0 +1,45 @@
+/* The fixture's own rules, after the shared base — which is what a real view's style sheet does. */
+
+main {
+  padding: 12px 16px;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+#status {
+  margin: 0 0 8px;
+  color: var(--view-text-muted);
+}
+
+#lines {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+#lines li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: var(--view-border-width) solid var(--view-border);
+}
+
+#lines img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border-radius: var(--view-radius-small);
+  background: var(--view-surface);
+}
+
+button {
+  padding: 6px 12px;
+  border: var(--view-border-width) solid var(--view-border);
+  border-radius: var(--view-radius);
+  background: var(--view-surface);
+  cursor: pointer;
+}

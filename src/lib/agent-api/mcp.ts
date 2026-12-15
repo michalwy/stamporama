@@ -71,7 +71,36 @@
 // exactly that reason, and 2026-07-28 keeps it there — so for a modern client this is the
 // specification's own split, and it stays a deviation only towards a client still on 2025-06-18.
 // ADR-0090 §5 carries both halves.
+//
+// ## Views (#3237, ADR-0091)
+//
+// **MCP Apps** — the official extension `io.modelcontextprotocol/ui` — lets a tool's result be drawn
+// by a small page of this server's, in a sandboxed frame beside the answer. Three things here serve
+// it, and all three are the registry's and the caller's again, never a second list:
+//
+// - **The views** arrive as an argument (`McpDispatchOptions.views`) and are offered as `ui://`
+//   resources through the SDK's `resources/list` and `resources/read`. With no view handed in, the
+//   server declares no `resources` capability and answers neither method — it still *offers tools
+//   only*, to the letter.
+// - **A tool that has to do with a view says so in `_meta.ui`**, generated from the operation's
+//   `view` declaration: the view its result is drawn in, and who may call it. Its result carries
+//   `structuredContent` for the view beside the text every other reader gets.
+// - **A view-only tool is offered only to a request that declares the extension.** To any other it
+//   does not exist: it is in no list and a call to it is an unknown tool. That is what keeps a host
+//   that draws no views — a terminal — from handing its model a tool that answers pictures as text.
+//
+// The helpers of `@modelcontextprotocol/ext-apps/server` are used where they fit: the resource is
+// registered with `registerAppResource`, and the names of the extension, the MIME type and the
+// metadata key are its constants. `registerAppTool` does not fit — the tools here are generated and
+// served by the two low-level handlers below — so `toolViewMeta` writes the same `_meta` it would,
+// and a unit test holds the two together.
 
+import {
+  RESOURCE_MIME_TYPE,
+  RESOURCE_URI_META_KEY,
+  getUiCapability,
+  registerAppResource,
+} from "@modelcontextprotocol/ext-apps/server";
 import {
   McpServer,
   ProtocolError,
@@ -88,7 +117,16 @@ import type { McpCollection, McpReach } from "./mcp-reach";
 import { parameterSchema, validateOperations } from "./openapi";
 import { parseParameters } from "./params";
 import type { ScopedOperation } from "./scope";
-import { ImageAnswer, type Operation, type OperationContext, type ParameterSpec } from "./types";
+import {
+  ImageAnswer,
+  ViewAnswer,
+  isViewOnly,
+  type Operation,
+  type OperationContext,
+  type OperationView,
+  type ParameterSpec,
+} from "./types";
+import { validateViews, type McpView } from "./views";
 
 /**
  * **The newest MCP revision this endpoint answers, pinned deliberately.**
@@ -172,7 +210,8 @@ export const MCP_META = {
 } as const;
 
 /**
- * The caching hints 2026-07-28 requires on `server/discover` and `tools/list`.
+ * The caching hints 2026-07-28 requires on `server/discover` and `tools/list` — and on the resource
+ * methods, where views are offered (#3237): a view is compiled in as the tool list is.
  *
  * **`private`, for the reason `/api/v1/openapi.json` requires a token** (`agent-api.md`, *The
  * document*): the tool list carries no collection data, but it is the list of things a valid token
@@ -249,6 +288,12 @@ export const JSON_RPC = {
  * It is the SDK's status for whatever the SDK answered. `refusedRevision` is set only on the
  * unsupported-revision refusal, so the route can log it — that log line is the staleness alarm
  * (ADR-0090 §4).
+ *
+ * `viewUseWithoutExtension` is the second thing the route logs (#3237, ADR-0091): a request that did
+ * **not** declare the MCP Apps extension read a view, or called a tool only views may call. It names
+ * what was asked for. Nothing is refused because of it that would not be anyway — it is there
+ * because a host that draws views without saying so is offered no view-only tool, and the pictures
+ * in its views stay empty for a reason nobody could otherwise see.
  */
 export type McpOutcome =
   | {
@@ -256,6 +301,7 @@ export type McpOutcome =
       readonly status: number;
       readonly body: JsonRpcResponse;
       readonly refusedRevision?: string;
+      readonly viewUseWithoutExtension?: string;
     }
   | { readonly kind: "accepted" };
 
@@ -277,6 +323,8 @@ export interface McpTool {
   readonly description: string;
   readonly inputSchema: Record<string, unknown>;
   readonly annotations?: Record<string, unknown>;
+  /** MCP Apps' `_meta.ui`, on a tool that has to do with a view (#3237). See `toolViewMeta`. */
+  readonly _meta?: Record<string, unknown>;
 }
 
 export interface McpDispatchOptions {
@@ -300,6 +348,14 @@ export interface McpDispatchOptions {
    * would be a second thing to keep right.
    */
   readonly assertScope: (operation: ScopedOperation) => void;
+  /**
+   * The views this endpoint offers as `ui://` resources (#3237, ADR-0091). Passed in, as the
+   * operations are, so the built documents stay out of this module and a test can serve its own.
+   *
+   * **Left out or empty, nothing about resources is declared or answered**: no `resources`
+   * capability, and `resources/list` is an unknown method.
+   */
+  readonly views?: readonly McpView[];
 }
 
 // ── Which collection a call acts on (#2728) ──────────────────────────────────
@@ -461,7 +517,57 @@ export function operationTool(operation: Operation): McpTool {
     // A hint rather than a permission: what a token may do is `scope`, checked in one place
     // (#707). This tells a client which tools are safe to offer without confirmation.
     annotations: { readOnlyHint: !operation.writes },
+    ...(operation.view !== undefined ? { _meta: toolViewMeta(operation.view) } : {}),
   };
+}
+
+/**
+ * A tool's `_meta` for MCP Apps, from the operation's `view` declaration (#3237).
+ *
+ * `ui.resourceUri` is the view a host draws the result in and `ui.visibility` who may call the tool,
+ * both in the extension's own words. **The flat `ui/resourceUri` key is written beside the nested
+ * one**: it is the spelling the extension started with, hosts that predate the nested form read only
+ * it, and the extension's own `registerAppTool` still writes both. A unit test compares this with
+ * what that helper writes, so a bump of the library that changes the metadata fails there.
+ *
+ * It is on the tool for every client and in both eras. A host that does not know the extension
+ * ignores a `_meta` key it does not read, which is what `_meta` is for.
+ */
+export function toolViewMeta(view: OperationView): Record<string, unknown> {
+  const ui = {
+    ...(view.resourceUri !== undefined ? { resourceUri: view.resourceUri } : {}),
+    ...(view.visibility !== undefined ? { visibility: [...view.visibility] } : {}),
+  };
+  return view.resourceUri !== undefined ? { ui, [RESOURCE_URI_META_KEY]: view.resourceUri } : { ui };
+}
+
+/**
+ * Whether a request declares the MCP Apps extension: its client capabilities list the extension
+ * with the view MIME type among those it draws (#3237).
+ *
+ * **Read from the request itself, so only a 2026-07-28 request can declare it.** That revision
+ * carries the client's capabilities in every request's `_meta`. The older ones state them once, in
+ * `initialize`, and this endpoint keeps nothing between two requests (ADR-0090) — so a `tools/list`
+ * of the handshake era arrives saying nothing, and is offered no view-only tool. Claude's own
+ * client speaks 2026-07-28 to this endpoint (#1222); ADR-0091 has what it would take to serve an
+ * older host and why that is not built.
+ */
+export function declaresViewSupport(message: unknown): boolean {
+  if (!isRecord(message) || !isRecord(message.params)) return false;
+  const meta = message.params._meta;
+  if (!isRecord(meta)) return false;
+  const capabilities = meta[MCP_META.clientCapabilities];
+  if (!isRecord(capabilities)) return false;
+  const declared: unknown = getUiCapability(capabilities)?.mimeTypes;
+  return Array.isArray(declared) && declared.includes(RESOURCE_MIME_TYPE);
+}
+
+/** The operations a request is offered: all of them, or all but the view-only ones (#3237). */
+export function operationsOffered(
+  operations: readonly Operation[],
+  viewSupport: boolean
+): readonly Operation[] {
+  return viewSupport ? operations : operations.filter((operation) => !isViewOnly(operation));
 }
 
 /**
@@ -538,8 +644,23 @@ function splitArguments(
   return { path, query, body };
 }
 
-/** A tool result carrying the answer. Text, because the registry declares no output schema. */
-function toolResult(value: unknown): Record<string, unknown> {
+/**
+ * A tool result carrying the answer. Text, because the registry declares no output schema.
+ *
+ * **A tool with a view answers `structuredContent` as well** (#3237): the data its view draws, which
+ * a host hands to the view and keeps out of the model's context. The text stays, for the model and
+ * for a host that draws nothing. A `ViewAnswer` says both halves itself; a plain object answered by
+ * a tool that declares a view is its own structured content — re-read from the text, so the two
+ * cannot differ by something `JSON.stringify` drops or rewrites. Anything else has no structured
+ * form: MCP requires an object there, and a bare list or a string is not one.
+ */
+function toolResult(value: unknown, operation?: Operation): Record<string, unknown> {
+  if (value instanceof ViewAnswer) {
+    return {
+      content: [{ type: "text", text: value.text }],
+      structuredContent: JSON.parse(JSON.stringify(value.data)) as Record<string, unknown>,
+    };
+  }
   if (value instanceof ImageAnswer) {
     return {
       content: [
@@ -551,7 +672,12 @@ function toolResult(value: unknown): Record<string, unknown> {
       ],
     };
   }
-  return { content: [{ type: "text", text: JSON.stringify(value) }] };
+  const text = JSON.stringify(value);
+  if (operation?.view !== undefined) {
+    const structured: unknown = text === undefined ? undefined : JSON.parse(text);
+    if (isRecord(structured)) return { content: [{ type: "text", text }], structuredContent: structured };
+  }
+  return { content: [{ type: "text", text }] };
 }
 
 /**
@@ -625,7 +751,7 @@ export async function callOperationTool(
       query: raw.query,
       body: operation.method === "GET" ? undefined : raw.body,
     });
-    return toolResult(await operation.handler(context, params));
+    return toolResult(await operation.handler(context, params), operation);
   } catch (error) {
     if (isApiError(error)) return toolError(error.toBody(), error.message);
     throw error;
@@ -704,6 +830,8 @@ export function readRequestId(message: unknown): JsonRpcId {
 //    A client that connects and calls today still does.
 // 6. *A defect in a handler* is never relayed. The SDK would answer with the error's own message.
 // 7. *An unknown method* is named in the refusal, with what the server does offer.
+// 8. *Which tools a request is offered* (#3237): the view-only ones go only to a request that
+//    declares the MCP Apps extension, decided before the SDK builds anything from the list.
 
 /** Says nothing: every refusal the SDK reports is a client's fault, and a defect is rethrown below. */
 const SILENT_SDK_LOGGER: SdkLogger = { debug() {}, warn() {} };
@@ -729,23 +857,49 @@ const UNNAMED_CLIENT = { name: "unnamed-client", version: "0" } as const;
  * `OPERATIONS` as JSON Schema and their arguments are validated by `parseParameters`, the REST
  * surface's own parser, whose refusals carry #706's accepted values. Registering each tool a second
  * way would make two validators that have to agree. It is still an `McpServer` rather than a bare
- * `Server`, so the pieces that sit beside tools (resources, for one) can be registered on it later.
+ * `Server`, because the pieces that sit beside tools are registered on it: the views, below.
  *
  * `defects` collects whatever a handler threw that was not meant for the client — see `guarded`.
  */
 function buildServer(options: McpDispatchOptions, defects: unknown[]): McpServer {
+  const views = options.views ?? [];
   const product = new McpServer(
     { name: MCP_SERVER_NAME, version: options.appVersion },
     {
       // `listChanged: false` is the honest declaration: the tool list is generated from a registry
-      // compiled into the build, so it cannot change while a session is open.
-      capabilities: { tools: { listChanged: false } },
+      // compiled into the build, so it cannot change while a session is open. The views are compiled
+      // in the same way — and with none there is no `resources` capability to declare at all.
+      capabilities: {
+        tools: { listChanged: false },
+        ...(views.length > 0 ? { resources: { listChanged: false } } : {}),
+      },
       instructions: MCP_INSTRUCTIONS,
       supportedProtocolVersions: [...SUPPORTED_MCP_PROTOCOL_VERSIONS],
-      cacheHints: { "server/discover": MCP_CACHE_HINTS, "tools/list": MCP_CACHE_HINTS },
+      cacheHints: {
+        "server/discover": MCP_CACHE_HINTS,
+        "tools/list": MCP_CACHE_HINTS,
+        ...(views.length > 0
+          ? {
+              "resources/list": MCP_CACHE_HINTS,
+              "resources/templates/list": MCP_CACHE_HINTS,
+              "resources/read": MCP_CACHE_HINTS,
+            }
+          : {}),
+      },
       logger: SILENT_SDK_LOGGER,
     }
   );
+  // **The views, as `ui://` resources** (#3237). Each is one whole HTML document, so there is no
+  // paging and nothing to subscribe to. What the view asks of the host's sandbox goes on the listing
+  // and on the content, which is where a host reads it first. The SDK answers `resources/list`,
+  // `resources/read` and an empty `resources/templates/list`; an address that is not in the list is
+  // its *resource not found*.
+  for (const view of views) {
+    const meta = view.sandbox !== undefined ? { _meta: { ui: view.sandbox } } : {};
+    registerAppResource(product, view.name, view.uri, { description: view.description, ...meta }, () => ({
+      contents: [{ uri: view.uri, mimeType: RESOURCE_MIME_TYPE, text: view.html, ...meta }],
+    }));
+  }
   // Every tool, in one page. The registry is a compiled-in array of a size a person maintains, so
   // paging it would be machinery with nothing behind it — and a client that receives no
   // `nextCursor` knows it has the whole list.
@@ -930,10 +1084,35 @@ function tolerated(message: Record<string, unknown>, legacy: boolean): Record<st
  * names the method and what there is instead, which is what a person reading a client's log needs.
  * `revision` is the modern revision the request was served under, or `null` for a legacy one.
  */
-function unknownMethodMessage(method: string, revision: string | null): string {
+function unknownMethodMessage(method: string, revision: string | null, views: boolean): string {
+  if (views) {
+    return revision === null
+      ? `This server does not implement "${method}". It offers tools and the views that go with them: initialize, tools/list, tools/call, resources/list, resources/read and ping.`
+      : `This server does not implement "${method}" in MCP revision ${revision}. It offers server/discover, tools/list, tools/call, resources/list and resources/read.`;
+  }
   return revision === null
     ? `This server does not implement "${method}". It offers tools only: initialize, tools/list, tools/call and ping.`
     : `This server does not implement "${method}" in MCP revision ${revision}. It offers server/discover, tools/list and tools/call.`;
+}
+
+/**
+ * What a request that did not declare the MCP Apps extension asked of a view, if it asked anything
+ * (#3237): the address of a view it read, or the name of a view-only tool it called. See
+ * `McpOutcome.viewUseWithoutExtension`.
+ */
+function viewUseOf(message: Record<string, unknown>, options: McpDispatchOptions): string | undefined {
+  const params = isRecord(message.params) ? message.params : {};
+  if (message.method === "resources/read" && typeof params.uri === "string") {
+    const uri = params.uri;
+    return (options.views ?? []).some((view) => view.uri === uri) ? uri : undefined;
+  }
+  if (message.method === "tools/call" && typeof params.name === "string") {
+    const name = params.name;
+    return options.operations.some((operation) => operation.name === name && isViewOnly(operation))
+      ? name
+      : undefined;
+  }
+  return undefined;
 }
 
 /** The SDK's answer as a JSON-RPC response, or `null` when it is not one. */
@@ -1013,22 +1192,37 @@ export async function handleMcpMessage(
   // The revision a modern request is served under. An absent header with a modern body is refused
   // by the SDK before this is ever put in a sentence.
   const revision = legacy ? null : (declared ?? MCP_PROTOCOL_VERSION);
+  const offersViews = (options.views ?? []).length > 0;
 
   if (!legacy && method === SUBSCRIPTIONS_LISTEN_METHOD && readId(message) !== undefined) {
     return refuse(
       404,
       readRequestId(message),
       JSON_RPC.methodNotFound,
-      unknownMethodMessage(method, revision)
+      unknownMethodMessage(method, revision, offersViews)
     );
   }
+
+  // A view nobody declared, or a tool naming one, is a mistake in the build and not in the request:
+  // it throws here, for the route to log, rather than being served half-right (#3237).
+  validateViews(options.operations, options.views ?? []);
+  // **View-only tools exist only for a request that declares the MCP Apps extension** — in the list
+  // and in a call alike, so a tool a client was never shown is not one it can run. Only a modern
+  // request can declare it: `declaresViewSupport` says why.
+  const viewSupport = !legacy && declaresViewSupport(message);
+  const offered: McpDispatchOptions = {
+    ...options,
+    operations: operationsOffered(options.operations, viewSupport),
+  };
+  const viewUse = viewSupport ? undefined : viewUseOf(message, options);
+  const noted = viewUse === undefined ? {} : { viewUseWithoutExtension: viewUse };
 
   const defects: unknown[] = [];
   const reported: unknown[] = [];
   const served = tolerated(message, legacy);
   const answer = legacy
-    ? await serveLegacy(request, served, options, defects, reported)
-    : await serveModern(request, served, options, defects, reported);
+    ? await serveLegacy(request, served, offered, defects, reported)
+    : await serveModern(request, served, offered, defects, reported);
 
   if (defects.length > 0) throw defects[0];
 
@@ -1049,7 +1243,10 @@ export async function handleMcpMessage(
     return {
       kind: "response",
       status: answer.status,
-      body: { ...body, error: { ...body.error, message: unknownMethodMessage(method, revision) } },
+      body: {
+        ...body,
+        error: { ...body.error, message: unknownMethodMessage(method, revision, offersViews) },
+      },
     };
   }
   // The SDK refuses a revision too, when a request names one in its body that the header check above
@@ -1059,7 +1256,7 @@ export async function handleMcpMessage(
   if (requested !== undefined && !isSupportedProtocolVersion(requested)) {
     return { kind: "response", status: answer.status, body, refusedRevision: requested };
   }
-  return { kind: "response", status: answer.status, body };
+  return { kind: "response", status: answer.status, body, ...noted };
 }
 
 /** The revision an SDK answer says it refused, when the answer is that refusal. */

@@ -40,7 +40,9 @@
         "!pnpm",
         "!@google-cloud/storage",
         "!@modelcontextprotocol/server",
-        "!@modelcontextprotocol/core"
+        "!@modelcontextprotocol/core",
+        "!@modelcontextprotocol/client",
+        "!@modelcontextprotocol/ext-apps"
       ],
       "groupName": "weekly dependency batch",
       "automerge": true
@@ -122,9 +124,15 @@
       "automerge": false
     },
     {
-      "description": "NEVER ALONE — the MCP SDK (ADR-0090 §7, #3235). /api/mcp is served through @modelcontextprotocol/server, so what a connected assistant is told — a refusal's code and wording, a result field, a default, which protocol revisions exist — is decided inside this library, and a release can change it without one line of this repository changing. tests/unit/agent-api-mcp.test.ts pins what ADR-0090 §5 and §6 list (the revisions served, the tool schemas untouched, nothing offered beyond tools, no event stream, no relayed defect); the changelog is what covers the rest, so somebody reads it before a bump merges. @modelcontextprotocol/core is the server package's exactly-pinned companion and arrives only through it today; it is named so that the rule is already correct if it is ever depended on directly, as @tanstack/react-table is above.",
+      "description": "NEVER ALONE — the MCP SDK (ADR-0090 §7, #3235). /api/mcp is served through @modelcontextprotocol/server, so what a connected assistant is told — a refusal's code and wording, a result field, a default, which protocol revisions exist — is decided inside this library, and a release can change it without one line of this repository changing. tests/unit/agent-api-mcp.test.ts pins what ADR-0090 §5 and §6 list (the revisions served, the tool schemas untouched, nothing offered beyond tools and the views handed to it, no event stream, no relayed defect); the changelog is what covers the rest, so somebody reads it before a bump merges. @modelcontextprotocol/core is the server package's exactly-pinned companion and arrives only through it today; it is named so that the rule is already correct if it is ever depended on directly, as @tanstack/react-table is above. @modelcontextprotocol/client is a third package of the same release line and is here since #3237 (ADR-0091 §7): it is a build-time dependency, the view-side library's peer, and its protocol code is bundled into every built MCP view — so it moves with the server in one pull request, never on its own.",
       "groupName": "MCP SDK",
-      "matchDepNames": ["@modelcontextprotocol/server", "@modelcontextprotocol/core"],
+      "matchDepNames": ["@modelcontextprotocol/server", "@modelcontextprotocol/core", "@modelcontextprotocol/client"],
+      "automerge": false
+    },
+    {
+      "description": "NEVER ALONE — the MCP Apps library (ADR-0091 §7, #3237). @modelcontextprotocol/ext-apps is two things at once. Its view-side half is bundled into every view /api/mcp serves and runs in a frame inside the collector's chat: how a view meets its host, what it sends, and what a call it makes looks like are decided inside this library. Its server half names what a host reads off a tool and a resource — the extension's id, the view MIME type, the _meta keys. No required check draws a view in a host, so a release that changes either goes green on all five checks and reaches the chat. tests/unit/agent-api-mcp-views.test.ts compares the tool metadata written here with what the library's own registerAppTool writes, and tests/unit/mcp-view-build.test.ts lists every address the bundled library carries as text and holds the bundle's size; the changelog is what covers the rest, so somebody reads it before a bump merges. A group of its own rather than a member of the MCP SDK group above because it is released on its own line, by another repository.",
+      "groupName": "MCP Apps library",
+      "matchDepNames": ["@modelcontextprotocol/ext-apps"],
       "automerge": false
     },
 

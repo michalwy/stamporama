@@ -1,0 +1,119 @@
+/*
+ * What every view starts from (#3237): the host's own look, where the host says what it is.
+ *
+ * A host hands a view its colours, type and corner radii as CSS variables (`applyHostContext` in
+ * `host.ts` sets them on the root), in the names MCP Apps fixes. Each is read here with a value of
+ * our own behind it, because a host may send some, all or none. Our own values follow the theme the
+ * host declared (`data-theme`, written by the same function), or the system's when it declared
+ * nothing.
+ *
+ * A view adds its own rules after this file and uses the `--view-*` names below, never a colour
+ * written out: that is what keeps it legible in a theme nobody here has seen.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  --fallback-background: #ffffff;
+  --fallback-surface: #f5f4f0;
+  --fallback-text: #1f1e1d;
+  --fallback-text-muted: #5e5d59;
+  --fallback-border: #d9d7cf;
+  --fallback-danger: #a8281f;
+  --fallback-success: #256b3b;
+  --fallback-warning: #8a5a00;
+  --fallback-ring: #2f6fde;
+
+  --view-background: var(--color-background-primary, var(--fallback-background));
+  --view-surface: var(--color-background-secondary, var(--fallback-surface));
+  --view-text: var(--color-text-primary, var(--fallback-text));
+  --view-text-muted: var(--color-text-secondary, var(--fallback-text-muted));
+  --view-border: var(--color-border-primary, var(--fallback-border));
+  --view-danger: var(--color-text-danger, var(--fallback-danger));
+  --view-success: var(--color-text-success, var(--fallback-success));
+  --view-warning: var(--color-text-warning, var(--fallback-warning));
+  --view-ring: var(--color-ring-primary, var(--fallback-ring));
+
+  --view-font: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  --view-font-mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  --view-text-size: var(--font-text-md-size, 0.9375rem);
+  --view-text-small: var(--font-text-sm-size, 0.8125rem);
+  --view-line-height: var(--font-text-md-line-height, 1.45);
+
+  --view-radius: var(--border-radius-md, 8px);
+  --view-radius-small: var(--border-radius-sm, 4px);
+  --view-border-width: var(--border-width-regular, 1px);
+
+  --view-inset-top: 0px;
+  --view-inset-right: 0px;
+  --view-inset-bottom: 0px;
+  --view-inset-left: 0px;
+}
+
+/* Dark, when the system is and the host has not said light. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --fallback-background: #1f1e1d;
+    --fallback-surface: #2b2a27;
+    --fallback-text: #f3f2ee;
+    --fallback-text-muted: #b4b2a9;
+    --fallback-border: #45433e;
+    --fallback-danger: #f0a8a1;
+    --fallback-success: #9fd8ad;
+    --fallback-warning: #e9c46a;
+    --fallback-ring: #8ab4f8;
+  }
+}
+
+/* The theme a host declares wins over the system's. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --fallback-background: #1f1e1d;
+  --fallback-surface: #2b2a27;
+  --fallback-text: #f3f2ee;
+  --fallback-text-muted: #b4b2a9;
+  --fallback-border: #45433e;
+  --fallback-danger: #f0a8a1;
+  --fallback-success: #9fd8ad;
+  --fallback-warning: #e9c46a;
+  --fallback-ring: #8ab4f8;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: var(--view-inset-top) var(--view-inset-right) var(--view-inset-bottom) var(--view-inset-left);
+  background: var(--view-background);
+  color: var(--view-text);
+  font-family: var(--view-font);
+  font-size: var(--view-text-size);
+  line-height: var(--view-line-height);
+  -webkit-text-size-adjust: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--view-ring);
+  outline-offset: 2px;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}

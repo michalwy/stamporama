@@ -109,9 +109,44 @@ export interface Operation {
    * without choosing one (#2728), so its handler must not read `context.collectionId`.
    */
   readonly instance?: true;
+  /**
+   * Set on a tool that has to do with a **view** (#3237, ADR-0091): one whose result a host draws in
+   * a `ui://` resource, one a view calls, or both. See {@link OperationView}.
+   */
+  readonly view?: OperationView;
   readonly parameters: readonly ParameterSpec[];
   readonly result: OperationResult;
   readonly handler: (context: OperationContext, params: ParsedParams) => Promise<unknown>;
+}
+
+/** Who may call a tool on a host that shows views: the model, a view of this server, or both. */
+export type ToolVisibility = "model" | "app";
+
+/**
+ * What an operation declares about **views** (#3237, ADR-0091) — MCP Apps' `_meta.ui` on the tool,
+ * and nothing `/api/v1` reads.
+ *
+ * - `resourceUri` names the view a host draws this tool's result in: a `ui://` resource in the view
+ *   list handed to the MCP wrapper. A tool that views only *call* has none.
+ * - `visibility` says who may call it, in the extension's own words. Left out, it is both — the
+ *   model and any view of this server. **`["app"]` makes it a view-only tool**: an MCP host keeps it
+ *   out of the model's tool list, this server offers it only to a request that declares the MCP Apps
+ *   extension, and it lives in `VIEW_ONLY_OPERATIONS`, never in `OPERATIONS` — so no REST path
+ *   answers for it and it is not in the OpenAPI document.
+ *
+ * **A view never widens what the assistant may do** (the project conversation, 2026-12-15): a call
+ * a view makes is not put to the collector for approval, so a view calls only operations the
+ * assistant already has, and a view-only tool only reads.
+ */
+export interface OperationView {
+  readonly resourceUri?: string;
+  readonly visibility?: readonly ToolVisibility[];
+}
+
+/** Whether an operation is for views alone: the model is not among those who may call it. */
+export function isViewOnly(operation: { readonly view?: OperationView }): boolean {
+  const visibility = operation.view?.visibility;
+  return visibility !== undefined && !visibility.includes("model");
 }
 
 /** One picture of an {@link ImageAnswer}: its bytes, base64, and a short line naming it, when the
@@ -139,5 +174,28 @@ export class ImageAnswer {
 
   toJSON(): Record<string, unknown> {
     return { ...this.caption, pictures: this.pictures };
+  }
+}
+
+/**
+ * An answer **for a view** (#3237): the data the view draws, and the text a host without views — and
+ * the model, on one with them — reads instead.
+ *
+ * MCP carries `text` as the result's text block and `data` as its `structuredContent`, which a host
+ * hands to the view and keeps out of the model's context. `/api/v1` answers `data` as JSON
+ * (`toJSON`), as it answers every other object.
+ *
+ * A tool with a view may also answer a plain object: its JSON is then the text, and the same object
+ * the `structuredContent`. Use this class when the two should differ — a compact table for a reader,
+ * the full rows for the view.
+ */
+export class ViewAnswer {
+  constructor(
+    readonly data: Readonly<Record<string, unknown>>,
+    readonly text: string
+  ) {}
+
+  toJSON(): Record<string, unknown> {
+    return { ...this.data };
   }
 }

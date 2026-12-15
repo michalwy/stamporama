@@ -30,8 +30,8 @@ Renovate pull requests*).
      anything that touches what is sent to or published on a marketplace or external service
      (Allegro, Delcampe, Facebook, Colnect) — the extension's and integrations' clients included.
    - **Everything else** — patch and minor of a never-alone group (framework, TanStack, Prisma,
-     Postgres image, PDF, icons, Markdown, image processing, Node and pnpm toolchain, the MCP SDK)
-     or a batch that did not automerge.
+     Postgres image, PDF, icons, Markdown, image processing, Node and pnpm toolchain, the MCP SDK,
+     the MCP Apps library) or a batch that did not automerge.
 2. **Read the changelog** of every package in it, for every version between the old and the new one
    — Renovate's pull request body links the release notes; follow them to the source when it only
    summarises. Check the reason the group is never-alone (its `description` in `renovate.json`)
@@ -62,6 +62,32 @@ covers those; **a test there that fails on a bump is the finding, not an obstacl
 on one of the SDK's own sentences may be updated with it, and anything else goes into the report. A
 release that adds a protocol revision does not add it to the endpoint: the lists in
 `src/lib/agent-api/mcp.ts` do, in their own issue.
+
+`@modelcontextprotocol/client` is in the same group since #3237: it is the peer of the MCP Apps
+library below and its protocol code is bundled into every view, so it moves with the server package
+in one pull request and is read with it.
+
+## The MCP Apps library, in particular (#3237)
+
+`@modelcontextprotocol/ext-apps` is never-alone because **half of it runs inside the collector's
+chat and no required check draws a view in a host**
+([ADR-0091](../decisions/0091-mcp-apps-views-on-the-mcp-endpoint.md) §7). Read its changelog for
+three things:
+
+- **what a host reads from the server** — the extension id, the resource MIME type, the
+  `_meta.ui` keys on a tool and on a resource, how a client declares support. `mcp.ts` writes a
+  tool's metadata itself and `tests/unit/agent-api-mcp-views.test.ts` compares it with the library's
+  own `registerAppTool`, so a change there fails that case — which is the finding;
+- **what a view does on its host** — the handshake, tool input and result notifications, calling a
+  server tool, host style variables and theming (`mcp-views/shared/host.ts`);
+- **what the bundle carries.** `tests/unit/mcp-view-build.test.ts` has two tripwires: the size of
+  the built fixture view, and the list of address-like strings inside it that are known to be names
+  and nothing a view loads. A bump that trips either is read, not waved through: a size that grew
+  for a reason is a new number in the test, and a new address is allowed only once it is understood
+  to be loaded by nothing.
+
+A new major, or a release that makes a view load anything from outside, is escalated. **Nothing in
+a view was drawn by this review** either; say so in the report when the bump touches the view side.
 
 ## The report
 

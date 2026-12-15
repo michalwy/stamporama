@@ -31,6 +31,9 @@ prisma/*.db
 prisma/*.db-journal
 src/generated/prisma/
 
+# the built MCP views (#3237) — written by scripts/build-mcp-views.ts from mcp-views/
+src/generated/mcp-views.ts
+
 # photo storage data dir (local dev default, #112)
 .data/
 
