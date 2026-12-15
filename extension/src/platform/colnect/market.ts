@@ -11,7 +11,9 @@
 // GET /en/stamps/marketplace/item/<id>/sort/by_price[/page/<n>]   (200 listings a page)
 //   div.sales-list > div._sl-entry                       one listing each
 //     a._sl-title[href=/<lang>/market/sale/<code>]       the sale
-//     span._t-cond[data-tip=condition_20_<grade>]        its condition; a lot has one per item
+//     span._t-cond[data-tip=condition_20_<grade>]        its condition; a lot has one per item, under
+//                                                         "Items in this listing:", and once more in
+//                                                         its div._sl-condition line (#3250)
 //     div._sl-subtitle                                   the seller's own note, often empty
 //     div._sl-price span._tip[data-orig-val]             present when Colnect converted the price
 //       span._sl-price-currency[content=EUR]             the currency it is shown in (the viewer's)
@@ -233,6 +235,10 @@ function readOffer(entry: Element): ColnectMarketOfferRead | { lot: ColnectMarke
   // of them, so it says nothing about what this one stamp is being asked — it is kept apart (#3087),
   // for the offer it may be as a whole.
   if (conditions.length > 1 || /Items in this listing/i.test(text(entry))) {
+    // Its grades are the items' own (#3250): the lot's "Items Condition:" line (`div._sl-condition`,
+    // the line a single listing carries its one condition on) states the condition once more, and
+    // counted as an item it made every lot one item longer than the offer it is.
+    const itemConditions = conditions.filter((c) => !c.closest('[class~="_sl-condition"]'));
     if (!price) return { lot: null };
     const count = Number(/^\s*(\d+)\s+\S+,\s*including/i.exec(text(saleLink))?.[1]);
     return {
@@ -241,7 +247,7 @@ function readOffer(entry: Element): ColnectMarketOfferRead | { lot: ColnectMarke
         ...price,
         seller,
         note: note || null,
-        grades: conditions.map(gradeOf),
+        grades: itemConditions.map(gradeOf),
         count: Number.isInteger(count) && count > 0 ? count : null,
       },
     };
