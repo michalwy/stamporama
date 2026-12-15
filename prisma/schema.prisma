@@ -2520,8 +2520,9 @@ model AiUsage {
   id           String   @id @default(cuid())
   collectionId String
   createdAt    DateTime @default(now())
-  /** `check`, `suggest`, or `escalate` — a tile's second read by Sonnet when the first was unsure
-   * (#3272). */
+  /** `check`, `suggest`, `escalate` (a tile's second read by Sonnet, #3272), or one of the other AI
+   * uses the check constraint lists: `translate`, `message`, `lot`, `catalogue`, `phone`,
+   * `certificate`, `compare` (#3265–#3271). */
   purpose      String
   model        String
   inputTokens      Int
