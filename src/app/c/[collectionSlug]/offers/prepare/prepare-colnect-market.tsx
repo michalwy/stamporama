@@ -2,6 +2,7 @@
 
 import { createPortal } from "react-dom";
 import {
+  colnectHeadlineMarketUrl,
   colnectMarketHeadline,
   colnectMarketHeadlineTotal,
   isNoOffersHeadline,
@@ -185,6 +186,23 @@ export function ColnectPriceCellsEmpty() {
   );
 }
 
+/** A ↗ beside a line's name that opens a Colnect page in a new tab (#3253). */
+function MarketLink({ href, hint }: { href: string; hint: string }) {
+  return (
+    <Tooltip content={hint} align="start">
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={hint.replace(/ in a new tab$/, "")}
+        style={{ ...LINK_BTN, textDecoration: "none", marginLeft: "0.3125rem" }}
+      >
+        ↗
+      </a>
+    </Tooltip>
+  );
+}
+
 /** The per-stamp breakdown (#2859): each stamp's lowest, median and offers in the offer's condition,
  *  and the whole offer's sum under them. A popover, not a layer, as the toolbar menus are. */
 function BreakdownPopup({
@@ -279,18 +297,24 @@ function BreakdownPopup({
               </thead>
               <tbody>
                 {items.flatMap((item) => {
-                  const name = (suffix: string | null) => (
-                    <td
-                      style={{
-                        ...td,
-                        textAlign: "left",
-                        color: "var(--color-text-primary)",
-                      }}
-                    >
-                      {item.label}
-                      {suffix && <span style={MUTED}> · {suffix}</span>}
-                    </td>
-                  );
+                  const name = (suffix: string | null, rowKey: string | null = null) => {
+                    const href = colnectHeadlineMarketUrl(items, item, rowKey);
+                    return (
+                      <td
+                        style={{
+                          ...td,
+                          textAlign: "left",
+                          color: "var(--color-text-primary)",
+                        }}
+                      >
+                        {item.label}
+                        {suffix && <span style={MUTED}> · {suffix}</span>}
+                        {href && (
+                          <MarketLink href={href} hint={`Open Colnect's market for ${item.label} in a new tab`} />
+                        )}
+                      </td>
+                    );
+                  };
                   if (item.unread || item.rows.length === 0) {
                     return [
                       <tr key={item.colnectId}>
@@ -303,7 +327,7 @@ function BreakdownPopup({
                   }
                   return item.rows.map((row) => (
                     <tr key={`${item.colnectId}:${row.key}`}>
-                      {name(item.rows.length > 1 ? (row.colnectGrade ?? row.name) : null)}
+                      {name(item.rows.length > 1 ? (row.colnectGrade ?? row.name) : null, row.key)}
                       {row.count === 0 ? (
                         <>
                           <td style={{ ...td, ...MUTED }}>no offers</td>
@@ -369,26 +393,18 @@ function BreakdownPopup({
                     <td style={{ ...td, textAlign: "left", color: "var(--color-text-primary)" }}>
                       Whole set on Colnect
                       <span style={MUTED}> · {w.kind === "lot" ? "lot" : "listed as one stamp"}</span>
+                      {w.saleCode && (
+                        <MarketLink
+                          href={`https://colnect.com/en/market/sale/${encodeURIComponent(w.saleCode)}`}
+                          hint="Open this listing on Colnect in a new tab"
+                        />
+                      )}
                     </td>
                     <td style={td}>
                       <Figure amount={w.amount} what="whole set" market={market} disabled={disabled} onApply={apply} />
                     </td>
                     <td style={{ ...td, ...MUTED }}>—</td>
-                    <td style={td}>
-                      {w.saleCode && (
-                        <Tooltip content="Open this listing on Colnect in a new tab" align="end">
-                          <a
-                            href={`https://colnect.com/en/market/sale/${encodeURIComponent(w.saleCode)}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label="Open this listing on Colnect"
-                            style={{ ...LINK_BTN, textDecoration: "none" }}
-                          >
-                            ↗
-                          </a>
-                        </Tooltip>
-                      )}
-                    </td>
+                    <td style={td} />
                   </tr>
                 ))}
                 {total && (

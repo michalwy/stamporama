@@ -16,6 +16,7 @@
 // mapping (#404) as it stands — a mapping corrected after a read is honoured without reading again.
 
 import { COLNECT_CONDITIONS } from "./colnect-conditions";
+import { colnectMarketUrl } from "./colnect-link";
 import { setLikeMatches, type SetLikeMatch } from "./colnect-set-words";
 
 // ── 1. The read, as the Assistant sends it ──────────────────────────────────────────────────────────
@@ -1020,6 +1021,24 @@ export function colnectMarketHeadline(view: ColnectMarketView): MarketHeadlineIt
         leftOut: row.leftOut,
       })),
   }));
+}
+
+/**
+ * A stamp's Colnect market search for the popup's per-stamp lines (#3253): the same search the row's
+ * own "Colnect ↗" opens for the first stamp (#2848), in the line's condition — the row's own grade,
+ * else the item's, else any item's of the offer (an unread item is still the same offer in the same
+ * condition). Null where no condition is known: a condition-less search answers another question.
+ */
+export function colnectHeadlineMarketUrl(
+  items: readonly MarketHeadlineItem[],
+  item: MarketHeadlineItem,
+  rowKey: string | null = null
+): string | null {
+  const slugOf = (key: string | null) =>
+    key === null ? null : (COLNECT_CONDITIONS.find((g) => g.value === key)?.marketSlug ?? null);
+  const itemSlug = (it: MarketHeadlineItem) => it.rows.map((r) => slugOf(r.key)).find((s) => s !== null) ?? null;
+  const slug = slugOf(rowKey) ?? itemSlug(item) ?? items.map(itemSlug).find((s) => s !== null) ?? null;
+  return colnectMarketUrl(item.colnectId, slug);
 }
 
 /** A whole offer's Colnect figures (#2848): its items' figures added up, for an offer that is a set. */
