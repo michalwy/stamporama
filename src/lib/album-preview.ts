@@ -112,6 +112,11 @@ function sampleSheetSource(
     id: "album-template-preview",
     collectionId: "album-template-preview",
     collectionAreaId: "album-template-preview",
+    // A sample gathers nothing: it has neither a goal nor an area (#3261).
+    goalId: null,
+    yearFrom: null,
+    yearTo: null,
+    checklistKinds: null,
     name: ALBUM_PREVIEW_ALBUM_NAME,
     // The album's language is the album's, never the template's (#767). A sample has no album, so
     // it has no language either, and every sample copy is resolved in none — which is also why it

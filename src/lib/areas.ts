@@ -626,6 +626,22 @@ export async function deleteCollectionArea(
       "Cannot delete an area that has assigned stamps. Unassign them first."
     );
   }
+  // An area an album is on (#3261). The delete used to cascade to the album and, with it, the
+  // record of its printed cards; it is refused instead, with the albums named. The foreign key
+  // refuses it too (`NO ACTION`) — this is the sentence the collector can act on.
+  const albums = await prisma.album.findMany({
+    where: { collectionAreaId: areaId },
+    orderBy: { name: "asc" },
+    select: { name: true },
+  });
+  if (albums.length > 0) {
+    const names = albums.map((album) => `"${album.name}"`).join(", ");
+    throw new Error(
+      albums.length === 1
+        ? `Cannot delete an area the album ${names} is on. Delete the album first.`
+        : `Cannot delete an area the albums ${names} are on. Delete the albums first.`
+    );
+  }
 
   await prisma.collectionArea.delete({ where: { id: areaId } });
 }

@@ -68,9 +68,11 @@ order goals are listed in. **Add goal** starts a new one.
 - The row's **⋮** has **Edit** (the goal editor, in a window), **Pause** / **Resume** and
   **Delete**.
 - **Pause** keeps the goal and silences it: it says nothing on any other screen until you press
-  **Resume**. Pausing takes effect at once, without Save.
+  **Resume**. Pausing takes effect at once, without Save. An album made from the goal is not
+  affected: it gathers the same whether the goal is paused or not.
 - **Delete** removes the goal with its scope lines and certificate requirements. No stamp or copy
-  changes.
+  changes. An [album](albums.md) made from the goal keeps every entry and every printed card, and
+  gathers from its area again.
 
 ### The goal's page
 
@@ -155,6 +157,21 @@ you save:
   checklist* yet, so the list shows the whole area and years.)
 - **Stamps with no year** — under a line that names years: how many stamps of its area have no year
   and therefore fall outside the line.
+
+## Albums made from a goal
+
+A goal says what you collect, and an [album](albums.md) is where it goes onto paper. **Collection →
+Albums → + New album** asks for a goal and gathers the checklists that name the goal's stamps —
+every line with its own years, less the *Except* lines, by the kinds of checklist the goal and its
+lines count. An album may narrow the goal to **years of its own**, so one goal can fill several
+volumes, and may count **checklist kinds of its own**.
+
+- **Editing the goal never moves an album's entries.** What the goal gains waits behind the album's
+  *Gather new checklists (N)*; what it loses stays in the album, marked *outside the goal*, until
+  you remove it there.
+- An album you made on an area before can be **linked** to a goal that covers that area, from the
+  Albums list. Nothing is linked for you.
+- See [What an album on a goal gathers](albums.md#what-an-album-on-a-goal-gathers).
 
 ## Deleting what a goal names
 

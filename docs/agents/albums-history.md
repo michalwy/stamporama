@@ -666,6 +666,51 @@ chapters. Settled with the collector against a wireframe. What is worth not re-d
   screen's own: `sheets` in the editor's address would be a filter where the PDF reads it as a range.
   Browser Back needed none of this — the view was already the address.
 
+## An album on a collecting goal (#3261)
+
+Albums were built on areas (#767) before collecting goals existed (#3124, ADR-0087). The owner's
+remark of 2026-12-15 — goals are the more natural source, and a goal's page should show its albums
+— became the milestone *Albums by goal*: #3261 (this), #3262 (chapters by area), #3263 (the goal
+page's Albums card), #3264 (the assistant's reads). The analysis weighed three shapes:
+
+- **A — the album names a goal** (built). One nullable column, optional years for volumes, the area
+  kept for the name and the page-range prefix.
+- **B — the album names scope lines.** Rejected: the goal editor replaces a goal's lines on every
+  save (`writeGoalRows`), so a line's id is not an identity an album could hold.
+- **C — derived albums shown on the goal page only.** Rejected: nothing to print from, and the
+  durable object is the album.
+
+What was decided on the way, and why:
+
+- **"Names at least one stamp inside the goal", not "its issue is in a goal area".** A goal is
+  defined over stamps (areas a stamp is linked to, its own issued year), and asking stamps is what
+  lets a checklist spanning issues be gathered at all. The cost is that an issue's checklist with no
+  stamps on it yet is not a candidate — it names nothing the goal could recognise. An album with no
+  goal still gathers by the issue's area, so the two rules differ exactly there, and the integration
+  suite pins both (`Republic 1938 unfilled`).
+- **The album's years read the stamp's `issuedYear`, as a scope line's do** — not `Issue.year`, which
+  is what chapters are grouped by (the sharp edge noted under *The album and its page plan*). One
+  reading of "years" across the goal and the album was worth more than agreeing with the chapter
+  grouping; a stamp with no year is outside every span.
+- **Whole checklists.** The backlog manager's reading, recorded in the issue: a checklist partly
+  inside the goal is gathered whole. Cutting a checklist to the goal would make an album entry
+  something other than a checklist and break ADR-0045 §2's unit.
+- **The album's own kinds replace the goal's and every line's.** The owner's decision was "default
+  to the goal's, changeable per album"; a per-album choice that still deferred to lines would be a
+  third level nobody could predict from the screen.
+- **Only *outside the goal*, no "added by hand" chip.** The mockup drew both. There is no stored fact
+  saying how an entry arrived, and the two cases need the same thing from the collector — look, and
+  remove or leave — so one derived mark covers them. Storing the origin would be a column kept true
+  by every write for the sake of a second label.
+- **`NO ACTION` rather than `RESTRICT`** on `album.collectionAreaId`. `RESTRICT` is checked
+  immediately, row by row, and deleting a collection cascades to its areas and its albums in one
+  statement — the order between them is the database's. `NO ACTION` is checked at the end of the
+  statement, when both are gone. Prisma's `Restrict` would have written `RESTRICT`.
+- **No Unlink.** The issue asks for Link only. Deleting the goal is the one way back, and it is
+  honest about what it does; an Unlink button is a small follow-up if it is ever missed.
+- **Link asks first.** It changes what *Gather* means for the album from then on, so it is a
+  confirm dialog that says what it adds and what it leaves, not a one-click chip.
+
 ## The PDF (#768, ADR-0046)
 
 `src/lib/album-pdf.ts` draws the plan and **decides nothing**. Three kinds of arithmetic and no

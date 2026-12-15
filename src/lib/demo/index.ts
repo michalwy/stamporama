@@ -56,6 +56,9 @@ export async function wipeDemoData(
   await tx.stampPaper.deleteMany({ where: { collectionId } });
   await tx.stampPrinting.deleteMany({ where: { collectionId } });
 
+  // Albums before the areas they are on: that reference is ON DELETE NO ACTION since #3261, where
+  // deleting an area used to take its albums with it.
+  await tx.album.deleteMany({ where: { collectionId } });
   await tx.collectionArea.deleteMany({
     where: { collectionId, parentId: { not: null } },
   });

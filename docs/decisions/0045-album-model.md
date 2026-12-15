@@ -4,7 +4,8 @@
 
 Accepted, implemented in #767. Decision 8 corrects #766 one commit after it landed. Decision 7's
 *a block moves whole* is amended by #1497 for a chapter's first page. Decision 2 is amended by #1509:
-checklists of one issue may print under the issue's heading (see the consequences). The design it applies is #755. The pieces it reads are #763 (stamp
+checklists of one issue may print under the issue's heading (see the consequences), and by #3261: an
+album takes its contents from a collecting goal, and from its area only while it has none. The design it applies is #755. The pieces it reads are #763 (stamp
 size), #764 (stamp order within a checklist), #765 (the hawid box rule) and #766 (the album
 template); the pieces it hands over to are #768 (the PDF, **ADR-0046**), #769 (the page editor, built — see the
 consequences below), #770 (the cutting list) and #778 (printed pages, **ADR-0047**).
@@ -68,6 +69,44 @@ double as a want list.
 One exception, and it is stated on screen rather than left to be discovered: a checklist with no
 issue (`issueId` null — one that spans issues) has no area and therefore cannot be gathered. Those
 are added by hand.
+
+**Amended by #3261: the entries are gathered from a collecting goal** (the owner, 2026-12-15). An
+area says where a stamp was issued; a goal (ADR-0087) says what is collected — *Poland to 1939* is
+three areas with years of their own, less an exception — and that is what a binder is made of. So an
+album names a goal (`Album.goalId`) and gathers **the checklists that name at least one stamp inside
+the goal**: inside one of its lines and no *except* line, inside the album's own optional span of
+years (`yearFrom`, `yearTo`, which only narrow the goal and are what makes one goal several volumes),
+and of a kind that counts — the goal's kinds, a line's own where it states them, or the album's own
+where the album states them (`countStandard`, `countSpecialised`; null is *as the goal*). Three
+things follow from asking a goal rather than an area:
+
+- **A checklist is still gathered and printed whole**, also where only some of its stamps are the
+  goal's. The checklist stays the unit a card is laid out for; a goal chooses checklists, it does not
+  cut them.
+- **A checklist that spans issues is gathered like any other**, because it is asked which stamps it
+  names and no longer which area its issue is in. The exception above stands only for an album with
+  no goal.
+- **The per-browser *Show specialised checklists* switch is not read.** What an album on a goal
+  gathers is stored — on the goal, its lines and the album — so two browsers gather the same.
+
+Gathering stays **additive and the collector's own press of a button**. An entry the album would not
+gather today — the goal lost a line, the album's years or kinds changed, the entry was added by hand
+— is **kept and marked *outside the goal***, never removed: a printed card may carry it, and an
+entry is a decision about a card.
+
+**The area stays, with a narrower job.** `Album.collectionAreaId` remains required: it suggests the
+album's name and gives a page range its prefix (decision 1), and it is what the album gathers from
+while it has no goal — **which is every album that existed before #3261**. No migration and no read
+links an album to a goal; the collector links each one himself (**Link**, offered where a goal has a
+line covering the album's area), and linking only adds the goal's checklists the album lacks, so no
+printed card changes. Deleting a goal unlinks its albums (`ON DELETE SET NULL`) and they gather from
+their area again, every entry kept; pausing a goal changes nothing about an album. A new album on a
+goal is made on the deepest area holding all of the goal's own lines.
+
+**And the area can no longer be deleted from under an album.** The foreign key used to cascade, so
+deleting an area silently deleted its albums and, with them, the record of every printed card —
+the one thing this model exists to keep. It is refused now, with the albums named
+(`deleteCollectionArea`; the key is `NO ACTION`, so deleting a whole collection still takes both).
 
 ### 3. A live page is a derivation and is not stored
 

@@ -20,6 +20,12 @@ milestone *Collecting goals*; add their rules here as they land.
   of wanted stamps to store or to send anywhere.
 - **The per-browser *Show specialised checklists* switch is never read** in this area: a goal counts
   by the kinds stored on it and on its lines.
+- **An album may take its contents from a goal** (#3261; `albums.md`, *An album on a collecting
+  goal*): `Album.goalId`, `SET NULL`. The goal still writes nothing — the album gathers the
+  checklists naming the goal's stamps on the collector's own press — and it reads the scope through
+  the rules here (`resolveGoalScope`, `checklistKindsFor`). **Deleting a goal unlinks its albums**
+  (every entry kept; they gather from their area again — the delete dialog says so) and **pausing
+  one changes nothing about an album**: `album-goal.ts` loads paused goals like any other.
 - **Nothing is derived from `StampCondition.sortOrder` or from the order of certificate statuses.** A
   ranking exists only on a preset and only inside a goal that names it; **no global *best first*
   order of copies is built from presets** (ADR-0087 §10, amending ADR-0032 §2).
