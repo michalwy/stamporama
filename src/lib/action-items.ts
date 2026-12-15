@@ -88,6 +88,7 @@ export type ActionItemGroupId =
   | "offer-listing-to-close"
   | "mail-undelivered"
   | "scan-preparation-failed"
+  | "scan-duplicate-held"
   | "sale-api-review"
   | "sale-buyer-confirmed";
 
@@ -620,20 +621,33 @@ const mailProvider: ActionItemProvider = {
  */
 const scanProvider: ActionItemProvider = {
   async load({ ownerId, collectionId, limit }) {
-    const failed = await failedScanPreparations(ownerId, collectionId, limit);
+    const [failed, held] = await Promise.all([
+      failedScanPreparations(ownerId, collectionId, limit),
+      // A scan held as a lookalike of one already uploaded (#3273): *Upload anyway* or *Discard*.
+      failedScanPreparations(ownerId, collectionId, limit, "held"),
+    ]);
+    const item = (upload: (typeof failed.uploads)[number]) => ({
+      key: upload.id,
+      label: upload.label,
+      detail: upload.detail,
+      at: upload.at?.toISOString() ?? null,
+      href: `purchases/${upload.purchaseId}`,
+    });
     return [
       {
         id: "scan-preparation-failed" as const,
         title: "Card scan could not be prepared",
         severity: "warning" as const,
         count: failed.total,
-        items: failed.uploads.map((upload) => ({
-          key: upload.id,
-          label: upload.label,
-          detail: upload.detail,
-          at: upload.at?.toISOString() ?? null,
-          href: `purchases/${upload.purchaseId}`,
-        })),
+        items: failed.uploads.map(item),
+        href: "purchases",
+      },
+      {
+        id: "scan-duplicate-held" as const,
+        title: "Card scan looks like one already uploaded",
+        severity: "warning" as const,
+        count: held.total,
+        items: held.uploads.map(item),
         href: "purchases",
       },
     ];

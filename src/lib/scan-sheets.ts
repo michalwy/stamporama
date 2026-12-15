@@ -25,6 +25,9 @@ import {
   type ProcessedImage,
 } from "./photos/process";
 import { cutSheet, extractSheetRegion, prepareSheet, type SheetSource } from "./photos/sheet";
+import { computeDHash } from "./photos/dhash";
+import { intakeDocumentRef } from "./purchase-kind";
+import { lookalikeTiles, toStoredHash, fromStoredHash } from "./perceptual-hash";
 import {
   MAX_BATCH_LABEL_LENGTH,
   isBatchLabelTooLong,
@@ -110,6 +113,13 @@ import {
 
 export class ScanAuthError extends Error {}
 export class ScanValidationError extends Error {}
+/** A scan held because it looks like one already uploaded (#3273) — thrown by an upload's `screen`
+ * before anything is stored, and turned into a held upload rather than a failure. */
+export class DuplicateScanError extends Error {
+  constructor(readonly sheetId: string) {
+    super("This scan looks like one already uploaded.");
+  }
+}
 
 /**
  * Where a tile can be. `scan-tiles.ts` is what moves it (#567).
@@ -266,6 +276,10 @@ export async function uploadSheet(
     /** How a back's backs were made (#1555). Absent or null on a back takes the way the collection
      * made its last one; ignored on a front. */
     turnover?: string | null;
+    /** Handed the scan's perceptual hash (#3273) once it is decoded and **before anything is
+     * stored**: the background preparation compares it with the collection's scans here and throws
+     * {@link DuplicateScanError} to hold a scan that looks like one already uploaded. */
+    screen?: (dhash: bigint) => Promise<void>;
   },
   /** Run inside the transaction that creates the sheet (#1567). The background preparation marks
    * its queue row done here, so a restart between the two writes can never prepare the same scan
@@ -334,6 +348,11 @@ export async function uploadSheet(
   // card a second time to learn one bit would buy nothing.
   const kind = await recogniseSheetKind(prepared.view.buffer);
 
+  // The perceptual hash (#3273), from the `view` for the reason the kind is: a downscale does not
+  // move a 9×8 picture, and the original is not decoded twice to learn it.
+  const dhash = await computeDHash(prepared.view.buffer);
+  if (input.screen) await input.screen(dhash);
+
   const id = randomUUID();
   const prefix = sheetPrefix(collectionId, id);
   const storage = getActiveStorage();
@@ -387,6 +406,7 @@ export async function uploadSheet(
           viewWidth: prepared.view.width,
           viewHeight: prepared.view.height,
           sizeBytes: prepared.sizeBytes,
+          dhash: toStoredHash(dhash),
         },
       });
       // The way this back was made is the way the next one is offered (#1555).
@@ -805,15 +825,19 @@ async function commitFrontCut(args: {
     ordered.length
   );
 
-  const rows = ordered.map((box, i) => ({
-    tileId: randomUUID(),
-    photoId: randomUUID(),
-    box,
-    crop: crops[i],
-    position: positions[i],
-    // The box's mark is the tile's (#1550) — given in the editor, or carried through a re-cut.
-    marks: markColumns(boxMark(box, now), "create"),
-  }));
+  const rows = await Promise.all(
+    ordered.map(async (box, i) => ({
+      tileId: randomUUID(),
+      photoId: randomUUID(),
+      box,
+      crop: crops[i],
+      position: positions[i],
+      // The box's mark is the tile's (#1550) — given in the editor, or carried through a re-cut.
+      marks: markColumns(boxMark(box, now), "create"),
+      // The front crop's perceptual hash (#3273), from the very picture the tile is drawn with.
+      frontDhash: await cropHash(crops[i]),
+    }))
+  );
 
   const written = await writeCropBytes(collectionId, rows);
   try {
@@ -832,6 +856,7 @@ async function commitFrontCut(args: {
             frontY: r.box.y,
             frontW: r.box.w,
             frontH: r.box.h,
+            frontDhash: r.frontDhash,
             ...r.marks,
           },
         });
@@ -1113,6 +1138,17 @@ async function settleBatchDone(
       where: { ...scope, batchNo, batchDoneAt: null },
       data: { batchDoneAt: new Date() },
     });
+  }
+}
+
+/** A tile crop's perceptual hash as the column stores it (#3273), or null when the picture cannot
+ * be read — a hint is never worth failing a cut over. */
+async function cropHash(crop: Crops[number]): Promise<bigint | null> {
+  try {
+    return toStoredHash(await computeDHash(crop.full.buffer));
+  } catch (err) {
+    console.error("[scan-sheets] hashing a tile crop failed", err);
+    return null;
   }
 }
 
@@ -2240,6 +2276,7 @@ export async function turnTileSide(
   }
 
   const photoId = randomUUID();
+  const frontDhash = side === "front" ? await cropHash(crop) : undefined;
   const written = await writeCropBytes(tile.collectionId, [{ photoId, crop }]);
   try {
     await prisma.$transaction(async (tx) => {
@@ -2257,7 +2294,8 @@ export async function turnTileSide(
       });
       await tx.scanTile.update({
         where: { id: tileId },
-        data: side === "front" ? { frontTurn: turn } : { backTurn: turn },
+        // A turned front is a different picture, so its hash is taken again (#3273).
+        data: side === "front" ? { frontTurn: turn, frontDhash: frontDhash ?? null } : { backTurn: turn },
       });
     });
   } catch (err) {
@@ -2740,6 +2778,11 @@ export interface ScanTileData {
   id: string;
   position: number;
   state: ScanTileState;
+  /** The positions of the other tiles on this card whose front looks nearly the same (#3273) — a
+   * hint drawn as *looks like tile N*, so the collector can tick them together. Only between tiles
+   * still to be identified (waiting or parked); empty (or absent) on every other tile and when none
+   * is close. */
+  looksLike?: number[];
   frontPhotoId: string | null;
   backPhotoId: string | null;
   frontBox: Box | null;
@@ -2922,6 +2965,15 @@ async function listScanUploadCards(purchaseId: string): Promise<ScanUploadCard[]
         sheetId: true,
         queuedAt: true,
         commitDetectedCut: true,
+        duplicateOf: {
+          select: {
+            purchaseId: true,
+            batchNo: true,
+            label: true,
+            createdAt: true,
+            purchase: { select: { kind: true, purchaseNo: true } },
+          },
+        },
       },
       orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
     }),
@@ -2941,6 +2993,16 @@ async function listScanUploadCards(purchaseId: string): Promise<ScanUploadCard[]
     sheetId: row.sheetId,
     commitDetectedCut: row.commitDetectedCut,
     ahead: ahead.get(row.id) ?? null,
+    duplicateOf: row.duplicateOf
+      ? {
+          purchaseId: row.duplicateOf.purchaseId,
+          documentRef: intakeDocumentRef(row.duplicateOf.purchase),
+          sameOrder: row.duplicateOf.purchaseId === purchaseId,
+          batchNo: row.duplicateOf.batchNo,
+          label: row.duplicateOf.label,
+          uploadedAt: row.duplicateOf.createdAt.toISOString(),
+        }
+      : null,
   }));
 }
 
@@ -3236,6 +3298,7 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
         backH: true,
         frontTurn: true,
         backTurn: true,
+        frontDhash: true,
         markConditionId: true,
         markCertificateStatusId: true,
         markedAt: true,
@@ -3358,12 +3421,26 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
     if (isSheetKind(s.kind) && (data.side === "front" || batch.front == null)) batch.kind = s.kind;
   }
 
+  // Near-identical pieces on one card (#3273), between the tiles still to be identified.
+  const lookalikes = new Map<string, number[]>();
+  const openByBatch = new Map<number, { id: string; position: number; hash: bigint | null }[]>();
+  for (const t of tiles) {
+    if (!isOpenTileState(t.state) || t.frontDhash == null) continue;
+    const list = openByBatch.get(t.batchNo) ?? [];
+    list.push({ id: t.id, position: t.position, hash: fromStoredHash(t.frontDhash) });
+    openByBatch.set(t.batchNo, list);
+  }
+  for (const list of openByBatch.values()) {
+    for (const [id, positions] of lookalikeTiles(list)) lookalikes.set(id, positions);
+  }
+
   for (const t of tiles) {
     const batch = batchOf(t.batchNo);
     batch.tiles.push({
       id: t.id,
       position: t.position,
       state: (t.state as ScanTileState) ?? "unidentified",
+      looksLike: lookalikes.get(t.id) ?? [],
       frontPhotoId: t.photos.find((p) => p.role === "front")?.id ?? null,
       backPhotoId: t.photos.find((p) => p.role === "back")?.id ?? null,
       frontBox: boxOrNull(t.frontX, t.frontY, t.frontW, t.frontH),

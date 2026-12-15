@@ -4,7 +4,9 @@
  * card says, and when the cut editor opens on its own).
  *
  * `uploading` → `queued` → `preparing` → `done` | `failed`, and `uploading` → `interrupted` when the
- * page sending it was closed before its last piece arrived (#1568). Preparing — joining the parts, decoding
+ * page sending it was closed before its last piece arrived (#1568). `preparing` → `duplicate` holds
+ * a front that looks like a scan already uploaded (#3273), until *Upload anyway* queues it again or
+ * it is discarded. Preparing — joining the parts, decoding
  * a ~140 Mpx card and writing the `view` — used to run inside the request that finished the upload,
  * and a large card outlived the proxy in front of the app (Cloudflare's 524 at about 100 s). It runs
  * in the background now, one scan at a time, and the page reads this state instead of waiting.
@@ -17,6 +19,7 @@ export const SCAN_UPLOAD_STATUSES = [
   "done",
   "failed",
   "interrupted",
+  "duplicate",
 ] as const;
 export type ScanUploadStatus = (typeof SCAN_UPLOAD_STATUSES)[number];
 
@@ -46,14 +49,25 @@ export const SWEEPABLE_SCAN_UPLOAD_STATUSES: readonly ScanUploadStatus[] = [
   "uploading",
   "failed",
   "done",
+  // A held lookalike nobody answered (#3273) holds its parts like a failed one, and goes the same way.
+  "duplicate",
 ];
 
 /** Whether the collector may throw this upload away. Not while it is being prepared — the worker
  * holds its files — and not once done, when the card itself is what is deleted. */
 export function canDiscardScanUpload(status: ScanUploadStatus): boolean {
   return (
-    status === "uploading" || status === "queued" || status === "failed" || status === "interrupted"
+    status === "uploading" ||
+    status === "queued" ||
+    status === "failed" ||
+    status === "interrupted" ||
+    status === "duplicate"
   );
+}
+
+/** Only a scan held as a lookalike (#3273) is uploaded anyway. */
+export function canUploadDuplicateAnyway(status: ScanUploadStatus): boolean {
+  return status === "duplicate";
 }
 
 /** Only a failed preparation is retried; its parts are kept for exactly this. */
@@ -62,8 +76,14 @@ export function canRetryScanUpload(status: ScanUploadStatus): boolean {
 }
 
 /** Sent or being sent and not yet a card, failed or closed — what a back sent with its front waits
- * on (#2163) before it is prepared. */
-export const SCAN_UPLOAD_ON_ITS_WAY: readonly ScanUploadStatus[] = ["uploading", "queued", "preparing"];
+ * on (#2163) before it is prepared. A front held as a lookalike (#3273) is still on its way: its
+ * back waits for *Upload anyway* or *Discard* rather than failing for want of a card. */
+export const SCAN_UPLOAD_ON_ITS_WAY: readonly ScanUploadStatus[] = [
+  "uploading",
+  "queued",
+  "preparing",
+  "duplicate",
+];
 
 export function isScanUploadOnItsWay(status: ScanUploadStatus): boolean {
   return SCAN_UPLOAD_ON_ITS_WAY.includes(status);
@@ -79,7 +99,11 @@ export function isScanUploadPending(status: ScanUploadStatus): boolean {
  * itself. */
 export function isScanUploadShown(status: ScanUploadStatus): boolean {
   return (
-    status === "queued" || status === "preparing" || status === "failed" || status === "interrupted"
+    status === "queued" ||
+    status === "preparing" ||
+    status === "failed" ||
+    status === "interrupted" ||
+    status === "duplicate"
   );
 }
 
@@ -98,6 +122,8 @@ export function scanUploadStatusText(status: ScanUploadStatus): string {
       return "Uploading the scan…";
     case "interrupted":
       return "Not uploaded — the page was closed before it was sent";
+    case "duplicate":
+      return "Looks like a scan already uploaded";
   }
 }
 
@@ -159,9 +185,34 @@ export interface ScanUploadCard extends ScanUploadState {
   label: string | null;
   /** Why the preparation failed, while `failed`. */
   error: string | null;
+  /** While `duplicate` (#3273): the scan this one looks like — where it went and when — or null if
+   * that batch has since been deleted. */
+  duplicateOf?: ScanDuplicateOf | null;
   /** How many scans — of any collection on the instance — will be prepared before this one, while
    * it waits its turn; null otherwise. */
   ahead: number | null;
+}
+
+/** The scan already uploaded that a held one looks like (#3273), as its card names it. */
+export interface ScanDuplicateOf {
+  purchaseId: string;
+  /** The order's reference as the app writes it (`P-0012`, an opening balance's own). */
+  documentRef: string;
+  /** Whether that scan is on this same order. */
+  sameOrder: boolean;
+  batchNo: number;
+  label: string | null;
+  /** When that scan was uploaded, as an ISO string. */
+  uploadedAt: string;
+}
+
+/** What a held lookalike's card says about it (#3273): *Looks like batch 3 · Klaser 1 of this
+ * order, uploaded 12 Dec 2026* — the date as the caller formats it. */
+export function duplicateOfText(d: ScanDuplicateOf | null | undefined, uploadedOn: string): string {
+  if (!d) return "It looked like a scan uploaded before, which has since been deleted.";
+  const batch = `batch ${d.batchNo}${d.label ? ` · ${d.label}` : ""}`;
+  const where = d.sameOrder ? "of this order" : `of ${d.documentRef}`;
+  return `Looks like ${batch} ${where}, uploaded ${uploadedOn}.`;
 }
 
 /**

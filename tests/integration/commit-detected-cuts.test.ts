@@ -161,6 +161,9 @@ describe("commit detected cuts (#2164)", () => {
 
   /** Finalize and prepare it, as the worker would. */
   async function prepare(uploadId: string): Promise<UploadedSheet> {
+    // These tests draw the same card again and again into one collection; holding it as a lookalike
+    // of the last one (#3273) is proved in `scan-duplicates.test.ts`, not here.
+    await prisma.scanUpload.updateMany({ where: { id: uploadId }, data: { allowDuplicate: true } });
     await finalizeScanUpload(userId, uploadId);
     assert.equal(await claimNextScanUpload(), uploadId);
     try {

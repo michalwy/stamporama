@@ -156,6 +156,9 @@ describe("chunked card scan upload (#590)", () => {
    * test can never prepare a scan another test left waiting. Failures are recorded as the worker
    * records them, and rethrown. */
   async function prepareNext(expected: string): Promise<UploadedSheet> {
+    // These tests send the same generated card again and again into one collection; holding it as
+    // a lookalike of the last one (#3273) is proved in `scan-duplicates.test.ts`, not here.
+    await prisma.scanUpload.updateMany({ where: { id: expected }, data: { allowDuplicate: true } });
     const claimed = await claimNextScanUpload();
     assert.equal(claimed, expected, "the queue hands out the scan that has waited longest");
     try {

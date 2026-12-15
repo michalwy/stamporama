@@ -65,6 +65,9 @@
 //   - the Facebook post-of-one titles (#2068) — once, at boot: every untitled post holding one offer
 //     takes that offer's title, as a post of one now does when it goes up. The display title is
 //     built in TypeScript, so the same reasoning as the freeze; one query on every later boot.
+//   - the scan perceptual hashes (#3273) — once, at boot, in the background: every scan sheet and
+//     every tile still holding its own front picture that has no hash yet is hashed from its stored
+//     picture, which a SQL migration cannot read. One picture at a time; a few queries on later boots.
 //   - the recorded piece values (#2359) — once, at boot: every value recorded on a piece (#747) moves
 //     onto its amount modifier, so the piece keeps its value now that a method computes it. The method
 //     reads the catalogue in TypeScript, so the same reasoning; one query on every later boot.
@@ -100,6 +103,7 @@ import { startAuctionReminderSweep } from "@/lib/auction-reminder-sweep";
 import { freezeUnfrozenFacebookPosts } from "@/lib/facebook-auctions";
 import { syncFollowingPostTitles } from "@/lib/offers";
 import { convertRecordedPieceValues } from "@/lib/piece-value-conversion";
+import { backfillScanHashes } from "@/lib/scan-hash-backfill";
 
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000; // hourly
 const DELCAMPE_CATEGORY_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily
@@ -155,6 +159,18 @@ export async function start(): Promise<void> {
   } catch (err) {
     console.error("[valuation] moving recorded piece values onto modifiers failed", err);
   }
+
+  // Perceptual hashes for the scans and tiles from before #3273. Not awaited: it reads pictures, and
+  // boot does not wait for that; a duplicate warning or a *looks like* hint is simply absent meanwhile.
+  void backfillScanHashes()
+    .then(({ sheets, tiles, unreadable }) => {
+      if (sheets + tiles + unreadable > 0) {
+        console.log(
+          `[scan-hashes] hashed ${sheets} scan(s) and ${tiles} tile(s); ${unreadable} picture(s) could not be read`
+        );
+      }
+    })
+    .catch((err) => console.error("[scan-hashes] backfilling perceptual hashes failed", err));
 
   // Abandoned staging, both kinds, in one pass on one TTL: a dropped-but-unsaved photo (#112) and a
   // card scan that stopped arriving halfway through (#590) are the same class of thing — bytes the

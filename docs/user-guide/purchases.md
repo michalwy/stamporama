@@ -823,6 +823,17 @@ it once more from what was already uploaded — nothing is sent again — and **
 A scan you leave like that is cleaned up after a while, the same way an upload that never finished
 is, and until then the notification bell lists it under **Card scan could not be prepared**.
 
+**A scan that looks like one you have already uploaded is held, never refused.** Before a new front
+scan becomes a card, the app compares a small fingerprint of the picture with the front scans already
+in the collection — on any order. If it looks like one of them (the same file sent twice, or the
+same card on another order), its card in the **Card scans** section says **Looks like a scan already
+uploaded** and names where that one went — *Looks like batch 3 of Order #12, uploaded 12 Dec 2026*,
+with **Open it** to go and look. **Upload anyway** turns it into a card after all, from what was
+already uploaded, and **Discard** throws it away. Until you choose, the notification bell lists it
+under **Card scan looks like one already uploaded**, and a back sent with it waits. Back scans are
+not compared: a back joins a card that is already there. Nothing is sent anywhere for this — the
+fingerprint is computed by the app itself.
+
 The scan is sent in pieces, which is what makes a card this size possible at all — most self-hosted
 setups sit behind something that refuses a single upload that large, or gives up on one request that
 takes minutes. It also means a hiccup costs you a piece and not the whole card: a dropped request is
@@ -1376,6 +1387,13 @@ the last identification's tags are never filled in.
 - **Identify again** does not ask: the copy's tags are changed in its own dialog.
 
 #### Working through the tiles
+
+**Pieces that look the same are marked.** A tile still to be identified whose front picture is
+nearly the same as another waiting tile on the same card shows **≈** and that tile's number on its
+label row (*≈ 7*, with a + when there are more); its hover and its dialog name them all — *Looks like
+tiles 3 and 7*. It is a hint and nothing more: tick them together on the strip to identify them in
+one go, or ignore it. The comparison is of shapes in grey, so two stamps of one design printed in
+different colours can look alike to it — you decide.
 
 Click a tile. **The picture is the dialog**: the dialog takes the whole browser window, less a narrow
 margin, and the tile fills all of it but the column with the answer beside it — on a large screen the
