@@ -20,10 +20,12 @@ import {
 import {
   countCollectionCopiesOutsideGoals,
   getGoalBoard,
+  getGoalLineBoard,
   getGoalMarks,
   getGoalScopeCounters,
   getIntakeGoalHints,
   type GoalBoardRow,
+  type GoalLineBoardRow,
   type GoalMarks,
   type GoalScopeCounters,
   type IntakeGoalHints,
@@ -272,6 +274,15 @@ export async function getStackGoalBestsAction(
 export async function getGoalBoardAction(collectionId: string): Promise<GoalBoardRow[]> {
   const session = await getSession();
   return getGoalBoard(session.user.id, collectionId);
+}
+
+/** One goal's figures per scope line (#3259), for its page; null when the goal is not this collection's. */
+export async function getGoalLineBoardAction(
+  collectionId: string,
+  goalId: string
+): Promise<GoalLineBoardRow[] | null> {
+  const session = await getSession();
+  return getGoalLineBoard(session.user.id, collectionId, goalId);
 }
 
 /** How many stamps one call of {@link getGoalMarksAction} reads — a page of rows and its variants. */

@@ -18,8 +18,11 @@ import {
   certificateRequirementsLabel,
   checklistKindsLabel,
   goalStandardSummary,
+  scopeLineSummary,
 } from "@/lib/collecting-goal-summaries";
 import { scopeYearsLabel } from "@/lib/collecting-goal-scope-rules";
+import { GOAL_PARAM } from "@/lib/collecting-goal-mark-rules";
+import { COMPLETENESS_LINE_PARAM } from "@/lib/completeness-screen-rules";
 import {
   formatRowName,
   formatRowShortName,
@@ -43,10 +46,10 @@ import { useCollectionCertificateStatuses } from "@/app/c/[collectionSlug]/share
 import { useCollectionConditions } from "@/app/c/[collectionSlug]/shared/use-display-condition";
 import { useCollectionFormats } from "@/app/c/[collectionSlug]/shared/use-display-format";
 import { useCollectingGoals, useConditionPresets } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
-import { GoalFormatProgress, GoalProgressTiles, NoPositionsNote } from "../goal-board-figures";
+import { GoalFormatProgress, GoalLineProgress, GoalProgressTiles, NoPositionsNote } from "../goal-board-figures";
 import { CertificateLadderTable } from "../certificate-ladder-editor";
 import { GoalDeleteDialog, GoalFormDialog } from "../goal-form-dialog";
-import { presetLabel, useGoalBoard, useGoalsRefresh } from "../goals-panel";
+import { presetLabel, useGoalBoard, useGoalLineBoard, useGoalsRefresh } from "../goals-panel";
 
 // A collecting goal's own page (#3170): a row of the Goals list opens it. **It reads** (AGENTS.md:
 // a detail page is not a second editor): *Edit* opens the list's own dialog, *Pause* / *Resume* and
@@ -110,6 +113,7 @@ export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, ar
   const { data: presets } = useConditionPresets(collectionId);
   const { data: statuses } = useCollectionCertificateStatuses(collectionId);
   const { data: board } = useGoalBoard(collectionId);
+  const { data: lineBoard } = useGoalLineBoard(collectionId, goalId);
   const { data: formats } = useCollectionFormats(collectionId);
   const refresh = useGoalsRefresh(collectionId);
   const [dialog, setDialog] = useState<"none" | "edit" | "delete">("none");
@@ -219,6 +223,22 @@ export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, ar
             <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
               <GoalProgressTiles collectionSlug={collectionSlug} goalId={goal.id} row={row} />
               <GoalFormatProgress collectionSlug={collectionSlug} goalId={goal.id} row={row} rowNames={rowNames} />
+              <GoalLineProgress
+                lines={(lineBoard ?? []).flatMap((l) => {
+                  const line = goal.lines.find((x) => x.id === l.lineId);
+                  if (!line) return [];
+                  return [
+                    {
+                      ...l,
+                      name: scopeLineSummary(line, (areaId) => buildAreaPath(areas, areaId) ?? "—"),
+                      href: `/c/${collectionSlug}/completeness?${new URLSearchParams({
+                        [GOAL_PARAM]: goal.id,
+                        [COMPLETENESS_LINE_PARAM]: line.id,
+                      }).toString()}`,
+                    },
+                  ];
+                })}
+              />
             </div>
           )}
         </DetailCard>
