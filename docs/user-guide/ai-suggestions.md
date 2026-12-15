@@ -32,8 +32,9 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
   numbers, names, areas and issues of the stamps of your catalogue its searches find, with the
   names of the checklists they are on, and the issues it browses; a hint, when you type one; and the
   catalogue photos of at most ten stamps. For [translations](#suggesting-translations), the texts
-  to translate, their kind and the language. Nothing about buyers, prices, sales or your copies is
-  sent. Anthropic does not train its models on data sent through the API.
+  to translate, their kind and the language. For a [buyer's message](#buyers-messages) you ask
+  about, the words of the messages only — no names or addresses. Nothing else about buyers, and
+  nothing about prices, sales or your copies, is sent. Anthropic does not train its models on data sent through the API.
 - **Model** — *Claude Haiku 5.5*, about 1.30 USD per 1000 tiles, is the one to start with. *Claude
   Sonnet 5.5*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough.
 - **Second read** — *Ask Sonnet when Haiku is unsure*, **on** to start. When Haiku calls none of its
@@ -176,6 +177,17 @@ What is sent: each text to translate, what kind of text it is (*a stamp's colour
 stamp issue*…) and the language wanted. Nothing about buyers, prices, sales or your copies. Claude
 Haiku 5.5 answers, whatever model you chose for tiles; each request is one row of the month's spend
 and counts against the same monthly limit.
+
+## Buyers' messages
+
+Under a message *From the buyer* in a [conversation log](contacts.md#translating-a-buyers-message-and-drafting-a-reply),
+**✦ Translate** and **✦ Draft reply** translate it into your language and draft a reply in the
+buyer's for you to copy. The app never sends anything to the buyer and stores nothing from these.
+
+What is sent: the words of the messages only — the entry's quote or summary, for a draft the
+earlier messages with that buyer and your line about what to say — and the languages. **Never** the
+buyer's name, full name, e-mail, phone, username or notes, nor anything of the sale. Claude Haiku
+5.5 answers; each press is one row of the month's spend, inside the same limit.
 
 ## When the key stops working
 

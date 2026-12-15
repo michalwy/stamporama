@@ -225,6 +225,25 @@ one's old and new value — so a wrong change can be found and put back in **Edi
 another contact into this one, the *Note* names the contact merged away, what moved and each detail
 this one took.
 
+#### Translating a buyer's message and drafting a reply
+
+With [AI suggestions](ai-suggestions.md#buyers-messages) set up, every entry *From the buyer* has two
+violet buttons under its text:
+
+- **✦ Translate** shows the message in your collection's language, saying which language it was
+  written in.
+- **✦ Draft reply** opens a line for what you want to say — optional, in any language (*thank them,
+  it ships on Monday*) — and **Draft** writes a reply in the buyer's language (the contact's
+  **language**, or the one they wrote in when it is not set), with **Copy** and what it says in your
+  language under it. **Draft again** redrafts it, after you change the line if you like.
+
+**Nothing is sent to the buyer and nothing is saved**: you copy the reply and send it yourself, and
+log it with **Add entry** if you want it in the log. Only the words of the messages go to the AI —
+the entry's quote (the buyer's own words) or else its summary, and for a draft the earlier messages
+to and from this buyer (that sale's, when the entry is about one) and your line. Never the contact's
+name, full name, e-mail, phone, username or notes, nor anything of the sale; notes in the log stay
+out too.
+
 ## Finding a contact
 
 Use the **search box** to filter by name, and the **role chips** to show only contacts of

@@ -70,12 +70,17 @@ A tile read sends the tile's picture; the catalogue's area paths; the numbers, n
 issues of the catalogue stamps its searches find (twenty rows a search) and of the issues it browses
 (forty a browse, #3187), with the names of the checklists each found stamp is on (#3206); the
 collector's own hint for that read, when they typed one (#3206); and the catalogue photos of at most ten stamps (`AI_VIEW_STAMPS_PER_TILE`,
-#3181) — whether the model asked to look at them or a search narrow enough brought them (#3191). **Never** anything about buyers, contacts, prices, sales,
+#3181) — whether the model asked to look at them or a search narrow enough brought them (#3191). **Never** anything about buyers (but see *Buyers* below, #3269), contacts, prices, sales,
 purchases or the collector's copies — not even how many copies of a stamp are held. The settings page says so in one
 line. Anthropic does not train on API data.
 
 A **translation suggestion** (§9, #3268) sends the collection's own texts to translate — each with
 the kind of text it is and the languages wanted — and nothing else.
+
+**Buyers (#3269; owner, 2026-12-15).** "Never anything about buyers" now reads: **buyer message text
+only, on the collector's press, no names or addresses**. Translating a buyer's message or drafting a
+reply (§10) sends the words of the conversation log's messages — and nothing else of the contact or
+the sale.
 
 ### 4. A monthly limit checked before every call, and a ledger it is checked against
 
@@ -197,6 +202,25 @@ a one-request use). The button shows only with a key saved and suggestions on (`
 which does not open the key). Considered and left out: a glossary of the collection's existing
 translations of the same kind — the issue allowed it, but the kinds live in eleven tables and the
 names are short enough that the kind and the philatelic instruction carry the consistency.
+
+### 10. Translating a buyer's message and drafting a reply (#3269; owner, 2026-12-15)
+
+Under an entry *From the buyer* in the conversation log (ADR-0073), **✦ Translate** puts the message
+into the collection's language and **✦ Draft reply** writes a reply in the buyer's language from the
+collector's optional instruction. The owner decided (2026-12-15, recorded in #3269) that the text of
+buyer messages may go to Anthropic, **without names or addresses**; this amends §3. What a request
+carries is built only from the entries' words (`buyer-message-rules.ts`, pure): an entry's `quote`,
+or its `summary` when no quote was kept; for a draft, up to ten earlier entries to and from that
+buyer (that sale's, when the entry has one) — **never a note**, which is the collector's own
+remark — the instruction, normalised to one line with its quotation marks stripped, and two language
+codes: the collection's language and the contact's `language`. Never the contact's name, full name,
+e-mail, phone, Colnect id, notes or Facebook profiles, nor the entry's link or attachments, nor
+anything of the sale; an integration test asserts the request body carries none of them. What the
+message itself says is the message — a name the buyer wrote into it travels with it, as the owner's
+decision allows. Each press is one request (`callStructured`, Haiku 5.5, structured output),
+`purpose = "message"` on the ledger. **Nothing is stored and nothing is sent to the buyer** (#712
+unchanged): the translation is shown under the entry; the draft is shown with *Copy* and what it says
+in the collector's language, and the collector logs it as his own entry if he wants it kept.
 
 ## Consequences
 
