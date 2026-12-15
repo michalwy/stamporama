@@ -6,11 +6,11 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import {
   ConfirmDialog,
   DIALOG_MAX_HEIGHT,
+  DIALOG_MAX_WIDTH,
   DialogActions,
   DialogDestructiveButton,
   DialogSecondaryButton,
   DialogShell,
-  FORM_DIALOG_COLUMNS_WIDTH,
   LabelWithError,
 } from "@/app/dialog-shell";
 import { Icon } from "@/app/icons";
@@ -53,17 +53,25 @@ import { useCollectionFormats } from "@/app/c/[collectionSlug]/shared/use-displa
 // list's `⋮`, its *Add goal* button and the goal page's *Edit* — never from a click on a row, which
 // opens the goal's page (the owner, 2026-12-13).
 //
-// The standard form dialog in two columns (#1931): on the left *what you collect* — the name, the
-// kinds of checklist, the scope lines and the live count of positions; on the right *to what
-// standard* — the condition priorities and the certificate requirements. The height is fixed and the
-// two lists that grow (scope lines, requirements) scroll inside their own boxes, so a goal with many
-// lines never grows the window (the owner's standing UI preference, 2026-12-12).
+// Two columns (#1931): on the left *what you collect* — the name, the kinds of checklist, the scope
+// lines and the live count of positions; on the right *to what standard* — the condition priorities
+// and the certificate requirements. The height is fixed and the two lists that grow (scope lines,
+// requirements) scroll inside their own boxes, so a goal with many lines never grows the window (the
+// owner's standing UI preference, 2026-12-12).
+//
+// Not the 64rem form width: setting scopes in it was cramped (#3257, the owner 2026-12-15) — the area
+// path of a line was cut off and its list was a small inner box. The dialog takes the window less its
+// margin (capped so a line stays readable on a very wide screen) and the whole window's height, and
+// the left column, where the scope lines are, gets three fifths of the width.
 //
 // The goal is saved whole, as before: the draft lives in state (`collecting-goal-draft.ts`) and
 // *unsaved* is the draft's canonical fingerprint against the one the dialog opened with.
 
-/** The dialog's fixed height — tall enough for a goal of a few lines without scrolling. */
-const DIALOG_HEIGHT = `min(${DIALOG_MAX_HEIGHT.replace(/^calc\((.*)\)$/, "$1")}, 50rem)`;
+/** The dialog's fixed height: the whole window less its margin (#3257). */
+const DIALOG_HEIGHT = DIALOG_MAX_HEIGHT;
+
+/** The dialog's width: the window less its margin, at most 100rem (#3257). */
+const DIALOG_WIDTH = `min(${DIALOG_MAX_WIDTH.replace(/^calc\((.*)\)$/, "$1")}, 100rem)`;
 
 const INPUT: CSSProperties = {
   ...formControl,
@@ -393,7 +401,7 @@ export function GoalFormDialog({
       <DialogShell
         title={goal ? `Edit goal — ${goal.name}` : "Add goal"}
         onClose={close}
-        maxWidth={FORM_DIALOG_COLUMNS_WIDTH}
+        maxWidth={DIALOG_WIDTH}
         height={DIALOG_HEIGHT}
         dismissable={asking === "none"}
       >
@@ -410,7 +418,7 @@ export function GoalFormDialog({
               minHeight: 0,
               padding: "1.25rem 1.5rem",
               display: "grid",
-              gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+              gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)",
               columnGap: "2rem",
             }}
           >
@@ -628,7 +636,7 @@ export function GoalFormDialog({
                             value={line.years}
                             onChange={(e) => setLine(line.key, { years: e.currentTarget.value })}
                             placeholder="All years"
-                            style={{ ...INPUT, width: "7.5rem", flexShrink: 0 }}
+                            style={{ ...INPUT, width: "12rem", flexShrink: 0 }}
                           />
                           <label style={CHECK_LABEL}>
                             <input

@@ -80,7 +80,7 @@ sidebar.
 
 - **Progress** — the goal's four figures as large tiles with their share of the positions and a bar
   of the shares. Each tile opens the Stamps list narrowed to those stamps. A goal collected in
-  formats adds **By format**: each format row with its own positions, bar and figures, each figure
+  two or more format rows adds **By format**: each format row with its own positions, bar and figures, each figure
   opening the Stamps list narrowed to that row.
 - **Scope** — every line: its area, years, the checklists it counts, its formats (for a goal
   collected in formats) and **Except**; and how many stamps in scope are named on no counted
@@ -90,9 +90,9 @@ sidebar.
 
 ### The goal editor
 
-The editor is a window in two columns: on the left what you collect (name, checklists, scope, the
-count of positions), on the right to what standard (condition priorities, certificate
-requirements). The scope lines and the requirement rows each scroll in their own box, so a goal of
+The editor is a large window, nearly the size of the browser, in two columns: on the left, the
+wider one, what you collect (name, checklists, scope, the count of positions), on the right to what
+standard (condition priorities, certificate requirements). The scope lines and the requirement rows each scroll in their own box, so a goal of
 many lines keeps the window's size. The ⓘ beside a heading explains it. Closing the window with
 changes not saved asks first; **Delete** and **Pause** / **Resume** are at its foot.
 

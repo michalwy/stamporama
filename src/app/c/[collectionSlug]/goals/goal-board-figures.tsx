@@ -190,7 +190,8 @@ const SHORT_LABEL: Record<PositionStatus, string> = {
 /**
  * **By format** on the goal page (#3173): each format row of a goal collecting by format, with its
  * own positions, a bar of its shares and its four figures — each a link to the Stamps list narrowed
- * to the goal, the status and the row. Nothing under *Any format*.
+ * to the goal, the status and the row. Nothing under *Any format*, and nothing for a single format
+ * row, whose figures are the tiles' own (#3257, the owner 2026-12-15).
  */
 export function GoalFormatProgress({
   collectionSlug,
@@ -204,7 +205,7 @@ export function GoalFormatProgress({
   /** Each row's name, by its id: its formats joined with "or". */
   rowNames: ReadonlyMap<string, string>;
 }) {
-  if (row.rows.length === 0) return null;
+  if (row.rows.length <= 1) return null;
   return (
     <div data-testid="goal-format-progress" style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
       <p
