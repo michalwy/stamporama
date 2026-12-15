@@ -81,7 +81,9 @@ sidebar.
 - **Progress** — the goal's four figures as large tiles with their share of the positions and a bar
   of the shares. Each tile opens the Stamps list narrowed to those stamps. A goal collected in
   two or more format rows adds **By format**: each format row with its own positions, bar and figures, each figure
-  opening the Stamps list narrowed to that row.
+  opening the Stamps list narrowed to that row. A goal of two or more scope lines (not counting *except* lines)
+  adds **By scope line**: each line with its own positions, bar and figures; its name opens the
+  Completeness screen for that line. A stamp that two lines hold counts in both.
 - **Scope** — every line: its area, years, the checklists it counts, its formats (for a goal
   collected in formats) and **Except**; and how many stamps in scope are named on no counted
   checklist.

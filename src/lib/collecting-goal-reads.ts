@@ -1752,6 +1752,46 @@ export async function getGoalBoard(ownerId: string, collectionId: string): Promi
   });
 }
 
+/** One of a goal's own lines with its figures (#3259): the goal's positions whose stamp the line
+ *  holds, in the format rows the line applies to. */
+export interface GoalLineBoardRow {
+  lineId: string;
+  positions: number;
+  counts: GoalBoardCounts;
+}
+
+/**
+ * **A goal's figures per scope line** (#3259, the owner 2026-12-15): for each of the goal's own lines
+ * (not an *except* line), in the goal's order, the positions it holds by status. The reading is
+ * `readGoalCompleteness`'s for a line, done for every line over one read of the goal, so a line's
+ * figures are the Completeness screen's for that line. Lines may overlap: a position held by two
+ * lines counts in both. Null when the goal is not one of this collection's.
+ */
+export async function getGoalLineBoard(
+  ownerId: string,
+  collectionId: string,
+  goalId: string
+): Promise<GoalLineBoardRow[] | null> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const [goal] = await loadGoals(collectionId, { goalIds: [goalId], includePaused: true });
+  if (!goal) return null;
+  const own = goal.scope.lines.filter((l) => !l.except);
+  if (own.length === 0) return [];
+  const positions = (await readGoalsWhole(ownerId, collectionId, [goal])).get(goal.id) ?? [];
+  const stamps = await loadScopeStamps(
+    collectionId,
+    [...new Set(positions.map((p) => p.stampId))]
+  );
+  return own.flatMap((line) => {
+    if (line.id === undefined) return [];
+    const lineRows = lineFormatRows(goal.formats, line.formatRowIds ?? null);
+    const held = positions.filter(
+      (p) => lineRows.includes(p.rowId) && lineHolds(line, stamps.get(p.stampId) ?? NOWHERE)
+    );
+    return [{ lineId: line.id, positions: held.length, counts: boardCounts(held.map((p) => p.status)) }];
+  });
+}
+
 /** A position a Goal filter keeps, in the format row it keeps it in (#3173; null under *Any
  *  format*). A stamp kept in two rows is here twice. */
 export interface GoalFilterPosition extends GoalPosition {

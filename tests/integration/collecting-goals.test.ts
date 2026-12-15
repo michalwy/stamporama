@@ -40,6 +40,7 @@ import { goalHint } from "../../src/lib/collecting-goal-hint-rules";
 import {
   countCollectionCopiesOutsideGoals,
   getGoalBoard,
+  getGoalLineBoard,
   getGoalMarks,
   getGoalPositions,
   getGoalScopeCounters,
@@ -1811,6 +1812,16 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
       assert.equal(byLine.line?.id, line.id);
       assert.ok(byLine.summary.positions <= report.summary.positions);
     }
+    // The goal page's per-line figures (#3259): every own line in order, each the report's for it.
+    const lineBoard = await getGoalLineBoard(userId, d.collectionId, goalId);
+    assert.ok(lineBoard);
+    assert.deepEqual(lineBoard.map((l) => l.lineId), own.map((l) => l.id));
+    for (const row of lineBoard) {
+      const byLine = await getCompletenessReport(userId, d.collectionId, { goalId, lineId: row.lineId });
+      assert.equal(row.positions, byLine?.summary.positions);
+      assert.deepEqual(row.counts, byLine?.summary.statuses);
+    }
+    assert.equal(await getGoalLineBoard(userId, d.collectionId, "nope"), null);
     // An except line, a line of nothing, a goal of nothing: no report.
     for (const line of goal.lines.filter((l) => l.except)) {
       assert.equal(await getCompletenessReport(userId, d.collectionId, { goalId, lineId: line.id }), null);

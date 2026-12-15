@@ -301,6 +301,10 @@ construction**. Do not compute a status anywhere else.
   `goalCompleteness` (`completeness-screen-rules.ts`) — a position **held** when it reads anything
   but *missing*, counted once in the summary and on every checklist naming it. The figures are
   the board's by construction; do not count a goal's completeness any other way.
+- **The goal page's *By scope line*** (#3259) is `getGoalLineBoard`: the same line reading for every
+  own line over one read of the goal, so each row equals the Completeness screen for that line. Shown
+  for two or more own lines; *By format* for two or more format rows. A line's figures are not links
+  (a line has no list filter); its name opens Completeness for the line.
 - The Overview's *Collecting goals* tile (#3156) reads the same figures from `getGoalBoard`
   (held = positions − *missing*), worst-covered first; see `docs/agents/overview.md`.
 - `completeness-screen.ts` adds the checklists' names and issues and the missing stamps of one

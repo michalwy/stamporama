@@ -12,7 +12,7 @@ import {
 } from "@/app/actions/collecting-goals";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { CollectingGoalData } from "@/lib/collecting-goals";
-import type { GoalBoardRow } from "@/lib/collecting-goal-reads";
+import type { GoalBoardRow, GoalLineBoardRow } from "@/lib/collecting-goal-reads";
 import { goalStandardSummary } from "@/lib/collecting-goal-summaries";
 import { formatRowShortName, SINGLE_FORMAT_NAME, type FormatId } from "@/lib/collecting-goal-format-rules";
 import { exactCopiesListHref } from "@/app/c/[collectionSlug]/inventory/copies-list-filters";
@@ -79,6 +79,18 @@ export function useGoalBoard(collectionId: string) {
     queryFn: async () => {
       const { getGoalBoardAction } = await import("@/app/actions/collecting-goals");
       return getGoalBoardAction(collectionId);
+    },
+  });
+}
+
+/** One goal's figures per scope line (#3259), for its page — under the goals' key, so every write
+ *  re-counts it. */
+export function useGoalLineBoard(collectionId: string, goalId: string) {
+  return useQuery<GoalLineBoardRow[] | null>({
+    queryKey: [...collectingGoalsKey(collectionId), "board", "lines", goalId],
+    queryFn: async () => {
+      const { getGoalLineBoardAction } = await import("@/app/actions/collecting-goals");
+      return getGoalLineBoardAction(collectionId, goalId);
     },
   });
 }
