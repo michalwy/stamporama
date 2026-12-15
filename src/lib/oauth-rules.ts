@@ -13,10 +13,10 @@ import {
 // token pasted into a configuration file is not something that flow can use, so the app issues the
 // credential itself.
 //
-// **Every decision is here, and pure, for the reason `mcp.ts` is** (ADR-0051 §2): which redirect URI
-// is acceptable, what a registration must say, which authorization request is answered with a page
-// and which with a redirect, and what the metadata documents declare are all questions
-// `pnpm test:unit` can hold. `oauth-server.ts` holds the rows and nothing that decides; the routes
+// **Every decision is here, and pure, for the reason `mcp.ts` is** (ADR-0090 §2, from ADR-0051 §2):
+// which redirect URI is acceptable, what a registration must say, which authorization request is
+// answered with a page and which with a redirect, and what the metadata documents declare are all
+// questions `pnpm test:unit` can hold. `oauth-server.ts` holds the rows and nothing that decides; the routes
 // hold the request and the response.
 //
 // **What a grant is.** A signed-in collector allows one client to work as their account, with **one

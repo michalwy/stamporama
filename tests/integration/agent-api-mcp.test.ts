@@ -11,7 +11,9 @@ import {
   LIST_COLLECTIONS_TOOL,
   MCP_META,
   MCP_PROTOCOL_VERSION,
+  MODERN_MCP_PROTOCOL_VERSIONS,
   SUPPORTED_MCP_PROTOCOL_VERSIONS,
+  buildCallerToolList,
   handleMcpMessage,
   pinnedReach,
 } from "../../src/lib/agent-api/mcp";
@@ -27,6 +29,12 @@ import { mcpChallenge, oauthBaseUrl } from "../../src/lib/oauth-rules";
 // collection is derived from it, that the scope on that row is what the wrapper enforces, and that
 // `tools/call` returns an answer that came out of Postgres. Those are the claims a fixture cannot
 // make, which is the same reason `agent-api-auth.test.ts` and `agent-api-vocabulary.test.ts` exist.
+//
+// **Since #3235 the protocol between the route and the registry is the official MCP SDK**
+// (ADR-0090). Every case below was written against the hand-rolled one and passes against the SDK;
+// two assertions changed with it and say so where they are, and two cases are new: the whole real
+// registry's tools arrive as generated in both eras, and the answer is JSON whatever a client says
+// it accepts.
 //
 // **What it still does not establish, said rather than left to be assumed.** No third-party MCP
 // client library has spoken to this endpoint over a socket. This calls the exported route handlers
@@ -498,7 +506,9 @@ describe("the remote MCP endpoint", () => {
         assert.equal(discover.status, 200);
         const discovered = ((await discover.json()) as JsonRpcBody).result;
         assert.equal(discovered?.resultType, "complete");
-        assert.deepEqual(discovered?.supportedVersions, [...SUPPORTED_MCP_PROTOCOL_VERSIONS]);
+        // Changed with #3235: the SDK lists the handshake-free revisions here and no legacy one,
+        // which is negotiated by `initialize` instead (`tests/unit/agent-api-mcp.test.ts`).
+        assert.deepEqual(discovered?.supportedVersions, [...MODERN_MCP_PROTOCOL_VERSIONS]);
 
         const list = await POST(modernRequest("tools/list", {}, 2));
         assert.equal(list.status, 200);
@@ -543,6 +553,60 @@ describe("the remote MCP endpoint", () => {
     });
   });
 
+  it("hands a client every tool of the real registry as it was generated, in both eras (#3235)", async () => {
+    // What *nothing a client sees changes* comes to for the tool list: every name, description,
+    // input schema and annotation of the real registry, compared whole. The SDK is handed the
+    // generated JSON Schemas and must not have touched one on the way out.
+    const generated = JSON.parse(JSON.stringify(buildCallerToolList(OPERATIONS))) as unknown[];
+    assert.ok(generated.length > 150, "the real registry, not a fixture");
+
+    const legacy = await resultOf(readWriteToken, { jsonrpc: "2.0", id: 20, method: "tools/list" });
+    assert.deepEqual(legacy.tools, generated);
+
+    const modern = await POST(
+      mcpRequest(
+        readWriteToken,
+        {
+          jsonrpc: "2.0",
+          id: 21,
+          method: "tools/list",
+          params: {
+            _meta: {
+              [MCP_META.protocolVersion]: MCP_PROTOCOL_VERSION,
+              "io.modelcontextprotocol/clientInfo": { name: "modern-client", version: "0" },
+              [MCP_META.clientCapabilities]: {},
+            },
+          },
+        },
+        { "MCP-Protocol-Version": MCP_PROTOCOL_VERSION, "Mcp-Method": "tools/list" }
+      )
+    );
+    assert.equal(modern.status, 200);
+    assert.deepEqual(((await modern.json()) as JsonRpcBody).result?.tools, generated);
+  });
+
+  it("answers one JSON message whatever the client says it sends and accepts (#3235)", async () => {
+    // The SDK's own transport refuses a request without `Accept: application/json, text/event-stream`
+    // (`406`) or without a JSON `Content-Type` (`415`), and may answer as an event stream. This
+    // endpoint never did any of the three, and a client that works today must not start failing on
+    // its headers: the route parses the body itself and the SDK is handed the message, not the request.
+    const request = new NextRequest("http://localhost/api/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "text/plain",
+        accept: "text/event-stream",
+        authorization: `Bearer ${readWriteToken}`,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 30, method: "tools/list" }),
+    });
+    const response = await POST(request);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") ?? "", /^application\/json/);
+    const body = (await response.json()) as JsonRpcBody;
+    assert.equal(body.id, 30);
+    assert.equal((body.result?.tools as unknown[]).length, OPERATIONS.length + 1);
+  });
+
   it("accepts a request with no protocol-version header at all", async () => {
     // The specification says to assume `2025-03-26` for one, so a header-less client — which is
     // most of them — must not be refused.
@@ -553,8 +617,8 @@ describe("the remote MCP endpoint", () => {
   });
 
   it("refuses a revision it does not speak, and says which it does", async () => {
-    // **This is the specification's own `MUST` and this build's staleness alarm** (ADR-0051): the
-    // first client newer than this implementation is the thing that notices the drift, so the
+    // **This is the specification's own `MUST` and this build's staleness alarm** (ADR-0090, from
+    // ADR-0051): the first client newer than this build is the thing that notices the drift, so the
     // refusal names what it speaks rather than failing opaquely.
     const warn = mock.method(console, "warn", () => {});
     try {
@@ -573,11 +637,12 @@ describe("the remote MCP endpoint", () => {
         requested: "2027-01-01",
       });
 
-      // #1222: *still refused and logged, naming ADR-0051*.
+      // #1222: *still refused and logged, naming the ADR to read*. Changed with #3235: that is
+      // ADR-0090 now, which supersedes ADR-0051 and says what to do about it — bump the SDK.
       assert.equal(warn.mock.callCount(), 1);
       const logged = String(warn.mock.calls[0].arguments[0]);
       assert.match(logged, /2027-01-01/);
-      assert.match(logged, /ADR-0051/);
+      assert.match(logged, /ADR-0090/);
     } finally {
       warn.mock.restore();
     }

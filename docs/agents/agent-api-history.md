@@ -10,8 +10,9 @@ operation registry behind it, and the conventions every operation obeys. Since #
 also what claude.ai adds as a connector, signing in through the app's own OAuth server (ADR-0084;
 § *Authentication* below). Read this before adding an
 operation, and read [ADR-0050](../decisions/0050-versioned-agent-api.md) for why the surface exists
-at all and [ADR-0051](../decisions/0051-hand-rolled-mcp-transport.md) for why the MCP half is
-hand-written rather than built on the reference SDK.
+at all and [ADR-0090](../decisions/0090-mcp-endpoint-on-the-official-sdk.md) for how the MCP half
+is built — on the official SDK since #3235, hand-written before that
+([ADR-0051](../decisions/0051-hand-rolled-mcp-transport.md), superseded).
 
 The track is #706 (the foundation), #707 (token scopes), #708 (vocabulary), #709 (the MCP wrapper),
 #710/#711/#712 (the operations), and #1036/#1037 (two gaps filed against it later). **The whole
@@ -4014,7 +4015,7 @@ the body of a POST must be a single JSON-RPC message.
 build does not speak**: `400` with `UnsupportedProtocolVersion` (`-32022`) and `data` carrying
 `supported` and `requested`, answered to every era because 2026-07-28 fixes that shape and a dual-era
 client reads it to tell a modern server from a legacy one. **That one refusal is also this build's
-staleness alarm** (ADR-0051 §4): the route logs it naming the ADR, and it fired on 2026-09-13 when the
+staleness alarm** (ADR-0090 §4, from ADR-0051 §4): the route logs it naming the ADR, and it fired on 2026-09-13 when the
 collector's client first asked for 2026-07-28, which is what #1222 is. **The revision is pinned at
 `2026-07-28`** in `MCP_PROTOCOL_VERSION` (`2025-06-18` from #709 until #1222). The decision of what a
 request is refused for lives in the pure `mcp.ts` and the route only reads the headers and writes the
@@ -4026,11 +4027,63 @@ the section above.** *What is deliberately absent* is about boundaries that must
 there being no operation. This one is *tools first*: resources and prompts are worth adding the
 moment a concrete need shows up, and are missing only because none has.
 
-### There is no SDK, and the reason is the Prisma-free split
+### The protocol is the official SDK's since #3235
 
-**[ADR-0051](../decisions/0051-hand-rolled-mcp-transport.md) is the decision and carries the whole
-argument**, including where this implementation deviates from the specification and why — re-read against 2026-07-28 in #1222.
-What follows is the summary; where the two differ, the ADR is right.
+**[ADR-0090](../decisions/0090-mcp-endpoint-on-the-official-sdk.md) is the decision and carries the
+whole argument.** The owner decided it on 2026-12-15 — *the SDK first, interactive views on top of
+it afterwards* — and what follows is the summary; where the two differ, the ADR is right.
+
+**Nothing above this heading changed for a client that sends well-formed requests**, and that was
+the brief: the tools, their schemas and annotations, the instructions, tool errors against JSON-RPC
+errors, the `collection` argument, the scope check, the `401`, the rate limit, image blocks and both
+eras are as they were. The one visible difference is that `server/discover` lists only the
+handshake-free revisions.
+
+**What moved is who implements the protocol.** `@modelcontextprotocol/server` now does the JSON-RPC
+envelope, `initialize` and `ping`, the choice of era, the 2026-07-28 `_meta` and mirrored-header
+checks, `server/discover` and the modern result fields. `mcp.ts` builds one server per request, sets
+two low-level handlers on it — `tools/list` answering the generated list, `tools/call` running
+`callOperationTool` — and maps the SDK's answer back into the same `McpOutcome`.
+
+**`handleMcpMessage` kept its signature, and that is how the move was checked**: the unit suite
+written against the hand-rolled dispatch ran against the SDK-backed one as it stood. 65 of its 68
+cases passed untouched; three assertions changed, each for an answer that is now the SDK's.
+
+**The SDK is handed a request built in `mcp.ts`, never the real one.** The route has already
+limited, authenticated and parsed by then. So the SDK's refusals over `Accept` and `Content-Type`
+never fire — this endpoint never asked for either header — and its `Origin` validation is not in
+play, which leaves ADR-0090 §5's first deviation exactly where ADR-0051 put it.
+
+**Seven answers are still the adapter's**, each because the SDK's own would have changed something a
+working client or the operator sees: a revision this build does not list (refused before the SDK,
+with the alarm); a batch (the SDK serves one to the revisions that had batching); a body that is not
+a message; `subscriptions/listen` (the SDK opens an event stream for it whatever the response mode,
+and nothing would ever be sent on one); a legacy `initialize` without `capabilities` or `clientInfo`
+and a `tools/call` with `arguments: null` (the hand-rolled dispatch never read the first two and read
+the third as *none*; the SDK refuses all three); a defect in a handler (the SDK would answer with
+the error's own message — the adapter keeps it out of the answer and rethrows it, so the route logs
+it and answers with its own sentence); and the sentence an unknown method is refused with.
+
+**The revisions are still pinned in `mcp.ts`.** The lists are handed to the SDK and checked against
+the header before it, so a bump alone adds no revision, and a unit test fails if the SDK stops
+serving one that is listed. The SDK already speaks `2025-11-25`; it is not listed because #3235
+changed nothing a client sees.
+
+**`mcp.ts` is still pure, and no longer free.** Loading the SDK costs a fraction of a second and
+several megabytes the first time a process evaluates it. `route-auth.ts` is imported by every API
+route and needed `pinnedReach` from `mcp.ts`, so the reach declarations moved to `mcp-reach.ts`
+(re-exported from `mcp.ts`), and a unit test fails if any module under `src/` but the MCP route
+imports `mcp.ts`.
+
+**The dependency is never-alone in `renovate.json`** (group *MCP SDK*): what a client is told is
+decided inside the library, and a release can change it with no line here changing. The tests pin
+what ADR-0090 §5 and §6 list; the changelog covers the rest.
+
+### Until #3235 there was no SDK, and the reason was the Prisma-free split
+
+*Kept as the record of the hand-written layer; none of it describes the code now.*
+**[ADR-0051](../decisions/0051-hand-rolled-mcp-transport.md) was the decision and carries the whole
+argument**, including where the implementation deviated from the specification and why — re-read against 2026-07-28 in #1222.
 
 `@modelcontextprotocol/sdk` writes its HTTP transport against Node's `IncomingMessage` and
 `ServerResponse`. A Next App Router route handler is handed a Web `Request` and must return a Web

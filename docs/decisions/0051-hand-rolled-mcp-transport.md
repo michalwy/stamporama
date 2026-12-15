@@ -2,7 +2,15 @@
 
 ## Status
 
-Accepted, implemented in #709. It sits on [ADR-0050](0050-versioned-agent-api.md), which decided
+**Superseded by [ADR-0090](0090-mcp-endpoint-on-the-official-sdk.md)** (#3235; the owner,
+2026-12-15): the endpoint is served through the official MCP SDK. §1's transport mismatch no longer
+exists — the SDK has a web-standard, stateless transport — and §2's unit-testable protocol layer
+did not turn out to depend on hand-writing it. **What still holds was carried over and is governed
+from there**: the stateless JSON shape of §3, the pinned revisions and the staleness alarm of §4,
+and §5's three deviations with their retirements. This document stays as the record of what was
+built from #709 to #3235 and why; nothing below describes the code as it is now.
+
+Until then: accepted, implemented in #709. It sits on [ADR-0050](0050-versioned-agent-api.md), which decided
 that **REST is the contract and MCP is a thin wrapper** over one operation registry; this decides
 only *how* that wrapper is built. It adds **no dependency**, no table and no migration.
 
