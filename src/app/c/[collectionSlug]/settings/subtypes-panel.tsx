@@ -157,6 +157,7 @@ export function SubtypesPanel({
               }
             >
               <SubtypeFields
+                collectionId={collectionId}
                 subtype={current}
                 titleLanguages={titleLanguages}
                 defaultLanguage={defaultLanguage}
@@ -172,10 +173,13 @@ export function SubtypesPanel({
 }
 
 function SubtypeFields({
+  collectionId,
   subtype,
   titleLanguages,
   defaultLanguage,
 }: {
+  /** For the translations' *✦ Suggest* (#3268). */
+  collectionId: string;
   subtype: StampSubtypeData | null;
   titleLanguages: string[];
   defaultLanguage: string;
@@ -203,6 +207,7 @@ function SubtypeFields({
 
       <TranslationRows
         languages={titleLanguages}
+        ai={{ collectionId, entity: "subtype" }}
         hint={
           <>
             What each language&rsquo;s platforms call this subtype — the <code>{"{subtype}"}</code>{" "}

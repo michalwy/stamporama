@@ -223,6 +223,8 @@ function useIssueNameCheck(collectionId: string, areaId: string, name: string) {
 const NAME_TRANSLATION_FIELDS: TranslationField[] = [{ key: "name", label: "Name" }];
 
 interface IssueFormProps {
+  /** For the name translations' *✦ Suggest* (#3268). */
+  collectionId?: string;
   vendors: AreaCatalogEntry[];
   primaryVendorId?: string | null;
   defaultName?: string;
@@ -274,6 +276,7 @@ interface IssueFormProps {
 }
 
 function IssueForm({
+  collectionId,
   vendors,
   primaryVendorId,
   defaultName,
@@ -377,6 +380,7 @@ function IssueForm({
               values={translations}
               onChange={setTranslations}
               onOpenChange={onNestedDialogOpenChange}
+              ai={collectionId ? { collectionId, entity: "issue" } : undefined}
               ariaLabel="Edit issue name translations"
               disabled={isPending}
             />
@@ -1098,6 +1102,7 @@ export function IssueDialog(props: IssueDialogProps) {
       >
         <DialogBody>
           <IssueForm
+            collectionId={collectionId}
             columns={inColumns}
             before={areaField}
             vendors={vendors}

@@ -153,6 +153,7 @@ export function CertificateStatusesPanel({
               }
             >
               <CertificateStatusFields
+                collectionId={collectionId}
                 status={current}
                 newColor={nextTagColor(list.items.map((s) => s.color))}
                 titleLanguages={titleLanguages}
@@ -171,11 +172,14 @@ export function CertificateStatusesPanel({
 }
 
 function CertificateStatusFields({
+  collectionId,
   status,
   newColor,
   titleLanguages,
   defaultLanguage,
 }: {
+  /** For the translations' *✦ Suggest* (#3268). */
+  collectionId: string;
   status: CertificateStatusData | null;
   /** On an add, the first hue nobody is using — as on conditions (#728). */
   newColor: TagColor | null;
@@ -219,6 +223,7 @@ function CertificateStatusFields({
 
       <TranslationRows
         languages={titleLanguages}
+        ai={{ collectionId, entity: "certificateStatus" }}
         hint={
           <>
             What each language&rsquo;s platforms call this status — the{" "}

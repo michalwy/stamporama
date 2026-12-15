@@ -6,6 +6,8 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
 import { saveEntityTranslation } from "@/lib/entity-translations";
 import type { TranslatableEntity } from "@/lib/translations";
+import { suggestTranslations, type SuggestTranslationsResult } from "@/lib/ai-suggestions/translate-texts";
+import type { TranslateItem } from "@/lib/ai-suggestions/translate-rules";
 
 // Saving a single translated field on its own (#299/#300) — the gap-filling path from the offer
 // dialogs. Every other translation write rides along its entity's form save; this one stands alone
@@ -42,5 +44,21 @@ export async function saveEntityTranslationAction(
       status: "error",
       message: e instanceof Error ? e.message : "Failed to save the translation.",
     };
+  }
+}
+
+/**
+ * Suggest translations for texts still missing them (#3268): the answers come back for the fields
+ * they were asked for, **unsaved** — the collector's own save writes them.
+ */
+export async function suggestTranslationsAction(
+  collectionId: string,
+  items: TranslateItem[]
+): Promise<SuggestTranslationsResult> {
+  const session = await getSession();
+  try {
+    return await suggestTranslations(session.user.id, collectionId, items);
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Failed to suggest translations." };
   }
 }

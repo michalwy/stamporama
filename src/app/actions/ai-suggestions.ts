@@ -4,6 +4,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { aiActionsAvailable } from "@/lib/ai-suggestions/structured-call";
 import {
   type AiSuggestionStatus,
   checkAiApiKey,
@@ -83,4 +85,17 @@ export async function updateAiSuggestionSettingsAction(
   } catch (err) {
     return failure(err, "Failed to save the AI suggestions settings.");
   }
+}
+
+/**
+ * Whether this collection's AI actions are offered at all — a key saved and suggestions switched on
+ * (#3268 and the uses after it). Without a key the app looks exactly as it did.
+ */
+export async function aiActionsAvailableAction(collectionId: string): Promise<boolean> {
+  const session = await getSession();
+  const owned = await prisma.collection.findFirst({
+    where: { id: collectionId, ownerId: session.user.id },
+    select: { id: true },
+  });
+  return owned ? aiActionsAvailable(collectionId) : false;
 }

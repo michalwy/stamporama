@@ -350,6 +350,8 @@ export interface AreaFormVendor {
 }
 
 interface CollectionAreaFormProps {
+  /** For the title name translations' *✦ Suggest* (#3268). */
+  collectionId?: string;
   defaultName?: string;
   defaultParentId?: string | null;
   defaultDescription?: string | null;
@@ -398,6 +400,7 @@ export interface AreaPieceValuationDefaults {
 }
 
 export function CollectionAreaForm({
+  collectionId,
   defaultName,
   defaultParentId,
   defaultDescription,
@@ -702,6 +705,7 @@ export function CollectionAreaForm({
                 values={translations}
                 onChange={setTranslations}
                 onOpenChange={onNestedDialogOpenChange}
+                ai={collectionId ? { collectionId, entity: "area" } : undefined}
                 ariaLabel="Edit title name translations"
                 disabled={isPending}
               />
@@ -1267,6 +1271,7 @@ export function AddAreaDialog({
       <form style={AREA_FORM_STYLE} onSubmit={handleSubmit}>
         <DialogBody>
           <CollectionAreaForm
+            collectionId={collectionId}
             defaultParentId={defaultParentId}
             areas={areas}
             catalogNames={catalogNames}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { languageLabel } from "@/lib/languages";
 import { titleFallbackKey, type TitleFallback } from "@/lib/offer-title-template";
@@ -10,6 +10,8 @@ import { TextInput } from "./text-input";
 import { useEscapeLayer } from "@/app/escape-stack";
 import type { AnchorRect } from "@/app/anchored-placement";
 import { useAnchoredPlacement } from "@/app/use-anchored-placement";
+import { AiSuggestButton } from "./ai-suggest-button";
+import { useAiAvailable } from "./use-ai-available";
 
 // Filling a **missing translation where the generated title needs it** (#299/#300).
 //
@@ -74,6 +76,65 @@ const INPUT_STYLE: React.CSSProperties = {
   boxSizing: "border-box",
 };
 
+/**
+ * **Suggested translations** for gaps (#3268; ADR-0089 §9): *Suggest* on a row, *Suggest all* on the
+ * panel. An answer is put into its row's field **unsaved** — the row says *suggested* — and the
+ * collector saves it as a typed one is saved (Enter, leaving the field), or all at once with *Save
+ * suggested*. Offered only with a key and suggestions on (`useAiAvailable`).
+ */
+function useGapSuggestions(collectionId: string, language: string) {
+  const available = useAiAvailable(collectionId);
+  const [suggestions, setSuggestions] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [message, setMessage] = useState<string | null>(null);
+  const savers = useRef(new Map<string, () => Promise<void>>());
+  const [pending, setPending] = useState(0);
+
+  const suggest = useCallback(
+    async (gaps: readonly TitleFallback[]) => {
+      const keys = gaps.map((g) => gapKey(g));
+      setBusy((prev) => new Set([...prev, ...keys]));
+      setMessage(null);
+      const { suggestTranslationsAction } = await import("@/app/actions/translations");
+      const result = await suggestTranslationsAction(
+        collectionId,
+        gaps.map((g) => ({
+          id: gapKey(g),
+          kind: `${g.entityType}:${g.entityField}`,
+          text: g.defaultValue,
+          languages: [language],
+        }))
+      );
+      setBusy((prev) => new Set([...prev].filter((k) => !keys.includes(k))));
+      if (!result.ok) {
+        setMessage(result.message);
+        return;
+      }
+      if (result.translations.length === 0) setMessage("No suggestion came back.");
+      setSuggestions((prev) => ({
+        ...prev,
+        ...Object.fromEntries(result.translations.map((t) => [t.id, t.text])),
+      }));
+    },
+    [collectionId, language]
+  );
+
+  /** A row with a suggestion waiting to be saved registers how to save it; null takes it back. */
+  const registerSave = useCallback((key: string, save: (() => Promise<void>) | null) => {
+    if (save) savers.current.set(key, save);
+    else savers.current.delete(key);
+    setPending(savers.current.size);
+  }, []);
+
+  const saveAll = useCallback(async () => {
+    for (const save of [...savers.current.values()]) await save();
+  }, []);
+
+  return { available, suggestions, busy, message, suggest, registerSave, pending, saveAll };
+}
+
+type GapSuggestions = ReturnType<typeof useGapSuggestions>;
+
 interface GapRowProps {
   collectionId: string;
   language: string;
@@ -86,6 +147,8 @@ interface GapRowProps {
    *  them (#1459). For a narrow side panel, where a row that also fits a label beside the input
    *  leaves it a few characters wide — and the default text, the one being translated, cut off. */
   stacked?: boolean;
+  /** The AI's suggestions for the gaps around this row (#3268); absent where AI is not offered. */
+  ai?: GapSuggestions;
 }
 
 /**
@@ -93,9 +156,21 @@ interface GapRowProps {
  * language. Saves on Enter or on blur, never on every keystroke — a half-typed translation is not
  * worth a write, and the save is a real entity mutation.
  */
-function GapRow({ collectionId, language, gap, onSaved, autoFocus, stacked }: GapRowProps) {
+function GapRow({ collectionId, language, gap, onSaved, autoFocus, stacked, ai }: GapRowProps) {
   const [value, setValue] = useState("");
-  const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [state, setState] = useState<"idle" | "suggested" | "saving" | "saved" | "error">("idle");
+  const key = gapKey(gap);
+  const suggestion = ai?.suggestions[key] ?? null;
+  // A suggestion arriving fills an empty field, unsaved (#3268) — set while rendering, React's way
+  // of following a prop, so the field never shows a frame without it.
+  const [shownSuggestion, setShownSuggestion] = useState<string | null>(null);
+  if (suggestion !== null && suggestion !== shownSuggestion) {
+    setShownSuggestion(suggestion);
+    if (!value.trim()) {
+      setValue(suggestion);
+      setState("suggested");
+    }
+  }
   const [error, setError] = useState<string | undefined>();
   // What is already stored, so blurring an untouched (or re-blurred) input writes nothing.
   const savedValue = useRef("");
@@ -122,6 +197,18 @@ function GapRow({ collectionId, language, gap, onSaved, autoFocus, stacked }: Ga
       setError(result.message);
     }
   }
+
+  // While a suggestion waits in the field, the panel's *Save suggested* can save it (#3268).
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+  });
+  const registerSave = ai?.registerSave;
+  useEffect(() => {
+    if (!registerSave || state !== "suggested") return;
+    registerSave(key, () => saveRef.current());
+    return () => registerSave(key, null);
+  }, [registerSave, state, key]);
 
   const owner = (
     <>
@@ -153,7 +240,7 @@ function GapRow({ collectionId, language, gap, onSaved, autoFocus, stacked }: Ga
     />
   );
   const status = (
-    <Tooltip content={error} style={stacked ? { flexShrink: 0 } : { flex: "0 0 4.5rem" }}>
+    <Tooltip content={error} style={stacked ? { flexShrink: 0 } : { flex: "0 0 5.5rem" }}>
       <span
         style={{
           fontSize: "0.6875rem",
@@ -162,6 +249,15 @@ function GapRow({ collectionId, language, gap, onSaved, autoFocus, stacked }: Ga
       >
         {state === "saving" ? (
           "Saving…"
+        ) : state === "suggested" ? (
+          <span style={{ color: "var(--color-tag-violet)" }}>✦ suggested</span>
+        ) : ai?.available && !value.trim() && state !== "saved" ? (
+          <AiSuggestButton
+            label="Suggest"
+            busy={ai.busy.has(key)}
+            ariaLabel={`Suggest ${gapLabel(gap)} in ${languageLabel(language)}`}
+            onClick={() => void ai.suggest([gap])}
+          />
         ) : state === "saved" ? (
           <span style={{ display: "inline-flex", alignItems: "center", gap: "0.2rem" }}>
             <Icon name="check" size="xs" /> Saved
@@ -250,18 +346,85 @@ export function TranslationGapsPanel({
 }: TranslationGapsPanelProps) {
   if (!language || gaps.length === 0) return null;
   return (
+    <GapsPanelBody
+      collectionId={collectionId}
+      language={language}
+      gaps={gaps}
+      onSaved={onSaved}
+      note={note}
+      maxHeight={maxHeight}
+      stacked={stacked}
+    />
+  );
+}
+
+/** The panel itself, once there is a language and something missing — split out so the AI hook
+ *  runs only then. */
+function GapsPanelBody({
+  collectionId,
+  language,
+  gaps,
+  onSaved,
+  note,
+  maxHeight,
+  stacked,
+}: {
+  collectionId: string;
+  language: string;
+  gaps: readonly TitleFallback[];
+  onSaved: () => void;
+  note?: string;
+  maxHeight: string;
+  stacked: boolean;
+}) {
+  const ai = useGapSuggestions(collectionId, language);
+  const unsuggested = gaps.filter((g) => ai.suggestions[gapKey(g)] === undefined);
+  return (
     <div>
-      <span
-        style={{
-          fontSize: "0.6875rem",
-          fontWeight: 600,
-          textTransform: "uppercase",
-          letterSpacing: "0.03em",
-          color: "var(--color-warning)",
-        }}
-      >
-        Missing {languageLabel(language)} translations
-      </span>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+        <span
+          style={{
+            fontSize: "0.6875rem",
+            fontWeight: 600,
+            textTransform: "uppercase",
+            letterSpacing: "0.03em",
+            color: "var(--color-warning)",
+          }}
+        >
+          Missing {languageLabel(language)} translations
+        </span>
+        <span style={{ flex: 1 }} />
+        {ai.available && unsuggested.length > 1 && (
+          <AiSuggestButton
+            label="Suggest all"
+            busy={unsuggested.some((g) => ai.busy.has(gapKey(g)))}
+            tooltip="An AI model suggests the missing translations. Nothing is saved until you save it."
+            onClick={() => void ai.suggest(unsuggested)}
+          />
+        )}
+        {ai.pending > 0 && (
+          <button
+            type="button"
+            onClick={() => void ai.saveAll()}
+            style={{
+              border: "1px solid var(--color-border-strong)",
+              borderRadius: "0.375rem",
+              background: "var(--color-bg-elevated)",
+              color: "var(--color-text-primary)",
+              fontSize: "0.75rem",
+              padding: "0.125rem 0.5rem",
+              cursor: "pointer",
+            }}
+          >
+            Save {ai.pending} suggested
+          </button>
+        )}
+      </div>
+      {ai.message && (
+        <p role="status" style={{ fontSize: "0.6875rem", color: "var(--color-danger)", margin: "0.125rem 0 0" }}>
+          {ai.message}
+        </p>
+      )}
       {note && (
         <p style={{ fontSize: "0.6875rem", color: "var(--color-text-muted)", margin: "0.125rem 0 0" }}>
           {note}
@@ -285,6 +448,7 @@ export function TranslationGapsPanel({
             gap={gap}
             onSaved={onSaved}
             stacked={stacked}
+            ai={ai}
           />
         ))}
       </div>
@@ -321,6 +485,7 @@ export function TranslationGapPopover({
 }: TranslationGapPopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const { style: placement } = useAnchoredPlacement({ open: true, anchor, floatingRef: ref });
+  const ai = useGapSuggestions(collectionId, language);
 
   // An Escape layer of its own (#1733): it opens after whatever it floats above, so it is the top of
   // the stack and Escape closes it alone — the dialog under it needs to know nothing about it. Its
@@ -377,9 +542,15 @@ export function TranslationGapPopover({
             gap={gap}
             onSaved={onSaved}
             autoFocus={i === 0}
+            ai={ai}
           />
         ))}
       </div>
+      {ai.message && (
+        <p role="status" style={{ fontSize: "0.6875rem", color: "var(--color-danger)", margin: "0.375rem 0 0" }}>
+          {ai.message}
+        </p>
+      )}
     </div>,
     document.body
   );

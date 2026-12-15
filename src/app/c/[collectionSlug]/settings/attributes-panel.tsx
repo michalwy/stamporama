@@ -130,6 +130,7 @@ export function AttributeDictionaryPanel({
               }
             >
               <AttributeFields
+                collectionId={collectionId}
                 kind={kind}
                 row={current}
                 titleLanguages={titleLanguages}
@@ -148,11 +149,14 @@ export function AttributeDictionaryPanel({
 }
 
 function AttributeFields({
+  collectionId,
   kind,
   row,
   titleLanguages,
   defaultLanguage,
 }: {
+  /** For the translations' *✦ Suggest* (#3268). */
+  collectionId: string;
   kind: StampAttributeKind;
   row: StampAttributeData | null;
   titleLanguages: string[];
@@ -182,6 +186,7 @@ function AttributeFields({
       </div>
       <TranslationRows
         languages={titleLanguages}
+        ai={{ collectionId, entity: kind }}
         hint={`What each language's platforms call this ${labels.noun}. Leave one blank to use the name above.`}
         fields={[{ key: "name", label: "Name", fallback: name, stored: row?.nameByLanguage }]}
       />

@@ -21,6 +21,19 @@ const ANTHROPIC_API_URL = "https://api.anthropic.com";
 
 export type { AiBlockedReason };
 
+/** What a ledger row was for — every value the `ai_usage` purpose check allows (#3272). */
+export type AiUsagePurpose =
+  | "check"
+  | "suggest"
+  | "escalate"
+  | "translate"
+  | "message"
+  | "lot"
+  | "catalogue"
+  | "phone"
+  | "certificate"
+  | "compare";
+
 export type AiAccess =
   | {
       ok: true;
@@ -103,7 +116,7 @@ export async function recordAiUsage(
   collectionId: string,
   input: {
     /** `escalate` is a tile's second read by Sonnet when the first was unsure (#3272). */
-    purpose: "check" | "suggest" | "escalate";
+    purpose: AiUsagePurpose;
     model: string;
     usage: AiTokenUsage;
     tileId?: string | null;

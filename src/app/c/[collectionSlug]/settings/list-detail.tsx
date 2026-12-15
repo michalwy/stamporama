@@ -20,6 +20,8 @@ import {
   DialogSecondaryButton,
 } from "@/app/dialog-shell";
 import { Icon } from "@/app/icons";
+import { AiSuggestButton } from "@/app/c/[collectionSlug]/shared/ai-suggest-button";
+import { useAiAvailable } from "@/app/c/[collectionSlug]/shared/use-ai-available";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { languageLabel } from "@/lib/languages";
@@ -992,7 +994,14 @@ export function TranslationRows({
   fields,
   hint,
   align,
+  ai,
 }: {
+  /**
+   * Offer *✦ Suggest* for the empty entries (#3268): the collection, and the dictionary the fields
+   * are of (`condition`, `color`, `fault`…). A suggestion is typed into its empty input and saved
+   * with the rest of the pane, never on its own.
+   */
+  ai?: { collectionId: string; entity: string };
   /** Languages needing a translation. Empty draws nothing. */
   languages: string[];
   fields: TranslatedField[];
@@ -1006,6 +1015,67 @@ export function TranslationRows({
   align?: { gridTemplateColumns: string; columns: (string | null)[] };
 }) {
   if (languages.length === 0) return null;
+  return <TranslationRowsBody languages={languages} fields={fields} hint={hint} align={align} ai={ai} />;
+}
+
+function TranslationRowsBody({
+  languages,
+  fields,
+  hint,
+  align,
+  ai,
+}: {
+  languages: string[];
+  fields: TranslatedField[];
+  hint?: ReactNode;
+  align?: { gridTemplateColumns: string; columns: (string | null)[] };
+  ai?: { collectionId: string; entity: string };
+}) {
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const aiAvailable = useAiAvailable(ai?.collectionId);
+  const [suggesting, setSuggesting] = useState(false);
+  const [aiMessage, setAiMessage] = useState<string | null>(null);
+
+  /** The pane's inputs are uncontrolled (they submit with the form), so they are read and filled
+   *  where they are: in the DOM, by name. */
+  function inputOf(key: string, lang: string): HTMLInputElement | null {
+    return rowsRef.current?.querySelector<HTMLInputElement>(`input[name="${CSS.escape(`${key}:${lang}`)}"]`) ?? null;
+  }
+
+  async function suggest() {
+    if (!ai) return;
+    const items = fields.flatMap((f) => {
+      const langs = languages.filter((lang) => !(inputOf(f.key, lang)?.value ?? "").trim());
+      return f.fallback.trim() && langs.length > 0
+        ? [{ id: f.key, kind: `${ai.entity}:${f.key}`, text: f.fallback, languages: langs }]
+        : [];
+    });
+    if (items.length === 0) {
+      setAiMessage("Every language is filled in.");
+      return;
+    }
+    setSuggesting(true);
+    setAiMessage(null);
+    const { suggestTranslationsAction } = await import("@/app/actions/translations");
+    const result = await suggestTranslationsAction(ai.collectionId, items);
+    setSuggesting(false);
+    if (!result.ok) {
+      setAiMessage(result.message);
+      return;
+    }
+    let filled = 0;
+    for (const t of result.translations) {
+      const input = inputOf(t.id, t.language);
+      if (!input || input.value.trim()) continue;
+      // The native setter, then an input event: what typing would do, so the pane's own change
+      // tracking sees it.
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, t.text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      filled += 1;
+    }
+    setAiMessage(filled > 0 ? "Suggested — check them, then save." : "No suggestion came back.");
+  }
+
   const columns = fields.map((f) => (f.narrow ? "minmax(0, 8rem)" : "minmax(0, 1fr)")).join(" ");
   const input = (f: TranslatedField, lang: string, gridColumn?: number) => (
     <TextInput
@@ -1023,7 +1093,7 @@ export function TranslationRows({
     </span>
   );
   return (
-    <div>
+    <div ref={rowsRef}>
       <div
         style={{
           display: "flex",
@@ -1041,7 +1111,22 @@ export function TranslationRows({
           {hint ??
             "One entry per language your platforms list in. Leave one blank to use the default text above. Saved together with the rest."}
         </InfoHint>
+        {ai && aiAvailable && (
+          <span style={{ marginLeft: "auto" }}>
+            <AiSuggestButton
+              label="Suggest"
+              busy={suggesting}
+              tooltip="An AI model suggests the empty languages. Nothing is saved until you save."
+              onClick={() => void suggest()}
+            />
+          </span>
+        )}
       </div>
+      {aiMessage && (
+        <p role="status" style={{ fontSize: "0.75rem", color: "var(--color-tag-violet)", margin: "0 0 0.5rem" }}>
+          {aiMessage}
+        </p>
+      )}
       {align ? (
         <div
           style={{

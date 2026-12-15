@@ -77,6 +77,8 @@ export interface TranslationsFieldProps {
   /** Accessible name for the opener button, e.g. "Edit condition translations". */
   ariaLabel: string;
   disabled?: boolean;
+  /** Offer *✦ Suggest* in the dialog (#3268); see `TranslationsDialogProps.ai`. */
+  ai?: { collectionId: string; entity: string };
 }
 
 /**
@@ -106,6 +108,7 @@ export function TranslationsField({
   onOpenChange,
   ariaLabel,
   disabled,
+  ai,
 }: TranslationsFieldProps) {
   const [open, setOpen] = useState(false);
 
@@ -158,6 +161,7 @@ export function TranslationsField({
           languages={languages}
           fields={fields}
           values={values}
+          ai={ai}
           onCancel={() => setOpenState(false)}
           onSave={(next) => {
             // Already complete over `languages` × `fields` — the dialog seeds its draft that way.

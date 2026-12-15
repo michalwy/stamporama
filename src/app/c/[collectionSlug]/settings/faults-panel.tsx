@@ -137,6 +137,7 @@ export function FaultsPanel({
               }
             >
               <FaultFields
+                collectionId={collectionId}
                 fault={current}
                 titleLanguages={titleLanguages}
                 defaultLanguage={defaultLanguage}
@@ -152,10 +153,13 @@ export function FaultsPanel({
 }
 
 function FaultFields({
+  collectionId,
   fault,
   titleLanguages,
   defaultLanguage,
 }: {
+  /** For the translations' *✦ Suggest* (#3268). */
+  collectionId: string;
   fault: FaultData | null;
   titleLanguages: string[];
   defaultLanguage: string;
@@ -183,6 +187,7 @@ function FaultFields({
 
       <TranslationRows
         languages={titleLanguages}
+        ai={{ collectionId, entity: "fault" }}
         hint="What each language's listings call this fault. Leave one blank to use the name above."
         fields={[{ key: "name", label: "Name", fallback: name, stored: fault?.nameByLanguage }]}
       />
