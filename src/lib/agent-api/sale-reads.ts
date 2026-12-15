@@ -173,6 +173,9 @@ export interface AgentSaleFollowUp {
   };
   /** The rating the collector gave the buyer on the marketplace (#2788), or null. */
   readonly buyerRating: { readonly rating: string; readonly at: string | null } | null;
+  /** Whether the buyer is still to be rated on the marketplace (#3240): the sale screen's own
+   *  *Rate the buyer* — a Colnect sale with its transaction page, paid, and not rated yet. */
+  readonly ratingDue: boolean;
 }
 
 /** What {@link saleFollowUp} reads off the sale's detail. The link's address is deliberately not in
@@ -198,6 +201,9 @@ export interface SaleFollowUpInput {
   trackingUrl: string | null;
   buyerRating: string | null;
   buyerRatedAt: Date | null;
+  /** The rating the sale screen proposes (`saleBuyerRatingDraft`), or null when none is due. Only
+   *  whether there is one is read. */
+  buyerRatingDraft?: object | null;
 }
 
 /** The link's state. Confirmed outranks locked (confirming locks), and either outranks expired. */
@@ -243,6 +249,7 @@ export function saleFollowUp(detail: SaleFollowUpInput, now: Date): AgentSaleFol
     buyerRating: detail.buyerRating
       ? { rating: detail.buyerRating, at: detail.buyerRatedAt ? detail.buyerRatedAt.toISOString() : null }
       : null,
+    ratingDue: detail.buyerRatingDraft != null,
   };
 }
 

@@ -55,6 +55,18 @@ import {
   saleRow,
 } from "../sale-reads";
 import { parseSaleRef } from "../conversation-log-reads";
+import { appBaseUrl } from "../../app-url";
+import { COLNECT_PLATFORM_MODULE } from "../../platform-modules";
+import {
+  OPEN_SALE_STATUSES,
+  SENT_SALE_STATUS,
+  saleToHandle,
+  salesToHandleText,
+  salesToHandleView,
+  type SaleToHandle,
+} from "../sale-view-reads";
+import { ViewAnswer } from "../types";
+import { viewUri } from "../views";
 import { freeExtraProposal, NO_BUDGET, type AgentFreeExtraProposal } from "../free-extra-reads";
 import { INCLUDE_SPECIALISED_PARAMETER, includeSpecialisedParam } from "./checklist-type-params";
 import { readCollectionVocabulary } from "./vocabulary";
@@ -344,9 +356,74 @@ export const getSaleOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "The sale. Each line is one sold set: `offerNo` is the offer it sold from — null, with `offerId` and `setId`, on a set of copies sold on no offer — `fromPlatform` the marketplace that offer is listed on where it is not the sale's own, `set` how the set reads, `price` what it sold for in the sale's `currency`, and `copies` the copies that left with it; `setChoicePending` says the line names one of the offer's interchangeable sets that nobody has chosen yet, and `freeExtra` marks the sale's free extras — copies given away at 0, all on one line. `gross` is the lines added up; `buyerHandling` and `commission` are in the sale's currency, `buyerPaidTotal` in `buyerPaidCurrency` — the sale's own unless the buyer paid in another, when `buyerHandling` is derived through the exchange rates and only approximate — `shippingCost` in `shippingCurrency`, and `net` in `baseCurrency`. `note` is the collector's own private remark, or null. `toReview` is present while what this API recorded waits for the collector's confirmation. Each line's `chosenByBuyerAt` says when the buyer picked that set through the copy-choice link. `followUp` is what the sale waits on: `buyerLink` — the buyer's copy-choice link, null when there is none, its `state` `open`, `locked` (by the collector), `confirmed` (the buyer marked the choice final) or `expired`, `choiceOpen` — whether the buyer can still pick, which a packed or sent sale also closes — with when it was made, expires and was last opened, and its language; the link itself is never given — `setChoicesPending`, `packing` (every copy ticked packed, and how many are not), `shipping` (the option the buyer chose, the service and carrier in force, the tracking number and its link) and `buyerRating`, the rating the collector gave the buyer on the marketplace. Nothing on this surface changes any of these.",
+      "The sale. Each line is one sold set: `offerNo` is the offer it sold from — null, with `offerId` and `setId`, on a set of copies sold on no offer — `fromPlatform` the marketplace that offer is listed on where it is not the sale's own, `set` how the set reads, `price` what it sold for in the sale's `currency`, and `copies` the copies that left with it; `setChoicePending` says the line names one of the offer's interchangeable sets that nobody has chosen yet, and `freeExtra` marks the sale's free extras — copies given away at 0, all on one line. `gross` is the lines added up; `buyerHandling` and `commission` are in the sale's currency, `buyerPaidTotal` in `buyerPaidCurrency` — the sale's own unless the buyer paid in another, when `buyerHandling` is derived through the exchange rates and only approximate — `shippingCost` in `shippingCurrency`, and `net` in `baseCurrency`. `note` is the collector's own private remark, or null. `toReview` is present while what this API recorded waits for the collector's confirmation. Each line's `chosenByBuyerAt` says when the buyer picked that set through the copy-choice link. `followUp` is what the sale waits on: `buyerLink` — the buyer's copy-choice link, null when there is none, its `state` `open`, `locked` (by the collector), `confirmed` (the buyer marked the choice final) or `expired`, `choiceOpen` — whether the buyer can still pick, which a packed or sent sale also closes — with when it was made, expires and was last opened, and its language; the link itself is never given — `setChoicesPending`, `packing` (every copy ticked packed, and how many are not), `shipping` (the option the buyer chose, the service and carrier in force, the tracking number and its link), `buyerRating`, the rating the collector gave the buyer on the marketplace, and `ratingDue`, true while a paid Colnect sale with its transaction page waits for that rating. Nothing on this surface changes any of these.",
   },
   handler: async (context, params) => readSale(context, params),
+};
+
+// ── show_sales_to_handle ─────────────────────────────────────────────────────
+
+/** The view `show_sales_to_handle` opens in (#3240). */
+export const SALES_TO_HANDLE_VIEW = "sales-to-handle";
+
+/** The most open sales one answer reads in full — the oldest. */
+export const MAX_SALES_TO_HANDLE = 50;
+
+/**
+ * The open sales and the next step of each (#3240), oldest first. A sale is open while it is
+ * ordered, paid or packed — the Dashboard's *Sales* groups (#1809) — or sent with its buyer still to
+ * be rated on Colnect (#2788). Each is read as `get_sale` reads it and its step decided from that
+ * answer by `saleNextStep`, so the two cannot disagree.
+ */
+export async function readSalesToHandle(context: OperationContext, now: Date = new Date()): Promise<ViewAnswer> {
+  const where = {
+    collectionId: context.collectionId,
+    collection: { ownerId: context.ownerId },
+    OR: [
+      { status: { in: [...OPEN_SALE_STATUSES] } },
+      {
+        status: SENT_SALE_STATUS,
+        buyerRating: null,
+        transactionUrl: { not: null },
+        platform: { platformModule: COLNECT_PLATFORM_MODULE },
+      },
+    ],
+  };
+  const [rows, candidates] = await Promise.all([
+    prisma.sale.findMany({
+      where,
+      orderBy: [{ soldAt: "asc" }, { createdAt: "asc" }],
+      take: MAX_SALES_TO_HANDLE,
+      select: { id: true },
+    }),
+    prisma.sale.count({ where }),
+  ]);
+  const baseUrl = appBaseUrl();
+  const sales: SaleToHandle[] = [];
+  let notDue = 0;
+  for (const row of rows) {
+    const sale = saleToHandle(await readSaleById(context, row.id), now, baseUrl);
+    if (sale === null) notDue += 1;
+    else sales.push(sale);
+  }
+  const view = salesToHandleView(sales, candidates - notDue);
+  return new ViewAnswer({ ...view }, salesToHandleText(view, now));
+}
+
+export const showSalesToHandleOperation: Operation = {
+  name: "show_sales_to_handle",
+  method: "GET",
+  path: "/sales/to-handle",
+  description:
+    "Show the collector the open sales and what each waits for — where Claude draws views, as a list with tabs Waiting on buyer / Waiting on you — oldest first: awaiting payment, the buyer choosing copies on the copy-choice link and until when, copies to choose, ready to pack, packed and to ship, shipped with the buyer to rate on Colnect. Read-only: every step is taken in Stamporama, and each sale opens there.",
+  writes: false,
+  view: { resourceUri: viewUri(SALES_TO_HANDLE_VIEW) },
+  parameters: [],
+  result: {
+    kind: "object",
+    description: `\`total\` counts the open sales — ordered, paid or packed, or sent with the buyer still to rate — and \`sales\` holds the oldest ${MAX_SALES_TO_HANDLE}, oldest first, each with its buyer, marketplace, \`sets\`, \`total\` — what the buyer pays, in \`currency\` — \`ageDays\` since it was sold, \`url\` to open it in Stamporama and \`nextStep\`: \`step\` (\`buyer_choosing\`, \`awaiting_payment\`, \`choose_copies\`, \`ready_to_pack\`, \`ship\`, \`rate_buyer\`), \`waitingOn\` (\`buyer\` or \`you\`), \`label\` and \`deadline\` — when the copy-choice link runs out. \`get_sale\`'s \`followUp\` is what each step is read from. The text states the same, a line a sale.`,
+  },
+  handler: async (context) => readSalesToHandle(context),
 };
 
 // ── find_or_create_buyer ─────────────────────────────────────────────────────

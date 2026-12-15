@@ -376,6 +376,7 @@ describe("a sale's follow-up state (#2982)", () => {
         trackingUrl: "https://example.test/track/RR123456789PL",
       },
       buyerRating: { rating: "positive", at: "2026-12-11T10:00:00.000Z" },
+      ratingDue: false,
     });
     assert.ok(!JSON.stringify(followUp).includes("secret-token"));
   });

@@ -1,0 +1,257 @@
+/* The proposal view (#3240). Colours only through the `--view-*` tokens of `shared/base.css`. */
+
+main {
+  padding: 14px 16px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--view-text-muted);
+}
+
+.status {
+  margin: 10px 0 0;
+  min-height: 1.2em;
+  font-size: var(--view-text-small);
+  color: var(--view-text-muted);
+}
+
+.status.error {
+  color: var(--view-danger);
+}
+
+.status:empty {
+  display: none;
+}
+
+button {
+  cursor: pointer;
+  border-radius: var(--view-radius);
+  border: var(--view-border-width) solid var(--view-border);
+  background: var(--view-background);
+  padding: 6px 14px;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+button.primary {
+  background: var(--view-text);
+  color: var(--view-background);
+  border-color: var(--view-text);
+  font-weight: 600;
+}
+
+button.link {
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  color: var(--view-ring);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+/* ── The inline card ── */
+
+.card {
+  border: var(--view-border-width) solid var(--view-border);
+  border-radius: var(--view-radius);
+  padding: 14px 16px;
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.card-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 12px 0 0;
+}
+
+/* ── Thumbnails ── */
+
+.thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--view-radius-small);
+  background: var(--view-surface);
+  overflow: hidden;
+  flex: none;
+}
+
+.thumb.small {
+  width: 40px;
+  height: 40px;
+}
+
+.thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+/* ── The whole proposal ── */
+
+.full-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding-bottom: 10px;
+  border-bottom: var(--view-border-width) solid var(--view-border);
+}
+
+.full-head .summary {
+  grid-column: 1;
+  margin: 0;
+}
+
+.head-links {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  gap: 6px;
+}
+
+.lots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.lot {
+  display: grid;
+  grid-template-columns: 2.5em 16.5rem 1fr auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: var(--view-border-width) solid var(--view-border);
+}
+
+.lot-no {
+  font-weight: 600;
+  color: var(--view-text-muted);
+}
+
+.lot-photos {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.lot-photos .more {
+  font-size: var(--view-text-small);
+  color: var(--view-text-muted);
+}
+
+.lot-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lot-title {
+  font-weight: 600;
+}
+
+.lot-detail {
+  font-size: var(--view-text-small);
+}
+
+.lot-price {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.price-input {
+  width: 7em;
+  text-align: right;
+  padding: 6px 8px;
+  border: var(--view-border-width) solid var(--view-border);
+  border-radius: var(--view-radius);
+  background: var(--view-background);
+}
+
+.currency {
+  font-size: var(--view-text-small);
+}
+
+.price-text {
+  font-weight: 600;
+}
+
+button.remove {
+  border: none;
+  background: none;
+  padding: 4px 8px;
+  color: var(--view-text-muted);
+}
+
+button.remove:hover:not(:disabled) {
+  color: var(--view-danger);
+}
+
+.explain {
+  font-size: var(--view-text-small);
+}
+
+.message {
+  margin-top: 12px;
+}
+
+.message-text {
+  width: 100%;
+  resize: vertical;
+  padding: 10px 12px;
+  border: var(--view-border-width) solid var(--view-border);
+  border-radius: var(--view-radius);
+  background: var(--view-surface);
+  line-height: var(--view-line-height);
+}
+
+/* Narrow: the pictures on a line of their own above the title and price. */
+@media (max-width: 640px) {
+  .lot {
+    grid-template-columns: 2em 1fr auto auto;
+  }
+
+  .lot-photos {
+    grid-column: 2 / -1;
+    grid-row: 1;
+  }
+
+  .lot-no {
+    grid-row: 1 / span 2;
+  }
+}

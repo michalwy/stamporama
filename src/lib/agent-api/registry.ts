@@ -116,6 +116,7 @@ import {
   findFreeExtrasOperation,
   addFreeExtrasOperation,
   setSaleNoteOperation,
+  showSalesToHandleOperation,
 } from "./operations/sales";
 import { addSaleAttachmentsOperation, listSaleAttachmentsOperation } from "./operations/sale-attachments";
 import {
@@ -126,6 +127,7 @@ import {
   deleteProposalOperation,
   getProposalOperation,
   getProposalSaleOptionsOperation,
+  showProposalOperation,
   listProposalsOperation,
   makeProposalLotsOperation,
   previewProposalDeleteOperation,
@@ -371,6 +373,8 @@ export const OPERATIONS: readonly Operation[] = [
   withdrawOfferOperation,
   listSalesOperation,
   getSaleOperation,
+  // The sales views (#3240): the open sales and their next steps, and a proposal as a card.
+  showSalesToHandleOperation,
   findOrCreateBuyerOperation,
   sellOfferOperation,
   sellOfferSetOperation,
@@ -385,6 +389,7 @@ export const OPERATIONS: readonly Operation[] = [
   getProfitAndLossOperation,
   listProposalsOperation,
   getProposalOperation,
+  showProposalOperation,
   createProposalOperation,
   getFacebookPostOperation,
   createProposalFromPostOperation,

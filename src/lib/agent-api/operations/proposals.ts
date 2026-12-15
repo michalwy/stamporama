@@ -45,6 +45,10 @@ import {
   proposalSaleOptions,
 } from "../proposal-reads";
 import { readSaleById } from "./sales";
+import { appBaseUrl } from "../../app-url";
+import { proposalView, proposalViewText } from "../sale-view-reads";
+import { ViewAnswer } from "../types";
+import { viewUri } from "../views";
 import { FACEBOOK_POST_PARAMETER, resolveFacebookPost } from "./facebook-posts";
 import { collectionPath, loadCollectionHeader } from "./reads-shared";
 import type {
@@ -319,6 +323,61 @@ export const getProposalOperation: Operation = {
       (await resolveProposal(context, requiredString(params, "proposal"))).id,
       optionalString(params, "language") ?? undefined
     ),
+};
+
+// ── show_proposal ────────────────────────────────────────────────────────────
+
+/** The view `show_proposal` opens in (#3240). */
+export const PROPOSAL_VIEW = "proposal";
+
+/** The proposal as its view draws it (#3240): `get_proposal`'s answer, the copies of each lot by id
+ *  for their pictures, and what the view may change — with a text that states the same. */
+export async function showProposal(context: OperationContext, params: ParsedParams): Promise<ViewAnswer> {
+  const proposal = await loadProposal(
+    context,
+    (await resolveProposal(context, requiredString(params, "proposal"))).id,
+    optionalString(params, "language") ?? undefined
+  );
+  const sets = await prisma.offerSet.findMany({
+    where: { offerId: { in: proposal.lots.map((lot) => lot.offerId) } },
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    select: { offerId: true, items: { orderBy: [{ sortOrder: "asc" }, { itemId: "asc" }], select: { itemId: true } } },
+  });
+  const copyIds = new Map<string, string[]>();
+  for (const set of sets) {
+    const list = copyIds.get(set.offerId) ?? [];
+    list.push(...set.items.map((entry) => entry.itemId));
+    copyIds.set(set.offerId, list);
+  }
+  const view = proposalView(proposal, copyIds, OPEN_OFFER_STATES, appBaseUrl());
+  return new ViewAnswer({ ...view }, proposalViewText(view));
+}
+
+export const showProposalOperation: Operation = {
+  name: "show_proposal",
+  method: "GET",
+  path: "/proposals/{proposal}/view",
+  description:
+    "Show one proposal to the collector as a card with its lots' pictures — where Claude draws views — so they can look it over, change a lot's price, take a lot off and copy the message for the buyer. Use it once a proposal is put together, or when the collector asks to see one. The answer states the same as `get_proposal`, as text. Nothing reaches the buyer from the view: the message is only copied, and the link is made and sent from Stamporama.",
+  writes: false,
+  view: { resourceUri: viewUri(PROPOSAL_VIEW) },
+  parameters: [
+    PROPOSAL_PARAMETER,
+    {
+      name: "language",
+      in: "query",
+      type: "string",
+      required: false,
+      description:
+        "The message in this language instead of the buyer's, an ISO 639-1 code — one of the proposal's `languages`, as on `get_proposal`. Left out, the buyer's language.",
+    },
+  ],
+  result: {
+    kind: "object",
+    description:
+      "The proposal in `get_proposal`'s shape, with `editable` — prices can change, only while it is being prepared — `lotsRemovable` — lots can be taken off, not on a proposal made from a Facebook post, whose lots change on the post — and `url`, its screen in Stamporama. Each lot adds `copyIds`, its copies by id, and `priceEditable`, an open lot of an editable proposal. The text states the lots, prices, total, whether it can be changed and the message.",
+  },
+  handler: async (context, params) => showProposal(context, params),
 };
 
 // ── get_proposal_sale_options ────────────────────────────────────────────────
