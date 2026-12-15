@@ -1279,6 +1279,7 @@ export function StampFormDialog(props: StampFormDialogProps) {
                       values={translationValues}
                       onChange={setTranslations}
                       onOpenChange={setNestedDialogOpen}
+                      ai={{ collectionId, entity: "stamp" }}
                       ariaLabel="Edit stamp name translations"
                       disabled={isPending}
                     />

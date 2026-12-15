@@ -142,6 +142,7 @@ export function ConditionsPanel({
               }
             >
               <ConditionFields
+                collectionId={collectionId}
                 condition={current}
                 newColor={nextTagColor(list.items.map((c) => c.color))}
                 titleLanguages={titleLanguages}
@@ -161,11 +162,14 @@ export function ConditionsPanel({
 const FIELD_COLUMNS = "8rem 6rem minmax(0, 1fr)";
 
 function ConditionFields({
+  collectionId,
   condition,
   newColor,
   titleLanguages,
   defaultLanguage,
 }: {
+  /** For the translations' *✦ Suggest* (#3268). */
+  collectionId: string;
   condition: StampConditionData | null;
   /** On an add, the first hue nobody is using (#728). */
   newColor: TagColor | null;
@@ -242,6 +246,7 @@ function ConditionFields({
 
       <TranslationRows
         languages={titleLanguages}
+        ai={{ collectionId, entity: "condition" }}
         hint={
           <>
             What each language&rsquo;s platforms call this condition — the <code>{"{condition}"}</code>{" "}

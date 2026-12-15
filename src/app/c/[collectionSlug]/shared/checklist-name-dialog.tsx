@@ -160,6 +160,7 @@ export function ChecklistNameDialog({
                 values={staged}
                 onChange={setTranslations}
                 onOpenChange={setTranslationsOpen}
+                ai={{ collectionId, entity: "checklist" }}
                 ariaLabel="Edit checklist name translations"
                 disabled={isPending}
               />

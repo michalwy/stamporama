@@ -11,6 +11,8 @@ import {
 import { languageLabel } from "@/lib/languages";
 import { TextInput } from "./text-input";
 import { formControl } from "@/app/control-style";
+import { AiSuggestButton } from "./ai-suggest-button";
+import { useAiAvailable } from "./use-ai-available";
 
 const INPUT_STYLE: React.CSSProperties = {
   ...formControl,
@@ -80,6 +82,12 @@ export interface TranslationsDialogProps {
   zIndexBase?: number;
   onCancel: () => void;
   onSave: (values: TranslationValues) => void;
+  /**
+   * Offer *✦ Suggest* for the empty languages (#3268): the collection, and the entity the fields are
+   * of (`stamp`, `issue`, `checklist`, `area`) — the field's key completes the kind of text. The
+   * suggestions only fill the draft; *Done* stages them and the entity's own save writes them.
+   */
+  ai?: { collectionId: string; entity: string };
 }
 
 /** How many languages have at least one non-blank field — the "2/3" badge on the opener button. */
@@ -125,7 +133,11 @@ export function TranslationsDialog({
   zIndexBase = 200,
   onCancel,
   onSave,
+  ai,
 }: TranslationsDialogProps) {
+  const aiAvailable = useAiAvailable(ai?.collectionId);
+  const [suggesting, setSuggesting] = useState(false);
+  const [aiMessage, setAiMessage] = useState<string | null>(null);
   const [draft, setDraft] = useState<TranslationValues>(() =>
     Object.fromEntries(
       languages.map((lang) => [
@@ -137,6 +149,43 @@ export function TranslationsDialog({
 
   function update(lang: string, key: string, value: string) {
     setDraft((prev) => ({ ...prev, [lang]: { ...prev[lang], [key]: value } }));
+  }
+
+  /** The fields and languages still empty, with a default text to translate. */
+  const empty = fields.flatMap((f) => {
+    const langs = languages.filter((lang) => !(draft[lang]?.[f.key] ?? "").trim());
+    return f.defaultValue?.trim() && langs.length > 0 ? [{ field: f, langs }] : [];
+  });
+
+  async function suggest() {
+    if (!ai) return;
+    setSuggesting(true);
+    setAiMessage(null);
+    const { suggestTranslationsAction } = await import("@/app/actions/translations");
+    const result = await suggestTranslationsAction(
+      ai.collectionId,
+      empty.map(({ field, langs }) => ({
+        id: field.key,
+        kind: `${ai.entity}:${field.key}`,
+        text: field.defaultValue ?? "",
+        languages: langs,
+      }))
+    );
+    setSuggesting(false);
+    if (!result.ok) {
+      setAiMessage(result.message);
+      return;
+    }
+    // Only into fields still empty: whatever was typed meanwhile stays.
+    setDraft((prev) => {
+      const next = { ...prev };
+      for (const t of result.translations) {
+        if ((next[t.language]?.[t.id] ?? "").trim()) continue;
+        next[t.language] = { ...next[t.language], [t.id]: t.text };
+      }
+      return next;
+    });
+    setAiMessage(result.translations.length > 0 ? "Suggested — check them, then Done." : "No suggestion came back.");
   }
 
   /**
@@ -170,10 +219,25 @@ export function TranslationsDialog({
       zIndexBase={zIndexBase}
     >
       <DialogBody>
-        <p style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)", margin: "0 0 1rem" }}>
-          {description ??
-            "One entry per language your platforms list in. Leave a field blank to use the default text."}
-        </p>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem", margin: "0 0 1rem" }}>
+          <p style={{ flex: 1, fontSize: "0.8125rem", color: "var(--color-text-muted)", margin: 0 }}>
+            {description ??
+              "One entry per language your platforms list in. Leave a field blank to use the default text."}
+          </p>
+          {ai && aiAvailable && empty.length > 0 && (
+            <AiSuggestButton
+              label="Suggest"
+              busy={suggesting}
+              tooltip="An AI model suggests the empty languages. Nothing is saved until you press Done and save."
+              onClick={() => void suggest()}
+            />
+          )}
+        </div>
+        {aiMessage && (
+          <p role="status" style={{ fontSize: "0.75rem", color: "var(--color-tag-violet)", margin: "-0.5rem 0 0.75rem" }}>
+            {aiMessage}
+          </p>
+        )}
 
         {/* Language down the left, its field(s) on the right — compact enough that a long language
             list stays scannable while scrolling. */}

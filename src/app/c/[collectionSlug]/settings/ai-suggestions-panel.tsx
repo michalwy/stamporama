@@ -25,6 +25,7 @@ import {
 } from "@/lib/ai-suggestions/models";
 import { aiEscalationText, aiHitRate, aiSwitchStatusText, aiTypicalReadText } from "@/lib/ai-suggestions/status-text";
 import { SettingsFieldCard, SettingsFieldGrid } from "./settings-field-grid";
+import { forgetAiAvailable } from "@/app/c/[collectionSlug]/shared/use-ai-available";
 
 // Settings → System → AI suggestions (#3180; ADR-0089; the owner's approved mockup, section 4).
 //
@@ -124,6 +125,8 @@ export function AiSuggestionsPanel({
 
   function apply(result: AiSettingsActionState): boolean {
     if (result.settings) setStatus(result.settings);
+    // The switch or the key may have changed whether AI actions are offered elsewhere (#3268).
+    forgetAiAvailable();
     return result.status === "success";
   }
 
@@ -271,11 +274,14 @@ export function AiSuggestionsPanel({
           tooltip="Anthropic does not train its models on data sent through the API."
         >
           <p style={helpTextStyle}>
-            The tile&rsquo;s picture, your catalogue&rsquo;s areas, the numbers and names of the
+            For a tile: its picture, your catalogue&rsquo;s areas, the numbers and names of the
             stamps and issues its searches find (with the checklists they are on), any hint you
-            type, and the photos of at most 10 stamps are sent.
-            Nothing about buyers, prices, sales or your copies.
+            type, and the photos of at most 10 stamps.
           </p>
+          <p style={helpTextStyle}>
+            For a translation you ask for: the text, what kind of text it is, and the language.
+          </p>
+          <p style={helpTextStyle}>Nothing about buyers, prices, sales or your copies.</p>
         </SettingsFieldCard>
 
         <SettingsFieldCard

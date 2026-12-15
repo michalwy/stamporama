@@ -128,6 +128,7 @@ export function FormatsPanel({
               }
             >
               <FormatFields
+                collectionId={collectionId}
                 format={current}
                 titleLanguages={titleLanguages}
                 defaultLanguage={defaultLanguage}
@@ -143,10 +144,13 @@ export function FormatsPanel({
 }
 
 function FormatFields({
+  collectionId,
   format,
   titleLanguages,
   defaultLanguage,
 }: {
+  /** For the translations' *✦ Suggest* (#3268). */
+  collectionId: string;
   format: StampFormatData | null;
   titleLanguages: string[];
   defaultLanguage: string;
@@ -211,6 +215,7 @@ function FormatFields({
 
       <TranslationRows
         languages={titleLanguages}
+        ai={{ collectionId, entity: "format" }}
         hint={
           <>
             What each language&rsquo;s platforms call this format — the <code>{"{format}"}</code> and{" "}

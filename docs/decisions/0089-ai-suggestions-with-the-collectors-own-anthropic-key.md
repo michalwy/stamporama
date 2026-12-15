@@ -74,6 +74,9 @@ collector's own hint for that read, when they typed one (#3206); and the catalog
 purchases or the collector's copies — not even how many copies of a stamp are held. The settings page says so in one
 line. Anthropic does not train on API data.
 
+A **translation suggestion** (§9, #3268) sends the collection's own texts to translate — each with
+the kind of text it is and the languages wanted — and nothing else.
+
 ### 4. A monthly limit checked before every call, and a ledger it is checked against
 
 Every billed call writes one `AiUsage` row — a key check, or one tile read with all its turns
@@ -175,6 +178,25 @@ and their reads, and the ledger row survives that (`tileId` is set null). The re
 
 Considered and rejected: scoring against the AI rows still on the tile — the collector's ✕ would
 then improve the score it is meant to measure.
+
+### 9. Suggesting translations of the collection's texts (#3268; owner, 2026-12-15)
+
+Where the collector translates their own texts — the gap editor under a title preview and its
+popover, the 🌐 dialog of an area, issue, stamp or checklist name, and the Settings dictionaries'
+*In other languages* — a violet **✦ Suggest** asks the model for the empty ones. One request per
+press (at most forty texts), **Haiku 5.5** whatever the tile model is, its answer forced into a
+schema by structured outputs (`output_config.format`), so it parses or fails, never half-reads. The
+request carries each text, its kind in words (*a stamp's colour, as philatelic catalogues name
+colours*) and the languages wanted, which are only ever the collection's own languages; nothing about
+buyers, prices, sales or copies. The answer is checked (`translate-rules.ts`: only an id and language
+that were asked, once, on one line) and **put into the field unsaved** — the collector's own save
+writes it on the path a typed translation takes, so a suggestion is never a write of its own. A
+field already filled is never changed. Each press is one ledger row, `purpose = "translate"`, inside
+the monthly limit; a refused key is latched as for a tile (`structured-call.ts`, the shared shape of
+a one-request use). The button shows only with a key saved and suggestions on (`aiActionsAvailable`,
+which does not open the key). Considered and left out: a glossary of the collection's existing
+translations of the same kind — the issue allowed it, but the kinds live in eleven tables and the
+names are short enough that the kind and the philatelic instruction carry the consistency.
 
 ## Consequences
 

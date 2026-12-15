@@ -31,8 +31,9 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
 - **Provider** — Anthropic (Claude). What is sent: the tile's picture; your catalogue's areas; the
   numbers, names, areas and issues of the stamps of your catalogue its searches find, with the
   names of the checklists they are on, and the issues it browses; a hint, when you type one; and the
-  catalogue photos of at most ten stamps. Nothing about buyers, prices, sales or your copies is sent. Anthropic does not train
-  its models on data sent through the API.
+  catalogue photos of at most ten stamps. For [translations](#suggesting-translations), the texts
+  to translate, their kind and the language. Nothing about buyers, prices, sales or your copies is
+  sent. Anthropic does not train its models on data sent through the API.
 - **Model** — *Claude Haiku 5.5*, about 1.30 USD per 1000 tiles, is the one to start with. *Claude
   Sonnet 5.5*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough.
 - **Second read** — *Ask Sonnet when Haiku is unsure*, **on** to start. When Haiku calls none of its
@@ -152,6 +153,29 @@ its variants, since the AI is told to name the main stamp when the picture canno
 variant; a cover counts when the AI named any of its stamps. Only the last read of a tile counts,
 and a tile whose read never finished is left out. The figures are kept with the month's spend, so
 deleting card scans later does not change them.
+
+## Suggesting translations
+
+With a key saved and suggestions on, the places where you translate your collection's texts offer
+**✦ Suggest** (violet, like the AI's rows on a tile):
+
+- **Missing … translations** under a title or listing preview, and the popover a flagged word opens:
+  **✦ Suggest** on each empty box, **✦ Suggest all** on the panel.
+- The **🌐 translations** dialog of an area's title name, an issue's or a stamp's name, and a
+  checklist's name: **✦ Suggest** fills the empty languages.
+- **Settings**, in the detail of a condition, certificate status, format, subtype, colour,
+  watermark, paper, printing method, issue format or fault: **✦ Suggest** beside *In other
+  languages* fills the empty entries.
+
+A suggestion is only put into the field. **Nothing is saved until you save it** the way you save a
+typed one — Enter or clicking away in a gap's box (or **Save N suggested** on the panel), **Done**
+and then the form's **Save** in a 🌐 dialog, **Save** in Settings. A field you already filled is
+never changed.
+
+What is sent: each text to translate, what kind of text it is (*a stamp's colour*, *the name of a
+stamp issue*…) and the language wanted. Nothing about buyers, prices, sales or your copies. Claude
+Haiku 5.5 answers, whatever model you chose for tiles; each request is one row of the month's spend
+and counts against the same monthly limit.
 
 ## When the key stops working
 

@@ -660,6 +660,12 @@ You can also click a dotted-underlined word in the preview itself, or a name in 
 used* line under it (*Netherlands → Polish*), to edit just that one, in a small popover. Clearing a
 box again removes the translation and the default text comes back.
 
+With [AI suggestions](ai-suggestions.md#suggesting-translations) set up, each empty box has a
+**✦ Suggest** button, and the panel a **✦ Suggest all**: the AI's translation is put into the box,
+marked *✦ suggested*, and **not saved** until you save it — Enter or clicking away in that box, as
+for one you typed, or **Save N suggested** for all of them at once. Edit it first if it is not
+quite right.
+
 An **{area}** gap is filled on the area whose title name actually appears in your titles, which is
 not always the copy's own area: with title names rolled up from a parent (see
 [Area names in titles](platforms.md#area-names-in-titles)), the parent is the one that needs the

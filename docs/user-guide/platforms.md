@@ -197,7 +197,9 @@ on **— default language —**. The language does two things: generated titles 
 text you entered for that language, and the languages that *differ* from your default are among the
 ones the entity forms offer translation fields for — the languages your [albums](albums.md#the-language-is-the-albums-own-and-it-changes-the-plan)
 are printed in count too. Nothing is translated automatically — where you have not
-entered text for a language, the default text is used, so a title is never left with a gap. Every
+entered text for a language, the default text is used, so a title is never left with a gap. With
+[AI suggestions](ai-suggestions.md#suggesting-translations) set up, a **✦ Suggest** button beside the
+translations proposes them for you to check and save. Every
 token that renders text you typed is translatable: the area
 [title name](#title-names-per-language), [condition and certificate status](collections.md#conditions-in-other-languages)
 names and abbreviations, and [issue and stamp names](collections.md#issue-and-stamp-names-in-other-languages).

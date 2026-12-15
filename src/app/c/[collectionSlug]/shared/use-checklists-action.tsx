@@ -892,6 +892,7 @@ function ChecklistPane({
             values={translations}
             onChange={onTranslations}
             onOpenChange={onTranslationsOpenChange}
+            ai={{ collectionId, entity: "checklist" }}
             ariaLabel="Edit checklist name translations"
           />
         )}

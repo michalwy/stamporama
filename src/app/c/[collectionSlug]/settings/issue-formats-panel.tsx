@@ -140,6 +140,7 @@ export function IssueFormatsPanel({
               }
             >
               <IssueFormatFields
+                collectionId={collectionId}
                 row={current}
                 newColor={nextTagColor(list.items.map((r) => r.color))}
                 titleLanguages={titleLanguages}
@@ -158,11 +159,14 @@ export function IssueFormatsPanel({
 }
 
 function IssueFormatFields({
+  collectionId,
   row,
   newColor,
   titleLanguages,
   defaultLanguage,
 }: {
+  /** For the translations' *✦ Suggest* (#3268). */
+  collectionId: string;
   row: StampIssueFormatData | null;
   /** On an add, the first hue nobody is using. */
   newColor: TagColor | null;
@@ -207,6 +211,7 @@ function IssueFormatFields({
 
       <TranslationRows
         languages={titleLanguages}
+        ai={{ collectionId, entity: "issueFormat" }}
         hint={
           <>
             What each language calls this issue format. Leave one blank to use the text above; the

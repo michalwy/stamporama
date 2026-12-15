@@ -714,6 +714,7 @@ export function AreasPanel({
           >
             <DialogBody>
               <CollectionAreaForm
+                collectionId={collectionId}
                 defaultName={dialog.area.name}
                 defaultParentId={dialog.area.parentId}
                 defaultDescription={dialog.area.description}
