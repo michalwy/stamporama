@@ -56,6 +56,8 @@ interface Scope {
   readonly language: string;
   /** The area subtree to stay inside, or null for the whole collection. */
   readonly areaIds: readonly string[] | null;
+  /** One issue to stay inside — its own name, its stamps' and its checklists' (#3239) — or none. */
+  readonly issueId?: string;
   /** Whether specialised checklists are listed too (#1617). An album's own list ignores it: what an
    *  album prints is named by the album. */
   readonly includeSpecialised: boolean;
@@ -104,6 +106,8 @@ interface ColumnSpec {
   readonly orderBy: object[];
   /** Keeping to an area subtree, for the kinds that belong to one. */
   readonly inAreas?: (areaIds: readonly string[]) => object;
+  /** Keeping to one issue, for the kinds an issue has (#3239). */
+  readonly inIssue?: (issueId: string) => object;
 }
 
 const byOrder = [{ sortOrder: "asc" }, { id: "asc" }];
@@ -122,12 +126,14 @@ function columnSpecs(): Record<Exclude<TranslationKind, "checklist">, ColumnSpec
       nullable: true,
       orderBy: [{ year: "asc" }, { primaryCatalogSortKey: "asc" }, { id: "asc" }],
       inAreas: (ids) => ({ collectionAreaId: { in: [...ids] } }),
+      inIssue: (issueId) => ({ id: issueId }),
     },
     stamp: {
       delegate: d(prisma.stamp),
       nullable: true,
       orderBy: [{ primaryCatalogSortKey: "asc" }, { id: "asc" }],
       inAreas: (ids) => ({ stampAreaLinks: { some: { collectionAreaId: { in: [...ids] } } } }),
+      inIssue: (issueId) => ({ issueMemberships: { some: { issueId } } }),
     },
     condition: { delegate: d(prisma.stampCondition), nullable: false, orderBy: byOrder },
     certificate_status: { delegate: d(prisma.certificateStatus), nullable: false, orderBy: byOrder },
@@ -149,6 +155,7 @@ function columnSource(kind: Exclude<TranslationKind, "checklist">, field: string
     ...(spec.nullable ? filled(field) : { NOT: { [field]: "" } }),
     translations: { none: { language: scope.language, ...filled(field) } },
     ...(scope.areaIds && spec.inAreas ? spec.inAreas(scope.areaIds) : {}),
+    ...(scope.issueId !== undefined && spec.inIssue ? spec.inIssue(scope.issueId) : {}),
   });
   return {
     kind,
@@ -178,6 +185,7 @@ async function handNamedChecklistGaps(scope: Scope): Promise<GapRow[]> {
       collectionId: scope.collectionId,
       translations: { none: { language: scope.language, ...filled("name") } },
       ...(scope.areaIds ? { issue: { collectionAreaId: { in: [...scope.areaIds] } } } : {}),
+      ...(scope.issueId !== undefined ? { issueId: scope.issueId } : {}),
       ...shownChecklistWhere(scope.includeSpecialised),
     },
     select: { id: true, name: true, issue: { select: { name: true } } },
@@ -386,6 +394,36 @@ async function findMissing(context: OperationContext, params: ParsedParams) {
     window
   );
   return listResponse(await describe(context, targets), total, window);
+}
+
+/** The kinds of text one issue has of its own: its name, its stamps' and its checklists'. */
+const ISSUE_KINDS: readonly TranslationKind[] = ["issue", "checklist", "stamp"];
+
+/**
+ * What `find_missing_translations` would list for one issue (#3239): its name, its stamps' names and
+ * its checklists' names with no translation into each language the collection lists or prints in —
+ * the same sources and the same reading of *missing*, narrowed to the issue. For the issue sheet.
+ */
+export async function findIssueTranslationGaps(
+  context: OperationContext,
+  issueId: string,
+  includeSpecialised: boolean
+): Promise<{ language: string; key: string; kind: TranslationKind; text: string; id: string }[]> {
+  const { titleLanguages } = await getCollectionTranslationContext(context.ownerId, context.collectionId);
+  const out: { language: string; key: string; kind: TranslationKind; text: string; id: string }[] = [];
+  for (const language of titleLanguages) {
+    const scope: Scope = { collectionId: context.collectionId, language, areaIds: null, issueId, includeSpecialised };
+    const sources = gapSources(ISSUE_KINDS);
+    const counts = await Promise.all(sources.map((source) => source.count(scope)));
+    for (const [i, source] of sources.entries()) {
+      if (counts[i] === 0) continue;
+      for (const row of await source.page(scope, 0, counts[i])) {
+        const target = translationTarget(translationEntity(source.kind), source.field, row.id);
+        out.push({ language, key: translationKey(target), kind: target.kind, text: row.text, id: row.id });
+      }
+    }
+  }
+  return out;
 }
 
 export const findMissingTranslationsOperation: Operation = {

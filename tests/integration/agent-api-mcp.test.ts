@@ -220,7 +220,8 @@ describe("the remote MCP endpoint", () => {
       },
     });
     assert.equal(result.protocolVersion, LATEST_LEGACY_MCP_PROTOCOL_VERSION);
-    assert.deepEqual(result.capabilities, { tools: { listChanged: false } });
+    // Resources since the app serves a view of its own (#3239, ADR-0091): the views, nothing else.
+    assert.deepEqual(result.capabilities, { tools: { listChanged: false }, resources: { listChanged: false } });
     assert.equal((result.serverInfo as { name: string }).name, "stamporama");
   });
 

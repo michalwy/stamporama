@@ -253,6 +253,7 @@ import {
   setCatalogPricesOperation,
 } from "./operations/catalog-prices";
 import { findMissingCataloguePricesOperation } from "./operations/missing-catalog-prices";
+import { showIssueSheetOperation } from "./operations/issue-sheet";
 import { listIssuesOperation } from "./operations/issue-list";
 import {
   addChecklistStampsOperation,
@@ -503,6 +504,8 @@ export const OPERATIONS: readonly Operation[] = [
   setCatalogPricesOperation,
   clearCatalogPricesOperation,
   findMissingCataloguePricesOperation,
+  // One issue as a sheet, drawn by the issue sheet view (#3239).
+  showIssueSheetOperation,
   listIssuesOperation,
   listAreasOperation,
   createAreaOperation,

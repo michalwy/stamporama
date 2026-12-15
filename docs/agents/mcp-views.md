@@ -5,10 +5,9 @@ A **view** is a small page of the app's own that a host such as Claude draws bes
 [ADR-0091](../decisions/0091-mcp-apps-views-on-the-mcp-endpoint.md); the protocol side is the MCP
 wrapper's (`agent-api.md`, *The MCP wrapper*). This file is **how to add one and what it may do**.
 
-**State (#3237): the foundation only.** The protocol, the view-only tools, the pictures and the
-build are in; `VIEW_DECLARATIONS` is empty, so the endpoint offers no view and declares no
-`resources` capability yet. The first views are #3238 (auction review), #3239 (issue sheet) and
-#3240 (sales).
+**State:** the foundation (#3237) — the protocol, the view-only tools, the pictures and the build —
+and the views listed under *The views* below. With one declared, the endpoint declares the
+`resources` capability. #3238 (auction review) and #3240 (sales) are the others planned.
 
 ## What a view may do
 
@@ -66,6 +65,21 @@ build are in; `VIEW_DECLARATIONS` is empty, so the endpoint offers no view and d
    the operation's own tests for its answer. `tests/unit/mcp-view-build.test.ts` and
    `tests/unit/mcp-views.test.ts` already hold every view to *one file, nothing loaded from
    outside*.
+
+## The views
+
+- **`issue-sheet`** (#3239) — drawn for `show_issue_sheet` (`operations/issue-sheet.ts`, put together
+  in the pure `issue-sheet.ts`): one issue's stamps in tree order with pictures, numbers, the
+  primary catalogue's newest-edition prices per condition (single, no certificate) and the copies
+  held, its checklists' gaps, and *To fix* — no picture, no price, no translation. **Every part is
+  the tool that answers it alone**, called as that tool (`get_issue`, `get_catalog_prices`,
+  `find_missing_catalogue_prices`, `find_checklist_gaps`, and `find_missing_translations`' sources
+  narrowed to the issue by `findIssueTranslationGaps`), so the sheet and the fixing tool cannot
+  disagree. **Read-only**: *Ask Claude to fix* is one `ui/message` naming the issue, each gap and its
+  `set_translations` key; pictures are named as the app's to add. The card opens the sheet full
+  screen where the host offers it, and expands in place where it does not. The view's reading and
+  the message are the DOM-free `mcp-views/issue-sheet/sheet.ts`, held by
+  `tests/unit/mcp-view-issue-sheet.test.ts`.
 
 ## The pictures tool
 
