@@ -2,8 +2,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
 import {
+  COLNECT_MARKET_INTERVAL_JITTER_MS,
+  COLNECT_MARKET_INTERVAL_MS,
   colnectMarketPath,
+  colnectMarketPauseMs,
   ColnectMarketPageError,
+  isColnectChallengePage,
   colnectSalePath,
   readColnectMarketPage,
   readColnectSalePage,
@@ -248,5 +252,41 @@ describe("readColnectSalePage (#3087)", () => {
   it("asks for the sale page same-origin, and refuses a code that is not one", () => {
     assert.equal(colnectSalePath("hMQKvF"), "/en/market/sale/hMQKvF");
     assert.throws(() => colnectSalePath("../sell"));
+  });
+});
+
+// #3247: Colnect's Human Challenge, as the owner saw it on 2026-12-15 while reading set offers — trimmed
+// to its words, which are all the screenshot shows.
+const CHALLENGE = `<!doctype html><html><head><title>Human Challenge - Colnect</title></head><body>
+  <header><a class="collector_link" href="/en/collectors/collector/michalwy">michalwy</a></header>
+  <main><div class="breadcrumbs"><a href="/en/help">Help</a> \u203a Human Challenge</div>
+    <p>You have made many suspicious requests and your access will be blocked if you continue. Please verify that you are not a robot.</p>
+    <div class="note">If you have any questions or comments, please post on our <a href="/en/forum">Forums</a>.</div>
+  </main></body></html>`;
+
+describe("isColnectChallengePage (#3247)", () => {
+  it("recognises the Human Challenge page", () => {
+    assert.equal(isColnectChallengePage(parseHTML(CHALLENGE).document), true);
+  });
+
+  it("recognises a challenge widget on a page with nothing to read, words or not", () => {
+    const { document } = parseHTML(`<html><body><form><div class="g-recaptcha" data-sitekey="x"></div></form></body></html>`);
+    assert.equal(isColnectChallengePage(document), true);
+  });
+
+  it("never takes a market list or a lot's page for one, whatever else the page carries", () => {
+    assert.equal(isColnectChallengePage(page(`<div class="sales-list">${entry({ code: "a" })}</div>`)), false);
+    assert.equal(isColnectChallengePage(page(`<div class="sales-list"></div><a href="/en/help/human_challenge">Human Challenge</a>`)), false);
+    assert.equal(isColnectChallengePage(salePage(saleItem("135871", "Pole_vault", "1"))), false);
+    assert.equal(isColnectChallengePage(page(`<p>The list is empty!</p>`)), false);
+  });
+});
+
+describe("colnectMarketPauseMs (#3247)", () => {
+  it("is 2 s plus a random 0–2 s — no denser than the page's gap between offers", () => {
+    assert.equal(colnectMarketPauseMs(() => 0), COLNECT_MARKET_INTERVAL_MS);
+    assert.equal(colnectMarketPauseMs(() => 0.9999), COLNECT_MARKET_INTERVAL_MS + COLNECT_MARKET_INTERVAL_JITTER_MS);
+    assert.equal(COLNECT_MARKET_INTERVAL_MS, 2_000);
+    assert.equal(COLNECT_MARKET_INTERVAL_JITTER_MS, 2_000);
   });
 });

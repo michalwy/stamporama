@@ -19,6 +19,8 @@ function installChrome(answer: (...args: unknown[]) => Promise<unknown>) {
   };
 }
 
+const noWait = async () => {};
+
 const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
@@ -71,12 +73,15 @@ describe("runColnectMarket — lots that could be the offer (#3087)", () => {
       }
       return { ok: true, signedInAs: "me", item: item(msg.colnectId!) };
     });
-    const res = await runColnectMarket({
-      offerId: "o2",
-      collectionId: "c1",
-      items: [{ colnectId: "1", label: "a" }, { colnectId: "2", label: "b" }],
-      wholeOffer: { grades: ["1", "1"] },
-    });
+    const res = await runColnectMarket(
+      {
+        offerId: "o2",
+        collectionId: "c1",
+        items: [{ colnectId: "1", label: "a" }, { colnectId: "2", label: "b" }],
+        wholeOffer: { grades: ["1", "1"] },
+      },
+      { wait: noWait }
+    );
     assert.ok(res.ok);
     assert.deepEqual(asked, ["colnect-market-fetch", "colnect-market-fetch", "colnect-sale-fetch"]);
     assert.deepEqual(res.read.lots, [
@@ -84,5 +89,64 @@ describe("runColnectMarket — lots that could be the offer (#3087)", () => {
     ]);
     assert.equal(res.read.lotsUnchecked, 0);
     assert.equal("lotListings" in res.read.items[0], false);
+  });
+});
+
+describe("runColnectMarket — Colnect's Human Challenge (#3247)", () => {
+  const challenged = { ok: false, error: "Colnect showed its Human Challenge page", challenged: true };
+  const lot = (saleCode: string, amount: string) => ({ saleCode, amount, currency: "EUR", originalPrice: null, seller: "x", note: null, grades: ["1", "1"], count: 2 });
+  const item = (colnectId: string) => ({
+    colnectId,
+    offers: [],
+    lots: 2,
+    lotListings: [lot("A", "1.00"), lot("B", "2.00")],
+    unreadable: 0,
+    pages: 1,
+    truncated: false,
+  });
+  const setTask = {
+    offerId: "o3",
+    collectionId: "c1",
+    items: [{ colnectId: "1", label: "a" }, { colnectId: "2", label: "b" }, { colnectId: "3", label: "c" }],
+    wholeOffer: { grades: ["1", "1"] },
+  };
+
+  it("ends the read at the stamp it met the challenge on, and asks Colnect nothing more", async () => {
+    const asked: string[] = [];
+    installChrome(async (...args: unknown[]) => {
+      const msg = args[1] as { colnectId?: string };
+      asked.push(msg.colnectId!);
+      return msg.colnectId === "2" ? challenged : { ok: true, signedInAs: "me", item: item(msg.colnectId!) };
+    });
+    const res = await runColnectMarket(setTask, { wait: noWait });
+    assert.deepEqual(res, { ok: false, error: "Colnect showed its Human Challenge page" });
+    assert.deepEqual(asked, ["1", "2"]);
+  });
+
+  it("ends the read on a lot page that meets it, rather than counting one lot unchecked and going on", async () => {
+    const asked: string[] = [];
+    installChrome(async (...args: unknown[]) => {
+      const msg = args[1] as { type: string; colnectId?: string; saleCode?: string };
+      asked.push(msg.saleCode ?? msg.colnectId!);
+      if (msg.type === "colnect-sale-fetch") return challenged;
+      return { ok: true, signedInAs: "me", item: item(msg.colnectId!) };
+    });
+    const res = await runColnectMarket(setTask, { wait: noWait });
+    assert.equal(res.ok, false);
+    assert.deepEqual(asked, ["1", "2", "3", "A"]);
+  });
+
+  it("pauses 2–4 s before every request after the first, stamps and lot pages alike", async () => {
+    const waits: number[] = [];
+    installChrome(async (...args: unknown[]) => {
+      const msg = args[1] as { type: string; colnectId?: string };
+      if (msg.type === "colnect-sale-fetch") return { ok: true, items: [{ colnectId: "1", grade: "1" }, { colnectId: "2", grade: "1" }] };
+      return { ok: true, signedInAs: "me", item: item(msg.colnectId!) };
+    });
+    const res = await runColnectMarket(setTask, { wait: async (ms) => void waits.push(ms) });
+    assert.ok(res.ok);
+    // Two more stamps, then two lot pages.
+    assert.equal(waits.length, 4);
+    for (const ms of waits) assert.ok(ms >= 2_000 && ms <= 4_000, `${ms}`);
   });
 });

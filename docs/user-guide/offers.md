@@ -2556,7 +2556,8 @@ while no strategy is saved); **Mark ready**, **Check covers**, **Regenerate phot
   until its turn. **The run carries on with the tab in the background**: you can work in another tab or
   window, and the tab's own title counts along (*(12/180) Reading Colnect market · …*) so you see how
   far it got without switching back. If a read fails —
-  the Assistant is not connected, Colnect is not signed in, the Colnect tab stopped answering — the run
+  the Assistant is not connected, Colnect is not signed in, the Colnect tab stopped answering, Colnect
+  showed its *Human Challenge* page ([Assistant](assistant.md#reading-the-colnect-market)) — the run
   stops there and the row says why; a line under the bar says so too, at which offer and how many were
   not read, with **Resume** (read them, the one that failed first, at the same pace) and **Dismiss**.
   Nothing is read again until you press Resume. **Stop reading** above the list stops the offers still

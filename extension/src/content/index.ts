@@ -74,8 +74,11 @@ import { colnectCloseSaleBody, colnectCloseSalePath } from "../platform/colnect/
 import { renderCopyIdButtons } from "../platform/colnect/copy-id";
 import { matchesColnectUrl } from "../platform/colnect/parse";
 import {
+  COLNECT_CHALLENGE_MESSAGE,
   COLNECT_MARKET_FETCH_TIMEOUT_MS,
-  COLNECT_MARKET_INTERVAL_MS,
+  COLNECT_TOO_MANY_REQUESTS_MESSAGE,
+  colnectMarketPauseMs,
+  isColnectChallengePage,
   COLNECT_MARKET_MAX_PAGES,
   colnectMarketPath,
   colnectSalePath,
@@ -1098,7 +1101,7 @@ async function readColnectMarket(colnectId: string): Promise<ColnectMarketFetchR
   let lastPage = 1;
   let page = 1;
   for (; page <= Math.min(lastPage, COLNECT_MARKET_MAX_PAGES); page++) {
-    if (page > 1) await new Promise((resolve) => setTimeout(resolve, COLNECT_MARKET_INTERVAL_MS));
+    if (page > 1) await new Promise((resolve) => setTimeout(resolve, colnectMarketPauseMs()));
     let res: Response;
     try {
       res = await fetch(colnectMarketPath(colnectId, page), {
@@ -1111,9 +1114,9 @@ async function readColnectMarket(colnectId: string): Promise<ColnectMarketFetchR
       }
       throw e;
     }
-    if (!res.ok) return { ok: false, error: `Colnect answered HTTP ${res.status}` };
-    const doc = new DOMParser().parseFromString(await res.text(), "text/html");
-    const read = readColnectMarketPage(doc);
+    const answer = await readColnectAnswer(res);
+    if ("error" in answer) return answer;
+    const read = readColnectMarketPage(answer.doc);
     signedInAs ??= read.signedInAs;
     lastPage = Math.max(lastPage, read.lastPage);
     lots += read.lots;
@@ -1159,7 +1162,22 @@ async function readColnectSale(saleCode: string): Promise<ColnectSaleFetchRespon
     }
     throw e;
   }
+  const answer = await readColnectAnswer(res);
+  if ("error" in answer) return answer;
+  return { ok: true, items: readColnectSalePage(answer.doc) };
+}
+
+/**
+ * The page one market request came back with, or why it is not one to read (#3247). **Colnect's Human
+ * Challenge, or a `429`, is a stop** (`challenged`): the worker ends the read there rather than ask
+ * again. Checked before the status, since a challenge may come with any; only recognised, never touched.
+ */
+async function readColnectAnswer(
+  res: Response
+): Promise<{ doc: Document } | { ok: false; error: string; challenged?: true }> {
+  if (res.status === 429) return { ok: false, error: COLNECT_TOO_MANY_REQUESTS_MESSAGE, challenged: true };
+  const doc = new DOMParser().parseFromString(await res.text().catch(() => ""), "text/html");
+  if (isColnectChallengePage(doc)) return { ok: false, error: COLNECT_CHALLENGE_MESSAGE, challenged: true };
   if (!res.ok) return { ok: false, error: `Colnect answered HTTP ${res.status}` };
-  const doc = new DOMParser().parseFromString(await res.text(), "text/html");
-  return { ok: true, items: readColnectSalePage(doc) };
+  return { doc };
 }
