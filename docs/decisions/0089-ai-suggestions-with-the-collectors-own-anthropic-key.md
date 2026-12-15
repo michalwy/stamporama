@@ -30,6 +30,24 @@ Sonnet 5.5** (about 25 USD), the owner's choice to start cheap and move up only 
 rate asks for it (#3182). Ordinary requests, several tiles in parallel; no overnight Batch API — the
 collector identifies minutes after the cut, not the next morning (owner, 2026-12-13).
 
+**A second read by Sonnet when Haiku is unsure (#3272; owner, 2026-12-15).** Haiku settles most
+tiles at a fraction of the price; the hard ones are where Sonnet earns its price. So when the chosen
+model's answer is unsure — **no row it called *most likely***, which includes *nothing fits* — the
+tile is read once more, from the start, by Sonnet, and Sonnet's answer replaces the first one's AI
+rows (ruled-out stamps stay out, as for any read). The likelihood word is the model's own, so this is
+the model saying it is unsure, not the app guessing from the rows. One second read per read: the
+second never escalates, and with Sonnet chosen there is nothing to escalate to. *Suggest again* on a
+tile already read is read by the chosen model only — the collector asking again is not the model
+being unsure, and it keeps the cost of a press where it was. The switch (*Ask Sonnet when Haiku is
+unsure*, `AiSuggestionSettings.escalateWhenUnsure`) is **on by default**, the owner's decision. What
+is sent is the same as for the first read (§3). Access is opened again before the second read, so
+the switch, the key and the monthly limit are checked as before any call: past the limit the second
+read is not made and the first answer stands; a second read that fails or does not answer leaves the
+first answer standing too. Its ledger row is `purpose = "escalate"` at Sonnet's prices (about 0.025
+USD a tile), so a month's tiles stay a count of `suggest` rows, the page shows the month's second
+reads and their cost, and the hit rate (§8), scored on the tile's last read — the escalated one when
+there was one — splits by the model whose rows the collector saw.
+
 ### 2. The collector's own key, in Settings, sealed
 
 The key is the collector's own, created in the Anthropic Console, and the bill is theirs. It is
@@ -145,7 +163,7 @@ changes; a busy provider is asked again a minute later, three times at most.
 ### 8. The hit rate is kept on the ledger, scored on the collector's own picks (#3182)
 
 Every identification of a tile (all of them pass through `consumeTile`) and every correction of one
-scores the tile's **last** finished read against the stamps the copy holds: `first`, `listed` or
+scores the tile's **last** finished read (a second read by Sonnet, #3272, when there was one) against the stamps the copy holds: `first`, `listed` or
 `missed`, written as `outcome` on that read's `ai_usage` row. A suggestion is right when it is one of
 the piece's stamps or the umbrella of one of them — the model is told to name the main stamp when
 the picture cannot settle a variant — and a suggested variant is right only as itself. The settings

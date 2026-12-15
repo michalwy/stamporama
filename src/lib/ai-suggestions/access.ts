@@ -22,7 +22,12 @@ const ANTHROPIC_API_URL = "https://api.anthropic.com";
 export type { AiBlockedReason };
 
 export type AiAccess =
-  | { ok: true; client: Anthropic; model: string; settings: { monthlyLimitCents: number } }
+  | {
+      ok: true;
+      client: Anthropic;
+      model: string;
+      settings: { monthlyLimitCents: number; escalateWhenUnsure: boolean };
+    }
   | { ok: false; reason: AiBlockedReason };
 
 /**
@@ -79,7 +84,7 @@ export async function openAiAccess(
     ok: true,
     client: clientFor(apiKey),
     model: row.model,
-    settings: { monthlyLimitCents: row.monthlyLimitCents },
+    settings: { monthlyLimitCents: row.monthlyLimitCents, escalateWhenUnsure: row.escalateWhenUnsure },
   };
 }
 
@@ -97,7 +102,8 @@ export function tokenUsageOf(usage: Anthropic.Usage): AiTokenUsage {
 export async function recordAiUsage(
   collectionId: string,
   input: {
-    purpose: "check" | "suggest";
+    /** `escalate` is a tile's second read by Sonnet when the first was unsure (#3272). */
+    purpose: "check" | "suggest" | "escalate";
     model: string;
     usage: AiTokenUsage;
     tileId?: string | null;

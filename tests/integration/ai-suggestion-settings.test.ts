@@ -230,7 +230,18 @@ describe("AI suggestions settings (#3180)", () => {
     assert.equal(status.thisMonth.tiles, 1);
     assert.equal(status.thisMonth.spentMicroUsd, 1_000_000);
     assert.deepEqual(status.earlierMonths, [
-      { month: "2026-11", tiles: 1, spentMicroUsd: 5_000_000, identified: 0, firstRight: 0, onList: 0, typicalReadMs: null },
+      {
+        month: "2026-11",
+        tiles: 1,
+        spentMicroUsd: 5_000_000,
+        identified: 0,
+        firstRight: 0,
+        onList: 0,
+        typicalReadMs: null,
+        escalations: 0,
+        escalationMicroUsd: 0,
+        byModel: [],
+      },
     ]);
   });
 
@@ -260,6 +271,42 @@ describe("AI suggestions settings (#3180)", () => {
     const status = await getAiSuggestionStatus(userId, collectionId, now);
     assert.equal(status.thisMonth.tiles, 4);
     assert.equal(status.thisMonth.typicalReadMs, 6_500);
+  });
+
+  it("counts second reads by Sonnet and splits the hit rate by the model that answered (#3272)", async () => {
+    await prisma.aiUsage.deleteMany({ where: { collectionId } });
+    const now = new Date("2026-12-20T12:00:00Z");
+    const row = (purpose: string, model: string, costMicroUsd: number, outcome: string | null) =>
+      prisma.aiUsage.create({
+        data: {
+          collectionId,
+          purpose,
+          model,
+          inputTokens: 0,
+          outputTokens: 0,
+          costMicroUsd,
+          outcome,
+          createdAt: new Date("2026-12-10T10:00:00Z"),
+        },
+      });
+    await row("suggest", "claude-haiku-5-5", 300, "first");
+    await row("suggest", "claude-haiku-5-5", 300, "missed");
+    await row("suggest", "claude-haiku-5-5", 300, null); // the read Sonnet's replaced
+    await row("escalate", "claude-sonnet-5-5", 25_000, "listed");
+    const status = await getAiSuggestionStatus(userId, collectionId, now);
+    assert.equal(status.escalateWhenUnsure, true);
+    assert.equal(status.thisMonth.tiles, 3, "a second read is not another tile");
+    assert.equal(status.thisMonth.escalations, 1);
+    assert.equal(status.thisMonth.escalationMicroUsd, 25_000);
+    assert.equal(status.thisMonth.spentMicroUsd, 25_900);
+    assert.equal(status.thisMonth.identified, 3);
+    assert.deepEqual(status.thisMonth.byModel, [
+      { model: "claude-haiku-5-5", identified: 2, firstRight: 1, onList: 1 },
+      { model: "claude-sonnet-5-5", identified: 1, firstRight: 0, onList: 1 },
+    ]);
+    await updateAiSuggestionSettings(userId, collectionId, { escalateWhenUnsure: false });
+    assert.equal((await getAiSuggestionStatus(userId, collectionId, now)).escalateWhenUnsure, false);
+    await updateAiSuggestionSettings(userId, collectionId, { escalateWhenUnsure: true });
   });
 
   it("writes a tile read to the ledger at the model's price", async () => {

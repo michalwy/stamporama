@@ -23,7 +23,7 @@ import {
   formatUsd,
   parseLimitUsd,
 } from "@/lib/ai-suggestions/models";
-import { aiHitRate, aiSwitchStatusText, aiTypicalReadText } from "@/lib/ai-suggestions/status-text";
+import { aiEscalationText, aiHitRate, aiSwitchStatusText, aiTypicalReadText } from "@/lib/ai-suggestions/status-text";
 import { SettingsFieldCard, SettingsFieldGrid } from "./settings-field-grid";
 
 // Settings → System → AI suggestions (#3180; ADR-0089; the owner's approved mockup, section 4).
@@ -170,7 +170,13 @@ export function AiSuggestionsPanel({
     });
   }
 
-  function update(input: { enabled?: boolean; model?: string; runWhen?: AiRunWhen; monthlyLimitCents?: number }) {
+  function update(input: {
+    enabled?: boolean;
+    model?: string;
+    runWhen?: AiRunWhen;
+    monthlyLimitCents?: number;
+    escalateWhenUnsure?: boolean;
+  }) {
     startTransition(async () => {
       const result = await updateAiSuggestionSettingsAction(collectionId, input);
       if (!apply(result) && result.status === "error") toast({ message: result.message, tone: "error" });
@@ -193,6 +199,11 @@ export function AiSuggestionsPanel({
   const thisMonthHits = aiHitRate(status.thisMonth);
   /** What a read typically takes this month (#3191) — the time a press of *Suggest* waits. */
   const typicalRead = aiTypicalReadText(status.thisMonth.typicalReadMs);
+  /** Second reads by Sonnet this month (#3272). */
+  const escalations = aiEscalationText(status.thisMonth);
+  /** The hit rate per model, shown once more than one model's rows were identified (#3272). */
+  const modelHits = status.thisMonth.byModel.length > 1 ? status.thisMonth.byModel : [];
+  const escalationModel = AI_MODELS.find((m) => m.id === "claude-sonnet-5-5");
 
   const keyField = (
     <div style={{ display: "grid", gap: "0.5rem" }}>
@@ -368,6 +379,29 @@ export function AiSuggestionsPanel({
           </div>
         </SettingsFieldCard>
 
+        {/* **A second read by Sonnet** (#3272; on by default, the owner's decision of 2026-12-15):
+            only when the chosen model is Haiku, so the card says what it does with Sonnet chosen. */}
+        <SettingsFieldCard
+          label="Second read"
+          hint="Ask Sonnet when Haiku is unsure."
+          tooltip="When Haiku marks no suggestion as most likely, or finds nothing that fits, the tile is read once more by Sonnet and its suggestions replace Haiku's. About 0.025 USD a tile, inside the same monthly limit. Suggest again is read by the chosen model only."
+          status={
+            status.model === escalationModel?.id
+              ? "Sonnet is the chosen model, so every tile is read by it already."
+              : undefined
+          }
+        >
+          <Segmented
+            value={status.escalateWhenUnsure ? "on" : "off"}
+            onChange={(v) => update({ escalateWhenUnsure: v === "on" })}
+            disabled={isPending}
+            options={[
+              { value: "off", label: "Off" },
+              { value: "on", label: "On" },
+            ]}
+          />
+        </SettingsFieldCard>
+
         <SettingsFieldCard label="When" hint="When a tile is read.">
           <div role="radiogroup" aria-label="When" style={{ display: "grid", gap: "0.5rem" }}>
             <label style={radioRow}>
@@ -426,6 +460,7 @@ export function AiSuggestionsPanel({
               {formatUsd(spent)} of {(status.monthlyLimitCents / 100).toFixed(2)} USD ·{" "}
               {status.thisMonth.tiles} {status.thisMonth.tiles === 1 ? "tile" : "tiles"}
               {typicalRead && <> · {typicalRead}</>}
+              {escalations && <> · {escalations}</>}
             </p>
             {/* **The hit rate** (#3182), measured on the collector's own picks: what says whether the
                 cheaper model is good enough. Only once a tile read this month has been identified. */}
@@ -438,6 +473,19 @@ export function AiSuggestionsPanel({
                 identified {thisMonthHits.identified === 1 ? "tile" : "tiles"} ({thisMonthHits.firstPct}), the
                 right stamp was on the list on <b>{thisMonthHits.onList}</b> ({thisMonthHits.onListPct}).
               </p>
+            )}
+            {modelHits.length > 0 && (
+              <ul style={{ margin: 0, paddingLeft: "1.1rem", fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
+                {modelHits.map((h) => {
+                  const rate = aiHitRate(h);
+                  return (
+                    <li key={h.model}>
+                      {AI_MODELS.find((m) => m.id === h.model)?.label ?? h.model}: first right on {h.firstRight} of{" "}
+                      {h.identified} ({rate?.firstPct}), on the list on {h.onList} ({rate?.onListPct})
+                    </li>
+                  );
+                })}
+              </ul>
             )}
             {status.earlierMonths.length > 0 && (
               <table style={{ borderCollapse: "collapse", fontSize: "0.8125rem", width: "100%" }}>

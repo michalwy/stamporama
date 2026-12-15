@@ -4,7 +4,15 @@ import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./a
 import { clearReadProgress, setReadProgress } from "./progress";
 import { ASKED_PRIORITY, setAiSuggestionKick } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
-import { MAX_ATTEMPTS, RETRY_AFTER_MS, type AiBlockedReason, type AiShortlistRow } from "./shortlist-rules";
+import {
+  ESCALATION_MODEL,
+  ESCALATION_PROGRESS_TEXT,
+  MAX_ATTEMPTS,
+  RETRY_AFTER_MS,
+  shouldEscalate,
+  type AiBlockedReason,
+  type AiShortlistRow,
+} from "./shortlist-rules";
 
 /**
  * In-process worker reading queued tiles with the collection's AI model (#3181; ADR-0089, ADR-0018).
@@ -47,6 +55,9 @@ interface ClaimedRow {
   attempts: number;
   /** The collector's hint for this read (#3206), or null. */
   hint: string | null;
+  /** The model of the tile's previous read, null when it was never read — how a press of *Suggest
+   *  again* is told from a first read (#3272). */
+  model: string | null;
 }
 
 /** Take the next tile in line: the highest priority, then the longest waiting. */
@@ -67,7 +78,7 @@ export async function claimNextSuggestion(
         ...(minPriority !== undefined ? { priority: { gte: minPriority } } : {}),
       },
       orderBy: [{ priority: "desc" }, { queuedAt: "asc" }],
-      select: { tileId: true, collectionId: true, trigger: true, attempts: true, hint: true },
+      select: { tileId: true, collectionId: true, trigger: true, attempts: true, hint: true, model: true },
     });
     if (!next) return null;
     // Conditional, so two passes racing for one row give it to exactly one of them.
@@ -168,6 +179,75 @@ export async function runSuggestion(row: ClaimedRow): Promise<void> {
   }
 }
 
+/**
+ * One read of the tile, written to the ledger and the log. Null when the tile's own picture could
+ * not be read (nothing was sent); a provider failure comes back inside the read.
+ */
+async function readAndLog(
+  row: ClaimedRow,
+  input: {
+    client: Parameters<typeof readTile>[0]["client"];
+    model: string;
+    context: { ownerId: string; collectionId: string };
+    ruledOut: ReadonlySet<string>;
+    purpose: "suggest" | "escalate";
+  }
+): Promise<{ read: TileRead } | null> {
+  let read: TileRead;
+  const started = Date.now();
+  try {
+    read = await readTile({
+      client: input.client,
+      model: input.model,
+      context: input.context,
+      tileId: row.tileId,
+      ruledOut: input.ruledOut,
+      hint: row.hint,
+      onProgress: (text) => setReadProgress(row.tileId, text),
+    });
+  } catch (err) {
+    console.error(`[ai-suggestions] reading tile ${row.tileId} failed`, err);
+    return null;
+  }
+  // How long the read took, from its first request to its answer, and in how many requests (#3191):
+  // on the ledger, so Settings can say what a read typically takes, and in the log.
+  const durationMs = Date.now() - started;
+  console.log(
+    `[ai-suggestions] tile ${row.tileId}${input.purpose === "escalate" ? " (second read)" : ""}: ${read.result.kind}, ${read.turns} ${read.turns === 1 ? "turn" : "turns"}, ${(durationMs / 1000).toFixed(1)} s`
+  );
+  if (read.turns > 0) {
+    await recordAiUsage(row.collectionId, {
+      purpose: input.purpose,
+      model: input.model,
+      usage: read.usage,
+      tileId: row.tileId,
+      costMicroUsd: read.costMicroUsd,
+      turns: read.turns,
+      durationMs,
+    });
+  }
+  return { read };
+}
+
+/**
+ * The second read by Sonnet (#3272), or null when it was not made: the switch, the key or the
+ * month's limit no longer allow a call. A failed second read latches a refused key like any call,
+ * and is otherwise left at that — the first read's answer is already in hand.
+ */
+async function escalateRead(
+  row: ClaimedRow,
+  context: { ownerId: string; collectionId: string },
+  ruledOut: ReadonlySet<string>
+): Promise<TileRead | null> {
+  const access = await openAiAccess(row.collectionId, "suggest");
+  if (!access.ok || !access.settings.escalateWhenUnsure) return null;
+  setReadProgress(row.tileId, ESCALATION_PROGRESS_TEXT);
+  const second = await readAndLog(row, { client: access.client, model: ESCALATION_MODEL, context, ruledOut, purpose: "escalate" });
+  if (!second) return null;
+  if (second.read.result.kind === "error") await noteAiFailure(row.collectionId, second.read.result.error);
+  return second.read;
+}
+
 async function readAndRecord(row: ClaimedRow): Promise<void> {
   const access = await openAiAccess(row.collectionId, "suggest");
   if (!access.ok) {
@@ -188,45 +268,43 @@ async function readAndRecord(row: ClaimedRow): Promise<void> {
     (await prisma.scanTileRuledOut.findMany({ where: { tileId: row.tileId }, select: { stampId: true } })).map((r) => r.stampId)
   );
 
-  let read: TileRead;
-  const started = Date.now();
-  try {
-    read = await readTile({
-      client: access.client,
-      model: access.model,
-      context: { ownerId: tile.collection.ownerId, collectionId: row.collectionId },
-      tileId: row.tileId,
-      ruledOut,
-      hint: row.hint,
-      onProgress: (text) => setReadProgress(row.tileId, text),
-    });
-  } catch (err) {
-    console.error(`[ai-suggestions] reading tile ${row.tileId} failed`, err);
+  const context = { ownerId: tile.collection.ownerId, collectionId: row.collectionId };
+  const first = await readAndLog(row, { client: access.client, model: access.model, context, ruledOut, purpose: "suggest" });
+  if (!first) {
     await finish(row.tileId, { status: "failed", error: "The tile's picture could not be read." });
     return;
   }
-  // How long the read took, from its first request to its answer, and in how many requests (#3191):
-  // on the ledger, so Settings can say what a read typically takes, and in the log.
-  const durationMs = Date.now() - started;
-  console.log(
-    `[ai-suggestions] tile ${row.tileId}: ${read.result.kind}, ${read.turns} ${read.turns === 1 ? "turn" : "turns"}, ${(durationMs / 1000).toFixed(1)} s`
-  );
-
-  if (read.turns > 0) {
-    await recordAiUsage(row.collectionId, {
-      purpose: "suggest",
-      model: access.model,
-      usage: read.usage,
-      tileId: row.tileId,
-      costMicroUsd: read.costMicroUsd,
-      turns: read.turns,
-      durationMs,
-    });
-  }
-  const spent = { model: access.model, costMicroUsd: read.costMicroUsd };
+  const read = first.read;
+  let spent = { model: access.model, costMicroUsd: read.costMicroUsd };
   const result = read.result;
   if (result.kind === "answer") {
     await noteAiKeyWorked(row.collectionId);
+    // A second read by Sonnet when the first was unsure (#3272): its rows replace the first read's
+    // when it answers; when it cannot — the limit reached since, the provider failing, no answer —
+    // the first read's answer stands. Access is opened again, so the month's limit is checked
+    // before the second read exactly as before any call.
+    const escalate = shouldEscalate({
+      switchOn: access.settings.escalateWhenUnsure,
+      model: access.model,
+      rows: result.rows,
+      suggestAgain: row.trigger === "asked" && row.model !== null,
+    });
+    if (escalate) {
+      const second = await escalateRead(row, context, ruledOut);
+      if (second) {
+        const costMicroUsd = spent.costMicroUsd + second.costMicroUsd;
+        if (second.result.kind === "answer") {
+          await applySuggestion(row.tileId, {
+            model: ESCALATION_MODEL,
+            costMicroUsd,
+            rows: second.result.rows,
+            readout: second.result.readout,
+          });
+          return;
+        }
+        spent = { ...spent, costMicroUsd };
+      }
+    }
     await applySuggestion(row.tileId, { ...spent, rows: result.rows, readout: result.readout });
     return;
   }

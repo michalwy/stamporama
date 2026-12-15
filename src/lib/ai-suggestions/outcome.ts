@@ -19,7 +19,9 @@ export async function recordReadOutcome(tileId: string, itemId: string): Promise
     });
     if (!read || (read.status !== "done" && read.status !== "nothing")) return;
     const ledger = await prisma.aiUsage.findFirst({
-      where: { tileId, purpose: "suggest" },
+      // The tile's last read — a second read by Sonnet (#3272) when the first was unsure, since its
+      // rows are the ones the collector saw — so the hit rate splits by the model that answered.
+      where: { tileId, purpose: { in: ["suggest", "escalate"] } },
       orderBy: { createdAt: "desc" },
       select: { id: true },
     });

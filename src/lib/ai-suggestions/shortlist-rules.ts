@@ -273,6 +273,8 @@ export function tileIntroText(input: { boxMm: { width: number; height: number } 
 
 /** The line before the model has asked for anything: it is reading the picture. */
 export const READING_PICTURE_TEXT = "reading the picture…";
+/** What the dialog says while an unsure read is read once more (#3272). */
+export const ESCALATION_PROGRESS_TEXT = "not sure — asking Sonnet for a second read…";
 const MAX_PROGRESS_CHARS = 140;
 
 function yearsText(from: unknown, to: unknown): string | null {
@@ -469,4 +471,36 @@ export function readOutcome(
   }
   if (suggested.length > 0 && right.has(suggested[0])) return "first";
   return suggested.some((id) => right.has(id)) ? "listed" : "missed";
+}
+
+/**
+ * The model a second read goes to when the first one was unsure (#3272): Sonnet, about twenty times
+ * Haiku's price, paid only on the tiles Haiku itself could not settle.
+ */
+export const ESCALATION_MODEL = "claude-sonnet-5-5";
+
+/**
+ * Whether a read was unsure of its own answer (#3272): no row it called *most likely* — which covers
+ * an empty list, "nothing in the catalogue fits". The likelihood words are the model's own, so this
+ * is the model saying it is unsure, not the app guessing.
+ */
+export function isUnsureShortlist(rows: readonly { likelihood: string }[]): boolean {
+  return !rows.some((row) => row.likelihood === "most_likely");
+}
+
+/**
+ * Whether an unsure read is read once more by `ESCALATION_MODEL` (#3272): only with the collector's
+ * switch on, only when the first read was by another model, and never for *Suggest again* on a tile
+ * already read — a press of *Suggest again* is read by the chosen model, as before the switch
+ * existed. One second read per read: the second one never escalates.
+ */
+export function shouldEscalate(input: {
+  switchOn: boolean;
+  model: string;
+  rows: readonly { likelihood: string }[];
+  suggestAgain: boolean;
+}): boolean {
+  if (!input.switchOn || input.suggestAgain) return false;
+  if (aiModel(input.model).id === ESCALATION_MODEL) return false;
+  return isUnsureShortlist(input.rows);
 }

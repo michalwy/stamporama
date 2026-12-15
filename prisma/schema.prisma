@@ -2501,6 +2501,9 @@ model AiSuggestionSettings {
   runWhen      String  @default("after_cut")
   /** What a calendar month (UTC) may spend, in US cents. The owner's starting limit: 5 USD. */
   monthlyLimitCents Int @default(500)
+  /** Read a tile once more with Sonnet when the chosen model is itself unsure of it (#3272). On by
+   * default — the owner's decision of 2026-12-15 — and inside the same monthly limit. */
+  escalateWhenUnsure Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2517,7 +2520,8 @@ model AiUsage {
   id           String   @id @default(cuid())
   collectionId String
   createdAt    DateTime @default(now())
-  /** `check` or `suggest`. */
+  /** `check`, `suggest`, or `escalate` — a tile's second read by Sonnet when the first was unsure
+   * (#3272). */
   purpose      String
   model        String
   inputTokens      Int
