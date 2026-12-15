@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
+import { lotCouldBeOffer } from "../../core/colnect-market-handoff";
 import {
   COLNECT_MARKET_INTERVAL_JITTER_MS,
   COLNECT_MARKET_INTERVAL_MS,
@@ -69,6 +70,7 @@ const LOT = `<div class="_sl-entry"><div class="_sl-entry-container"><div class=
     <span class="_sl-title-prefix">Stamp: Knight, <span class="_tip _t-cond" data-tip="condition_20_4">U - Used</span></span>
     <span class="_sl-title-prefix">Stamp: Knight, <span class="_tip _t-cond" data-tip="condition_20_4">U - Used</span></span>
   </div>
+  <div class="_sl-condition _sl-c-entry"><a href="/en/help/collecting/item_condition_stamps">Items Condition</a>: <span class="_tip _t-cond" data-tip="condition_20_4">U - Used</span></div>
   <div class="_sl-price _sl-price-big"><span><span class="_sl-price-currency" content="EUR">€</span> <span class="_sl-price-val" content="0.51">0.51</span></span></div>
   </div></div></div>
   <div class="_sl-seller-details"><a href="/en/collectors/collector/Darrin">Darrin</a></div></div>`;
@@ -288,5 +290,30 @@ describe("colnectMarketPauseMs (#3247)", () => {
     assert.equal(colnectMarketPauseMs(() => 0.9999), COLNECT_MARKET_INTERVAL_MS + COLNECT_MARKET_INTERVAL_JITTER_MS);
     assert.equal(COLNECT_MARKET_INTERVAL_MS, 2_000);
     assert.equal(COLNECT_MARKET_INTERVAL_JITTER_MS, 2_000);
+  });
+});
+
+// #3250: offer #5400 (a set of four) never met the €10.00 lot of exactly its stamps. The live list entry
+// (item 169656, 2026-12-15) states the lot's condition five times for four stamps: once per item and once
+// more on its "Items Condition:" line, which made the lot one item longer than the offer.
+describe("a lot's Items Condition line (#3250)", () => {
+  const item = `<span class="_sl-title-prefix">Stamp: Red Cross overprint, <span class="_tip _t-cond" data-tip="condition_20_2">U - Used</span></span>`;
+  const lot = `<div class="_sl-entry"><div class="_sl-entry-container"><div class="_sl-description">
+    <div class="_sl-titles"><a class="_sl-title" href="/en/market/sale/Rc4set">4 stamps, including: Poland, German Occupation In WWII: Red Cross overprint, 1940</a></div>
+    <div class="_sl-info"><div class="_sl-c-entry possibly-clip">
+      <span class="_sl-title-prefix">Items in this listing:</span>${item}${item}${item}${item}
+    </div>
+    <div class="_sl-condition _sl-c-entry"><a href="/en/help/collecting/item_condition_stamps">Items Condition</a>: <span class="_tip _t-cond" data-tip="condition_20_2">U - Used</span></div>
+    <div class="_sl-subtitle">Complete set of 4 stamps Michel 52 - 55</div>
+    <div class="_sl-price _sl-price-big"><span><span class="_sl-price-currency" content="EUR">€</span> <span class="_sl-price-val" content="10.00">10.00</span></span></div>
+    </div></div></div>
+    <div class="_sl-seller-details"><a href="/en/collectors/collector/Seller">Seller</a></div></div>`;
+
+  it("takes one grade per item, not the summary line, so a lot of exactly the set's stamps can be it", () => {
+    const read = readColnectMarketPage(page(`<div class="sales-list">${entry({ code: "x", grade: "2" })}${lot}</div>`));
+    assert.equal(read.lots, 1);
+    assert.deepEqual(read.lotListings[0].grades, ["2", "2", "2", "2"]);
+    assert.equal(read.lotListings[0].count, 4);
+    assert.equal(lotCouldBeOffer(read.lotListings[0], { grades: ["2", "2", "2", "2"] }), true);
   });
 });
