@@ -8,6 +8,7 @@ import {
   updateFeedbackOperation,
 } from "./operations/feedback";
 import type { Operation } from "./types";
+import { VIEW_ONLY_OPERATIONS } from "./view-registry";
 
 // The administrator's operations (#2720) — a second, short list beside `OPERATIONS`, and
 // deliberately not part of it.
@@ -26,7 +27,12 @@ export const ADMIN_OPERATIONS: readonly Operation[] = [
   updateFeedbackOperation,
 ];
 
-/** The tools one MCP caller is offered: the registry, plus the administrator's when it is one. */
+/**
+ * The tools one MCP caller may be offered: the registry and the view-only operations (#3237), plus
+ * the administrator's when it is one. Which of them a *request* is offered is narrowed once more in
+ * `mcp.ts`: the view-only ones go only to a request that declares the MCP Apps extension.
+ */
 export async function operationsForMcpCaller(ownerId: string): Promise<readonly Operation[]> {
-  return (await isAdmin(ownerId)) ? [...OPERATIONS, ...ADMIN_OPERATIONS] : OPERATIONS;
+  const offered = [...OPERATIONS, ...VIEW_ONLY_OPERATIONS];
+  return (await isAdmin(ownerId)) ? [...offered, ...ADMIN_OPERATIONS] : offered;
 }

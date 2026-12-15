@@ -4025,7 +4025,9 @@ refused, because the specification lets a server assume `2025-03-26` for one and
 **MCP resources and prompts are deliberately absent — and this is a different kind of absence from
 the section above.** *What is deliberately absent* is about boundaries that must stay, enforced by
 there being no operation. This one is *tools first*: resources and prompts are worth adding the
-moment a concrete need shows up, and are missing only because none has.
+moment a concrete need shows up, and are missing only because none has. **The first need showed up
+in #3237**: resources now exist for views, and for nothing else (*Views are MCP Apps, since #3237*,
+below). Prompts are still absent, for the same reason as before.
 
 ### The protocol is the official SDK's since #3235
 
@@ -4078,6 +4080,52 @@ imports `mcp.ts`.
 **The dependency is never-alone in `renovate.json`** (group *MCP SDK*): what a client is told is
 decided inside the library, and a release can change it with no line here changing. The tests pin
 what ADR-0090 §5 and §6 list; the changelog covers the rest.
+
+### Views are MCP Apps, since #3237
+
+**[ADR-0091](../decisions/0091-mcp-apps-views-on-the-mcp-endpoint.md) is the decision and carries
+the whole argument**; [`mcp-views.md`](mcp-views.md) is how a view is added. The owner decided on
+2026-12-15 that the connector should show auction listings, an issue and a sale as small pages
+beside the answer, and that the SDK migration came first. What follows is the summary.
+
+**#3237 is the foundation and adds no view of the app's own.** The endpoint behaves as before for
+every client until one is declared: no `resources` capability, the same tools. The one addition a
+client can see is `get_view_pictures`, and only a request that declares the extension sees it.
+
+**Why a third list and not a flag on `OPERATIONS`.** `OPERATIONS` is the contract of `/api/v1` and
+what a model is offered. A read that answers two dozen pictures as bytes is neither: on REST it
+would be a second, worse way to get a photo, and in a model's context it is tens of thousands of
+characters that say nothing. So the view-only operations are a list of their own, as the
+administrator's are, joined on the MCP route alone.
+
+**Why the extension is read off each request and nothing is remembered.** The endpoint is stateless
+in both eras. A 2026-07-28 request carries the client's capabilities in its `_meta`, so the question
+*does this host draw views* is answered from the request in hand. A handshake-era client says it
+once, at `initialize`, and nothing here keeps that — so such a client is offered no view-only tool.
+Claude speaks 2026-07-28. Keeping a marker for older hosts is ADR-0091 §3's alternative; it would
+make the endpoint stateful for a case nobody has shown to exist, and the route's log line is there
+to show it if it does.
+
+**Why a view-only tool may not write.** A host puts the *model's* tool calls to the collector and
+not a view's. A write only a view could reach would be a write the assistant does not have, made
+without that question — a boundary of *What is deliberately absent* crossed by the back door.
+`validateViews` refuses the declaration.
+
+**Why pictures travel as bytes.** A view runs on the host's origin, signed in to nothing, and by
+default may load nothing from outside. The alternatives were a signed address a view could load —
+which is a photo anybody holding the address can open, for as long as it lives — or an exception in
+the host's content policy for this instance's address. Bytes through a tool keep the pictures
+behind the same token as everything else, at the price of a size budget the tool states.
+
+**Why `registerAppTool` is not used, and `registerAppResource` is.** The tools are generated and
+served by two low-level handlers so that `parseParameters` stays the only argument validator
+(ADR-0090). `toolViewMeta` writes the metadata the helper would, and a unit test compares the two,
+so a release of the library that changes the shape fails a test here.
+
+**Nothing was drawn in a host.** No session connects a real client (#1040), and the claim is no
+wider than the tests: the fixture view is listed and read in both eras, the metadata and the
+structured content are what the specification names, the pictures are the caller's own. How a view
+looks in Claude is the owner's check on the live instance, after a release that carries one.
 
 ### Until #3235 there was no SDK, and the reason was the Prisma-free split
 

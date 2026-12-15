@@ -11,6 +11,7 @@ import {
   readRequestId,
 } from "@/lib/agent-api/mcp";
 import { operationsForMcpCaller } from "@/lib/agent-api/admin-registry";
+import { MCP_VIEWS } from "@/lib/agent-api/view-registry";
 import { getAppVersion } from "@/lib/version";
 import { clientAddress, rateLimit } from "@/lib/rate-limit";
 import { MCP_LIMIT } from "@/lib/endpoint-rate-limits";
@@ -117,8 +118,11 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
       name: request.headers.get("Mcp-Name"),
     };
     const outcome = await handleMcpMessage(message, {
-      // The registry, plus the administrator's tools when this credential's account is one (#2720).
+      // The registry and the view-only operations (#3237), plus the administrator's tools when this
+      // credential's account is one (#2720).
       operations: await operationsForMcpCaller(caller.ownerId),
+      // The views a tool's result may be drawn in, built into this deploy (#3237, ADR-0091).
+      views: MCP_VIEWS,
       appVersion: getAppVersion(),
       ownerId: caller.ownerId,
       // What the credential reaches: an Assistant token's one collection, or a connected app's
@@ -156,6 +160,17 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
       // `2025-03-26` for it, which this build speaks.
       console.warn(
         `[api/mcp] a client asked for MCP revision ${outcome.refusedRevision}; this build speaks ${SUPPORTED_MCP_PROTOCOL_VERSIONS.join(", ")}. If this repeats, the endpoint is behind the specification: bump the MCP SDK and list the revision — see ADR-0090.`
+      );
+    }
+
+    if (outcome.viewUseWithoutExtension !== undefined) {
+      // **The second alarm, and the only way this is ever seen** (#3237, ADR-0091). A view-only tool
+      // is offered only to a request that declares the MCP Apps extension, so a host that draws
+      // views without declaring it — or one still on a handshake revision, whose requests cannot —
+      // gets views whose pictures never load, and nothing on its side says why. Nothing is refused
+      // here that would not be anyway; the line is for whoever reads the log.
+      console.warn(
+        `[api/mcp] a client asked for "${outcome.viewUseWithoutExtension}" — a view, or a tool only views call — in a request that does not declare the MCP Apps extension (io.modelcontextprotocol/ui). Such a request is offered no view-only tool, so a view it draws cannot load its pictures. If this repeats for a host that draws views, see ADR-0091.`
       );
     }
 
