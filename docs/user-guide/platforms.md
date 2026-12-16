@@ -266,7 +266,7 @@ language — and the preview re-reads at once; the line goes when nothing is lef
   without a symbol of its own prints **nothing**, even when its parent has one, and the preview says so
   beneath it (*{areaSymbol} is empty for Second Republic*). Where an offer spans several areas it lists
   their symbols in the same order and with the same ` / ` as `{area}`, leaving out the ones not set.
-  It works inside `{#copy}` and `{#set}`, in the photo tile labels, and in an album's chapter headings,
+  It works inside `{#copy}` and `{#set}`, in the photo tile labels, and in an album's year headings,
   checklist headings and footers.
 - `{location}` — the copy's storage location name
 - `{ref}` — the copy's free-text reference within that location (e.g. `A234`)

@@ -6,7 +6,7 @@ Accepted and implemented in #1429. The collector raised it on 2026-09-28 with a 
 title page; on the same day he settled that there is no special *title page* kind, accepted the
 design the issue proposed, and chose the three things it left open — a collection-wide picture
 library, an SVG the vector reader refuses printed as a picture rather than refused, and a divergence
-kind of its own. Refs ADR-0045 (the album model), ADR-0046 (the PDF), ADR-0047 (printed pages),
+kind of its own. Decision 1 is amended by #3262: a page can be anchored to a chapter. Refs ADR-0045 (the album model), ADR-0046 (the PDF), ADR-0047 (printed pages),
 ADR-0057 (the frame's ornament reader), #769 (the page editor), #766 (the template's faces).
 
 ## Context
@@ -43,6 +43,22 @@ year, its card never counts as one whatever it prints (`chapterHeadingKey` is nu
 
 The frame is printed on it. The running head, the chapter heading and the footer are the page's own
 switches, off by default; each, when on, is placed exactly where every other sheet places it.
+
+**Amended by #3262: a free page can be anchored to a chapter instead.** An album divided into
+chapters by area (ADR-0045 §2 as amended) opens each chapter with a title page, and a title page
+anchored to the chapter's first entry would stay behind the moment that entry is reordered — the
+argument of the first paragraph, one level up. So `AlbumFreePage.chapterId` (nullable,
+`ON DELETE SET NULL`) is a third anchor: a page that has it is filed **at the head of its chapter**,
+after the album's own opening page and before anything of the chapter's first entry, and follows the
+chapter through any reorder. Its entry anchor is not read.
+
+**There is still no title-page kind.** A chapter's title page is an ordinary free page that the app
+makes once — the area's name in the album's language, its span of years — and that the collector
+edits like any other. Removing it — or re-filing it against an entry, which leaves an ordinary page
+— turns the chapter's *title page* choice off, so it is not made again. That choice being off does
+not delete the page, it leaves it out of the plan — except a page already on a printed card, which
+is always planned (ADR-0047: a card in the binder never drops out). *The chapter heading* in the
+paragraph above is the **year's** heading; since #3262 the screens call it that.
 
 ### 2. What is on it is placed in millimetres, and only the width is stored
 

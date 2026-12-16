@@ -427,6 +427,7 @@ export function albumPreviewEntries(): AlbumEntryData[] {
     issueName: checklist.issueName,
     issueNameByLanguage: {},
     year: checklist.year,
+    areaId: null,
     sortOrder: i,
     spaceBeforeMm: 0,
     spaceAfterMm: 0,

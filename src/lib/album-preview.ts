@@ -140,6 +140,9 @@ function sampleSheetSource(
     // (#1509, #1518) fall back on nothing either.
     issueHeadingGaps: () => [],
     subheadingGaps: () => [],
+    // A sample is one chapter of nothing (#3262): a template produces sheets, an album divides them.
+    chapterOfEntry: new Map(),
+    chapterTitles: new Map(),
   };
 }
 

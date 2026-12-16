@@ -38,6 +38,9 @@ texts — are an [album template](collections.md#album-templates) in Settings, a
   line: `1918-1926`, `1927-`, `-1918`, or one year. It **only narrows** the goal, and it is what
   turns one goal into several volumes: *Poland 1918–1926* and *Poland 1927–1939* are two albums on
   one goal. The count under the goal follows what you type.
+- **Chapters** (with a goal) — the chapters the album starts with, one per area of the goal, each
+  with the prefix its sheets will be named under: *Luxembourg · DE-LU*, *Alsace · DE-EL*,
+  *Lorraine · DE-LO*. They are shown, not chosen here; see [Chapters](#chapters).
 - **Area** (with no goal) — entries are gathered from it and everything under it. Pick it from the same
   searchable, collapsible area tree the rest of the app uses; any area will do, including one
   you only use for grouping, since the album reads the whole branch below it.
@@ -50,9 +53,9 @@ texts — are an [album template](collections.md#album-templates) in Settings, a
 The album gathers its entries straight away.
 
 An album on a goal still stands on one area — the one all of the goal's lines share (*Poland* for a
-goal of *Second Republic*, *Postage Due* and *Port Gdańsk*). That area suggests the name and gives a
-[sheet's range](#sheets) its prefix. A goal with no line of its own cannot have an album: there is
-nothing to make one of.
+goal of *Second Republic*, *Postage Due* and *Port Gdańsk*). That area suggests the name; a
+[sheet's range](#sheets) takes its prefix from the sheet's [chapter](#chapters). A goal with no line
+of its own cannot have an album: there is nothing to make one of.
 
 **⋮ → Rename, change language or years** changes an album's years later. Changing them moves
 nothing: see [Entries](#entries).
@@ -86,12 +89,18 @@ goal's checklists the album does not hold yet. It **only adds**: no entry is rem
 album stays on its area, and **no printed card changes**. Entries the goal does not name stay in the
 album, marked *outside the goal*. There is no way to unlink again short of deleting the goal.
 
+A linked album stays **one chapter**, as it always was: it reads by year and names every sheet under
+its one prefix, so nothing on paper or on screen moves. Dividing it is your own step, under
+[Chapters…](#chapters).
+
 ### Deleting a goal, or an area, an album stands on
 
 - **Deleting a goal** unlinks its albums. Each keeps every entry and every printed card, and gathers
   from its area again. **Pausing** a goal changes nothing about an album.
 - **An area an album stands on cannot be deleted**: Areas refuses and names the albums. Delete the
   album first — deliberately, because the album is the record of what is in your binder.
+- **An area that is a chapter of an album cannot be deleted** either, and Areas names the album.
+  Merge the chapter into another or remove it under [Chapters…](#chapters) first.
 
 ### When the area gets a name in the album's language later
 
@@ -266,18 +275,97 @@ offer are the ones your platforms and your albums use, minus your
 column goes away again; whatever you had typed for it stays where it was, ready if the language comes
 back.
 
+## Chapters
+
+A goal of several areas makes an album of several areas, and a year is not enough to organise it.
+*German occupations* is Luxembourg, Alsace, Lorraine, Ostland and Ukraine: the years of one must not
+be shuffled among another's, and Alsace and Lorraine are both numbered 1–16 in the same catalog — one
+prefix for the whole album would print two different cards both called `1-16`. So an album is
+divided into **chapters by area**.
+
+**A chapter is one area of the album, or several merged.** A checklist is in the chapter of the area
+its issue is filed in — the chapter naming that area or the nearest one above it. You never file a
+checklist into a chapter by hand, and moving an issue to another area moves its checklists to that
+area's chapter.
+
+A chapter:
+
+- **starts a new sheet**, and its checklists print together, in your order, whatever the order of the
+  album's other chapters;
+- **prints its years as headings**, starting again in every chapter: *Alsace* has its 1940 and
+  *Lorraine* its own;
+- **names its sheets under its own prefix** — `DE-EL 1-16` in *Alsace*, `DE-LO 1-16` in *Lorraine*.
+  A sheet whose stamps all come from one area under the chapter's, with a prefix of its own, takes
+  that one: `DE-UA-AL 1-12` for a sheet of Alexanderstadt in the chapter *Ukraine*;
+- **opens with its own title page**, unless you say otherwise.
+
+**An album starts with one chapter per line of its goal.** A line on an area you only use for
+grouping — *German Occupation WWII*, with no issues filed in it — gives one chapter per area directly
+under it. An album with no goal, an album made before chapters and an album you have just
+[linked](#linking-an-album-you-already-have-to-a-goal) are **one chapter**: they read by year and
+name every sheet under the album's one prefix, exactly as before, with no title page made for them.
+
+### A chapter's title page
+
+Each chapter is given a title page when it is made: a [page without stamps](#pages-without-stamps)
+with the area's name in the album's language and, under it, the chapter's years (`1940–1944`). It is
+an ordinary page without stamps from then on — open it in the page editor and move the texts, change
+their size, add a picture from the library — except that it is **filed with its chapter**, not
+before or after a checklist: reorder the chapters and it goes where its chapter goes, always first.
+
+- The texts are written **once**. Years the chapter gains later, or a name you translate later, are
+  yours to type on the page; the page is never rewritten for you.
+- The area's symbol is put on the page where the album's fonts can print it. A flag emoji cannot be
+  printed, so a page made for an area whose symbol is a flag carries the name and the years, and the
+  place for a coat of arms is yours to fill from the picture library.
+- A chapter with no checklist yet prints nothing, and its title page appears with its first one.
+- The album's own **opening page** — a page without stamps filed before everything — still comes
+  first, in front of the first chapter's title page.
+
+### Chapters…
+
+**Chapters…** in the album's header lists the chapters in the order they print, each with its
+prefix, its years and how many checklists it holds. Every change is saved as you make it.
+
+- **Reorder** — drag a chapter by its grip, or **⋮ → Move up / Move down**. The chapter's sheets and
+  its title page move with it.
+- **Title page** — untick it for a chapter that starts straight with its first sheet of stamps. The
+  page is kept, not deleted, and comes back as you left it when you tick the box again. Removing a
+  chapter's title page in the page editor unticks the box as well.
+- **Merge** — tick two or more chapters and press **Merge**. They become one chapter, where the
+  first of them stood, holding all their areas: *Alsace* and *Lorraine* as one chapter read
+  1940, 1940, 1941, 1941 — **by year, as an album on one area does** — whatever order the checklists
+  were in before. It gets one title page naming each area on a line of its own, and its sheets are
+  named under the prefix of the area the merged ones share.
+- **Split** — **⋮ → Split** undoes a merge, one chapter per area again; a chapter of one area splits
+  into the areas directly under it (*Ukraine* into its local posts), keeping a chapter of its own
+  while issues are filed in the area itself. The album's one chapter splits the same way, which is
+  how an old or linked album is divided.
+- **Remove chapter** — the chapter goes, its checklists stay in the album. They are then in no
+  chapter and print after the last one; removing the last chapter makes the album one chapter again.
+- **Make chapters for them** appears when checklists are **in no chapter** — their area is not one of
+  the chapters', as after gathering from a goal that gained a line. It gives each such area a chapter
+  at the end.
+
+**Printed cards do not change.** Changing chapters re-plans only the sheets that are not on paper
+yet. A card printed before a merge or a split keeps what it printed — its range, its prefix, its
+year — and **Printed cards** reports what now differs, as it reports any other change. A title page
+that is on a printed card stays: *Title page* cannot be unticked and the chapter cannot be removed
+while it is, and a merge or a split that needs a new title page makes one beside the printed one.
+
 ## The album's screen
 
 An album opens across the whole window, in three layers.
 
 **The header** names the album — and, for an album on a goal, the goal (a link to its page) and the
-album's own years — and holds what you do to all of it: **Page editor** (the main one),
-**Download PDF** with its *print at 100 %* reminder beside it, **Mark printed…**, **Cutting list** and
-**Page template…**.
+album's own years, and how many chapters it has — and holds what you do to all of it: **Page
+editor** (the main one), **Download PDF** with its *print at 100 %* reminder beside it,
+**Mark printed…**, **Cutting list**, **[Chapters…](#chapters)** and **Page template…**.
 
 **The summary strip** below it says where the album stands, and every figure on it is a way in:
 
-- **Entries** — how many checklists, in how many chapters, over which years. Opens the Entries tab.
+- **Entries** — how many checklists, in how many chapters — or, in an album of one chapter, in how
+  many year groups — over which years. Opens the Entries tab.
 - **Sheets** — how many, how many are still live and how many are printed. Each opens the Sheets tab
   narrowed to those.
 - **Before printing** — sizes not measured (borrowed from a neighbour, or missing altogether), boxes
@@ -288,11 +376,14 @@ album's own years — and holds what you do to all of it: **Page editor** (the m
   Opens the Printed cards tab on *Out of date*.
 
 **Three tabs** hold the rest: **Sheets** (the one the album opens on), **Entries** and **Printed
-cards**. Sheets and entries are grouped into the album's **chapters** — a year each, the same
-chapters the pages print — and a chapter's heading says how many it holds and how many of its sheets
-need attention. Click a heading to fold the chapter away.
+cards**. In an album of one chapter, sheets and entries are grouped by **year** — the year groups
+the pages print — and a group's heading says how many it holds and how many of its sheets need
+attention. In an album with [chapters](#chapters), the **Sheets** are grouped by chapter — its
+number, its title, its prefix and its count, the title page first and each row saying its year — and
+the **Entries** by year within their chapter, each row carrying its chapter as a chip. Click a
+heading to fold the group away.
 
-The tab you are on, the filter and the chapters you folded are part of the page's address, so going
+The tab you are on, the filter and the groups you folded are part of the page's address, so going
 into the page editor and coming back — with the browser's Back or the editor's own link to the album,
 even after moving between sheets there — or bookmarking the album returns you to exactly that view.
 
@@ -303,12 +394,15 @@ beside the thing it explains. The one reminder that stays in plain sight is *pri
 ## Entries
 
 The **Entries** tab lists the checklists in the order the album prints them. Drag a row to change that
-order — across chapters too; a checklist dragged among another year's starts a chapter of its own
-there, exactly as the pages would print it.
+order — across years too; a checklist dragged among another year's starts a year group of its own
+there, exactly as the pages would print it. In an album with [chapters](#chapters) a checklist stays
+in its chapter, which is its area's, so a drag changes its place among its own chapter's checklists
+only.
 
 - **Gather new checklists** picks up the checklists the album's goal names — or, with no goal, the
   ones that have appeared in its area — since you last looked, and the button says how many are
-  waiting: *Gather new checklists (3)*.
+  waiting: *Gather new checklists (3)*. A gathered checklist goes **into its chapter**, after the
+  ones the chapter holds, not to the album's end; several gathered at once arrive in catalog order.
   It only ever *adds*: an entry you put there by hand, or one whose issue has since moved elsewhere,
   stays where you put it. To take one out, use **Remove from album** — the checklist itself is
   untouched, you are only saying it is not in this binder.
@@ -322,6 +416,8 @@ there, exactly as the pages would print it.
   taken out for you, because a card in your binder may already carry it. Changing the goal, the
   years or the choice therefore never moves an entry: it changes what is waiting to be gathered and
   what is marked.
+- **in no chapter** marks an entry whose area is not one of the album's chapters. It prints after
+  the last chapter; **Chapters… → Make chapters for them** gives it one.
 - A checklist that **spans several issues** has no area, so an album with no goal cannot gather it.
   Add one of those from the [Checklists](collections.md#checklists-that-span-several-issues) screen:
   **⋮ → Add to album…** on its row. An album on a goal gathers it itself where it names a stamp of
@@ -409,10 +505,11 @@ is deliberate, and it is the whole reason the feature is shaped this way: a page
 your binders. A catalog range is derived from the sheet's own contents, so an insertion disturbs the
 one card it lands on.
 
-Both ends are written out in full, the way your existing pages write them.
+Both ends are written out in full, the way your existing pages write them. The prefix is the
+**chapter's**: in an album of one chapter that is the album's own, as it always was.
 
-A chapter is a **year**, and a year starts a new sheet with its heading printed once at the top —
-the shape your hand-written pages already have. Checklists stack down the sheet; one that does not
+A **year** starts a new sheet with its heading printed once at the top — the shape your hand-written
+pages already have — and so does a [chapter](#chapters), whose years start again under it. Checklists stack down the sheet; one that does not
 fit moves whole to the next, and only a checklist too tall for an entire page is ever split.
 
 **A year's first sheet is the exception.** It is short by the year's heading, so a checklist that
@@ -555,8 +652,8 @@ What you can set:
   order for the whole checklist; *Follow the checklist's order* puts it back.
 - **A note of your own**, set in one of the template's six voices and **filed before or after a
   checklist** rather than dropped at a spot on a page. Reorder the album and the note goes with the
-  checklist it is filed against. The side matters: a note that opens a chapter belongs *before* that
-  chapter's first checklist, not after whichever one happens to precede it today — otherwise it slides
+  checklist it is filed against. The side matters: a note that opens a year belongs *before* that
+  year's first checklist, not after whichever one happens to precede it today — otherwise it slides
   into the middle of the previous year the first time you drag a new checklist in there. Filed
   against nothing, *before* is the head of the album and *after* is the end of it. Dragging a note's
   heading onto another block files it before that block.
@@ -636,17 +733,23 @@ its checklist goes. Filed *before* everything it is the album's **opening page**
 and the year's heading stays on the sheet of stamps rather than being left alone on a card. Two pages
 filed at the same place are put in order with **Earlier** and **Later**.
 
+**A chapter's title page is filed with its chapter instead.** It is the page a
+[chapter](#a-chapters-title-page) is given when it is made, and its panel says which chapter it
+opens, in place of the checklist it would be filed against. It goes where the chapter goes and
+prints first in it. For a chapter with no title page, untick *Title page* under **Chapters…** — the
+page is kept — or remove the page in the editor.
+
 **It is a sheet of its own**, laid out on paper of its own. The album's **frame** is printed on it. The
-album's name at the top, the chapter's heading and the footer are **off**, and each can be switched on
+album's name at the top, the year's heading and the footer are **off**, and each can be switched on
 for that page under *The frame*. (The footer names the sheet's catalog range, and a page without stamps
 has none, so a footer that only says that prints nothing.)
 
 **What goes on it is placed where you put it.** *Heading*, *Text* and *Picture…* put one on the page,
 selected so you can type at once:
 
-- **A heading or a text** is set in one of **the template's own faces** — the chapter heading's, the
+- **A heading or a text** is set in one of **the template's own faces** — the year heading's, the
   issue heading's, the checklist heading's and so on — at a **size you choose** in points, left,
-  centred or right. A heading starts in the chapter heading's face and a text in the issue heading's,
+  centred or right. A heading starts in the year heading's face and a text in the issue heading's,
   but both can be set in any. Line breaks you type are kept, and a line too long for the width wraps.
 - **A picture** is chosen from the collection's **picture library**, which is shared by every album:
   a coat of arms uploaded once can go on the title page of one album and the section pages of another.

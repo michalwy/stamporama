@@ -179,7 +179,7 @@ export type AlbumFooterPlacement = (typeof ALBUM_FOOTER_PLACEMENTS)[number]["key
  *  issue's heading, names itself in it. */
 export const ALBUM_TYPE_ROLES = [
   { key: "title", label: "Album title" },
-  { key: "chapter", label: "Chapter heading" },
+  { key: "chapter", label: "Year heading" },
   { key: "heading", label: "Issue heading" },
   { key: "subheading", label: "Checklist heading" },
   { key: "label", label: "Box label" },
@@ -741,14 +741,14 @@ export function parseAlbumRenderPreset(
   if (!titleSpaceBelowMm.ok) return titleSpaceBelowMm;
   const chapterSpaceAboveMm = mm(
     "chapterSpaceAboveMm",
-    "Space above a chapter heading",
+    "Space above a year heading",
     MIN_SPACING_MM,
     MAX_SPACING_MM
   );
   if (!chapterSpaceAboveMm.ok) return chapterSpaceAboveMm;
   const chapterSpaceBelowMm = mm(
     "chapterSpaceBelowMm",
-    "Space below a chapter heading",
+    "Space below a year heading",
     MIN_SPACING_MM,
     MAX_SPACING_MM
   );
@@ -787,9 +787,9 @@ export function parseAlbumRenderPreset(
   if (!titleFace.ok) return titleFace;
   const titleSizePt = parseTypeSize(raw.titleSizePt, "Album title size");
   if (!titleSizePt.ok) return titleSizePt;
-  const chapterFace = parseFace(raw.chapterFace, "Chapter heading");
+  const chapterFace = parseFace(raw.chapterFace, "Year heading");
   if (!chapterFace.ok) return chapterFace;
-  const chapterSizePt = parseTypeSize(raw.chapterSizePt, "Chapter heading size");
+  const chapterSizePt = parseTypeSize(raw.chapterSizePt, "Year heading size");
   if (!chapterSizePt.ok) return chapterSizePt;
   const headingFace = parseFace(raw.headingFace, "Issue heading");
   if (!headingFace.ok) return headingFace;

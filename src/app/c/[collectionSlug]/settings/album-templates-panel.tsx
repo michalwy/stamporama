@@ -202,11 +202,11 @@ const TEXT_FIELDS: readonly {
 }[] = [
   {
     key: "chapterTemplate",
-    label: "Chapter heading",
+    label: "Year heading",
     tokens: ALBUM_CHAPTER_TOKENS,
     description:
-      "Printed above each group of checklists. A chapter is a year, so the year and the area are all it can name — the series itself belongs in the issue heading below.",
-    emptyPreview: "Empty — chapters print no heading.",
+      "Printed above each group of checklists sharing a year — in an album with chapters by area, inside each chapter. The year and the area are all it can name — the series itself belongs in the issue heading below.",
+    emptyPreview: "Empty — years print no heading.",
   },
   {
     key: "checklistTemplate",
@@ -820,13 +820,13 @@ export function AlbumPresetForm({
                   <div />
                   <MmField
                     name="chapterSpaceAboveMm"
-                    label="Above a chapter heading"
+                    label="Above a year heading"
                     value={preset.chapterSpaceAboveMm}
                     disabled={isPending}
                   />
                   <MmField
                     name="chapterSpaceBelowMm"
-                    label="Below a chapter heading"
+                    label="Below a year heading"
                     value={preset.chapterSpaceBelowMm}
                     disabled={isPending}
                   />
@@ -963,7 +963,7 @@ export function AlbumPresetForm({
                 </p>
                 <div style={GRID_STYLE}>
                   <TypeRow role="title" label="Album title" face={preset.titleFace} size={preset.titleSizePt} disabled={isPending} />
-                  <TypeRow role="chapter" label="Chapter heading" face={preset.chapterFace} size={preset.chapterSizePt} disabled={isPending} />
+                  <TypeRow role="chapter" label="Year heading" face={preset.chapterFace} size={preset.chapterSizePt} disabled={isPending} />
                   <TypeRow role="heading" label="Issue heading" face={preset.headingFace} size={preset.headingSizePt} disabled={isPending} />
                   <TypeRow role="subheading" label="Checklist heading" face={preset.subheadingFace} size={preset.subheadingSizePt} disabled={isPending} />
                   <TypeRow role="label" label="Box label" face={preset.labelFace} size={preset.labelSizePt} disabled={isPending} />

@@ -90,6 +90,15 @@ import {
   AlbumPrintError,
 } from "@/lib/album-printing";
 import { albumPlanContext } from "@/lib/album-plan";
+import {
+  addChaptersForOutsideEntries,
+  mergeAlbumChapters,
+  removeAlbumChapter,
+  reorderAlbumChapters,
+  setAlbumChapterTitlePage,
+  splitAlbumChapter,
+} from "@/lib/album-chapter-edits";
+import { AlbumChapterError } from "@/lib/album-chapter-rules";
 import { AlbumGoalError, albumChoiceKinds, isAlbumKindChoice } from "@/lib/album-goal-rules";
 import { GoalScopeError, parseScopeYears } from "@/lib/collecting-goal-scope-rules";
 import { asAlbumPrintMode } from "@/lib/album-print-mode";
@@ -135,6 +144,8 @@ function toErrorState(
   if (err instanceof AlbumGoalError || err instanceof GoalScopeError) {
     return { status: "error", message: err.message };
   }
+  // A change to the album's chapters that cannot be made (#3262).
+  if (err instanceof AlbumChapterError) return { status: "error", message: err.message };
   return { status: "error", message: fallback };
 }
 
@@ -522,6 +533,95 @@ export async function reorderAlbumEntriesAction(
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to reorder the entries. Please try again." };
+  }
+}
+
+// ── Chapters by area (#3262) ─────────────────────────────────────────────────
+// Each is one gesture of the album's **Chapters…** dialog. None of them files an entry in a chapter
+// — that is derived from the entry's area — and none touches a printed card.
+
+/** Store the order the chapters were dragged into. */
+export async function reorderAlbumChaptersAction(
+  albumId: string,
+  orderedIds: string[]
+): Promise<AlbumActionState> {
+  const session = await getSession();
+  try {
+    await reorderAlbumChapters(session.user.id, albumId, orderedIds);
+    return { status: "success" };
+  } catch (err) {
+    return toErrorState(err, "Failed to reorder the chapters. Please try again.");
+  }
+}
+
+/** Merge the chosen chapters into one, which then reads by year. */
+export async function mergeAlbumChaptersAction(
+  albumId: string,
+  chapterIds: string[]
+): Promise<AlbumActionState> {
+  const session = await getSession();
+  try {
+    await mergeAlbumChapters(session.user.id, albumId, chapterIds);
+    return { status: "success", message: "Chapters merged. The merged chapter reads by year." };
+  } catch (err) {
+    return toErrorState(err, "Failed to merge the chapters. Please try again.");
+  }
+}
+
+/** Split a chapter into its areas, or into the areas under its one area. */
+export async function splitAlbumChapterAction(
+  albumId: string,
+  chapterId: string
+): Promise<AlbumActionState> {
+  const session = await getSession();
+  try {
+    await splitAlbumChapter(session.user.id, albumId, chapterId);
+    return { status: "success" };
+  } catch (err) {
+    return toErrorState(err, "Failed to split the chapter. Please try again.");
+  }
+}
+
+/** A chapter's title page, on or off (*No title page*). */
+export async function setAlbumChapterTitlePageAction(
+  albumId: string,
+  chapterId: string,
+  titlePage: boolean
+): Promise<AlbumActionState> {
+  const session = await getSession();
+  try {
+    await setAlbumChapterTitlePage(session.user.id, albumId, chapterId, titlePage);
+    return { status: "success" };
+  } catch (err) {
+    return toErrorState(err, "Failed to change the title page. Please try again.");
+  }
+}
+
+/** Remove a chapter; its checklists stay in the album, in no chapter. */
+export async function removeAlbumChapterAction(
+  albumId: string,
+  chapterId: string
+): Promise<AlbumActionState> {
+  const session = await getSession();
+  try {
+    await removeAlbumChapter(session.user.id, albumId, chapterId);
+    return { status: "success" };
+  } catch (err) {
+    return toErrorState(err, "Failed to remove the chapter. Please try again.");
+  }
+}
+
+/** Give the checklists no chapter holds chapters of their own, one per area. */
+export async function addAlbumChaptersForOutsideAction(albumId: string): Promise<AlbumActionState> {
+  const session = await getSession();
+  try {
+    const added = await addChaptersForOutsideEntries(session.user.id, albumId);
+    return {
+      status: "success",
+      message: added === 1 ? "One chapter added." : `${added} chapters added.`,
+    };
+  } catch (err) {
+    return toErrorState(err, "Failed to add the chapters. Please try again.");
   }
 }
 

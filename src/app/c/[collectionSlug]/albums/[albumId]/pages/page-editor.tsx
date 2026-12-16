@@ -519,7 +519,14 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
     const own = sheet?.free ? data.freePages.find((p) => p.id === sheet.free!.id) : undefined;
     if (!own) return [];
     return data.freePages
-      .filter((p) => p.anchorAlbumEntryId === own.anchorAlbumEntryId && p.side === own.side)
+      .filter(
+        (p) =>
+          // A chapter's title page (#3262) is filed with its chapter, not at the start of the album —
+          // which is where its blank anchor would otherwise put it.
+          p.chapterId === own.chapterId &&
+          p.anchorAlbumEntryId === own.anchorAlbumEntryId &&
+          p.side === own.side
+      )
       .map((p) => p.id);
   })();
 
@@ -2347,7 +2354,7 @@ function BlockPanel({
               </select>
             </div>
           </div>
-          <Hint more="An anchor, not a place on a sheet. Before and after are two different statements once the album is reordered, which is why a note that opens a chapter is filed before its first checklist rather than after the one that happens to precede it. Dragging its heading onto another block files it before that one.">
+          <Hint more="An anchor, not a place on a sheet. Before and after are two different statements once the album is reordered, which is why a note that opens a year is filed before its first checklist rather than after the one that happens to precede it. Dragging its heading onto another block files it before that one.">
             It goes where its checklist goes.
           </Hint>
         </div>

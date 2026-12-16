@@ -20,8 +20,7 @@ import {
   updateAlbumAction,
   type AlbumActionState,
 } from "@/app/actions/albums";
-import type { AlbumSummary } from "@/lib/albums";
-import type { AlbumGoalChoice } from "@/lib/album-goal";
+import type { AlbumGoalOffer, AlbumSummary } from "@/lib/albums";
 import { albumYearsLabel, albumYearsText, goalLinesSummary } from "@/lib/album-goal-rules";
 import { checklistKindsLabel } from "@/lib/collecting-goal-summaries";
 import type { AlbumTemplateData } from "@/lib/album-templates";
@@ -110,6 +109,17 @@ const SUMMARY_BOX: React.CSSProperties = {
   lineHeight: 1.5,
 };
 
+/** A chapter a new album starts with (#3262): its area and the prefix its sheets are named under. */
+const CHAPTER_CHIP: React.CSSProperties = {
+  padding: "0.0625rem 0.5rem",
+  fontSize: "0.75rem",
+  borderRadius: "999px",
+  border: "1px solid var(--color-border-strong)",
+  background: "var(--color-bg-elevated)",
+  color: "var(--color-text-primary)",
+  whiteSpace: "nowrap",
+};
+
 /** *Goal … covers it · Link* on an album still gathering from its area. */
 const LINK_OFFER: React.CSSProperties = {
   padding: "0.0625rem 0.5rem",
@@ -130,7 +140,7 @@ interface AlbumsPanelProps {
   templates: AlbumTemplateData[];
   areas: CollectionAreaData[];
   /** The collection's collecting goals, as *New album* offers them (#3261). */
-  goals: AlbumGoalChoice[];
+  goals: AlbumGoalOffer[];
   /** A goal whose page asked for a new album (#3263, `?newAlbumGoal=`): *New album* opens at once,
    *  with that goal chosen. */
   newAlbumGoalId?: string;
@@ -170,7 +180,7 @@ function GoalSummary({
   areas,
 }: {
   collectionId: string;
-  goal: AlbumGoalChoice;
+  goal: AlbumGoalOffer;
   years: string;
   areas: CollectionAreaData[];
 }) {
@@ -221,7 +231,7 @@ function AlbumForm({
   collectionId: string;
   album?: AlbumSummary;
   areas: CollectionAreaData[];
-  goals: AlbumGoalChoice[];
+  goals: AlbumGoalOffer[];
   templates: AlbumTemplateData[];
   defaultLanguage: string;
   isPending: boolean;
@@ -353,6 +363,30 @@ function AlbumForm({
               ? "For a goal that fills more than one binder: 1918-1926 here and 1927-1939 in a second album of the same goal."
               : "Narrows the goal for this album. Changing it moves nothing: entries the years leave out stay, marked outside the goal."}
           </span>
+        </div>
+      )}
+
+      {creating && goal && goal.chapters.length > 0 && (
+        // The chapters the album starts with (#3262): one per area of the goal. Shown, not chosen —
+        // merging, splitting and reordering them is done on the album, where the sheets are.
+        <div>
+          <LabelWithError>Chapters</LabelWithError>
+          <div style={{ ...SUMMARY_BOX, marginTop: 0 }} data-testid="album-goal-chapters">
+            <div style={{ display: "flex", gap: "0.375rem", flexWrap: "wrap" }}>
+              {goal.chapters.map((chapter) => (
+                <span key={chapter.areaId} style={CHAPTER_CHIP}>
+                  {chapter.name}
+                  {chapter.prefix ? ` · ${chapter.prefix}` : ""}
+                </span>
+              ))}
+            </div>
+            <span style={HINT_STYLE}>
+              {goal.chapters.length === 1
+                ? "One chapter: the album reads by year, as an album on one area does, and opens with a title page made for it. "
+                : "One chapter per area of the goal, each starting a new sheet with its own title page, its years as headings and its page ranges under its own prefix. "}
+              Merge, split or reorder them under Chapters… on the album.
+            </span>
+          </div>
         </div>
       )}
 

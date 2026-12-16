@@ -320,7 +320,11 @@ function buildAlbumPageSnapshot(
   if (page.layout.kind !== "live") {
     throw new AlbumPrintError("That sheet is already printed.");
   }
-  const layout = page.layout;
+  // The album's chapter by area (#3262) is where the sheet is *filed*, not something printed on it:
+  // chapters are merged, split and removed long after a card is in the binder, so a snapshot — which
+  // may state only what stays true of the card — keeps none.
+  const layout = { ...page.layout };
+  delete layout.section;
   const boxes: AlbumPlacedBox<AlbumSnapshotBox>[] = layout.boxes.map((placed) =>
     snapshotPlacedBox(placed, ctx.photoIdFor(placed.box.stampId))
   );
@@ -438,7 +442,7 @@ export async function describeAlbumUnprint(
     // A card carrying only a chapter's year (#1498): no boxes and no checklists, just the heading.
     said.push("The stored year heading, in the face it was set in, is discarded and cannot be recovered.");
     said.push(
-      "Unless another card carries this year, it returns to the live plan at the head of its chapter."
+      "Unless another card carries this year, it returns to the live plan at the head of its year."
     );
     if (row.reprintingAt) {
       said.push("This sheet is already awaiting a reprint; un-printing it instead forgets the old card entirely.");

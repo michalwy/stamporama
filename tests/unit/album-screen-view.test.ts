@@ -36,6 +36,37 @@ describe("albumChapterRuns", () => {
     assert.equal(entryChapterKey({ year: 1938 }), "1938");
     assert.equal(entryChapterKey({ year: null }), "");
   });
+
+  it("ends a run where the chapter by area changes too (#3262)", () => {
+    // Alsace 1940 and Lorraine 1940 are two year groups, each named by its chapter.
+    const entries = [
+      { year: "1940", chapter: "alsace" },
+      { year: "1940", chapter: "alsace" },
+      { year: "1941", chapter: "alsace" },
+      { year: "1940", chapter: "lorraine" },
+      { year: "1940", chapter: "" },
+    ];
+    const runs = albumChapterRuns(
+      entries,
+      (e) => e.year,
+      (e) => e.chapter
+    );
+    assert.deepEqual(
+      runs.map((r) => [r.id, r.section, r.items.length]),
+      [
+        ["alsace.1940", "alsace", 2],
+        ["alsace.1941", "alsace", 1],
+        ["lorraine.1940", "lorraine", 1],
+        ["none.1940", "", 1],
+      ]
+    );
+  });
+
+  it("groups by year alone, with no chapter stated, exactly as before", () => {
+    const [run] = albumChapterRuns(["1938"], (k) => k);
+    assert.equal(run.section, null);
+    assert.equal(run.id, "1938");
+  });
 });
 
 describe("the address", () => {
@@ -121,7 +152,7 @@ describe("albumScreenSummary", () => {
       [{ divergences: [] }, { divergences: [{}, {}] }]
     );
     assert.equal(summary.entries, 4);
-    assert.equal(summary.chapters, 3);
+    assert.equal(summary.yearGroups, 3);
     assert.deepEqual(summary.years, { from: 1938, to: 1940 });
     assert.equal(summary.sheets, 4);
     assert.equal(summary.live, 3);
@@ -130,6 +161,15 @@ describe("albumScreenSummary", () => {
     assert.equal(summary.attentionSheets, 2);
     assert.equal(summary.cards, 2);
     assert.equal(summary.divergedCards, 1);
+  });
+
+  it("counts a year twice when two chapters by area each have it (#3262)", () => {
+    const entries = [
+      { year: 1940, chapter: "alsace" },
+      { year: 1940, chapter: "lorraine" },
+    ];
+    assert.equal(albumScreenSummary(entries, [], []).yearGroups, 1);
+    assert.equal(albumScreenSummary(entries, [], [], (e) => e.chapter).yearGroups, 2);
   });
 
   it("has no years for an album with none", () => {

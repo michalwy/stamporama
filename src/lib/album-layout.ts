@@ -467,6 +467,11 @@ export interface AlbumChapterSpec<T extends AlbumBoxSpec = AlbumBoxSpec> {
    *  on its sheet, marked printed on its own. Filed at the head of the chapter, where it was planned,
    *  and it answers {@link headingOnPaper} by itself. */
   headingCardId?: string | null;
+  /** The album's **chapter by area** this year group is in (#3262), carried onto every sheet it
+   *  produces. Opaque to the layout, which already starts a sheet for every year group — so a
+   *  chapter starts one by ending the year group before it. Absent for an album with no chapters,
+   *  whose sheets then carry none and are exactly the objects they were. */
+  section?: string;
 }
 
 /** A box as the plan places it. `box` is the caller's own row, handed straight back. */
@@ -548,10 +553,14 @@ export type AlbumPlannedPage<T extends AlbumBoxSpec = AlbumBoxSpec> =
       chapterKey: string;
       /** The entries the sheet holds, for the caller's own bookkeeping. */
       entryIds: string[];
+      /** The album's chapter by area the sheet is filed in (#3262) — see `AlbumChapterSpec.section`. */
+      section?: string;
     }
   | {
       kind: "live";
       chapterKey: string;
+      /** The album's chapter by area the sheet is in (#3262) — see `AlbumChapterSpec.section`. */
+      section?: string;
       /** The running head — the album's own name, on every page, as the collector's own pages carry
        *  it. Null when the album's name is blank, which nothing else allows. */
       title: AlbumPlacedText | null;
@@ -1508,6 +1517,7 @@ export function planAlbumPages<T extends AlbumBoxSpec>(
   };
 
   for (const chapter of chapters) {
+    const firstPageOfChapter = pages.length;
     // A chapter opens a page and prints its heading at the head of it — unless a **printed card
     // already carries that heading** (#778, #1498), in which case the plan must not print a second
     // one. Emitting the year on a live sheet here would put a blank card headed 1938 in front of the
@@ -1811,6 +1821,13 @@ export function planAlbumPages<T extends AlbumBoxSpec>(
       i += 1;
     }
     emit(page);
+    // Every sheet this year group produced is in its chapter by area (#3262). A printed sheet is
+    // filed once, by the first year group that names it, and so is in that one's.
+    if (chapter.section !== undefined) {
+      for (let at = firstPageOfChapter; at < pages.length; at += 1) {
+        pages[at].section = chapter.section;
+      }
+    }
   }
 
   return { pages };
