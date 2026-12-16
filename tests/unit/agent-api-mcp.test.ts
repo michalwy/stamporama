@@ -274,6 +274,51 @@ describe("the legacy MCP handshake", () => {
     assert.equal(absent.protocolVersion, LATEST_LEGACY_MCP_PROTOCOL_VERSION);
   });
 
+  it("answers a client on 2025-11-25 in its own revision, and one on 2025-06-18 in its own (#3243)", async () => {
+    // Before #3243 a client offering 2025-11-25 was told 2025-06-18 and carried on a revision down,
+    // although the SDK underneath could serve it.
+    const newest = await resultOf(request("initialize", { protocolVersion: "2025-11-25" }));
+    assert.equal(newest.protocolVersion, "2025-11-25");
+    const previous = await resultOf(request("initialize", { protocolVersion: "2025-06-18" }));
+    assert.equal(previous.protocolVersion, "2025-06-18");
+    // Nothing else in the handshake depends on the revision.
+    assert.deepEqual({ ...newest, protocolVersion: null }, { ...previous, protocolVersion: null });
+  });
+
+  it("serves a request whose MCP-Protocol-Version is 2025-11-25 exactly as it serves older ones", async () => {
+    // The SDK answers every legacy revision through one wire codec, so the revision a legacy request
+    // names changes no answer — what 2025-11-25 changed for tools (input validation errors on the
+    // tool side, the 2020-12 default dialect) is what this endpoint already answered (ADR-0090 §5).
+    const header = (protocolVersion: string | null): McpRequestHeaders => ({
+      protocolVersion,
+      method: null,
+      name: null,
+    });
+    const messages = [
+      request("ping"),
+      request("tools/list"),
+      request("tools/call", { name: READING.name, arguments: {} }),
+      request("tools/call", { name: READING.name, arguments: { conditon: "MNH" } }),
+    ];
+    for (const message of messages) {
+      const newest = await handleMcpMessage(message, options(), header("2025-11-25"));
+      assert.ok(newest.kind === "response");
+      assert.equal(newest.status, 200);
+      assert.equal(newest.refusedRevision, undefined);
+      assert.equal(newest.body.error, undefined, JSON.stringify(newest.body.error));
+      for (const older of [...LEGACY_MCP_PROTOCOL_VERSIONS.slice(1), null]) {
+        const outcome = await handleMcpMessage(message, options(), header(older));
+        assert.ok(outcome.kind === "response");
+        assert.deepEqual(outcome, newest, `${String(message.method)} under ${String(older)}`);
+      }
+    }
+    const refusal = await handleMcpMessage(messages[3], options(), header("2025-11-25"));
+    assert.ok(refusal.kind === "response");
+    const result = refusal.body.result as Record<string, unknown>;
+    assert.equal(result.isError, true);
+    assert.match(toolText(result), /conditon/);
+  });
+
   it("never tells a client mid-handshake to proceed in a revision that has no handshake", async () => {
     // A client that sent `initialize` is speaking a legacy revision whatever it wrote in it, and
     // 2026-07-28 has no `initialize` to have negotiated. Echoing it back would be an answer the client
@@ -571,7 +616,15 @@ describe("the pinned protocol revision", () => {
 
   it("still answers every revision it answered before 2026-07-28", () => {
     // #1222's *Done when*: a client on any of these keeps working.
-    assert.deepEqual([...LEGACY_MCP_PROTOCOL_VERSIONS], ["2025-06-18", "2025-03-26", "2024-11-05"]);
+    // `2025-11-25` joined in #3243: the SDK had spoken it since #3235.
+    assert.deepEqual(
+      [...LEGACY_MCP_PROTOCOL_VERSIONS],
+      ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+    );
+    assert.deepEqual(
+      [...SUPPORTED_MCP_PROTOCOL_VERSIONS],
+      ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+    );
     assert.deepEqual([...MODERN_MCP_PROTOCOL_VERSIONS], ["2026-07-28"]);
     assert.equal(LATEST_LEGACY_MCP_PROTOCOL_VERSION, LEGACY_MCP_PROTOCOL_VERSIONS[0]);
     for (const revision of LEGACY_MCP_PROTOCOL_VERSIONS) {
@@ -761,7 +814,7 @@ describe("revision 2026-07-28: no handshake, every request self-describing (#122
     it("refuses a header and a body that name different revisions", async () => {
       const error = await modernRefusal(
         modern("tools/list"),
-        { ...headersFor("tools/list"), protocolVersion: LATEST_LEGACY_MCP_PROTOCOL_VERSION },
+        { ...headersFor("tools/list"), protocolVersion: "2025-06-18" },
         400,
         JSON_RPC.headerMismatch
       );
@@ -844,6 +897,7 @@ describe("revision 2026-07-28: no handshake, every request self-describing (#122
         supported: [...SUPPORTED_MCP_PROTOCOL_VERSIONS],
         requested: "2027-01-01",
       });
+      assert.ok(SUPPORTED_MCP_PROTOCOL_VERSIONS.includes("2025-11-25"), "a refused client is told 2025-11-25 too");
     });
 
     it("refuses it for a legacy-shaped request too, since the header alone decides", async () => {

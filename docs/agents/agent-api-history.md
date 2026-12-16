@@ -4071,6 +4071,14 @@ the header before it, so a bump alone adds no revision, and a unit test fails if
 serving one that is listed. The SDK already speaks `2025-11-25`; it is not listed because #3235
 changed nothing a client sees.
 
+**`2025-11-25` was listed in #3243** (2026-12-16), as the newest revision with a handshake. What was
+read first: the SDK answers every legacy revision through one wire codec, so the revision a legacy
+request names changes no answer, and its one branch keyed on it (empty-data SSE priming) needs an
+event store and an event stream this endpoint does not have. What 2025-11-25 changed for a tool
+server — input validation errors on the tool side, JSON Schema 2020-12 as the default dialect — is
+what the endpoint already answered. A unit case holds that a `tools/list`, a `tools/call` and a
+refused argument come back byte-for-byte the same under every legacy revision (ADR-0090 §4).
+
 **`mcp.ts` is still pure, and no longer free.** Loading the SDK costs a fraction of a second and
 several megabytes the first time a process evaluates it. `route-auth.ts` is imported by every API
 route and needed `pinnedReach` from `mcp.ts`, so the reach declarations moved to `mcp-reach.ts`
