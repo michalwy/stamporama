@@ -95,6 +95,7 @@ describe("stamp attributes on stamps (#736, #737)", () => {
       watermarkId: lozenges,
       paperId: thinPaper,
       printingId: photogravure,
+      inscriptions: null,
       issueFormatId: null,
       widthMm: null,
       heightMm: null,
@@ -111,6 +112,7 @@ describe("stamp attributes on stamps (#736, #737)", () => {
       watermarkId: null,
       paperId: null,
       printingId: null,
+      inscriptions: null,
       issueFormatId: null,
       widthMm: null,
       heightMm: null,
@@ -141,6 +143,7 @@ describe("stamp attributes on stamps (#736, #737)", () => {
       watermarkId: null,
       paperId: thinPaper,
       printingId: null,
+      inscriptions: null,
       issueFormatId: null,
       widthMm: null,
       heightMm: null,
@@ -212,6 +215,7 @@ describe("stamp attributes on stamps (#736, #737)", () => {
       watermark: null,
       paper: "Thin paper",
       printing: null,
+      inscriptions: null,
     });
 
     const nodes = await listIssueMembers(userId, collectionId, issueId);

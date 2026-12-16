@@ -33,7 +33,9 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
   names of the checklists they are on, and the issues it browses; a hint, when you type one; and the
   catalogue photos of at most ten stamps. For [translations](#suggesting-translations), the texts
   to translate, their kind and the language. For a [buyer's message](#buyers-messages) you ask
-  about, the words of the messages only — no names or addresses. Nothing else about buyers, and
+  about, the words of the messages only — no names or addresses. For a
+  [catalogue fill](#filling-empty-catalogue-fields-from-photos), each stamp's catalogue photo, its
+  catalogue numbers, issue title, area and year, and your colour names. Nothing else about buyers, and
   nothing about prices, sales or your copies, is sent. Anthropic does not train its models on data sent through the API.
 - **Model** — *Claude Haiku 5.5*, about 1.30 USD per 1000 tiles, is the one to start with. *Claude
   Sonnet 5.5*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough.
@@ -210,6 +212,34 @@ photos, your grade names, and the catalogue rows the AI's searches find (as for 
 lot's bids or your ceiling, the seller as one of your contacts, prices, or your copies. The photos and
 the description are not kept. The model you chose for tiles answers; each read is one row of the
 month's spend, inside the same limit.
+
+## Filling empty catalogue fields from photos
+
+**Catalogue fill** (at the end of Settings → AI suggestions, once a key is saved) reads each stamp's
+own catalogue photo and proposes the fields you have left empty: **denomination**, **colour** (one of
+your colour names, or nothing), **design** (the stamp's name) and **inscriptions** (what is printed on
+the stamp, as printed — a field of its own on the stamp's Attributes, searched with the name). A field
+that already has a value is never asked about and never changed.
+
+The card says how many stamps a run would send — stamps with a photo and at least one empty field,
+at most 1000, and not those an earlier run already proposed for — and the most it may cost. Choose
+the model (*Claude Haiku 5.5* to start) and press **Fill empty fields from photos**. The run goes
+through the provider's batch service, at half the usual price: the photos are read in the background,
+sent, and the answers come back within a day, usually much sooner. The card shows the run until then;
+**Stop the run** stops it, and what was already read still comes back. One run at a time.
+
+When the answers are back, **Review N proposals** opens the review: for each stamp its empty fields
+and what the AI proposes, grouped by issue, with the AI's one-line description of the photo. Tick the
+fields you want — the colour starts unticked, since a photo's colour is the least reliable — and
+**Accept** the stamp, **Accept issue**, or **Accept all**. **Reject** writes nothing. Accepting writes
+only fields that are still empty: one you filled by hand meanwhile stays as you typed it. Each value
+written is marked **✦ AI** on the stamp's page until you edit it, which makes it yours.
+
+What is sent: each stamp's catalogue photo (scaled to 600 pixels), its catalogue numbers, its issue's
+title, its area and year, which fields to propose, and your colour names. Nothing else of the stamp,
+nothing of your copies or prices. **The monthly limit is checked before anything is sent**: if the
+run's most it may cost does not fit in what is left of this month's limit, it is refused and nothing
+leaves. When a run comes back, its cost is one row of the month's spend.
 
 ## When the key stops working
 

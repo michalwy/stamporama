@@ -7,6 +7,16 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { aiActionsAvailable } from "@/lib/ai-suggestions/structured-call";
 import {
+  type CatalogueFillStatus,
+  type CatalogueProposalGroup,
+  acceptCatalogueProposals,
+  cancelCatalogueFill,
+  getCatalogueFillStatus,
+  listCatalogueProposals,
+  rejectCatalogueProposals,
+  startCatalogueFill,
+} from "@/lib/ai-suggestions/catalogue-fill";
+import {
   type AiSuggestionStatus,
   checkAiApiKey,
   getAiSuggestionStatus,
@@ -98,4 +108,97 @@ export async function aiActionsAvailableAction(collectionId: string): Promise<bo
     select: { id: true },
   });
   return owned ? aiActionsAvailable(collectionId) : false;
+}
+
+// ── Catalogue fill from photos (#3265; ADR-0089 §12) ──────────────────────────────────────────────
+
+export type CatalogueFillActionState =
+  | { status: "success"; fill: CatalogueFillStatus; notice?: string }
+  | { status: "error"; message: string; fill?: CatalogueFillStatus };
+
+export async function getCatalogueFillStatusAction(collectionId: string): Promise<CatalogueFillActionState> {
+  const session = await getSession();
+  try {
+    return { status: "success", fill: await getCatalogueFillStatus(session.user.id, collectionId) };
+  } catch (err) {
+    return failure(err, "Failed to load the catalogue fill.");
+  }
+}
+
+/** Start a run. Refuses — and sends nothing — when the switch, the key or the month's limit says no. */
+export async function startCatalogueFillAction(collectionId: string, model: string): Promise<CatalogueFillActionState> {
+  const session = await getSession();
+  try {
+    const started = await startCatalogueFill(session.user.id, collectionId, { model });
+    const fill = await getCatalogueFillStatus(session.user.id, collectionId);
+    return started.ok
+      ? {
+          status: "success",
+          fill,
+          notice: `Sending ${started.stamps} ${started.stamps === 1 ? "stamp" : "stamps"}. Proposals come back within a day.`,
+        }
+      : { status: "error", message: started.message, fill };
+  } catch (err) {
+    return failure(err, "Failed to start the catalogue fill.");
+  }
+}
+
+export async function cancelCatalogueFillAction(collectionId: string): Promise<CatalogueFillActionState> {
+  const session = await getSession();
+  try {
+    await cancelCatalogueFill(session.user.id, collectionId);
+    return {
+      status: "success",
+      fill: await getCatalogueFillStatus(session.user.id, collectionId),
+      notice: "Stopping. What was already read still comes back as proposals.",
+    };
+  } catch (err) {
+    return failure(err, "Failed to stop the run.");
+  }
+}
+
+export async function listCatalogueProposalsAction(
+  collectionId: string
+): Promise<{ status: "success"; groups: CatalogueProposalGroup[] } | { status: "error"; message: string }> {
+  const session = await getSession();
+  try {
+    return { status: "success", groups: await listCatalogueProposals(session.user.id, collectionId) };
+  } catch (err) {
+    return failure(err, "Failed to load the proposals.");
+  }
+}
+
+/** Accept the picked proposals' ticked fields, then answer the page's fresh status. */
+export async function acceptCatalogueProposalsAction(
+  collectionId: string,
+  picks: { proposalId: string; fields: string[] }[]
+): Promise<CatalogueFillActionState> {
+  const session = await getSession();
+  try {
+    const written = await acceptCatalogueProposals(session.user.id, collectionId, picks);
+    return {
+      status: "success",
+      fill: await getCatalogueFillStatus(session.user.id, collectionId),
+      notice: `${written} ${written === 1 ? "field" : "fields"} filled.`,
+    };
+  } catch (err) {
+    return failure(err, "Failed to accept the proposals.");
+  }
+}
+
+export async function rejectCatalogueProposalsAction(
+  collectionId: string,
+  proposalIds: string[]
+): Promise<CatalogueFillActionState> {
+  const session = await getSession();
+  try {
+    const rejected = await rejectCatalogueProposals(session.user.id, collectionId, proposalIds);
+    return {
+      status: "success",
+      fill: await getCatalogueFillStatus(session.user.id, collectionId),
+      notice: `${rejected} ${rejected === 1 ? "proposal" : "proposals"} rejected. Nothing was written.`,
+    };
+  } catch (err) {
+    return failure(err, "Failed to reject the proposals.");
+  }
 }
