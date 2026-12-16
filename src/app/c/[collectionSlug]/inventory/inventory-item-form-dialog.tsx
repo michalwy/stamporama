@@ -12,6 +12,14 @@ import {
 } from "@/app/dialog-shell";
 import type { StampConditionData } from "@/lib/conditions";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
+import { useQuery } from "@tanstack/react-query";
+import {
+  CERTIFICATE_VERDICTS,
+  CERTIFICATE_VERDICT_LABELS,
+  EMPTY_CERTIFICATE_DETAILS,
+  MAX_CERTIFICATE_TEXT,
+  type CopyCertificateDetails,
+} from "@/lib/certificate-details";
 import { useCollectionFormats, useItemStamps } from "./use-inventory-query";
 import type { ItemListItem } from "@/lib/items";
 import { formatItemNo } from "@/lib/item-number";
@@ -169,6 +177,9 @@ export interface InventoryItemFormDialogProps {
   conditions: StampConditionData[];
   certificateStatuses: CertificateStatusData[];
   item?: ItemListItem;
+  /** The copy's certificate details (#3270) when the opener already has them (the copy page); read
+   *  here otherwise. Add mode starts with none. */
+  certificateDetails?: CopyCertificateDetails;
   /** Add mode: pre-select this stamp (opened from a stamp list row, #111). */
   initialStamp?: PickedStamp;
   initialStampId?: string;
@@ -203,6 +214,7 @@ export function InventoryItemFormDialog({
   conditions,
   certificateStatuses,
   item,
+  certificateDetails,
   initialStamp,
   initialStampId,
   scopeIssue,
@@ -217,6 +229,22 @@ export function InventoryItemFormDialog({
   // Formats are fetched here rather than threaded in: this dialog is opened from four screens,
   // and each would otherwise have to carry one more dictionary it makes no other use of.
   const { data: formats = [] } = useCollectionFormats(collectionId);
+  // The certificate's details (#3270), read for an edit opened from a list — the copy page passes
+  // them in. Until they arrive the four fields are not drawn, so a save made meanwhile leaves them
+  // alone rather than clearing them.
+  const certificateQuery = useQuery<CopyCertificateDetails>({
+    queryKey: ["copyCertificate", item?.id],
+    queryFn: async () => {
+      const { getCopyCertificateAction } = await import("@/app/actions/items");
+      return getCopyCertificateAction(item!.id);
+    },
+    enabled: mode === "edit" && !!item && !certificateDetails,
+    // Read fresh at every open: the fields are uncontrolled, so a cached answer drawn first would stay.
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const certificate: CopyCertificateDetails | null =
+    mode === "add" ? EMPTY_CERTIFICATE_DETAILS : (certificateDetails ?? certificateQuery.data ?? null);
   // The format chosen now (#2359): a format on cover or on piece makes the copy a piece, valued by
   // its method — so its franking and method are asked for as soon as one is picked.
   const [formatChoice, setFormatChoice] = useState(item?.formatId ?? "");
@@ -748,6 +776,68 @@ export function InventoryItemFormDialog({
                   </select>
                 </div>
               </div>
+
+              {/* The certificate's details (#3270): who signed it, its number, its date and its verdict.
+                  Drawn once known, all four together — the expert field stands for the set. */}
+              {certificate && (
+                <div
+                  key={item?.id ?? "new"}
+                  style={{ ...ROW, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))" }}
+                >
+                  <div>
+                    <GroupLabel htmlFor="copy-cert-expert">Expert</GroupLabel>
+                    <TextInput
+                      id="copy-cert-expert"
+                      name="certificateExpert"
+                      defaultValue={certificate.expert ?? ""}
+                      maxLength={MAX_CERTIFICATE_TEXT}
+                      disabled={isPending}
+                      style={INPUT_STYLE}
+                      {...NO_AUTOFILL}
+                    />
+                  </div>
+                  <div>
+                    <GroupLabel htmlFor="copy-cert-number">Certificate no.</GroupLabel>
+                    <TextInput
+                      id="copy-cert-number"
+                      name="certificateNumber"
+                      defaultValue={certificate.number ?? ""}
+                      maxLength={MAX_CERTIFICATE_TEXT}
+                      disabled={isPending}
+                      style={INPUT_STYLE}
+                      {...NO_AUTOFILL}
+                    />
+                  </div>
+                  <div>
+                    <GroupLabel htmlFor="copy-cert-date">Certificate date</GroupLabel>
+                    <input
+                      id="copy-cert-date"
+                      type="date"
+                      name="certificateDate"
+                      defaultValue={certificate.date ?? ""}
+                      disabled={isPending}
+                      style={INPUT_STYLE}
+                    />
+                  </div>
+                  <div>
+                    <GroupLabel htmlFor="copy-cert-verdict">Verdict</GroupLabel>
+                    <select
+                      id="copy-cert-verdict"
+                      name="certificateVerdict"
+                      defaultValue={certificate.verdict ?? ""}
+                      disabled={isPending}
+                      style={INPUT_STYLE}
+                    >
+                      <option value="">— None —</option>
+                      {CERTIFICATE_VERDICTS.map((v) => (
+                        <option key={v} value={v}>
+                          {CERTIFICATE_VERDICT_LABELS[v]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
 
               {/* How a piece is valued (#2359): its franking and its own method, asked only while the
                   copy is one — several stamps on it, or a format on cover or on piece. Absent

@@ -190,6 +190,14 @@ import {
   type LotCatalogBasis,
 } from "./cost-to-catalog";
 import { selectableMatchingIds, type SelectableCandidate } from "./select-all";
+import {
+  cleanCertificateText,
+  dateOfCertificateIso,
+  isCertificateDate,
+  isCertificateVerdict,
+  isoOfCertificateDate,
+  type CopyCertificateDetails,
+} from "./certificate-details";
 
 // Server-side CRUD for physical copies (`Item`), collection-scoped. See ADR-0007
 // and #98. One Item row per physical copy owned; `stampId` links to a stamp at any
@@ -250,6 +258,59 @@ async function assertCertificateStatusInCollection(
     select: { id: true },
   });
   if (!cert) throw new Error("Certificate status not found in this collection.");
+}
+
+/** The certificate's details (#3270) as columns: only the keys given, each cleaned — text folded and
+ *  cut, a date checked as a real day, a verdict checked against the closed set. A bad date or verdict
+ *  is refused with a sentence rather than by the column's CHECK as a failed save. */
+function certificateColumns(details: Partial<CopyCertificateDetails> | undefined): {
+  certificateExpert?: string | null;
+  certificateNumber?: string | null;
+  certificateDate?: Date | null;
+  certificateVerdict?: string | null;
+} {
+  if (!details) return {};
+  const out: ReturnType<typeof certificateColumns> = {};
+  if (details.expert !== undefined) out.certificateExpert = cleanCertificateText(details.expert);
+  if (details.number !== undefined) out.certificateNumber = cleanCertificateText(details.number);
+  if (details.date !== undefined) {
+    if (details.date !== null && !isCertificateDate(details.date)) {
+      throw new Error("The certificate date is not a valid date.");
+    }
+    out.certificateDate = details.date === null ? null : dateOfCertificateIso(details.date);
+  }
+  if (details.verdict !== undefined) {
+    if (details.verdict !== null && !isCertificateVerdict(details.verdict)) {
+      throw new Error("Choose genuine, with remarks or forgery as the certificate's verdict.");
+    }
+    out.certificateVerdict = details.verdict;
+  }
+  return out;
+}
+
+/** A copy's certificate details (#3270), for the copy page and the copy form. */
+export async function getCopyCertificate(
+  ownerId: string,
+  itemId: string
+): Promise<CopyCertificateDetails> {
+  const row = await prisma.item.findUnique({
+    where: { id: itemId },
+    select: {
+      collectionId: true,
+      certificateExpert: true,
+      certificateNumber: true,
+      certificateDate: true,
+      certificateVerdict: true,
+    },
+  });
+  if (!row) throw new Error("Item not found.");
+  await assertCollectionOwner(ownerId, row.collectionId);
+  return {
+    expert: row.certificateExpert,
+    number: row.certificateNumber,
+    date: isoOfCertificateDate(row.certificateDate),
+    verdict: isCertificateVerdict(row.certificateVerdict) ? row.certificateVerdict : null,
+  };
 }
 
 /** A copy can only be filed in a location that lives in the same collection and is
@@ -557,6 +618,8 @@ export interface ItemCreateInput {
    *  to a piece is dropped. */
   conditionId?: string | null;
   certificateStatusId?: string | null;
+  /** The certificate's details (#3270); a key left out leaves that detail alone (none, on a new copy). */
+  certificate?: Partial<CopyCertificateDetails>;
   /** Physical format; null or absent = single. A multiple is one copy in one format and is
    *  never recorded as, or counted as, several single copies. */
   formatId?: string | null;
@@ -622,6 +685,8 @@ export interface ItemUpdateInput {
    *  one in the same save. One given to a piece is dropped. */
   conditionId?: string | null;
   certificateStatusId?: string | null;
+  /** The certificate's details (#3270); a key left out leaves that detail alone. */
+  certificate?: Partial<CopyCertificateDetails>;
   /** Physical format; null = single (a copy that is one stamp on its own). */
   formatId?: string | null;
   inCollection?: boolean;
@@ -724,6 +789,7 @@ export async function createItem(
   }
   assertFaultReduction(data.faultReductionPercent);
   assertValueModifier(data.valueModifier);
+  const certificate = certificateColumns(data.certificate);
   const deliveryState = isDeliveryState(data.deliveryState) ? data.deliveryState : "delivered";
   const excludedPlatformIds = data.excludedPlatformIds
     ? await resolvePlatformIds(collectionId, data.excludedPlatformIds)
@@ -744,6 +810,7 @@ export async function createItem(
         stampId: data.stampId,
         conditionId: data.conditionId || null,
         certificateStatusId: data.certificateStatusId ?? null,
+        ...certificate,
         formatId: data.formatId ?? null,
         inCollection: data.inCollection ?? true,
         forSale: data.forSale ?? false,
@@ -900,7 +967,7 @@ export async function updateItem(
       : await resolvePlatformIds(collectionId, data.excludedPlatformIds);
 
   // `fields` is read key by key below, so the exclusions riding along in it reach no `update`.
-  const { variantChangeNote, candidateStampIds, valueModifier, ...fields } = data;
+  const { variantChangeNote, candidateStampIds, valueModifier, certificate, ...fields } = data;
   const updateData = {
     ...(fields.stampId !== undefined ? { stampId: fields.stampId } : {}),
     // Blank is none — a piece's answer (#2383); `settleCopyConditionsTx` refuses it for a loose stamp.
@@ -908,6 +975,7 @@ export async function updateItem(
     ...(fields.certificateStatusId !== undefined
       ? { certificateStatusId: fields.certificateStatusId }
       : {}),
+    ...certificateColumns(certificate),
     ...(fields.formatId !== undefined ? { formatId: fields.formatId } : {}),
     ...(fields.inCollection !== undefined ? { inCollection: fields.inCollection } : {}),
     ...(fields.forSale !== undefined ? { forSale: fields.forSale } : {}),

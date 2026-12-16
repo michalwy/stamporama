@@ -44,11 +44,16 @@ export interface StructuredCallInput {
   effort?: "low" | "medium" | "high";
 }
 
-/**
- * Make the call and parse its answer. Never throws for the provider: a failure comes back as
- * `{ ok: false }` with one sentence for the collector, and a parse failure as `failed`.
- */
-export async function callStructured<T>(input: StructuredCallInput): Promise<AiCallResult<T>> {
+/** One answered request, its stop reason checked and its cost on the ledger. */
+type SentCall =
+  | { ok: true; response: Anthropic.Message; costMicroUsd: number }
+  | { ok: false; reason: AiBlockedReason | "failed"; message: string };
+
+/** Open access, send, write the ledger row and latch a refused key — what every call shares. */
+async function send(
+  input: Omit<StructuredCallInput, "schema">,
+  outputConfig: Anthropic.OutputConfig
+): Promise<SentCall> {
   const access = await openAiAccess(input.collectionId, "suggest");
   if (!access.ok) return { ok: false, reason: access.reason, message: AI_BLOCKED_TEXT[access.reason] };
   const model = input.model ?? DEFAULT_AI_MODEL;
@@ -59,10 +64,7 @@ export async function callStructured<T>(input: StructuredCallInput): Promise<AiC
       max_tokens: input.maxTokens ?? 4_000,
       system: [{ type: "text", text: input.system }],
       messages: [{ role: "user", content: input.content }],
-      output_config: {
-        effort: input.effort ?? "low",
-        format: { type: "json_schema", schema: input.schema },
-      },
+      output_config: outputConfig,
     });
   } catch (err) {
     const failure = await noteAiFailure(input.collectionId, err);
@@ -80,15 +82,57 @@ export async function callStructured<T>(input: StructuredCallInput): Promise<AiC
   if (response.stop_reason === "max_tokens") {
     return { ok: false, reason: "failed", message: "The model's answer was cut short." };
   }
-  const text = response.content
+  return { ok: true, response, costMicroUsd };
+}
+
+/**
+ * Make the call and parse its answer. Never throws for the provider: a failure comes back as
+ * `{ ok: false }` with one sentence for the collector, and a parse failure as `failed`.
+ */
+export async function callStructured<T>(input: StructuredCallInput): Promise<AiCallResult<T>> {
+  const sent = await send(input, {
+    effort: input.effort ?? "low",
+    format: { type: "json_schema", schema: input.schema },
+  });
+  if (!sent.ok) return sent;
+  const text = sent.response.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
     .map((b) => b.text)
     .join("");
   try {
-    return { ok: true, value: JSON.parse(text) as T, costMicroUsd };
+    return { ok: true, value: JSON.parse(text) as T, costMicroUsd: sent.costMicroUsd };
   } catch {
     return { ok: false, reason: "failed", message: "The model's answer could not be read." };
   }
+}
+
+/** One text block of a cited answer, with the places in the document it was read from. */
+export interface CitedTextBlock {
+  text: string;
+  citations: { citedText: string; startPage: number | null }[];
+}
+
+/**
+ * A call whose answer is plain text with **citations** (#3270): every document block in `content`
+ * must carry `citations: { enabled: true }`. Citations cannot be combined with a schema-forced
+ * answer (`output_config.format` is refused beside them), so the caller asks for a fixed line format
+ * and reads the lines itself; each text block comes back with the pages and text it cites.
+ */
+export async function callCited(
+  input: Omit<StructuredCallInput, "schema">
+): Promise<AiCallResult<CitedTextBlock[]>> {
+  const sent = await send(input, { effort: input.effort ?? "low" });
+  if (!sent.ok) return sent;
+  const blocks = sent.response.content
+    .filter((b): b is Anthropic.TextBlock => b.type === "text")
+    .map((b) => ({
+      text: b.text,
+      citations: (b.citations ?? []).map((c) => ({
+        citedText: c.cited_text,
+        startPage: c.type === "page_location" ? c.start_page_number : null,
+      })),
+    }));
+  return { ok: true, value: blocks, costMicroUsd: sent.costMicroUsd };
 }
 
 /** Whether the collection may use AI now — a key saved and the switch on — for a page deciding

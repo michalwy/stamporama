@@ -5,7 +5,7 @@
 Accepted, implemented in #3180 (settings, key, limit, ledger); #3181 (the tile shortlist) and #3182
 (card counts, hit rate) build on it. Decided by the owner on 2026-12-13 after the assistant pilot of
 #3158. It adds **one runtime dependency** (`@anthropic-ai/sdk`), **two tables** and one migration that
-touches nothing existing. Amended by #3268 (§9), #3269 (§10), #3266 (§11), #3265 (§12) and #3267 (§13).
+touches nothing existing. Amended by #3268 (§9), #3269 (§10), #3266 (§11), #3265 (§12), #3267 (§13) and #3270 (§14).
 
 ## Context
 
@@ -90,6 +90,10 @@ to propose, and the collection's colour names. Nothing else of the stamp, its co
 A **phone photo** (§13, #3267) sends exactly what a tile read sends, with the collector's photo
 (cropped on the phone, scaled to 800 px) in place of the tile, and their hint. The prices, offers and
 holdings the phone shows beside the answer are read on the instance and never sent.
+
+A **certificate read** (§14, #3270) sends the certificate's photo (scaled to 1600 px) or PDF that the
+collector picked, and the names and abbreviations of the collection's certificate kinds. Nothing of
+the copy, its stamp, its value or its owner. The file is read once and not kept.
 
 **Buyers (#3269; owner, 2026-12-15).** "Never anything about buyers" now reads: **buyer message text
 only, on the collector's press, no names or addresses**. Translating a buyer's message or drafting a
@@ -313,6 +317,29 @@ collection's latest twenty are kept, and one left `reading` by a restart is show
 minutes. No second read by Sonnet (§1's escalation is the tile queue's). One ledger row,
 `purpose = "phone"`, under the same switch, key and monthly limit; the screen and its start-screen
 row are offered only with a key saved and suggestions on. The AI identifies and writes nothing.
+
+### 14. Reading a copy's certificate (#3270; owner, 2026-12-15)
+
+A copy's page offers **✦ Read certificate**: the collector picks a photo or a PDF of the copy's
+certificate, and the model proposes the **certificate status** — one of the collection's certificate
+kinds, matched by name or abbreviation, or the words it read when none fits — and the certificate's
+**expert, number, date and verdict**. The verdict is a closed set the owner chose: *genuine*, *with
+remarks*, *forgery*. The four details are new optional columns on the copy
+(`certificateExpert`, `certificateNumber`, `certificateDate`, `certificateVerdict` with a CHECK),
+shown on the copy page and typed by hand in the copy dialog as well.
+
+A photo is sent as one image with a schema-forced answer (`callStructured`). A PDF is sent as a
+document with **citations** enabled, so each value can show the page and passage it was read from;
+citations cannot be combined with `output_config.format`, so the PDF is asked for five fixed lines
+(`Status:`, `Expert:`, `Number:`, `Date:`, `Verdict:`) which `readCitedAnswer` reads, a line taking
+the citations of every text block it overlaps (`callCited`). Both go to Haiku 5.5 at medium effort.
+
+The read is started by a route (a scanned PDF can pass a server action's body limit) and answered in
+the same request; it writes nothing but one ledger row, `purpose = "certificate"`, under the same
+switch, key and monthly limit. The dialog lists each field beside the copy's value, ticks those that
+differ, and **only Accept writes** — the ticked fields, through the ordinary copy update, which checks
+the status belongs to the collection and the date and verdict again. Cancel writes nothing. Keeping
+the certificate file with the copy was not decided, so the file is not stored.
 
 ## Consequences
 

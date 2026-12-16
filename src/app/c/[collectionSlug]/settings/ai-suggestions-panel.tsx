@@ -298,6 +298,10 @@ export function AiSuggestionsPanel({
             For a photo on the phone (What stamp is this?): the same as for a tile, with your photo in its
             place, and your hint.
           </p>
+          <p style={helpTextStyle}>
+            For a certificate you read on a copy: the photo or PDF you pick, read once and not kept, and the
+            names of your certificate kinds.
+          </p>
           <p style={helpTextStyle}>Nothing else about buyers, and nothing about prices, sales or your copies.</p>
         </SettingsFieldCard>
 

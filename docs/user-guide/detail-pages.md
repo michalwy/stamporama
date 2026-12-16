@@ -94,7 +94,10 @@ Purchase, Sale, Offers. Only Details is always there; the rest appear when the c
   - **Catalogue** — area, issue, the stamp (click through to its page) and every catalog number it
     carries, read the same as the identity line. A piece carrying several stamps shows only area and
     issue here; its stamps are in the **Stamps on this piece** card.
-  - **State** — condition (never on a piece), certificate status, physical format and faults.
+  - **State** — condition (never on a piece), certificate status, physical format and faults. Once
+    any is set, the certificate's **expert**, **number**, **date** and **verdict** follow. With
+    [AI suggestions](ai-suggestions.md#reading-a-certificate) on, **✦ Read certificate** beside the
+    certificate reads them from a photo or PDF of it.
   - **Value** — catalog value (*Computed value* on a piece), the value reduction for its faults, any
     value modifier, and the cost basis.
   - **Storage** — storage location and in-location ref, delivery state, the date it was added, and

@@ -6,6 +6,8 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { aiActionsAvailable } from "@/lib/ai-suggestions/structured-call";
+import { acceptCertificateRead } from "@/lib/ai-suggestions/certificate-read";
+import type { CertificateField, CertificateProposal } from "@/lib/ai-suggestions/certificate-read-rules";
 import {
   type CatalogueFillStatus,
   type CatalogueProposalGroup,
@@ -200,5 +202,21 @@ export async function rejectCatalogueProposalsAction(
     };
   } catch (err) {
     return failure(err, "Failed to reject the proposals.");
+  }
+}
+
+/** Write the ticked fields of a certificate read into the copy (#3270). Cancelling never calls this. */
+export async function acceptCertificateReadAction(
+  collectionId: string,
+  itemId: string,
+  proposal: CertificateProposal,
+  ticked: CertificateField[]
+): Promise<{ status: "success" } | { status: "error"; message: string }> {
+  const session = await getSession();
+  try {
+    await acceptCertificateRead(session.user.id, collectionId, itemId, proposal, ticked);
+    return { status: "success" };
+  } catch (err) {
+    return failure(err, "Failed to save the certificate.");
   }
 }

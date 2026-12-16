@@ -68,6 +68,13 @@ import { Icon } from "@/app/icons";
 import { candidateSetLabel } from "@/lib/candidate-set-rules";
 import { catalogLabel, type AreaVendorMaps } from "@/lib/area-vendor";
 import { useToast } from "@/app/toast-provider";
+import {
+  CERTIFICATE_VERDICT_LABELS,
+  hasCertificateDetails,
+  type CopyCertificateDetails,
+} from "@/lib/certificate-details";
+import { useAiAvailable } from "@/app/c/[collectionSlug]/shared/use-ai-available";
+import { CertificateReadDialog } from "./certificate-read-dialog";
 
 // The copy detail screen (#517). Read-only by design: every field here is edited through the copy
 // form dialog the list already opens, and a second editing surface for one record is two places to
@@ -139,6 +146,7 @@ export function CopyDetailPanel({
   otherCopies,
   locationMoves,
   photosReducedAt,
+  certificate,
 }: {
   collectionId: string;
   collectionSlug: string;
@@ -154,6 +162,8 @@ export function CopyDetailPanel({
   locationMoves: LocationMoveEntry[];
   /** When the copy's photos were reduced, it having left (#2547), or null. */
   photosReducedAt: string | null;
+  /** The certificate's details (#3270): expert, number, date and verdict. */
+  certificate: CopyCertificateDetails;
 }) {
   const maps = useAreaVendorMaps(areas, collectionId);
   const vendorMap = maps.vendorMapFor(item.areaId, item.issueId);
@@ -166,7 +176,9 @@ export function CopyDetailPanel({
   const router = useRouter();
   const { data: conditions = [] } = useCollectionConditions(collectionId);
   const { data: certificateStatuses = [] } = useCollectionCertificateStatuses(collectionId);
-  const [dialog, setDialog] = useState<"none" | "edit" | "identify">("none");
+  const [dialog, setDialog] = useState<"none" | "edit" | "identify" | "certificate">("none");
+  // *Read certificate* (#3270) is offered once AI suggestions are on and a key is saved.
+  const aiAvailable = useAiAvailable(collectionId);
   const [actionError, setActionError] = useState<string | undefined>();
   const [isPending, startTransition] = useTransition();
   const closeDialog = () => {
@@ -471,14 +483,42 @@ export function CopyDetailPanel({
                     </Field>
                   )}
                   <Field label="Certificate">
-                    {item.certificateStatusName ? (
-                      <CertificateStatusChip
-                        collectionId={collectionId}
-                        certificateStatusId={item.certificateStatusId}
-                        label={item.certificateStatusName}
-                      />
+                    {item.certificateStatusName || aiAvailable ? (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                        {item.certificateStatusName ? (
+                          <CertificateStatusChip
+                            collectionId={collectionId}
+                            certificateStatusId={item.certificateStatusId}
+                            label={item.certificateStatusName}
+                          />
+                        ) : (
+                          <span style={{ color: "var(--color-text-muted)" }}>—</span>
+                        )}
+                        {/* The AI reads a photo or PDF of the certificate into a proposal (#3270). */}
+                        {aiAvailable && (
+                          <button
+                            type="button"
+                            onClick={() => setDialog("certificate")}
+                            style={{ ...DETAIL_BUTTON, fontSize: "0.75rem", padding: "0.1rem 0.5rem" }}
+                          >
+                            ✦ Read certificate
+                          </button>
+                        )}
+                      </span>
                     ) : null}
                   </Field>
+                  {/* The certificate's details (#3270), shown once any is set; edited in the copy
+                      dialog or accepted from *Read certificate*. */}
+                  {hasCertificateDetails(certificate) && (
+                    <>
+                      <Field label="Expert">{certificate.expert}</Field>
+                      <Field label="Certificate no.">{certificate.number}</Field>
+                      <Field label="Certificate date">{certificate.date}</Field>
+                      <Field label="Verdict">
+                        {certificate.verdict ? CERTIFICATE_VERDICT_LABELS[certificate.verdict] : null}
+                      </Field>
+                    </>
+                  )}
                   <Field label="Format">{item.formatName ?? "Single"}</Field>
                   {/* What is wrong with the piece (#1557) — the chips the Copies row draws, from the
                       same source. Edited in the copy dialog. */}
@@ -796,6 +836,7 @@ export function CopyDetailPanel({
           conditions={conditions}
           certificateStatuses={certificateStatuses}
           item={item}
+          certificateDetails={certificate}
           isPending={isPending}
           error={actionError}
           onClose={closeDialog}
@@ -808,6 +849,17 @@ export function CopyDetailPanel({
               else if (result.status === "error") setActionError(result.message);
             });
           }}
+        />
+      )}
+
+      {dialog === "certificate" && (
+        <CertificateReadDialog
+          collectionId={collectionId}
+          itemId={item.id}
+          statuses={certificateStatuses}
+          current={{ statusId: item.certificateStatusId, details: certificate }}
+          onClose={closeDialog}
+          onSaved={onSaved}
         />
       )}
 
