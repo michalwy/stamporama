@@ -182,6 +182,7 @@ import { startNoHurrySuggestionsAction } from "@/app/actions/ai-suggestions";
 import { keyPatch, unmarkedCounts, type MarkPatch, type TileMark } from "@/lib/tile-marks";
 import { fillableTiles, sectionFill, sectionUnmarkedHint } from "@/lib/tile-mark-fill";
 import {
+  TileCopyConditionChips,
   TileMarkChips,
   TileMarkPicker,
   markText,
@@ -4578,6 +4579,34 @@ function TileCell({
             right: `${chrome.boxRem + 2 * chrome.insetRem}rem`,
           }}
         />
+      )}
+      {/* **What it was identified as** (#3293) — the copy's condition, in the same place and the
+          same chips a waiting tile's mark wears, so a worked card still reads at a glance. Read-only
+          and click-through: a press on it opens the tile, as anywhere else on the band. */}
+      {tile.state === "consumed" && tile.item && (
+        <span
+          data-testid="tile-copy-condition"
+          style={{
+            position: "absolute",
+            top: 0,
+            height: `${chrome.bandRem}rem`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            minWidth: 0,
+            overflow: "hidden",
+            pointerEvents: "none",
+            left: `${chrome.boxRem + 2 * chrome.insetRem}rem`,
+            right: `${chrome.boxRem + 2 * chrome.insetRem}rem`,
+          }}
+        >
+          <TileCopyConditionChips
+            collectionId={collectionId}
+            conditionId={tile.item.conditionId}
+            certificateStatusId={tile.item.certificateStatusId}
+            chipStyle={{ fontSize: `${chrome.markFontRem}rem`, padding: chrome.markPadding }}
+          />
+        </span>
       )}
       {selectable && (
         // **The whole corner ticks it** (#1971, #1589's rule): the band's height square at the

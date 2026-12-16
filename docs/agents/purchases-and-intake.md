@@ -85,6 +85,7 @@ Read it only when you are about to change one of these rules, or one of them loo
 
 - **A tile's marks live in a strip above the picture, never on it** (#628). Tiles come in *Small · Medium · Large* (#1922, per browser, `use-scan-tile-size.ts`, pure `src/lib/scan-tile-size.ts`); the frame is the grid cell (#1976); what sits on the frame scales with the tile (#1971), Small the floor; the whole corner ticks the tile (`CheckCell`, #1589) with the strip's own `TickBox`.
 - **A tile can be marked with condition and certificate before identification; the mark only seeds the dialog** (#1550): open tiles only, from the strip and the cut editor; a paired back and front are one tile and the last mark wins (`pairedMark`, reported); seeding per field in the condition step (`seedField`; on the run a marked value is the tile's own override, #3216), tiles that differ keep theirs (`tileAnswers`); marking toggles (`keyPatch`); *Mark all unmarked* fills only blanks (#1556, `fillPatch`), never on backs. **Faults** are the third part (#1558): added and removed (`faultTogglePatch`), unioned where two marks meet, never in a fill. **Tags** the fourth (#1599): unioned, seeded from tags on every tile, shared plus per-tile in a run (`RunTileOwnTags`), no carry-over of last used tags.
+- **An identified tile shows its copy's condition and certificate in the mark's place** (#3293): read-only chips (`TileCopyConditionChips`) from `item.conditionId`/`certificateStatusId`, click-through; nothing for a piece, a discard or a deleted copy.
 
 ## Identifying tiles
 

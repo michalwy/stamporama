@@ -1232,6 +1232,11 @@ the corner marks. Click it and pick a condition or a certificate from your colle
 the mark then sits there as the condition's coloured chip, with the certificate beside it, so a card
 can be checked at a glance before you start. Click it again to change it or **Clear the mark**.
 
+Once a tile is identified, the same place shows **the condition it was identified as** — the copy's
+condition chip, with its certificate beside it — so a worked card still reads at a glance. That chip
+is only a display: to change the condition, open the tile and use **Identify again**, or edit the copy.
+A piece, a discarded tile and a tile whose copy was deleted show nothing there.
+
 Every mark picker — this one, **Mark…** and **Mark all unmarked…** below — closes
 without marking anything on a click outside it, on **Escape**, or on pressing what opened it again.
 In the cut editor Escape closes only the picker and leaves the editor open.
