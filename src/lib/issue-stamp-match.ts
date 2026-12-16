@@ -16,6 +16,7 @@ import { ENTITY_NO_PREFIX, parseEntityNoSearch } from "./quick-jump";
 import type { IssueSearchField } from "./issue-search-fields";
 import { catalogVendorSearched } from "./catalog-search-scope";
 import { searchTextMatches } from "./search-fields";
+import { foldedSearchMatches } from "./search-fold";
 
 /** What a number needs of its vendor to be keyed — structural, so the UI's `AreaCatalogEntry`
  *  map is passed straight in and this module keeps `server-only` out of `test:unit`. */
@@ -146,7 +147,11 @@ export function issueHeaderMatchesSearch(
   if (!q) return true;
   const onlyIssueNo = q.startsWith(ENTITY_NO_PREFIX) ? parseEntityNoSearch(search) : null;
   if (onlyIssueNo !== null) return onlyIssueNo === issue.issueNo;
-  if (searchesField(fields, "issueName") && searchTextMatches(issue.name, q, !!exact)) {
+  // A name matches folded too (#3274), as the server's search does.
+  if (
+    searchesField(fields, "issueName") &&
+    (searchTextMatches(issue.name, q, !!exact) || foldedSearchMatches(issue.name, search, !!exact))
+  ) {
     return true;
   }
   if (!fields && issue.year != null && searchTextMatches(String(issue.year), q, !!exact)) return true;
@@ -193,7 +198,8 @@ export function matchStampsBySearch(
         )
       : catalogKeyMatches(search, stampKeys(s, vendorMap, searched));
   for (const s of stamps) {
-    const nameHit = byName && searchTextMatches(s.name, q, !!exact);
+    const nameHit =
+      byName && (searchTextMatches(s.name, q, !!exact) || foldedSearchMatches(s.name, search, !!exact));
     if (nameHit || (byNumber && numberHit(s))) {
       out.add(s.stampId);
     }

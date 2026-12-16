@@ -141,6 +141,7 @@ import {
 import { parseItemNoOnlySearch, parseItemNoSearch } from "./item-number";
 import type { CopySearchField } from "./copy-search-fields";
 import { searchTextFilter } from "./search-fields";
+import { nameSearchClauses } from "./search-fold";
 import { isDeliveryState, isDelivered, UNAVAILABLE_DELIVERY_STATES } from "./delivery-state";
 import { asChecklistKind, shownChecklistWhere, type ChecklistKind } from "./checklist-kind";
 import {
@@ -1537,13 +1538,16 @@ function buildItemWhere(
     // stamp's branches stay as they are: they are the same question about it, and reach a copy an
     // older build left with no entry at all.
     const carried: Prisma.StampWhereInput[] = [];
+    // A name is also matched folded (#3274) — case, diacritics and punctuation aside, in the row's
+    // own name or any of its translations — beside the plain match, never instead of it.
     if (on("stampName")) {
-      or.push({ stamp: { name: text } });
-      carried.push({ name: text });
+      const name: Prisma.StampWhereInput = { OR: nameSearchClauses(text, s, filters.searchExact) };
+      or.push({ stamp: name });
+      carried.push(name);
     }
     if (on("issueName")) {
       const issue: Prisma.StampWhereInput = {
-        issueMemberships: { some: { issue: { name: text } } },
+        issueMemberships: { some: { issue: { OR: nameSearchClauses(text, s, filters.searchExact) } } },
       };
       or.push({ stamp: issue });
       carried.push(issue);

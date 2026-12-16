@@ -3810,6 +3810,11 @@ model Stamp {
   // with variant children (`isUnknownVariantStamp`); ignored on any other.
   canBeMainType Boolean @default(false)
   name         String?
+  // The name folded for search (#3274): lower case, no diacritics, punctuation as single spaces —
+  // `search_fold(name)`, written by a trigger on every insert and update (the migration
+  // `20261216020000_catalogue_search_fold`), so the app never writes it. `search-fold.ts` folds a
+  // search box's text the same way.
+  searchName   String?
   // The stamp's catalogue attributes (#71/#72). Two are printed facts stored as printed — never
   // parsed, never translated: `10 gr`, `1 zł`, `50 h`; `11½`, `11½:12`, `imperf`. A dictionary of
   // either would hold roughly a row per stamp. Four are references into per-collection dictionaries
@@ -3934,6 +3939,7 @@ model Stamp {
   // insert somewhere else.
   @@index([collectionId, colnectId])
   @@unique([collectionId, stampNo])
+  @@index([collectionId, searchName])
   @@map("stamp")
 }
 
@@ -3945,6 +3951,8 @@ model StampTranslation {
   stampId  String
   language String
   name     String?
+  // The name folded for search (#3274) — see `Stamp.searchName`; written by a trigger.
+  searchName String?
 
   stamp Stamp @relation(fields: [stampId], references: [id], onDelete: Cascade)
 
@@ -8412,6 +8420,8 @@ model Issue {
   issueNo          Int
   collectionAreaId String
   name             String?
+  // The name folded for search (#3274) — see `Stamp.searchName`; written by a trigger.
+  searchName       String?
   year             Int?
   isAutoCreated    Boolean  @default(false)
   createdAt        DateTime @default(now())
@@ -8443,6 +8453,7 @@ model Issue {
   @@unique([collectionId, issueNo])
   @@index([collectionId, year, primaryCatalogSortKey])
   @@index([collectionId, primaryCatalogSortKey])
+  @@index([collectionId, searchName])
   @@map("issue")
 }
 
@@ -8453,6 +8464,8 @@ model IssueTranslation {
   issueId  String
   language String
   name     String?
+  // The name folded for search (#3274) — see `Stamp.searchName`; written by a trigger.
+  searchName String?
 
   issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
 
