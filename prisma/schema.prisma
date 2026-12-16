@@ -261,6 +261,8 @@ model Collection {
   aiSuggestionSettings AiSuggestionSettings?
   aiUsage              AiUsage[]
   aiBatches            AiBatch[]
+  aiCompareRuns        AiCompareRun[]
+  aiBatchReads         AiBatchRead[]
   aiCatalogueProposals AiCatalogueProposal[]
   aiPhotoReads         AiPhotoRead[]
   scanTileSuggestions  ScanTileSuggestion[]
@@ -2602,6 +2604,69 @@ model AiBatch {
   @@index([status])
   @@index([collectionId, createdAt])
   @@map("ai_batch")
+}
+
+// A blind comparison of a model on the collector's own identified tiles (#3271; ADR-0089 §15): the
+// tiles are re-read through the Batch API without their answer and scored against it. Its figures are
+// summed from its reads; nothing is written to a tile.
+model AiCompareRun {
+  id               String    @id @default(cuid())
+  collectionId     String
+  model            String
+  /** `running`, `done` or `canceled`. */
+  status           String    @default("running")
+  tileCount        Int
+  /** The most it was estimated to cost when started, in millionths of a US dollar. */
+  estimateMicroUsd Int       @default(0)
+  createdAt        DateTime  @default(now())
+  finishedAt       DateTime?
+
+  collection Collection    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  reads      AiBatchRead[]
+
+  @@index([collectionId, createdAt])
+  @@map("ai_compare_run")
+}
+
+// One tile read carried across batch rounds (#3271): each round is one turn of the tile read's tool
+// loop. `kind` is `compare` (a comparison's blind re-read, scored into `outcome`, writing nothing to
+// the tile) or `suggest_batch` (a card's waiting tile suggested "no hurry", put on the tile like a
+// live read). `status`: `waiting` (its next request is to be sent), `sent` (in batch `batchId`),
+// `answered` (the round's `response` is in, to be taken a turn further), then `done`, `no_answer`,
+// `failed` or `canceled`. `conversation` holds the messages so far with every picture by reference.
+model AiBatchRead {
+  id                String    @id @default(cuid())
+  collectionId      String
+  kind              String
+  runId             String?
+  tileId            String
+  model             String
+  status            String    @default("waiting")
+  turn              Int       @default(0)
+  conversation      Json?
+  response          Json?
+  batchId           String?
+  inputTokens       Int       @default(0)
+  outputTokens      Int       @default(0)
+  cacheReadTokens   Int       @default(0)
+  cacheWriteTokens  Int       @default(0)
+  costMicroUsd      Int       @default(0)
+  suggestedStampIds String[]  @default([])
+  readout           String?
+  /** A comparison's score against the tile's identification: `first`, `listed` or `missed`. */
+  outcome           String?
+  error             String?
+  createdAt         DateTime  @default(now())
+  finishedAt        DateTime?
+
+  collection Collection    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  run        AiCompareRun? @relation(fields: [runId], references: [id], onDelete: Cascade)
+  tile       ScanTile      @relation(fields: [tileId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([runId])
+  @@index([tileId])
+  @@map("ai_batch_read")
 }
 
 // What the AI read off one stamp's catalogue photo for its **empty** fields (#3265): a proposal the
@@ -5087,6 +5152,7 @@ model ScanTile {
   aiUsage    AiUsage[]
   /** The tile's AI read (#3181), and the stamps the collector ruled out for it. */
   aiSuggestion ScanTileSuggestion?
+  aiBatchReads AiBatchRead[]
   ruledOut     ScanTileRuledOut[]
   /** The faults marked on the tile before it is identified (#1558) — the third part of the mark
    * above, and seeding the identification dialogs the same way. */

@@ -27,6 +27,7 @@ import { aiEscalationText, aiHitRate, aiSwitchStatusText, aiTypicalReadText } fr
 import { SettingsFieldCard, SettingsFieldGrid } from "./settings-field-grid";
 import { forgetAiAvailable } from "@/app/c/[collectionSlug]/shared/use-ai-available";
 import { CatalogueFillCard } from "./catalogue-fill-card";
+import { CompareModelsCard } from "./compare-models-card";
 
 // Settings → System → AI suggestions (#3180; ADR-0089; the owner's approved mockup, section 4).
 //
@@ -544,6 +545,10 @@ export function AiSuggestionsPanel({
         {/* **Fill empty catalogue fields from photos** (#3265; ADR-0089 §12): offered once a key is
             saved; the run itself still honours the switch and the monthly limit. */}
         {status.hasKey && <CatalogueFillCard collectionId={collectionId} />}
+
+        {/* **Compare on my tiles** (#3271; ADR-0089 §15): a blind re-read of identified tiles through
+            the batch, scored beside the live hit rate. */}
+        {status.hasKey && <CompareModelsCard collectionId={collectionId} />}
       </SettingsFieldGrid>
     </div>
   );

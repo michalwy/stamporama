@@ -149,6 +149,13 @@ no AI shortlist yet — an older card, one cut while suggestions were off, or ti
 Tiles already read, identified, discarded or set aside are not sent, and a stamp you ruled out stays
 ruled out.
 
+For a card nobody is waiting on — an old one, or one set aside — **Suggest for waiting tiles (no
+hurry)** sends the same tiles through the provider's batch service at half the price (*About 0.02 USD
+at half price, back within a day*). The suggestions arrive within a day, usually much sooner, and
+land on each tile exactly as live ones do; until then the tile's dialog says it is waiting in a
+no-hurry batch, and the card's chip says how many are due. If you identify a tile, set it aside or
+press **Suggest again** on it meanwhile, the batch's answer is not put on it.
+
 ## How the hit rate is measured
 
 When you identify a tile the AI read — by any way of identifying it, including several tiles at once,
@@ -159,6 +166,23 @@ its variants, since the AI is told to name the main stamp when the picture canno
 variant; a cover counts when the AI named any of its stamps. Only the last read of a tile counts,
 and a tile whose read never finished is left out. The figures are kept with the month's spend, so
 deleting card scans later does not change them.
+
+## Comparing models on your tiles
+
+**Compare on my tiles** (at the end of Settings → AI suggestions, once a key is saved) shows what a
+model would get right on tiles you have already identified, before you switch to it. Pick the model
+and how many tiles (100 to start, at most 500; the newest identified tiles first) — the card shows the
+most it may cost before you press **Compare on N tiles**. The tiles are read again **blind**: the AI
+is told nothing of what you identified them as, and stamps you ruled out are not held back. The reads
+go through the provider's batch service at half price, a few rounds each, and the figures come in
+within a day.
+
+Each run is a row beside the live hit rate of each model over the last 90 days: how many tiles,
+**First right** and **On the list** (scored as the hit rate is, a variant counting for its main stamp),
+how many tiles got no answer, what a thousand tiles would cost at this run's price, and how long it
+took. **Nothing is written to the tiles**, and the model the app uses does not change — switch it
+above when the figures convince you. One comparison at a time; **Stop the comparison** keeps what was
+already back. Its cost counts toward the monthly limit, but not toward the tiles read or the hit rate.
 
 ## Suggesting translations
 

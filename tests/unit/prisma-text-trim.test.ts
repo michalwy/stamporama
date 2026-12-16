@@ -148,9 +148,13 @@ describe("the schema this rule was reasoned about", () => {
     // `definition`: a pricing strategy's decision tree (#2951). `parsePricingStrategy` rebuilds it
     // from closed vocabularies, ids and figures before it is kept, so it holds no typed prose — the
     // strategy's name is its own column — and its keys (`v`, `root`) are no operator's.
+    // `conversation` and `response`: a batched tile read's kept conversation and last answer from the
+    // provider (#3271), which must go back to the provider exactly as they came; their top-level keys
+    // (`messages`, `seen`, `viewed`, `ruledOut`; a Message's `id`, `content`, `usage`…) are no operator's.
     assert.deepEqual(found, [
       "allegroCategoryParameters",
       "colnectMarketRead",
+      "conversation",
       "definition",
       "drawing",
       "drawing",
@@ -158,6 +162,7 @@ describe("the schema this rule was reasoned about", () => {
       "labels",
       "rates",
       "refs",
+      "response",
       "snapshot",
       "value",
       "view",
@@ -191,7 +196,8 @@ describe("the schema this rule was reasoned about", () => {
     // `collectionIds` (an OAuth authorization code's, #2728) holds the ids of the collections the
     // collector ticked, each checked against the account's own before it is stored.
     // `suggestedStampIds` (a tile's AI read, #3181) holds the ids of the stamps the read suggested,
-    // each one checked against the refs the model was shown before it is stored.
+    // each one checked against the refs the model was shown before it is stored; a batched read's
+    // (#3271) the same, checked the same way.
     // `aiFilledFields` (a stamp's, #3265) holds the field keys an accepted AI proposal wrote — one of
     // four the code writes, never typed text.
     const found = [...schema.matchAll(/^\s+(\w+)\s+String\[\]/gm)].map((m) => m[1]).sort();
@@ -212,6 +218,7 @@ describe("the schema this rule was reasoned about", () => {
       "photoPlanUnpublished",
       "redirectUris",
       "setIds",
+      "suggestedStampIds",
       "suggestedStampIds",
     ]);
   });

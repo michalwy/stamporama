@@ -20,8 +20,9 @@ export async function recordReadOutcome(tileId: string, itemId: string): Promise
     if (!read || (read.status !== "done" && read.status !== "nothing")) return;
     const ledger = await prisma.aiUsage.findFirst({
       // The tile's last read — a second read by Sonnet (#3272) when the first was unsure, since its
-      // rows are the ones the collector saw — so the hit rate splits by the model that answered.
-      where: { tileId, purpose: { in: ["suggest", "escalate"] } },
+      // rows are the ones the collector saw — so the hit rate splits by the model that answered. A
+      // no-hurry read (#3271) counts as any read; a comparison's blind re-read never does.
+      where: { tileId, purpose: { in: ["suggest", "escalate", "suggest_batch"] } },
       orderBy: { createdAt: "desc" },
       select: { id: true },
     });

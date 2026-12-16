@@ -20,8 +20,12 @@ export function isAiLikelihood(value: unknown): value is AiLikelihood {
   return typeof value === "string" && (AI_LIKELIHOODS as readonly string[]).includes(value);
 }
 
-/** A read's state, as the queue row stores it. */
-export const AI_SUGGESTION_STATUSES = ["queued", "running", "done", "nothing", "failed", "paused", "skipped"] as const;
+/** A read's state, as the queue row stores it. `batched`: sent "no hurry" through the Batch API
+ *  (#3271), its answer due within a day. */
+export const AI_SUGGESTION_STATUSES = ["queued", "running", "done", "nothing", "failed", "paused", "skipped", "batched"] as const;
+
+/** What the tile dialog says of a read waiting in a no-hurry batch (#3271). */
+export const AI_BATCHED_TEXT = "waiting in a no-hurry batch, due within a day…";
 export type AiSuggestionStatus = (typeof AI_SUGGESTION_STATUSES)[number];
 
 export function asAiSuggestionStatus(value: string): AiSuggestionStatus {
@@ -151,13 +155,13 @@ export function aiShortlistState(input: {
   if (!settings?.hasKey || !settings.enabled || tiles.length === 0) return { kind: "none" };
   // Only a tile still waiting is sent: a set-aside one keeps the rows it has, and says nothing more.
   if (tiles.some((t) => !t.frontPhotoId || t.state !== "unidentified")) return { kind: "none" };
-  const reading = (t: { aiSuggestion: TileAiRead | null }) =>
-    t.aiSuggestion?.status === "queued" || t.aiSuggestion?.status === "running";
+  const reading = (t: { aiSuggestion: TileAiRead | null }) => isReading(t.aiSuggestion?.status ?? null);
   if (tiles.length > 1) return tiles.some(reading) ? { kind: "reading" } : { kind: "offer" };
   const read = tiles[0].aiSuggestion;
   if (!read || read.status === "skipped") return { kind: "offer" };
   // The hint goes on the state only when there is one, so a read without one is drawn as before.
   const hint = read.hint ? { hint: read.hint } : {};
+  if (read.status === "batched") return { kind: "reading", progress: AI_BATCHED_TEXT };
   if (reading(tiles[0])) return read.progress ? { kind: "reading", progress: read.progress, ...hint } : { kind: "reading", ...hint };
   const meta = () =>
     aiSuggestedByLine({
@@ -196,7 +200,7 @@ export interface StripTileAi {
 }
 
 function isReading(status: AiSuggestionStatus | null): boolean {
-  return status === "queued" || status === "running";
+  return status === "queued" || status === "running" || status === "batched";
 }
 
 function isRead(status: AiSuggestionStatus | null): boolean {
@@ -218,8 +222,10 @@ export interface BatchAiSummary {
   total: number;
   /** Read: a shortlist, or *none fits*. A tile identified since still counts — it was suggested. */
   suggested: number;
-  /** In line or being read now. */
+  /** In line or being read now — no-hurry ones included. */
   reading: number;
+  /** Of those, the ones in a no-hurry batch (#3271), due within a day. */
+  batched: number;
   /** Waiting on the collector: the limit, the key, or the switch. */
   paused: number;
   /** What *Suggest for waiting tiles* would send. */
@@ -229,7 +235,7 @@ export interface BatchAiSummary {
 }
 
 export function batchAiSummary(tiles: readonly StripTileAi[]): BatchAiSummary {
-  const sum: BatchAiSummary = { total: 0, suggested: 0, reading: 0, paused: 0, waiting: 0, started: false };
+  const sum: BatchAiSummary = { total: 0, suggested: 0, reading: 0, batched: 0, paused: 0, waiting: 0, started: false };
   for (const t of tiles) {
     if (t.aiStatus !== null && t.aiStatus !== "skipped") sum.started = true;
     if (isRead(t.aiStatus)) {
@@ -240,8 +246,10 @@ export function batchAiSummary(tiles: readonly StripTileAi[]): BatchAiSummary {
     // A settled tile that was never read to the end is not one the AI owes anything.
     if (t.state !== "unidentified" || !t.hasFront) continue;
     sum.total += 1;
-    if (isReading(t.aiStatus)) sum.reading += 1;
-    else {
+    if (isReading(t.aiStatus)) {
+      sum.reading += 1;
+      if (t.aiStatus === "batched") sum.batched += 1;
+    } else {
       sum.waiting += 1;
       if (t.aiStatus === "paused") sum.paused += 1;
     }
@@ -252,8 +260,11 @@ export function batchAiSummary(tiles: readonly StripTileAi[]): BatchAiSummary {
 /** The batch header's chip (after ✦), or null when the card has nothing to say about the AI. */
 export function batchAiChipText(sum: BatchAiSummary): string | null {
   if (!sum.started || sum.total === 0) return null;
-  if (sum.reading > 0) return `reading ${sum.suggested} of ${sum.total}…`;
-  const text = `${sum.suggested} of ${sum.total} suggested`;
+  if (sum.reading > sum.batched) return `reading ${sum.suggested} of ${sum.total}…`;
+  const text =
+    sum.batched > 0
+      ? `${sum.suggested} of ${sum.total} suggested · ${sum.batched} due within a day`
+      : `${sum.suggested} of ${sum.total} suggested`;
   return sum.paused > 0 ? `${text} · paused` : text;
 }
 
@@ -277,4 +288,14 @@ export function suggestCostText(tiles: number, modelId: string): string {
   const model = aiModel(modelId);
   const usd = Math.max(0.01, Math.round((tiles * model.per1000TilesUsd) / 10) / 100);
   return `About ${usd.toFixed(2)} USD with ${model.label.replace(/^Claude /, "")}`;
+}
+
+/**
+ * The no-hurry entry's estimate (#3271): half the live figure, as the batch is billed, and when the
+ * answers come — *About 0.02 USD, back within a day*.
+ */
+export function noHurryCostText(tiles: number, modelId: string): string {
+  const model = aiModel(modelId);
+  const usd = Math.max(0.01, Math.round((tiles * model.per1000TilesUsd) / 20) / 100);
+  return `About ${usd.toFixed(2)} USD at half price, back within a day`;
 }

@@ -129,6 +129,7 @@ import {
   batchAiChipText,
   batchAiSummary,
   suggestCostText,
+  noHurryCostText,
   tileAiBadgeText,
   waitsForAi,
   type StripTileAi,
@@ -177,6 +178,7 @@ import {
 } from "@/lib/scan-upload-status-rules";
 import { TextInput } from "./text-input";
 import { useToast } from "@/app/toast-provider";
+import { startNoHurrySuggestionsAction } from "@/app/actions/ai-suggestions";
 import { keyPatch, unmarkedCounts, type MarkPatch, type TileMark } from "@/lib/tile-marks";
 import { fillableTiles, sectionFill, sectionUnmarkedHint } from "@/lib/tile-mark-fill";
 import {
@@ -1179,6 +1181,20 @@ export function ScansCard({
     });
   };
 
+  /** *Suggest for waiting tiles (no hurry)* (#3271): the same tiles through the batch, at half price,
+   *  answered within a day instead of now. */
+  const suggestWaitingNoHurry = (tileIds: string[]) => {
+    setError(null);
+    startTransition(async () => {
+      const result = await startNoHurrySuggestionsAction(collectionId, tileIds);
+      if (result.status === "error") setError(result.message);
+      else {
+        toast({ tone: "info", message: result.message });
+        refresh();
+      }
+    });
+  };
+
   /**
    * Say what kind of card this batch is (#1195).
    *
@@ -1783,6 +1799,7 @@ export function ScansCard({
           onRename={(label) => rename(batch.batchNo, label)}
           ai={data?.ai ?? null}
           onSuggestWaiting={suggestWaiting}
+          onSuggestWaitingNoHurry={suggestWaitingNoHurry}
           onSetKind={(kind) => changeKind(batch, kind)}
           onPair={pair}
           onMark={markTiles}
@@ -2650,6 +2667,7 @@ function BatchSection({
   onRename,
   ai,
   onSuggestWaiting,
+  onSuggestWaitingNoHurry,
   onSetKind,
   onPair,
   onMark,
@@ -2721,6 +2739,8 @@ function BatchSection({
   ai: TileAiSettings | null;
   /** Send these tiles — the card's still waiting for a shortlist — to the AI. */
   onSuggestWaiting: (tileIds: string[]) => void;
+  /** The same tiles through the batch at half price, answered within a day (#3271). */
+  onSuggestWaitingNoHurry: (tileIds: string[]) => void;
   /** Say what kind of card this is (#1195). On a batch already cut, the parent confirms and re-cuts;
    * this only reports the press. */
   onSetKind: (kind: SheetKind) => void;
@@ -3120,6 +3140,16 @@ function BatchSection({
                       disabled: busy,
                       hint: `${suggestCostText(aiWaitingIds.length, ai.model)} · stamps you ruled out stay ruled out`,
                       onSelect: () => onSuggestWaiting(aiWaitingIds),
+                    },
+                    // **No hurry** (#3271): the same tiles through the batch at half price, for a
+                    // card nobody is waiting on; each tile says it is in a batch until it is back.
+                    {
+                      key: "ai-suggest-batch",
+                      label: "Suggest for waiting tiles (no hurry)",
+                      icon: "aiSuggestion" as const,
+                      disabled: busy,
+                      hint: noHurryCostText(aiWaitingIds.length, ai.model),
+                      onSelect: () => onSuggestWaitingNoHurry(aiWaitingIds),
                     },
                   ]
                 : []),

@@ -1,0 +1,694 @@
+import "server-only";
+import type Anthropic from "@anthropic-ai/sdk";
+import { Prisma } from "@/generated/prisma/client";
+import { prisma } from "../db";
+import type { OperationContext } from "../agent-api/types";
+import { monthSpendMicroUsd, openAiAccess, recordAiUsage } from "./access";
+import { cancelAiBatch, submitAiBatch, type AiBatchHandler, type AiBatchPurpose } from "./batches";
+import {
+  DEFAULT_COMPARE_TILES,
+  MAX_COMPARE_TILES,
+  MAX_NO_HURRY_TILES,
+  compareEstimateMicroUsd,
+  compareFigures,
+  keepPicturesByReference,
+  pictureKey,
+  pictureReferences,
+  restorePictures,
+  type CompareFigures,
+  type PictureSource,
+} from "./batch-read-rules";
+import { AI_MODELS, DEFAULT_AI_MODEL, isAiModel, type AiTokenUsage } from "./models";
+import {
+  areaPaths,
+  openTileRead,
+  stampPicture,
+  takeTileTurn,
+  tilePicture,
+  tileReadFrame,
+  tileReadParams,
+  type ReadState,
+  type TileReadResult,
+  type TileReadSetup,
+} from "./read-tile";
+import { readOutcome, type AiOutcome } from "./shortlist-rules";
+import { AI_BLOCKED_TEXT } from "./structured-call";
+import { applySuggestion } from "./apply-suggestion";
+
+// Tile reads through the Batch API (#3271; ADR-0089 §15), at half price, for work nobody waits on:
+//
+// - **Compare on my tiles**: a model re-reads already-identified tiles **blind** — the read is the
+//   tile read itself, told nothing of the answer — and each read is scored against the
+//   identification as the hit rate is (#3182). Nothing is written to the tiles.
+// - **Suggest for waiting tiles (no hurry)**: a card's waiting tiles read the same way, the answer put
+//   on each tile exactly as the live queue puts it.
+//
+// The tile read is a tool loop and a batch answers one request, so **each batch round is one turn**:
+// the round's answers are collected (`TILE_BATCH_HANDLER`, inside the batch's collection), then
+// `advanceBatchReads` takes each read a turn further — its tools answered in-process — and sends the
+// next round. Between rounds a read's conversation is kept with its pictures by reference.
+
+/** At most this many requests in one batch: a round with pictures stays well inside the API's size cap. */
+const REQUESTS_PER_BATCH = 100;
+
+/** What a read keeps between rounds. */
+interface KeptConversation {
+  messages: Anthropic.MessageParam[];
+  seen: [string, string][];
+  viewed: string[];
+  ruledOut: string[];
+}
+
+type BatchReadKind = "compare" | "suggest_batch";
+
+async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
+  const owned = await prisma.collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
+  if (!owned) throw new Error("Collection not found or access denied.");
+}
+
+/** What a live tile read of `model` has typically cost this collection, from its last reads. */
+async function typicalLiveReadMicroUsd(collectionId: string, model: string): Promise<number | null> {
+  const rows = await prisma.aiUsage.findMany({
+    where: { collectionId, purpose: "suggest", model },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+    select: { costMicroUsd: true },
+  });
+  if (rows.length === 0) return null;
+  return Math.round(rows.reduce((sum, r) => sum + r.costMicroUsd, 0) / rows.length);
+}
+
+/** Whether `estimate` still fits in what is left of the month's limit — the sentence when it does not. */
+async function limitRefusal(collectionId: string, limitCents: number, estimate: number): Promise<string | null> {
+  const spent = await monthSpendMicroUsd(collectionId);
+  const limit = limitCents * 10_000;
+  if (spent + estimate <= limit) return null;
+  const left = Math.max(0, limit - spent);
+  return `This may cost up to ${(estimate / 1_000_000).toFixed(2)} USD and ${(left / 1_000_000).toFixed(2)} USD of this month's limit is left. Raise the limit or wait for the 1st.`;
+}
+
+/** The identified tiles a comparison may re-read: newest first, with a front picture and a copy. */
+function identifiedTilesWhere(collectionId: string): Prisma.ScanTileWhereInput {
+  return { collectionId, state: "consumed", itemId: { not: null }, frontSheetId: { not: null } };
+}
+
+// ── Compare on my tiles ──────────────────────────────────────────────────────────────────────────
+
+export interface CompareEstimate {
+  model: string;
+  tiles: number;
+  available: number;
+  estimateMicroUsd: number;
+}
+
+/** What a comparison of `tiles` with `model` would re-read and may cost — shown before it starts. */
+export async function estimateCompareRun(
+  ownerId: string,
+  collectionId: string,
+  input: { model?: string; tiles?: number }
+): Promise<CompareEstimate> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const model = input.model && isAiModel(input.model) ? input.model : DEFAULT_AI_MODEL;
+  const available = await prisma.scanTile.count({ where: identifiedTilesWhere(collectionId) });
+  const wanted = Math.min(MAX_COMPARE_TILES, Math.max(1, Math.floor(input.tiles ?? DEFAULT_COMPARE_TILES)));
+  const tiles = Math.min(wanted, available);
+  const typical = await typicalLiveReadMicroUsd(collectionId, model);
+  return { model, tiles, available, estimateMicroUsd: compareEstimateMicroUsd(model, tiles, typical) };
+}
+
+export type StartBatchReadResult = { ok: true; tiles: number } | { ok: false; message: string };
+
+/** Start a comparison: its reads written, the first round sent in the background. Writes no tile. */
+export async function startCompareRun(
+  ownerId: string,
+  collectionId: string,
+  input: { model?: string; tiles?: number }
+): Promise<StartBatchReadResult> {
+  const estimate = await estimateCompareRun(ownerId, collectionId, input);
+  if (estimate.tiles === 0) return { ok: false, message: "No identified tile with a picture to compare on yet." };
+  const running = await prisma.aiCompareRun.count({ where: { collectionId, status: "running" } });
+  if (running > 0) return { ok: false, message: "A comparison is running already. Start the next one when it is back." };
+  const access = await openAiAccess(collectionId, "suggest");
+  if (!access.ok) return { ok: false, message: AI_BLOCKED_TEXT[access.reason] };
+  const refusal = await limitRefusal(collectionId, access.settings.monthlyLimitCents, estimate.estimateMicroUsd);
+  if (refusal) return { ok: false, message: refusal };
+
+  const tiles = await prisma.scanTile.findMany({
+    where: identifiedTilesWhere(collectionId),
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    take: estimate.tiles,
+    select: { id: true },
+  });
+  await prisma.aiCompareRun.create({
+    data: {
+      collectionId,
+      model: estimate.model,
+      tileCount: tiles.length,
+      estimateMicroUsd: estimate.estimateMicroUsd,
+      reads: {
+        create: tiles.map((t) => ({ collectionId, kind: "compare", tileId: t.id, model: estimate.model })),
+      },
+    },
+  });
+  kickBatchReads(collectionId);
+  return { ok: true, tiles: tiles.length };
+}
+
+/** Stop a running comparison: what is out is cancelled at the provider, what is back stays scored. */
+export async function cancelCompareRun(ownerId: string, collectionId: string, runId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const run = await prisma.aiCompareRun.findFirst({ where: { id: runId, collectionId, status: "running" } });
+  if (!run) return;
+  const sent = await prisma.aiBatchRead.findMany({
+    where: { runId, status: "sent", batchId: { not: null } },
+    select: { batchId: true },
+    distinct: ["batchId"],
+  });
+  await prisma.$transaction([
+    prisma.aiBatchRead.updateMany({
+      where: { runId, status: { in: ["waiting", "sent", "answered"] } },
+      data: { status: "canceled", finishedAt: new Date(), response: Prisma.DbNull },
+    }),
+    prisma.aiCompareRun.update({ where: { id: runId }, data: { status: "canceled", finishedAt: new Date() } }),
+  ]);
+  for (const { batchId } of sent) {
+    await cancelAiBatch(collectionId, batchId!).catch((err) =>
+      console.error(`[ai-batch-reads] stopping batch ${batchId} failed`, err)
+    );
+  }
+  // A read cancelled with turns already paid for still goes on the ledger.
+  const paid = await prisma.aiBatchRead.findMany({ where: { runId, status: "canceled", turn: { gt: 0 } } });
+  for (const read of paid) await ledgerRow(read);
+}
+
+export interface CompareRunView {
+  id: string;
+  model: string;
+  status: string;
+  createdAt: string;
+  finishedAt: string | null;
+  durationMs: number | null;
+  estimateMicroUsd: number;
+  /** The round being read: the furthest turn any of its reads has reached. */
+  round: number;
+  figures: CompareFigures;
+}
+
+/** The live hit rate of one model over the last 90 days, from the ledger (#3182). */
+export interface LiveHitRate {
+  model: string;
+  identified: number;
+  first: number;
+  listed: number;
+}
+
+/** A model a comparison can use, with what a live read of it has typically cost here — the page
+ *  works the estimate out from it as the tile count is typed. */
+export interface CompareModel {
+  model: string;
+  label: string;
+  typicalLiveMicroUsd: number | null;
+}
+
+export interface CompareStatus {
+  runs: CompareRunView[];
+  live: LiveHitRate[];
+  available: number;
+  models: CompareModel[];
+}
+
+/** The comparisons so far (the latest ten) and the live hit rate they are read beside. */
+export async function getCompareStatus(ownerId: string, collectionId: string, now = new Date()): Promise<CompareStatus> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const [runs, liveRows, available, models] = await Promise.all([
+    prisma.aiCompareRun.findMany({
+      where: { collectionId },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      include: { reads: { select: { status: true, outcome: true, costMicroUsd: true, turn: true } } },
+    }),
+    prisma.aiUsage.groupBy({
+      by: ["model", "outcome"],
+      where: {
+        collectionId,
+        purpose: { in: ["suggest", "escalate", "suggest_batch"] },
+        outcome: { not: null },
+        createdAt: { gte: new Date(now.getTime() - 90 * 24 * 3600 * 1000) },
+      },
+      _count: { _all: true },
+    }),
+    prisma.scanTile.count({ where: identifiedTilesWhere(collectionId) }),
+    Promise.all(
+      AI_MODELS.map(async (m) => ({ model: m.id, label: m.label, typicalLiveMicroUsd: await typicalLiveReadMicroUsd(collectionId, m.id) }))
+    ),
+  ]);
+  const live = new Map<string, LiveHitRate>();
+  for (const row of liveRows) {
+    const hit = live.get(row.model) ?? { model: row.model, identified: 0, first: 0, listed: 0 };
+    hit.identified += row._count._all;
+    if (row.outcome === "first") hit.first += row._count._all;
+    if (row.outcome === "listed") hit.listed += row._count._all;
+    live.set(row.model, hit);
+  }
+  return {
+    available,
+    models,
+    live: [...live.values()].sort((a, b) => b.identified - a.identified),
+    runs: runs.map((run) => ({
+      id: run.id,
+      model: run.model,
+      status: run.status,
+      createdAt: run.createdAt.toISOString(),
+      finishedAt: run.finishedAt?.toISOString() ?? null,
+      durationMs: run.finishedAt ? run.finishedAt.getTime() - run.createdAt.getTime() : null,
+      estimateMicroUsd: run.estimateMicroUsd,
+      round: run.reads.reduce((max, r) => Math.max(max, r.turn), 0),
+      figures: compareFigures(
+        run.reads.map((r) => ({ status: r.status, outcome: (r.outcome as AiOutcome | null) ?? null, costMicroUsd: r.costMicroUsd }))
+      ),
+    })),
+  };
+}
+
+// ── Suggest for waiting tiles (no hurry) ─────────────────────────────────────────────────────────
+
+/**
+ * Send a card's waiting tiles through the batch instead of the live queue. Each tile's read says
+ * `batched` until its answer arrives; a tile identified, or asked about again, meanwhile is left as
+ * the collector left it when the answer comes.
+ */
+export async function startNoHurrySuggestions(
+  ownerId: string,
+  collectionId: string,
+  tileIds: readonly string[]
+): Promise<StartBatchReadResult> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const access = await openAiAccess(collectionId, "suggest");
+  if (!access.ok) return { ok: false, message: AI_BLOCKED_TEXT[access.reason] };
+  const tiles = await prisma.scanTile.findMany({
+    where: {
+      id: { in: [...new Set(tileIds)].slice(0, MAX_NO_HURRY_TILES) },
+      collectionId,
+      state: "unidentified",
+      frontSheetId: { not: null },
+      OR: [{ aiSuggestion: null }, { aiSuggestion: { status: { notIn: ["queued", "running", "batched"] } } }],
+    },
+    select: { id: true },
+  });
+  if (tiles.length === 0) return { ok: false, message: "No tile on this card is waiting for a suggestion." };
+  const typical = await typicalLiveReadMicroUsd(collectionId, access.model);
+  const refusal = await limitRefusal(
+    collectionId,
+    access.settings.monthlyLimitCents,
+    compareEstimateMicroUsd(access.model, tiles.length, typical)
+  );
+  if (refusal) return { ok: false, message: refusal };
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    for (const tile of tiles) {
+      const reset = {
+        status: "batched",
+        trigger: "card",
+        blockedReason: null,
+        error: null,
+        notBefore: null,
+        queuedAt: now,
+        startedAt: null,
+        finishedAt: null,
+        attempts: 0,
+        model: access.model,
+        costMicroUsd: 0,
+        hint: null,
+      };
+      await tx.scanTileSuggestion.upsert({
+        where: { tileId: tile.id },
+        create: { tileId: tile.id, collectionId, ...reset },
+        update: reset,
+      });
+    }
+    await tx.aiBatchRead.createMany({
+      data: tiles.map((t) => ({ collectionId, kind: "suggest_batch", tileId: t.id, model: access.model })),
+    });
+  });
+  kickBatchReads(collectionId);
+  return { ok: true, tiles: tiles.length };
+}
+
+// ── Rounds ───────────────────────────────────────────────────────────────────────────────────────
+
+/** Collects one round: each answer kept on its read for `advanceBatchReads`, its cost added. A read
+ *  no longer out (a comparison stopped) has its answer dropped, but what it cost goes on the ledger. */
+export const TILE_BATCH_HANDLER: AiBatchHandler = {
+  ownLedger: true,
+  async begin(tx, batch) {
+    return async (result) => {
+      const read = await tx.aiBatchRead.findFirst({ where: { id: result.customId, batchId: batch.id } });
+      if (!read) return;
+      if (!result.ok) {
+        if (read.status === "sent") {
+          await tx.aiBatchRead.update({ where: { id: read.id }, data: { status: "answered", response: Prisma.DbNull, error: result.error } });
+        }
+        return;
+      }
+      const tokens = {
+        inputTokens: { increment: result.usage.inputTokens },
+        outputTokens: { increment: result.usage.outputTokens },
+        cacheReadTokens: { increment: result.usage.cacheReadTokens },
+        cacheWriteTokens: { increment: result.usage.cacheWriteTokens },
+        costMicroUsd: { increment: result.costMicroUsd },
+      };
+      if (read.status !== "sent") {
+        await tx.aiBatchRead.update({ where: { id: read.id }, data: tokens });
+        await tx.aiUsage.create({
+          data: {
+            collectionId: read.collectionId,
+            purpose: read.kind,
+            model: read.model,
+            tileId: read.tileId,
+            inputTokens: result.usage.inputTokens,
+            outputTokens: result.usage.outputTokens,
+            cacheReadTokens: result.usage.cacheReadTokens,
+            cacheWriteTokens: result.usage.cacheWriteTokens,
+            costMicroUsd: result.costMicroUsd,
+            turns: 1,
+          },
+        });
+        return;
+      }
+      await tx.aiBatchRead.update({
+        where: { id: read.id },
+        data: {
+          ...tokens,
+          status: "answered",
+          turn: { increment: 1 },
+          response: result.message as unknown as Prisma.InputJsonValue,
+          error: null,
+        },
+      });
+    };
+  },
+};
+
+type ReadRow = Prisma.AiBatchReadGetPayload<object>;
+
+/** The read's one ledger row, for every turn it was paid for — written when it ends. */
+async function ledgerRow(read: ReadRow): Promise<void> {
+  if (read.turn === 0 && read.costMicroUsd === 0) return;
+  const usage: AiTokenUsage = {
+    inputTokens: read.inputTokens,
+    outputTokens: read.outputTokens,
+    cacheReadTokens: read.cacheReadTokens,
+    cacheWriteTokens: read.cacheWriteTokens,
+  };
+  await recordAiUsage(read.collectionId, {
+    purpose: read.kind as BatchReadKind,
+    model: read.model,
+    usage,
+    tileId: read.tileId,
+    costMicroUsd: read.costMicroUsd,
+    turns: read.turn,
+  });
+}
+
+/** A comparison's score for one read: its shortlist against the stamps the tile was identified as. */
+async function scoreAgainstIdentification(tileId: string, suggested: readonly string[]): Promise<AiOutcome | null> {
+  const tile = await prisma.scanTile.findUnique({
+    where: { id: tileId },
+    select: {
+      item: {
+        select: {
+          stamp: { select: { id: true, parentId: true } },
+          stamps: { select: { stamp: { select: { id: true, parentId: true } } } },
+        },
+      },
+    },
+  });
+  if (!tile?.item) return null;
+  const pieces = tile.item.stamps.length > 0 ? tile.item.stamps.map((s) => s.stamp) : [tile.item.stamp];
+  return readOutcome(suggested, pieces.map((s) => ({ stampId: s.id, parentId: s.parentId })));
+}
+
+const NO_ANSWER_TEXT: Record<"turns" | "cost" | "refusal" | "cut_short", string> = {
+  turns: "The model did not settle on an answer.",
+  cost: "The read was stopped: it was costing more than a tile should.",
+  refusal: "The model declined to read this tile.",
+  cut_short: "The model's answer was cut short.",
+};
+
+/** End a read: scored (a comparison) or put on its tile (no hurry), and written to the ledger once. */
+async function closeRead(read: ReadRow, result: TileReadResult | { kind: "failed"; error: string }): Promise<void> {
+  const now = new Date();
+  const answer = result.kind === "answer" ? result : null;
+  const error =
+    result.kind === "no_answer" ? NO_ANSWER_TEXT[result.why] : result.kind === "failed" ? result.error : result.kind === "error" ? "The AI read failed." : null;
+  const status = answer ? "done" : result.kind === "no_answer" ? "no_answer" : "failed";
+  const suggested = answer ? answer.rows.map((r) => r.stampId) : [];
+  const outcome = read.kind === "compare" && answer ? await scoreAgainstIdentification(read.tileId, suggested) : null;
+  const closed = await prisma.aiBatchRead.updateMany({
+    where: { id: read.id, status: { in: ["answered", "waiting"] } },
+    data: {
+      status,
+      response: Prisma.DbNull,
+      suggestedStampIds: suggested,
+      readout: answer?.readout || null,
+      outcome,
+      error,
+      finishedAt: now,
+    },
+  });
+  if (closed.count === 0) return;
+  await ledgerRow(read);
+  if (read.kind !== "suggest_batch") return;
+
+  // No hurry: on the tile exactly as a live read — only while the tile's read is still this one.
+  const current = await prisma.scanTileSuggestion.findUnique({ where: { tileId: read.tileId }, select: { status: true } });
+  if (current?.status !== "batched") return;
+  if (answer) {
+    await applySuggestion(read.tileId, { model: read.model, costMicroUsd: read.costMicroUsd, rows: answer.rows, readout: answer.readout }, now);
+  } else {
+    await prisma.scanTileSuggestion.updateMany({
+      where: { tileId: read.tileId, status: "batched" },
+      data: { status: "failed", error, finishedAt: now, model: read.model, costMicroUsd: read.costMicroUsd },
+    });
+  }
+}
+
+/** The pictures a round needs, read once each however many reads share them. */
+async function readPictures(
+  context: OperationContext,
+  sources: readonly PictureSource[],
+  cache: Map<string, { mimeType: string; data: string } | null>
+): Promise<void> {
+  for (const source of sources) {
+    const key = pictureKey(source);
+    if (cache.has(key)) continue;
+    if ("tile" in source) {
+      cache.set(key, await tilePicture(context, source.tile).then((t) => t.picture).catch(() => null));
+    } else {
+      cache.set(key, await stampPicture(context, source.stamp));
+    }
+  }
+}
+
+/** A kept read set up again: its state, and its conversation with the pictures put back. */
+async function reopen(
+  context: OperationContext,
+  kept: KeptConversation,
+  cache: Map<string, { mimeType: string; data: string } | null>
+): Promise<TileReadSetup> {
+  await readPictures(context, pictureReferences(kept.messages), cache);
+  const pictureSources = new Map<string, PictureSource>();
+  const messages = restorePictures(kept.messages, (source) => {
+    const picture = cache.get(pictureKey(source)) ?? null;
+    if (picture) pictureSources.set(picture.data, source);
+    return picture;
+  });
+  const state: ReadState = {
+    context,
+    areas: await areaPaths(context.collectionId),
+    seen: new Map(kept.seen),
+    viewed: new Set(kept.viewed),
+    ruledOut: new Set(kept.ruledOut),
+    pictureSources,
+  };
+  return { state, ...tileReadFrame(), messages };
+}
+
+/** What is kept of a read between rounds. */
+function keep(setup: TileReadSetup): KeptConversation {
+  const sources = setup.state.pictureSources ?? new Map<string, PictureSource>();
+  return {
+    messages: keepPicturesByReference(setup.messages, (data) => sources.get(data)),
+    seen: [...setup.state.seen],
+    viewed: [...setup.state.viewed],
+    ruledOut: [...setup.state.ruledOut],
+  };
+}
+
+async function contextOf(collectionId: string): Promise<OperationContext | null> {
+  const collection = await prisma.collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
+  return collection ? { ownerId: collection.ownerId, collectionId } : null;
+}
+
+/** Take every answered read a turn further: its answer checked, or its tools answered for the next round. */
+async function takeAnsweredReads(collectionId?: string): Promise<void> {
+  const answered = await prisma.aiBatchRead.findMany({
+    where: { status: "answered", ...(collectionId ? { collectionId } : {}) },
+    orderBy: { createdAt: "asc" },
+  });
+  const contexts = new Map<string, OperationContext | null>();
+  const cache = new Map<string, { mimeType: string; data: string } | null>();
+  for (const read of answered) {
+    try {
+      if (!read.response || !read.conversation) {
+        await closeRead(read, { kind: "failed", error: read.error ?? "The provider answered with an error." });
+        continue;
+      }
+      if (!contexts.has(read.collectionId)) contexts.set(read.collectionId, await contextOf(read.collectionId));
+      const context = contexts.get(read.collectionId);
+      if (!context) continue;
+      const setup = await reopen(context, read.conversation as unknown as KeptConversation, cache);
+      const response = read.response as unknown as Anthropic.Message;
+      const next = await takeTileTurn(setup, response, read.turn, read.model, read.costMicroUsd);
+      if (next.kind === "final") {
+        await closeRead(read, next.result);
+        continue;
+      }
+      await prisma.aiBatchRead.updateMany({
+        where: { id: read.id, status: "answered" },
+        data: {
+          status: "waiting",
+          response: Prisma.DbNull,
+          conversation: keep(setup) as unknown as Prisma.InputJsonValue,
+        },
+      });
+    } catch (err) {
+      console.error(`[ai-batch-reads] read ${read.id} failed`, err);
+      await closeRead(read, { kind: "failed", error: "The AI read failed." });
+    }
+  }
+}
+
+/** Send every waiting read's next request, a batch per collection, purpose and model. */
+async function sendWaitingReads(collectionId?: string): Promise<void> {
+  const waiting = await prisma.aiBatchRead.findMany({
+    where: { status: "waiting", ...(collectionId ? { collectionId } : {}) },
+    orderBy: { createdAt: "asc" },
+  });
+  const groups = new Map<string, ReadRow[]>();
+  for (const read of waiting) {
+    const key = `${read.collectionId}|${read.kind}|${read.model}`;
+    groups.set(key, [...(groups.get(key) ?? []), read]);
+  }
+  for (const reads of groups.values()) {
+    const { collectionId: cid, kind, model } = reads[0];
+    const access = await openAiAccess(cid, "suggest");
+    if (!access.ok) {
+      // Switched off, no key, the month's limit reached: the reads wait, and say why.
+      await prisma.aiBatchRead.updateMany({
+        where: { id: { in: reads.map((r) => r.id) }, status: "waiting" },
+        data: { error: AI_BLOCKED_TEXT[access.reason] },
+      });
+      continue;
+    }
+    const context = await contextOf(cid);
+    if (!context) continue;
+    const cache = new Map<string, { mimeType: string; data: string } | null>();
+    for (let i = 0; i < reads.length; i += REQUESTS_PER_BATCH) {
+      const chunk = reads.slice(i, i + REQUESTS_PER_BATCH);
+      const prepared: { read: ReadRow; params: Anthropic.MessageCreateParamsNonStreaming; kept: KeptConversation }[] = [];
+      for (const read of chunk) {
+        try {
+          let setup: TileReadSetup;
+          if (read.conversation) {
+            setup = await reopen(context, read.conversation as unknown as KeptConversation, cache);
+          } else {
+            // A first round. A comparison is blind: no stamp the collector ruled out is held back,
+            // since what they ruled out speaks of the answer. A no-hurry read keeps their ✕ as live.
+            const ruledOut =
+              kind === "compare"
+                ? new Set<string>()
+                : new Set(
+                    (await prisma.scanTileRuledOut.findMany({ where: { tileId: read.tileId }, select: { stampId: true } })).map(
+                      (r) => r.stampId
+                    )
+                  );
+            setup = await openTileRead({ context, tileId: read.tileId, ruledOut });
+          }
+          prepared.push({ read, params: tileReadParams(model, setup), kept: keep(setup) });
+        } catch (err) {
+          console.error(`[ai-batch-reads] preparing read ${read.id} failed`, err);
+          await closeRead(read, { kind: "failed", error: "The tile's picture could not be read." });
+        }
+      }
+      if (prepared.length === 0) continue;
+      let batchId: string;
+      try {
+        const batch = await submitAiBatch(access.client, {
+          collectionId: cid,
+          purpose: kind as AiBatchPurpose,
+          model,
+          requests: prepared.map((p) => ({ customId: p.read.id, params: p.params })),
+        });
+        batchId = batch.id;
+      } catch (err) {
+        console.error(`[ai-batch-reads] sending a round failed`, err);
+        return;
+      }
+      for (const p of prepared) {
+        await prisma.aiBatchRead.updateMany({
+          where: { id: p.read.id, status: "waiting" },
+          data: { status: "sent", batchId, error: null, conversation: p.kept as unknown as Prisma.InputJsonValue },
+        });
+      }
+    }
+  }
+}
+
+/** Mark a comparison done once every one of its reads has ended. */
+async function finishRuns(collectionId?: string): Promise<void> {
+  const running = await prisma.aiCompareRun.findMany({
+    where: { status: "running", ...(collectionId ? { collectionId } : {}) },
+    select: { id: true, reads: { where: { status: { in: ["waiting", "sent", "answered"] } }, select: { id: true }, take: 1 } },
+  });
+  for (const run of running) {
+    if (run.reads.length > 0) continue;
+    const last = await prisma.aiBatchRead.findFirst({ where: { runId: run.id }, orderBy: { finishedAt: "desc" }, select: { finishedAt: true } });
+    await prisma.aiCompareRun.updateMany({
+      where: { id: run.id, status: "running" },
+      data: { status: "done", finishedAt: last?.finishedAt ?? new Date() },
+    });
+  }
+}
+
+const globalForBatchReads = globalThis as unknown as { aiBatchReadsAdvancing?: Promise<void>; aiBatchReadsAgain?: boolean };
+
+/**
+ * Take every batched read as far as it can go now: answered turns taken, the next round sent,
+ * finished comparisons closed. One pass at a time in the process; a call during a pass asks for one
+ * more after it.
+ */
+export async function advanceBatchReads(collectionId?: string): Promise<void> {
+  if (globalForBatchReads.aiBatchReadsAdvancing) {
+    globalForBatchReads.aiBatchReadsAgain = true;
+    return globalForBatchReads.aiBatchReadsAdvancing;
+  }
+  const pass = (async () => {
+    do {
+      globalForBatchReads.aiBatchReadsAgain = false;
+      await takeAnsweredReads(collectionId);
+      await sendWaitingReads(collectionId);
+      await finishRuns(collectionId);
+    } while (globalForBatchReads.aiBatchReadsAgain);
+  })();
+  globalForBatchReads.aiBatchReadsAdvancing = pass;
+  try {
+    await pass;
+  } finally {
+    globalForBatchReads.aiBatchReadsAdvancing = undefined;
+  }
+}
+
+function kickBatchReads(collectionId: string): void {
+  void advanceBatchReads(collectionId).catch((err) => console.error("[ai-batch-reads] sending the first round failed", err));
+}

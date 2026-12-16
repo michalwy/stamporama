@@ -115,7 +115,8 @@ async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMon
     const key = monthKeyUtc(r.createdAt);
     const m = months.get(key) ?? emptyMonth(key);
     m.spentMicroUsd += r.costMicroUsd;
-    if (r.purpose === "suggest") m.tiles += 1;
+    // A no-hurry read (#3271) is a tile read like any; a comparison's re-read is not counted here.
+    if (r.purpose === "suggest" || r.purpose === "suggest_batch") m.tiles += 1;
     if (r.purpose === "escalate") {
       m.escalations += 1;
       m.escalationMicroUsd += r.costMicroUsd;
