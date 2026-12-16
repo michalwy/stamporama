@@ -8,7 +8,7 @@ import type {
   MatchResult,
 } from "./decisions";
 import type { BuyerMessageTask } from "./buyer-message-handoff";
-import type { CaptureOutcome } from "./capture";
+import type { CaptureOutcome, LotReadProposal } from "./capture";
 import type { OfferMarkerTarget } from "./offer-marker";
 import type { LotMarkerTarget } from "./lot-marker";
 import type { OrderSaleTarget } from "./order-marker";
@@ -110,6 +110,26 @@ export interface CaptureSaveRequest {
 export type CaptureSaveResponse =
   | { ok: true; result: CaptureOutcome }
   | { ok: false; error: string };
+
+// capture window → background service worker: **Read lot** (#3266) — the lot just saved, read by the
+// AI on the instance from the description and photo addresses the page showed. Answers a proposal and
+// writes nothing.
+export interface CaptureReadRequest {
+  type: "capture-read";
+  lotId: string;
+  description: string | null;
+  photoUrls: string[];
+}
+export type CaptureReadResponse = { ok: true; proposal: LotReadProposal } | { ok: false; error: string };
+
+// capture window → background service worker: **Save lines** (#3266) — the proposed lines the
+// collector kept, written as the lot's lines (replacing any it had).
+export interface CaptureLinesRequest {
+  type: "capture-lines";
+  lotId: string;
+  lines: { stampId: string; conditionIds: string[]; quantity: number }[];
+}
+export type CaptureLinesResponse = { ok: true } | { ok: false; error: string };
 
 // content script (on a marketplace page) → background service worker: "which of these listings are
 // offers of mine?" (#466). It goes through the worker for the same reason every other instance call
@@ -694,6 +714,8 @@ export type BackgroundMessage =
   | BackgroundRequest
   | SearchRequest
   | CaptureSaveRequest
+  | CaptureReadRequest
+  | CaptureLinesRequest
   | OfferLookupRequest
   | LotLookupRequest
   | OrderLookupRequest

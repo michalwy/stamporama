@@ -8,6 +8,7 @@ import {
   parseAuctionInstant,
 } from "@/lib/auction-rules";
 import { ALLEGRO_PLATFORM_MODULE } from "@/lib/platform-modules";
+import { aiActionsAvailable } from "@/lib/ai-suggestions/structured-call";
 
 // Capture a watched auction from the marketplace page it is listed on (#355, #742).
 //
@@ -93,7 +94,9 @@ export async function POST(
       },
       { dryRun: body.dryRun === true }
     );
-    return NextResponse.json(result);
+    // Whether the window may offer **Read lot** (#3266): AI switched on with a key saved. An
+    // Assistant older than that ignores the field.
+    return NextResponse.json({ ...result, aiRead: await aiActionsAvailable(collectionId) });
   } catch (e) {
     // A domain refusal is the collector's to read — an unset Allegro platform above all, which is
     // fixed on a Settings tab and not by capturing again. Anything else is a 404, matching the other

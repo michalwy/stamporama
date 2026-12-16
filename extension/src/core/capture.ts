@@ -29,4 +29,36 @@ export interface CaptureOutcome {
   /** Which figures a refresh writes (#742): a standing bid where the marketplace states one, the
    *  collector's own where it states that. Empty on `created`, and on a refresh with nothing to say. */
   refreshes: ("currentBid" | "myBid")[];
+  /** True when the instance offers **Read lot** (#3266): AI switched on with a key saved. Absent
+   *  from an instance older than that, which reads as false. */
+  aiRead?: boolean;
+}
+
+/** One line a **Read lot** proposes (#3266), as the instance words it. */
+export interface LotReadLine {
+  stampId: string;
+  quantity: number;
+  conditionIds: string[];
+  note: string;
+  catalogNumbers: string[];
+  stampName: string | null;
+  issue: string | null;
+  year: number | null;
+  conditionLabel: string;
+  goals: { goalName: string; headline: string }[];
+}
+
+export interface LotReadFigure {
+  allIn: string;
+  bid: string | null;
+}
+
+/** The instance's answer to **Read lot** (#3266) — a proposal; nothing is written by it. */
+export interface LotReadProposal {
+  readout: string;
+  lines: LotReadLine[];
+  dropped: number;
+  photosDropped: boolean;
+  recommendation: { currency: string; floor: LotReadFigure; fair: LotReadFigure; walkAway: LotReadFigure } | null;
+  existingLines: number;
 }

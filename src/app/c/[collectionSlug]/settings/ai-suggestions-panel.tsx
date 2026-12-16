@@ -285,6 +285,10 @@ export function AiSuggestionsPanel({
             For a buyer&rsquo;s message you translate or answer: the words of the messages only, never
             names or addresses.
           </p>
+          <p style={helpTextStyle}>
+            For an auction lot you read: its title, the seller&rsquo;s description, up to 6 of its photos,
+            your grade names, and the catalogue rows its searches find.
+          </p>
           <p style={helpTextStyle}>Nothing else about buyers, and nothing about prices, sales or your copies.</p>
         </SettingsFieldCard>
 

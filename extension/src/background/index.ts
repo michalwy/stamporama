@@ -11,6 +11,8 @@ import type {
   BackgroundMessage,
   BackgroundRequest,
   CaptureSaveResponse,
+  CaptureReadResponse,
+  CaptureLinesResponse,
   CachedResultsResponse,
   ConfirmResponse,
   DetectedNotice,
@@ -39,7 +41,7 @@ import {
   callOverwriteDate,
   callOverwriteNumber,
 } from "./matching-client";
-import { callCapture } from "./capture-client";
+import { callCapture, callCaptureLines, callCaptureRead } from "./capture-client";
 import { callSearch } from "./search-client";
 import { callOfferLookup } from "./offer-lookup-client";
 import { callLotLookup } from "./lot-lookup-client";
@@ -421,6 +423,35 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
           ok: false,
           error: e instanceof Error ? e.message : String(e),
         } satisfies CaptureSaveResponse)
+      );
+    return true;
+  }
+
+  // **Read lot** and **Save lines** from the capture window (#3266): the active profile's instance,
+  // for the same reason as the capture itself.
+  if (msg?.type === "capture-read") {
+    getActiveProfile()
+      .then((profile) =>
+        profile
+          ? callCaptureRead(profile, msg.lotId, msg.description, msg.photoUrls)
+          : ({ ok: false, error: "No active profile. Set one in the extension options." } satisfies CaptureReadResponse)
+      )
+      .then(sendResponse)
+      .catch((e) =>
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies CaptureReadResponse)
+      );
+    return true;
+  }
+  if (msg?.type === "capture-lines") {
+    getActiveProfile()
+      .then((profile) =>
+        profile
+          ? callCaptureLines(profile, msg.lotId, msg.lines)
+          : ({ ok: false, error: "No active profile. Set one in the extension options." } satisfies CaptureLinesResponse)
+      )
+      .then(sendResponse)
+      .catch((e) =>
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies CaptureLinesResponse)
       );
     return true;
   }

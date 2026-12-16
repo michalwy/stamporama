@@ -2,6 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
 import {
+  allegroDescription,
+  allegroPhotoUrls,
   allegroListingUrl,
   allegroOfferId,
   captureAllegroLot,
@@ -127,6 +129,9 @@ describe("captureAllegroLot", () => {
       saleName: null,
       currency: "PLN",
       bidderCount: 6,
+      // The trimmed fixture carries neither (#3266); the tests below give the page both.
+      description: null,
+      photoUrls: [],
     });
   });
 
@@ -197,5 +202,51 @@ describe("captureAllegroLot", () => {
     if (!result.ok) return;
     assert.equal(result.lot.currentBid, "5.00");
     assert.equal(result.lot.bidderCount, 2);
+  });
+});
+
+describe("Read lot parts of an Allegro page (#3266)", () => {
+  it("reads the photos from the JSON-LD Product's image list, https only, at most six", () => {
+    const images = Array.from({ length: 8 }, (_, i) => `"https://a.allegroimg.com/original/11/${i}.jpg"`);
+    const doc = auctionPage({
+      ld: `{"@context":"https://schema.org","@type":"Product","name":"Fi 348-357","sku":"18795065609",
+        "image":["http://insecure.example/x.jpg",${images.join(",")}]}`,
+    });
+    const urls = allegroPhotoUrls(doc);
+    assert.equal(urls.length, 6);
+    assert.equal(urls[0], "https://a.allegroimg.com/original/11/0.jpg");
+    assert.ok(urls.every((u) => u.startsWith("https://")));
+  });
+
+  it("falls back to og:image when the JSON-LD names no picture", () => {
+    const doc = parseHTML(`<html><head><meta property="og:image" content="https://a.allegroimg.com/s400/x.jpg"></head><body></body></html>`)
+      .document as unknown as Document;
+    assert.deepEqual(allegroPhotoUrls(doc), ["https://a.allegroimg.com/s400/x.jpg"]);
+  });
+
+  it("reads the description box as lines, scripts left out", () => {
+    const doc = parseHTML(`<html><body>
+      <div data-box-name="Description"><section><h2>Opis</h2><p>Fi 348-357 **</p><ul><li>10 znaczków</li><li>stan bardzo dobry</li></ul>
+      <script>var tracking = 1;</script></section></div></body></html>`).document as unknown as Document;
+    assert.equal(allegroDescription(doc), "Opis\nFi 348-357 **\n10 znaczków\nstan bardzo dobry");
+  });
+
+  it("takes the JSON-LD description when the page has no description box", () => {
+    const doc = auctionPage({
+      ld: `{"@context":"https://schema.org","@type":"Product","name":"x","sku":"1","description":"Seria Fi 348-357 czysta"}`,
+    });
+    assert.equal(allegroDescription(doc), "Seria Fi 348-357 czysta");
+  });
+
+  it("carries both on the captured lot", () => {
+    const doc = auctionPage({
+      ld: `{"@context":"https://schema.org","@type":"Product","name":"Fi 348-357","sku":"18795065609",
+        "image":"https://a.allegroimg.com/original/1.jpg","description":"Seria czysta"}`,
+    });
+    const result = captureAllegroLot(doc, AUCTION_URL);
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.lot.description, "Seria czysta");
+    assert.deepEqual(result.lot.photoUrls, ["https://a.allegroimg.com/original/1.jpg"]);
   });
 });

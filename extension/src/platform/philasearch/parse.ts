@@ -1,4 +1,4 @@
-import type { CaptureResult, CapturedLot } from "../capture";
+import { blockText, capturedDescription, capturedPhotoUrls, type CaptureResult, type CapturedLot } from "../capture";
 
 // Reading one philasearch.com lot page (#742). Pure DOM → data, unit-tested like every other module.
 //
@@ -194,6 +194,44 @@ function lotTitle(doc: Document): string | null {
   return category || head || null;
 }
 
+/** The lot's description paragraph — the one under the heading that {@link lotTitle} opens with —
+ *  in full, for **Read lot** (#3266). */
+export function philasearchDescription(doc: Document): string | null {
+  const block = doc.querySelector("[data-lot-block]");
+  return capturedDescription(blockText(block?.parentElement?.parentElement?.querySelector("p")));
+}
+
+const PICTURE = /\.(jpe?g|png|webp|gif)(\?|#|$)/i;
+
+/**
+ * The lot's photos, for **Read lot** (#3266): in the lot's own column (the one holding the bidding
+ * box), a picture's zoom link where it has one — the full-size image — else the picture itself; the
+ * page's `og:image` when the column has none. Logos and icons are not pictures of the lot, and are
+ * told apart by being SVGs or sitting outside that column. Addresses only, made absolute against the
+ * page.
+ */
+export function philasearchPhotoUrls(doc: Document, url: string): string[] {
+  const column = doc.getElementById("posdetail-purchase")?.parentElement ?? null;
+  const found: string[] = [];
+  const absolute = (value: string | null | undefined) => {
+    if (!value) return null;
+    try {
+      return new URL(value, url).toString();
+    } catch {
+      return null;
+    }
+  };
+  for (const img of Array.from(column?.querySelectorAll("img") ?? [])) {
+    const link = img.closest("a")?.getAttribute("href");
+    const zoom = link && PICTURE.test(link) ? absolute(link) : null;
+    const src = absolute(img.getAttribute("data-src") ?? img.getAttribute("src"));
+    const chosen = zoom ?? (src && PICTURE.test(src) ? src : null);
+    if (chosen) found.push(chosen);
+  }
+  if (found.length > 0) return capturedPhotoUrls(found);
+  return capturedPhotoUrls([absolute(doc.querySelector('meta[property="og:image"]')?.getAttribute("content"))]);
+}
+
 /**
  * Read the lot in `doc`.
  *
@@ -259,6 +297,8 @@ export function capturePhilasearchLot(doc: Document, url: string): CaptureResult
     myBid: own ? parsePhilasearchAmount(text(own)) : null,
     currency: parsePhilasearchCurrency(openingText),
     bidderCount: null,
+    description: philasearchDescription(doc),
+    photoUrls: philasearchPhotoUrls(doc, url),
   };
   return { ok: true, lot };
 }

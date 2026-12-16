@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
 import {
   capturePhilasearchLot,
+  philasearchPhotoUrls,
   matchesPhilasearchLotUrl,
   parsePhilasearchAmount,
   parsePhilasearchClose,
@@ -231,6 +232,10 @@ describe("capturePhilasearchLot", () => {
       myBid: "150.00",
       currency: "EUR",
       bidderCount: null,
+      // For Read lot (#3266): the whole description paragraph; the trimmed page carries no picture.
+      description:
+        '1918/2005, mint and used collection in eight brown Safe albums (from 1980 onwards "dual" hingeless system), well collected throughout from early issues',
+      photoUrls: [],
     });
   });
 
@@ -304,5 +309,26 @@ describe("capturePhilasearchLot", () => {
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.equal(result.reason, "not-a-listing");
+  });
+});
+
+describe("philasearchPhotoUrls (#3266)", () => {
+  it("takes the lot column's pictures, a zoom link before the thumbnail, made absolute", () => {
+    const gallery = `
+      <div class="gallery">
+        <a href="/media/lots/9081/A66/9850-1.jpg"><img src="/media/lots/9081/A66/9850-1_thumb.jpg"></a>
+        <img src="https://www.philasearch.com/media/lots/9081/A66/9850-2.jpg">
+        <img src="/img/logo.svg">
+      </div>
+      ${GAERTNER_BID_PLACED}`;
+    const doc = page({ purchase: gallery });
+    assert.deepEqual(philasearchPhotoUrls(doc, GAERTNER_URL), [
+      "https://www.philasearch.com/media/lots/9081/A66/9850-1.jpg",
+      "https://www.philasearch.com/media/lots/9081/A66/9850-2.jpg",
+    ]);
+  });
+
+  it("is empty for a page with no picture of the lot", () => {
+    assert.deepEqual(philasearchPhotoUrls(page({ purchase: GAERTNER_BID_PLACED }), GAERTNER_URL), []);
   });
 });

@@ -5,7 +5,7 @@
 Accepted, implemented in #3180 (settings, key, limit, ledger); #3181 (the tile shortlist) and #3182
 (card counts, hit rate) build on it. Decided by the owner on 2026-12-13 after the assistant pilot of
 #3158. It adds **one runtime dependency** (`@anthropic-ai/sdk`), **two tables** and one migration that
-touches nothing existing.
+touches nothing existing. Amended by #3268 (§9), #3269 (§10) and #3266 (§11).
 
 ## Context
 
@@ -76,6 +76,12 @@ line. Anthropic does not train on API data.
 
 A **translation suggestion** (§9, #3268) sends the collection's own texts to translate — each with
 the kind of text it is and the languages wanted — and nothing else.
+
+A **lot read** (§11, #3266) sends the lot's title and number, the platform's name, the seller's
+description from the listing, at most six of the listing's photos (by their address, which the
+provider fetches, or — uploaded in the app — scaled to 1568 px), the collector's grade names, and the
+catalogue rows its searches find, as for a tile. Never the lot's figures (bids, ceiling), the seller
+as a contact, or anything of the collector's copies.
 
 **Buyers (#3269; owner, 2026-12-15).** "Never anything about buyers" now reads: **buyer message text
 only, on the collector's press, no names or addresses**. Translating a buyer's message or drafting a
@@ -221,6 +227,34 @@ decision allows. Each press is one request (`callStructured`, Haiku 5.5, structu
 `purpose = "message"` on the ledger. **Nothing is stored and nothing is sent to the buyer** (#712
 unchanged): the translation is shown under the entry; the draft is shown with *Copy* and what it says
 in the collector's language, and the collector logs it as his own entry if he wants it kept.
+
+### 11. Reading an auction lot into proposed lines (#3266; owner, 2026-12-15)
+
+**✦ Read lot** proposes what an auction lot holds: one line per stamp of the collector's catalogue,
+with a quantity and a grade only where the description or the photos state one (one grade, the
+grades left open, or unknown). The owner chose it on 2026-12-15 (recorded in #3266), which records
+his decision on what is sent (§3). Two places offer it, both only with a key saved and suggestions on:
+
+- the Assistant's **capture window**, after *Save lot*: the capture now also reads the listing's
+  description and up to six photo addresses (Allegro: the `Description` box or `itemprop`, the
+  JSON-LD `image`; Philasearch: the description paragraph and the pictures in the lot's column), and
+  sends them to the instance **only when the collector presses Read lot** — never with the save;
+- the lot's **contents dialog** in the app, where the collector pastes the description and picks or
+  pastes pictures, for a lot captured earlier or added by hand.
+
+The read is the tile read's loop (§7) with the same three catalogue tools and an answer of its own,
+`submit_lot` (`lot-read-rules.ts`, pure; `read-lot.ts`), at most ten turns and a cost cap of six cents
+on Haiku. Its answer is checked as a tile's is: a line naming a stamp no search returned is dropped and
+counted, grades are matched to the collection's by abbreviation or name, repeats are added up. The
+proposal carries what the goals say of each stamp (`loadSearchStampGoals`, the Find window's own) and
+the three-figure recommendation for the lines as read (`recommendBidForLines`, the lot screen's own),
+computed on the instance — no price leaves it. **Save lines** writes the ticked lines as the lot's
+lines, replacing any it had: the same write as `set_auction_lot_lines`, without the review marker,
+since the collector pressed it (`replaceAuctionLotLines`). Cancelling writes nothing; nothing bids or
+watches. Photos are passed by address (the Assistant downloads nothing; a picture the provider cannot
+fetch makes the read go again without the page's photos, said on the proposal) or, uploaded, as bytes
+for the one request; neither is stored, and the lot keeps no description. One ledger row,
+`purpose = "lot"`, under the same monthly limit.
 
 ## Consequences
 

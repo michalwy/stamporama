@@ -146,10 +146,25 @@ Two rules are worth knowing, because they are deliberate:
 - **Only auctions.** A *Kup teraz* offer is refused, in as many words. The watchlist is for things
   that are being bid on and close at a known moment; a fixed-price offer has neither, and you would
   be tracking a lot that never ends. Buy it and record it as a [purchase](purchases.md).
-- **What the lot holds is never read off the listing.** The stamps a lot contains are entered in
-  Stamporama, on the lot itself. A description cannot be turned into `stamp × condition × quantity`
-  reliably, and a composition that is quietly wrong is worse than one you have not written yet — it
-  is what every catalogue figure and every headroom is computed from.
+- **What the lot holds is never written off the listing by itself.** The stamps a lot contains are
+  entered in Stamporama, on the lot itself — or, with [AI suggestions](ai-suggestions.md#reading-an-auction-lot)
+  switched on, proposed by **✦ Read lot** below and saved only when you say so. A composition that
+  is quietly wrong is worse than one you have not written yet — it is what every catalogue figure and
+  every headroom is computed from — so every proposed line is yours to tick or untick first.
+
+### Read lot — the AI proposes what the lot holds
+
+With [AI suggestions](ai-suggestions.md) on and a key saved, the window stays open after **Save
+lot** and offers **✦ Read lot**. Pressed, the lot's description and up to six of its photos go to
+your instance and from there to the AI, which looks the stamps up in your catalogue and comes back
+with a list: one line per stamp, how many, and the grade where the listing states one (*unknown*
+otherwise). Each line says what your [collecting goals](collecting-goals.md) think of the stamp, and
+under the list are the floor, fair and walk-away figures for the lines as read.
+
+Untick what is wrong and press **Save lines**: the ticked lines become the lot's contents, replacing
+any it had. **Close** writes nothing. The description and the photos are not kept — the Assistant
+does not even download the photos; it passes their addresses on — and they leave only when you press
+Read lot. Philasearch lots work the same way.
 
 Before the first capture, switch the **Allegro** [platform](platforms.md) on: the **Platform** tab of
 **Settings → Allegro**, **Switched on**. Until it is, the capture window says so and saves nothing.

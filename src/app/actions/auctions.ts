@@ -711,3 +711,23 @@ export async function deleteAuctionLotLineAction(lineId: string): Promise<Auctio
     return fail(e, "Failed to remove this line.");
   }
 }
+
+// ── Read lot (#3266) ─────────────────────────────────────────────────────────
+
+/** Save the lines the collector accepted from an AI read of the lot, replacing the lot's lines. */
+export async function saveAuctionLotReadLinesAction(
+  collectionId: string,
+  lotId: string,
+  lines: { stampId: string; conditionIds: string[]; quantity: number }[]
+): Promise<AuctionActionState> {
+  const session = await getSession();
+  const { parseSavedLotLines, saveAuctionLotReadLines } = await import("@/lib/ai-suggestions/lot-ai");
+  const parsed = parseSavedLotLines(lines);
+  if (!parsed) return { status: "error", message: "The lines could not be read." };
+  try {
+    await saveAuctionLotReadLines(session.user.id, collectionId, lotId, parsed);
+    return { status: "success" };
+  } catch (e) {
+    return fail(e, "Failed to save the lines.");
+  }
+}
