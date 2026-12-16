@@ -4143,6 +4143,13 @@ model Item {
   // a format with a kind. A loose stamp always has one. Kept in step by `item-condition.ts`.
   conditionId         String?
   certificateStatusId String?
+  // The certificate's details (#3270), all optional: who signed it, its number, its date and its
+  // verdict — `genuine`, `with_remarks` or `forgery` (a CHECK in the migration). Typed in the copy
+  // form or accepted from an AI read of the certificate; the certificate file itself is not kept.
+  certificateExpert   String?
+  certificateNumber   String?
+  certificateDate     DateTime? @db.Date
+  certificateVerdict  String?
   // Physical format of this copy; null = single. A multiple is one copy in one format — it is
   // never stored as, or counted as, N single copies (see `StampFormat`).
   formatId            String?

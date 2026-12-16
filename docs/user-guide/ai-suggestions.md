@@ -37,7 +37,8 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
   [catalogue fill](#filling-empty-catalogue-fields-from-photos), each stamp's catalogue photo, its
   catalogue numbers, issue title, area and year, and your colour names. For a phone
   [*What stamp is this?*](phone.md#what-stamp-is-this) photo, what a tile read sends, with your photo
-  in place of the tile. Nothing else about buyers, and
+  in place of the tile. For a [certificate you read](#reading-a-certificate), the photo or PDF you
+  pick, read once and not kept, and the names of your certificate kinds. Nothing else about buyers, and
   nothing about prices, sales or your copies, is sent. Anthropic does not train its models on data sent through the API.
 - **Model** — *Claude Haiku 5.5*, about 1.30 USD per 1000 tiles, is the one to start with. *Claude
   Sonnet 5.5*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough.
@@ -242,6 +243,27 @@ title, its area and year, which fields to propose, and your colour names. Nothin
 nothing of your copies or prices. **The monthly limit is checked before anything is sent**: if the
 run's most it may cost does not fit in what is left of this month's limit, it is refused and nothing
 leaves. When a run comes back, its cost is one row of the month's spend.
+
+## Reading a certificate
+
+On a copy's page, **✦ Read certificate** (beside the certificate, under **State**) reads a photo or a
+PDF of the copy's certificate — up to 10 MB — and proposes:
+
+- the **certificate** — one of your certificate kinds (Settings → Certificates), matched by its name
+  or abbreviation. When the certificate is of a kind you do not have, the words it read are shown and
+  nothing is proposed for it;
+- the **expert** who signed it, the **certificate number** and the **certificate date**;
+- the **verdict** — *Genuine*, *With remarks* or *Forgery*.
+
+Each value is shown beside what the copy holds now, and the ones that differ start ticked. For a
+**PDF**, each value also shows the page and the passage it was read from, so you can check it against
+the certificate. **Accept** writes the ticked fields into the copy; **Cancel** writes nothing. The
+same four details can be typed by hand in the copy form — see
+[Certificate details](inventory.md#certificate-details).
+
+What is sent: the photo (scaled to 1600 pixels) or the PDF you pick, and the names of your
+certificate kinds — nothing of the copy, its stamp or its value. The file is read once and not kept.
+Each read is one row of the month's spend, under the same monthly limit.
 
 ## When the key stops working
 

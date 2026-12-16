@@ -6,7 +6,7 @@ import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/collections";
 import { getCollectionAreas } from "@/lib/areas";
 import { getLocations } from "@/lib/locations";
-import { getItemListItem, listItemsPaginated } from "@/lib/items";
+import { getCopyCertificate, getItemListItem, listItemsPaginated } from "@/lib/items";
 import { getItemSaleRecord } from "@/lib/sales";
 import { getCopyPhotosReducedAt } from "@/lib/departed-copy-photos";
 import { getCopyLocationMoves } from "@/lib/location-moves";
@@ -57,7 +57,7 @@ export default async function CopyDetailPage({ params }: CopyDetailPageProps) {
   if (!item) notFound();
 
   const otherCopiesStamps = otherCopiesStampIds(item);
-  const [areas, locations, sale, families, locationMoves, photosReducedAt] = await Promise.all([
+  const [areas, locations, sale, families, locationMoves, photosReducedAt, certificate] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
     getLocations(session.user.id, collection.id),
     getItemSaleRecord(session.user.id, itemId),
@@ -68,6 +68,8 @@ export default async function CopyDetailPage({ params }: CopyDetailPageProps) {
     getCopyLocationMoves(session.user.id, collection.id, itemId),
     // When its photos were reduced, the copy having left (#2547).
     getCopyPhotosReducedAt(collection.id, itemId),
+    // The certificate's details (#3270).
+    getCopyCertificate(session.user.id, itemId),
   ]);
 
   return (
@@ -96,6 +98,7 @@ export default async function CopyDetailPage({ params }: CopyDetailPageProps) {
         }))}
         locationMoves={locationMoves}
         photosReducedAt={photosReducedAt}
+        certificate={certificate}
       />
     </Screen>
   );

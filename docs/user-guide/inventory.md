@@ -933,8 +933,8 @@ beside **Add copy**. Both are gone; what you had on that screen is now on an ope
 ## Adding a copy
 
 The dialog has the **stamp** across the top and two columns under it: on the left what the copy
-*is* — condition, certificate and format, faults and value reduction, value modifier, tags, notes —
-and on the right
+*is* — condition, certificate and format, the certificate's details, faults and value reduction,
+value modifier, tags, notes — and on the right
 what is *done* with it — storage, delivery, disposition, **Never list on**, photos. **Edit copy** is
 laid out the same way.
 
@@ -1100,6 +1100,15 @@ control — see [copies you never list on a platform](#copies-you-never-list-on-
 
 Changing the copy's **Location** or **Ref** is recorded in its location history, shown on the
 copy's own page — see [where copies have been](locations.md#where-copies-have-been).
+
+### Certificate details
+
+Under condition, certificate and format the dialog has the certificate's own details, all optional:
+**Expert** (who signed it), **Certificate no.**, **Certificate date** and **Verdict** — *Genuine*,
+*With remarks* or *Forgery*. They are independent of the certificate status: a copy can carry a
+status with no details, or details with no status. Leaving a field blank clears it. With
+[AI suggestions](ai-suggestions.md#reading-a-certificate) on, the copy's page can read them from a
+photo or PDF of the certificate instead of typing them.
 
 To edit the **stamp** a copy points to — its name, catalog numbers, or catalog prices — choose
 **Edit stamp** from the same **⋮** menu. It opens the shared stamp editor (the one on the Stamps

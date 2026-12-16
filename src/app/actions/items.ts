@@ -15,6 +15,7 @@ import {
   getItemListItem,
   getItemListItems,
   getItemStamps,
+  getCopyCertificate,
   setItemPlatformExclusion,
 } from "@/lib/items";
 import { setCopyStamp } from "@/lib/item-candidates";
@@ -57,6 +58,13 @@ import {
   type ValueModifierDraft,
 } from "@/lib/value-modifier";
 import type { CopyValuation, ValueModifier } from "@/lib/valuation";
+import {
+  cleanCertificateText,
+  isCertificateVerdict,
+  parseCertificateDateInput,
+  type CertificateVerdict,
+  type CopyCertificateDetails,
+} from "@/lib/certificate-details";
 
 export type ItemActionState =
   | { status: "idle" }
@@ -91,6 +99,8 @@ interface ItemFields {
    *  loose stamp without one. */
   conditionId: string | null;
   certificateStatusId: string | null;
+  /** The certificate's details (#3270), when the form carried their fields; absent leaves them alone. */
+  certificate?: CopyCertificateDetails;
   formatId: string | null;
   inCollection: boolean;
   forSale: boolean;
@@ -186,6 +196,23 @@ function parseItemFields(formData: FormData): ParsedItemFields {
   }
 
   if (formData.has("asMainType")) data.asMainType = bool(formData, "asMainType");
+
+  // The certificate's details (#3270): the form shows all four together, so the expert field stands
+  // for the set — present writes all four, blanks clearing; absent leaves them alone.
+  if (formData.has("certificateExpert")) {
+    const date = parseCertificateDateInput(str(formData, "certificateDate"));
+    if (!date.ok) return { data, error: date.message };
+    const verdict = str(formData, "certificateVerdict");
+    if (verdict && !isCertificateVerdict(verdict)) {
+      return { data, error: "Choose the certificate's verdict." };
+    }
+    data.certificate = {
+      expert: cleanCertificateText(str(formData, "certificateExpert")),
+      number: cleanCertificateText(str(formData, "certificateNumber")),
+      date: date.value,
+      verdict: verdict ? (verdict as CertificateVerdict) : null,
+    };
+  }
 
   if (!stampId) return { data, error: "A stamp must be selected." };
   // No condition is a piece's answer (#2383); whether the copy is one is the domain's to say, from
@@ -338,6 +365,12 @@ export async function setCopyValueModifierAction(
   } catch (e) {
     return { error: e instanceof Error ? e.message : "The value modifier could not be saved." };
   }
+}
+
+/** A copy's certificate details (#3270), for the copy form opened from any screen. */
+export async function getCopyCertificateAction(itemId: string): Promise<CopyCertificateDetails> {
+  const session = await getSession();
+  return getCopyCertificate(session.user.id, itemId);
 }
 
 /** The stamps a copy carries, for the dialog that edits them and the copy's own screen (#746). */
