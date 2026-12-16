@@ -54,7 +54,8 @@ export type ColnectDictionaryKind = StampAttributeKind | typeof ISSUE_FORMAT_FIE
 /** The fields in the order a proposal lists them: the six as a catalogue prints them
  * (`STAMP_ATTRIBUTE_FIELDS`), then the issue format. */
 export const COLNECT_ATTRIBUTE_FIELDS: readonly { key: ColnectAttributeField; label: string }[] = [
-  ...STAMP_ATTRIBUTE_FIELDS,
+  // Inscriptions (#3265) are not a field Colnect's page is read for.
+  ...STAMP_ATTRIBUTE_FIELDS.filter((f) => f.key !== "inscriptions"),
   { key: ISSUE_FORMAT_FIELD, label: "Issue format" },
 ];
 

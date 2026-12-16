@@ -260,6 +260,8 @@ model Collection {
   // AI suggestions for card-scan tiles (#3180; ADR-0089): the switch, the sealed key, the limit.
   aiSuggestionSettings AiSuggestionSettings?
   aiUsage              AiUsage[]
+  aiBatches            AiBatch[]
+  aiCatalogueProposals AiCatalogueProposal[]
   scanTileSuggestions  ScanTileSuggestion[]
   allegroConnection AllegroConnection?
   allegroSyncState  AllegroSyncState?
@@ -594,6 +596,7 @@ model StampColor {
   collection   Collection              @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   stamps       Stamp[]
   translations StampColorTranslation[]
+  aiCatalogueProposals AiCatalogueProposal[]
 
   @@unique([collectionId, colnectValue])
   @@index([collectionId])
@@ -2571,6 +2574,65 @@ model AiUsage {
   @@map("ai_usage")
 }
 
+// A batch of AI requests sent through the provider's Message Batches API (#3265; ADR-0089 §12): half
+// the price, nobody waits, results within minutes (at most a day). One row per batch; the in-process
+// worker asks the provider about every `in_progress` batch and, once it has ended, hands each result
+// to its purpose's collector and writes one ledger row for the batch. `purpose` is `catalogue`
+// (#3265) or `compare` (#3271), `status` `in_progress`, `collected`, `failed` or `canceled` (CHECKs).
+model AiBatch {
+  id              String    @id @default(cuid())
+  collectionId    String
+  purpose         String
+  providerBatchId String    @unique
+  model           String
+  status          String    @default("in_progress")
+  requestCount    Int
+  succeeded       Int       @default(0)
+  errored         Int       @default(0)
+  /** What the batch cost, in millionths of a US dollar — the ledger row's figure, kept for the screen. */
+  costMicroUsd    Int       @default(0)
+  error           String?
+  createdAt       DateTime  @default(now())
+  collectedAt     DateTime?
+
+  collection         Collection            @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  catalogueProposals AiCatalogueProposal[]
+
+  @@index([status])
+  @@index([collectionId, createdAt])
+  @@map("ai_batch")
+}
+
+// What the AI read off one stamp's catalogue photo for its **empty** fields (#3265): a proposal the
+// collector accepts field by field, or rejects. Nothing is written to the stamp until then, and then
+// only into a field still empty. `status` is `pending`, `accepted` or `rejected` (CHECK). The colour is
+// a row of the collection's colour dictionary, never free text.
+model AiCatalogueProposal {
+  id           String    @id @default(cuid())
+  collectionId String
+  batchId      String
+  stampId      String
+  denomination String?
+  colorId      String?
+  name         String?
+  inscriptions String?
+  /** What the AI says the photo shows, one line — for the collector, never written to the stamp. */
+  readout      String?
+  status       String    @default("pending")
+  createdAt    DateTime  @default(now())
+  decidedAt    DateTime?
+
+  collection Collection  @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  batch      AiBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  stamp      Stamp       @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  color      StampColor? @relation(fields: [colorId], references: [id], onDelete: SetNull)
+
+  @@unique([batchId, stampId])
+  @@index([collectionId, status])
+  @@index([stampId])
+  @@map("ai_catalogue_proposal")
+}
+
 // Where the Allegro sold-listing sync has got to (#467; ADR-0024). One row per collection, beside
 // the connection rather than on it: `AllegroConnection` holds secrets and exists to hold as few as
 // possible, while this holds a cursor and an error message, which are neither sensitive nor read by
@@ -3815,6 +3877,15 @@ model Stamp {
   // `20261216020000_catalogue_search_fold`), so the app never writes it. `search-fold.ts` folds a
   // search box's text the same way.
   searchName   String?
+  // What is printed on the stamp, as printed (#3265) — "POCZTA POLSKA", "REPUBLIQUE FRANCAISE". A
+  // text attribute on the same terms as `denomination`: optional, never translated, not inherited
+  // down the variant tree, matched by the Stamps list's search like the name. Filled by hand or,
+  // accepted by the collector, from an AI catalogue-fill proposal.
+  inscriptions String?
+  // Which of the stamp's fields an accepted AI catalogue-fill proposal wrote (#3265): any of
+  // `denomination`, `color`, `name`, `inscriptions`. Shown beside the value as the AI's; a field the
+  // collector edits afterwards drops off the list, since it is then theirs.
+  aiFilledFields String[] @default([])
   // The stamp's catalogue attributes (#71/#72). Two are printed facts stored as printed — never
   // parsed, never translated: `10 gr`, `1 zł`, `50 h`; `11½`, `11½:12`, `imperf`. A dictionary of
   // either would hold roughly a row per stamp. Four are references into per-collection dictionaries
@@ -3912,6 +3983,7 @@ model Stamp {
   priceObservations  PriceObservation[]
   photos             Photo[]
   translations       StampTranslation[]
+  aiCatalogueProposals AiCatalogueProposal[]
   tileCandidates     ScanTileCandidate[]
   tileRuledOut       ScanTileRuledOut[]
   /** Offers that hold this stamp as an umbrella and were told by hand which variant to list it

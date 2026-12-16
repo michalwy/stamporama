@@ -1,6 +1,8 @@
 import "server-only";
 import { prisma } from "../db";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./access";
+import { BATCH_POLL_INTERVAL_MS, pollAiBatches } from "./batches";
+import { CATALOGUE_BATCH_HANDLER } from "./catalogue-fill";
 import { clearReadProgress, setReadProgress } from "./progress";
 import { ASKED_PRIORITY, setAiSuggestionKick } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
@@ -38,6 +40,9 @@ const ASKED_SLOTS = 1;
 interface WorkerState {
   running: number;
   lastResumeAt: number;
+  /** When open batches (#3265) were last looked at, and whether a look is still going. */
+  lastBatchPollAt?: number;
+  pollingBatches?: boolean;
   timer?: ReturnType<typeof setInterval>;
 }
 
@@ -394,6 +399,17 @@ async function poll(): Promise<void> {
     } catch (err) {
       console.error("[ai-suggestions] resuming paused tiles failed", err);
     }
+  }
+  // Batches nobody waits for (#3265): looked at once a minute, never two looks at once — a batch's
+  // results can take longer than a tick to collect.
+  if (!s.pollingBatches && Date.now() - (s.lastBatchPollAt ?? 0) >= BATCH_POLL_INTERVAL_MS) {
+    s.lastBatchPollAt = Date.now();
+    s.pollingBatches = true;
+    void pollAiBatches({ catalogue: CATALOGUE_BATCH_HANDLER })
+      .catch((err) => console.error("[ai-suggestions] collecting batches failed", err))
+      .finally(() => {
+        s.pollingBatches = false;
+      });
   }
   await drain();
 }

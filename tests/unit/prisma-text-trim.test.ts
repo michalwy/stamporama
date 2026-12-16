@@ -192,8 +192,11 @@ describe("the schema this rule was reasoned about", () => {
     // collector ticked, each checked against the account's own before it is stored.
     // `suggestedStampIds` (a tile's AI read, #3181) holds the ids of the stamps the read suggested,
     // each one checked against the refs the model was shown before it is stored.
+    // `aiFilledFields` (a stamp's, #3265) holds the field keys an accepted AI proposal wrote — one of
+    // four the code writes, never typed text.
     const found = [...schema.matchAll(/^\s+(\w+)\s+String\[\]/gm)].map((m) => m[1]).sort();
     assert.deepEqual(found, [
+      "aiFilledFields",
       "anchorMarkets",
       "apiReviewActions",
       "apiReviewFields",

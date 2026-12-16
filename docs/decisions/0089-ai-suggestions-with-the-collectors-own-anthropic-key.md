@@ -5,7 +5,7 @@
 Accepted, implemented in #3180 (settings, key, limit, ledger); #3181 (the tile shortlist) and #3182
 (card counts, hit rate) build on it. Decided by the owner on 2026-12-13 after the assistant pilot of
 #3158. It adds **one runtime dependency** (`@anthropic-ai/sdk`), **two tables** and one migration that
-touches nothing existing. Amended by #3268 (§9), #3269 (§10) and #3266 (§11).
+touches nothing existing. Amended by #3268 (§9), #3269 (§10), #3266 (§11) and #3265 (§12).
 
 ## Context
 
@@ -82,6 +82,10 @@ description from the listing, at most six of the listing's photos (by their addr
 provider fetches, or — uploaded in the app — scaled to 1568 px), the collector's grade names, and the
 catalogue rows its searches find, as for a tile. Never the lot's figures (bids, ceiling), the seller
 as a contact, or anything of the collector's copies.
+
+A **catalogue fill** (§12, #3265) sends, for each stamp in the run, its own catalogue photo (scaled
+to 600 px), its catalogue numbers, its issue's title, its area path and year, which of the four fields
+to propose, and the collection's colour names. Nothing else of the stamp, its copies or its prices.
 
 **Buyers (#3269; owner, 2026-12-15).** "Never anything about buyers" now reads: **buyer message text
 only, on the collector's press, no names or addresses**. Translating a buyer's message or drafting a
@@ -255,6 +259,39 @@ watches. Photos are passed by address (the Assistant downloads nothing; a pictur
 fetch makes the read go again without the page's photos, said on the proposal) or, uploaded, as bytes
 for the one request; neither is stored, and the lot keeps no description. One ledger row,
 `purpose = "lot"`, under the same monthly limit.
+
+### 12. Filling empty catalogue fields from photos, through the Batch API (#3265; owner, 2026-12-15)
+
+**Catalogue fill** (Settings → AI suggestions) reads each stamp's own catalogue photo and proposes the
+fields the collector has left empty: **denomination, colour, design and inscriptions**. The owner
+chose it on 2026-12-15 (recorded in #3265), which records his decision on what is sent (§3). The
+rules, all from the issue:
+
+- **Only empty fields** are asked for and kept (`catalogue-fill-rules.ts`, pure). *Design* is the
+  stamp's `name`; the colour is a row of the collection's colour dictionary, matched by name, or
+  nothing. *Inscriptions* is a new optional text attribute, `Stamp.inscriptions`, on the same terms as
+  `denomination` (never translated, not inherited), searched where the name is.
+- **Nothing is written until accepted.** Answers come back as `ai_catalogue_proposal` rows. The review
+  screen shows each stamp's empty fields and the proposal, grouped by issue; the collector accepts per
+  row, per issue or all, with the fields ticked (the colour unticked by default), or rejects, which
+  writes nothing. Accepting writes only fields still empty — one filled by hand since the run is left
+  alone — and lists them in `Stamp.aiFilledFields`, shown as ✦ AI beside the value. A database trigger
+  takes a field off that list when any later write changes its value, whoever makes it.
+- **Through the Message Batches API**, at half price, answered within a day; Haiku 5.5 by default,
+  Sonnet 5.5 on the card for one run. A run is at most 1000 stamps (with a photo, an empty field, and no
+  earlier proposal), sent as batches of 250; one run at a time.
+- **The monthly limit stops a run before anything is sent**: the run's most it can cost (a generous
+  per-request estimate, halved) plus this month's spend must fit under the limit, or the run is refused.
+  When a batch is collected, one ledger row is written for it, `purpose = "catalogue"`, at the batch
+  price.
+
+The batch layer (`batches.ts`) knows nothing of what a request asks: it submits a run's requests as
+an `ai_batch` row, and the in-process AI worker looks at open batches once a minute; when the provider
+says a batch has ended, each result goes to the purpose's handler by its `custom_id`, and the
+proposals, the ledger row and the batch's `collected` status are written in one transaction, so a
+restart collects a batch again rather than twice. A batch is collected with the key whatever the
+switch says (its cost is already incurred); without a working key it waits, and says so. The blind
+model comparison (#3271) is its next purpose.
 
 ## Consequences
 

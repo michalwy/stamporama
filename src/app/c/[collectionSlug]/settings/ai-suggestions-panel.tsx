@@ -26,6 +26,7 @@ import {
 import { aiEscalationText, aiHitRate, aiSwitchStatusText, aiTypicalReadText } from "@/lib/ai-suggestions/status-text";
 import { SettingsFieldCard, SettingsFieldGrid } from "./settings-field-grid";
 import { forgetAiAvailable } from "@/app/c/[collectionSlug]/shared/use-ai-available";
+import { CatalogueFillCard } from "./catalogue-fill-card";
 
 // Settings → System → AI suggestions (#3180; ADR-0089; the owner's approved mockup, section 4).
 //
@@ -289,6 +290,10 @@ export function AiSuggestionsPanel({
             For an auction lot you read: its title, the seller&rsquo;s description, up to 6 of its photos,
             your grade names, and the catalogue rows its searches find.
           </p>
+          <p style={helpTextStyle}>
+            For a catalogue fill you start: each stamp&rsquo;s catalogue photo, its catalogue numbers, issue
+            title, area and year, and your colour names.
+          </p>
           <p style={helpTextStyle}>Nothing else about buyers, and nothing about prices, sales or your copies.</p>
         </SettingsFieldCard>
 
@@ -527,6 +532,10 @@ export function AiSuggestionsPanel({
             )}
           </div>
         </SettingsFieldCard>
+
+        {/* **Fill empty catalogue fields from photos** (#3265; ADR-0089 §12): offered once a key is
+            saved; the run itself still honours the switch and the monthly limit. */}
+        {status.hasKey && <CatalogueFillCard collectionId={collectionId} />}
       </SettingsFieldGrid>
     </div>
   );

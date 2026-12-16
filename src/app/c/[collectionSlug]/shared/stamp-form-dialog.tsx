@@ -114,6 +114,7 @@ const TAB_LABELS: Record<TabKey, string> = {
 const BLANK_ATTRIBUTES: StampAttributeValues = {
   denomination: null,
   perforation: null,
+  inscriptions: null,
   widthMm: null,
   heightMm: null,
   colorId: null,
@@ -1625,8 +1626,8 @@ function StampAttributesTab({
               gap: "0.75rem 1rem",
             }}
           >
-            {/* Denomination and perforation are recorded **as printed** — never parsed, never
-                translated — so they are text boxes and not dictionaries. */}
+            {/* Denomination, perforation and inscriptions are recorded **as printed** — never
+                parsed, never translated — so they are text boxes and not dictionaries. */}
             {STAMP_TEXT_ATTRIBUTES.map((field) => (
               <div key={field} style={{ minWidth: 0 }}>
                 <LabelWithError htmlFor={`f-stamp-${field}`}>

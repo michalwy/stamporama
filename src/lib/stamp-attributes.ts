@@ -33,6 +33,7 @@ export const STAMP_ATTRIBUTE_TRANSLATION_FIELDS = ["name"] as const;
 export const STAMP_ATTRIBUTE_DISPLAY_SELECT = {
   denomination: true,
   perforation: true,
+  inscriptions: true,
   color: { select: { name: true } },
   watermark: { select: { name: true } },
   paper: { select: { name: true } },
@@ -60,6 +61,8 @@ export function stampSizeFields(row: {
 export interface StampAttributeDisplayRow {
   denomination: string | null;
   perforation: string | null;
+  /** Optional: a read model that selects the six without it still types (#3265). */
+  inscriptions?: string | null;
   color: { name: string } | null;
   watermark: { name: string } | null;
   paper: { name: string } | null;
@@ -73,6 +76,7 @@ export function stampAttributeLabels(row: StampAttributeDisplayRow): StampAttrib
   return {
     denomination: row.denomination,
     perforation: row.perforation,
+    inscriptions: row.inscriptions ?? null,
     color: row.color?.name ?? null,
     watermark: row.watermark?.name ?? null,
     paper: row.paper?.name ?? null,
@@ -84,6 +88,8 @@ export function stampAttributeLabels(row: StampAttributeDisplayRow): StampAttrib
 export interface StampAttributeValues {
   denomination: string | null;
   perforation: string | null;
+  /** What is printed on the stamp (#3265). */
+  inscriptions: string | null;
   colorId: string | null;
   watermarkId: string | null;
   paperId: string | null;
@@ -112,6 +118,7 @@ export async function getStampAttributeValues(
       collectionId: true,
       denomination: true,
       perforation: true,
+      inscriptions: true,
       colorId: true,
       watermarkId: true,
       paperId: true,
@@ -126,6 +133,7 @@ export async function getStampAttributeValues(
   return {
     denomination: stamp.denomination,
     perforation: stamp.perforation,
+    inscriptions: stamp.inscriptions,
     colorId: stamp.colorId,
     watermarkId: stamp.watermarkId,
     paperId: stamp.paperId,

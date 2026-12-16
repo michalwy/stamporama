@@ -178,6 +178,12 @@ export function StampDetailPanel({
           <DetailColumn>
             <DetailCard title="Details">
               <FieldGrid>
+                {stamp.aiFilledFields.includes("name") && stamp.name && (
+                  <Field label="Design">
+                    {stamp.name}
+                    <AiFilledMark />
+                  </Field>
+                )}
                 <Field label="Area">{areaPath}</Field>
                 <Field label="Issued">{issuedDate}</Field>
                 <Field label="Subtype">
@@ -232,7 +238,14 @@ export function StampDetailPanel({
                 </Field>
                 {STAMP_ATTRIBUTE_FIELDS.map(({ key, label }) => (
                   <Field key={key} label={label}>
-                    {stamp.attributes[key]}
+                    {stamp.attributes[key] && (
+                      <>
+                        {stamp.attributes[key]}
+                        {/* Filled from an accepted AI catalogue-fill proposal (#3265) and not
+                            edited since. */}
+                        {stamp.aiFilledFields.includes(key) && <AiFilledMark />}
+                      </>
+                    )}
                   </Field>
                 ))}
                 {/* The size (#763) reads with the rest because it is the same kind of fact, but as
@@ -457,4 +470,15 @@ function issueFormatChipStyle(color: string | null): React.CSSProperties {
     borderRadius: "0.25rem",
     padding: "0.05rem 0.35rem",
   };
+}
+
+/** The mark beside a value an accepted AI catalogue-fill proposal wrote (#3265; ADR-0089 §12). */
+function AiFilledMark() {
+  return (
+    <Tooltip content="Filled from the stamp's photo by AI, accepted by you. Editing the value makes it yours.">
+      <span style={{ marginLeft: "0.375rem", color: "var(--color-tag-violet)", fontWeight: 600, fontSize: "0.75rem" }}>
+        ✦ AI
+      </span>
+    </Tooltip>
+  );
 }

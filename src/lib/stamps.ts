@@ -502,6 +502,9 @@ export interface StampListItem {
   /** The stamp's six catalogue attributes (#736/#737), dictionary references already resolved to
    *  their names. Every value is null on a stamp that states none, which is the normal case. */
   attributes: StampAttributeLabels;
+  /** Which of `name`, `denomination`, `color`, `inscriptions` an accepted AI catalogue-fill
+   *  proposal wrote and the collector has not edited since (#3265) — marked ✦ AI where shown. */
+  aiFilledFields: string[];
   /** The form the stamp was issued in (#2439) — souvenir sheet, booklet pane… — or null for an
    *  ordinary stamp, which is the normal case. */
   issueFormat: StampIssueFormatLabel | null;
@@ -571,6 +574,7 @@ const STAMP_LIST_SELECT = {
   // parent, on one of its variants or on its issue is not on this stamp.
   tags: TAG_SUMMARY_SELECT,
   ...STAMP_ATTRIBUTE_DISPLAY_SELECT,
+  aiFilledFields: true,
   ...STAMP_ISSUE_FORMAT_DISPLAY_SELECT,
   ...STAMP_SIZE_SELECT,
   sizeScanningProfile: { select: SCANNING_PROFILE_SELECT },
@@ -586,6 +590,7 @@ function toStampListItem(
     subtype: { name: string; isDefault: boolean } | null;
     actsAsVariantOverride: boolean | null;
     name: string | null;
+    aiFilledFields: string[];
     issuedDay: number | null;
     issuedMonth: number | null;
     issuedYear: number | null;
@@ -708,6 +713,7 @@ function toStampListItem(
     possibleCopies: copyCounts.possible.get(stamp.id) ?? 0,
     tags: orderTagSummaries(stamp.tags),
     attributes: stampAttributeLabels(stamp),
+    aiFilledFields: stamp.aiFilledFields,
     issueFormat: stampIssueFormatLabel(stamp),
     size: stampSizeFields(stamp),
     sizeMeasuredWith: stamp.sizeScanningProfile
@@ -879,7 +885,11 @@ function buildStampListWhere(collectionId: string, opts: StampListFilterOpts): a
     const text = searchTextFilter(s, opts.searchExact);
     // A name is also matched folded (#3274) — case, diacritics and punctuation aside, in the row's
     // own name or any of its translations — beside the plain match, never instead of it.
-    if (on("stampName")) or.push(...nameSearchClauses(text, s, opts.searchExact));
+    if (on("stampName")) {
+      or.push(...nameSearchClauses(text, s, opts.searchExact));
+      // What is printed on the stamp (#3265) is found where its name is.
+      or.push({ inscriptions: text });
+    }
     if (on("issueName"))
       or.push({ issueMemberships: { some: { issue: { OR: nameSearchClauses(text, s, opts.searchExact) } } } });
     if (on("catalogNumber"))

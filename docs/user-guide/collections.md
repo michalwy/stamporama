@@ -1258,6 +1258,8 @@ A catalogue states a handful of facts about every stamp beyond its number: what 
 
 Denomination and perforation are not lists. They are recorded on each stamp **as printed** — `10 gr`, `1 zł`, `50 h`; `11½`, `11½:12`, `imperf` — because they are facts about that one stamp rather than a vocabulary shared across many, and they are never translated.
 
+Beside the six, a stamp can also record its **inscriptions** — the words printed on it, as printed (`POCZTA POLSKA`, `REPUBLIQUE FRANCAISE`). It is a text box on the same terms as denomination: optional, never translated, not inherited. The Stamps list's search finds a stamp by its inscriptions wherever it searches names. An [AI catalogue fill](ai-suggestions.md#filling-empty-catalogue-fields-from-photos) can propose it, with the denomination, colour and name, from the stamp's photo; a value you accepted from it shows **✦ AI** on the stamp's page until you edit it.
+
 ### Recording attributes on a stamp
 
 The stamp form — the one the Issues list, the Variants card and the stamp page's **Edit** all open — carries all six on its own **Attributes** tab, beside **Details**: two text boxes for denomination and perforation, a dropdown for each of the four lists with an empty choice at the top, and the [size](#the-stamps-size) boxes beside them. Every field is optional and empty is the normal state, so nothing here has to be filled in to save a stamp. The tab is grouping only — the form saves as a whole, so what you type here goes in with the **Save** on any tab.

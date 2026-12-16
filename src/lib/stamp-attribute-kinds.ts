@@ -56,7 +56,7 @@ export function isStampAttributeKind(value: unknown): value is StampAttributeKin
 /** The two attributes that are **not** dictionaries (#71): printed facts about one stamp, stored as
  * printed and never translated. Named here beside the four kinds so the six read as one set
  * wherever they are entered or shown. */
-export const STAMP_TEXT_ATTRIBUTES = ["denomination", "perforation"] as const;
+export const STAMP_TEXT_ATTRIBUTES = ["denomination", "perforation", "inscriptions"] as const;
 
 export type StampTextAttribute = (typeof STAMP_TEXT_ATTRIBUTES)[number];
 
@@ -65,6 +65,8 @@ export const STAMP_TEXT_ATTRIBUTE_LABELS: Readonly<
 > = {
   denomination: { field: "Denomination", example: "e.g. 10 gr" },
   perforation: { field: "Perforation", example: "e.g. 11½" },
+  // What is printed on the stamp (#3265), as printed — a third text attribute.
+  inscriptions: { field: "Inscriptions", example: "e.g. POCZTA POLSKA" },
 };
 
 /**
@@ -75,6 +77,8 @@ export const STAMP_TEXT_ATTRIBUTE_LABELS: Readonly<
 export interface StampAttributeLabels {
   denomination: string | null;
   perforation: string | null;
+  /** What is printed on the stamp (#3265); optional so read models built before it still type. */
+  inscriptions?: string | null;
   color: string | null;
   watermark: string | null;
   paper: string | null;
@@ -104,6 +108,8 @@ export const STAMP_ATTRIBUTE_FIELDS: readonly {
     key: kind as keyof StampAttributeLabels,
     label: STAMP_ATTRIBUTE_LABELS[kind].field,
   })),
+  // Last: a line of printed words, longer than the rest (#3265).
+  { key: "inscriptions", label: STAMP_TEXT_ATTRIBUTE_LABELS.inscriptions.field },
 ];
 
 /** The attributes the stamp actually states, in display order — what a card lists and a row line
@@ -126,6 +132,7 @@ export function statedStampAttributes(
 export interface StampAttributeInput {
   denomination?: string | null;
   perforation?: string | null;
+  inscriptions?: string | null;
   colorId?: string | null;
   watermarkId?: string | null;
   paperId?: string | null;

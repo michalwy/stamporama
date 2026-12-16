@@ -159,8 +159,11 @@ Purchase, Sale, Offers. Only Details is always there; the rest appear when the c
 - **Attributes** — the stamp's [issue format](collections.md#issue-formats) first (its abbreviation
   in its colour and its name, or *— (stamp)* for an ordinary stamp), then the six
   [stamp attributes](collections.md#stamp-attributes): denomination,
-  perforation, colour, watermark, paper and printing method, and the stamp's
-  [size](collections.md#the-stamps-size) as one figure (`21.5 × 25 mm`). The card appears only when
+  perforation, colour, watermark, paper and printing method, its inscriptions, and the stamp's
+  [size](collections.md#the-stamps-size) as one figure (`21.5 × 25 mm`). A value accepted from an
+  [AI catalogue fill](ai-suggestions.md#filling-empty-catalogue-fields-from-photos) shows **✦ AI**
+  beside it until you edit it; a name it filled shows under **Details** as *Design*, with the same
+  mark. The card appears only when
   the stamp states at least one of them, and then lists them all, so what is *not* recorded is
   visible too. The size shown is the stamp's own — nothing borrowed from a neighbour on its
   checklist. Read-only here, as everything on this page is — the values are edited from **Edit**
