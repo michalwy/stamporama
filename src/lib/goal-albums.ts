@@ -71,14 +71,18 @@ export async function getGoalAlbumSheets(
     select: { id: true },
   });
   const planned = await Promise.all(
-    albums.map(async ({ id }) => {
-      const plan = await planAlbum(ownerId, id);
-      const pages = plan ? albumPlanOverview(plan).pages : [];
-      return [
-        id,
-        { sheets: pages.length, printed: pages.filter((page) => page.printedPageId !== null).length },
-      ] as const;
-    })
+    albums.map(async ({ id }) => [id, await getAlbumSheetCounts(ownerId, id)] as const)
   );
   return Object.fromEntries(planned);
+}
+
+/**
+ * One album's sheets as its own screen counts them — its plan, reduced as the summary strip reduces
+ * it. The one count behind the goal page's card and the assistant's `list_albums` (#3264), so
+ * neither can disagree with the album.
+ */
+export async function getAlbumSheetCounts(ownerId: string, albumId: string): Promise<GoalAlbumSheets> {
+  const plan = await planAlbum(ownerId, albumId);
+  const pages = plan ? albumPlanOverview(plan).pages : [];
+  return { sheets: pages.length, printed: pages.filter((page) => page.printedPageId !== null).length };
 }

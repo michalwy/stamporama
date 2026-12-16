@@ -244,6 +244,27 @@ set of condition priorities or certificate requirements changes every goal that 
 It **cannot** delete a goal or a set, mark a copy *Keep this one*, or record a replacement — those
 stay on the Goals screen, in Settings and on Replacements.
 
+On your **albums** (see [Albums](albums.md)) it can read, and only read:
+
+- **which albums a goal has** — each goal it knows carries the albums made from it, volumes in the
+  order of their years;
+- **what each album is**: its language, whether it takes its contents from a goal (and which years
+  of it) or still gathers from one area, and its **chapters** in the order they print — the areas
+  of each, the prefix its sheets are named under, whether it opens with a title page, how many
+  checklists it holds and over which years;
+- **where each album stands**: how many checklists it holds, how many sheets are still live and how
+  many are printed, how many checklists are **waiting to be gathered**, and how many entries it
+  holds **outside its goal**.
+
+Every figure is the one the album's own screen shows — *Gather new checklists (N)*, the *outside the
+goal* marks, the Sheets tab, **Chapters…** — so the assistant and the screen cannot disagree. Ask
+*"which of my albums have something new to gather?"* or *"how much of German occupations is
+printed?"*.
+
+It **cannot** make an album, link one to a goal, gather checklists into it, change its chapters or
+mark a sheet printed. Each of those moves pages that may already be in your binder, so they stay on
+the album's screen.
+
 **What it cannot do on an exchange is anything your partner would see.** It does not share the
 list, make the link, agree the trade, answer what they wrote on it, or close it. A trade it builds
 sits on your trades screen as a draft until you look at it.

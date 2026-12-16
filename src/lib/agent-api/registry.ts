@@ -153,6 +153,7 @@ import {
   removeConversationAttachmentOperation,
   updateConversationEntryOperation,
 } from "./operations/conversation-log";
+import { listAlbumsOperation } from "./operations/albums";
 import {
   listGoalPositionsOperation,
   listGoalToCertifyOperation,
@@ -421,6 +422,8 @@ export const OPERATIONS: readonly Operation[] = [
   listGoalPositionsOperation,
   listGoalToCertifyOperation,
   matchGoalsOperation,
+  // The albums, read (#3264): which albums a goal has, their chapters, what each waits for.
+  listAlbumsOperation,
   // The collecting goals, written (#3177; the owner, 2026-12-13): goals, presets and sets, no delete.
   createCollectingGoalOperation,
   updateCollectingGoalOperation,
