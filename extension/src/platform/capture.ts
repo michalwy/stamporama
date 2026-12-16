@@ -68,6 +68,46 @@ export interface CapturedLot {
   /** How many bidders the page reports, when it says. Shown to the collector as the reason the
    *  figure was read as a bid rather than as an opening price. */
   bidderCount: number | null;
+  /**
+   * The seller's description of the lot, as text (#3266) — what **Read lot** sends for the AI to
+   * read, and only when the collector presses it. Never part of the save: the lot keeps no
+   * description. Null where the page has none.
+   */
+  description: string | null;
+  /** The lot's photo addresses as the page shows them, at most {@link MAX_CAPTURED_PHOTOS} (#3266):
+   *  sent with **Read lot** and nowhere else, and never downloaded by the Assistant. */
+  photoUrls: string[];
+}
+
+/** The most photo addresses a capture keeps for **Read lot** — the instance sends no more. */
+export const MAX_CAPTURED_PHOTOS = 6;
+/** The longest description a capture keeps. */
+export const MAX_CAPTURED_DESCRIPTION = 6_000;
+
+/** Photo addresses as a capture keeps them: `https` only, each once, at most six. */
+export function capturedPhotoUrls(values: readonly (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const value of values) {
+    if (!value) continue;
+    let url: URL;
+    try {
+      url = new URL(value.trim());
+    } catch {
+      continue;
+    }
+    if (url.protocol !== "https:") continue;
+    const text = url.toString();
+    if (!out.includes(text)) out.push(text);
+    if (out.length === MAX_CAPTURED_PHOTOS) break;
+  }
+  return out;
+}
+
+/** A description as a capture keeps it: whitespace folded, line breaks kept, cut at the limit. */
+export function capturedDescription(text: string | null | undefined): string | null {
+  const folded = (text ?? "").replace(/[ \t\f\v\r\u00a0]+/g, " ").replace(/ *\n[\s]*/g, "\n").trim();
+  if (!folded) return null;
+  return folded.length <= MAX_CAPTURED_DESCRIPTION ? folded : `${folded.slice(0, MAX_CAPTURED_DESCRIPTION - 1).trimEnd()}…`;
 }
 
 /** Why a page a module handles nonetheless yields no lot. Each is a sentence the collector reads in
@@ -116,4 +156,29 @@ export interface PlatformCapture {
    * one. A field the page cannot state left on screen reads as a figure the Assistant failed to find.
    */
   figures: { currentBid: boolean; myBid: boolean };
+}
+
+const BLOCK_TAGS = new Set(["P", "DIV", "LI", "UL", "OL", "TR", "TABLE", "SECTION", "ARTICLE", "H1", "H2", "H3", "H4", "H5", "H6", "BR"]);
+const SKIPPED_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "BUTTON", "SVG"]);
+
+/** An element's text with its paragraphs, list items and line breaks kept as lines (#3266) — a
+ *  seller's description is a list more often than a paragraph, and `textContent` runs it together. */
+export function blockText(el: Element | null | undefined): string {
+  if (!el) return "";
+  let out = "";
+  const walk = (node: Node) => {
+    if (node.nodeType === 3) {
+      out += node.textContent ?? "";
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const tag = (node as Element).tagName.toUpperCase();
+    if (SKIPPED_TAGS.has(tag)) return;
+    const block = BLOCK_TAGS.has(tag);
+    if (block) out += "\n";
+    for (const child of Array.from(node.childNodes)) walk(child);
+    if (block) out += "\n";
+  };
+  walk(el);
+  return out;
 }

@@ -6,12 +6,14 @@ import {
   type Profile,
 } from "../core/profile";
 import type {
+  CaptureLinesResponse,
+  CaptureReadResponse,
   CaptureResponse,
   CaptureSaveRequest,
   CaptureSaveResponse,
 } from "../core/messages";
 import type { CapturedLot, PlatformCapture } from "../platform/capture";
-import type { CaptureOutcome } from "../core/capture";
+import type { CaptureOutcome, LotReadProposal } from "../core/capture";
 
 type CaptureFigures = PlatformCapture["figures"];
 
@@ -53,6 +55,14 @@ const planLine = $("planLine");
 const saveBtn = $<HTMLButtonElement>("save");
 const recheckBtn = $<HTMLButtonElement>("recheck");
 const statusEl = $("status");
+const readEl = $("read");
+const readHead = $("readHead");
+const readLine = $("readLine");
+const readLinesEl = $("readLines");
+const readFigures = $("readFigures");
+const readBtn = $<HTMLButtonElement>("readBtn");
+const saveLinesBtn = $<HTMLButtonElement>("saveLinesBtn");
+const closeBtn = $<HTMLButtonElement>("closeBtn");
 
 let profile: Profile | null = null;
 /** The lot as the page stated it. The form edits a copy; this is kept only for the offer id and the
@@ -336,6 +346,151 @@ async function save(): Promise<void> {
   // reads as. Re-reading the page is how the collector asks for that.
   saveBtn.disabled = true;
   recheckBtn.disabled = false;
+  // **Read lot** (#3266) keeps the window up — only where the instance offers it (AI on, a key
+  // saved) and the page gave something to read. Otherwise the window closes, as it always has.
+  const lot = captured;
+  if (res.result.aiRead && res.result.lotId && (lot.description || lot.photoUrls.length > 0)) {
+    offerRead(res.result.lotId, lot.description, lot.photoUrls);
+    return;
+  }
+  window.close();
+}
+
+// ── Read lot (#3266) ─────────────────────────────────────────────────────────
+//
+// The lot is saved; the AI may now read what it holds. The description and the photo addresses go
+// to the instance only on this press, and from there to the AI provider; nothing of them is kept.
+// The proposal is a list the collector ticks through; **Save lines** writes the ticked lines as the
+// lot's lines, and closing the window writes nothing.
+
+let readLotId: string | null = null;
+let readDescription: string | null = null;
+let readPhotos: string[] = [];
+let proposal: LotReadProposal | null = null;
+
+function offerRead(lotId: string, description: string | null, photoUrls: string[]): void {
+  readLotId = lotId;
+  readDescription = description;
+  readPhotos = photoUrls;
+  formEl.hidden = true;
+  readEl.hidden = false;
+  const photos = photoUrls.length === 1 ? "1 photo" : `${photoUrls.length} photos`;
+  readLine.textContent = `The AI reads the lot's ${description ? "description" : ""}${description && photoUrls.length ? " and " : ""}${
+    photoUrls.length ? photos : ""
+  } and proposes its lines from your catalogue. Nothing is saved until you press Save lines.`;
+  readBtn.focus();
+}
+
+readBtn.addEventListener("click", () => void readLot());
+closeBtn.addEventListener("click", () => window.close());
+saveLinesBtn.addEventListener("click", () => void saveLines());
+
+async function readLot(): Promise<void> {
+  if (!readLotId || busy) return;
+  busy = true;
+  readBtn.disabled = true;
+  setStatus("Reading the lot… this can take up to a minute.");
+  const res = (await chrome.runtime.sendMessage({
+    type: "capture-read",
+    lotId: readLotId,
+    description: readDescription,
+    photoUrls: readPhotos,
+  })) as CaptureReadResponse;
+  busy = false;
+  if (!res.ok) {
+    readBtn.disabled = false;
+    setStatus(res.error, "err");
+    return;
+  }
+  setStatus("");
+  showProposal(res.proposal);
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function showProposal(p: LotReadProposal): void {
+  proposal = p;
+  readBtn.hidden = true;
+  readHead.textContent = p.lines.length === 0 ? "Nothing in your catalogue fits" : "What the AI read";
+  const notes = [p.readout];
+  if (p.photosDropped) notes.push("The photos could not be fetched; the read went by the description.");
+  if (p.dropped > 0) notes.push(`${p.dropped} named ${p.dropped === 1 ? "line" : "lines"} could not be checked and ${p.dropped === 1 ? "is" : "are"} left out.`);
+  if (p.existingLines > 0 && p.lines.length > 0) {
+    notes.push(`Save lines replaces the ${p.existingLines === 1 ? "line" : `${p.existingLines} lines`} the lot has now.`);
+  }
+  readLine.textContent = notes.filter(Boolean).join(" ");
+
+  readLinesEl.replaceChildren(
+    ...p.lines.map((line, i) => {
+      const li = document.createElement("li");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = true;
+      box.dataset.index = String(i);
+      box.addEventListener("change", syncSaveLines);
+      const what = el("div", "what");
+      what.append(el("div", "nums", [line.catalogNumbers.join(", "), line.stampName].filter(Boolean).join(" · ") || "Stamp"));
+      const sub = [line.issue, line.year === null ? null : String(line.year)].filter(Boolean).join(" · ");
+      if (sub) what.append(el("div", "sub", sub));
+      for (const goal of line.goals) what.append(el("div", "goal", `◎ ${goal.goalName}: ${goal.headline}`));
+      if (line.note) what.append(el("div", "sub", line.note));
+      li.append(box, what, el("span", "grade", `${line.conditionLabel} ×${line.quantity}`));
+      return li;
+    })
+  );
+  readLinesEl.hidden = p.lines.length === 0;
+
+  const rec = p.recommendation;
+  readFigures.hidden = !rec;
+  if (rec) {
+    const figure = (label: string, f: { allIn: string; bid: string | null }) => {
+      const span = el("span", "", label);
+      span.append(el("b", "", `${f.allIn} ${rec.currency}`), el("span", "", f.bid === null ? "fees take it all" : `bid ${f.bid}`));
+      return span;
+    };
+    readFigures.replaceChildren(
+      el("span", "", "For every line read, all-in:"),
+      figure("Floor", rec.floor),
+      figure("Fair", rec.fair),
+      figure("Walk away", rec.walkAway)
+    );
+  }
+  saveLinesBtn.hidden = p.lines.length === 0;
+  syncSaveLines();
+}
+
+function keptLines(): LotReadProposal["lines"] {
+  if (!proposal) return [];
+  const boxes = Array.from(readLinesEl.querySelectorAll<HTMLInputElement>("input[type=checkbox]"));
+  return boxes.filter((b) => b.checked).map((b) => proposal!.lines[Number(b.dataset.index)]);
+}
+
+function syncSaveLines(): void {
+  const n = keptLines().length;
+  saveLinesBtn.disabled = busy || n === 0;
+  saveLinesBtn.textContent = n === 1 ? "Save 1 line" : `Save ${n} lines`;
+}
+
+async function saveLines(): Promise<void> {
+  if (!readLotId || busy) return;
+  const lines = keptLines().map((l) => ({ stampId: l.stampId, conditionIds: l.conditionIds, quantity: l.quantity }));
+  if (lines.length === 0) return;
+  busy = true;
+  syncSaveLines();
+  setStatus("Saving lines…");
+  const res = (await chrome.runtime.sendMessage({ type: "capture-lines", lotId: readLotId, lines })) as CaptureLinesResponse;
+  busy = false;
+  if (!res.ok) {
+    setStatus(res.error, "err");
+    syncSaveLines();
+    return;
+  }
+  setStatus(lines.length === 1 ? "1 line saved." : `${lines.length} lines saved.`, "ok");
   window.close();
 }
 

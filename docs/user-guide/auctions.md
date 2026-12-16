@@ -90,7 +90,9 @@ listing again refreshes its bid rather than making a second lot.
 
 It needs one setting first — the **Platform** choice at the top of **Settings → Allegro**, naming
 which of your platforms *is* Allegro —
-and it never reads the lot's contents: what a lot holds is still entered here, on the lot itself.
+and it never writes the lot's contents by itself: what a lot holds is entered here, on the lot itself
+— or, with [AI suggestions](ai-suggestions.md#reading-an-auction-lot) on, proposed by **✦ Read lot**
+in the capture window and saved when you press Save lines.
 
 On **Philasearch** the same click reads a house's lot: the house as the seller, the house's sale as
 the parcel, its lot number, closing time, opening figure and — once you have bid — your own bid. See
@@ -766,6 +768,13 @@ There are three ways in:
   Capturing a listing and saying what is in it is one act — you are reading the description as you
   type — and it is optional: a lot can always be described later. If a line is refused, nothing is
   saved, so you never end up with a lot that looks entered but is empty.
+
+With [AI suggestions](ai-suggestions.md#reading-an-auction-lot) on, the contents dialog also has
+**✦ Read lot** beside **+ Add line**: paste the listing's description, pick or paste up to six of its
+pictures, and the AI proposes the lines from your catalogue, with what your goals say of each stamp
+and the recommended figures for the lines as read. Untick what is wrong and press **Save lines** —
+the ticked lines replace the lot's contents. Nothing is saved before that, and neither the text nor
+the pictures are kept.
 
 Adding a line is **two steps**, the same two the purchase-order intake uses. **+ Add line** opens the
 stamp browser straight away; once you have picked, a second dialog asks for the **condition,

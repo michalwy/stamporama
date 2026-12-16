@@ -23,6 +23,9 @@ import { FillCatalogueValuesButton } from "./fill-catalogue-values-button";
 import { LineHoldingsChip } from "./line-holdings-chip";
 import { InventoryPopupDialog } from "@/app/c/[collectionSlug]/inventory/inventory-popup-dialog";
 import type { ComposedLine } from "@/lib/auction-duplicates";
+import { AiSuggestButton } from "@/app/c/[collectionSlug]/shared/ai-suggest-button";
+import { useAiAvailable } from "@/app/c/[collectionSlug]/shared/use-ai-available";
+import { AuctionLotReadDialog } from "./auction-lot-read-dialog";
 
 
 const NOTE: React.CSSProperties = {
@@ -152,6 +155,9 @@ export function AuctionLotLinesDialog({
   const [copiesOf, setCopiesOf] = useState<{ stampId: string; label: string } | null>(null);
   /** *Fill catalogue values* (#2094) is open over the lot's unpriced lines. */
   const [filling, setFilling] = useState(false);
+  /** *Read lot* (#3266) is open: the AI proposes the lines from a description and photos. */
+  const [readingLot, setReadingLot] = useState(false);
+  const aiAvailable = useAiAvailable(collectionId);
 
   const { data, isLoading, refetch } = useAuctionLotComposition(collectionId, lot.id);
   const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
@@ -460,6 +466,17 @@ export function AuctionLotLinesDialog({
           {/* Beside the lines it fills, and ungated like their `+ catalog value` slots: a
               catalogue value is a fact about the stamp, not about the lot being editable. */}
           <FillCatalogueValuesButton lines={lines} onClick={() => setFilling(true)} />
+          {/* Only with a key saved and suggestions on (#3266), and only where lines may be written. */}
+          {editable && aiAvailable && !lot.notStamps && (
+            <AiSuggestButton
+              label="Read lot"
+              tooltip="Propose this lot's lines from its description and photos"
+              onClick={() => {
+                setError(undefined);
+                setReadingLot(true);
+              }}
+            />
+          )}
         </div>
 
         {data && lines.length > 0 && <CompositionTotals data={data} />}
@@ -468,6 +485,19 @@ export function AuctionLotLinesDialog({
       <DialogFooter>
         <DialogSecondaryButton onClick={onClose}>Close</DialogSecondaryButton>
       </DialogFooter>
+
+      {readingLot && (
+        <AuctionLotReadDialog
+          collectionId={collectionId}
+          lotId={lot.id}
+          lotName={lot.title ?? lot.derivedTitle ?? (lot.lotNo ? `Lot ${lot.lotNo}` : "this lot")}
+          onClose={() => setReadingLot(false)}
+          onSaved={() => {
+            setReadingLot(false);
+            void reload();
+          }}
+        />
+      )}
 
       {/* Entering a line is two modals of its own — the stamp browser, then condition and the
           rest — stacked above this one. */}

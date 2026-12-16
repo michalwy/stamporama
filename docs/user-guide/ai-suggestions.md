@@ -189,6 +189,28 @@ earlier messages with that buyer and your line about what to say — and the lan
 buyer's name, full name, e-mail, phone, username or notes, nor anything of the sale. Claude Haiku
 5.5 answers; each press is one row of the month's spend, inside the same limit.
 
+## Reading an auction lot
+
+**✦ Read lot** proposes what an auction lot holds — one line per stamp of your catalogue, with how
+many and the grade where the listing states it — so its catalogue value, your goals and the bid
+recommendation mean something before you have typed a line. It is offered in two places:
+
+- in the [Assistant's capture window](assistant.md#read-lot--the-ai-proposes-what-the-lot-holds),
+  right after you save an Allegro or Philasearch lot, reading the listing's description and photos;
+- in a lot's [contents](auctions.md#what-a-lot-contains), where you paste the description and pick
+  the pictures yourself — for a lot captured earlier or added by hand.
+
+Each proposed line shows what your collecting goals say of the stamp, and the proposal ends with the
+floor, fair and walk-away figures for the lines as read, worked out on your instance. **Save lines**
+writes the lines you leave ticked as the lot's contents, replacing what it had; closing writes
+nothing. Nothing bids and nothing is watched for you.
+
+What is sent: the lot's title and number, the platform's name, the seller's description, up to six
+photos, your grade names, and the catalogue rows the AI's searches find (as for a tile). **Never** the
+lot's bids or your ceiling, the seller as one of your contacts, prices, or your copies. The photos and
+the description are not kept. The model you chose for tiles answers; each read is one row of the
+month's spend, inside the same limit.
+
 ## When the key stops working
 
 If the provider refuses the key — revoked, mistyped, or the account has no credit left — the page

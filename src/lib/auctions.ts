@@ -3638,6 +3638,41 @@ export async function createAuctionLotLine(
   return line.id;
 }
 
+/**
+ * Replace a lot's lines with the ones the collector accepted from an AI read of the lot (#3266) —
+ * the same write as the agent API's `set_auction_lot_lines` (every line checked before anything is
+ * written, the old lines replaced), minus the review marker: the collector pressed Save lines
+ * themselves, so there is nothing left for them to confirm.
+ */
+export async function replaceAuctionLotLines(
+  ownerId: string,
+  collectionId: string,
+  lotId: string,
+  lines: AuctionLotLineInput[]
+): Promise<void> {
+  const lot = await assertLotOwner(ownerId, lotId);
+  if (lot.collectionId !== collectionId) throw new Error("Auction lot not found");
+  assertLotEditable(lot);
+  if (lines.length > 0) assertHoldsStamps(lot);
+  for (const line of lines) await assertLineTargets(collectionId, line);
+  await prisma.$transaction(async (tx) => {
+    await tx.auctionLotLine.deleteMany({ where: { auctionLotId: lotId } });
+    for (const line of lines) {
+      await tx.auctionLotLine.create({
+        data: {
+          auctionLotId: lotId,
+          stampId: line.stampId,
+          ...lineConditionCreate(line),
+          certificateStatusId: line.certificateStatusId,
+          formatId: line.formatId,
+          quantity: line.quantity,
+        },
+      });
+    }
+  });
+  forgetRealizationRatios();
+}
+
 /** Resolve a line the owner may act on, along with the lot it belongs to. */
 async function assertLineOwner(
   ownerId: string,

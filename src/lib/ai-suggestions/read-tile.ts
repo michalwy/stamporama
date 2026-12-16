@@ -42,6 +42,7 @@ import {
   tileIntroText,
   type AiAreaPath,
   type AiShortlistRow,
+  type AiToolDefinition,
 } from "./shortlist-rules";
 
 // One tile, read by the model (#3181; ADR-0089). The model is given the tile's picture and four
@@ -67,9 +68,10 @@ export interface TileRead {
   turns: number;
 }
 
-/** The tools as the provider takes them. */
-function providerTools(): Anthropic.Tool[] {
-  return AI_TOOLS.map((tool) => ({
+/** Tools as the provider takes them — the tile read's own by default; the lot read (#3266) has
+ *  the same catalogue tools with an answer of its own. */
+export function providerTools(definitions: readonly AiToolDefinition[] = AI_TOOLS): Anthropic.Tool[] {
+  return definitions.map((tool) => ({
     name: tool.name,
     description: tool.description,
     input_schema: tool.input_schema as Anthropic.Tool.InputSchema,
@@ -78,7 +80,7 @@ function providerTools(): Anthropic.Tool[] {
 }
 
 /** Every area as its path, in the catalogue's own order (#3187). */
-async function areaPaths(collectionId: string): Promise<AiAreaPath[]> {
+export async function areaPaths(collectionId: string): Promise<AiAreaPath[]> {
   const rows = await prisma.collectionArea.findMany({
     where: { collectionId },
     select: { id: true, name: true, parentId: true, sortOrder: true },
@@ -140,7 +142,7 @@ async function checklistNames(collectionId: string, stampIds: readonly string[])
   return out;
 }
 
-interface ReadState {
+export interface ReadState {
   context: OperationContext;
   /** The areas the first message named, to read an area the model names by its path. */
   areas: readonly AiAreaPath[];
@@ -359,8 +361,8 @@ async function runView(state: ReadState, input: Record<string, unknown>): Promis
   return [...content, ...(await picturesOf(state, shown))];
 }
 
-/** Answer one tool call. */
-function runTool(state: ReadState, use: Anthropic.ToolUseBlock): Promise<Anthropic.ToolResultBlockParam["content"]> {
+/** Answer one catalogue tool call — the tile read's and the lot read's (#3266) alike. */
+export function runTool(state: ReadState, use: Anthropic.ToolUseBlock): Promise<Anthropic.ToolResultBlockParam["content"]> {
   const args = (use.input && typeof use.input === "object" ? use.input : {}) as Record<string, unknown>;
   switch (use.name) {
     case SEARCH_TOOL.name:

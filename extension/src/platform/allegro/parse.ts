@@ -1,4 +1,4 @@
-import type { CaptureResult, CapturedLot } from "../capture";
+import { blockText, capturedDescription, capturedPhotoUrls, type CaptureResult, type CapturedLot } from "../capture";
 
 // Reading one allegro.pl auction page (#355). Pure DOM → data, unit-tested like every other module.
 //
@@ -84,7 +84,7 @@ function findSellerName(doc: Document): string | null {
 
 /** The JSON-LD `Product`, which is where the title is stated cleanly — `document.title` carries
  *  Allegro's own suffixes ("• Cena • Opinie - Allegro") and the page heading is markup. */
-function findLdProduct(doc: Document): { name?: unknown; sku?: unknown } | null {
+function findLdProduct(doc: Document): { name?: unknown; sku?: unknown; image?: unknown; description?: unknown } | null {
   for (const script of Array.from(doc.querySelectorAll('script[type="application/ld+json"]'))) {
     try {
       const parsed = JSON.parse(script.textContent ?? "");
@@ -196,8 +196,44 @@ export function captureAllegroLot(doc: Document, url: string): CaptureResult {
     saleName: null,
     currency,
     bidderCount,
+    description: allegroDescription(doc),
+    photoUrls: allegroPhotoUrls(doc),
   };
   return { ok: true, lot };
+}
+
+/**
+ * The lot's photos, for **Read lot** (#3266): the JSON-LD `Product`'s `image` (one address or a
+ * list), the gallery as Allegro states it for search engines; else the page's `og:image`. Addresses
+ * only — nothing is downloaded here.
+ */
+export function allegroPhotoUrls(doc: Document): string[] {
+  const image = findLdProduct(doc)?.image;
+  const listed = Array.isArray(image) ? image : [image];
+  const fromLd = listed
+    .map((entry) =>
+      typeof entry === "string"
+        ? entry
+        : entry && typeof entry === "object" && typeof (entry as { url?: unknown }).url === "string"
+          ? ((entry as { url: string }).url)
+          : null
+    )
+    .filter((u): u is string => u !== null);
+  if (fromLd.length > 0) return capturedPhotoUrls(fromLd);
+  return capturedPhotoUrls([doc.querySelector('meta[property="og:image"]')?.getAttribute("content")]);
+}
+
+/**
+ * The seller's description, for **Read lot** (#3266). Allegro renders it in the `opbox` box named
+ * `Description` — box names are the site's own vocabulary, not hashed classes — and marks it up for
+ * search engines as `itemprop="description"`; the JSON-LD's `description` is the last resort.
+ */
+export function allegroDescription(doc: Document): string | null {
+  const box = doc.querySelector('[data-box-name="Description"]') ?? doc.querySelector('[itemprop="description"]');
+  const fromPage = capturedDescription(blockText(box));
+  if (fromPage) return fromPage;
+  const ld = findLdProduct(doc)?.description;
+  return typeof ld === "string" ? capturedDescription(ld) : null;
 }
 
 /** The offer id as the JSON-LD states it, for a page reached by an address we could not read one
