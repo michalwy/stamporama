@@ -19,6 +19,8 @@
 
 import { ambiguousVocabularyValue, unknownVocabularyValue } from "./errors";
 import { foldSearchText } from "../search-fold";
+// A type only, and erased: `album-reads.ts` is as pure as this file.
+import type { AgentGoalAlbum } from "./album-reads";
 
 /**
  * One vocabulary row, reduced to what a name-or-id input has to match against.
@@ -208,6 +210,10 @@ export interface CollectingGoalVocabularyEntry extends VocabularyEntry {
    *  every stamp, filled by a copy in any of its formats (`(single)` is the single). Absent on a goal
    *  that collects any format — one position per stamp, every format filling it. */
   readonly formats?: readonly { readonly id: string; readonly name: string; readonly formats: readonly string[] }[];
+  /** The albums made from the goal (#3264), volumes in the order of their years: each by `id` and
+   *  `name`, with the album's own `yearFrom` / `yearTo` inside the goal where it takes only part of
+   *  it. **Absent on a goal no album is made from.** `list_albums` reads them in full. */
+  readonly albums?: readonly AgentGoalAlbum[];
 }
 
 /**

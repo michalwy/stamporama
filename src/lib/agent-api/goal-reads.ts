@@ -15,6 +15,7 @@ import { formatRowName, type GoalFormatRow } from "../collecting-goal-format-rul
 import type { GoalLineReading, GoalLineVerdict } from "../collecting-goal-line-rules";
 import type { PositionStatus } from "../collecting-goal-judging-rules";
 import { roundAmount } from "../decimal-input";
+import type { AgentGoalAlbum } from "./album-reads";
 import { catalogLabels, compact } from "./collection-reads";
 import { invalidRequest } from "./errors";
 import type { CatalogLabelRow } from "./collection-reads";
@@ -131,10 +132,12 @@ export function goalRowName(row: GoalFormatRow, formats: ReadonlyMap<string, str
  * One collecting goal. `paused` is stated only on a paused goal, and `conditionPriority` only on a
  * goal that names a preset — a goal with none collects a stamp in any condition. A scope line
  * carries its `areaId` beside the name because an area's name is not unique across the tree.
+ * `albums` — the albums made from the goal (#3264) — is stated only on a goal that has one.
  */
 export function collectingGoalEntry(
   row: CollectingGoalRow,
-  names: CollectingGoalNames
+  names: CollectingGoalNames,
+  albums: readonly AgentGoalAlbum[] = []
 ): CollectingGoalVocabularyEntry {
   const rows = row.formats ?? null;
   const rowName = new Map((rows ?? []).map((r) => [r.id, goalRowName(r, names.formats)]));
@@ -172,6 +175,7 @@ export function collectingGoalEntry(
       fromValue: goalAmount(step.minValue),
       certificates: step.certificateStatusIds.map((id) => named(names.certificateStatuses, id)),
     })),
+    albums: albums.length > 0 ? albums : undefined,
   });
 }
 

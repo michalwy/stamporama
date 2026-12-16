@@ -1079,6 +1079,59 @@ describe("the agent API's operation modules (#3177)", () => {
 });
 
 /**
+ * **The agent reads albums and writes none of them** (#3264). Making an album, linking one to a
+ * goal, gathering its checklists and changing its chapters each move pages that may already be on
+ * paper, and no owner decision opens them to an assistant — so no operation module may import one
+ * of these, whatever the operation is called. `list_albums` reads through the screens' own reads
+ * (`getAlbums`, `getAlbumGathering`, `getAlbumChapters`, `getAlbumSheetCounts`), which are not on
+ * the list.
+ */
+const ALBUM_WRITES_ABSENT = new Map<string, string>([
+  // Making, changing and deleting an album; setting its goal and its checklist kinds.
+  ["createAlbum", "src/lib/albums.ts"],
+  ["updateAlbum", "src/lib/albums.ts"],
+  ["deleteAlbum", "src/lib/albums.ts"],
+  ["linkAlbumToGoal", "src/lib/albums.ts"],
+  ["setAlbumChecklistKinds", "src/lib/albums.ts"],
+  // What the album holds: gathering only ever adds, and it is still the collector's press.
+  ["gatherAlbumEntries", "src/lib/albums.ts"],
+  ["addAlbumEntry", "src/lib/albums.ts"],
+  ["removeAlbumEntry", "src/lib/albums.ts"],
+  ["reorderAlbumEntries", "src/lib/albums.ts"],
+  // Its chapters (#3262): every gesture of the Chapters… dialog.
+  ["reorderAlbumChapters", "src/lib/album-chapter-edits.ts"],
+  ["mergeAlbumChapters", "src/lib/album-chapter-edits.ts"],
+  ["splitAlbumChapter", "src/lib/album-chapter-edits.ts"],
+  ["setAlbumChapterTitlePage", "src/lib/album-chapter-edits.ts"],
+  ["removeAlbumChapter", "src/lib/album-chapter-edits.ts"],
+  ["addChaptersForOutsideEntries", "src/lib/album-chapter-edits.ts"],
+  // Paper: marking sheets printed is a deliberate act at the album's own screen (ADR-0047).
+  ["markAlbumPagesPrinted", "src/lib/album-printing.ts"],
+]);
+
+describe("the agent API's operation modules (#3264)", () => {
+  it("import no album write", () => {
+    const found: string[] = [];
+    for (const file of operationModules()) {
+      for (const { name, from } of importedBindings(file)) {
+        if (ALBUM_WRITES_ABSENT.has(name)) found.push(`${path.relative(ROOT, file)} imports \`${name}\` from "${from}"`);
+      }
+    }
+    assert.deepEqual(found, [], "albums are read by the agent and written on the screen alone (#3264)");
+  });
+
+  it("names only real exports", () => {
+    for (const [name, module] of ALBUM_WRITES_ABSENT) {
+      assert.match(
+        readFileSync(path.join(ROOT, module), "utf8"),
+        new RegExp(`export async function ${name}\\(`),
+        `\`${name}\` is not an export of ${module} any more`
+      );
+    }
+  });
+});
+
+/**
  * **The one catalogue delete the agent may make is clearing a price, and it is the grid's** (#1540).
  * The collector allowed an assistant to clear a catalogue price as clearing a cell of the variant
  * price grid does, and nothing else: so the price writes are `setVariantCatalogPrice` — the grid's

@@ -4732,3 +4732,47 @@ asking for `scope` costs the agent one call.
 **Why the vocabulary gained the sets.** A goal names its set by name in `certificateRequirements`;
 without a list of the sets an agent could neither pick one for a new goal nor find one to edit.
 
+
+## The albums, read (#3264)
+
+The last piece of *Albums by goal* (#3261 album from a goal, #3262 chapters by area, #3263 the goal
+page's card). Until here the agent API knew albums only as names on a checklist (`list_checklists`
+→ `albums`) and as a way to narrow the translation gaps.
+
+**Reads only.** The backlog manager wrote the issue so, and no owner decision opens an album write
+to an assistant. The reason is the one ADR-0045 gives for the model: an album is a printed object,
+and every write — making one, linking it, gathering, a change to its chapters — moves pages that
+may be on paper. They are refused by absence, pinned by name (`ALBUM_WRITES_ABSENT`), so a later
+operation cannot reach one by another name without the test saying so.
+
+**Why every figure goes through a screen's own function, at the price of a plan per album.** The
+issue's *Done when* is "the figures agree with the album screen". The goal page's card (#3263) has a
+batched read for what waits and what is outside the goal, but it is per goal and knows nothing of an
+album with no goal, and no batch can count sheets: a live sheet is a derivation (ADR-0045 §3). So
+`list_albums` calls, per album on the page, the read behind each figure — `getAlbumGathering`,
+`getAlbumChapters`, `getAlbumSheetCounts` — and agreement holds by construction rather than by a
+second query written to match. The plans run one after another: a page of twenty-five planned at
+once would be twenty-five of the heaviest read the app has racing for the same connections, for an
+answer nobody is watching a spinner for.
+
+**Why `getAlbumSheetCounts` moved out of the goal card's read.** The card counted sheets inline. Two
+callers counting the same thing is where *38 · 31 printed* would start to differ between the goal's
+page and the assistant; one function now answers both.
+
+**Why the source is flat and exclusive.** `source` says which of the two an album is, and the row
+then carries that source's fields only. An album on a goal still stands on an area (the name
+suggestion; its one chapter while undivided), and stating `area` on it would read as *gathers from
+this area* — which is exactly what it no longer does. Where the area matters it is in `chapters`.
+
+**Why `outsideGoal: 0` is stated and `entriesInNoChapter: 0` is not.** *Nothing is outside the
+goal* is the answer to the question an assistant is asked about a goal album, on every such album;
+*in no chapter* is an exception most albums never have, and a key at nought on every row would be
+bytes saying what its absence says (`compact`'s rule, read the way #348 reads `copies: 0`).
+
+**Why `albums` on a goal is absent rather than empty.** The vocabulary is paid for on every later
+turn (#708), and most goals of most collections have no album. `formats` on a goal already works
+this way: absent is *any format*.
+
+**Why `include_specialised`.** Every read that counts checklists takes it (#1617). Here it is the
+Entries tab's per-browser switch, which only an album with no goal reads (#3261) — an album on a
+goal gathers by kinds it stores, and two callers must get the same count for it.
