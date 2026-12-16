@@ -17,7 +17,7 @@ import { addTokenUsage, NO_TOKENS, type AiTokenUsage } from "./models";
 // start rather than twice.
 
 /** The purposes a batch may carry — what the `ai_batch` check allows. */
-export type AiBatchPurpose = "catalogue" | "compare";
+export type AiBatchPurpose = "catalogue" | "compare" | "suggest_batch";
 
 /** One request of a batch: an id of the caller's (`^[a-zA-Z0-9_-]{1,64}$`) and the request itself. */
 export interface AiBatchRequest {
@@ -27,7 +27,7 @@ export interface AiBatchRequest {
 
 /** One request's result as a handler is given it. */
 export type AiBatchResult =
-  | { ok: true; customId: string; message: Anthropic.Message }
+  | { ok: true; customId: string; message: Anthropic.Message; usage: AiTokenUsage; costMicroUsd: number }
   | { ok: false; customId: string; error: string };
 
 /** A batch row, as a handler is given it. */
@@ -44,6 +44,9 @@ export interface AiBatchRow {
  * handler can load what it needs (the colour dictionary) once.
  */
 export interface AiBatchHandler {
+  /** The handler writes the ledger itself, from each result's own usage and cost — a tile read
+   *  carried across rounds (#3271) writes one row per tile when it ends — so the batch writes none. */
+  ownLedger?: boolean;
   begin(
     tx: DbTransaction,
     batch: AiBatchRow
@@ -135,8 +138,9 @@ export async function pollAiBatches(
           const message = item.result.message;
           const used = tokenUsageOf(message.usage);
           usage = addTokenUsage(usage, used);
-          cost += batchCostMicroUsd(message.model ?? row.model, used);
-          results.push({ ok: true, customId: item.custom_id, message });
+          const spent = batchCostMicroUsd(message.model ?? row.model, used);
+          cost += spent;
+          results.push({ ok: true, customId: item.custom_id, message, usage: used, costMicroUsd: spent });
         } else {
           results.push({ ok: false, customId: item.custom_id, error: errorText(item.result) });
         }
@@ -146,7 +150,7 @@ export async function pollAiBatches(
         async (tx) => {
           const take = await handler.begin(tx, row);
           for (const result of results) await take(result);
-          if (succeeded > 0) {
+          if (succeeded > 0 && !handler.ownLedger) {
             await tx.aiUsage.create({
               data: {
                 collectionId: row.collectionId,

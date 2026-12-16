@@ -3,9 +3,13 @@ import { prisma } from "../db";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./access";
 import { BATCH_POLL_INTERVAL_MS, pollAiBatches } from "./batches";
 import { CATALOGUE_BATCH_HANDLER } from "./catalogue-fill";
+import { TILE_BATCH_HANDLER, advanceBatchReads } from "./batch-reads";
 import { clearReadProgress, setReadProgress } from "./progress";
 import { ASKED_PRIORITY, setAiSuggestionKick } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
+import { applySuggestion } from "./apply-suggestion";
+
+export { applySuggestion };
 import {
   ESCALATION_MODEL,
   ESCALATION_PROGRESS_TEXT,
@@ -13,7 +17,6 @@ import {
   RETRY_AFTER_MS,
   shouldEscalate,
   type AiBlockedReason,
-  type AiShortlistRow,
 } from "./shortlist-rules";
 
 /**
@@ -93,61 +96,6 @@ export async function claimNextSuggestion(
     });
     if (won.count === 1) return { ...next, attempts: next.attempts + 1 };
   }
-}
-
-/** Put the read's answer on the tile: its AI rows replaced, the collector's own rows and the stamps
- *  they ruled out left alone. One transaction, re-checking the tile is still open. */
-export async function applySuggestion(
-  tileId: string,
-  input: { model: string; costMicroUsd: number; rows: AiShortlistRow[]; readout: string },
-  now = new Date()
-): Promise<"done" | "nothing" | "skipped"> {
-  return prisma.$transaction(async (tx) => {
-    const tile = await tx.scanTile.findUnique({ where: { id: tileId }, select: { state: true } });
-    if (!tile || tile.state !== "unidentified") {
-      await tx.scanTileSuggestion.updateMany({
-        where: { tileId },
-        data: { status: "skipped", finishedAt: now, model: input.model, costMicroUsd: input.costMicroUsd },
-      });
-      return "skipped";
-    }
-    const [ruledOut, manual] = await Promise.all([
-      tx.scanTileRuledOut.findMany({ where: { tileId }, select: { stampId: true } }),
-      tx.scanTileCandidate.findMany({ where: { tileId, source: "manual" }, select: { stampId: true } }),
-    ]);
-    const skip = new Set([...ruledOut, ...manual].map((r) => r.stampId));
-    await tx.scanTileCandidate.deleteMany({ where: { tileId, source: "ai" } });
-    const rows = input.rows.filter((r) => !skip.has(r.stampId));
-    if (rows.length > 0) {
-      await tx.scanTileCandidate.createMany({
-        data: rows.map((r) => ({
-          tileId,
-          stampId: r.stampId,
-          source: "ai",
-          rank: r.rank,
-          likelihood: r.likelihood,
-          reason: r.reason || null,
-        })),
-        skipDuplicates: true,
-      });
-    }
-    const status = input.rows.length > 0 ? "done" : "nothing";
-    await tx.scanTileSuggestion.update({
-      where: { tileId },
-      data: {
-        status,
-        blockedReason: null,
-        error: null,
-        notBefore: null,
-        finishedAt: now,
-        model: input.model,
-        costMicroUsd: input.costMicroUsd,
-        readout: input.readout || null,
-        suggestedStampIds: input.rows.map((r) => r.stampId),
-      },
-    });
-    return status;
-  });
 }
 
 async function finish(
@@ -405,7 +353,10 @@ async function poll(): Promise<void> {
   if (!s.pollingBatches && Date.now() - (s.lastBatchPollAt ?? 0) >= BATCH_POLL_INTERVAL_MS) {
     s.lastBatchPollAt = Date.now();
     s.pollingBatches = true;
-    void pollAiBatches({ catalogue: CATALOGUE_BATCH_HANDLER })
+    // Tile reads carried across batch rounds (#3271): collected like any batch, then taken a turn
+    // further and their next round sent.
+    void pollAiBatches({ catalogue: CATALOGUE_BATCH_HANDLER, compare: TILE_BATCH_HANDLER, suggest_batch: TILE_BATCH_HANDLER })
+      .then(() => advanceBatchReads())
       .catch((err) => console.error("[ai-suggestions] collecting batches failed", err))
       .finally(() => {
         s.pollingBatches = false;

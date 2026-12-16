@@ -26,7 +26,7 @@ const tile = (aiStatus: AiSuggestionStatus | null, over: Partial<StripTileAi> = 
 describe("the card's chip", () => {
   it("says how many of the card's tiles are suggested, counting none-fits as suggested", () => {
     const sum = batchAiSummary([tile("done"), tile("done"), tile("nothing")]);
-    assert.deepEqual(sum, { total: 3, suggested: 3, reading: 0, paused: 0, waiting: 0, started: true });
+    assert.deepEqual(sum, { total: 3, suggested: 3, reading: 0, batched: 0, paused: 0, waiting: 0, started: true });
     assert.equal(batchAiChipText(sum), "3 of 3 suggested");
   });
 
@@ -51,7 +51,7 @@ describe("the card's chip", () => {
 
   it("counts a waiting tile with no read in the total, and says when the card is paused", () => {
     const sum = batchAiSummary([tile("done"), tile(null), tile("paused"), tile("failed"), tile("skipped")]);
-    assert.deepEqual(sum, { total: 5, suggested: 1, reading: 0, paused: 1, waiting: 4, started: true });
+    assert.deepEqual(sum, { total: 5, suggested: 1, reading: 0, batched: 0, paused: 1, waiting: 4, started: true });
     assert.equal(batchAiChipText(sum), "1 of 5 suggested · paused");
   });
 

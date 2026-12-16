@@ -5,7 +5,7 @@
 Accepted, implemented in #3180 (settings, key, limit, ledger); #3181 (the tile shortlist) and #3182
 (card counts, hit rate) build on it. Decided by the owner on 2026-12-13 after the assistant pilot of
 #3158. It adds **one runtime dependency** (`@anthropic-ai/sdk`), **two tables** and one migration that
-touches nothing existing. Amended by #3268 (§9), #3269 (§10), #3266 (§11), #3265 (§12), #3267 (§13) and #3270 (§14).
+touches nothing existing. Amended by #3268 (§9), #3269 (§10), #3266 (§11), #3265 (§12), #3267 (§13), #3270 (§14) and #3271 (§15).
 
 ## Context
 
@@ -94,6 +94,10 @@ holdings the phone shows beside the answer are read on the instance and never se
 A **certificate read** (§14, #3270) sends the certificate's photo (scaled to 1600 px) or PDF that the
 collector picked, and the names and abbreviations of the collection's certificate kinds. Nothing of
 the copy, its stamp, its value or its owner. The file is read once and not kept.
+
+A **batched tile read** (§15, #3271) — a blind comparison or a no-hurry suggestion — sends exactly
+what a live tile read sends, a round at a time. A comparison sends less: no ruled-out stamps, and
+nothing of the identification it is scored against.
 
 **Buyers (#3269; owner, 2026-12-15).** "Never anything about buyers" now reads: **buyer message text
 only, on the collector's press, no names or addresses**. Translating a buyer's message or drafting a
@@ -299,7 +303,7 @@ says a batch has ended, each result goes to the purpose's handler by its `custom
 proposals, the ledger row and the batch's `collected` status are written in one transaction, so a
 restart collects a batch again rather than twice. A batch is collected with the key whatever the
 switch says (its cost is already incurred); without a working key it waits, and says so. The blind
-model comparison (#3271) is its next purpose.
+model comparison and no-hurry suggestions (§15, #3271) are its next purposes.
 
 ### 13. "What stamp is this?" on the phone — a loose read (#3267; owner, 2026-12-15)
 
@@ -340,6 +344,47 @@ switch, key and monthly limit. The dialog lists each field beside the copy's val
 differ, and **only Accept writes** — the ticked fields, through the ordinary copy update, which checks
 the status belongs to the collection and the date and verdict again. Cancel writes nothing. Keeping
 the certificate file with the copy was not decided, so the file is not stored.
+
+### 15. Tile reads through the Batch API: Compare on my tiles, and no hurry (#3271; owner, 2026-12-15)
+
+Two uses of the tile read (§7) at the batch's half price, for work nobody is waiting on:
+
+- **Compare on my tiles** (Settings → AI suggestions): a model (Haiku 5.5 or Sonnet 5.5) re-reads up
+  to 500 identified tiles (default 100, newest first; consumed, with a copy and a front picture —
+  the picture is read off the copy it became). The read is **blind**: the same prompt, tools and
+  limits as a live read, with no ruled-out stamps (what the collector ruled out speaks of the answer)
+  and nothing of the identification. Each answer is scored against the copy's stamp — or its pieces —
+  with `readOutcome`, so a picked variant counts for its umbrella as in §8. The run shows hit rate
+  (first right, on the list), reads with no answer apart, cost per 1000 tiles and the time from start
+  to the last answer, beside the live hit rate of the last 90 days per model. **Nothing is written
+  to the tiles**, and the live model is not changed (owner, in #3271). One run at a time; it can be
+  stopped, and what was back stays scored.
+- **Suggest for waiting tiles (no hurry)** (a card's ⋮): the tiles the live entry would send go
+  through the batch instead. Each tile's read says `batched` until its answer arrives, and the answer
+  is put on the tile by the same `applySuggestion` as a live read. A tile identified, set aside or
+  asked about again meanwhile is left as the collector left it: the batch's answer is dropped (its
+  cost still goes on the ledger). A no-hurry read keeps the collector's ✕ as a live read does.
+
+A tile read is a tool loop and a batch answers one request, so **each batch round is one turn**. The
+round's answers are collected by `TILE_BATCH_HANDLER` (inside `pollAiBatches`' transaction, kept on
+the read); `advanceBatchReads` then takes each read a turn further — its tools answered in-process,
+in the same order of checks as a live read (refusal, cut short, answer, turns, cost cap) — and sends
+the next round, a batch per collection, purpose and model, at most 100 requests each. Between rounds
+the read's conversation is kept in `ai_batch_read.conversation` with **every picture replaced by a
+reference** to the tile or stamp it came from, read again when the next round is sent; a picture
+deleted meanwhile becomes a line saying so. Picture bytes are never stored.
+
+**Ledger.** One row per read when it ends, for all its rounds: `purpose = "compare"` (with no
+`outcome`, so a comparison never enters the live hit rate or the month's tile count) or
+`purpose = "suggest_batch"` (scored on identification like `suggest`, counted as a tile). Both count
+against the monthly limit, which is checked **before** a run or a card is sent against its estimate —
+each tile at the dearer of the collection's typical live read of that model and the list figure,
+halved, plus a quarter — and before every later round (a blocked round waits and says why). The
+estimate is shown before a comparison starts and in the card menu's hint.
+
+Kept: `ai_compare_run` (model, tile count, estimate, status) and `ai_batch_read` (one per tile and
+use: its turn, conversation, last answer, tokens, cost, shortlist, outcome), both additive and deleted
+with the collection; a read goes with its tile.
 
 ## Consequences
 

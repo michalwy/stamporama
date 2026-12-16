@@ -19,6 +19,13 @@ import {
   startCatalogueFill,
 } from "@/lib/ai-suggestions/catalogue-fill";
 import {
+  type CompareStatus,
+  cancelCompareRun,
+  getCompareStatus,
+  startCompareRun,
+  startNoHurrySuggestions,
+} from "@/lib/ai-suggestions/batch-reads";
+import {
   type AiSuggestionStatus,
   checkAiApiKey,
   getAiSuggestionStatus,
@@ -218,5 +225,72 @@ export async function acceptCertificateReadAction(
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to save the certificate.");
+  }
+}
+
+// ── Compare on my tiles, and no-hurry suggestions (#3271; ADR-0089 §15) ───────────────────────────
+
+export type CompareActionState =
+  | { status: "success"; compare: CompareStatus; notice?: string }
+  | { status: "error"; message: string; compare?: CompareStatus };
+
+export async function getCompareStatusAction(collectionId: string): Promise<CompareActionState> {
+  const session = await getSession();
+  try {
+    return { status: "success", compare: await getCompareStatus(session.user.id, collectionId) };
+  } catch (err) {
+    return failure(err, "Failed to load the comparisons.");
+  }
+}
+
+/** Start a blind comparison. Refuses — and sends nothing — when the switch, the key or the month's
+ *  limit says no, or one is running already. Writes nothing to any tile. */
+export async function startCompareRunAction(collectionId: string, model: string, tiles: number): Promise<CompareActionState> {
+  const session = await getSession();
+  try {
+    const started = await startCompareRun(session.user.id, collectionId, { model, tiles });
+    const compare = await getCompareStatus(session.user.id, collectionId);
+    return started.ok
+      ? {
+          status: "success",
+          compare,
+          notice: `Comparing on ${started.tiles} ${started.tiles === 1 ? "tile" : "tiles"}. The figures come in within a day.`,
+        }
+      : { status: "error", message: started.message, compare };
+  } catch (err) {
+    return failure(err, "Failed to start the comparison.");
+  }
+}
+
+export async function cancelCompareRunAction(collectionId: string, runId: string): Promise<CompareActionState> {
+  const session = await getSession();
+  try {
+    await cancelCompareRun(session.user.id, collectionId, runId);
+    return {
+      status: "success",
+      compare: await getCompareStatus(session.user.id, collectionId),
+      notice: "Stopped. The tiles already read stay scored.",
+    };
+  } catch (err) {
+    return failure(err, "Failed to stop the comparison.");
+  }
+}
+
+/** Card menu → Suggest for waiting tiles (no hurry): the tiles go through the batch at half price. */
+export async function startNoHurrySuggestionsAction(
+  collectionId: string,
+  tileIds: string[]
+): Promise<{ status: "success"; message: string } | { status: "error"; message: string }> {
+  const session = await getSession();
+  try {
+    const started = await startNoHurrySuggestions(session.user.id, collectionId, tileIds);
+    return started.ok
+      ? {
+          status: "success",
+          message: `${started.tiles} ${started.tiles === 1 ? "tile" : "tiles"} sent at half price. Suggestions arrive within a day.`,
+        }
+      : { status: "error", message: started.message };
+  } catch (err) {
+    return failure(err, "Failed to send the tiles.");
   }
 }

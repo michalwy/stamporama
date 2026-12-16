@@ -32,7 +32,9 @@ export type AiUsagePurpose =
   | "catalogue"
   | "phone"
   | "certificate"
-  | "compare";
+  | "compare"
+  /** A card's waiting tile read "no hurry", through the Batch API (#3271). */
+  | "suggest_batch";
 
 export type AiAccess =
   | {

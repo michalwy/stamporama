@@ -151,7 +151,13 @@ export interface ReadState {
   ruledOut: ReadonlySet<string>;
   /** Stamps whose pictures were already sent, against the per-tile cap. */
   viewed: Set<string>;
+  /** Where each picture sent came from, by its base64 data (#3271): a batched read keeps its
+   *  conversation between rounds with the pictures by reference and reads them again for the next. */
+  pictureSources?: Map<string, TilePictureSource>;
 }
+
+/** Where a picture in a read's conversation came from: the tile's front, or a stamp's catalogue photo. */
+export type TilePictureSource = { tile: string } | { stamp: string };
 
 async function runSearch(state: ReadState, input: Record<string, unknown>): Promise<Anthropic.ToolResultBlockParam["content"]> {
   const params: Record<string, string | number> = { limit: AI_SEARCH_ROWS };
@@ -322,6 +328,8 @@ async function picturesOf(
     }
     const picture = answer.pictures[next++];
     if (!picture) return;
+    const stampId = shown[i]?.stampId;
+    if (stampId) state.pictureSources?.set(picture.data, { stamp: stampId });
     content.push({ type: "text", text: picture.label ?? ref });
     content.push({
       type: "image",
@@ -376,6 +384,159 @@ export function runTool(state: ReadState, use: Anthropic.ToolUseBlock): Promise<
   }
 }
 
+/** One tile read set up: what its requests share, and the conversation so far. */
+export interface TileReadSetup {
+  state: ReadState;
+  system: Anthropic.TextBlockParam[];
+  tools: Anthropic.Tool[];
+  messages: Anthropic.MessageParam[];
+}
+
+/** The tile's front picture, as the read sends it, with the cut's size when it was measured. */
+export async function tilePicture(
+  context: OperationContext,
+  tileId: string
+): Promise<{ picture: { mimeType: string; data: string }; boxMm: { width: number; height: number } | null }> {
+  const tileAnswer = await getScanTileImageOperation.handler(context, {
+    tile_id: tileId,
+    side: "front",
+    max_edge: AI_TILE_EDGE,
+  });
+  if (!(tileAnswer instanceof ImageAnswer) || tileAnswer.pictures.length === 0) {
+    throw new Error("The tile has no front picture.");
+  }
+  return {
+    picture: tileAnswer.pictures[0],
+    boxMm: (tileAnswer.caption.boxMm ?? null) as { width: number; height: number } | null,
+  };
+}
+
+/** A stamp's catalogue picture at the size a read shows it, for a batched read's next round. */
+export async function stampPicture(context: OperationContext, stampId: string): Promise<{ mimeType: string; data: string } | null> {
+  try {
+    const answer = await getStampImagesOperation.handler(context, { stamps: [stampId], max_edge: AI_STAMP_EDGE });
+    return answer instanceof ImageAnswer && answer.pictures[0] ? answer.pictures[0] : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The instructions and tools every request of a read carries, the same for every tile. */
+export function tileReadFrame(): Pick<TileReadSetup, "system" | "tools"> {
+  // The instructions (and the tools before them) are the same for every tile, so they end in a cache
+  // breakpoint; so do the catalogue's areas, the same for every tile of the collection (#3191), which
+  // open the first message ahead of what is this tile's own. The top-level breakpoint caches each turn
+  // of this tile's conversation for the next turn. Three of the four a request may carry.
+  return {
+    system: [{ type: "text", text: AI_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+    tools: providerTools(),
+  };
+}
+
+/** Set a read up: the catalogue's areas, the tile's picture (or a loose one) and the hint. */
+export async function openTileRead(input: {
+  context: OperationContext;
+  tileId?: string;
+  picture?: { mimeType: string; data: string };
+  ruledOut: ReadonlySet<string>;
+  hint?: string | null;
+}): Promise<TileReadSetup> {
+  const areas = await areaPaths(input.context.collectionId);
+  const state: ReadState = {
+    context: input.context,
+    areas,
+    seen: new Map(),
+    ruledOut: input.ruledOut,
+    viewed: new Set(),
+    pictureSources: new Map(),
+  };
+
+  let picture: { mimeType: string; data: string };
+  let boxMm: { width: number; height: number } | null = null;
+  if (input.picture) {
+    // A loose read (#3267): a phone photo, already scaled by the caller; no measured cut.
+    picture = input.picture;
+  } else {
+    if (!input.tileId) throw new Error("A read needs a tile or a picture.");
+    ({ picture, boxMm } = await tilePicture(input.context, input.tileId));
+    state.pictureSources!.set(picture.data, { tile: input.tileId });
+  }
+
+  // The collector's hint (#3206) after the picture, in a block of its own: quoted, it reads as what
+  // they say about the piece, and the instructions say what a hint may and may not change.
+  const hintText = tileHintText(input.hint);
+  const messages: Anthropic.MessageParam[] = [
+    {
+      role: "user",
+      content: [
+        { type: "text", text: tileAreasText(areas.map((a) => a.path)), cache_control: { type: "ephemeral" } },
+        { type: "text", text: tileIntroText({ boxMm, photo: Boolean(input.picture) }) },
+        {
+          type: "image",
+          source: { type: "base64", media_type: picture.mimeType as Anthropic.Base64ImageSource["media_type"], data: picture.data },
+        },
+        ...(hintText ? [{ type: "text" as const, text: hintText }] : []),
+      ],
+    },
+  ];
+  return { state, ...tileReadFrame(), messages };
+}
+
+/** One request of a read: the conversation so far, asked of `model`. */
+export function tileReadParams(model: string, setup: Pick<TileReadSetup, "system" | "tools" | "messages">): Anthropic.MessageCreateParamsNonStreaming {
+  return {
+    model,
+    max_tokens: MAX_TOKENS,
+    system: setup.system,
+    tools: setup.tools,
+    messages: setup.messages,
+    cache_control: { type: "ephemeral" },
+    output_config: { effort: "medium" },
+  };
+}
+
+/** What one answered turn comes to: the read's result, or the next turn's request is ready. */
+export type TileTurn = { kind: "final"; result: TileReadResult } | { kind: "next" };
+
+/**
+ * Take one answered turn: the answer checked, or every tool call answered and the reply appended,
+ * ready for the next request. `turn` counts from 1; `costMicroUsd` is what the read has cost so far,
+ * this turn included, against the per-tile cap.
+ */
+export async function takeTileTurn(
+  setup: TileReadSetup,
+  response: Anthropic.Message,
+  turn: number,
+  model: string,
+  costMicroUsd: number,
+  onTools?: (uses: Anthropic.ToolUseBlock[]) => void
+): Promise<TileTurn> {
+  const { state, messages } = setup;
+  if (response.stop_reason === "refusal") return { kind: "final", result: { kind: "no_answer", why: "refusal" } };
+  if (response.stop_reason === "max_tokens") return { kind: "final", result: { kind: "no_answer", why: "cut_short" } };
+
+  const uses = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
+  const submit = uses.find((u) => u.name === SUBMIT_TOOL.name);
+  if (submit) return { kind: "final", result: { kind: "answer", ...checkShortlist(submit.input, state.seen, state.ruledOut) } };
+  if (turn >= MAX_AI_TURNS) return { kind: "final", result: { kind: "no_answer", why: "turns" } };
+  if (costMicroUsd >= maxTileCostMicroUsd(model)) return { kind: "final", result: { kind: "no_answer", why: "cost" } };
+
+  // Every block back as it came — thinking included — and every tool call answered, the calls of
+  // one turn side by side (#3191): each is a read of the database, and none waits on another.
+  messages.push({ role: "assistant", content: response.content });
+  onTools?.(uses);
+  const answers = await Promise.all(uses.map((use) => runTool(state, use)));
+  const reply: Anthropic.ContentBlockParam[] = uses.map((use, i) => ({
+    type: "tool_result",
+    tool_use_id: use.id,
+    content: answers[i],
+  }));
+  if (uses.length === 0) reply.push({ type: "text", text: "Answer with submit_shortlist." });
+  if (turn === MAX_AI_TURNS - 1) reply.push({ type: "text", text: LAST_TURN_TEXT });
+  messages.push({ role: "user", content: reply });
+  return { kind: "next" };
+}
+
 /**
  * Read one tile. Never throws for the provider: a failed request comes back as `error`, with the
  * tokens spent before it, so the ledger is right whatever happened.
@@ -398,53 +559,7 @@ export async function readTile(input: {
     if (text) input.onProgress?.(text);
   };
   progress(READING_PICTURE_TEXT);
-  const areas = await areaPaths(input.context.collectionId);
-  const state: ReadState = { context: input.context, areas, seen: new Map(), ruledOut: input.ruledOut, viewed: new Set() };
-
-  let picture: { mimeType: string; data: string };
-  let boxMm: { width: number; height: number } | null = null;
-  if (input.picture) {
-    // A loose read (#3267): a phone photo, already scaled by the caller; no measured cut.
-    picture = input.picture;
-  } else {
-    if (!input.tileId) throw new Error("A read needs a tile or a picture.");
-    const tileAnswer = await getScanTileImageOperation.handler(input.context, {
-      tile_id: input.tileId,
-      side: "front",
-      max_edge: AI_TILE_EDGE,
-    });
-    if (!(tileAnswer instanceof ImageAnswer) || tileAnswer.pictures.length === 0) {
-      throw new Error("The tile has no front picture.");
-    }
-    picture = tileAnswer.pictures[0];
-    boxMm = (tileAnswer.caption.boxMm ?? null) as { width: number; height: number } | null;
-  }
-
-  // The instructions (and the tools before them) are the same for every tile, so they end in a cache
-  // breakpoint; so do the catalogue's areas, the same for every tile of the collection (#3191), which
-  // open the first message ahead of what is this tile's own. The top-level breakpoint caches each turn
-  // of this tile's conversation for the next turn. Three of the four a request may carry.
-  const system: Anthropic.TextBlockParam[] = [
-    { type: "text", text: AI_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-  ];
-  const tools = providerTools();
-  // The collector's hint (#3206) after the picture, in a block of its own: quoted, it reads as what
-  // they say about the piece, and the instructions say what a hint may and may not change.
-  const hintText = tileHintText(input.hint);
-  const messages: Anthropic.MessageParam[] = [
-    {
-      role: "user",
-      content: [
-        { type: "text", text: tileAreasText(areas.map((a) => a.path)), cache_control: { type: "ephemeral" } },
-        { type: "text", text: tileIntroText({ boxMm, photo: Boolean(input.picture) }) },
-        {
-          type: "image",
-          source: { type: "base64", media_type: picture.mimeType as Anthropic.Base64ImageSource["media_type"], data: picture.data },
-        },
-        ...(hintText ? [{ type: "text" as const, text: hintText }] : []),
-      ],
-    },
-  ];
+  const setup = await openTileRead(input);
 
   let usage = NO_TOKENS;
   let costMicroUsd = 0;
@@ -454,15 +569,7 @@ export async function readTile(input: {
   for (let turn = 1; turn <= MAX_AI_TURNS; turn++) {
     let response: Anthropic.Message;
     try {
-      response = await client.messages.create({
-        model,
-        max_tokens: MAX_TOKENS,
-        system,
-        tools,
-        messages,
-        cache_control: { type: "ephemeral" },
-        output_config: { effort: "medium" },
-      });
+      response = await client.messages.create(tileReadParams(model, setup));
     } catch (error) {
       return done({ kind: "error", error });
     }
@@ -471,28 +578,8 @@ export async function readTile(input: {
     usage = addTokenUsage(usage, spent);
     costMicroUsd += requestCostMicroUsd(model, spent);
 
-    if (response.stop_reason === "refusal") return done({ kind: "no_answer", why: "refusal" });
-    if (response.stop_reason === "max_tokens") return done({ kind: "no_answer", why: "cut_short" });
-
-    const uses = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
-    const submit = uses.find((u) => u.name === SUBMIT_TOOL.name);
-    if (submit) return done({ kind: "answer", ...checkShortlist(submit.input, state.seen, state.ruledOut) });
-    if (turn === MAX_AI_TURNS) break;
-    if (costMicroUsd >= maxTileCostMicroUsd(model)) return done({ kind: "no_answer", why: "cost" });
-
-    // Every block back as it came — thinking included — and every tool call answered, the calls of
-    // one turn side by side (#3191): each is a read of the database, and none waits on another.
-    messages.push({ role: "assistant", content: response.content });
-    progress(readProgressText(uses));
-    const answers = await Promise.all(uses.map((use) => runTool(state, use)));
-    const reply: Anthropic.ContentBlockParam[] = uses.map((use, i) => ({
-      type: "tool_result",
-      tool_use_id: use.id,
-      content: answers[i],
-    }));
-    if (uses.length === 0) reply.push({ type: "text", text: "Answer with submit_shortlist." });
-    if (turn === MAX_AI_TURNS - 1) reply.push({ type: "text", text: LAST_TURN_TEXT });
-    messages.push({ role: "user", content: reply });
+    const next = await takeTileTurn(setup, response, turn, model, costMicroUsd, (uses) => progress(readProgressText(uses)));
+    if (next.kind === "final") return done(next.result);
   }
   return done({ kind: "no_answer", why: "turns" });
 }
