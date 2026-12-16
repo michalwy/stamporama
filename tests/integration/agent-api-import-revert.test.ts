@@ -7,6 +7,7 @@ import { createItem } from "../../src/lib/items";
 import { resetRateLimits } from "../../src/lib/rate-limit";
 import { IMPORT_REVERTIBLE_MS } from "../../src/lib/agent-api/imports";
 import { revertImportRows } from "../../src/lib/agent-api/operations/imports";
+import { createAgentImport } from "../../src/lib/agent-imports";
 import type { AgentIssueDetail } from "../../src/lib/agent-api/collection-reads";
 import type { AgentCreatedStamp } from "../../src/lib/agent-api/operations/catalog-edits";
 import { POST } from "../../src/app/api/v1/[...path]/route";
@@ -459,23 +460,38 @@ describe("revert_import (#3111)", () => {
     assert.ok(record.revertedAt);
   });
 
-  it("refuses an import applied more than seven days ago and deletes its record; create_import sweeps such imports too", async () => {
+  it("refuses an import applied more than seven days ago and deletes its record; create_import sweeps such imports too", async (t) => {
+    // The clock moves, not the records into the past (#3244, as #3144 did for file links). The sweep
+    // in `create_import` deletes the expired imports of *every* collection, and the integration files
+    // run at once against one database, so a record backdated past its seven days is fair game for
+    // any other file's `create_import` before this case gets to it — and the revert then answers 404,
+    // not 400. So no record here is ever expired on the real clock while the case runs.
     const issue = await issueOf("Too late", numbers(), 2);
     const [a, b] = issue.createdStamps.map((stamp) => stamp.stampId);
     const late = await applied("colnect_ids", [{ stampId: a, colnectId: `${ts}71` }]);
     const swept = await applied("colnect_ids", [{ stampId: b, colnectId: `${ts}72` }]);
-    const longAgo = new Date(Date.now() - IMPORT_REVERTIBLE_MS - 60_000);
-    await prisma.agentImport.updateMany({ where: { id: { in: [late.importId, swept.importId] } }, data: { appliedAt: longAgo } });
 
+    // `late` keeps its real `appliedAt`; only `Date` is mocked, and only for the revert, which
+    // refuses — deleting its own record and nothing else — before anything is swept or minted.
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() + IMPORT_REVERTIBLE_MS + 60_000 });
     const answer = await refused(token, `/imports/${late.importId}/revert`);
+    t.mock.timers.reset();
     assert.equal(answer.status, 400);
     assert.match(answer.error.message, /more than 7 days ago/);
     assert.equal(await prisma.agentImport.count({ where: { id: late.importId } }), 0, "its record is deleted");
     assert.equal(await colnectOf(a), `${ts}71`, "nothing is put back");
     assert.equal((await refused(token, `/imports/${late.importId}/revert`)).status, 404);
 
-    // The next import made sweeps the other one, as unapplied imports are swept.
-    await ok<Created>(token, "/imports", { kind: "colnect_ids" });
+    // The next import made sweeps the other one, as unapplied imports are swept. `swept` is an hour
+    // short of its seven days, so no sweep on the real clock — this file's or another's — can take it
+    // while the case runs; the import made two hours on is the one that finds it expired. That clock
+    // is a sweep's argument and goes no further: two hours on reaches only records some test has
+    // already put about seven days back, and no file link (the route would mint one, and sweep
+    // every link expired by then).
+    const hour = 60 * 60 * 1000;
+    await prisma.agentImport.update({ where: { id: swept.importId }, data: { appliedAt: new Date(Date.now() - IMPORT_REVERTIBLE_MS + hour) } });
+    assert.equal(await prisma.agentImport.count({ where: { id: swept.importId } }), 1, "not expired yet on the real clock");
+    await createAgentImport(collectionId, "colnect_ids", new Date(Date.now() + 2 * hour));
     assert.equal(await prisma.agentImport.count({ where: { id: swept.importId } }), 0);
   });
 
