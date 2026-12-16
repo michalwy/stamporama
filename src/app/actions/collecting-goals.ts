@@ -39,6 +39,12 @@ import {
   type StackGoalBest,
 } from "@/lib/collecting-goal-worklists";
 import { getAuctionSaleLineGoals, getTradeReceiveLineGoals } from "@/lib/collecting-goal-line-reads";
+import {
+  getGoalAlbums,
+  getGoalAlbumSheets,
+  type GoalAlbums,
+  type GoalAlbumSheets,
+} from "@/lib/goal-albums";
 import { ReplacementError } from "@/lib/replacements";
 
 // Server actions for collecting goals (#3124; ADR-0087) and for the copy's *keep this one* marker.
@@ -283,6 +289,30 @@ export async function getGoalLineBoardAction(
 ): Promise<GoalLineBoardRow[] | null> {
   const session = await getSession();
   return getGoalLineBoard(session.user.id, collectionId, goalId);
+}
+
+/** The albums made from a goal, with what each is waiting for, and the goal's stamps in none of
+ *  them (#3263) — the goal page's Albums card. Null when the goal is gone. */
+export async function getGoalAlbumsAction(goalId: string): Promise<GoalAlbums | null> {
+  const session = await getSession();
+  try {
+    return await getGoalAlbums(session.user.id, goalId);
+  } catch {
+    return null;
+  }
+}
+
+/** The sheets of each of those albums (#3263), by album id — every album's own plan, so asked for
+ *  apart from the card's counts. */
+export async function getGoalAlbumSheetsAction(
+  goalId: string
+): Promise<Record<string, GoalAlbumSheets> | null> {
+  const session = await getSession();
+  try {
+    return await getGoalAlbumSheets(session.user.id, goalId);
+  } catch {
+    return null;
+  }
 }
 
 /** How many stamps one call of {@link getGoalMarksAction} reads — a page of rows and its variants. */

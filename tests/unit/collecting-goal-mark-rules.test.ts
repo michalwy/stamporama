@@ -1,12 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  appendGoalFilterParams,
   asGoalFilterStatus,
   boardCounts,
   goalFilterQuery,
+  goalListHref,
   goalMarkReading,
   matchesGoalFilter,
   readGoalFilter,
+  readGoalFilterParams,
   servingCopy,
   worstStatus,
   type MarkCopy,
@@ -218,6 +221,36 @@ describe("the board's figures and the Goal filter", () => {
   it("writes the filter as a query string, the status only when one is chosen", () => {
     assert.equal(goalFilterQuery({ goalId: "g1", status: "any" }), "goal=g1");
     assert.equal(goalFilterQuery({ goalId: "g1", status: "fine" }), "goal=g1&goalStatus=fine");
+  });
+
+  it("carries the positions in no album of the goal through the address and back (#3263)", () => {
+    assert.deepEqual(readGoalFilter("g1", null, null, "none"), {
+      goalId: "g1",
+      status: "any",
+      noAlbum: true,
+    });
+    // Anything but `none` is every position, in an album or not.
+    assert.deepEqual(readGoalFilter("g1", "missing", "row1", "some"), {
+      goalId: "g1",
+      status: "missing",
+      row: "row1",
+    });
+    assert.equal(
+      goalFilterQuery({ goalId: "g1", status: "missing", noAlbum: true }),
+      "goal=g1&goalStatus=missing&goalAlbum=none"
+    );
+    assert.equal(
+      goalListHref("/c/x/stamps", { goalId: "g1", status: "any", noAlbum: true }),
+      "/c/x/stamps?areaId=all&year=all&goal=g1&goalAlbum=none"
+    );
+    const params = new URLSearchParams("goal=g1&goalAlbum=none&areaId=a");
+    assert.deepEqual(readGoalFilterParams(params), { goalId: "g1", status: "any", noAlbum: true });
+    // Leaving the choice takes its parameter out; clearing the filter takes all four.
+    appendGoalFilterParams(params, { goalId: "g1", status: "any" });
+    assert.equal(params.toString(), "areaId=a&goal=g1");
+    params.set("goalAlbum", "none");
+    appendGoalFilterParams(params, undefined);
+    assert.equal(params.toString(), "areaId=a");
   });
 
   it("colours a mark over several goals by the status furthest from fine", () => {

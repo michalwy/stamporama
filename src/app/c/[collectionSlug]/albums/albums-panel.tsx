@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -131,11 +131,15 @@ interface AlbumsPanelProps {
   areas: CollectionAreaData[];
   /** The collection's collecting goals, as *New album* offers them (#3261). */
   goals: AlbumGoalChoice[];
+  /** A goal whose page asked for a new album (#3263, `?newAlbumGoal=`): *New album* opens at once,
+   *  with that goal chosen. */
+  newAlbumGoalId?: string;
 }
 
 type DialogState =
   | { kind: "none" }
-  | { kind: "add" }
+  /** `goalId`: the goal *New album* opens on — a goal's page sends its own (#3263). */
+  | { kind: "add"; goalId?: string }
   | { kind: "edit"; album: AlbumSummary }
   | { kind: "template"; album: AlbumSummary }
   | { kind: "link"; album: AlbumSummary; goal: { id: string; name: string } }
@@ -212,6 +216,7 @@ function AlbumForm({
   defaultLanguage,
   isPending,
   creating,
+  initialGoalId,
 }: {
   collectionId: string;
   album?: AlbumSummary;
@@ -222,6 +227,8 @@ function AlbumForm({
   isPending: boolean;
   /** A new album chooses its source and template; an existing one keeps both. */
   creating: boolean;
+  /** The goal a new album opens on; absent, the collection's first. */
+  initialGoalId?: string;
 }) {
   const areaTree = useMemo(() => (creating ? buildAreaTree(areas) : []), [creating, areas]);
   // Controlled throughout (#797). The area was the one controlled field since #788, and a suggested
@@ -231,7 +238,11 @@ function AlbumForm({
   //
   // A collection with goals starts on its first one (#3261); one with none is asked for an area, as
   // before, and *No goal* keeps that choice open beside the goals.
-  const [goalId, setGoalId] = useState(creating ? (goals[0]?.id ?? NO_GOAL) : NO_GOAL);
+  const [goalId, setGoalId] = useState(
+    creating
+      ? ((goals.find((g) => g.id === initialGoalId) ?? goals[0])?.id ?? NO_GOAL)
+      : NO_GOAL
+  );
   const [years, setYears] = useState(
     album?.goal ? (albumYearsText(album.yearFrom, album.yearTo) ?? "") : ""
   );
@@ -413,9 +424,18 @@ export function AlbumsPanel({
   templates,
   areas,
   goals,
+  newAlbumGoalId,
 }: AlbumsPanelProps) {
   const router = useRouter();
-  const [dialog, setDialog] = useState<DialogState>({ kind: "none" });
+  const pathname = usePathname();
+  const [dialog, setDialog] = useState<DialogState>(
+    newAlbumGoalId ? { kind: "add", goalId: newAlbumGoalId } : { kind: "none" }
+  );
+  // The request is answered by opening the dialog once; the address is put back plain so a reload
+  // or the browser's Back does not open it again.
+  useEffect(() => {
+    if (newAlbumGoalId) router.replace(pathname, { scroll: false });
+  }, [newAlbumGoalId, pathname, router]);
   const [actionState, setActionState] = useState<AlbumActionState>({ status: "idle" });
   const [isPending, startTransition] = useTransition();
 
@@ -622,6 +642,7 @@ export function AlbumsPanel({
                 defaultLanguage={defaultLanguage}
                 isPending={isPending}
                 creating
+                initialGoalId={dialog.goalId}
               />
             </DialogBody>
             <DialogActions

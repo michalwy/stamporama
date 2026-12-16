@@ -56,6 +56,7 @@ import {
   type ScopeStamp,
 } from "./collecting-goal-scope-rules";
 import { GOAL_SELECT, goalLadderRows, goalScope } from "./collecting-goals";
+import { goalAlbumStampIds } from "./album-goal";
 import { presetRanking } from "./condition-presets";
 import { COUNTING_CHECKLIST_MEMBER, COUNTS_TOWARDS_SERIES_STAMP } from "./issue-format-series";
 import { pickCatalogCellFor, type RawCatalogPrice } from "./catalog-price";
@@ -1802,7 +1803,8 @@ export interface GoalFilterPosition extends GoalPosition {
  * **The positions a Goal filter keeps**: the goal's positions reading the chosen status, each with
  * the counted checklists naming it — or all of them under *any*, which needs no copy read. A goal
  * collecting by format reads each row apart (#3173): the filter's `row` keeps that row's positions
- * only; without one, a stamp is kept in each row that reads the status.
+ * only; without one, a stamp is kept in each row that reads the status. `noAlbum` (#3263) keeps, of
+ * those, the positions no album made from the goal names.
  *
  * Ownership is the caller's to assert, as it is on the lists' own `where` builders: this is called
  * from inside them. A goal of another collection — or one deleted since the link was made — keeps
@@ -1819,6 +1821,19 @@ export async function goalFilterPositions(
 }
 
 async function filterPositionsOf(
+  collectionId: string,
+  goal: LoadedGoal,
+  filter: GoalFilter
+): Promise<GoalFilterPosition[]> {
+  const kept = await statusPositionsOf(collectionId, goal, filter);
+  if (!filter.noAlbum || kept.length === 0) return kept;
+  // Only the positions no album made from the goal names (#3263).
+  const inAlbum = await goalAlbumStampIds(collectionId, goal.id);
+  return kept.filter((p) => !inAlbum.has(p.stampId));
+}
+
+/** The positions reading the filter's status, in its row — before the albums are asked. */
+async function statusPositionsOf(
   collectionId: string,
   goal: LoadedGoal,
   filter: GoalFilter

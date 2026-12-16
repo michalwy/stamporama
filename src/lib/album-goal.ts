@@ -5,6 +5,7 @@ import {
   albumGathersChecklist,
   albumSourceKinds,
   goalCoversArea,
+  type AlbumGoalChecklist,
   type AlbumGoalSource,
 } from "./album-goal-rules";
 import { areaSubtreeIds } from "./areas";
@@ -16,7 +17,7 @@ import {
   type ScopeStamp,
 } from "./collecting-goal-scope-rules";
 import { GOAL_SELECT, goalScope } from "./collecting-goals";
-import { COUNTS_TOWARDS_SERIES_STAMP } from "./issue-format-series";
+import { COUNTING_CHECKLIST_MEMBER, COUNTS_TOWARDS_SERIES_STAMP } from "./issue-format-series";
 
 // Where an album's contents come from (#3261) — the Prisma side of `album-goal-rules.ts`.
 //
@@ -128,19 +129,23 @@ function sourceOf(
 }
 
 /**
- * The checklists an album on a goal gathers. Two queries: the counting memberships of the stamps in
- * the areas the goal's lines reach, of the kinds worth reading — the years, the *except* lines and
- * which kind applies to which stamp are the rules' to say (`albumGathersChecklist`) — then those
- * checklists with what orders them.
+ * The checklists naming a stamp in the areas a goal's lines reach, of the kinds asked, each with
+ * the stamps it names there — what `albumGathersChecklist` is asked about. One query: the counting
+ * memberships; the years, the *except* lines and which kind applies to which stamp are the rules'
+ * to say.
  */
-async function goalCandidates(collectionId: string, source: AlbumGoalSource): Promise<AlbumCandidate[]> {
-  const kinds = albumSourceKinds(source);
-  const areaIds = scopeAreaIds(source.scope);
-  if (kinds.length === 0 || areaIds.length === 0) return [];
+async function loadGoalChecklists(
+  collectionId: string,
+  scope: AlbumGoalSource["scope"],
+  kinds: readonly ChecklistKind[]
+): Promise<Map<string, AlbumGoalChecklist>> {
+  const checklists = new Map<string, { kind: ChecklistKind; stamps: ScopeStamp[] }>();
+  const areaIds = scopeAreaIds(scope);
+  if (kinds.length === 0 || areaIds.length === 0) return checklists;
 
   const memberships = await prisma.checklistStamp.findMany({
     where: {
-      checklist: { collectionId, kind: { in: kinds } },
+      checklist: { collectionId, kind: { in: [...kinds] } },
       stamp: {
         AND: [
           COUNTS_TOWARDS_SERIES_STAMP,
@@ -157,7 +162,6 @@ async function goalCandidates(collectionId: string, source: AlbumGoalSource): Pr
     },
   });
 
-  const checklists = new Map<string, { kind: ChecklistKind; stamps: ScopeStamp[] }>();
   for (const m of memberships) {
     let checklist = checklists.get(m.checklistId);
     if (!checklist) {
@@ -169,9 +173,26 @@ async function goalCandidates(collectionId: string, source: AlbumGoalSource): Pr
       issuedYear: m.stamp.issuedYear,
     });
   }
-  const gathered = [...checklists]
+  return checklists;
+}
+
+/** Of those checklists, the ones an album gathers under its own years and kinds. */
+function gatheredIds(
+  checklists: ReadonlyMap<string, AlbumGoalChecklist>,
+  source: AlbumGoalSource
+): string[] {
+  return [...checklists]
     .filter(([, checklist]) => albumGathersChecklist(source, checklist))
     .map(([id]) => id);
+}
+
+/**
+ * The checklists an album on a goal gathers. Two queries: the goal's checklists of the kinds worth
+ * reading (`loadGoalChecklists`), then the gathered ones with what orders them.
+ */
+async function goalCandidates(collectionId: string, source: AlbumGoalSource): Promise<AlbumCandidate[]> {
+  const checklists = await loadGoalChecklists(collectionId, source.scope, albumSourceKinds(source));
+  const gathered = gatheredIds(checklists, source);
   if (gathered.length === 0) return [];
   return prisma.checklist.findMany({
     where: { collectionId, id: { in: gathered } },
@@ -325,4 +346,92 @@ export async function getAlbumGoalChoice(
 ): Promise<AlbumGoalChoice | null> {
   const [loaded] = await loadAlbumGoals(collectionId, [goalId]);
   return loaded ? { ...loaded.goal, areaId: loaded.areaId } : null;
+}
+
+// ── The albums made from one goal (#3263) ────────────────────────────────────
+
+/** One album on a goal as the goal's page lists it. Its figures are the album's own screen's:
+ *  `waiting` is the count on *Gather new checklists (N)*, `outside` the entries marked *outside the
+ *  goal* — both by the rule that gathers. */
+export interface GoalAlbumRow {
+  id: string;
+  name: string;
+  language: string;
+  /** The album's own years inside the goal; both null is every year of the goal. */
+  yearFrom: number | null;
+  yearTo: number | null;
+  entries: number;
+  waiting: number;
+  outside: number;
+}
+
+/**
+ * **The albums made from a goal**, volumes in the order of their years, each with what it holds and
+ * what it is waiting for. Null when the goal is not the collection's.
+ *
+ * **Five queries whatever the number of albums**: the goal and the area tree, its albums, their
+ * entries, and the goal's checklists read once for every kind any of the albums counts — each
+ * album's years and kinds are then applied in memory by `albumGathersChecklist`, the rule its own
+ * screen gathers by, so a figure here is the figure there.
+ */
+export async function readGoalAlbumRows(
+  collectionId: string,
+  goalId: string
+): Promise<GoalAlbumRow[] | null> {
+  const [loaded] = await loadAlbumGoals(collectionId, [goalId]);
+  if (!loaded) return null;
+  const albums = await prisma.album.findMany({
+    where: { collectionId, goalId },
+    orderBy: [{ yearFrom: { sort: "asc", nulls: "first" } }, { yearTo: "asc" }, { name: "asc" }],
+    select: { id: true, name: true, language: true, ...ALBUM_SOURCE_SELECT },
+  });
+  if (albums.length === 0) return [];
+
+  const sources = new Map(albums.map((album) => [album.id, sourceOf(loaded.scope, album)]));
+  const kinds = new Set([...sources.values()].flatMap(albumSourceKinds));
+  const [entries, checklists] = await Promise.all([
+    prisma.albumEntry.findMany({
+      where: { albumId: { in: albums.map((album) => album.id) } },
+      select: { albumId: true, checklistId: true },
+    }),
+    loadGoalChecklists(collectionId, loaded.scope, [...kinds]),
+  ]);
+  const heldBy = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    const held = heldBy.get(entry.albumId);
+    if (held) held.add(entry.checklistId);
+    else heldBy.set(entry.albumId, new Set([entry.checklistId]));
+  }
+
+  return albums.map((album) => {
+    const held = heldBy.get(album.id) ?? new Set<string>();
+    const gathered = new Set(gatheredIds(checklists, sources.get(album.id)!));
+    return {
+      id: album.id,
+      name: album.name,
+      language: album.language,
+      yearFrom: album.yearFrom,
+      yearTo: album.yearTo,
+      entries: held.size,
+      waiting: [...gathered].filter((id) => !held.has(id)).length,
+      outside: [...held].filter((id) => !gathered.has(id)).length,
+    };
+  });
+}
+
+/**
+ * The stamps **some album made from the goal names** (#3263): the counting members of the
+ * checklists those albums hold as entries. A position of the goal outside this set is in no album
+ * of it — the gap between two volumes. One query.
+ */
+export async function goalAlbumStampIds(collectionId: string, goalId: string): Promise<Set<string>> {
+  const rows = await prisma.checklistStamp.findMany({
+    where: {
+      checklist: { collectionId, albumEntries: { some: { album: { collectionId, goalId } } } },
+      ...COUNTING_CHECKLIST_MEMBER,
+    },
+    select: { stampId: true },
+    distinct: ["stampId"],
+  });
+  return new Set(rows.map((row) => row.stampId));
 }

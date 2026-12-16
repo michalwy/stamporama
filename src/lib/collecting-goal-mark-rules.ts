@@ -27,6 +27,9 @@ export interface GoalFilter {
   /** One of the goal's format rows (#3173): the positions of that row only. Absent is every row —
    *  and the only reading of a goal of *Any format*. */
   row?: string;
+  /** Only the positions **no album made from the goal names** (#3263) — the gap between its
+   *  volumes. Absent is every position, in an album or not. */
+  noAlbum?: true;
 }
 
 /** The URL parameters the lists carry the filter in — beside `areaId` and `year`, and like them
@@ -34,6 +37,9 @@ export interface GoalFilter {
 export const GOAL_PARAM = "goal";
 export const GOAL_STATUS_PARAM = "goalStatus";
 export const GOAL_FORMAT_PARAM = "goalFormat";
+/** `goalAlbum=none`: the goal's positions in no album made from it (#3263). */
+export const GOAL_ALBUM_PARAM = "goalAlbum";
+export const GOAL_ALBUM_NONE = "none";
 
 export const GOAL_FILTER_STATUSES: readonly GoalFilterStatus[] = [
   "any",
@@ -59,15 +65,27 @@ export function asGoalFilterStatus(value: string | null | undefined): GoalFilter
 export function readGoalFilter(
   goalId: string | null | undefined,
   status?: string | null,
-  row?: string | null
+  row?: string | null,
+  album?: string | null
 ): GoalFilter | undefined {
   if (!goalId) return undefined;
-  return { goalId, status: asGoalFilterStatus(status), ...(row ? { row } : {}) };
+  return {
+    goalId,
+    status: asGoalFilterStatus(status),
+    ...(row ? { row } : {}),
+    ...(album === GOAL_ALBUM_NONE ? { noAlbum: true as const } : {}),
+  };
 }
 
-/** {@link readGoalFilter} over a request's parameters: `goal`, `goalStatus` and `goalFormat`. */
+/** {@link readGoalFilter} over a request's parameters: `goal`, `goalStatus`, `goalFormat` and
+ *  `goalAlbum`. */
 export function readGoalFilterParams(params: { get(name: string): string | null }): GoalFilter | undefined {
-  return readGoalFilter(params.get(GOAL_PARAM), params.get(GOAL_STATUS_PARAM), params.get(GOAL_FORMAT_PARAM));
+  return readGoalFilter(
+    params.get(GOAL_PARAM),
+    params.get(GOAL_STATUS_PARAM),
+    params.get(GOAL_FORMAT_PARAM),
+    params.get(GOAL_ALBUM_PARAM)
+  );
 }
 
 /** Whether a position reading `status` is one the filter keeps. */
@@ -76,15 +94,18 @@ export function matchesGoalFilter(filter: GoalFilterStatus, status: PositionStat
 }
 
 /** Writes the filter onto `params` — `goal=…`, for a status `goalStatus=…`, for a format row
- *  `goalFormat=…` — or clears them all when there is none. The inverse of {@link readGoalFilter}. */
+ *  `goalFormat=…`, for the positions in no album `goalAlbum=none` — or clears them all when there
+ *  is none. The inverse of {@link readGoalFilter}. */
 export function appendGoalFilterParams(params: URLSearchParams, filter: GoalFilter | undefined): void {
   params.delete(GOAL_PARAM);
   params.delete(GOAL_STATUS_PARAM);
   params.delete(GOAL_FORMAT_PARAM);
+  params.delete(GOAL_ALBUM_PARAM);
   if (!filter) return;
   params.set(GOAL_PARAM, filter.goalId);
   if (filter.status !== "any") params.set(GOAL_STATUS_PARAM, filter.status);
   if (filter.row) params.set(GOAL_FORMAT_PARAM, filter.row);
+  if (filter.noAlbum) params.set(GOAL_ALBUM_PARAM, GOAL_ALBUM_NONE);
 }
 
 /** The query string of a list narrowed to a goal: `goal=…` and, for a status, `goalStatus=…`. */

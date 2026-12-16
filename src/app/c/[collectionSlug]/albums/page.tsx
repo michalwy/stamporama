@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/collections";
 import { getAlbumGoalChoices, getAlbums } from "@/lib/albums";
+import { NEW_ALBUM_GOAL_PARAM } from "@/lib/album-goal-rules";
 import { getAlbumTemplates } from "@/lib/album-templates";
 import { getCollectionAreas } from "@/lib/areas";
 import { AlbumsPanel } from "./albums-panel";
@@ -13,10 +14,14 @@ export const metadata = { title: "Albums" };
 
 interface AlbumsPageProps {
   params: Promise<{ collectionSlug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-export default async function AlbumsPage({ params }: AlbumsPageProps) {
+export default async function AlbumsPage({ params, searchParams }: AlbumsPageProps) {
   const { collectionSlug } = await params;
+  // A goal's page asking for a new album of that goal (#3263).
+  const asked = (await searchParams)[NEW_ALBUM_GOAL_PARAM];
+  const newAlbumGoalId = typeof asked === "string" ? asked : undefined;
 
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect(await signInPath());
@@ -67,6 +72,8 @@ export default async function AlbumsPage({ params }: AlbumsPageProps) {
         templates={templates}
         areas={areas}
         goals={goals}
+        // Only a goal of this collection opens the dialog; anything else is an ordinary visit.
+        newAlbumGoalId={goals.some((goal) => goal.id === newAlbumGoalId) ? newAlbumGoalId : undefined}
       />
     </Screen>
   );

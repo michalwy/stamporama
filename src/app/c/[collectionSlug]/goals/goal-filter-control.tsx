@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   appendGoalFilterParams,
   asGoalFilterStatus,
+  GOAL_ALBUM_PARAM,
   GOAL_FILTER_STATUSES,
   GOAL_FILTER_STATUS_LABEL,
   GOAL_FORMAT_PARAM,
@@ -25,7 +26,11 @@ import { useCollectionFormats } from "@/app/c/[collectionSlug]/shared/use-displa
  * A goal collecting by format in two or more rows (#3173) adds a third choice: one format row, or
  * every row — a stamp kept in any row reading the status.
  *
- * It lives **in the address** (`goal`, `goalStatus`, `goalFormat`), beside the rail's area and year, and like
+ * Opened from the goal page's Albums card (#3263) the list is narrowed further, to the positions
+ * **no album made from the goal names**; that choice is shown only while it is in force, with the
+ * way out of it beside it.
+ *
+ * It lives **in the address** (`goal`, `goalStatus`, `goalFormat`, `goalAlbum`), beside the rail's area and year, and like
  * them it is not part of a saved filter preset (#2535). Unlike them it is **not remembered** from
  * one list to the next: a goal is asked about on purpose — from a figure of the board, from a goal
  * mark, or here — and a list that kept narrowing to a goal chosen yesterday would hide rows with
@@ -47,6 +52,7 @@ export function useGoalFilter(collectionId: string): {
   const goalId = searchParams.get(GOAL_PARAM);
   const status = asGoalFilterStatus(searchParams.get(GOAL_STATUS_PARAM));
   const rowParam = searchParams.get(GOAL_FORMAT_PARAM);
+  const album = searchParams.get(GOAL_ALBUM_PARAM);
   // A goal deleted since the link was made narrows nothing — once the goals are known.
   const found = goals?.find((g) => g.id === goalId);
   const known = !goals || !!found;
@@ -54,8 +60,8 @@ export function useGoalFilter(collectionId: string): {
   const row = rowParam && (!found || (found.formats ?? []).some((r) => r.id === rowParam)) ? rowParam : null;
   // One object per goal, status and row, so the lists' query keys do not change on every render.
   const goal = useMemo(
-    () => (known ? readGoalFilter(goalId, status, row) : undefined),
-    [goalId, status, row, known]
+    () => (known ? readGoalFilter(goalId, status, row, album) : undefined),
+    [goalId, status, row, album, known]
   );
 
   const setGoal = (next: GoalFilter | undefined) => {
@@ -141,11 +147,7 @@ export function GoalFilterControl({
           aria-label="Status in the goal"
           value={goal.status}
           onChange={(e) =>
-            setGoal({
-              goalId: goal.goalId,
-              status: asGoalFilterStatus(e.target.value),
-              ...(goal.row ? { row: goal.row } : {}),
-            })
+            setGoal({ ...goal, status: asGoalFilterStatus(e.target.value) })
           }
           style={SELECT}
         >
@@ -165,6 +167,7 @@ export function GoalFilterControl({
               goalId: goal.goalId,
               status: goal.status,
               ...(e.target.value ? { row: e.target.value } : {}),
+              ...(goal.noAlbum ? { noAlbum: true as const } : {}),
             })
           }
           style={SELECT}
@@ -175,6 +178,23 @@ export function GoalFilterControl({
               {formatRowName(r, formatName)}
             </option>
           ))}
+        </select>
+      )}
+      {goal?.noAlbum && (
+        // In force only when the list was opened from the goal page's Albums card (#3263); the
+        // other choice is the way out, after which the select is gone.
+        <select
+          aria-label="Albums of the goal"
+          value="none"
+          onChange={(e) => {
+            if (e.target.value === "any") {
+              setGoal({ goalId: goal.goalId, status: goal.status, ...(goal.row ? { row: goal.row } : {}) });
+            }
+          }}
+          style={SELECT}
+        >
+          <option value="none">In no album of the goal</option>
+          <option value="any">In an album or not</option>
         </select>
       )}
       {footer}

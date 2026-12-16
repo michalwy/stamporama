@@ -91,6 +91,18 @@ sidebar.
   checklist.
 - **Standard** — the format rows, the condition priorities with their tiers and the *good enough*
   line, the kinds of checklist, and the certificate requirements as a table.
+- **Albums** — where the goal is mounted: one row for each [album made from the
+  goal](#albums-made-from-a-goal), in the order of their years, with its years, language, entries
+  and sheets (*38 · 31 printed*). The album's name opens it. A row says what the album is waiting
+  for: **N new checklists to gather** when the goal names checklists the album does not hold yet,
+  and **N entries outside the goal** when it holds entries it would not gather today. Both open the
+  album's Entries tab, and both are the figures that tab shows.
+  - **Stamps of the goal in no album** counts the goal's stamps that none of these albums names —
+    the years between two volumes, say — and **Open the Stamps list** lists exactly those stamps.
+    Only albums made from this goal count: an album gathered from an area, or made from another
+    goal, does not fill the gap. The line is absent when every stamp is in an album.
+  - **+ New album for this goal** opens *New album* on the Albums screen with this goal chosen.
+  - A goal with no album says so in one line, with the same button.
 
 ### The goal editor
 
@@ -171,6 +183,8 @@ volumes, and may count **checklist kinds of its own**.
   you remove it there.
 - An album you made on an area before can be **linked** to a goal that covers that area, from the
   Albums list. Nothing is linked for you.
+- The goal's page lists its albums on the **Albums** card, with what each is waiting for and the
+  goal's stamps that are in none of them ([The goal's page](#the-goals-page)).
 - See [What an album on a goal gathers](albums.md#what-an-album-on-a-goal-gathers).
 
 ## Deleting what a goal names
@@ -253,6 +267,11 @@ line*, *Without the required certificate*, *Fine*:
 
 For a goal collected in two format rows or more, a third choice, **Format in the goal**, narrows to
 one row: the pairs still missing, say. Without it a stamp is listed when any row reads the status.
+
+The goal's page can open these lists narrowed once more, to the stamps **in no album of the goal**
+(its *Albums* card). While that is in force the panel shows a further choice, **Albums of the
+goal**; set it to *In an album or not* to see the whole goal again. It combines with the status:
+*Missing* and *In no album of the goal* are the stamps you neither hold nor have a page for.
 
 The figures on the board and these lists are one reading, so a figure of 14 opens 14 stamps. The
 choice lives in the address like area and year, is not saved in a filter preset, and is not

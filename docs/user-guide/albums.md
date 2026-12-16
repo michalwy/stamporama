@@ -32,6 +32,8 @@ texts — are an [album template](collections.md#album-templates) in Settings, a
   covers, line by line, which kinds of checklists it counts and **how many checklists the album would
   gather**. The last choice, *No goal — gather from one area*, makes an album the way every album
   was made before goals; a collection with no goals is asked for an area straight away.
+  **+ New album for this goal** on a [goal's page](collecting-goals.md#the-goals-page) opens this
+  dialog with that goal chosen; the page's *Albums* card lists the albums made from it.
 - **Years in this album** (optional, with a goal) — a span inside the goal, written as on a goal's
   line: `1918-1926`, `1927-`, `-1918`, or one year. It **only narrows** the goal, and it is what
   turns one goal into several volumes: *Poland 1918–1926* and *Poland 1927–1939* are two albums on
