@@ -14,6 +14,9 @@ automerge, §7), no table and no migration.
 
 **The revisions answered are the ones answered before**: `2026-07-28`, and `2025-06-18`,
 `2025-03-26` and `2024-11-05` for a client that opens with `initialize`.
+
+**Amended 2026-12-16 (#3243): `2025-11-25` is listed too**, as the newest revision with a handshake.
+The SDK had spoken it since #3235; §4 has what was checked before listing it.
 <https://modelcontextprotocol.io/specification/2026-07-28/>
 
 ## Context
@@ -122,9 +125,20 @@ in its body and sends no header at all.
 
 **What it means now is different, and better.** Then, a new revision was a specification to read and
 implement by hand. Now the remedy is a reviewed bump of the SDK to a version that serves the
-revision, and one line in the lists. The SDK at 2.5.0 already speaks `2025-11-25`; it is not listed,
-because #3235 changed nothing a client sees, and a client offering it at `initialize` is told
-`2025-06-18` and proceeds, as before.
+revision, and one line in the lists.
+
+**`2025-11-25` is listed since #3243 (2026-12-16).** #3235 left it out because that migration changed
+nothing a client sees, so a client offering it at `initialize` was told `2025-06-18`, and a request
+naming it in `MCP-Protocol-Version` was refused and rang the alarm. Before listing it, the SDK at
+2.5.0 was read for what it does differently on the legacy transport: **nothing that reaches this
+endpoint.** Every legacy revision is decoded and encoded by one wire codec (the frozen 2025-11-25
+schemas), so the revision a legacy request names changes no answer; the one branch keyed on it,
+empty-data SSE priming events, needs an event store and an event stream, and this endpoint has
+neither (§3). What 2025-11-25 changed for a tool server agrees with what this endpoint already
+answered: input validation errors on the tool side (§5, deviation 2), and JSON Schema 2020-12 as the
+default dialect of a schema without `$schema`, which is the dialect the registry's schemas are
+written in (ADR-0050). Its `403` for an invalid `Origin` is deviation 1, unchanged. So a client on
+`2025-11-25` is now answered in its own revision, and the older three are answered as before.
 
 ### 5. What is still decided at the edge, and the deviations carried over
 
@@ -250,4 +264,5 @@ rest, so a person — the Monday dependency review ([`dependency-review.md`](../
   §6's.
 - **Let the endpoint answer whatever revisions the SDK supports.** Rejected in §4: a dependency bump
   would then change what clients are offered with no line here changing, and #3235's brief was that
-  nothing a client sees changes. Listing `2025-11-25` is a one-line follow-up when wanted.
+  nothing a client sees changes. Listing `2025-11-25` was left as a one-line follow-up, and done in
+  #3243 (§4).

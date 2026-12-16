@@ -32,9 +32,10 @@
 //   the client's capabilities in `params._meta`, mirrors its method and tool name into
 //   `Mcp-Method` / `Mcp-Name` headers, and gets a result carrying `resultType`. `server/discover`
 //   is the one new method, and the specification makes it a `MUST`.
-// - **Legacy** (2025-06-18, 2025-03-26, 2024-11-05): what #709 built — `initialize`, `tools/list`,
-//   `tools/call` and `ping`, with none of the modern result fields, so a client that works today
-//   keeps working.
+// - **Legacy** (2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05): what #709 built — `initialize`,
+//   `tools/list`, `tools/call` and `ping`, with none of the modern result fields, so a client that
+//   works today keeps working. `2025-11-25` joined the list in #3243; the SDK answers every legacy
+//   revision with one wire codec, so a client on it is answered exactly as one on `2025-06-18`.
 //
 // A request is modern when its `MCP-Protocol-Version` header names a modern revision **or** its body
 // declares a revision in `_meta`. The second half matters: a body that declares 2026-07-28 while its
@@ -68,8 +69,9 @@
 // or a wrong type landed on its protocol side, and here they came back as tool errors because
 // #706's `accepted` reaches the model inside a tool error and may never reach it from `error.data`.
 // Revision 2025-11-25 (SEP-1303) moved **input validation errors** to the tool-execution side for
-// exactly that reason, and 2026-07-28 keeps it there — so for a modern client this is the
-// specification's own split, and it stays a deviation only towards a client still on 2025-06-18.
+// exactly that reason, and 2026-07-28 keeps it there — so for a client on either of those this is
+// the specification's own split, and it stays a deviation only towards a client still on 2025-06-18
+// or older.
 // ADR-0090 §5 carries both halves.
 //
 // ## Views (#3237, ADR-0091)
@@ -150,8 +152,7 @@ import { validateViews, type McpView } from "./views";
  *    reviewed bump of the SDK to a version that serves the revision, and one line in these lists.
  * 2. A legacy client negotiates down: `initialize` answered with `LATEST_LEGACY_MCP_PROTOCOL_VERSION`
  *    rather than with what the client asked for means this endpoint does not list that revision.
- *    The SDK already speaks `2025-11-25`, which is not listed because the hand-written layer never
- *    answered to it; a client offering it is told `2025-06-18` and proceeds.
+ *    `2025-11-25` was such a revision from #3235 until #3243: the SDK spoke it, the list did not.
  */
 export const MCP_PROTOCOL_VERSION = "2026-07-28";
 
@@ -160,6 +161,7 @@ export const MODERN_MCP_PROTOCOL_VERSIONS: readonly string[] = ["2026-07-28"];
 
 /** Revisions that open with `initialize`. Still answered, so a client that works today keeps working. */
 export const LEGACY_MCP_PROTOCOL_VERSIONS: readonly string[] = [
+  "2025-11-25",
   "2025-06-18",
   "2025-03-26",
   "2024-11-05",
@@ -171,7 +173,7 @@ export const LEGACY_MCP_PROTOCOL_VERSIONS: readonly string[] = [
  * telling a client mid-handshake to proceed in a revision that has no handshake would be an answer
  * it cannot act on.
  */
-export const LATEST_LEGACY_MCP_PROTOCOL_VERSION = "2025-06-18";
+export const LATEST_LEGACY_MCP_PROTOCOL_VERSION = "2025-11-25";
 
 /**
  * Every revision this server answers, newest first — what `server/discover` advertises and what a
@@ -979,7 +981,7 @@ async function readAnswer(response: Response): Promise<SdkAnswer> {
 }
 
 /**
- * A legacy request (2025-06-18 and older): a fresh server on the SDK's web-standard Streamable HTTP
+ * A legacy request (2025-11-25 and older): a fresh server on the SDK's web-standard Streamable HTTP
  * transport, stateless and answering JSON.
  *
  * **Wired by hand rather than through `createMcpHandler`'s own legacy fallback**, which builds the
