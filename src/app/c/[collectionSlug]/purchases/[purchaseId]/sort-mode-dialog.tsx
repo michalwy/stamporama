@@ -13,9 +13,16 @@ import {
 } from "@/app/dialog-shell";
 import { Icon } from "@/app/icons";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { CopyDispositionFilter, ItemListItem, LotStateFilter } from "@/lib/items";
+import type {
+  CopyDispositionFilter,
+  ItemListItem,
+  LotStateFilter,
+} from "@/lib/items";
 import type { LocationData } from "@/lib/locations";
-import { LocationTreeSelect, buildLocationTree } from "@/app/location-tree-select";
+import {
+  LocationTreeSelect,
+  buildLocationTree,
+} from "@/app/location-tree-select";
 import { resolveLocationRefChoice } from "@/lib/location-ref";
 import { scanBatchName, scanTileNumber } from "@/lib/scan-batch-label";
 import {
@@ -38,6 +45,7 @@ import {
   unpileSortId,
   type SortCard,
   type SortLogEntry,
+  type SortCatalogueKey,
   type SortModeOrder,
   type SortSession,
   type StoredSortMode,
@@ -48,27 +56,41 @@ import {
 } from "@/app/c/[collectionSlug]/shared/location-ref-field";
 import { locationRefUsageQueryOptions } from "@/app/c/[collectionSlug]/shared/location-ref-usage-query";
 import { usePersistedCollectionValue } from "@/app/c/[collectionSlug]/shared/use-persisted-collection-value";
-import { readLast, writeLast, LS_LAST_LOCATION } from "@/app/c/[collectionSlug]/shared/add-copy-defaults";
+import {
+  readLast,
+  writeLast,
+  LS_LAST_LOCATION,
+} from "@/app/c/[collectionSlug]/shared/add-copy-defaults";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { CHIP } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
 import { InventoryItemRow } from "@/app/c/[collectionSlug]/inventory/inventory-item-row";
-import { photoFullUrl, photoThumbUrl } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
+import {
+  photoFullUrl,
+  photoThumbUrl,
+} from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { useLotSelectionRefs } from "./use-lot-copies-query";
 import { SortSummaryPanel, sortModeNamespace } from "./sort-summary";
 
 interface SortQueueResponse {
   items: ItemListItem[];
   cards: SortCard[];
+  catalogue: Record<string, SortCatalogueKey>;
 }
 
 function sortQueueKey(
   collectionId: string,
   purchaseId: string,
   disposition: CopyDispositionFilter | null,
-  lotState: LotStateFilter | undefined
+  lotState: LotStateFilter | undefined,
 ) {
-  return ["sort-queue", collectionId, purchaseId, disposition ?? "", lotState ?? ""] as const;
+  return [
+    "sort-queue",
+    collectionId,
+    purchaseId,
+    disposition ?? "",
+    lotState ?? "",
+  ] as const;
 }
 
 /** Labels for the filters the round walks, as the toolbar names them. */
@@ -121,13 +143,18 @@ export function SortModeDialog({
   onStore: (
     itemIds: string[],
     target: { locationId: string; locationRef: string },
-    onStored: () => void
+    onStored: () => void,
   ) => void;
   onClose: () => void;
 }) {
   const params = useParams<{ collectionSlug: string }>();
   const queryClient = useQueryClient();
-  const queueKey = sortQueueKey(collectionId, purchaseId, disposition, lotState);
+  const queueKey = sortQueueKey(
+    collectionId,
+    purchaseId,
+    disposition,
+    lotState,
+  );
   const queue = useQuery<SortQueueResponse>({
     queryKey: queueKey,
     queryFn: async () => {
@@ -135,7 +162,7 @@ export function SortModeDialog({
       if (disposition) sp.set("disposition", disposition);
       if (lotState) sp.set("lotState", lotState);
       const res = await fetch(
-        `/api/collections/${collectionId}/purchases/${purchaseId}/sort-queue?${sp.toString()}`
+        `/api/collections/${collectionId}/purchases/${purchaseId}/sort-queue?${sp.toString()}`,
       );
       if (!res.ok) throw new Error("Failed to read the copies to sort");
       return res.json();
@@ -145,31 +172,49 @@ export function SortModeDialog({
   });
 
   // ── The session, kept in this browser per order ─────────────────────────────────────────────
-  const [raw, setRaw] = usePersistedCollectionValue(sortModeNamespace(purchaseId), collectionId);
+  const [raw, setRaw] = usePersistedCollectionValue(
+    sortModeNamespace(purchaseId),
+    collectionId,
+  );
   const stored = useMemo(() => parseStoredSortMode(raw), [raw]);
   const { order, session, log } = stored;
   const summary = useMemo(() => summarizeSortLog(log), [log]);
   const save = useCallback(
-    (next: Partial<StoredSortMode>) => setRaw(JSON.stringify({ ...stored, ...next })),
-    [stored, setRaw]
+    (next: Partial<StoredSortMode>) =>
+      setRaw(JSON.stringify({ ...stored, ...next })),
+    [stored, setRaw],
   );
-  const setSession = useCallback((next: SortSession) => save({ session: next }), [save]);
-  const setOrder = useCallback((next: SortModeOrder) => save({ order: next }), [save]);
+  const setSession = useCallback(
+    (next: SortSession) => save({ session: next }),
+    [save],
+  );
+  const setOrder = useCallback(
+    (next: SortModeOrder) => save({ order: next }),
+    [save],
+  );
 
   const itemsById = useMemo(
     () => new Map((queue.data?.items ?? []).map((i) => [i.id, i])),
-    [queue.data]
+    [queue.data],
   );
   const ordered = useMemo(
-    () => orderSortQueue(queue.data?.items ?? [], order, purchaseId),
-    [queue.data, order, purchaseId]
+    () =>
+      orderSortQueue(
+        queue.data?.items ?? [],
+        order,
+        purchaseId,
+        queue.data?.catalogue,
+      ),
+    [queue.data, order, purchaseId],
   );
   /** Copies a Store has filed, kept out of the round until the queue is read again — or they would
    *  come back on screen, as still to sort, for the moment between the write and the re-read. */
-  const [justStored, setJustStored] = useState<ReadonlySet<string>>(() => new Set());
+  const [justStored, setJustStored] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const queueIds = useMemo(
     () => ordered.map((i) => i.id).filter((id) => !justStored.has(id)),
-    [ordered, justStored]
+    [ordered, justStored],
   );
 
   // An id the queue no longer holds — stored, or edited out of the filter on the screen behind —
@@ -183,11 +228,22 @@ export function SortModeDialog({
   const currentId = currentSortId(queueIds, session);
   const current = currentId ? (itemsById.get(currentId) ?? null) : null;
   const pending = pendingSortIds(queueIds, session);
-  const pile = session.pile.map((id) => itemsById.get(id)).filter((i): i is ItemListItem => !!i);
+  const pile = session.pile
+    .map((id) => itemsById.get(id))
+    .filter((i): i is ItemListItem => !!i);
 
-  const place = useCallback(() => setSession(placeCurrent(queueIds, session)), [queueIds, session, setSession]);
-  const skip = useCallback(() => setSession(skipCurrent(queueIds, session)), [queueIds, session, setSession]);
-  const back = useCallback(() => setSession(stepBack(session)), [session, setSession]);
+  const place = useCallback(
+    () => setSession(placeCurrent(queueIds, session)),
+    [queueIds, session, setSession],
+  );
+  const skip = useCallback(
+    () => setSession(skipCurrent(queueIds, session)),
+    [queueIds, session, setSession],
+  );
+  const back = useCallback(
+    () => setSession(stepBack(session)),
+    [session, setSession],
+  );
   const take = (id: string) => setSession(takeSortId(queueIds, session, id));
 
   // ── The target: the Store dialog's own two fields ────────────────────────────────────────────
@@ -198,12 +254,20 @@ export function SortModeDialog({
   const [typedRef, setTypedRef] = useState<string | null>(null);
   const locationTree = useMemo(() => buildLocationTree(locations), [locations]);
   const usage = useLocationRefUsage(collectionId, locationId);
-  const filingRefs = useLotSelectionRefs(collectionId, { itemIds: session.pile }, locationId);
-  const { trimmed: trimmedRef } = resolveLocationRefChoice(typedRef, usage.data);
+  const filingRefs = useLotSelectionRefs(
+    collectionId,
+    { itemIds: session.pile },
+    locationId,
+  );
+  const { trimmed: trimmedRef } = resolveLocationRefChoice(
+    typedRef,
+    usage.data,
+  );
 
   // Not while the location's refs are still being read: the ref the box offers comes from them, and a
   // Store pressed before they land would file the pile under no ref at all.
-  const canStore = pile.length > 0 && !!locationId && !usage.isLoading && !isPending;
+  const canStore =
+    pile.length > 0 && !!locationId && !usage.isLoading && !isPending;
   function store() {
     if (!canStore) return;
     const ids = pile.map((i) => i.id);
@@ -214,11 +278,15 @@ export function SortModeDialog({
       ref: trimmedRef,
       copies: pile.map((i) => ({
         id: i.id,
-        photoId: (i.photos.find((p) => p.role === "front") ?? i.photos[0])?.id ?? null,
+        photoId:
+          (i.photos.find((p) => p.role === "front") ?? i.photos[0])?.id ?? null,
       })),
     };
     writeLast(LS_LAST_LOCATION, collectionId, locationId);
-    const usageKey = locationRefUsageQueryOptions(collectionId, locationId).queryKey;
+    const usageKey = locationRefUsageQueryOptions(
+      collectionId,
+      locationId,
+    ).queryKey;
     onStore(ids, { locationId, locationRef: trimmedRef }, () => {
       setJustStored((prev) => new Set([...prev, ...ids]));
       save({ session: afterSortStore(session, ids), log: [...log, entry] });
@@ -226,7 +294,9 @@ export function SortModeDialog({
       // Once the location's refs are read again, the box takes the next ref — a new strip (the
       // owner, 2026-12-11), still editable.
       void queryClient.invalidateQueries({ queryKey: usageKey }).then(() => {
-        const fresh = queryClient.getQueryData<{ suggestion: string | null }>(usageKey);
+        const fresh = queryClient.getQueryData<{ suggestion: string | null }>(
+          usageKey,
+        );
         setTypedRef(fresh?.suggestion ?? null);
       });
     });
@@ -236,8 +306,12 @@ export function SortModeDialog({
   const [view, setView] = useState<"auto" | "sort" | "summary">("auto");
   const [withThumbnails, setWithThumbnails] = useState(false);
   const roundDone =
-    !!queue.data && !currentId && session.pile.length === 0 && session.skipped.length === 0;
-  const showSummary = view === "summary" || (view === "auto" && roundDone && summary.count > 0);
+    !!queue.data &&
+    !currentId &&
+    session.pile.length === 0 &&
+    session.skipped.length === 0;
+  const showSummary =
+    view === "summary" || (view === "auto" && roundDone && summary.count > 0);
   const finishSession = () => {
     save({ log: [] });
     setView("sort");
@@ -250,7 +324,12 @@ export function SortModeDialog({
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       const t = e.target as HTMLElement | null;
       // Typing a ref, or choosing a location, keeps every key it is given.
-      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      if (
+        t &&
+        (t.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))
+      )
+        return;
       if (t?.closest('[role="listbox"], [role="menu"], [role="tree"]')) return;
       if (e.key === "Enter") {
         e.preventDefault();
@@ -268,7 +347,10 @@ export function SortModeDialog({
   }, [place, skip, back, showSummary]);
 
   const total = queueIds.length;
-  const position = Math.min(total, session.pile.length + session.skipped.length + (current ? 1 : 0));
+  const position = Math.min(
+    total,
+    session.pile.length + session.skipped.length + (current ? 1 : 0),
+  );
 
   return (
     <DialogShell
@@ -290,13 +372,33 @@ export function SortModeDialog({
           fontSize: "0.8125rem",
         }}
       >
-        <span style={{ ...CHIP, color: "var(--color-warning)", borderColor: "var(--color-warning-border)" }}>
+        <span
+          style={{
+            ...CHIP,
+            color: "var(--color-warning)",
+            borderColor: "var(--color-warning-border)",
+          }}
+        >
           to sort
         </span>
-        {disposition && <span style={CHIP}>{DISPOSITION_LABEL[disposition]}</span>}
-        {lotState && <span style={CHIP}>{lotState === "open" ? "Open lots" : "Closed lots"}</span>}
-        <span style={{ color: "var(--color-text-muted)", marginLeft: "0.5rem" }}>Order</span>
-        <div role="group" aria-label="Order" style={{ display: "inline-flex", gap: "0.25rem" }}>
+        {disposition && (
+          <span style={CHIP}>{DISPOSITION_LABEL[disposition]}</span>
+        )}
+        {lotState && (
+          <span style={CHIP}>
+            {lotState === "open" ? "Open lots" : "Closed lots"}
+          </span>
+        )}
+        <span
+          style={{ color: "var(--color-text-muted)", marginLeft: "0.5rem" }}
+        >
+          Order
+        </span>
+        <div
+          role="group"
+          aria-label="Order"
+          style={{ display: "inline-flex", gap: "0.25rem" }}
+        >
           {SORT_MODE_ORDERS.map((o) => {
             const on = order === o.key;
             return (
@@ -309,9 +411,15 @@ export function SortModeDialog({
                     ...CHIP,
                     cursor: "pointer",
                     fontWeight: on ? 600 : 500,
-                    color: on ? "var(--color-accent)" : "var(--color-text-secondary)",
-                    borderColor: on ? "var(--color-accent)" : "var(--color-border)",
-                    background: on ? "var(--color-accent-soft)" : "var(--color-bg-page)",
+                    color: on
+                      ? "var(--color-accent)"
+                      : "var(--color-text-secondary)",
+                    borderColor: on
+                      ? "var(--color-accent)"
+                      : "var(--color-border)",
+                    background: on
+                      ? "var(--color-accent-soft)"
+                      : "var(--color-bg-page)",
                   }}
                 >
                   {on && <Icon name="check" size="xs" />} {o.label}
@@ -320,7 +428,15 @@ export function SortModeDialog({
             );
           })}
         </div>
-        <div style={{ flex: 1, minWidth: "8rem", display: "flex", alignItems: "center", gap: "0.75rem" }}>
+        <div
+          style={{
+            flex: 1,
+            minWidth: "8rem",
+            display: "flex",
+            alignItems: "center",
+            gap: "0.75rem",
+          }}
+        >
           <div
             aria-hidden
             style={{
@@ -333,22 +449,33 @@ export function SortModeDialog({
           >
             <div
               style={{
-                width: total ? `${(100 * (session.pile.length + session.skipped.length)) / total}%` : 0,
+                width: total
+                  ? `${(100 * (session.pile.length + session.skipped.length)) / total}%`
+                  : 0,
                 height: "100%",
                 background: "var(--color-accent)",
               }}
             />
           </div>
-          <span style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}>
-            <strong style={{ color: "var(--color-text-primary)" }}>{position}</strong> of {total} ·{" "}
-            {session.pile.length} in pile · {session.skipped.length} skipped
+          <span
+            style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}
+          >
+            <strong style={{ color: "var(--color-text-primary)" }}>
+              {position}
+            </strong>{" "}
+            of {total} · {session.pile.length} in pile ·{" "}
+            {session.skipped.length} skipped
           </span>
         </div>
         {summary.count > 0 && (
           <DialogSecondaryButton
             aria-pressed={showSummary}
             onClick={() => setView(showSummary ? "sort" : "summary")}
-            style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.375rem",
+            }}
           >
             <Icon name="list" size="sm" /> Summary · {summary.count} stored
           </DialogSecondaryButton>
@@ -356,11 +483,19 @@ export function SortModeDialog({
       </div>
 
       {showSummary ? (
-        <SortSummaryPanel collectionId={collectionId} summary={summary} locations={locations} />
+        <SortSummaryPanel
+          collectionId={collectionId}
+          summary={summary}
+          locations={locations}
+        />
       ) : queue.isLoading ? (
-        <p style={{ padding: "1.5rem", color: "var(--color-text-muted)" }}>Reading the copies to sort…</p>
+        <p style={{ padding: "1.5rem", color: "var(--color-text-muted)" }}>
+          Reading the copies to sort…
+        </p>
       ) : queue.isError ? (
-        <p style={{ padding: "1.5rem", color: "var(--color-error)" }}>The copies to sort could not be read.</p>
+        <p style={{ padding: "1.5rem", color: "var(--color-error)" }}>
+          The copies to sort could not be read.
+        </p>
       ) : (
         <div
           style={{
@@ -371,10 +506,22 @@ export function SortModeDialog({
           }}
         >
           {/* The copy itself, large. */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", padding: "1rem 1.5rem", minHeight: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.75rem",
+              padding: "1rem 1.5rem",
+              minHeight: 0,
+            }}
+          >
             {current ? (
               <>
-                <CopyPicture key={current.id} collectionId={collectionId} item={current} />
+                <CopyPicture
+                  key={current.id}
+                  collectionId={collectionId}
+                  item={current}
+                />
                 <SortCopyLine
                   collectionId={collectionId}
                   item={current}
@@ -430,14 +577,31 @@ export function SortModeDialog({
               minHeight: 0,
             }}
           >
-            <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--color-text-secondary)" }}>
+            <div
+              style={{
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                color: "var(--color-text-secondary)",
+              }}
+            >
               Putting on
             </div>
             <div>
-              <LabelWithError htmlFor="sort-mode-location">Location</LabelWithError>
+              <LabelWithError htmlFor="sort-mode-location">
+                Location
+              </LabelWithError>
               {locations.length === 0 ? (
-                <p style={{ margin: "0.25rem 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-                  No locations defined yet. Add some on the Locations screen first.
+                <p
+                  style={{
+                    margin: "0.25rem 0 0",
+                    fontSize: "0.75rem",
+                    color: "var(--color-text-muted)",
+                  }}
+                >
+                  No locations defined yet. Add some on the Locations screen
+                  first.
                 </p>
               ) : (
                 <LocationTreeSelect
@@ -470,14 +634,35 @@ export function SortModeDialog({
                 }`
               }
             />
-            <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--color-text-secondary)" }}>
+            <div
+              style={{
+                fontSize: "0.75rem",
+                fontWeight: 600,
+                color: "var(--color-text-secondary)",
+              }}
+            >
               Pile — {pile.length} cop{pile.length === 1 ? "y" : "ies"}
             </div>
-            <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.375rem",
+              }}
+            >
               {pile.length === 0 && (
-                <p style={{ margin: 0, fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-                  Put the copy onto the strip, then press <em>Placed — next</em>. The copies placed
-                  gather here until you store them.
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: "0.75rem",
+                    color: "var(--color-text-muted)",
+                  }}
+                >
+                  Put the copy onto the strip, then press <em>Placed — next</em>
+                  . The copies placed gather here until you store them.
                 </p>
               )}
               {pile.map((item) => (
@@ -490,7 +675,17 @@ export function SortModeDialog({
                 />
               ))}
             </div>
-            {error && <p style={{ margin: 0, fontSize: "0.75rem", color: "var(--color-error)" }}>{error}</p>}
+            {error && (
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: "0.75rem",
+                  color: "var(--color-error)",
+                }}
+              >
+                {error}
+              </p>
+            )}
             <Tooltip
               style={{ display: "flex" }}
               content={
@@ -505,9 +700,15 @@ export function SortModeDialog({
                 type="button"
                 disabled={!canStore}
                 onClick={store}
-                style={{ width: "100%", justifyContent: "center", padding: "0.625rem 1rem" }}
+                style={{
+                  width: "100%",
+                  justifyContent: "center",
+                  padding: "0.625rem 1rem",
+                }}
               >
-                {isPending ? "Storing…" : storeLabel(pile.length, locationId ? trimmedRef : "")}
+                {isPending
+                  ? "Storing…"
+                  : storeLabel(pile.length, locationId ? trimmedRef : "")}
               </DialogPrimaryButton>
             </Tooltip>
           </div>
@@ -526,9 +727,18 @@ export function SortModeDialog({
             flexShrink: 0,
           }}
         >
-          <DialogSecondaryButton onClick={() => setView("sort")}>Back to sorting</DialogSecondaryButton>
+          <DialogSecondaryButton onClick={() => setView("sort")}>
+            Back to sorting
+          </DialogSecondaryButton>
           <span style={{ flex: 1 }} />
-          <label style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem", fontSize: "0.8125rem" }}>
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.375rem",
+              fontSize: "0.8125rem",
+            }}
+          >
             <input
               type="checkbox"
               checked={withThumbnails}
@@ -541,15 +751,23 @@ export function SortModeDialog({
               window.open(
                 `/c/${params.collectionSlug}/purchases/${purchaseId}/sort-summary${withThumbnails ? "?thumbnails=1" : ""}`,
                 "_blank",
-                "noopener"
+                "noopener",
               )
             }
-            style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.375rem",
+            }}
           >
             <Icon name="print" size="sm" /> Print
           </DialogSecondaryButton>
           <Tooltip content="Empties this list; nothing in the collection changes. The next Store starts a new session.">
-            <DialogPrimaryButton type="button" disabled={summary.count === 0} onClick={finishSession}>
+            <DialogPrimaryButton
+              type="button"
+              disabled={summary.count === 0}
+              onClick={finishSession}
+            >
               Finish session
             </DialogPrimaryButton>
           </Tooltip>
@@ -558,33 +776,50 @@ export function SortModeDialog({
 
       {/* Back · Skip · Placed — next. */}
       {!showSummary && (
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.75rem",
-          padding: "0.875rem 1.5rem",
-          borderTop: "1px solid var(--color-border)",
-          flexShrink: 0,
-        }}
-      >
-        <DialogSecondaryButton disabled={session.history.length === 0} onClick={back}>
-          <Icon name="previous" size="sm" /> Back <KeyHint>⌫</KeyHint>
-        </DialogSecondaryButton>
-        <DialogSecondaryButton disabled={!current} onClick={skip}>
-          Skip <KeyHint>S</KeyHint>
-        </DialogSecondaryButton>
-        <span style={{ flex: 1 }} />
-        {current && (
-          <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
-            Put it on the strip, then
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.75rem",
+            padding: "0.875rem 1.5rem",
+            borderTop: "1px solid var(--color-border)",
+            flexShrink: 0,
+          }}
+        >
+          <DialogSecondaryButton
+            disabled={session.history.length === 0}
+            onClick={back}
+          >
+            <Icon name="previous" size="sm" /> Back <KeyHint>⌫</KeyHint>
+          </DialogSecondaryButton>
+          <DialogSecondaryButton disabled={!current} onClick={skip}>
+            Skip <KeyHint>S</KeyHint>
+          </DialogSecondaryButton>
+          <span style={{ flex: 1 }} />
+          {current && (
+            <span
+              style={{
+                fontSize: "0.8125rem",
+                color: "var(--color-text-muted)",
+              }}
+            >
+              Put it on the strip, then
+            </span>
+          )}
+          <DialogPrimaryButton
+            type="button"
+            data-autofocus
+            disabled={!current}
+            onClick={place}
+          >
+            Placed — next <KeyHint>Enter</KeyHint>
+          </DialogPrimaryButton>
+          <span
+            style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}
+          >
+            {pending.length} to go
           </span>
-        )}
-        <DialogPrimaryButton type="button" data-autofocus disabled={!current} onClick={place}>
-          Placed — next <KeyHint>Enter</KeyHint>
-        </DialogPrimaryButton>
-        <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>{pending.length} to go</span>
-      </div>
+        </div>
       )}
     </DialogShell>
   );
@@ -617,8 +852,15 @@ function KeyHint({ children }: { children: React.ReactNode }) {
 /** The copy's picture, as large as the column allows, with its back a click away and a magnifier
  *  that follows the pointer — the stamp often has to be looked at closely to be told from the one
  *  beside it on the card. */
-function CopyPicture({ collectionId, item }: { collectionId: string; item: ItemListItem }) {
-  const front = item.photos.find((p) => p.role === "front") ?? item.photos[0] ?? null;
+function CopyPicture({
+  collectionId,
+  item,
+}: {
+  collectionId: string;
+  item: ItemListItem;
+}) {
+  const front =
+    item.photos.find((p) => p.role === "front") ?? item.photos[0] ?? null;
   const backPhoto = item.photos.find((p) => p.role === "back") ?? null;
   const [side, setSide] = useState<"front" | "back">("front");
   const [zoom, setZoom] = useState(false);
@@ -650,7 +892,7 @@ function CopyPicture({ collectionId, item }: { collectionId: string; item: ItemL
             if (!zoom) return;
             const r = e.currentTarget.getBoundingClientRect();
             setOrigin(
-              `${(100 * (e.clientX - r.left)) / r.width}% ${(100 * (e.clientY - r.top)) / r.height}%`
+              `${(100 * (e.clientX - r.left)) / r.width}% ${(100 * (e.clientY - r.top)) / r.height}%`,
             );
           }}
           style={{
@@ -664,9 +906,21 @@ function CopyPicture({ collectionId, item }: { collectionId: string; item: ItemL
           }}
         />
       ) : (
-        <span style={{ color: "var(--color-text-muted)", fontSize: "0.875rem" }}>No photo</span>
+        <span
+          style={{ color: "var(--color-text-muted)", fontSize: "0.875rem" }}
+        >
+          No photo
+        </span>
       )}
-      <div style={{ position: "absolute", top: "0.625rem", right: "0.625rem", display: "flex", gap: "0.375rem" }}>
+      <div
+        style={{
+          position: "absolute",
+          top: "0.625rem",
+          right: "0.625rem",
+          display: "flex",
+          gap: "0.375rem",
+        }}
+      >
         {backPhoto && (
           <>
             <SideButton on={side === "front"} onClick={() => setSide("front")}>
@@ -678,7 +932,13 @@ function CopyPicture({ collectionId, item }: { collectionId: string; item: ItemL
           </>
         )}
         {photo && (
-          <Tooltip content={zoom ? "Back to the whole stamp" : "Magnify — move the pointer over the stamp"}>
+          <Tooltip
+            content={
+              zoom
+                ? "Back to the whole stamp"
+                : "Magnify — move the pointer over the stamp"
+            }
+          >
             <SideButton on={zoom} onClick={() => setZoom((z) => !z)}>
               <Icon name={zoom ? "zoomOut" : "zoomIn"} size="sm" /> Zoom
             </SideButton>
@@ -735,10 +995,22 @@ function SortCopyLine({
   locations: LocationData[];
   baseCurrency: string;
 }) {
-  const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
-  const primaryVendorId = item.areaId ? (primaryVendorByArea.get(item.areaId) ?? null) : null;
+  const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(
+    areas,
+    collectionId,
+  );
+  const primaryVendorId = item.areaId
+    ? (primaryVendorByArea.get(item.areaId) ?? null)
+    : null;
   return (
-    <div style={{ flexShrink: 0, border: "1px solid var(--color-border)", borderRadius: "0.5rem", overflow: "hidden" }}>
+    <div
+      style={{
+        flexShrink: 0,
+        border: "1px solid var(--color-border)",
+        borderRadius: "0.5rem",
+        overflow: "hidden",
+      }}
+    >
       <InventoryItemRow
         collectionId={collectionId}
         item={item}
@@ -782,25 +1054,50 @@ function FindItOn({
     return (
       <div style={FIND_BOX}>
         <div style={FIND_LABEL}>Find it</div>
-        <div style={{ fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
+        <div
+          style={{ fontSize: "0.875rem", color: "var(--color-text-secondary)" }}
+        >
           Not identified from a card scan — look for it by its picture.
         </div>
       </div>
     );
   }
-  const card = cards.find((c) => c.key === sortCardKey(scan.tilePurchaseId, scan.batchNo)) ?? null;
+  const card =
+    cards.find(
+      (c) => c.key === sortCardKey(scan.tilePurchaseId, scan.batchNo),
+    ) ?? null;
   const place = card ? tilePlace(card, scan.tileId) : null;
   return (
     <>
       <div style={FIND_BOX}>
         <div style={FIND_LABEL}>Find it on</div>
-        <div style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--color-text-primary)", lineHeight: 1.25, overflowWrap: "anywhere" }}>
+        <div
+          style={{
+            fontSize: "1.25rem",
+            fontWeight: 700,
+            color: "var(--color-text-primary)",
+            lineHeight: 1.25,
+            overflowWrap: "anywhere",
+          }}
+        >
           {scanBatchName(scan.batchNo, scan.label)}{" "}
-          <span style={{ fontSize: "0.875rem", fontWeight: 500, color: "var(--color-text-muted)" }}>· tile</span>{" "}
+          <span
+            style={{
+              fontSize: "0.875rem",
+              fontWeight: 500,
+              color: "var(--color-text-muted)",
+            }}
+          >
+            · tile
+          </span>{" "}
           {scanTileNumber(scan.tilePosition)}
         </div>
         {place && (
-          <div style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>{describeTilePlace(place)}</div>
+          <div
+            style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}
+          >
+            {describeTilePlace(place)}
+          </div>
         )}
       </div>
       {card && (
@@ -867,15 +1164,27 @@ function CardMap({
   const boxes = card.tiles.filter((t) => t.box);
   // The card's extent: its sheet, widened to any box that reaches past it (a back's box is in the
   // back sheet's pixels), so no tile is drawn off the card.
-  const width = Math.max(1, card.width, ...boxes.map((t) => t.box!.x + t.box!.w));
-  const height = Math.max(1, card.height, ...boxes.map((t) => t.box!.y + t.box!.h));
+  const width = Math.max(
+    1,
+    card.width,
+    ...boxes.map((t) => t.box!.x + t.box!.w),
+  );
+  const height = Math.max(
+    1,
+    card.height,
+    ...boxes.map((t) => t.box!.y + t.box!.h),
+  );
   const scale = Math.min(MAP_MAX_WIDTH_PX / width, MAP_MAX_HEIGHT_PX / height);
   const pile = new Set(session.pile);
   const skipped = new Set(session.skipped);
 
   // A copy just stored has left the round before the next read says so: it is drawn as stored.
-  const lookOf = (itemId: string | null, status: "stored" | "other"): TileLook => {
-    if (itemId && itemsById.has(itemId) && !inRound.has(itemId)) return "stored";
+  const lookOf = (
+    itemId: string | null,
+    status: "stored" | "other",
+  ): TileLook => {
+    if (itemId && itemsById.has(itemId) && !inRound.has(itemId))
+      return "stored";
     if (itemId && inRound.has(itemId)) {
       if (itemId === currentId) return "current";
       if (pile.has(itemId)) return "pile";
@@ -886,7 +1195,14 @@ function CardMap({
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", flexShrink: 0 }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "0.5rem",
+        flexShrink: 0,
+      }}
+    >
       <div
         style={{
           position: "relative",
@@ -902,7 +1218,8 @@ function CardMap({
           const look = lookOf(t.itemId, t.status);
           const item = t.itemId ? itemsById.get(t.itemId) : undefined;
           const thumb = item?.photos[0];
-          const clickable = !!item && inRound.has(item.id) && look !== "current";
+          const clickable =
+            !!item && inRound.has(item.id) && look !== "current";
           const style: React.CSSProperties = {
             position: "absolute",
             left: Math.round(t.box!.x * scale),
@@ -932,7 +1249,16 @@ function CardMap({
                 />
               )}
               {look === "pile" && (
-                <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--color-accent)" }}>
+                <span
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "var(--color-accent)",
+                  }}
+                >
                   <Icon name="check" size="md" />
                 </span>
               )}
@@ -958,13 +1284,26 @@ function CardMap({
             <Tooltip
               key={t.id}
               content={`${label} · click to take it next`}
-              style={{ position: "absolute", left, top, width: w, height: h, zIndex }}
+              style={{
+                position: "absolute",
+                left,
+                top,
+                width: w,
+                height: h,
+                zIndex,
+              }}
             >
               <button
                 type="button"
                 aria-label={label}
                 onClick={() => onTake(item!.id)}
-                style={{ ...look_, position: "relative", width: "100%", height: "100%", border: look_.border ?? "none" }}
+                style={{
+                  ...look_,
+                  position: "relative",
+                  width: "100%",
+                  height: "100%",
+                  border: look_.border ?? "none",
+                }}
               >
                 {inner}
               </button>
@@ -976,10 +1315,35 @@ function CardMap({
           );
         })}
       </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem 0.75rem", fontSize: "0.6875rem", color: "var(--color-text-muted)" }}>
-        {(["current", "pile", "todo", "skipped", "stored", "other"] as const).map((look) => (
-          <span key={look} style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
-            <span style={{ display: "inline-block", width: "0.625rem", height: "0.625rem", borderRadius: "0.125rem", ...TILE_LOOK[look] }} />
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "0.375rem 0.75rem",
+          fontSize: "0.6875rem",
+          color: "var(--color-text-muted)",
+        }}
+      >
+        {(
+          ["current", "pile", "todo", "skipped", "stored", "other"] as const
+        ).map((look) => (
+          <span
+            key={look}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.25rem",
+            }}
+          >
+            <span
+              style={{
+                display: "inline-block",
+                width: "0.625rem",
+                height: "0.625rem",
+                borderRadius: "0.125rem",
+                ...TILE_LOOK[look],
+              }}
+            />
             {TILE_LOOK_LABEL[look]}
           </span>
         ))}
@@ -989,8 +1353,18 @@ function CardMap({
 }
 
 const TILE_LOOK: Record<TileLook, React.CSSProperties> = {
-  current: { outline: "3px solid var(--color-warning)", boxShadow: "0 0 0 5px rgb(245 158 11 / 0.3)", zIndex: 2, background: "#334155", border: "none" },
-  pile: { outline: "2px solid var(--color-accent)", background: "#1e293b", border: "none" },
+  current: {
+    outline: "3px solid var(--color-warning)",
+    boxShadow: "0 0 0 5px rgb(245 158 11 / 0.3)",
+    zIndex: 2,
+    background: "#334155",
+    border: "none",
+  },
+  pile: {
+    outline: "2px solid var(--color-accent)",
+    background: "#1e293b",
+    border: "none",
+  },
   skipped: { border: "1px dashed var(--color-warning)", background: "#334155" },
   todo: { border: "1px solid #64748b", background: "#334155" },
   stored: { background: "#475569", opacity: 0.35, border: "none" },
@@ -1035,21 +1409,60 @@ function PileRow({
         <button
           type="button"
           onClick={onTake}
-          style={{ display: "flex", alignItems: "center", gap: "0.5rem", flex: 1, minWidth: 0, background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left", color: "inherit" }}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            flex: 1,
+            minWidth: 0,
+            background: "none",
+            border: "none",
+            padding: 0,
+            cursor: "pointer",
+            textAlign: "left",
+            color: "inherit",
+          }}
         >
           {thumb ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={photoThumbUrl(collectionId, thumb.id)} alt="" style={{ width: "2.25rem", height: "2.25rem", objectFit: "contain", borderRadius: "0.1875rem", flexShrink: 0 }} />
+            <img
+              src={photoThumbUrl(collectionId, thumb.id)}
+              alt=""
+              style={{
+                width: "2.25rem",
+                height: "2.25rem",
+                objectFit: "contain",
+                borderRadius: "0.1875rem",
+                flexShrink: 0,
+              }}
+            />
           ) : (
             <span style={{ width: "2.25rem", flexShrink: 0 }} />
           )}
-          <span style={{ display: "flex", flexDirection: "column", minWidth: 0, fontSize: "0.75rem" }}>
-            <span style={{ fontWeight: 600, color: "var(--color-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              minWidth: 0,
+              fontSize: "0.75rem",
+            }}
+          >
+            <span
+              style={{
+                fontWeight: 600,
+                color: "var(--color-text-primary)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
               {item.stampName ?? "Copy"}
             </span>
             <span style={{ color: "var(--color-text-muted)" }}>
               #{item.itemNo}
-              {item.scan ? ` · tile ${scanTileNumber(item.scan.tilePosition)}` : ""}
+              {item.scan
+                ? ` · tile ${scanTileNumber(item.scan.tilePosition)}`
+                : ""}
             </span>
           </span>
         </button>
@@ -1059,7 +1472,14 @@ function PileRow({
           type="button"
           aria-label="Remove from the pile"
           onClick={onRemove}
-          style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-muted)", padding: "0.125rem", display: "inline-flex" }}
+          style={{
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            color: "var(--color-text-muted)",
+            padding: "0.125rem",
+            display: "inline-flex",
+          }}
         >
           <Icon name="close" size="sm" />
         </button>
@@ -1081,20 +1501,38 @@ function RoundEnd({
   onRevisit: () => void;
 }) {
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "0.75rem", color: "var(--color-text-secondary)", textAlign: "center" }}>
+    <div
+      style={{
+        flex: 1,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "0.75rem",
+        color: "var(--color-text-secondary)",
+        textAlign: "center",
+      }}
+    >
       {total === 0 ? (
         <p style={{ margin: 0 }}>Nothing here is still to sort.</p>
       ) : skipped > 0 ? (
         <>
           <p style={{ margin: 0 }}>
-            {skipped} cop{skipped === 1 ? "y was" : "ies were"} skipped this round.
+            {skipped} cop{skipped === 1 ? "y was" : "ies were"} skipped this
+            round.
           </p>
-          <DialogSecondaryButton onClick={onRevisit}>Go through the skipped</DialogSecondaryButton>
+          <DialogSecondaryButton onClick={onRevisit}>
+            Go through the skipped
+          </DialogSecondaryButton>
         </>
       ) : (
         <p style={{ margin: 0 }}>Every copy here is in the pile.</p>
       )}
-      {pile > 0 && <p style={{ margin: 0, fontSize: "0.8125rem" }}>Store the pile to put it away.</p>}
+      {pile > 0 && (
+        <p style={{ margin: 0, fontSize: "0.8125rem" }}>
+          Store the pile to put it away.
+        </p>
+      )}
     </div>
   );
 }

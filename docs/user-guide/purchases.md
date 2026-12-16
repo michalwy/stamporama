@@ -3481,8 +3481,12 @@ the copies in the pile, and leaves what they are kept for alone — the filter a
 The ref then moves on to the **next ref**, a new strip, which you can still change.
 
 **Order** switches between **Card scans** — card by card, each in its tiles' numbering, which is the
-order the stamps lie in on your desk — and **Identification**, the order you identified them in.
-Copies that came from no card come last either way. The choice is remembered for the order.
+order the stamps lie in on your desk — **Identification**, the order you identified them in, and
+**Catalogue number** — area by area, in the order of your area tree, then by the main catalogue
+number (*1500*, *1500a*, *1501*), the order a stockbook arranged by catalogue fills in. In *Card
+scans*, copies that came from no card come last; in *Catalogue number*, copies with no area come
+after every area and copies with no number last within their area. The choice is remembered for the
+order.
 
 Nothing is written until you press Store. The pile, what you skipped and the order are kept **in this
 browser** for the order, so closing the window or reloading the page loses nothing; a copy stored or
