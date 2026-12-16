@@ -250,7 +250,7 @@ export function FreePagePanel({
         <PanelHeading>The frame</PanelHeading>
         <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
           {head("printTitle", "The album's name at the top", free.printTitle)}
-          {head("printChapter", "The chapter's heading", free.printChapter)}
+          {head("printChapter", "The year's heading", free.printChapter)}
           {head("printFooter", "The footer", free.printFooter)}
         </div>
         <Hint more="The dashed rectangle on the sheet is what these leave, and what centring centres in.">
@@ -258,7 +258,20 @@ export function FreePagePanel({
         </Hint>
       </div>
 
-      {anchor && (
+      {free.chapter && (
+        // A chapter's title page (#3262): filed with its chapter, so there is no checklist to choose.
+        <div>
+          <PanelHeading>Where it is filed</PanelHeading>
+          <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-text-primary)", lineHeight: 1.5 }}>
+            Title page of the chapter <strong>{free.chapter.title || "(unnamed)"}</strong>.
+          </p>
+          <Hint more="Made for the chapter when it got its first checklist: the area's name in the album's language and the years it held then. Everything on it is yours to change. For no title page, untick Title page under Chapters… on the album — the page is kept — or remove the page here.">
+            It goes where its chapter goes.
+          </Hint>
+        </div>
+      )}
+
+      {anchor && !free.chapter && (
         <div>
           <PanelHeading>Where it is filed</PanelHeading>
           <div style={{ display: "flex", gap: "0.5rem" }}>

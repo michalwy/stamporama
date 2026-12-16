@@ -7,6 +7,7 @@ import { albumPlanContext, albumPlanOverview, planAlbumFrom } from "@/lib/album-
 import { getAlbumPrintedReport } from "@/lib/album-printing";
 import { albumSheetSummaries } from "@/lib/album-editor";
 import { getAlbumGathering } from "@/lib/albums";
+import { getAlbumChapters } from "@/lib/album-chapter-edits";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 import { AlbumScreen } from "./album-screen";
 
@@ -39,12 +40,16 @@ export default async function AlbumDetailPage({ params }: AlbumPageProps) {
   // Where the album's contents come from (#3261) is a third: its goal, how many checklists *Gather
   // new checklists* would add, and the entries the goal no longer names. The per-browser switch is
   // read for an album with no goal only.
-  const [printedReport, sheets, gathering] = await Promise.all([
+  //
+  // The album's chapters by area (#3262) are a fourth — what each holds, its prefix, and what it could
+  // be split into, for the Sheets list's headings and the Chapters… dialog.
+  const [printedReport, sheets, gathering, chapters] = await Promise.all([
     getAlbumPrintedReport(session.user.id, albumId),
     albumSheetSummaries(context, plan),
     getAlbumGathering(session.user.id, albumId, await readIncludeSpecialised(collection.id)),
+    getAlbumChapters(session.user.id, albumId),
   ]);
-  if (!gathering) notFound();
+  if (!gathering || !chapters) notFound();
 
   return (
     <AlbumScreen
@@ -56,6 +61,7 @@ export default async function AlbumDetailPage({ params }: AlbumPageProps) {
       printedReport={printedReport}
       nameSuggestion={plan.nameSuggestion}
       gathering={gathering}
+      chapters={chapters}
     />
   );
 }

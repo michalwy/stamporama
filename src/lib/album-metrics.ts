@@ -110,6 +110,21 @@ export const albumTextMetrics: AlbumTextMetrics = {
 };
 
 /**
+ * Whether `faceId` has a glyph for every character of `text` (#3262) — whether the text can be put
+ * on paper as written. A face without one prints the missing-glyph box, which is why a text nobody
+ * typed (a chapter's title page, made from an area's own fields) asks first: an area's symbol is
+ * usually a flag emoji, and none of the album's faces carries one.
+ */
+export function albumFaceCovers(faceId: string, text: string): boolean {
+  const font = faceFor(faceId);
+  for (const char of text) {
+    if (/\s/.test(char)) continue;
+    if (!font.hasGlyphForCodePoint(char.codePointAt(0)!)) return false;
+  }
+  return true;
+}
+
+/**
  * How far below the top of a line box that line's baseline sits, in millimetres.
  *
  * The renderers need this and the layout does not — a plan reserves a band of whole lines and never

@@ -1669,6 +1669,9 @@ model Album {
   printedPages   AlbumPrintedPage[]
   textBlocks     AlbumTextBlock[]
   freePages      AlbumFreePage[]
+  /// The album's chapters by area (#3262), in `sortOrder`. **None is one chapter of the album's own
+  /// area** — every album made before #3262, and one made on an area or linked to a goal.
+  chapters       AlbumChapter[]
 
   // An album is picked and printed by name, and two albums called "Polska" would make which binder a
   // footer names depend on which row the database handed back first — `AlbumTemplate`'s rule.
@@ -2096,6 +2099,11 @@ model AlbumFreePage {
   printChapter       Boolean @default(false)
   printFooter        Boolean @default(false)
   printedPageId      String?
+  /// The chapter this page opens (#3262) — a chapter's **title page**. Anchored to the chapter rather
+  /// than to its first entry, so it stays at the chapter's head through any reorder of chapters or
+  /// entries. Set, the entry anchor is null; a removed chapter sets it null (`SET NULL`), though the
+  /// writes that remove a chapter move or delete its pages first.
+  chapterId          String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2103,12 +2111,63 @@ model AlbumFreePage {
   album            Album                  @relation(fields: [albumId], references: [id], onDelete: Cascade)
   anchorAlbumEntry AlbumEntry?            @relation("AlbumFreePageAnchor", fields: [anchorAlbumEntryId], references: [id], onDelete: SetNull)
   printedPage      AlbumPrintedPage?      @relation("AlbumFreePagePrinted", fields: [printedPageId], references: [id], onDelete: SetNull)
+  chapter          AlbumChapter?          @relation(fields: [chapterId], references: [id], onDelete: SetNull)
   elements         AlbumFreePageElement[]
 
   @@index([albumId])
   @@index([anchorAlbumEntryId, sortOrder])
   @@index([printedPageId])
+  @@index([chapterId])
   @@map("album_free_page")
+}
+
+// One chapter of an album (#3262, ADR-0045 §8): an **area**, or several once chapters are merged.
+//
+// A goal of several areas makes an album of several areas, and a year is not enough to organise it:
+// each area opens with its own title page, its years do not interleave with another area's, and its
+// sheets are named under its own catalog prefix — Alsace and Lorraine are both numbered 1-16.
+//
+// **An entry's chapter is derived, never stored**: the chapter naming the deepest area on the way up
+// from the entry's issue area (`album-chapter-rules.ts`). Merging, splitting and reordering chapters
+// therefore move no entry row. **An album with no rows here is one chapter of its own area** and
+// plans exactly as it did before chapters existed — nothing was backfilled.
+model AlbumChapter {
+  id        String  @id @default(cuid())
+  albumId   String
+  /// The order the album prints its chapters in.
+  sortOrder Int     @default(0)
+  /// Whether the chapter opens with its title page — the free pages anchored to it
+  /// (`AlbumFreePage.chapterId`). Off is the collector's *No title page*: the page is kept, not planned.
+  titlePage Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  album     Album              @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  areas     AlbumChapterArea[]
+  freePages AlbumFreePage[]
+
+  @@index([albumId, sortOrder])
+  @@map("album_chapter")
+}
+
+// An area of a chapter (#3262). One row for an ordinary chapter; several for a merged one, in the
+// order they were put together. An area is in at most one chapter of an album — the writes hold
+// that, since the key cannot (it would need the album's id).
+//
+// Deleting an area a chapter names is refused by `deleteCollectionArea`, as it is for an area an
+// album stands on; the cascade is for a whole collection going at once.
+model AlbumChapterArea {
+  chapterId        String
+  collectionAreaId String
+  sortOrder        Int    @default(0)
+
+  chapter        AlbumChapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+
+  @@id([chapterId, collectionAreaId])
+  @@index([collectionAreaId])
+  @@map("album_chapter_area")
 }
 
 // One picture or one run of text on a free page (#1429).
@@ -3870,6 +3929,8 @@ model CollectionArea {
    *  takes its name suggestion and page-range prefix from it. An area an album is on cannot be
    *  deleted (#3261). */
   albums                 Album[]
+  /** The album chapters that are of this area (#3262). An area a chapter names cannot be deleted. */
+  albumChapters          AlbumChapterArea[]
   formatFactors          StampFormatFactor[]
   platformCategoryLessons PlatformCategoryLesson[]
   valueSnapshots         CollectionAreaValueSnapshot[]

@@ -195,8 +195,8 @@ describe("parseAlbumTemplateInput", () => {
     const fields = [
       ["titleSpaceAboveMm", /Space above the album title/],
       ["titleSpaceBelowMm", /Space below the album title/],
-      ["chapterSpaceAboveMm", /Space above a chapter heading/],
-      ["chapterSpaceBelowMm", /Space below a chapter heading/],
+      ["chapterSpaceAboveMm", /Space above a year heading/],
+      ["chapterSpaceBelowMm", /Space below a year heading/],
     ] as const;
     for (const [key, name] of fields) {
       assert.equal(parsedOk({ [key]: "2,5" })[key], 2.5);

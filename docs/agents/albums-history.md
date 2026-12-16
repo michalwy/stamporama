@@ -711,6 +711,95 @@ What was decided on the way, and why:
 - **Link asks first.** It changes what *Gather* means for the album from then on, so it is a
   confirm dialog that says what it adds and what it leaves, not a one-click chip.
 
+## Chapters by area (#3262)
+
+The second piece of *Albums by goal*. A goal of several areas makes an album of several areas, and
+the owner's coming goal — *German occupations*: Luxembourg, Alsace, Lorraine, Ostland, Ukraine — has
+two areas numbered 1-16 in the same catalog. One prefix for the album would print two cards called
+`1-16`; one run of years would interleave Alsace 1940 with Lorraine 1940. His decision of
+2026-12-15: the goal's areas become the album's chapters, each with its own title page ("każda
+powinna mieć własną stronę tytułową" … "to mogą być rozdziały").
+
+What was decided on the way, and why:
+
+- **The word *chapter* changes owner; the code's names do not.** The layout has called a year group
+  a chapter since #767 (`AlbumChapterSpec`, `chapterKey`), and `chapterHeadingKey` is stored in
+  every printed card's snapshot. Renaming them would touch every card on paper for the sake of a
+  word. So the area chapter travels beside the year as `section`, and only what a person reads was
+  renamed: the template's *Chapter heading* labels are *Year heading*, the album screen counts *year
+  groups*. The issue allowed the rename on the condition that no existing album prints differently;
+  it changes labels and messages only.
+- **Two tables, not the "new table and a nullable column" the issue sketches.** A merged chapter
+  holds several areas, in order; that is a child table (`album_chapter_area`) or an array column
+  with no foreign keys. Keys won: deleting an area must not leave a chapter naming nothing.
+- **Derived, never stored** (the issue). An entry's chapter is the chapter naming the deepest area
+  above its own. The cost is that an entry's area must be known for an entry with no issue — a
+  checklist spanning issues — and the reading taken is its first stamp's primary area.
+- **No chapter rows means one chapter, and none of the new rules.** The issue's *every existing album
+  plans and prints exactly as before* was taken literally: with no rows the planner does not ask the
+  stamps for a sheet's prefix, makes no title page and sorts nothing. Linking an album writes no rows
+  for the same reason. The alternative — one row per existing album — would have turned on
+  `sheetPrefix` for albums whose sub-areas carry prefixes of their own and changed live ranges
+  nobody asked to change.
+- **A sub-area's own prefix applies per sheet, and only when every numbered stamp on the sheet
+  agrees** (the issue's `DE-UA-AL 1-12`). A mixed sheet stays under the chapter's: a range is one
+  prefix and two endpoints, and a sheet of two posts has no honest one-prefix name but its chapter's.
+- **Entries no chapter covers print after the last chapter**, their sheets under their stamps' shared
+  prefix or else the album's. They exist — a goal gains a line after the album was made; an entry is
+  added by hand — and the alternatives were worse: refusing to gather them breaks *gathering is
+  additive*, and making a chapter silently puts a title page in the binder's plan unasked. *Make
+  chapters for them* is the collector's one press.
+- **Gathering still appends.** The issue says new checklists are gathered "into their chapter in
+  catalog order, not at the album's end". With the chapter derived, an appended entry already prints
+  inside its chapter; within it, it lands after the ones the chapter holds — the same thing an
+  album has always done within itself (ADR-0045 §6: the collector's order is total, and inserting
+  into it would overrule a hand order). Several gathered at once arrive in catalog order.
+- **A merged chapter is put in catalog order, once, at the merge** (the issue: "a merged chapter
+  orders by year, as an album does today"). Two chapters merged without it would read *Alsace 1940,
+  1941, Lorraine 1940, 1941* — two chapters minus their title pages. The sort overrides a hand order
+  inside the merged chapter, and only there: the merged entries are re-dealt into the places they
+  already held, so every other chapter's order is untouched. It is one write, not a rule the planner
+  applies on read — after it the order is the collector's again.
+- **A merged chapter's prefix is the deepest area its areas share**, and its title page names each
+  area on its own line. Merging Alsace and Lorraine under a common parent with a prefix gives ranges
+  under the parent's; where they share none, the first numbered stamp's, as an album with no area
+  prefix always did.
+- **Title-page texts are written once.** The year span is the span the chapter held when the page
+  was made. Rewriting it as the chapter grows would overwrite the collector's own edits to a page he
+  can edit freely — and would make a printed title page diverge on every acquisition.
+- **A chapter with no entries gets no title page yet.** It would be made without its years, and a
+  title page in front of nothing is a sheet nobody asked for. It is made with the first gather that
+  puts an entry in the chapter.
+- **The symbol is usually left out.** The issue asks for "the area's symbol"; in the owner's data a
+  symbol is a flag emoji, and no album face carries those glyphs — the page would open with a
+  missing-glyph box. `albumFaceCovers` asks the face; a symbol it can print is printed. The place for
+  a coat of arms is a picture from the library, by hand, which is what his own title pages carry.
+- ***No title page* keeps the page.** The switch stops planning it; ticking it again brings back the
+  page as edited. Deleting it would lose edits to save a row. Removing the page in the editor is the
+  explicit way to lose it, and that turns the switch off so the page is not made again behind the
+  collector's back.
+- **A printed title page is always planned, and outlives its chapter's changes.** A merge or split
+  remakes the *un-printed* title pages of the chapters it changed (their texts name the old
+  chapter); a printed one stays in the plan and a new one is made beside it, and the divergence
+  report carries the difference. *No title page* and *Remove chapter* are refused while the page is
+  on a card: both would take a card in the binder out of the plan.
+- ***Remove chapter* is not in the issue.** It was added because the area-delete refusal needs a way
+  out — an empty area that is a chapter could otherwise never be deleted — and because a chapter
+  made by *Make chapters for them* needs an undo. Removing the last chapter returns the album to the
+  implicit one, which is also the only way back from a split of an old album.
+- **An area a chapter names cannot be deleted.** The key cascades (a whole-collection delete must
+  pass, as with `album.collectionAreaId`), so the refusal is in `deleteCollectionArea`. Letting the
+  row go would silently re-derive every entry of that chapter into a parent's chapter or none.
+- **Snapshots do not store `section`.** A card records what is on paper; which chapter the sheet was
+  in is a fact about the album, and storing it would make every card *differ* after a reorder that
+  changed nothing on it. What a chapter change does to a card — a new prefix, a year no longer
+  shared — is already what the divergence report compares.
+- **Chapters… saves each gesture.** There is no draft: a merge re-sorts entries and remakes title
+  pages, and a dialog holding five such changes unsaved would have to preview all of it. Each
+  gesture is one small transaction with one refusal message.
+- ***New album* shows the chapters read-only.** The mockup draws them as chips with prefixes; merging
+  before anything is gathered would need the album's entries to say what the merge means.
+
 ## The PDF (#768, ADR-0046)
 
 `src/lib/album-pdf.ts` draws the plan and **decides nothing**. Three kinds of arithmetic and no

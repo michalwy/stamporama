@@ -5,7 +5,9 @@
 Accepted, implemented in #767. Decision 8 corrects #766 one commit after it landed. Decision 7's
 *a block moves whole* is amended by #1497 for a chapter's first page. Decision 2 is amended by #1509:
 checklists of one issue may print under the issue's heading (see the consequences), and by #3261: an
-album takes its contents from a collecting goal, and from its area only while it has none. The design it applies is #755. The pieces it reads are #763 (stamp
+album takes its contents from a collecting goal, and from its area only while it has none. Decisions
+1 and 2 are amended by #3262: an album is divided into chapters by area, and a sheet's range takes
+its chapter's prefix. The design it applies is #755. The pieces it reads are #763 (stamp
 size), #764 (stamp order within a checklist), #765 (the hawid box rule) and #766 (the album
 template); the pieces it hands over to are #768 (the PDF, **ADR-0046**), #769 (the page editor, built — see the
 consequences below), #770 (the cutting list) and #778 (printed pages, **ADR-0047**).
@@ -56,6 +58,16 @@ hand-written ones that all write the span out, and a sheet reading `PL 303-09` w
 as coming from somewhere else. It is the same argument that chose Liberation over any other font
 (`album-fonts.ts`), one layer up.
 
+**Amended by #3262: the prefix is the chapter's.** The prefix was the album's area's, one for the
+whole album. An album on a goal holds several areas, and two of them can be numbered alike in one
+catalog — Alsace and Lorraine are both Michel 1-16 — so one prefix would name two different cards
+`1-16`, which is the one thing a content-derived identity must never do. In an album divided into
+chapters (decision 2, as amended) a sheet's range is written under **its chapter's** prefix —
+`DE-EL 1-16`, `DE-LO 1-16` — and a sheet whose numbered stamps all carry one prefix of their own
+takes that one (`DE-UA-AL 1-12` for a sheet of a local post in the chapter *Ukraine*). A mixed sheet
+stays under its chapter's. **An album that is one chapter keeps the album's own prefix on every
+sheet, as before**, and its stamps are not asked.
+
 ### 2. A page's content is a checklist, not an issue
 
 Entries are `Checklist` rows (#531, ADR-0031), gathered from the album's area subtree in catalog
@@ -102,6 +114,40 @@ line covering the album's area), and linking only adds the goal's checklists the
 printed card changes. Deleting a goal unlinks its albums (`ON DELETE SET NULL`) and they gather from
 their area again, every entry kept; pausing a goal changes nothing about an album. A new album on a
 goal is made on the deepest area holding all of the goal's own lines.
+
+**Amended by #3262: the album is divided into chapters by area** (the owner, 2026-12-15: the goal's
+areas become the album's chapters, each with its own title page). A year is not enough to organise
+an album of several areas: the years of one must not interleave with another's. So an album holds an
+ordered list of **chapters**, each one area or several merged (`AlbumChapter`, `AlbumChapterArea`),
+and:
+
+- **An entry's chapter is derived, never stored** — the chapter naming the deepest area on the way up
+  from the area the entry's issue is filed in. Nothing is written when an issue moves or a chapter
+  is merged, and no entry can disagree with its area.
+- **The album prints chapter by chapter**, in the chapters' order; inside one, entries keep the
+  collector's own order (decision 6 stands, within a chapter). **A chapter starts a sheet**, and
+  **years are headings inside it**, starting again in every chapter. What decision 7 and the layout
+  call a *chapter* — a run of entries sharing a year — is from here on a **year group** in everything
+  a person reads; the code and the printed cards keep its name (`chapterKey`), and the chapter by
+  area travels beside it as `section`.
+- **A chapter opens with a title page** — a page without stamps anchored to the chapter (ADR-0058 §1
+  as amended), made once with the area's name in the album's language and its span of years, and the
+  collector's to edit from then on. *No title page* is a choice per chapter.
+- **A new album on a goal starts with one chapter per line of the goal**; a line on a grouping area
+  (no issues filed in it) gives one per area directly under it. The collector reorders, merges and
+  splits them (**Chapters…**); a merged chapter is put in catalog order — by year — as an album on
+  one area is.
+- **An album with no chapter rows is one chapter of its own area, and nothing about it changes**:
+  the entries in their stored order, one prefix, no title page made. That is every album that existed
+  before #3262, with no backfill, and an album just linked to a goal — so linking still changes no
+  card. Dividing it is the collector's own step.
+- **Entries no chapter covers** — gathered after the goal gained a line, or added by hand — are kept
+  and print after the last chapter, as *outside the goal* entries are kept: gathering stays additive.
+- **Chapters change only live pages.** A printed card keeps its snapshot (ADR-0047), which does not
+  record its chapter; what a chapter change does to it — another prefix, a year heading — is reported
+  against paper like any other change.
+
+An area a chapter names cannot be deleted, for the reason below.
 
 **And the area can no longer be deleted from under an album.** The foreign key used to cascade, so
 deleting an area silently deleted its albums and, with them, the record of every printed card —

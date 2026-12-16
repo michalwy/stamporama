@@ -139,7 +139,7 @@ export function albumPlanFingerprint(
  * numbers are missing.
  */
 export function albumYearAloneName(chapterKey: string): string {
-  return chapterKey ? `The ${chapterKey} heading, on its own` : "The chapter heading, on its own";
+  return chapterKey ? `The ${chapterKey} heading, on its own` : "The year heading, on its own";
 }
 
 /**

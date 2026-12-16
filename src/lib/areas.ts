@@ -643,6 +643,22 @@ export async function deleteCollectionArea(
     );
   }
 
+  // An area an album's chapter is of (#3262). The cascade would take the chapter's area with it and
+  // leave the chapter covering nothing — its entries falling out of every chapter without a word.
+  const chapterAlbums = await prisma.album.findMany({
+    where: { chapters: { some: { areas: { some: { collectionAreaId: areaId } } } } },
+    orderBy: { name: "asc" },
+    select: { name: true },
+  });
+  if (chapterAlbums.length > 0) {
+    const names = chapterAlbums.map((album) => `"${album.name}"`).join(", ");
+    throw new Error(
+      chapterAlbums.length === 1
+        ? `Cannot delete an area that is a chapter of the album ${names}. Merge or remove the chapter in the album's Chapters first.`
+        : `Cannot delete an area that is a chapter of the albums ${names}. Merge or remove the chapter in each album's Chapters first.`
+    );
+  }
+
   await prisma.collectionArea.delete({ where: { id: areaId } });
 }
 

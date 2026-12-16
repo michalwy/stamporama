@@ -110,6 +110,8 @@ export type AlbumSheetSource = Pick<
   | "frameOrnament"
   | "issueHeadingGaps"
   | "subheadingGaps"
+  | "chapterOfEntry"
+  | "chapterTitles"
 >;
 
 /** How a run of text is set, resolved once here so the canvas and the PDF put ink in the same place. */
@@ -218,6 +220,9 @@ export interface AlbumEditorFreePage {
   printFooter: boolean;
   /** Where it is filed. Null on a printed card, where nothing is set. */
   anchor: { albumEntryId: string | null; side: "before" | "after" } | null;
+  /** The chapter by area it is the **title page** of (#3262), or null. Such a page is anchored to
+   *  its chapter, not to a checklist: it goes where the chapter goes and is not re-filed. */
+  chapter: { id: string; title: string } | null;
   /** In drawing order: a later element is drawn over an earlier one. */
   elements: AlbumEditorFreeElement[];
 }
@@ -515,8 +520,13 @@ export function liveSheet(
   const defaultModes = albumEffectivePrintModes(
     context.entries.map((e) => ({ ...e, printMode: null })),
   );
+  // The year group the sheet is in: the entries of its year — within its chapter by area (#3262),
+  // where the album has chapters and two of them can share a year.
   const chapterEntries = context.entries.filter(
-    (e) => (e.year === null ? "" : String(e.year)) === layout.chapterKey,
+    (e) =>
+      (e.year === null ? "" : String(e.year)) === layout.chapterKey &&
+      (layout.section === undefined ||
+        (context.chapterOfEntry.get(e.id) ?? "") === layout.section),
   );
 
   const blocks: AlbumEditorBlock[] = [];
@@ -704,6 +714,9 @@ export function liveSheet(
             printChapter: own?.printChapter ?? !!layout.chapter,
             printFooter: own?.printFooter ?? !!page.footer,
             anchor: own ? { albumEntryId: own.anchorAlbumEntryId, side: own.side } : null,
+            chapter: own?.chapterId
+              ? { id: own.chapterId, title: context.chapterTitles.get(own.chapterId) ?? "" }
+              : null,
             elements: editorFreeElements(layout.free, album, own, context.pictures),
           };
         })()
@@ -823,6 +836,7 @@ function printedSheet(
           printChapter: !!layout.chapter,
           printFooter: !!snapshot.footer,
           anchor: null,
+          chapter: null,
           elements: editorFreeElements(layout.free, preset, null, null),
         }
       : null,

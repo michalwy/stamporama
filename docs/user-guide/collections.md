@@ -1794,18 +1794,18 @@ The editor is split into sections, listed down its left side, and shows one at a
 - **Headings** — whether the album title is printed as a **running head** on every page (your
   Polska, Bohemia, Bayern and Deutsches Reich pages carry one and your Dansk pages do not, and the
   ones that do not get those millimetres back for content), and the space **above and below the
-  album title**, **above and below a chapter heading**, above and below an **issue heading** — the
+  album title**, **above and below a year heading**, above and below an **issue heading** — the
   top heading of every series — and above and below a **checklist heading** — the name a checklist
   prints under its issue heading, when an album prints several checklists of one issue together (see
   [Several checklists of one issue](albums.md#several-checklists-of-one-issue)).
 
   The page headings' space starts where it always was: none around the album title, which sits on
-  the top margin with the content straight under it, and for the chapter heading the issue
+  the top margin with the content straight under it, and for the year heading the issue
   heading's figures, which it shared until it had its own. Existing albums and templates were given
   exactly that, so nothing moved; from now on changing an issue heading's space leaves the
-  chapter heading where it is. Neither is decoration: more room around a heading is less room for
+  year heading where it is. Neither is decoration: more room around a heading is less room for
   the series under it, so a series can move to the next sheet. An album title that is not printed,
-  or a blank chapter heading, reserves none of its space. With the content placed centred or
+  or a blank year heading, reserves none of its space. With the content placed centred or
   justified, the headings stay at the top and the placed content starts under the space below them.
 - **Boxes & spacing** — how many checklists may share one horizontal **band** and the gap between two
   that do, the space between boxes across a row and between rows, where a box's label sits and the
@@ -1829,13 +1829,13 @@ The editor is split into sections, listed down its left side, and shows one at a
   fit inside a strip's whole outer height), while the horizontal margin is the cut. Raise the
   vertical one to move a stamp deliberately onto the next packet up. Together they replace
   AlbumEasy's single global 4 mm.
-- **Type** — a face and a size for each of the six roles: album title, chapter heading, issue
+- **Type** — a face and a size for each of the six roles: album title, year heading, issue
   heading, checklist heading, box label, footer. Sizes are in **points**, the unit type is set in. The
   checklist heading starts as Liberation Sans Italic at 10 pt with 6 mm above and 3 mm below — the
   `STAMP_H2` headings of your own pages — and every existing template and album was given exactly
   that. The sample page shows one on its 1945 sheet.
 - **Photos** — whether a box prints the photo it has, and at what opacity.
-- **Texts** — the chapter heading, the issue heading, the box label and the footer. A checklist
+- **Texts** — the year heading, the issue heading, the box label and the footer. A checklist
   heading prints the checklist's name alone, so it has no text of its own here.
 
 Every value shows its unit beside it — **mm** for anything on the paper, **pt** for type, **%** for
@@ -1936,7 +1936,7 @@ descriptions — `{catalog::}` for a bare catalogue number, `{year}`, `{checklis
 That is what lets one template serve an album in any language: the tokens resolve against the
 album's own language when its pages are planned, so nothing here is ever a translated string.
 
-Each text is offered only the tokens its own place on the page can answer. A chapter heading is a
+Each text is offered only the tokens its own place on the page can answer. A year heading is a
 *year group*, so it can name the year and the area and nothing else; a footer can name the page and
 the album but not a checklist. The point is that an unresolvable token on an album page is not a
 puzzling preview — it is a gap printed on a card that is already in a binder.

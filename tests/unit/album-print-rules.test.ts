@@ -64,7 +64,7 @@ describe("a year alone on its sheet (#1498)", () => {
 
   it("is named by its year, having no range", () => {
     assert.equal(albumYearAloneName("1950"), "The 1950 heading, on its own");
-    assert.equal(albumYearAloneName(""), "The chapter heading, on its own");
+    assert.equal(albumYearAloneName(""), "The year heading, on its own");
   });
 
   it("is said to be left behind when the run straight after it is marked", () => {

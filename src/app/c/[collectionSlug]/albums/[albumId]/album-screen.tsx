@@ -36,6 +36,7 @@ import {
   albumYearsLabel,
 } from "@/lib/album-goal-rules";
 import type { AlbumPlanOverview } from "@/lib/album-plan";
+import type { AlbumChapterView, AlbumChaptersView } from "@/lib/album-chapter-rules";
 import type { AlbumSheetSketch, AlbumSheetSummary } from "@/lib/album-editor";
 import {
   ALBUM_VIEW_PARAM,
@@ -63,6 +64,7 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { FilterChip } from "@/app/c/[collectionSlug]/shared/filter-chip";
 import { AlbumNameSuggestion } from "./album-name-suggestion";
 import { MarkPrintedDialog } from "./mark-printed-dialog";
+import { AlbumChaptersDialog } from "./album-chapters-dialog";
 import { ALBUM_PRINT_MODE_DEFAULTS_HINT, PrintModeSelect } from "./print-mode-select";
 import {
   albumEffectivePrintModes,
@@ -84,8 +86,13 @@ import {
 // anything it reads changes, and only a page marked printed (#778) ever stops being one. **Entries**
 // is the order the album reads in and is edited here. **Printed cards** (#778) reports how each card
 // in the binder differs from what the data would now produce and never resolves any of it. Sheets and
-// entries are grouped into the plan's chapters (`album-screen-view.ts` says why those are runs, not
-// year buckets); the tab, the filters and the folded chapters live in the address.
+// entries are grouped into the plan's year groups (`album-screen-view.ts` says why those are runs, not
+// year buckets); the tab, the filters and the folded groups live in the address.
+//
+// An album with **chapters by area** (#3262) lists its sheets by chapter instead — each chapter's
+// title page first — and its entries by year group within a chapter, each row saying its chapter.
+// **Chapters…** in the header reorders, merges and splits them. An album with no chapters is one
+// chapter of its own area and reads here exactly as it did.
 //
 // Every figure on the strip is a sum of the per-sheet numbers the rows show, and those are the page
 // editor's own flags counted off the sheet as the editor draws it (`albumSheetSummaries`) — so the
@@ -235,6 +242,8 @@ interface AlbumScreenProps {
   /** Where the album's contents come from (#3261): its goal, how many checklists are waiting to be
    *  gathered, and the entries the goal no longer names. */
   gathering: AlbumGathering;
+  /** The album's chapters by area (#3262) — one, not `explicit`, for an album that has none. */
+  chapters: AlbumChaptersView;
 }
 
 export function AlbumScreen({
@@ -246,6 +255,7 @@ export function AlbumScreen({
   printedReport,
   nameSuggestion,
   gathering,
+  chapters,
 }: AlbumScreenProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -279,6 +289,7 @@ export function AlbumScreen({
   // The album's own template values (#1215). The form stays uncontrolled, as the template's does, so
   // the save and the preview read one `FormData`; `presetConfirm` is the count the server asked about.
   const [presetOpen, setPresetOpen] = useState(false);
+  const [chaptersOpen, setChaptersOpen] = useState(false);
   const [presetConfirm, setPresetConfirm] = useState<number | null>(null);
   const [presetError, setPresetError] = useState<string | null>(null);
   const presetFormRef = useRef<HTMLFormElement>(null);
@@ -289,6 +300,11 @@ export function AlbumScreen({
   const goal = gathering.goal;
   const years = albumYearsLabel(album.yearFrom, album.yearTo);
   const outside = new Set(gathering.outsideEntryIds);
+  // The album's chapters by area (#3262). `byArea` is false for an album with none — one chapter of
+  // its own area, which this screen lists by year alone, as it always has.
+  const byArea = chapters.explicit;
+  const chapterById = new Map(chapters.chapters.map((c, i) => [c.id, { chapter: c, number: i + 1 }]));
+  const chapterOfEntry = (entry: AlbumEntryData) => chapters.entryChapters[entry.id] ?? "";
 
   if (syncedFrom !== entries) {
     setSyncedFrom(entries);
@@ -496,11 +512,24 @@ export function AlbumScreen({
     attention: sheets[i]?.attention ?? NO_ATTENTION,
   }));
   type SheetRow = (typeof rows)[number];
-  const summary = albumScreenSummary(items, rows, printedReport.sheets);
+  const summary = albumScreenSummary(
+    items,
+    rows,
+    printedReport.sheets,
+    byArea ? chapterOfEntry : undefined
+  );
   const cardById = new Map(printedReport.sheets.map((c) => [c.id, c]));
 
-  const sheetChapters = albumChapterRuns(rows, (r) => r.page.chapterKey);
-  const entryChapters = albumChapterRuns(items, entryChapterKey);
+  // Sheets by year group — or, in an album with chapters by area, by chapter: a chapter starts a
+  // sheet, so its sheets are a run. Entries by year group, inside their chapter.
+  const sheetChapters = byArea
+    ? albumChapterRuns(
+        rows,
+        () => "",
+        (r) => r.page.section ?? ""
+      )
+    : albumChapterRuns(rows, (r) => r.page.chapterKey);
+  const entryChapters = albumChapterRuns(items, entryChapterKey, byArea ? chapterOfEntry : undefined);
   const chapterAttention = new Map(
     sheetChapters.map((run) => [run.id, run.items.filter((r) => needsAttention(r.attention)).length])
   );
@@ -606,9 +635,16 @@ export function AlbumScreen({
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
             <span style={{ fontSize: "0.9375rem", fontWeight: 600, color: "var(--color-text-primary)" }}>
-              {sheetName(page) ||
-                (page.free ? "A page without stamps" : "(no catalog numbers on this sheet)")}
+              {page.titlePage
+                ? "Title page"
+                : sheetName(page) ||
+                  (page.free ? "A page without stamps" : "(no catalog numbers on this sheet)")}
             </span>
+            {page.titlePage && !page.printedPageId && (
+              <Tooltip content="The page this chapter opens with: a page without stamps made for it — the area's name in the album's language and its years. Edit it in the page editor like any other; No title page is under Chapters….">
+                <span style={CHIP}>made for the chapter</span>
+              </Tooltip>
+            )}
             {page.printedPageId ? (
               <Tooltip
                 content={
@@ -647,9 +683,10 @@ export function AlbumScreen({
               </Tooltip>
             )}
           </div>
-          {page.headings.length > 0 && (
+          {(page.headings.length > 0 || (byArea && sheetYear(page))) && (
             <div style={{ ...MUTED, marginTop: "0.25rem", lineHeight: 1.5 }}>
-              {page.headings.join(" · ")}
+              {/* Under a chapter by area the year is no longer the group's heading, so the row says it. */}
+              {[...(byArea && sheetYear(page) ? [sheetYear(page)] : []), ...page.headings].join(" · ")}
             </div>
           )}
           {needsAttention(attention) && (
@@ -714,6 +751,7 @@ export function AlbumScreen({
         >
           {entry.checklistName}
           <SpecialisedMark kind={entry.checklistKind} />
+          {byArea && <ChapterChip chapter={chapterById.get(chapterOfEntry(entry))?.chapter ?? null} />}
         </span>
         {outside.has(entry.id) && (
           // Marked, never removed (#3261): the goal shrank, the album's years or checklists changed,
@@ -786,10 +824,41 @@ export function AlbumScreen({
     );
   }
 
+  /** A chapter by area as the Sheets list heads it (#3262): its number in the album, its title in
+   *  the album's language, and what it comes to — its own name, its prefix, its sheets. */
+  function sheetChapterHeading(run: AlbumChapterRun<SheetRow>): ReactNode {
+    const held = chapterById.get(run.section ?? "");
+    const titlePages = run.items.filter((r) => r.page.titlePage).length;
+    const sheets = run.items.length - titlePages;
+    const count = `${sheets === 1 ? "1 sheet" : `${sheets} sheets`}${titlePages > 0 ? " + title page" : ""}`;
+    if (!held) {
+      return (
+        <>
+          <span style={{ fontSize: "0.9375rem", fontWeight: 600 }}>In no chapter</span>
+          <span style={MUTED}>{count} · printed after the last chapter</span>
+        </>
+      );
+    }
+    const { chapter, number } = held;
+    return (
+      <>
+        <span style={{ ...MUTED, fontVariantNumeric: "tabular-nums" }}>{number}</span>
+        <span style={{ fontSize: "0.9375rem", fontWeight: 600 }}>{chapter.title}</span>
+        <span style={MUTED}>
+          {[chapter.title !== chapter.name ? chapter.name : null, chapter.prefix, count]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </>
+    );
+  }
+
   function renderChapters<T>(
     runs: AlbumChapterRun<T>[],
     noun: [string, string],
-    renderRow: (item: T, last: boolean) => ReactNode
+    renderRow: (item: T, last: boolean) => ReactNode,
+    /** What the group's heading says, where it is not a year and a count. */
+    heading?: (run: AlbumChapterRun<T>) => ReactNode
   ) {
     return runs.map((run) => {
       const open = !view.closed.has(run.id);
@@ -819,10 +888,19 @@ export function AlbumScreen({
             <span className="cell-target-glyph" style={{ ...CELL_GLYPH, color: "var(--color-text-muted)" }}>
               <Icon name={open ? "collapse" : "expand"} size="sm" />
             </span>
-            <span style={{ fontSize: "0.9375rem", fontWeight: 600 }}>{run.key || "No year"}</span>
-            <span style={MUTED}>
-              {run.items.length} {run.items.length === 1 ? noun[0] : noun[1]}
-            </span>
+            {heading ? (
+              heading(run)
+            ) : (
+              <>
+                <span style={{ fontSize: "0.9375rem", fontWeight: 600 }}>{run.key || "No year"}</span>
+                {run.section !== null && (
+                  <span style={MUTED}>{chapterById.get(run.section)?.chapter.title ?? "In no chapter"}</span>
+                )}
+                <span style={MUTED}>
+                  {run.items.length} {run.items.length === 1 ? noun[0] : noun[1]}
+                </span>
+              </>
+            )}
             {attention > 0 && (
               <span style={WARN_CHIP}>
                 {attention === 1 ? "1 sheet needs attention" : `${attention} sheets need attention`}
@@ -894,6 +972,8 @@ export function AlbumScreen({
             {album.blocksPerBand === 1
               ? "one checklist per band"
               : `up to ${album.blocksPerBand} checklists per band`}
+            {byArea &&
+              ` · ${chapters.chapters.length === 1 ? "1 chapter" : `${chapters.chapters.length} chapters`}`}
           </p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -956,6 +1036,23 @@ export function AlbumScreen({
           )}
           <Tooltip
             align="end"
+            content={
+              byArea
+                ? "The album's chapters by area: reorder, merge or split them, and choose which open with a title page."
+                : "This album is one chapter of its own area. Split it into a chapter per area, each with its own title page and page-range prefix."
+            }
+          >
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => setChaptersOpen(true)}
+              style={{ ...DOWNLOAD_BTN, cursor: isPending ? "default" : "pointer" }}
+            >
+              Chapters…
+            </button>
+          </Tooltip>
+          <Tooltip
+            align="end"
             content="This album's own page, spacing, hawid, type and text values, with its pages drawn beside them. Changes apply to this album only — the template it started from is not touched."
           >
             <button
@@ -1012,7 +1109,13 @@ export function AlbumScreen({
             {summary.entries === 1 ? "1 entry" : `${summary.entries} entries`}
           </button>
           <span style={MUTED}>
-            {summary.chapters === 1 ? "1 chapter" : `${summary.chapters} chapters`}
+            {byArea
+              ? chapters.chapters.length === 1
+                ? "1 chapter"
+                : `${chapters.chapters.length} chapters`
+              : summary.yearGroups === 1
+                ? "1 year group"
+                : `${summary.yearGroups} year groups`}
             {summary.years &&
               ` · ${summary.years.from === summary.years.to ? summary.years.from : `${summary.years.from}–${summary.years.to}`}`}
           </span>
@@ -1188,7 +1291,12 @@ export function AlbumScreen({
               No sheet is {SHEET_FILTER_LABEL[view.sheets].toLowerCase()}.
             </p>
           )}
-          {renderChapters(visibleSheetChapters, ["sheet", "sheets"], renderSheetRow)}
+          {renderChapters(
+            visibleSheetChapters,
+            ["sheet", "sheets"],
+            renderSheetRow,
+            byArea ? sheetChapterHeading : undefined
+          )}
         </>
       )}
 
@@ -1250,7 +1358,9 @@ export function AlbumScreen({
                 align="end"
                 content={
                   goal
-                    ? "Gathered from the album's goal, in catalog order. Drag a row to change the order the album prints them in."
+                    ? byArea
+                      ? "Gathered from the album's goal; each new checklist goes to the end of its chapter, in catalog order. Drag a row to change the order the album prints them in — a checklist stays in the chapter of its area."
+                      : "Gathered from the album's goal, in catalog order. Drag a row to change the order the album prints them in."
                     : "Gathered from the album's area and everything under it, in catalog order. Drag a row to change the order the album prints them in."
                 }
               >
@@ -1392,6 +1502,15 @@ export function AlbumScreen({
             </div>
           )}
         </>
+      )}
+
+      {chaptersOpen && (
+        <AlbumChaptersDialog
+          albumId={album.id}
+          albumName={album.name}
+          chapters={chapters}
+          onClose={() => setChaptersOpen(false)}
+        />
       )}
 
       {presetOpen && (
@@ -1654,6 +1773,31 @@ function SheetThumbnail({
           ))}
         </svg>
       </Link>
+    </Tooltip>
+  );
+}
+
+/** The year a sheet is filed under, for a row in a chapter by area (#3262) — where the group's
+ *  heading names the chapter and no longer the year. Blank for a sheet that states none, and for one
+ *  whose name is the year already. */
+function sheetYear(page: AlbumPlanOverview["pages"][number]): string {
+  return page.yearAlone || page.titlePage ? "" : page.chapterKey;
+}
+
+/** An entry's chapter by area (#3262), as a chip — its title in the album's language. */
+function ChapterChip({ chapter }: { chapter: AlbumChapterView | null }) {
+  if (!chapter) {
+    return (
+      <Tooltip content="Its area is not one of the album's chapters, so it prints after the last chapter. Chapters… can make a chapter for it.">
+        <span style={WARN_CHIP}>in no chapter</span>
+      </Tooltip>
+    );
+  }
+  return (
+    <Tooltip
+      content={`Chapter ${chapter.name}${chapter.prefix ? `, page ranges under ${chapter.prefix}` : ""}. A checklist is in the chapter of the area its issue is filed in.`}
+    >
+      <span style={CHIP}>{chapter.title}</span>
     </Tooltip>
   );
 }

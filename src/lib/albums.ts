@@ -17,7 +17,16 @@ import {
   type AlbumGoalChoice,
 } from "./album-goal";
 import { AlbumGoalError, normalizeAlbumYears } from "./album-goal-rules";
-import { compareCatalogSortKeys } from "./catalog-sort-key";
+import {
+  appendAlbumChapters,
+  ensureChapterTitlePages,
+  goalChapterAreas,
+  previewGoalChapters,
+  spanningChecklistAreas,
+  type AlbumChapterPreview,
+} from "./album-chapters";
+import { readCollectionAreas } from "./areas";
+import { compareCatalogOrder } from "./album-chapter-rules";
 import { orderedChecklistStampIds } from "./checklists";
 import { normalizeLanguage } from "./languages";
 import { translationsByLanguage } from "./translations";
@@ -310,6 +319,8 @@ async function resolveNewAlbumSource(
   goalId: string | null;
   yearFrom: number | null;
   yearTo: number | null;
+  /** The chapters the album starts with, one area each (#3262) — none for an album on an area. */
+  chapterAreas: string[];
 }> {
   if (input.goalId) {
     const goal = await getAlbumGoalChoice(collectionId, input.goalId);
@@ -320,7 +331,12 @@ async function resolveNewAlbumSource(
       );
     }
     const years = normalizeAlbumYears(input.yearFrom ?? null, input.yearTo ?? null);
-    return { collectionAreaId: goal.areaId, goalId: goal.id, ...years };
+    const chapterAreas = await goalChapterAreas(
+      collectionId,
+      goal.lines,
+      await readCollectionAreas(collectionId)
+    );
+    return { collectionAreaId: goal.areaId, goalId: goal.id, ...years, chapterAreas };
   }
   const area = input.collectionAreaId
     ? await prisma.collectionArea.findFirst({
@@ -329,7 +345,7 @@ async function resolveNewAlbumSource(
       })
     : null;
   if (!area) throw new Error("Area not found in this collection.");
-  return { collectionAreaId: area.id, goalId: null, yearFrom: null, yearTo: null };
+  return { collectionAreaId: area.id, goalId: null, yearFrom: null, yearTo: null, chapterAreas: [] };
 }
 
 /**
@@ -375,21 +391,30 @@ export async function createAlbum(
 
   let albumId: string;
   try {
-    const created = await prisma.album.create({
-      data: {
-        collectionId,
-        ...source,
-        name: input.name,
-        language: normalizeLanguage(input.language) ?? input.language,
-        ...preset,
-      },
-      select: { id: true },
+    albumId = await prisma.$transaction(async (tx) => {
+      const created = await tx.album.create({
+        data: {
+          collectionId,
+          collectionAreaId: source.collectionAreaId,
+          goalId: source.goalId,
+          yearFrom: source.yearFrom,
+          yearTo: source.yearTo,
+          name: input.name,
+          language: normalizeLanguage(input.language) ?? input.language,
+          ...preset,
+        },
+        select: { id: true },
+      });
+      // An album on a goal starts with a chapter per area of the goal (#3262). One made on an area
+      // has none: it is one chapter of that area, as every album was.
+      await appendAlbumChapters(tx, created.id, source.chapterAreas.map((areaId) => [areaId]));
+      return created.id;
     });
-    albumId = created.id;
   } catch (err) {
     rethrowNameClash(err, input.name);
   }
 
+  // The first gathering makes each chapter's title page too, once the chapter holds something.
   await gatherAlbumEntries(ownerId, albumId, includeSpecialised);
   return albumId;
 }
@@ -625,8 +650,12 @@ export interface AlbumEntryData {
   /** The issue's translations, language → name — what a checklist still named after its issue prints
    *  in the album's language (#1308). */
   issueNameByLanguage: Record<string, string>;
-  /** The chapter this entry falls in — `Issue.year`, or null for a checklist that spans issues. */
+  /** The year group this entry falls in — `Issue.year`, or null for a checklist that spans issues. */
   year: number | null;
+  /** The area the entry is filed in (#3262) — its issue's, or for a checklist that spans issues the
+   *  primary area of the first stamp it names. What its **chapter** is derived from
+   *  (`album-chapter-rules.ts`); null when nothing says. */
+  areaId: string | null;
   sortOrder: number;
   /** The collector's corrections to how this block is packed (#769). Deltas against what the layout
    *  produced, never positions, so they survive a re-flow — which is the whole reason the automatic
@@ -687,6 +716,7 @@ const ENTRY_SELECT = {
         select: {
           name: true,
           year: true,
+          collectionAreaId: true,
           primaryCatalogSortKey: true,
           translations: { select: { language: true, name: true } },
         },
@@ -720,7 +750,7 @@ function orderedEntryStampIds(row: EntryRow): { stampIds: string[]; ordersItsOwn
   return { stampIds: [...known, ...appended], ordersItsOwn: true };
 }
 
-function toEntryData(row: EntryRow): AlbumEntryData {
+function toEntryData(row: EntryRow, areaOfChecklist: ReadonlyMap<string, string>): AlbumEntryData {
   const { stampIds, ordersItsOwn } = orderedEntryStampIds(row);
   return {
     id: row.id,
@@ -732,6 +762,7 @@ function toEntryData(row: EntryRow): AlbumEntryData {
     issueName: row.checklist.issue?.name ?? null,
     issueNameByLanguage: translationsByLanguage(row.checklist.issue?.translations ?? [], (t) => t.name),
     year: row.checklist.issue?.year ?? null,
+    areaId: row.checklist.issue?.collectionAreaId ?? areaOfChecklist.get(row.checklistId) ?? null,
     sortOrder: row.sortOrder,
     spaceBeforeMm: row.spaceBeforeMm,
     spaceAfterMm: row.spaceAfterMm,
@@ -764,7 +795,11 @@ export async function getAlbumEntries(
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: ENTRY_SELECT,
   });
-  return rows.map(toEntryData);
+  // A checklist that spans issues has no issue to file it in an area (#3262): its first stamp says.
+  const areaOfChecklist = await spanningChecklistAreas(
+    rows.filter((row) => row.checklist.issueId === null).map((row) => row.checklistId)
+  );
+  return rows.map((row) => toEntryData(row, areaOfChecklist));
 }
 
 /**
@@ -808,21 +843,23 @@ export async function gatherAlbumEntries(
     ).map((e) => e.checklistId)
   );
   const missing = candidates.filter((c) => !existing.has(c.id));
-  if (missing.length === 0) return 0;
+  if (missing.length === 0) {
+    await makeOwedTitlePages(albumId);
+    return 0;
+  }
 
   // Catalog order — the order the album reads in before the collector has said otherwise: by year,
   // then by the issue's catalog sort key (#181), then by the checklist's own order within its issue.
   // A yearless issue sorts last rather than first: an unknown year is not year zero.
-  missing.sort(
-    (a, b) =>
-      (a.issue?.year ?? Number.MAX_SAFE_INTEGER) - (b.issue?.year ?? Number.MAX_SAFE_INTEGER) ||
-      compareCatalogSortKeys(
-        a.issue?.primaryCatalogSortKey ?? null,
-        b.issue?.primaryCatalogSortKey ?? null
-      ) ||
-      a.sortOrder - b.sortOrder ||
-      a.id.localeCompare(b.id)
-  );
+  // In an album with chapters (#3262) the plan reads the entries chapter by chapter, so a checklist
+  // appended here lands at the end of **its chapter**, not of the album.
+  const catalogOrdered = (c: (typeof missing)[number]) => ({
+    year: c.issue?.year ?? null,
+    catalogSortKey: c.issue?.primaryCatalogSortKey ?? null,
+    checklistSortOrder: c.sortOrder,
+    checklistId: c.id,
+  });
+  missing.sort((a, b) => compareCatalogOrder(catalogOrdered(a), catalogOrdered(b)));
 
   const last = await prisma.albumEntry.findFirst({
     where: { albumId },
@@ -834,7 +871,24 @@ export async function gatherAlbumEntries(
     data: missing.map((c) => ({ albumId, checklistId: c.id, sortOrder: next++ })),
     skipDuplicates: true,
   });
+  // A chapter that has just received its first entry is owed its title page (#3262).
+  await makeOwedTitlePages(albumId);
   return missing.length;
+}
+
+/**
+ * Make the title page of every chapter of the album that is owed one (#3262,
+ * `ensureChapterTitlePages`): after a gathering, and after any change to the album's chapters. A
+ * no-op — one query — for an album with no chapters.
+ */
+export async function makeOwedTitlePages(
+  albumId: string,
+  /** The chapters a merge or a split has just made into something else. */
+  remade: ReadonlySet<string> = new Set()
+): Promise<number> {
+  if ((await prisma.albumChapter.count({ where: { albumId, titlePage: true } })) === 0) return 0;
+  const row = await prisma.album.findUnique({ where: { id: albumId }, select: ALBUM_SELECT });
+  return row ? ensureChapterTitlePages(toAlbumData(row), prisma, remade) : 0;
 }
 
 /**
@@ -852,13 +906,23 @@ export async function getAlbumGathering(
   return readAlbumGathering(albumId, includeSpecialised);
 }
 
+/** A goal as *New album* offers it, with the chapters an album on it would start with (#3262). */
+export interface AlbumGoalOffer extends AlbumGoalChoice {
+  chapters: AlbumChapterPreview[];
+}
+
 /** The collection's collecting goals as *New album* offers them (#3261), in the goals' own order. */
 export async function getAlbumGoalChoices(
   ownerId: string,
   collectionId: string
-): Promise<AlbumGoalChoice[]> {
+): Promise<AlbumGoalOffer[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  return listAlbumGoalChoices(collectionId);
+  const choices = await listAlbumGoalChoices(collectionId);
+  const chapters = await previewGoalChapters(
+    collectionId,
+    choices.map((choice) => choice.lines)
+  );
+  return choices.map((choice, i) => ({ ...choice, chapters: chapters[i] ?? [] }));
 }
 
 /** How many checklists a new album on a goal would gather under these years (#3261) — counted
@@ -1378,6 +1442,9 @@ export interface AlbumFreePageData {
   printFooter: boolean;
   /** The card it went onto, if it has been printed (#778). The plan steps over it there. */
   printedPageId: string | null;
+  /** The chapter this page opens (#3262) — a chapter's title page, filed at the chapter's head
+   *  rather than beside an entry. Null for every other page. */
+  chapterId: string | null;
   elements: AlbumFreePageElementData[];
 }
 
@@ -1390,6 +1457,7 @@ const FREE_PAGE_SELECT = {
   printChapter: true,
   printFooter: true,
   printedPageId: true,
+  chapterId: true,
   elements: {
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: {
@@ -1491,7 +1559,7 @@ export async function addAlbumFreePage(
   await assertCollectionOwner(ownerId, collectionId);
   await assertAnchorInAlbum(albumId, input.anchorAlbumEntryId);
   const last = await prisma.albumFreePage.findFirst({
-    where: { albumId, anchorAlbumEntryId: input.anchorAlbumEntryId, side: input.side },
+    where: { albumId, chapterId: null, anchorAlbumEntryId: input.anchorAlbumEntryId, side: input.side },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
   });
@@ -1524,9 +1592,16 @@ export async function updateAlbumFreePage(
   if (input.anchorAlbumEntryId !== undefined) {
     await assertAnchorInAlbum(albumId, input.anchorAlbumEntryId);
   }
+  // Re-filed beside an entry — or at the album's head or end — a chapter's title page (#3262) is a
+  // page of the album like any other, and the chapter is left without one.
+  const refiled = input.anchorAlbumEntryId !== undefined || input.side !== undefined;
+  const before = refiled
+    ? await prisma.albumFreePage.findUnique({ where: { id: freePageId }, select: { chapterId: true } })
+    : null;
   await prisma.albumFreePage.update({
     where: { id: freePageId },
     data: {
+      ...(refiled ? { chapterId: null } : {}),
       ...(input.anchorAlbumEntryId === undefined
         ? {}
         : { anchorAlbumEntryId: input.anchorAlbumEntryId }),
@@ -1536,6 +1611,17 @@ export async function updateAlbumFreePage(
       ...(input.printFooter === undefined ? {} : { printFooter: input.printFooter }),
     },
   });
+  if (before?.chapterId) await chapterLostTitlePage(before.chapterId);
+}
+
+/**
+ * A chapter whose last title page was taken away — deleted, or re-filed elsewhere — has **no title
+ * page** (#3262): the switch goes off with it, so the next gathering does not make another one the
+ * collector has just removed.
+ */
+async function chapterLostTitlePage(chapterId: string): Promise<void> {
+  if ((await prisma.albumFreePage.count({ where: { chapterId } })) > 0) return;
+  await prisma.albumChapter.updateMany({ where: { id: chapterId }, data: { titlePage: false } });
 }
 
 /** Thrown for a free-page gesture the collector has to do something else about. Its message reaches
@@ -1549,7 +1635,7 @@ export async function deleteAlbumFreePage(ownerId: string, freePageId: string): 
   await assertCollectionOwner(ownerId, collectionId);
   const current = await prisma.albumFreePage.findUnique({
     where: { id: freePageId },
-    select: { printedPageId: true },
+    select: { printedPageId: true, chapterId: true },
   });
   if (current?.printedPageId) {
     throw new AlbumFreePageError(
@@ -1559,6 +1645,7 @@ export async function deleteAlbumFreePage(ownerId: string, freePageId: string): 
     );
   }
   await prisma.albumFreePage.delete({ where: { id: freePageId } });
+  if (current?.chapterId) await chapterLostTitlePage(current.chapterId);
 }
 
 /** Reorder the free pages filed at one anchor and side. Densely renumbered, as every order here is. */
@@ -1572,7 +1659,8 @@ export async function reorderAlbumFreePages(
   const collectionId = await resolveAlbumCollection(albumId);
   await assertCollectionOwner(ownerId, collectionId);
   const existing = await prisma.albumFreePage.findMany({
-    where: { albumId, anchorAlbumEntryId, side },
+    // A chapter's title page (#3262) is filed by its chapter, not in an entry's slot.
+    where: { albumId, chapterId: null, anchorAlbumEntryId, side },
     select: { id: true },
   });
   const existingIds = new Set(existing.map((p) => p.id));

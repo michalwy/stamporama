@@ -72,7 +72,7 @@ export function asAlbumBlockBreak(raw: string): AlbumBlockBreak {
  * album from a template.
  */
 export const ALBUM_TEXT_BLOCK_ROLES = [
-  { key: "chapter", label: "Chapter heading", hint: "The year's own size" },
+  { key: "chapter", label: "Year heading", hint: "The year's own size" },
   { key: "heading", label: "Issue heading", hint: "The top heading of a series" },
   { key: "subheading", label: "Checklist heading", hint: "A checklist's name under its issue" },
   { key: "label", label: "Box label", hint: "The small print under a mount" },

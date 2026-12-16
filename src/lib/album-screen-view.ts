@@ -5,14 +5,19 @@
 // in, what a summary figure counts — are testable without a component, and so the figures are
 // arithmetic over the same per-sheet numbers the rows show rather than a second count of anything.
 //
-// ## A chapter here is the plan's chapter
+// ## The screen's groups are the plan's
 //
-// A chapter is a **run** of consecutive entries sharing a year (#767), not a year bucket: entries
-// reordered so years interleave make two chapters headed 1938, and the album prints them that way.
-// Grouping the screen into buckets would show one 1938 above sheets that are filed in two places, so
-// the screen groups by runs too. A run is named by its year and, from the second run of a year on, by
-// its occurrence (`1938~2`) — stable while the collector does not reorder, which is as stable as the
-// thing it names.
+// A **year group** is a **run** of consecutive entries sharing a year (#767), not a year bucket:
+// entries reordered so years interleave make two groups headed 1938, and the album prints them that
+// way. Grouping the screen into buckets would show one 1938 above sheets that are filed in two
+// places, so the screen groups by runs too. A run is named by its year and, from the second run of a
+// year on, by its occurrence (`1938~2`) — stable while the collector does not reorder, which is as
+// stable as the thing it names.
+//
+// An album with **chapters by area** (#3262) groups its sheets by chapter instead — a run of sheets
+// in one chapter, named by the chapter — and its entries by year group *within* a chapter, since two
+// chapters can each have a 1940. (The code's `AlbumChapterRun` is older than chapters by area: it is
+// a run of either.)
 
 /** What stands between a **live** sheet and the printer (#763, #765, #1308) — the page editor's own
  *  flags, counted per sheet. A printed sheet carries none: what is on a card is on it. */
@@ -41,30 +46,41 @@ export function needsAttention(a: AlbumSheetAttention): boolean {
 // -- Chapters -------------------------------------------------------------------
 
 export interface AlbumChapterRun<T> {
-  /** Stable while the order does not change: the year, then `~2`, `~3` for a later run of it. */
+  /** Stable while the order does not change: the year, then `~2`, `~3` for a later run of it. A run
+   *  inside a chapter by area (#3262) is named by the chapter too: `<chapter>.1940`. */
   id: string;
   /** The year as the plan keys it, blank for entries with no year. */
   key: string;
+  /** The chapter by area the run is in (#3262) — blank for a run no chapter holds, and null where
+   *  the caller groups by year alone. */
+  section: string | null;
   items: T[];
 }
 
+/**
+ * The runs of consecutive items sharing a key — and, where `sectionOf` is given, a chapter by area
+ * (#3262): a run then ends where either changes, as the plan's year groups do.
+ */
 export function albumChapterRuns<T>(
   items: readonly T[],
-  keyOf: (item: T) => string
+  keyOf: (item: T) => string,
+  sectionOf?: (item: T) => string
 ): AlbumChapterRun<T>[] {
   const runs: AlbumChapterRun<T>[] = [];
   const seen = new Map<string, number>();
   for (const item of items) {
     const key = keyOf(item);
+    const section = sectionOf ? sectionOf(item) : null;
     const last = runs[runs.length - 1];
-    if (last && last.key === key) {
+    if (last && last.key === key && last.section === section) {
       last.items.push(item);
       continue;
     }
-    const n = (seen.get(key) ?? 0) + 1;
-    seen.set(key, n);
-    const base = key === "" ? "none" : key;
-    runs.push({ id: n === 1 ? base : `${base}~${n}`, key, items: [item] });
+    const keyed = key === "" ? "none" : key;
+    const base = section === null ? keyed : `${section === "" ? "none" : section}.${keyed}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    runs.push({ id: n === 1 ? base : `${base}~${n}`, key, section, items: [item] });
   }
   return runs;
 }
@@ -176,7 +192,8 @@ export function cardMatchesFilter(
 
 export interface AlbumScreenSummary {
   entries: number;
-  chapters: number;
+  /** The album's year groups — runs of entries sharing a year (within one chapter by area, #3262). */
+  yearGroups: number;
   /** The first and last year among the entries, or null when none has one. */
   years: { from: number; to: number } | null;
   sheets: number;
@@ -191,10 +208,12 @@ export interface AlbumScreenSummary {
   divergedCards: number;
 }
 
-export function albumScreenSummary(
-  entries: readonly { year: number | null }[],
+export function albumScreenSummary<E extends { year: number | null }>(
+  entries: readonly E[],
   sheets: readonly AlbumSheetRowFacts[],
-  cards: readonly { divergences: readonly unknown[] }[]
+  cards: readonly { divergences: readonly unknown[] }[],
+  /** Each entry's chapter by area (#3262), for an album that has them. */
+  sectionOf?: (entry: E) => string
 ): AlbumScreenSummary {
   const years = entries.map((e) => e.year).filter((y): y is number => y !== null);
   const attention = { ...NO_ATTENTION };
@@ -209,7 +228,7 @@ export function albumScreenSummary(
   const printed = sheets.filter((s) => s.printed).length;
   return {
     entries: entries.length,
-    chapters: albumChapterRuns(entries, entryChapterKey).length,
+    yearGroups: albumChapterRuns(entries, entryChapterKey, sectionOf).length,
     years: years.length > 0 ? { from: Math.min(...years), to: Math.max(...years) } : null,
     sheets: sheets.length,
     live: sheets.length - printed,

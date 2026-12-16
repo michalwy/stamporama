@@ -53,6 +53,14 @@ import type { AlbumOrnamentDrawing } from "./album-ornament-svg";
 import { getAlbumPrintedIndex, type AlbumPrintedIndex } from "./album-printed-pages";
 import { albumPlanFingerprint, albumYearSheetApart } from "./album-print-rules";
 import { albumComparableFreeElements, type AlbumComparablePage } from "./album-divergence";
+import { chapterAreaPrefix, chapterTitle, loadAlbumChapters } from "./album-chapters";
+import {
+  chapterParentMap,
+  entriesInChapterOrder,
+  entryChapterIds,
+  sheetPrefix,
+  type AlbumChapterDef,
+} from "./album-chapter-rules";
 import {
   albumPlacedFooter,
   planAlbumPages,
@@ -160,6 +168,9 @@ export interface AlbumPlanResult {
   /** The corner ornament the album's frame names, resolved (#1427) — what its live sheets print.
    *  Null for a frame without one, or for an upload the collection no longer has. */
   frameOrnament: AlbumOrnamentDrawing | null;
+  /** The pages without stamps that are a **chapter's title page** (#3262), by id — what a list of
+   *  sheets marks as one. Empty for an album with no chapters. */
+  titlePageIds: ReadonlySet<string>;
 }
 
 /** What a caller may substitute when asking *what would this album look like* — the preset (#795,
@@ -225,7 +236,17 @@ function primaryNumber(
  */
 export interface AlbumPlanContext {
   album: AlbumData;
+  /** The album's entries **in the order it prints them**: chapter by chapter (#3262), and inside a
+   *  chapter in the collector's own order. For an album with no chapters that is the order they are
+   *  stored in, as it always was. */
   entries: AlbumEntryData[];
+  /** The album's chapters by area (#3262), in order. **Empty for an album that is one chapter of its
+   *  own area** — every album made before chapters, and nothing about it is planned through them. */
+  chapters: AlbumChapterDef[];
+  /** Each entry's chapter, by entry id; null for an entry no chapter holds. Empty with no chapters. */
+  chapterOfEntry: ReadonlyMap<string, string | null>;
+  /** Each chapter's title, by chapter id — its areas' title names in the album's language. */
+  chapterTitles: ReadonlyMap<string, string>;
   /** The collector's own text blocks (#769), in the order they are filed. */
   textBlocks: AlbumTextBlockData[];
   /** The album's pages without stamps (#1429), in the order they are filed. */
@@ -320,10 +341,11 @@ export async function albumPlanContext(
   // faces with the old box heights, which is precisely the confident wrong answer a preview must
   // never produce.
   const album: AlbumData = override ? { ...row, ...override } : row;
-  const [entries, textBlocks, freePages] = await Promise.all([
+  const [storedEntries, textBlocks, freePages, chapters] = await Promise.all([
     getAlbumEntries(ownerId, albumId),
     getAlbumTextBlocks(ownerId, albumId),
     getAlbumFreePages(ownerId, albumId),
+    loadAlbumChapters(albumId),
   ]);
 
   const [stock, areas, issuePrefixes, toCopy, printed, collection, frameOrnament, pictures] = await Promise.all([
@@ -343,6 +365,15 @@ export async function albumPlanContext(
     ),
   ]);
   const maps = buildAreaVendorMaps(areas, issuePrefixes);
+  // The album's chapters by area (#3262). An entry's chapter is derived from the area its issue is
+  // filed in — never stored — and the album prints chapter by chapter, each in the collector's own
+  // order. With no chapters both are the identity: the entries as stored, and no entry in a chapter.
+  const parentOf = chapterParentMap(areas);
+  const chapterOfEntry = entryChapterIds(chapters, storedEntries, parentOf);
+  const entries = entriesInChapterOrder(chapters, storedEntries, chapterOfEntry);
+  const chapterTitles = new Map(
+    chapters.map((chapter) => [chapter.id, chapterTitle(areas, chapter.areaIds, album.language)])
+  );
   // The language texts resolve in, normalised exactly as `makeTitleCopyMapper` normalises it: the
   // collection's own default is no language at all, because its words already live in the entities'
   // own columns and nothing written in it can have fallen back (#298).
@@ -479,6 +510,50 @@ export async function albumPlanContext(
   // album is scoped to one area and the footer names the binder, so `PL 303-309` is the whole of it.
   const areaPrefix = albumAreaPrefix(album, maps, byId);
 
+  // In an album with chapters (#3262) a sheet's range is written under **its chapter's** prefix —
+  // Alsace and Lorraine are both numbered 1-16, and one prefix for the whole album would print two
+  // cards called `1-16` — and under the stamps' own where every numbered stamp on the sheet carries
+  // the same one (`sheetPrefix`). A chapter whose area states no prefix falls back on its first
+  // numbered stamp's, as the album's own does; an entry no chapter holds is under the album's.
+  const chapterPrefixes = new Map<string, ResolvedCatalogPrefix | null>();
+  const chapterPrefix = (chapterId: string | null): ResolvedCatalogPrefix | null => {
+    if (chapterId === null) return areaPrefix;
+    if (chapterPrefixes.has(chapterId)) return chapterPrefixes.get(chapterId)!;
+    const chapter = chapters.find((c) => c.id === chapterId);
+    let prefix = chapter ? chapterAreaPrefix(chapter.areaIds, parentOf, maps) : null;
+    if (!prefix) {
+      for (const entry of entries) {
+        if (chapterOfEntry.get(entry.id) !== chapterId) continue;
+        for (const stampId of entry.stampIds) {
+          const stamp = byId.get(stampId);
+          prefix = stamp ? primaryNumber(stamp, maps).prefix : null;
+          if (prefix) break;
+        }
+        if (prefix) break;
+      }
+    }
+    chapterPrefixes.set(chapterId, prefix);
+    return prefix;
+  };
+  const prefixKey = (prefix: ResolvedCatalogPrefix) => `${prefix.joined ? "+" : " "}${prefix.prefix}`;
+  /** The prefix one sheet's range is written under. **The album's own, exactly as before, while it
+   *  has no chapters** — the stamps on the sheet are not asked. */
+  const sheetRangePrefix = (
+    placed: readonly { box: AlbumBoxData; entryId: string }[]
+  ): ResolvedCatalogPrefix | null => {
+    if (chapters.length === 0) return areaPrefix;
+    const numbered = placed.filter((b) => b.box.catalogNumber);
+    const [first] = placed;
+    return sheetPrefix(
+      chapterPrefix(first ? (chapterOfEntry.get(first.entryId) ?? null) : null),
+      numbered.map((b) => {
+        const stamp = byId.get(b.box.stampId);
+        return stamp ? primaryNumber(stamp, maps).prefix : null;
+      }),
+      prefixKey
+    );
+  };
+
   const copiesOf = (entries: readonly AlbumEntryData[]): TitleTemplateCopy[] =>
     entries
       .flatMap((e) => e.stampIds)
@@ -504,6 +579,9 @@ export async function albumPlanContext(
   return {
     album,
     entries,
+    chapters,
+    chapterOfEntry,
+    chapterTitles,
     textBlocks,
     freePages,
     pictures,
@@ -602,7 +680,7 @@ export async function albumPlanContext(
         }
         const range = pageRange(
           page.boxes.map((b) => b.box),
-          areaPrefix
+          sheetRangePrefix(page.boxes)
         );
         let footer: AlbumPlacedText | null = null;
         if (page.footer) {
@@ -622,6 +700,11 @@ export async function albumPlanContext(
         return { range, layout: page, footer };
       }),
   };
+}
+
+/** The year group an entry falls in, as every surface keys it: its year, blank for none. */
+export function albumYearKey(entry: { year: number | null }): string {
+  return entry.year === null ? "" : String(entry.year);
 }
 
 /**
@@ -674,7 +757,14 @@ export function planAlbumFrom(context: AlbumPlanContext): AlbumPlanResult {
   // checklist stays next to the checklist it is about, and the page that is a sheet of its own goes
   // before or after both.
   const freeAt = new Map<string, AlbumFreePageData[]>();
+  // A chapter's **title pages** (#3262) are anchored to the chapter rather than to an entry, and are
+  // filed at the chapter's head — so they stay there through any reorder of chapters or entries.
+  const titlePagesOf = new Map<string, AlbumFreePageData[]>();
   for (const page of context.freePages) {
+    if (page.chapterId !== null) {
+      titlePagesOf.set(page.chapterId, [...(titlePagesOf.get(page.chapterId) ?? []), page]);
+      continue;
+    }
     const at = slot(page.anchorAlbumEntryId, page.side);
     freeAt.set(at, [...(freeAt.get(at) ?? []), page]);
   }
@@ -690,17 +780,52 @@ export function planAlbumFrom(context: AlbumPlanContext): AlbumPlanResult {
   const tailBlocks = slotBlocks(null, "after");
   let headNotesFiled = headBlocks.length === 0;
 
-  const chapters: { key: string; heading: string; blocks: AlbumBlockSpec<AlbumBoxData>[] }[] = [];
+  // The album's chapters by area (#3262). `section` is the entry's chapter, blank for an entry no
+  // chapter holds — and **undefined throughout for an album with no chapters**, where nothing below
+  // differs from what it was: a year group is a run of entries sharing a year.
+  const byArea = context.chapters.length > 0;
+  const sectionOf = (entry: AlbumEntryData): string | undefined =>
+    byArea ? (context.chapterOfEntry.get(entry.id) ?? "") : undefined;
+  // A chapter's title pages, as blocks: the ones its *title page* switch prints, and any already on
+  // a card whatever the switch says — a card in the binder never drops out of the plan.
+  const titlePageBlocks = (chapterId: string): AlbumBlockSpec<AlbumBoxData>[] => {
+    const chapter = context.chapters.find((c) => c.id === chapterId);
+    return (titlePagesOf.get(chapterId) ?? [])
+      .filter((page) => chapter?.titlePage || printed.byFreePage.has(page.id))
+      .map(freeBlock);
+  };
+  const opened = new Set<string>();
+
+  const chapters: {
+    key: string;
+    heading: string;
+    blocks: AlbumBlockSpec<AlbumBoxData>[];
+    section?: string;
+  }[] = [];
   for (const entry of entries) {
-    const key = entry.year === null ? "" : String(entry.year);
+    const key = albumYearKey(entry);
+    const section = sectionOf(entry);
     let chapter = chapters[chapters.length - 1];
-    if (!chapter || chapter.key !== key) {
-      chapter = { key, heading: context.chapterHeading([entry]), blocks: [] };
+    // A year group ends where the year changes — and where the chapter does (#3262), so Alsace 1940
+    // and Lorraine 1940 are two headings and, a year group starting a sheet, each chapter starts one.
+    if (!chapter || chapter.key !== key || chapter.section !== section) {
+      chapter = {
+        key,
+        heading: context.chapterHeading([entry]),
+        blocks: [],
+        ...(section === undefined ? {} : { section }),
+      };
       chapters.push(chapter);
     }
     if (!headNotesFiled) {
       chapter.blocks.push(...headBlocks);
       headNotesFiled = true;
+    }
+    // The chapter's title page opens it: after the album's own opening page, before anything of the
+    // chapter's first entry — and before the year's first sheet, as any page filed there is.
+    if (section && !opened.has(section)) {
+      opened.add(section);
+      chapter.blocks.push(...titlePageBlocks(section));
     }
     chapter.blocks.push(...slotBlocks(entry.id, "before"));
     // How it prints relative to its issue (#1509): as its own issue, or under the issue's heading
@@ -745,6 +870,16 @@ export function planAlbumFrom(context: AlbumPlanContext): AlbumPlanResult {
   if (!headNotesFiled) {
     chapters.push({ key: "", heading: "", blocks: headBlocks });
   }
+  // A title page **on a card** whose chapter holds no entry any more is still a card in the binder:
+  // filed after everything else, in its chapter, rather than dropped from the plan. A live one waits
+  // for the chapter's first entry — a title page in front of nothing is a sheet nobody asked for.
+  for (const chapter of context.chapters) {
+    if (opened.has(chapter.id)) continue;
+    const onPaper = (titlePagesOf.get(chapter.id) ?? [])
+      .filter((page) => printed.byFreePage.has(page.id))
+      .map(freeBlock);
+    if (onPaper.length > 0) chapters.push({ key: "", heading: "", blocks: onPaper, section: chapter.id });
+  }
   // The album's closing notes go at the end of its last chapter — or open one of their own when
   // there is nothing else in the album at all.
   if (tailBlocks.length > 0) {
@@ -780,6 +915,7 @@ export function planAlbumFrom(context: AlbumPlanContext): AlbumPlanResult {
     emptyStock: context.emptyStock,
     nameSuggestion: context.nameState.suggestion,
     frameOrnament: context.frameOrnament,
+    titlePageIds: new Set(context.freePages.filter((p) => p.chapterId !== null).map((p) => p.id)),
   };
 }
 
@@ -820,19 +956,29 @@ export function albumNoteBlock(
  * of the **run** of entries sharing a year that the entry is in, rendered over the run's first entry.
  */
 function freePageChapterHeading(
-  context: Pick<AlbumPlanContext, "entries" | "chapterHeading">,
+  context: Pick<AlbumPlanContext, "entries" | "chapterHeading" | "chapterOfEntry">,
   page: AlbumFreePageData
 ): string {
   const { entries } = context;
   if (entries.length === 0) return "";
-  let at = page.anchorAlbumEntryId
-    ? entries.findIndex((e) => e.id === page.anchorAlbumEntryId)
-    : page.side === "before"
-      ? 0
-      : entries.length - 1;
-  if (at < 0) at = page.side === "before" ? 0 : entries.length - 1;
-  const key = (e: AlbumEntryData) => (e.year === null ? "" : String(e.year));
-  while (at > 0 && key(entries[at - 1]) === key(entries[at])) at -= 1;
+  const section = (e: AlbumEntryData) => context.chapterOfEntry.get(e.id) ?? null;
+  let at: number;
+  if (page.chapterId !== null) {
+    // A chapter's title page (#3262) is filed in the year group of its chapter's first entry.
+    at = entries.findIndex((e) => section(e) === page.chapterId);
+    if (at < 0) return "";
+  } else {
+    at = page.anchorAlbumEntryId
+      ? entries.findIndex((e) => e.id === page.anchorAlbumEntryId)
+      : page.side === "before"
+        ? 0
+        : entries.length - 1;
+    if (at < 0) at = page.side === "before" ? 0 : entries.length - 1;
+  }
+  // The year group is the run sharing a year **within one chapter**, as the plan makes them.
+  const same = (a: AlbumEntryData, b: AlbumEntryData) =>
+    albumYearKey(a) === albumYearKey(b) && section(a) === section(b);
+  while (at > 0 && same(entries[at - 1], entries[at])) at -= 1;
   return context.chapterHeading([entries[at]]);
 }
 
@@ -848,7 +994,7 @@ function freePageChapterHeading(
  * over it (ADR-0047 §4).
  */
 export function albumFreePageBlock(
-  context: Pick<AlbumPlanContext, "entries" | "pictures" | "chapterHeading">,
+  context: Pick<AlbumPlanContext, "entries" | "pictures" | "chapterHeading" | "chapterOfEntry">,
   page: AlbumFreePageData,
   printedPageId: string | null
 ): AlbumBlockSpec<AlbumBoxData> {
@@ -979,6 +1125,9 @@ export interface AlbumPlanPageView {
   /** The page's identity — its catalog range. Blank for a page whose stamps carry no numbers. */
   range: string;
   chapterKey: string;
+  /** The album's chapter by area the sheet is in (#3262): a chapter's id, blank for a sheet of
+   *  entries no chapter holds, and **null for an album with no chapters**. */
+  section: string | null;
   /** Set for a sheet that has already been printed (#778); the plan steps over it. */
   printedPageId: string | null;
   /** When it went onto paper, for a printed sheet. */
@@ -994,6 +1143,8 @@ export interface AlbumPlanPageView {
   headings: string[];
   /** A page without stamps (#1429), which a list names by what it says rather than by a range. */
   free: boolean;
+  /** A chapter's **title page** (#3262) — the page without stamps its chapter opens with. */
+  titlePage: boolean;
   /** A sheet carrying **only its chapter's year** (#1498) — live, or a card marked printed on its own —
    *  which a list names by its year rather than by a range it does not have. */
   yearAlone: boolean;
@@ -1072,6 +1223,9 @@ export function albumPlanOverview(result: AlbumPlanResult): AlbumPlanOverview {
   }
 
   const freeCards = new Set(result.printed.byFreePage.values());
+  const titleCards = new Set(
+    [...result.printed.byFreePage].filter(([id]) => result.titlePageIds.has(id)).map(([, card]) => card)
+  );
   const yearCards = new Set([...result.printed.byChapterHeading.values()].flat());
   const yearAlone = result.pages.map((page) =>
     page.layout.kind === "printed"
@@ -1092,11 +1246,13 @@ export function albumPlanOverview(result: AlbumPlanResult): AlbumPlanOverview {
         return {
           range: page.range,
           chapterKey: page.layout.chapterKey,
+          section: page.layout.section ?? null,
           printedPageId: page.layout.printedPageId,
           printedAt: row?.printedAt.toISOString() ?? null,
           runWith: [],
           headings: [],
           free: freeCards.has(page.layout.printedPageId),
+          titlePage: titleCards.has(page.layout.printedPageId),
           yearAlone: yearAlone[index],
           yearSheetApart: null,
           continued: false,
@@ -1111,6 +1267,7 @@ export function albumPlanOverview(result: AlbumPlanResult): AlbumPlanOverview {
       return {
         range: page.range,
         chapterKey: page.layout.chapterKey,
+        section: page.layout.section ?? null,
         printedPageId: null,
         printedAt: null,
         runWith: runOf.get(index) ?? [index + 1],
@@ -1120,6 +1277,8 @@ export function albumPlanOverview(result: AlbumPlanResult): AlbumPlanOverview {
             )
           : page.layout.headings.map((h) => h.lines.join(" ")),
         free: !!page.layout.free,
+        titlePage:
+          !!page.layout.free && page.layout.blocks.some((b) => result.titlePageIds.has(b.entryId)),
         yearAlone: yearAlone[index],
         yearSheetApart: albumYearSheetApart(listed, runOf.get(index) ?? [index + 1]),
         continued: page.layout.blocks.some((b) => b.part > 1),
