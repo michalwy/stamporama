@@ -258,9 +258,12 @@ export function tileHintText(hint: string | null | undefined): string | null {
 }
 
 /** The rest of the first message: the piece, and what the app knows about it. */
-export function tileIntroText(input: { boxMm: { width: number; height: number } | null }): string {
+export function tileIntroText(input: { boxMm: { width: number; height: number } | null; photo?: boolean }): string {
   const lines = [
-    "Here is the piece.",
+    // A loose read (#3267) is a phone photo, not a scan: at an angle, in a mount or on a page.
+    input.photo
+      ? "Here is the piece, photographed with a phone — perhaps at an angle, in a mount or on an album page."
+      : "Here is the piece.",
     input.boxMm
       ? `Measured cut: about ${input.boxMm.width.toFixed(0)} × ${input.boxMm.height.toFixed(0)} mm (a little larger than the stamp).`
       : "No measured size.",

@@ -35,7 +35,9 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
   to translate, their kind and the language. For a [buyer's message](#buyers-messages) you ask
   about, the words of the messages only — no names or addresses. For a
   [catalogue fill](#filling-empty-catalogue-fields-from-photos), each stamp's catalogue photo, its
-  catalogue numbers, issue title, area and year, and your colour names. Nothing else about buyers, and
+  catalogue numbers, issue title, area and year, and your colour names. For a phone
+  [*What stamp is this?*](phone.md#what-stamp-is-this) photo, what a tile read sends, with your photo
+  in place of the tile. Nothing else about buyers, and
   nothing about prices, sales or your copies, is sent. Anthropic does not train its models on data sent through the API.
 - **Model** — *Claude Haiku 5.5*, about 1.30 USD per 1000 tiles, is the one to start with. *Claude
   Sonnet 5.5*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough.

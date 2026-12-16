@@ -14,11 +14,15 @@ export interface PhoneEntry {
   /** Under the collection's phone start, without a leading slash: `stamps`, `sales`. */
   path: string;
   icon: IconName;
+  /** Offered only while AI suggestions are on with a key saved (#3267). */
+  needsAi?: boolean;
 }
 
 export const PHONE_ENTRIES: readonly PhoneEntry[] = [
   // #2005 — the stamp in hand without its catalogue number: area → year → issue → stamp.
   { label: "Browse by area", path: "browse", icon: "areas" },
+  // #3267 — a stamp in hand, found by a photo: the AI's shortlist with held, goals and own prices.
+  { label: "What stamp is this?", path: "identify", icon: "camera", needsAi: true },
   // #2006 — bought at a fair: seller, amount, date, what it was; completed at the desk.
   { label: "Start a purchase", path: "purchases/new", icon: "purchases" },
   // #2007 — the sales that move during the day: paid, packed, sent.

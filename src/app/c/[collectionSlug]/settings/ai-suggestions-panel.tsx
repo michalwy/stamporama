@@ -294,6 +294,10 @@ export function AiSuggestionsPanel({
             For a catalogue fill you start: each stamp&rsquo;s catalogue photo, its catalogue numbers, issue
             title, area and year, and your colour names.
           </p>
+          <p style={helpTextStyle}>
+            For a photo on the phone (What stamp is this?): the same as for a tile, with your photo in its
+            place, and your hint.
+          </p>
           <p style={helpTextStyle}>Nothing else about buyers, and nothing about prices, sales or your copies.</p>
         </SettingsFieldCard>
 
