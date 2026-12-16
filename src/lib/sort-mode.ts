@@ -7,13 +7,18 @@
 // Nothing here writes. The pile is filed by the existing bulk Store write; until then it is only
 // state, kept in the browser per order (the owner, 2026-12-11).
 
+import { compareCatalogSortKeys } from "./catalog-sort-key";
 import { readingRows, type Box } from "./scan-boxes";
 
-/** The two orders the owner asked for (2026-12-11): the cards as they lie — card, then tile — or the
- *  order the copies were identified in. */
-export type SortModeOrder = "card" | "identification";
+/** The orders the owner asked for: the cards as they lie — card, then tile — or the order the copies
+ *  were identified in (2026-12-11); or area by area, then catalogue number (2026-12-16). */
+export type SortModeOrder = "card" | "identification" | "catalogue";
 
-export const SORT_MODE_ORDERS: readonly { key: SortModeOrder; label: string; hint: string }[] = [
+export const SORT_MODE_ORDERS: readonly {
+  key: SortModeOrder;
+  label: string;
+  hint: string;
+}[] = [
   {
     key: "card",
     label: "Card scans",
@@ -24,10 +29,15 @@ export const SORT_MODE_ORDERS: readonly { key: SortModeOrder; label: string; hin
     label: "Identification",
     hint: "In the order the copies were identified (added)",
   },
+  {
+    key: "catalogue",
+    label: "Catalogue number",
+    hint: "Area by area, then by the main catalogue number",
+  },
 ];
 
 export function parseSortModeOrder(value: unknown): SortModeOrder {
-  return value === "identification" ? "identification" : "card";
+  return value === "identification" || value === "catalogue" ? value : "card";
 }
 
 /** Where a queued copy came from — the part of `ItemScanOrigin` the order and the map read. */
@@ -41,6 +51,14 @@ export interface SortQueueScan {
 export interface SortQueueEntry {
   id: string;
   scan: SortQueueScan | null;
+}
+
+/** A copy's place in *Catalogue number* order (#3295): its area's rank down the area tree (null when
+ *  it has no area) and its stamp's stored catalogue sort key (`primaryCatalogSortKey`, the main
+ *  catalogue's number; null when it has none). Keyed by copy id. */
+export interface SortCatalogueKey {
+  areaRank: number | null;
+  sortKey: string | null;
 }
 
 /** A card's key in the queue's card list: the order its tiles are on, and its batch number. */
@@ -58,9 +76,11 @@ export function sortCardKey(purchaseId: string, batchNo: number): string {
 export function orderSortQueue<T extends SortQueueEntry>(
   entries: readonly T[],
   order: SortModeOrder,
-  purchaseId: string
+  purchaseId: string,
+  catalogue: Readonly<Record<string, SortCatalogueKey>> = {},
 ): T[] {
   if (order === "identification") return [...entries];
+  if (order === "catalogue") return orderByCatalogue(entries, catalogue);
   return entries
     .map((entry, index) => ({ entry, index }))
     .sort((a, b) => {
@@ -71,9 +91,38 @@ export function orderSortQueue<T extends SortQueueEntry>(
       const hb = sb.tilePurchaseId === purchaseId ? 0 : 1;
       return (
         ha - hb ||
-        (sa.tilePurchaseId < sb.tilePurchaseId ? -1 : sa.tilePurchaseId > sb.tilePurchaseId ? 1 : 0) ||
+        (sa.tilePurchaseId < sb.tilePurchaseId
+          ? -1
+          : sa.tilePurchaseId > sb.tilePurchaseId
+            ? 1
+            : 0) ||
         sa.batchNo - sb.batchNo ||
         sa.tilePosition - sb.tilePosition ||
+        a.index - b.index
+      );
+    })
+    .map((e) => e.entry);
+}
+
+/**
+ * *Catalogue number* (the owner, 2026-12-16): area first, in the area tree's order, then the main
+ * catalogue number read naturally (`1500` < `1500a` < `1501`, the stored sort key's own rule). A copy
+ * with no area comes after every area; within an area a copy with no number comes last. Ties keep
+ * identification order.
+ */
+function orderByCatalogue<T extends SortQueueEntry>(
+  entries: readonly T[],
+  catalogue: Readonly<Record<string, SortCatalogueKey>>,
+): T[] {
+  const none: SortCatalogueKey = { areaRank: null, sortKey: null };
+  return entries
+    .map((entry, index) => ({ entry, index, key: catalogue[entry.id] ?? none }))
+    .sort((a, b) => {
+      const ra = a.key.areaRank ?? Number.MAX_SAFE_INTEGER;
+      const rb = b.key.areaRank ?? Number.MAX_SAFE_INTEGER;
+      return (
+        ra - rb ||
+        compareCatalogSortKeys(a.key.sortKey, b.key.sortKey) ||
         a.index - b.index
       );
     })
@@ -121,11 +170,19 @@ export interface TilePlace {
 }
 
 export function tilePlace(card: SortCard, tileId: string): TilePlace | null {
-  const placed = card.tiles.filter((t): t is SortCardTile & { box: Box } => t.box !== null);
+  const placed = card.tiles.filter(
+    (t): t is SortCardTile & { box: Box } => t.box !== null,
+  );
   const rows = readingRows(placed.map((t) => t.box));
   for (let r = 0; r < rows.length; r++) {
     const c = rows[r].findIndex((i) => placed[i].id === tileId);
-    if (c >= 0) return { row: r + 1, rows: rows.length, column: c + 1, columns: rows[r].length };
+    if (c >= 0)
+      return {
+        row: r + 1,
+        rows: rows.length,
+        column: c + 1,
+        columns: rows[r].length,
+      };
   }
   return null;
 }
@@ -141,7 +198,9 @@ function ordinal(n: number): string {
 export function describeTilePlace(place: TilePlace): string {
   const { row, column, columns } = place;
   const where =
-    columns > 2 && column === columns ? "last on the right" : `${ordinal(column)} from the left`;
+    columns > 2 && column === columns
+      ? "last on the right"
+      : `${ordinal(column)} from the left`;
   return `row ${row}, ${where}`;
 }
 
@@ -171,31 +230,53 @@ export interface SortSession {
   current: string | null;
 }
 
-export const EMPTY_SORT_SESSION: SortSession = { pile: [], skipped: [], history: [], current: null };
+export const EMPTY_SORT_SESSION: SortSession = {
+  pile: [],
+  skipped: [],
+  history: [],
+  current: null,
+};
 
 /** The copies still to come this round, in queue order: neither in the pile nor skipped. */
-export function pendingSortIds(queue: readonly string[], s: SortSession): string[] {
+export function pendingSortIds(
+  queue: readonly string[],
+  s: SortSession,
+): string[] {
   const done = new Set([...s.pile, ...s.skipped]);
   return queue.filter((id) => !done.has(id));
 }
 
 /** The copy on screen: the one taken out of turn if it is still pending, else the next in turn.
  *  Null once nothing is pending — the round is over, or only skipped copies are left. */
-export function currentSortId(queue: readonly string[], s: SortSession): string | null {
+export function currentSortId(
+  queue: readonly string[],
+  s: SortSession,
+): string | null {
   const pending = pendingSortIds(queue, s);
   if (s.current && pending.includes(s.current)) return s.current;
   return pending[0] ?? null;
 }
 
 /** *Placed — next*: the copy on screen goes onto the pile. */
-export function placeCurrent(queue: readonly string[], s: SortSession): SortSession {
+export function placeCurrent(
+  queue: readonly string[],
+  s: SortSession,
+): SortSession {
   const id = currentSortId(queue, s);
   if (!id) return s;
-  return { ...s, pile: [...s.pile, id], history: [...s.history, { kind: "place", id }], current: null };
+  return {
+    ...s,
+    pile: [...s.pile, id],
+    history: [...s.history, { kind: "place", id }],
+    current: null,
+  };
 }
 
 /** *Skip*: the copy on screen waits until the end of the round. Nothing is written. */
-export function skipCurrent(queue: readonly string[], s: SortSession): SortSession {
+export function skipCurrent(
+  queue: readonly string[],
+  s: SortSession,
+): SortSession {
   const id = currentSortId(queue, s);
   if (!id) return s;
   return {
@@ -219,7 +300,11 @@ export function stepBack(s: SortSession): SortSession {
 }
 
 /** Take a copy next, out of turn — a tile clicked on the map, or one taken back off the pile. */
-export function takeSortId(queue: readonly string[], s: SortSession, id: string): SortSession {
+export function takeSortId(
+  queue: readonly string[],
+  s: SortSession,
+  id: string,
+): SortSession {
   if (!queue.includes(id)) return s;
   return {
     pile: s.pile.filter((p) => p !== id),
@@ -250,7 +335,10 @@ export function revisitSkipped(s: SortSession): SortSession {
 }
 
 /** After a Store: the filed copies leave the pile and the history; skipped ones stay skipped. */
-export function afterSortStore(s: SortSession, storedIds: readonly string[]): SortSession {
+export function afterSortStore(
+  s: SortSession,
+  storedIds: readonly string[],
+): SortSession {
   const stored = new Set(storedIds);
   return {
     ...s,
@@ -261,7 +349,10 @@ export function afterSortStore(s: SortSession, storedIds: readonly string[]): So
 }
 
 /** Drop every id the queue no longer holds — a copy stored, or edited out of the filter, elsewhere. */
-export function reconcileSortSession(queue: readonly string[], s: SortSession): SortSession {
+export function reconcileSortSession(
+  queue: readonly string[],
+  s: SortSession,
+): SortSession {
   const inQueue = new Set(queue);
   const pile = s.pile.filter((id) => inQueue.has(id));
   const skipped = s.skipped.filter((id) => inQueue.has(id));
@@ -327,11 +418,18 @@ function compareRefs(a: string, b: string): number {
  *  sorting, stored again — counts once, where it was filed last, which is where it sits. Locations
  *  keep the order they were first filed into; refs are matched ignoring case, as a card is read. */
 export function summarizeSortLog(log: readonly SortLogEntry[]): SortSummary {
-  const last = new Map<string, { locationId: string; ref: string; copy: SortLogCopy }>();
+  const last = new Map<
+    string,
+    { locationId: string; ref: string; copy: SortLogCopy }
+  >();
   for (const entry of log) {
     for (const copy of entry.copies) {
       last.delete(copy.id);
-      last.set(copy.id, { locationId: entry.locationId, ref: entry.ref.trim(), copy });
+      last.set(copy.id, {
+        locationId: entry.locationId,
+        ref: entry.ref.trim(),
+        copy,
+      });
     }
   }
   const locations = new Map<string, Map<string, SortSummaryRef>>();
@@ -343,10 +441,16 @@ export function summarizeSortLog(log: readonly SortLogEntry[]): SortSummary {
     if (row) row.copies.push(copy);
     else refs.set(key, { ref, copies: [copy] });
   }
-  const out: SortSummaryLocation[] = [...locations].map(([locationId, refs]) => {
-    const rows = [...refs.values()].sort((a, b) => compareRefs(a.ref, b.ref));
-    return { locationId, count: rows.reduce((n, r) => n + r.copies.length, 0), refs: rows };
-  });
+  const out: SortSummaryLocation[] = [...locations].map(
+    ([locationId, refs]) => {
+      const rows = [...refs.values()].sort((a, b) => compareRefs(a.ref, b.ref));
+      return {
+        locationId,
+        count: rows.reduce((n, r) => n + r.copies.length, 0),
+        refs: rows,
+      };
+    },
+  );
   return {
     startedAt: log[0]?.at ?? null,
     endedAt: log.at(-1)?.at ?? null,
@@ -366,7 +470,9 @@ export interface StoredSortMode {
 }
 
 function stringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  return Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === "string")
+    : [];
 }
 
 function parseSortLog(value: unknown): SortLogEntry[] {
@@ -375,12 +481,30 @@ function parseSortLog(value: unknown): SortLogEntry[] {
   for (const raw of value) {
     if (!raw || typeof raw !== "object") continue;
     const e = raw as Record<string, unknown>;
-    if (typeof e.at !== "string" || typeof e.locationId !== "string" || !Array.isArray(e.copies)) continue;
+    if (
+      typeof e.at !== "string" ||
+      typeof e.locationId !== "string" ||
+      !Array.isArray(e.copies)
+    )
+      continue;
     const copies = e.copies
-      .filter((c): c is Record<string, unknown> => !!c && typeof c === "object" && typeof (c as SortLogCopy).id === "string")
-      .map((c) => ({ id: c.id as string, photoId: typeof c.photoId === "string" ? c.photoId : null }));
+      .filter(
+        (c): c is Record<string, unknown> =>
+          !!c &&
+          typeof c === "object" &&
+          typeof (c as SortLogCopy).id === "string",
+      )
+      .map((c) => ({
+        id: c.id as string,
+        photoId: typeof c.photoId === "string" ? c.photoId : null,
+      }));
     if (copies.length === 0) continue;
-    out.push({ at: e.at, locationId: e.locationId, ref: typeof e.ref === "string" ? e.ref : "", copies });
+    out.push({
+      at: e.at,
+      locationId: e.locationId,
+      ref: typeof e.ref === "string" ? e.ref : "",
+      copies,
+    });
   }
   return out;
 }
@@ -397,8 +521,9 @@ export function parseStoredSortMode(raw: string | null): StoredSortMode {
           (h): h is SortStep =>
             !!h &&
             typeof h === "object" &&
-            ((h as SortStep).kind === "place" || (h as SortStep).kind === "skip") &&
-            typeof (h as SortStep).id === "string"
+            ((h as SortStep).kind === "place" ||
+              (h as SortStep).kind === "skip") &&
+            typeof (h as SortStep).id === "string",
         )
       : [];
     return {

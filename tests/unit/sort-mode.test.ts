@@ -20,16 +20,27 @@ import {
   type SortCard,
   type SortQueueEntry,
 } from "../../src/lib/sort-mode";
+import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
 
 const P = "purchase-1";
 
-function entry(id: string, batchNo?: number, tilePosition?: number, purchaseId = P): SortQueueEntry {
+function entry(
+  id: string,
+  batchNo?: number,
+  tilePosition?: number,
+  purchaseId = P,
+): SortQueueEntry {
   return {
     id,
     scan:
       batchNo === undefined
         ? null
-        : { tilePurchaseId: purchaseId, batchNo, tilePosition: tilePosition ?? 0, tileId: `t-${id}` },
+        : {
+            tilePurchaseId: purchaseId,
+            batchNo,
+            tilePosition: tilePosition ?? 0,
+            tileId: `t-${id}`,
+          },
   };
 }
 
@@ -47,14 +58,52 @@ describe("orderSortQueue (#3024)", () => {
   it("keeps the identification order as it came", () => {
     assert.deepEqual(
       orderSortQueue(queue, "identification", P).map((e) => e.id),
-      ["a", "b", "loose", "c", "other", "d"]
+      ["a", "b", "loose", "c", "other", "d"],
     );
   });
 
   it("orders by card, then tile; this order's cards first, copies with no tile last", () => {
     assert.deepEqual(
       orderSortQueue(queue, "card", P).map((e) => e.id),
-      ["d", "b", "c", "a", "other", "loose"]
+      ["d", "b", "c", "a", "other", "loose"],
+    );
+  });
+});
+
+describe("orderSortQueue: Catalogue number (#3295)", () => {
+  const queue = [
+    entry("x"),
+    entry("b1501"),
+    entry("a1500a"),
+    entry("nonum"),
+    entry("noarea"),
+    entry("a1500"),
+    entry("b0"),
+  ];
+  const catalogue = {
+    a1500a: { areaRank: 1, sortKey: catalogSortKeyOf("1500a") },
+    a1500: { areaRank: 1, sortKey: catalogSortKeyOf("1500") },
+    b1501: { areaRank: 1, sortKey: catalogSortKeyOf("1501") },
+    nonum: { areaRank: 1, sortKey: null },
+    b0: { areaRank: 0, sortKey: catalogSortKeyOf("9000") },
+    noarea: { areaRank: null, sortKey: catalogSortKeyOf("1") },
+  };
+
+  it("orders by area first, then the catalogue number read naturally; blanks last", () => {
+    assert.deepEqual(
+      orderSortQueue(queue, "catalogue", P, catalogue).map((e) => e.id),
+      ["b0", "a1500", "a1500a", "b1501", "nonum", "noarea", "x"],
+    );
+  });
+
+  it("is remembered as a stored order", () => {
+    assert.equal(
+      parseStoredSortMode(JSON.stringify({ order: "catalogue" })).order,
+      "catalogue",
+    );
+    assert.equal(
+      parseStoredSortMode(JSON.stringify({ order: "bogus" })).order,
+      "card",
     );
   });
 });
@@ -75,21 +124,46 @@ const card: SortCard = {
     { id: "t1", position: 1, box: box(120, 5), itemId: null, status: "other" },
     { id: "t2", position: 2, box: box(240, 0), itemId: null, status: "other" },
     { id: "t3", position: 3, box: box(0, 120), itemId: null, status: "other" },
-    { id: "t4", position: 4, box: box(120, 118), itemId: null, status: "other" },
+    {
+      id: "t4",
+      position: 4,
+      box: box(120, 118),
+      itemId: null,
+      status: "other",
+    },
     { id: "t5", position: 5, box: null, itemId: null, status: "other" },
   ],
 };
 
 describe("tilePlace / describeTilePlace (#3024)", () => {
   it("names the strip and the place in it, as the numbering reads them", () => {
-    assert.deepEqual(tilePlace(card, "t1"), { row: 1, rows: 2, column: 2, columns: 3 });
-    assert.deepEqual(tilePlace(card, "t3"), { row: 2, rows: 2, column: 1, columns: 2 });
-    assert.equal(describeTilePlace(tilePlace(card, "t0")!), "row 1, 1st from the left");
-    assert.equal(describeTilePlace(tilePlace(card, "t4")!), "row 2, 2nd from the left");
+    assert.deepEqual(tilePlace(card, "t1"), {
+      row: 1,
+      rows: 2,
+      column: 2,
+      columns: 3,
+    });
+    assert.deepEqual(tilePlace(card, "t3"), {
+      row: 2,
+      rows: 2,
+      column: 1,
+      columns: 2,
+    });
+    assert.equal(
+      describeTilePlace(tilePlace(card, "t0")!),
+      "row 1, 1st from the left",
+    );
+    assert.equal(
+      describeTilePlace(tilePlace(card, "t4")!),
+      "row 2, 2nd from the left",
+    );
   });
 
   it("reads the last of a longer row from the right", () => {
-    assert.equal(describeTilePlace(tilePlace(card, "t2")!), "row 1, last on the right");
+    assert.equal(
+      describeTilePlace(tilePlace(card, "t2")!),
+      "row 1, last on the right",
+    );
   });
 
   it("has no place for a tile without a box, or one not on the card", () => {
@@ -98,8 +172,14 @@ describe("tilePlace / describeTilePlace (#3024)", () => {
   });
 
   it("counts 11th to 13th as th", () => {
-    assert.equal(describeTilePlace({ row: 1, rows: 1, column: 12, columns: 20 }), "row 1, 12th from the left");
-    assert.equal(describeTilePlace({ row: 1, rows: 1, column: 22, columns: 30 }), "row 1, 22nd from the left");
+    assert.equal(
+      describeTilePlace({ row: 1, rows: 1, column: 12, columns: 20 }),
+      "row 1, 12th from the left",
+    );
+    assert.equal(
+      describeTilePlace({ row: 1, rows: 1, column: 22, columns: 30 }),
+      "row 1, 22nd from the left",
+    );
   });
 });
 
@@ -184,16 +264,29 @@ describe("the sort session (#3024)", () => {
 describe("parseStoredSortMode (#3024)", () => {
   it("reads back what was written", () => {
     const s = placeCurrent(["a", "b"], EMPTY_SORT_SESSION);
-    const parsed = parseStoredSortMode(JSON.stringify({ order: "identification", session: s }));
+    const parsed = parseStoredSortMode(
+      JSON.stringify({ order: "identification", session: s }),
+    );
     assert.equal(parsed.order, "identification");
     assert.deepEqual(parsed.session, s);
   });
 
   it("reads nothing, junk or a stray shape as a fresh round in card order", () => {
-    assert.deepEqual(parseStoredSortMode(null), { order: "card", session: EMPTY_SORT_SESSION, log: [] });
-    assert.deepEqual(parseStoredSortMode("{nope"), { order: "card", session: EMPTY_SORT_SESSION, log: [] });
+    assert.deepEqual(parseStoredSortMode(null), {
+      order: "card",
+      session: EMPTY_SORT_SESSION,
+      log: [],
+    });
+    assert.deepEqual(parseStoredSortMode("{nope"), {
+      order: "card",
+      session: EMPTY_SORT_SESSION,
+      log: [],
+    });
     const odd = parseStoredSortMode(
-      JSON.stringify({ order: "x", session: { pile: ["a", 3], history: [{ kind: "jump", id: "a" }] } })
+      JSON.stringify({
+        order: "x",
+        session: { pile: ["a", 3], history: [{ kind: "jump", id: "a" }] },
+      }),
     );
     assert.deepEqual(odd, {
       order: "card",
@@ -204,15 +297,36 @@ describe("parseStoredSortMode (#3024)", () => {
 
   it("keeps the session log and drops entries it cannot read (#3026)", () => {
     const log = [
-      { at: "2026-12-12T00:41:00.000Z", locationId: "L1", ref: "S2-8-4", copies: [{ id: "a", photoId: "p1" }] },
+      {
+        at: "2026-12-12T00:41:00.000Z",
+        locationId: "L1",
+        ref: "S2-8-4",
+        copies: [{ id: "a", photoId: "p1" }],
+      },
       { at: 3, locationId: "L1", ref: "x", copies: [{ id: "b" }] },
-      { at: "2026-12-12T00:50:00.000Z", locationId: "L2", copies: [{ id: "c" }, { nope: 1 }] },
-      { at: "2026-12-12T00:51:00.000Z", locationId: "L2", ref: "A1", copies: [] },
+      {
+        at: "2026-12-12T00:50:00.000Z",
+        locationId: "L2",
+        copies: [{ id: "c" }, { nope: 1 }],
+      },
+      {
+        at: "2026-12-12T00:51:00.000Z",
+        locationId: "L2",
+        ref: "A1",
+        copies: [],
+      },
     ];
-    const parsed = parseStoredSortMode(JSON.stringify({ order: "card", session: EMPTY_SORT_SESSION, log }));
+    const parsed = parseStoredSortMode(
+      JSON.stringify({ order: "card", session: EMPTY_SORT_SESSION, log }),
+    );
     assert.deepEqual(parsed.log, [
       log[0],
-      { at: "2026-12-12T00:50:00.000Z", locationId: "L2", ref: "", copies: [{ id: "c", photoId: null }] },
+      {
+        at: "2026-12-12T00:50:00.000Z",
+        locationId: "L2",
+        ref: "",
+        copies: [{ id: "c", photoId: null }],
+      },
     ]);
   });
 });
@@ -245,11 +359,23 @@ describe("summarizeSortLog (#3026)", () => {
     assert.equal(sum.count, 6);
     assert.equal(sum.refCount, 4);
     assert.deepEqual(
-      sum.locations.map((l) => [l.locationId, l.count, l.refs.map((r) => [r.ref, r.copies.map((x) => x.id)])]),
+      sum.locations.map((l) => [
+        l.locationId,
+        l.count,
+        l.refs.map((r) => [r.ref, r.copies.map((x) => x.id)]),
+      ]),
       [
-        ["S2", 5, [["S2-8-9", ["d"]], ["S2-8-10", ["a", "b", "f"]], ["", ["e"]]]],
+        [
+          "S2",
+          5,
+          [
+            ["S2-8-9", ["d"]],
+            ["S2-8-10", ["a", "b", "f"]],
+            ["", ["e"]],
+          ],
+        ],
         ["BOX", 1, [["A147", ["c"]]]],
-      ]
+      ],
     );
   });
 
@@ -260,11 +386,14 @@ describe("summarizeSortLog (#3026)", () => {
     ]);
     assert.equal(sum.count, 2);
     assert.deepEqual(
-      sum.locations.map((l) => [l.locationId, l.refs.map((r) => [r.ref, r.copies.map((x) => x.id)])]),
+      sum.locations.map((l) => [
+        l.locationId,
+        l.refs.map((r) => [r.ref, r.copies.map((x) => x.id)]),
+      ]),
       [
         ["S2", [["S2-1-1", ["b"]]]],
         ["BOX", [["A1", ["a"]]]],
-      ]
+      ],
     );
   });
 });
