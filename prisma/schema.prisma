@@ -262,6 +262,7 @@ model Collection {
   aiUsage              AiUsage[]
   aiBatches            AiBatch[]
   aiCatalogueProposals AiCatalogueProposal[]
+  aiPhotoReads         AiPhotoRead[]
   scanTileSuggestions  ScanTileSuggestion[]
   allegroConnection AllegroConnection?
   allegroSyncState  AllegroSyncState?
@@ -3984,6 +3985,7 @@ model Stamp {
   photos             Photo[]
   translations       StampTranslation[]
   aiCatalogueProposals AiCatalogueProposal[]
+  aiPhotoReadCandidates AiPhotoReadCandidate[]
   tileCandidates     ScanTileCandidate[]
   tileRuledOut       ScanTileRuledOut[]
   /** Offers that hold this stamp as an umbrella and were told by hand which variant to list it
@@ -9542,4 +9544,49 @@ model FeedbackAttachment {
 
   @@index([feedbackReportId, createdAt])
   @@map("feedback_attachment")
+}
+
+// A **loose read** (#3267; ADR-0089 §13): a photo the collector took on the phone ("What stamp is
+// this?"), read by the AI with the tile read's tools into a shortlist to look at. Kept so the result
+// survives a reload: the photo only as a small thumbnail, and only the collection's latest twenty
+// reads. Nothing here is identified or written anywhere else.
+model AiPhotoRead {
+  id           String    @id @default(cuid())
+  collectionId String
+  /** `reading` while the AI works, then `done`, `no_answer` or `failed`. */
+  status       String    @default("reading")
+  /** What the AI says the piece is, one line. */
+  readout      String?
+  /** Why there is no shortlist, for the collector, when there is none. */
+  message      String?
+  /** The collector's hint, quoted to the AI after the picture, or null. */
+  hint         String?
+  model        String?
+  /** The photo as the screen shows it again: WebP, at most 320 px. */
+  thumbnail    Bytes?
+  costMicroUsd Int       @default(0)
+  createdAt    DateTime  @default(now())
+  finishedAt   DateTime?
+
+  collection Collection             @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  candidates AiPhotoReadCandidate[]
+
+  @@index([collectionId, createdAt])
+  @@map("ai_photo_read")
+}
+
+/** One stamp on a loose read's shortlist, best first. */
+model AiPhotoReadCandidate {
+  readId     String
+  stampId    String
+  rank       Int
+  likelihood String
+  reason     String
+
+  read  AiPhotoRead @relation(fields: [readId], references: [id], onDelete: Cascade)
+  stamp Stamp       @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([readId, stampId])
+  @@index([stampId])
+  @@map("ai_photo_read_candidate")
 }

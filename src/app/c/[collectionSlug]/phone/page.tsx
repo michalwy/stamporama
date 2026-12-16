@@ -12,6 +12,7 @@ import { trimTextInput } from "@/lib/text-input";
 import { phoneHomePath, PHONE_COLLECTIONS_PATH } from "@/lib/phone";
 import { Icon } from "@/app/icons";
 import { PhoneScreen, phoneRow } from "@/app/phone-screen";
+import { aiActionsAvailable } from "@/lib/ai-suggestions/structured-call";
 import { PHONE_ENTRIES } from "./phone-entries";
 import { PhoneStampSearch } from "./phone-stamp-search";
 
@@ -48,6 +49,9 @@ export default async function PhoneHomePage({ params, searchParams }: PhoneHomeP
   const thumbs = await loadPhoneStampThumbs(collection.id, stamps.map((s) => s.stampId));
   // What the collecting goals make of each hit (#3129) — the desk's own marks, one read for the page.
   const goalMarks = await getPhoneGoalMarks(session.user.id, collection.id, stamps.map((s) => s.stampId));
+  // *What stamp is this?* (#3267) is offered only with AI suggestions on and a key saved.
+  const ai = await aiActionsAvailable(collection.id);
+  const entries = PHONE_ENTRIES.filter((entry) => !entry.needsAi || ai);
 
   return (
     <PhoneScreen title={collection.name} fullAppHref={`/c/${collectionSlug}`}>
@@ -61,13 +65,13 @@ export default async function PhoneHomePage({ params, searchParams }: PhoneHomeP
         goalMarks={goalMarks}
         full={stamps.length >= PICKER_LIMIT}
       />
-      {PHONE_ENTRIES.length === 0 ? (
+      {entries.length === 0 ? (
         <p style={{ margin: 0, fontSize: "0.9375rem", color: "var(--color-text-muted)" }}>
           No phone screens yet — use the full app.
         </p>
       ) : (
         <nav style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-          {PHONE_ENTRIES.map((entry) => (
+          {entries.map((entry) => (
             <Link key={entry.path} href={`${home}/${entry.path}`} style={phoneRow}>
               <Icon name={entry.icon} size="lg" />
               {entry.label}

@@ -185,6 +185,7 @@ export const SETTINGS_FIELDS: Readonly<Record<SettingsEntryKey, readonly Setting
     { label: "When" },
     { label: "Monthly limit", words: ["spend", "cost"] },
     { label: "This month", words: ["usage"] },
+    { label: "Catalogue fill", words: ["photos", "inscriptions", "denomination", "batch"] },
   ],
   email: [
     { label: "Provider" },

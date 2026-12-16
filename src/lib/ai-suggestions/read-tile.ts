@@ -384,7 +384,9 @@ export async function readTile(input: {
   client: Anthropic;
   model: string;
   context: OperationContext;
-  tileId: string;
+  /** The card-scan tile to read — or, for a loose read (#3267), the picture itself. */
+  tileId?: string;
+  picture?: { mimeType: string; data: string };
   ruledOut: ReadonlySet<string>;
   /** The collector's hint for this read (#3206), sent quoted after the picture; null for none. */
   hint?: string | null;
@@ -399,16 +401,24 @@ export async function readTile(input: {
   const areas = await areaPaths(input.context.collectionId);
   const state: ReadState = { context: input.context, areas, seen: new Map(), ruledOut: input.ruledOut, viewed: new Set() };
 
-  const tileAnswer = await getScanTileImageOperation.handler(input.context, {
-    tile_id: input.tileId,
-    side: "front",
-    max_edge: AI_TILE_EDGE,
-  });
-  if (!(tileAnswer instanceof ImageAnswer) || tileAnswer.pictures.length === 0) {
-    throw new Error("The tile has no front picture.");
+  let picture: { mimeType: string; data: string };
+  let boxMm: { width: number; height: number } | null = null;
+  if (input.picture) {
+    // A loose read (#3267): a phone photo, already scaled by the caller; no measured cut.
+    picture = input.picture;
+  } else {
+    if (!input.tileId) throw new Error("A read needs a tile or a picture.");
+    const tileAnswer = await getScanTileImageOperation.handler(input.context, {
+      tile_id: input.tileId,
+      side: "front",
+      max_edge: AI_TILE_EDGE,
+    });
+    if (!(tileAnswer instanceof ImageAnswer) || tileAnswer.pictures.length === 0) {
+      throw new Error("The tile has no front picture.");
+    }
+    picture = tileAnswer.pictures[0];
+    boxMm = (tileAnswer.caption.boxMm ?? null) as { width: number; height: number } | null;
   }
-  const picture = tileAnswer.pictures[0];
-  const boxMm = (tileAnswer.caption.boxMm ?? null) as { width: number; height: number } | null;
 
   // The instructions (and the tools before them) are the same for every tile, so they end in a cache
   // breakpoint; so do the catalogue's areas, the same for every tile of the collection (#3191), which
@@ -426,7 +436,7 @@ export async function readTile(input: {
       role: "user",
       content: [
         { type: "text", text: tileAreasText(areas.map((a) => a.path)), cache_control: { type: "ephemeral" } },
-        { type: "text", text: tileIntroText({ boxMm }) },
+        { type: "text", text: tileIntroText({ boxMm, photo: Boolean(input.picture) }) },
         {
           type: "image",
           source: { type: "base64", media_type: picture.mimeType as Anthropic.Base64ImageSource["media_type"], data: picture.data },

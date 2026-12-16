@@ -55,7 +55,7 @@ const SOURCES: Partial<Record<SettingsEntryKey, readonly string[]>> = {
     "platform-fields.tsx",
   ],
   assistant: ["assistant-panel.tsx"],
-  "ai-suggestions": ["ai-suggestions-panel.tsx"],
+  "ai-suggestions": ["ai-suggestions-panel.tsx", "catalogue-fill-card.tsx"],
   email: ["email-panel.tsx"],
 };
 

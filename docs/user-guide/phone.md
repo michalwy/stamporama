@@ -41,9 +41,10 @@ opens next time.
 The phone remembers this for your account, so it holds after signing in again and on another phone.
 Working in a collection at the desk does not change where the phone starts.
 
-The start screen lists the phone screens, one row each — **Browse by area**, **Start a purchase**,
-**Sales to do**, **Offers**, **Facebook posts** and **Proposals**. New ones arrive with new releases. Above
-them is the search for a stamp.
+The start screen lists the phone screens, one row each — **Browse by area**, **What stamp is this?**
+(only with [AI suggestions](ai-suggestions.md) on), **Start a purchase**, **Sales to do**, **Offers**,
+**Facebook posts** and **Proposals**. New ones arrive with new releases. Above them is the search for a
+stamp.
 
 ## Finding a stamp
 
@@ -70,6 +71,34 @@ The picture is the one the stamp's own screen leads with — the stamp's photo, 
 your copies of it; a stamp with neither keeps an empty frame, so the rows stay lined up. Tap
 anywhere on a row, picture included, to open the stamp's phone screen. When nothing matches, the screen says so. The search
 shows up to 20 stamps; when it is full, typing more narrows it.
+
+## What stamp is this?
+
+When you have a stamp in front of you but no number to type — at a fair, over someone's stockbook —
+**What stamp is this?** finds it by a photo. It is offered once [AI suggestions](ai-suggestions.md)
+are switched on with an API key in the full app.
+
+1. **Take a photo**: the phone's back camera opens.
+2. **Drag the frame onto the stamp**: move it with a finger, and pull its two round corners to fit.
+   Only the part inside the frame is sent. You can add a short **hint** — *Poland, 1920s*, *only
+   postage dues* — which the AI takes as what you know about the stamp.
+3. Press **What stamp is this?**. The AI looks for it in your catalogue the way it reads a card-scan
+   tile, which takes a few seconds; the screen follows it.
+
+The answer is a list of at most five stamps of your catalogue, best first, each as a row like the
+search's: its picture, name, catalog numbers, issue, and the AI's ✦ word (*most likely*, *possible*,
+*less likely*) with its one-line reason. Beside it, what your collection says: **3 held** or **Not
+held**, the **Goal** mark, the stamp's **catalogue value**, and any **offers** of it still open (*Allegro
+45.00 PLN · active*). Tap a row to open the stamp's phone screen. The AI identifies nothing and writes
+nothing: the list is to look at.
+
+The read stays: a reload shows the same answer, and **Earlier** lists your last few photos to open
+again. Only the latest twenty are kept, each with a small copy of the photo.
+
+What is sent is what a tile read sends — the photo (scaled down), your catalogue's areas, the
+catalogue rows its searches find and at most ten catalogue photos — and your hint. **Never your
+prices, offers or copies**: those are added on your own server. Each read is one row of the month's AI
+spend, inside the same limit.
 
 ## Starting a purchase
 

@@ -5,7 +5,7 @@
 Accepted, implemented in #3180 (settings, key, limit, ledger); #3181 (the tile shortlist) and #3182
 (card counts, hit rate) build on it. Decided by the owner on 2026-12-13 after the assistant pilot of
 #3158. It adds **one runtime dependency** (`@anthropic-ai/sdk`), **two tables** and one migration that
-touches nothing existing. Amended by #3268 (§9), #3269 (§10), #3266 (§11) and #3265 (§12).
+touches nothing existing. Amended by #3268 (§9), #3269 (§10), #3266 (§11), #3265 (§12) and #3267 (§13).
 
 ## Context
 
@@ -86,6 +86,10 @@ as a contact, or anything of the collector's copies.
 A **catalogue fill** (§12, #3265) sends, for each stamp in the run, its own catalogue photo (scaled
 to 600 px), its catalogue numbers, its issue's title, its area path and year, which of the four fields
 to propose, and the collection's colour names. Nothing else of the stamp, its copies or its prices.
+
+A **phone photo** (§13, #3267) sends exactly what a tile read sends, with the collector's photo
+(cropped on the phone, scaled to 800 px) in place of the tile, and their hint. The prices, offers and
+holdings the phone shows beside the answer are read on the instance and never sent.
 
 **Buyers (#3269; owner, 2026-12-15).** "Never anything about buyers" now reads: **buyer message text
 only, on the collector's press, no names or addresses**. Translating a buyer's message or drafting a
@@ -292,6 +296,23 @@ proposals, the ledger row and the batch's `collected` status are written in one 
 restart collects a batch again rather than twice. A batch is collected with the key whatever the
 switch says (its cost is already incurred); without a working key it waits, and says so. The blind
 model comparison (#3271) is its next purpose.
+
+### 13. "What stamp is this?" on the phone — a loose read (#3267; owner, 2026-12-15)
+
+A phone screen (`phone/identify`) reads a photo the collector takes — cropped to the stamp on the
+phone — with **the tile read itself**: `readTile` takes a picture instead of a tile id (a *loose*
+read), with the same tools, the same ten-photo cap, the same shortlist rules and the same prompt, told
+only that the piece is a phone photo. The owner chose it on 2026-12-15 (recorded in #3267), which
+records what is sent (§3), and decided that each row shows **the collector's own prices** — the main
+catalogue value and open offers — beside held and the goals' mark, all read on the instance.
+
+The read is started by a route (a photo can pass a server action's body limit), runs in the
+background and is kept in `ai_photo_read` (status, readout, hint, a 320 px WebP thumbnail) with its
+shortlist in `ai_photo_read_candidate`, so the screen follows it and a reload shows it again; only the
+collection's latest twenty are kept, and one left `reading` by a restart is shown as failed after five
+minutes. No second read by Sonnet (§1's escalation is the tile queue's). One ledger row,
+`purpose = "phone"`, under the same switch, key and monthly limit; the screen and its start-screen
+row are offered only with a key saved and suggestions on. The AI identifies and writes nothing.
 
 ## Consequences
 
