@@ -105,6 +105,52 @@ export function unmarkedHint(
   return `Mark ${counts.condition} unmarked ${noun(counts.condition)} with a condition, or ${counts.certificate} with a certificate, in one pick — ${many} already marked keep their mark`;
 }
 
+/**
+ * **What an identified tile became** (#3293): the copy's condition and certificate, drawn as the same
+ * chips a waiting tile's mark is, in the same place on the strip — so a card can still be read at a
+ * glance once its tiles are identified. Read-only: the copy is changed through *Identify again* or
+ * the copy itself, never from the strip. Nothing for a piece, which has no condition (#2383).
+ */
+export function TileCopyConditionChips({
+  collectionId,
+  conditionId,
+  certificateStatusId,
+  chipStyle,
+}: {
+  collectionId: string;
+  conditionId: string | null;
+  certificateStatusId: string | null;
+  chipStyle?: React.CSSProperties;
+}) {
+  const { conditions, certificateStatuses } = useMarkDictionaries(collectionId);
+  const condition = conditions.find((c) => c.id === conditionId);
+  const certificate = certificateStatuses.find((c) => c.id === certificateStatusId);
+  if (!condition && !certificate) return null;
+  const style = chipStyle ? { ...SMALL_CHIP, ...chipStyle } : SMALL_CHIP;
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.2rem", minWidth: 0 }}>
+      {condition && (
+        <ConditionChip
+          collectionId={collectionId}
+          conditionId={condition.id}
+          label={condition.abbreviation}
+          tooltip={`Identified as ${condition.name}`}
+          style={style}
+        />
+      )}
+      {certificate && (
+        <CertificateStatusChip
+          collectionId={collectionId}
+          certificateStatusId={certificate.id}
+          label={certificate.abbreviation}
+          tooltip={`Identified as ${certificate.name}`}
+          style={style}
+        />
+      )}
+    </span>
+  );
+}
+
 /** The chip shape squeezed to the cut editor's boxes; a scan tile sizes its own over it (#1971). */
 const SMALL_CHIP: React.CSSProperties = {
   fontSize: "0.625rem",
