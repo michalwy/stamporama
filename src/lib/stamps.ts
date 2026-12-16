@@ -3,6 +3,7 @@ import { goalFilterStampIds } from "./collecting-goal-filter";
 import { speakingGoalScopes, stampInGoalScopeWhere } from "./collecting-goal-facet-where";
 import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { searchTextFilter } from "./search-fields";
+import { foldedSearchFilter, foldedSearchMatches, nameSearchClauses } from "./search-fold";
 import {
   assertIssueFormatInCollection,
   STAMP_ISSUE_FORMAT_DISPLAY_SELECT,
@@ -876,8 +877,11 @@ function buildStampListWhere(collectionId: string, opts: StampListFilterOpts): a
     const or: any[] = [];
     // Contained in a field, or — typed in double quotes (#2545) — equal to it.
     const text = searchTextFilter(s, opts.searchExact);
-    if (on("stampName")) or.push({ name: text });
-    if (on("issueName")) or.push({ issueMemberships: { some: { issue: { name: text } } } });
+    // A name is also matched folded (#3274) — case, diacritics and punctuation aside, in the row's
+    // own name or any of its translations — beside the plain match, never instead of it.
+    if (on("stampName")) or.push(...nameSearchClauses(text, s, opts.searchExact));
+    if (on("issueName"))
+      or.push({ issueMemberships: { some: { issue: { OR: nameSearchClauses(text, s, opts.searchExact) } } } });
     if (on("catalogNumber"))
       or.push({
         catalogNumbers: {
@@ -1451,10 +1455,13 @@ export async function searchStampsForPicker(
       ).vendorId
     : null;
 
+  const plainName = { contains: text, mode: "insensitive" };
+  // A name is also matched folded (#3274): `lodz` finds *Łódź*, in the name or a translation.
+  const folded = foldedSearchFilter(text);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const or: any[] = [
-    { name: { contains: text, mode: "insensitive" } },
-    { issueMemberships: { some: { issue: { name: { contains: text, mode: "insensitive" } } } } },
+    ...nameSearchClauses(plainName, text),
+    { issueMemberships: { some: { issue: { OR: nameSearchClauses(plainName, text) } } } },
   ];
   if (catalogToken) {
     or.push({
@@ -1486,7 +1493,21 @@ export async function searchStampsForPicker(
     catalogNumbers: { select: { catalogVendorId: true, number: true } },
     stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
     issueMemberships: {
-      select: { issueId: true, issue: { select: { name: true, year: true } } },
+      select: {
+        issueId: true,
+        issue: {
+          select: {
+            name: true,
+            year: true,
+            // A translation of the issue whose folded name matches (#3274).
+            translations: {
+              where: folded ? { searchName: folded } : { issueId: { in: [] } },
+              select: { language: true },
+              take: 1,
+            },
+          },
+        },
+      },
       take: 1,
     },
     variants: { select: VARIANT_FLAG_SELECT },
@@ -1496,6 +1517,8 @@ export async function searchStampsForPicker(
     issueFormatId: true,
     // Pre-filtered to the matching copies only, so its presence *is* the location hit.
     items: { where: locationRefWhere, select: { id: true }, take: 1 },
+    // Likewise a translation whose folded name matches (#3274) — the name hit in another language.
+    translations: { where: folded ? { searchName: folded } : { stampId: { in: [] } }, select: { language: true }, take: 1 },
   } as const;
 
   const [recalled, numbered, vendors, areaRows, issuePrefixes] = await Promise.all([
@@ -1573,9 +1596,13 @@ export async function searchStampsForPicker(
 
     const membership = s.issueMemberships[0];
     const lower = text.toLowerCase();
-    const nameHit = !!s.name && s.name.toLowerCase().includes(lower);
+    const nameHit =
+      (!!s.name && (s.name.toLowerCase().includes(lower) || foldedSearchMatches(s.name, text))) ||
+      s.translations.length > 0;
     const issueName = membership?.issue.name ?? null;
-    const issueHit = !!issueName && issueName.toLowerCase().includes(lower);
+    const issueHit =
+      (!!issueName && (issueName.toLowerCase().includes(lower) || foldedSearchMatches(issueName, text))) ||
+      (membership?.issue.translations.length ?? 0) > 0;
     const catalogHit = catalogKeyMatches(text, keys);
     const locationHit = s.items.length > 0;
     const numberHit = stampNo !== null && s.stampNo === stampNo;

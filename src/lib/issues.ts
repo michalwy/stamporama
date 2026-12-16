@@ -3,6 +3,7 @@ import { goalFilterStampIds } from "./collecting-goal-filter";
 import { issueInGoalScopeWhere, speakingGoalScopes } from "./collecting-goal-facet-where";
 import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { searchTextFilter } from "./search-fields";
+import { nameSearchClauses } from "./search-fold";
 import { catalogVendorWhere } from "./catalog-search-scope";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { assertIssueFormatInCollection } from "./stamp-issue-formats";
@@ -1245,9 +1246,11 @@ function buildIssueListWhere(collectionId: string, opts: IssueListFilterOpts): a
     const or: any[] = [];
     // Contained in a field, or — typed in double quotes (#2545) — equal to it.
     const text = searchTextFilter(s, opts.searchExact);
-    if (on("issueName")) or.push({ name: text });
+    // A name is also matched folded (#3274) — case, diacritics and punctuation aside, in the row's
+    // own name or any of its translations — beside the plain match, never instead of it.
+    if (on("issueName")) or.push(...nameSearchClauses(text, s, opts.searchExact));
     if (on("stampName")) {
-      or.push({ members: { some: { stamp: { name: text } } } });
+      or.push({ members: { some: { stamp: { OR: nameSearchClauses(text, s, opts.searchExact) } } } });
     }
     if (on("catalogNumber")) {
       // In the ticked catalogues only (#2529); a prefix typed with the number is read below.
@@ -1564,7 +1567,8 @@ export async function searchIssues(
     where: {
       collectionId,
       ...(areaIds && areaIds.length > 0 ? { collectionAreaId: { in: areaIds } } : {}),
-      name: { contains: query, mode: "insensitive" },
+      // Folded too (#3274): `lodz` finds *Łódź*, in the name or a translation.
+      OR: nameSearchClauses({ contains: query, mode: "insensitive" }, query),
     },
     select: { id: true, name: true, year: true },
     orderBy: [{ name: "asc" }, { year: "asc" }],

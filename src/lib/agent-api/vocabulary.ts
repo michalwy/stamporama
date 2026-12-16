@@ -18,6 +18,7 @@
 // below is the part that will be got wrong later, and it is the part a unit test can pin.
 
 import { ambiguousVocabularyValue, unknownVocabularyValue } from "./errors";
+import { foldSearchText } from "../search-fold";
 
 /**
  * One vocabulary row, reduced to what a name-or-id input has to match against.
@@ -370,6 +371,13 @@ function aliases(entry: VocabularyEntry): string[] {
     .map(fold);
 }
 
+/** {@link aliases}, folded the way the catalogue search folds (#3274). */
+function looseAliases(entry: VocabularyEntry): string[] {
+  const values = [entry.name, entry.abbreviation, entry.label];
+  return values.filter((value): value is string => typeof value === "string" && value.trim() !== "")
+    .map(foldSearchText);
+}
+
 /**
  * The id behind `value`, which may be an id or a name.
  *
@@ -400,9 +408,16 @@ export function resolveVocabularyValue(
   if (exactId) return exactId.id;
 
   const wanted = fold(trimmed);
-  const matched = wanted === ""
+  let matched = wanted === ""
     ? []
     : entries.filter((entry) => aliases(entry).includes(wanted));
+  // Nothing named as typed: read again with diacritics and punctuation folded too (#3274), so
+  // `Lodz` names the area *Łódź*. Second, so a name that differs from another only by its accents
+  // still resolves to the one typed.
+  if (matched.length === 0 && wanted !== "") {
+    const loose = foldSearchText(trimmed);
+    if (loose !== "") matched = entries.filter((entry) => looseAliases(entry).includes(loose));
+  }
 
   if (matched.length === 1) return matched[0].id;
   if (matched.length === 0) {
