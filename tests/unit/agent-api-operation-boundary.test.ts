@@ -323,6 +323,7 @@ const AUCTION_WRITES = new Map<string, string>([
   ["createAuctionLotLine", "describes what a lot holds"],
   ["updateAuctionLotLine", "edits what a lot holds"],
   ["deleteAuctionLotLine", "removes a line from a lot"],
+  ["replaceAuctionLotLines", "writes the lines the collector accepted from an AI read of the lot (#3266)"],
   ["deleteAuctionLot", "deletes a lot"],
   ["settleAuctionSale", "transcribes a won parcel into a purchase (#28)"],
   ["markAuctionLotWrittenByApi", "sets the to-review marker on a lot (#1626)"],

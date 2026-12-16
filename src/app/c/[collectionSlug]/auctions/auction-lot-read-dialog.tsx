@@ -10,6 +10,7 @@ import {
 } from "@/app/dialog-shell";
 import { CatalogNumberChip } from "@/app/c/[collectionSlug]/shared/catalog-number-chip";
 import { STAMP_SECONDARY_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
+import { TextArea } from "@/app/c/[collectionSlug]/shared/text-input";
 import type { LotReadProposal } from "@/lib/ai-suggestions/lot-ai";
 
 // **Read lot** in the app (#3266; ADR-0089 §11): the lot's description and photos, given here by the
@@ -135,7 +136,7 @@ export function AuctionLotReadDialog({
             <label htmlFor="lot-read-description" style={LABEL}>
               Description, as the listing says it
             </label>
-            <textarea
+            <TextArea
               id="lot-read-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
