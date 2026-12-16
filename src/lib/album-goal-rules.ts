@@ -117,6 +117,10 @@ export function albumChoiceKinds(choice: AlbumKindChoice): ChecklistKind[] | nul
   }
 }
 
+/** `?newAlbumGoal=<goal id>` on the Albums screen (#3263): open *New album* with that goal chosen
+ *  — where a goal's page sends its *New album for this goal*. */
+export const NEW_ALBUM_GOAL_PARAM = "newAlbumGoal";
+
 // ── The album's years ────────────────────────────────────────────────────────
 
 /** Why an album's goal, years or kinds handed in cannot be stored. The message reaches the collector. */

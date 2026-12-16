@@ -50,13 +50,14 @@ import { GoalFormatProgress, GoalLineProgress, GoalProgressTiles, NoPositionsNot
 import { CertificateLadderTable } from "../certificate-ladder-editor";
 import { GoalDeleteDialog, GoalFormDialog } from "../goal-form-dialog";
 import { presetLabel, useGoalBoard, useGoalLineBoard, useGoalsRefresh } from "../goals-panel";
+import { GoalAlbumsCard } from "./goal-albums-card";
 
 // A collecting goal's own page (#3170): a row of the Goals list opens it. **It reads** (AGENTS.md:
 // a detail page is not a second editor): *Edit* opens the list's own dialog, *Pause* / *Resume* and
-// *Delete* are the list's own actions. Three things are on it — how far the goal has got (the board's
+// *Delete* are the list's own actions. Four things are on it — how far the goal has got (the board's
 // four figures, each a way to its stamps), what it covers (every scope line, which the list row
-// leaves out), and the standard it holds copies to (the condition preset's tiers, the checklists, the
-// certificate requirements).
+// leaves out), the standard it holds copies to (the condition preset's tiers, the checklists, the
+// certificate requirements), and the albums made from it (#3263, `goal-albums-card.tsx`).
 
 const TAG: CSSProperties = {
   fontSize: "0.75rem",
@@ -292,6 +293,16 @@ export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, ar
           </DetailCard>
         </DetailColumn>
       </DetailColumns>
+
+      {/* Where the goal is mounted (#3263): the albums made from it, under what it covers. */}
+      <DetailFullRow>
+        <GoalAlbumsCard
+          collectionId={collectionId}
+          collectionSlug={collectionSlug}
+          goalId={goal.id}
+          hasScope={goal.lines.some((line) => !line.except)}
+        />
+      </DetailFullRow>
 
       {dialog === "edit" && (
         <GoalFormDialog

@@ -253,6 +253,12 @@ construction**. Do not compute a status anywhere else.
     the goal reads). Completeness has no Goal filter: it **is** a goal's (§ *Completeness*).
   - A goal of another collection, or one deleted since the link was made, keeps **nothing**; it
     never falls back to every stamp. A paused goal still answers.
+  - **`goalAlbum=none` keeps the positions in no album of the goal** (#3263; `GOAL_ALBUM_PARAM`,
+    `GoalFilter.noAlbum`): `filterPositionsOf` drops, after the status, every position whose stamp
+    is a counting member of a checklist held by an album **with that `goalId`**
+    (`goalAlbumStampIds`, `album-goal.ts`). An album with no goal or on another goal does not
+    count. The control shows its select (**Albums of the goal**) only while the choice is in force
+    — it is reached from the goal page's Albums card, not picked from a bare list.
   - Known limit: the filter is an id list in `IN (…)`. A goal of tens of thousands of positions
     under *any* or *missing* is a large list; if that becomes slow, move the scope predicate into
     SQL rather than adding a cache.
@@ -294,6 +300,31 @@ construction**. Do not compute a status anywhere else.
     `getGoalThresholdValues`, `phone-goal-view.ts` words them, and the statuses' colours are
     `GOAL_STATUS_CHIP` here in the rules, shared with the desk's chip. See `phone.md`, *What the
     goals say*.
+
+## The goal page's Albums card (#3263)
+
+- **Where the goal is mounted**: `GoalAlbumsCard` (`goals/[goalId]/goal-albums-card.tsx`) under
+  Scope and Standard — a row per album with that `goalId` (years order: `yearFrom` nulls first,
+  `yearTo`, name), its years, language, entries, sheets, and the two signals. It reads; every
+  figure links to the screen that owns it.
+- **Every figure is that screen's own, by that screen's rule — never a second count**
+  (`goal-albums.ts`): *waiting* and *outside* are `albumGathersChecklist` over the album's own
+  years and kinds (`readGoalAlbumRows` in `album-goal.ts` — what `getAlbumGathering` gives the
+  album's Entries tab); sheets are `albumPlanOverview(planAlbum(…))`; **Stamps of the goal in no
+  album** is `goalFilterPositions` with `noAlbum`, deduplicated by stamp — the list its link opens.
+  `tests/integration/goal-albums.test.ts` pins each against its screen's read.
+- **Two reads, because they cost differently.** `getGoalAlbums` takes a fixed number of queries
+  whatever the number of albums (the goal's checklists are loaded once and filtered per album in
+  memory) — **never add a query per album there**. `getGoalAlbumSheets` plans each album: a live
+  sheet is a derivation and exists nowhere else (ADR-0045 §3), so it is asked apart and the card
+  draws *…* until it answers.
+- **Keyed under `collectingGoalsKey`** with `staleTime: 0`: a goal's save re-reads it, and an album
+  changes on other screens, so coming back reads again.
+- **+ New album for this goal** is a link to the Albums screen with `?newAlbumGoal=<id>`
+  (`NEW_ALBUM_GOAL_PARAM`): the page checks the id is one of the collection's goals, the panel
+  opens *New album* with it chosen and drops the parameter from the address. Hidden for a goal with
+  no line of its own (`albumAreaForGoal` would refuse it). The gap line is hidden at zero and for a
+  goal with no album, which says so instead.
 
 ## Completeness (#3146)
 
