@@ -7,13 +7,13 @@ import {
   addOfferSet,
   addOfferSetsPerCopy,
   addItemsToOfferSet,
-  getOfferDetail,
   reorderOfferSets,
   reorderOfferSetItems,
   resetOfferSetItemOrder,
   duplicateOffer,
-  OfferActionBlockedError,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import { OfferActionBlockedError } from "../../src/lib/offers/errors";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
 
 // Explicit ordering for offer sets and their copies (#306). Sets carry a non-null `sortOrder` the

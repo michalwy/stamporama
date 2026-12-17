@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { OfferTextStatus, PrepareOffer } from "@/lib/offers";
+import type { OfferTextStatus } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
 import type { OfferState } from "@/lib/offer-rules";
 import { isPhotoRunBlocker } from "@/lib/offer-photo-readiness";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";

@@ -11,7 +11,7 @@ import {
   normalizeDescriptionFormat,
   type DescriptionFormat,
 } from "@/lib/description-format";
-import type { OfferDetail } from "@/lib/offers";
+import type { OfferDetail } from "@/lib/offers/detail";
 import { platformUsesSetting } from "@/lib/platform-modules";
 import { Icon } from "@/app/icons";
 import { TextArea } from "@/app/c/[collectionSlug]/shared/text-input";

@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "../../db";
-import { OfferActionBlockedError, patchOffer } from "../../offers";
+import { OfferActionBlockedError } from "../../offers/errors";
+import { patchOffer } from "../../offers";
 import { OPEN_OFFER_STATES, isAuctionListing, normalizeListingType } from "../../offer-rules";
 import { formatItemNo } from "../../item-number";
 import {

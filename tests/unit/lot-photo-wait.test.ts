@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { awaitsPhotos, lotsAwaitingPhotos, lotsDoneWaiting } from "../../src/lib/lot-photo-wait";
-import type { PrepareOffer } from "../../src/lib/offers";
+import type { PrepareOffer } from "../../src/lib/offers/prepare";
 import type { ReadyBlocker } from "../../src/lib/offer-photo-readiness";
 
 // A lot on a proposal's or a post's screen waiting on its photos (#1893, #2114): asked after alone

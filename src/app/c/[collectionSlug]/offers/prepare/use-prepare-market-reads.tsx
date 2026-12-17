@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PrepareOffer } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
 import { colnectMarketTaskItems } from "@/lib/colnect-market-rules";
 import { backgroundRunLockName, holdWebLock, runProgressTitle } from "@/lib/background-run";
 import {

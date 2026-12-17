@@ -12,7 +12,7 @@ import {
   DialogSecondaryButton,
 } from "@/app/dialog-shell";
 import type { ItemListItem } from "@/lib/holdings/copy-list";
-import type { ComposeTargetOffer, ComposeTargetSet } from "@/lib/offers";
+import type { ComposeTargetOffer, ComposeTargetSet } from "@/lib/offers/compose";
 // The picker's search is one behaviour with two ends: the server builds each set's keys, this
 // matches against them (#867). Both live in the pure module, unit-tested as a pair.
 import {
@@ -55,7 +55,7 @@ import {
   useStampConditionCollisions,
   useListedElsewhere,
 } from "@/app/c/[collectionSlug]/offers/use-offers-query";
-import type { StampConditionCollision } from "@/lib/offers";
+import type { StampConditionCollision } from "@/lib/offers/collisions";
 import { useInvalidateInventory } from "./use-inventory-query";
 import { useInvalidatePurchases } from "@/app/c/[collectionSlug]/purchases/use-purchases-query";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";

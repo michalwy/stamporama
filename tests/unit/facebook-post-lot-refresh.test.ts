@@ -10,7 +10,8 @@ import {
 import type { FacebookKitLot } from "../../src/lib/facebook-auctions";
 import type { FacebookPostLotUpdate, FacebookPostScreen } from "../../src/lib/facebook-posts";
 import type { FacebookPostLotPhoto, FacebookPostPhotos, FacebookTextLotPhotos } from "../../src/lib/facebook-lot-photos";
-import type { OfferTextStatus, PrepareOffer } from "../../src/lib/offers";
+import type { OfferTextStatus } from "../../src/lib/offers";
+import type { PrepareOffer } from "../../src/lib/offers/prepare";
 import type { TitleFallback } from "../../src/lib/offer-title-template";
 
 // One lot of a post's screen refreshed in place (#2221): what a saved price, title or state writes

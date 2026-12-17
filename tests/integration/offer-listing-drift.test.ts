@@ -8,15 +8,17 @@ import {
   addItemsToOfferSet,
   addOfferSet,
   createOffer,
-  getOfferDetail,
-  listOffersPaginated,
   markOfferListingSynced,
-  offerFilterCounts,
   patchOffer,
   removeOfferSet,
   setOfferState,
   updateOffer,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import {
+  listOffersPaginated,
+  offerFilterCounts,
+} from "../../src/lib/offers/list";
 
 // Offers modified after they were listed (#542).
 //

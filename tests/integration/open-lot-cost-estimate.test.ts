@@ -8,7 +8,8 @@ import { getItemListItem, listItemsPaginated } from "../../src/lib/holdings/copy
 import { getLotIntakeSummary, getPurchaseIntakeSummary } from "../../src/lib/intake/intake-copies";
 import { getStampPurchaseCosts } from "../../src/lib/purchase-costs";
 import { estimateCopyCost } from "../../src/lib/purchase-allocation";
-import { addOfferSet, createOffer, getOfferDetail } from "../../src/lib/offers";
+import { addOfferSet, createOffer } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 import { buildLotProposal } from "../../src/lib/lot-builder";
 
 // What a copy on a still-open lot is estimated to cost, read for the screens outside its purchase

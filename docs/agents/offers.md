@@ -8,6 +8,24 @@ the reasoning, the alternatives rejected and how each rule got here — is in
 [`offers-history.md`](offers-history.md): search it for the issue number. Read it only when you are
 about to change one of these rules, or one of them looks wrong.
 
+## Where the code is
+
+`src/lib/offers.ts` is being split into **`src/lib/offers/`** (#3301 to #3303; the folder is the
+`offers` module in `src/lib/modules.ts`), statement by statement and word for word. A new offers
+file goes in that folder. The files stand on each other in one direction only, lowest first, and
+`tests/unit/module-boundary.test.ts` fails on a cycle:
+
+- `errors.ts` (refusal reasons, `OfferActionBlockedError`), then `access.ts` (the owner checks, what
+  a platform gives its offers) and `set-rows.ts` (the set selects and their order);
+- `needs-action.ts` (the derivation), `collisions.ts`, `listing-texts.ts`;
+- the reads: `list.ts`, `summary.ts`, `listing-match.ts`, `ready-blockers.ts`, `listing-workspace.ts`,
+  `detail.ts`, `prepare.ts`, `compose.ts`;
+- `offers.ts` itself, above all of them, until its last sections move out (#3302, #3303). **Nothing
+  in `offers/` imports `offers.ts`.**
+
+Import a function from the file that holds it (`@/lib/offers/list`). There is no barrel, so a caller
+loads only what it uses.
+
 ## Platforms and their defaults
 
 - **A platform is a `Platform`, not a contact** (#1955, ADR-0071): five module platforms (`MODULE_PLATFORMS`) once per collection, generic ones in Settings → Platforms, each `enabled`. Platform ids are the old contacts' ids — look a `platformId` up in `platform`, never `contact`. `getModulePlatform` answers only while switched on (settings use `getModulePlatformSettings`). New-record pickers offer enabled platforms only (`PlatformSelect`), and **no Platform field creates a platform** (#2432). A test collection made with `prisma.collection.create` has no module platforms: create one and set `platformModule`.

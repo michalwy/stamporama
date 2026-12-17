@@ -9,7 +9,8 @@ import {
   type FacebookTitleEdge,
   type FacebookTitleWordsMode,
 } from "@/lib/facebook-post-rules";
-import type { OfferTextStatus, PrepareOffer } from "@/lib/offers";
+import type { OfferTextStatus } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
 import { CLOSED_OFFER_STATES, pricingReadyFor, type OfferListingType, type OfferState } from "@/lib/offer-rules";
 import { isCoverReadinessBlocker, isPhotoRunBlocker } from "@/lib/offer-photo-readiness";
 import type { GroupLotLabel, LotGroup } from "@/lib/offer-lot-group-rules";

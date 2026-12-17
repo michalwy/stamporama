@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
-import { createOffer, addOfferSet, setOfferState, listComposableCopies } from "../../src/lib/offers";
+import { createOffer, addOfferSet, setOfferState } from "../../src/lib/offers";
+import { listComposableCopies } from "../../src/lib/offers/compose";
 import { listStockCopiesForSale } from "../../src/lib/sales";
 
 // *Not on any open offer* (#2338): the copies on no offer on any platform, open meaning any state but

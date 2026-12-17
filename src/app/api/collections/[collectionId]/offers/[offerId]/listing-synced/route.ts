@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
-import { markOfferListingSynced, OfferActionBlockedError } from "@/lib/offers";
+import { markOfferListingSynced } from "@/lib/offers";
+import { OfferActionBlockedError } from "@/lib/offers/errors";
 
 // A live listing was updated in place by the Assistant (#462) and saved on its platform, and no
 // offer page was still following the answer (#2806). The offer page normally clears the "changed

@@ -6,7 +6,7 @@ import {
   listingBulkNothing,
   listingBulkTargets,
 } from "../../src/lib/listing-bulk-scope";
-import type { PrepareOffer } from "../../src/lib/offers";
+import type { PrepareOffer } from "../../src/lib/offers/prepare";
 
 // The Listing bar's buttons with nothing ticked (#3029): which offers of the whole filtered list each
 // one reaches, and what the confirmation says before it runs.

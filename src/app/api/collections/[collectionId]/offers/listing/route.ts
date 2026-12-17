@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listReadyOffersForListing } from "@/lib/offers";
+import { listReadyOffersForListing } from "@/lib/offers/listing-workspace";
 
 // Every `ready` offer on one platform, for the bulk listing workspace (#322). Unpaginated: this is
 // one posting session's batch, and the screen groups and filters it client-side so the area/year rail

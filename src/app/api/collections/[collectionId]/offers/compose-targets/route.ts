@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listComposeTargets } from "@/lib/offers";
+import { listComposeTargets } from "@/lib/offers/compose";
 
 // Offer picker for the inventory "Add to offer" action (#188): the collection's non-terminal
 // offers (preparing / active / paused) with their sets. Repeated `itemId` params name the copies

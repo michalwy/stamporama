@@ -16,7 +16,7 @@ import {
 } from "./colnect-market-rules";
 import { restsOnFallback, type EstimateSource } from "./offer-price-table";
 import { hasPrice, isAuctionListing, type OfferListingType, type OfferState } from "./offer-rules";
-import type { PrepareOffer } from "./offers";
+import type { PrepareOffer } from "./offers/prepare";
 import type { ColnectPricingState, ColnectStampSpread, PricingFacts } from "./pricing-strategy";
 
 /** The part of a Listing row (`PrepareOffer`) the facts are read from. */

@@ -96,7 +96,8 @@ import {
   soldElsewhereRemovalVia,
 } from "@/lib/offer-needs-action-remedy";
 import { facebookLotSalePrice, facebookPostLink, isFacebookLotClosed } from "@/lib/facebook-post-rules";
-import type { OfferDetailSet, OfferTextField } from "@/lib/offers";
+import type { OfferDetailSet } from "@/lib/offers/detail";
+import type { OfferTextField } from "@/lib/offers/listing-texts";
 import {
   evaluatePublishPhotoHold,
   isCoverReadinessBlocker,

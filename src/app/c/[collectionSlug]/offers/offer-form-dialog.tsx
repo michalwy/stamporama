@@ -10,7 +10,7 @@ import {
   LabelWithError,
 } from "@/app/dialog-shell";
 import { COMMON_CURRENCIES } from "@/lib/currencies";
-import type { OfferDetail } from "@/lib/offers";
+import type { OfferDetail } from "@/lib/offers/detail";
 import {
   OFFER_LISTING_TYPES,
   OFFER_LISTING_TYPE_LABEL,

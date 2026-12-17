@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listComposeTargetSetCopies } from "@/lib/offers";
+import { listComposeTargetSetCopies } from "@/lib/offers/compose";
 
 // The copies of one set of the Add-to-offer picker's target offers (#867), enriched as inventory
 // rows for the set's expandable *Show contents*.

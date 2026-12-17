@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
-import { getOfferIssueIds, getOfferPageHeader } from "@/lib/offers";
+import { getOfferIssueIds, getOfferPageHeader } from "@/lib/offers/detail";
 import { getCollectionAreas } from "@/lib/areas";
 import { getLocations } from "@/lib/locations";
 import { getIssueHeadersByIds, type IssueHeader } from "@/lib/issues";

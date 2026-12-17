@@ -20,7 +20,7 @@
 // disposed, or marked not delivered or damaged — and is named by why with the other gaps, so a cost
 // that is `—` because nothing under it is held still says so.
 //
-// Pure: `offers.ts` feeds it the frozen side (from the set's holdings summary, {@link holdingsCostParts})
+// Pure: the offer reads (`offers/detail.ts`, `offers/prepare.ts`) feed it the frozen side (from the set's holdings summary, {@link holdingsCostParts})
 // and each pending copy's estimate (from `cost-estimates.ts`), so the unit suite can hold the rule. The
 // Lot builder's proposed lot is costed by the same rule from its copies' own fields (`copiesCost`, #1743).
 

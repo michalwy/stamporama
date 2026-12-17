@@ -4,7 +4,7 @@ import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createTrade } from "../../src/lib/trades";
 import { listOfferableCopies } from "../../src/lib/trade-lines";
-import { listComposableCopies } from "../../src/lib/offers";
+import { listComposableCopies } from "../../src/lib/offers/compose";
 import { COPY_PICKER_BOUND } from "../../src/lib/copy-picker-search";
 
 // A trade's *Add copies* and an offer's *Add set* search on the server (#2963), as a sale's *Add

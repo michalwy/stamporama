@@ -1,4 +1,4 @@
-import type { PrepareOffer } from "./offers";
+import type { PrepareOffer } from "./offers/prepare";
 import { isPhotoRunBlocker } from "./offer-photo-readiness";
 
 // A lot on a proposal's or a post's screen that waits on its photos (#1893, #2114): *Mark ready* on a

@@ -66,7 +66,8 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["copies-collage.ts", "offer-photo-config.ts"],
     ["copies-collage.ts", "offer-photo-generation.ts"],
     ["copies-collage.ts", "offer-photo-plan.ts"],
-    ["copies-collage.ts", "offers.ts"],
+    // Re-keyed from `offers.ts` when it was split (#3301): the same import, in the file it moved to.
+    ["copies-collage.ts", "offers/access.ts"],
     ["copy-edits-api.ts", "auction-review.ts"],
     ["copy-review.ts", "auction-review.ts"],
     // Moved with the code out of `items.ts` when it was split (#3307): the same imports, from the file
@@ -136,7 +137,8 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["subtypes.ts", "item-candidates.ts"],
     ["tile-candidates.ts", "ai-suggestions/tile-ai.ts"],
     ["value-snapshots.ts", "auctions.ts"],
-    ["value-snapshots.ts", "offers.ts"],
+    // Re-keyed from `offers.ts` when it was split (#3301): the same import, in the file it moved to.
+    ["value-snapshots.ts", "offers/summary.ts"],
     ["variant-price-cells.ts", "format-factor.ts"],
     ["variant-prices.ts", "certificate-statuses.ts"],
     ["variant-prices.ts", "conditions.ts"],

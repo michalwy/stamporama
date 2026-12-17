@@ -1,5 +1,5 @@
 import "server-only";
-import { loadColnectEntryPeersOf } from "./offers";
+import { loadColnectEntryPeersOf } from "./offers/ready-blockers";
 import { prisma } from "./db";
 import { candidateIdsOf } from "./candidate-set-rules";
 import { makeOfferLabeller, orderedLabelItems, STAMP_LABEL_SELECT } from "./offer-labels";

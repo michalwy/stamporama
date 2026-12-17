@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { closeLot, createLot, intakeStamps } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
-import { addOfferSet, createOffer, getOfferDetail, readPrepareOffers } from "../../src/lib/offers";
+import { addOfferSet, createOffer } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import { readPrepareOffers } from "../../src/lib/offers/prepare";
 
 // The cost an asking price is set against counts a copy from an opening balance at its opening value
 // (#2333), marked as including one, and says why a cost is still missing. The arithmetic has its unit

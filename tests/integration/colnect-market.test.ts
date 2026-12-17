@@ -2,14 +2,13 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
+import { addOfferSet, createOffer } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 import {
-  addOfferSet,
-  createOffer,
-  getOfferDetail,
   listPreparingOffers,
   readListingRowColnectMarket,
   readPrepareOffers,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/prepare";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
 import { ColnectMarketReadError, recordColnectMarketRead, setColnectMarketVerdict } from "../../src/lib/colnect-market";
 import {

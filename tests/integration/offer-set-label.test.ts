@@ -2,12 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import {
-  createOffer,
-  addOfferSet,
-  getOfferDetail,
-  updateOfferSet,
-} from "../../src/lib/offers";
+import { createOffer, addOfferSet, updateOfferSet } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // A set's **derived** label (#379): the numbers of the copies it holds, under the catalogue that
 // leads in their area and collapsed into ranges — `Mi·RU-NW 15-19`, where a bare `15 + 16 + 17 + 18

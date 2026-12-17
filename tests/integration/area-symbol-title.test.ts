@@ -2,7 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, addOfferSet, addOfferSetsPerCopy, getOfferDetail } from "../../src/lib/offers";
+import { createOffer, addOfferSet, addOfferSetsPerCopy } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // `{areaSymbol}` end to end (#1740): the symbol stored on an area reaches an offer's generated title
 // through the real loader, a sub-area without one prints nothing even under a parent that has one,

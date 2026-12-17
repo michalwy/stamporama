@@ -13,14 +13,16 @@ import type { CommittingTrade } from "./trade-reservation-rules";
 import { checklistSlots } from "./lot-builder-rules";
 import {
   addSetToOfferInTransaction,
-  collisionStampIds,
   createOffer,
   GenerationChangedError,
-  loadCollisionCandidates,
-  loadCollisionMembers,
-  OfferActionBlockedError,
   syncGeneratedTexts,
 } from "./offers";
+import {
+  collisionStampIds,
+  loadCollisionCandidates,
+  loadCollisionMembers,
+} from "./offers/collisions";
+import { OfferActionBlockedError } from "./offers/errors";
 import type { CollisionCopy, OfferMemberCopy } from "./offer-collision-rules";
 import type { DbTransaction } from "./db";
 import { formatEntityNo } from "./quick-jump";

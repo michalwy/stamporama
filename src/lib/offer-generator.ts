@@ -20,12 +20,11 @@ import { resolveListedStampIds } from "./listing-catalog-ids";
 import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "./variant-classification";
 import {
   GenerationChangedError,
-  collisionStampIds,
-  loadCollisionMembers,
-  OfferActionBlockedError,
   quickOfferCreationBlock,
   writeGeneratedOffers,
 } from "./offers";
+import { collisionStampIds, loadCollisionMembers } from "./offers/collisions";
+import { OfferActionBlockedError } from "./offers/errors";
 import type { LotChecklist } from "./lot-builder-rules";
 import { readFacebookCreateChoice } from "./facebook-post-rules";
 import { writeFacebookPost } from "./facebook-posts";

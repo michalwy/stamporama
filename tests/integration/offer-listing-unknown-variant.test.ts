@@ -2,7 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, addOfferSet, getOfferDetail } from "../../src/lib/offers";
+import { createOffer, addOfferSet } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // A listing text saying that a piece was **not identified down to its variant** (#619). The rendering
 // rules are unit-tested (`tests/unit/offer-listing-template.test.ts`); what is exercised here is the

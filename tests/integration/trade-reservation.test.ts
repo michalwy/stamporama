@@ -7,9 +7,9 @@ import {
   addItemsToOfferSet,
   addOfferSet,
   createOffer,
-  getOfferDetail,
   setOfferState,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 import { createTrade, setTradeStatus } from "../../src/lib/trades";
 import { addTradeGiveLines } from "../../src/lib/trade-lines";
 import { readTradeReservation } from "../../src/lib/trade-reservations";

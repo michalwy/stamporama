@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
-import { findOffersForListings } from "@/lib/offers";
+import { findOffersForListings } from "@/lib/offers/listing-match";
 
 // "Which of these listings are offers of this collection?" (#466) — the one question a marketplace
 // page cannot answer about itself, asked by the Assistant while the collector is standing on it.

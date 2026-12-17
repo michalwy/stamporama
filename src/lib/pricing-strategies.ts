@@ -1,7 +1,8 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
-import { listPreparingOffers, patchOffer, PREPARE_LIST_STATES, readPrepareOffers } from "./offers";
+import { listPreparingOffers, PREPARE_LIST_STATES, readPrepareOffers } from "./offers/prepare";
+import { patchOffer } from "./offers";
 import { isAuctionListing, OPEN_OFFER_STATES, type OfferState } from "./offer-rules";
 import { colnectMarketHeadline, type MarketHeadlineItem } from "./colnect-market-rules";
 import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
@@ -20,8 +21,9 @@ import {
 // prices is `pricing-strategy.ts`, what it prices *from* is `pricing-facts.ts`; this module keeps the
 // collection's named strategies and is the only writer of a price a strategy gave.
 //
-// **Above `offers.ts`**: it reads Listing rows through `readPrepareOffers` and writes through
-// `patchOffer`, exactly as a typed price does. `offers.ts` imports nothing from here.
+// **Above `offers.ts` and `offers/`**: it reads Listing rows through `readPrepareOffers`
+// (`offers/prepare.ts`) and writes through `patchOffer`, exactly as a typed price does. Neither
+// imports anything from here.
 //
 // **Nothing here reads Colnect or sends anything to it.** A strategy prices from the Colnect read an
 // offer already holds (#2454, #2808); taking one stays the collector's click on the Listing screen.

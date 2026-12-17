@@ -5,11 +5,11 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,
-  listOffersPaginated,
   patchOffer,
   setOfferState,
   type NewOfferInput,
 } from "../../src/lib/offers";
+import { listOffersPaginated } from "../../src/lib/offers/list";
 import { addSaleLines, createSale } from "../../src/lib/sales";
 import { resolveSaleHeader, type SaleHeaderRaw } from "../../src/lib/sale-header-input";
 import { createFacebookGroup } from "../../src/lib/facebook-groups";

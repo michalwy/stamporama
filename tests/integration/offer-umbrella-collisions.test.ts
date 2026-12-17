@@ -2,13 +2,12 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
+import { addOfferSet, createOffer } from "../../src/lib/offers";
 import {
-  addOfferSet,
-  createOffer,
   findOfferListingDuplicates,
   findStampConditionCollisions,
-  listComposeTargets,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/collisions";
+import { listComposeTargets } from "../../src/lib/offers/compose";
 import { previewOfferGeneration, type GeneratorInput } from "../../src/lib/offer-generator";
 import { findSeriesRecombinations } from "../../src/lib/series-recombination";
 import { composeTargetOf, composeTargets } from "../../src/lib/series-recombination-rules";

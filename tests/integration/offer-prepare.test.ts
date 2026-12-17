@@ -7,11 +7,13 @@ import {
   applyEstimatedPrices,
   applyFigurePrices,
   createOffer,
-  getOfferDetail,
-  listPreparingOffers,
   patchOffer,
-  type PrepareOffer,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import {
+  listPreparingOffers,
+  type PrepareOffer,
+} from "../../src/lib/offers/prepare";
 import { pricingReadyFor } from "../../src/lib/offer-rules";
 import { isPhotoReadinessBlocker } from "../../src/lib/offer-photo-readiness";
 

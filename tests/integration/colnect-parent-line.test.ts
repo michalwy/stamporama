@@ -2,7 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { addOfferSet, createOffer, getOfferDetail } from "../../src/lib/offers";
+import { addOfferSet, createOffer } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 import { setStampColnectAsParent } from "../../src/lib/stamps";
 
 // The Items window's **parent line** (#3058; the owner approved the mockup on 2026-12-12): a stamp

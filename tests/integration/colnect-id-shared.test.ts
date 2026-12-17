@@ -5,13 +5,15 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,
-  getOfferDetail,
   joinOfferInto,
   listColnectMergeGroup,
-  loadColnectEntryPeers,
-  loadColnectEntryPeersOf,
   mergeOffersInto,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import {
+  loadColnectEntryPeers,
+  loadColnectEntryPeersOf,
+} from "../../src/lib/offers/ready-blockers";
 
 // **Same Colnect ID · N offers** (#3055, revised by #3073; the owner's decisions of 2026-12-12). Two
 // variants listed on Colnect as their parent item (#3053) head for the same Colnect entry; Colnect

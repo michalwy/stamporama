@@ -4,7 +4,7 @@ import { prisma } from "../../src/lib/db";
 import { getIssueCatalogNumberGrid } from "../../src/lib/issue-catalog-numbers";
 import { getVariantPriceGrid } from "../../src/lib/variant-prices";
 import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
-import { listOffersForTarget } from "../../src/lib/offers";
+import { listOffersForTarget } from "../../src/lib/offers/list";
 import { addStampRangeToIssue } from "../../src/lib/issues";
 
 // **A checklist's branch on the Issues list acts on that checklist's stamps** (#1520).

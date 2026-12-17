@@ -11,13 +11,13 @@ import { giveCataloguePrice } from "./fixtures/catalogue-price";
 import {
   addOfferSet,
   createOffer,
-  getOfferDetail,
-  listPreparingOffers,
   markOfferReady,
   setOfferState,
   settleReadyAfterPhotos,
   updateOfferPhotoConfig,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import { listPreparingOffers } from "../../src/lib/offers/prepare";
 import { applyPhotoChangeSet, stageUpload } from "../../src/lib/photos";
 import {
   claimNextOfferPhotoGeneration,

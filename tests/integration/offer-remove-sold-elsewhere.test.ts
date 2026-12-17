@@ -5,11 +5,11 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,
-  getOfferDetail,
-  OfferActionBlockedError,
   removeOfferSetsSoldElsewhere,
   setOfferState,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import { OfferActionBlockedError } from "../../src/lib/offers/errors";
 import { addSaleLines, createSale } from "../../src/lib/sales";
 
 // *Remove sets sold elsewhere* (#1805), against a real database: of an active offer's sets it removes

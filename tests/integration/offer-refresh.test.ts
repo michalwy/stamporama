@@ -5,12 +5,14 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,
-  getOfferDetail,
-  listOffersPaginated,
-  offerFilterCounts,
   repostOffer,
   setOfferState,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import {
+  listOffersPaginated,
+  offerFilterCounts,
+} from "../../src/lib/offers/list";
 import { FACEBOOK_PLATFORM_MODULE } from "../../src/lib/platform-modules";
 import { publishOfferOrPost } from "../../src/lib/facebook-posts";
 

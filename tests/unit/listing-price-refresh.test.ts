@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { InfiniteQueryObserver, QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { settleListingPrice } from "../../src/app/c/[collectionSlug]/offers/listing/listing-price-refresh";
-import type { PrepareOffer } from "../../src/lib/offers";
+import type { PrepareOffer } from "../../src/lib/offers/prepare";
 
 /**
  * A price typed on a Listing row reaches the Listing's other tabs (#2857).

@@ -2,7 +2,7 @@
 
 import { forwardRef, useState, useTransition } from "react";
 import Link from "next/link";
-import type { PrepareOffer } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
 import { isAuctionListing, pricingReadyFor } from "@/lib/offer-rules";
 import { prepareReadinessChips, type PrepareChipTone } from "@/lib/prepare-readiness-chips";
 import { Icon } from "@/app/icons";

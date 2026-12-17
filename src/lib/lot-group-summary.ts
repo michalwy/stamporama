@@ -4,7 +4,7 @@ import { toBaseAmount } from "./contact-page-rules";
 import { getOrFetchRate } from "./exchange-rates";
 import type { LotGroup } from "./offer-lot-group-rules";
 import { OFFER_STATES, type OfferState } from "./offer-rules";
-import { readPrepareOffers } from "./offers";
+import { readPrepareOffers } from "./offers/prepare";
 import { lotGroupSummary, lotInBase, type GroupSummaryLot, type LotGroupSummary } from "./lot-group-summary-rules";
 
 // The summary of a group's lots (#2326) — a proposal's or a Facebook post's, in every state. The lots

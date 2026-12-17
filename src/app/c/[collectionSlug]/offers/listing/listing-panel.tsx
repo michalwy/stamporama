@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { PrepareOffer, PriceFigureSource } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
+import type { PriceFigureSource } from "@/lib/offers";
 import {
   colnectReadable,
   estimatedPriceTarget,

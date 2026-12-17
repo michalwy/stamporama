@@ -6,10 +6,10 @@ import {
   createOffer,
   addOfferSet,
   duplicateOffer,
-  getOfferDetail,
   updateOfferSet,
   setOfferState,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 import { createSale, addSaleLines } from "../../src/lib/sales";
 
 // Duplicate an offer onto another platform (#200, ADR-0013 §1). The clone is an independent

@@ -1,4 +1,4 @@
-import type { PrepareOffer } from "./offers";
+import type { PrepareOffer } from "./offers/prepare";
 import { pricingReadyFor } from "./offer-rules";
 import { isCoverReadinessBlocker } from "./offer-photo-readiness";
 

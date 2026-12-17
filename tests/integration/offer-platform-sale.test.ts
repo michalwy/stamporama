@@ -6,15 +6,17 @@ import { giveCataloguePrice } from "./fixtures/catalogue-price";
 import {
   addOfferSet,
   createOffer,
-  getOfferDetail,
-  listOffersPaginated,
-  offerFilterCounts,
   offersNeedingAction,
-  offersSummary,
   offersWithPlatformSale,
   setOfferState,
-  unrecordedPlatformSales,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import {
+  listOffersPaginated,
+  offerFilterCounts,
+} from "../../src/lib/offers/list";
+import { offersSummary } from "../../src/lib/offers/summary";
+import { unrecordedPlatformSales } from "../../src/lib/offers/needs-action";
 import { getAllegroWorklist } from "../../src/lib/allegro-worklist";
 
 // A listing that sold on Allegro with no sale recorded here (#499).

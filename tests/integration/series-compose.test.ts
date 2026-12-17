@@ -5,11 +5,11 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,
-  listOffersPaginated,
   markOfferListingSynced,
-  OfferActionBlockedError,
   setOfferState,
 } from "../../src/lib/offers";
+import { listOffersPaginated } from "../../src/lib/offers/list";
+import { OfferActionBlockedError } from "../../src/lib/offers/errors";
 import { composeSeriesOffer, findSeriesRecombinations } from "../../src/lib/series-recombination";
 import {
   composeTargetOf,

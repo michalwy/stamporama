@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listOfferCopies } from "@/lib/offers";
+import { listOfferCopies } from "@/lib/offers/detail";
 
 // Every enriched copy across an offer's sets, for the rich sets view (ADR-0013).
 export async function GET(

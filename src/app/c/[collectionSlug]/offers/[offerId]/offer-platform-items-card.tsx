@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { ColnectParentItemChip } from "@/app/c/[collectionSlug]/shared/colnect-chip";
 import { conditioned } from "@/lib/piece-condition";
 import { isMissingCatalogPrice } from "@/lib/valuation";
-import type { OfferPlatformItem } from "@/lib/offers";
+import type { OfferPlatformItem } from "@/lib/offers/detail";
 import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { CollectionAreaData } from "@/lib/areas";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";

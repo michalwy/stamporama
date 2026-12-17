@@ -8,8 +8,8 @@ import {
   addOfferSetsPerCopy,
   regenerateOfferText,
   previewOfferTitle,
-  getOfferDetail,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // Per-offer title language (#297) and fallback reporting (#298), end to end over real translation
 // rows. The per-field fallback rules themselves are unit-tested (`tests/unit/translations.test.ts`,

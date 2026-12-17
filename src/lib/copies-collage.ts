@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "./db";
 import { makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";
-import { seedPhotoConfig } from "./offers";
+import { seedPhotoConfig } from "./offers/access";
 import {
   offerPhotoConfigFromRow,
   type OfferPhotoConfigInput,

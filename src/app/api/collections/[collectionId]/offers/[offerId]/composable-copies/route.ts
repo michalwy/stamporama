@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listComposableCopies } from "@/lib/offers";
+import { listComposableCopies } from "@/lib/offers/compose";
 import { readCopyPickerSearchParams } from "@/lib/copy-picker-search";
 import { ISSUE_FORMAT_FILTER_PARAM, parseIssueFormatIds } from "@/lib/issue-format-filter";
 

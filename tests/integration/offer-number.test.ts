@@ -2,12 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import {
-  createOffer,
-  duplicateOffer,
-  deleteOffer,
-  listOffersPaginated,
-} from "../../src/lib/offers";
+import { createOffer, duplicateOffer, deleteOffer } from "../../src/lib/offers";
+import { listOffersPaginated } from "../../src/lib/offers/list";
 
 // The short per-collection listing number (#416) and the `{offerUrl}` address built from it (#415).
 // The number's rules are the copy number's rules (#268) — sequential from a counter, never
