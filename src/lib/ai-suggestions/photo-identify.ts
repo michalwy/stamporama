@@ -3,10 +3,9 @@ import sharp from "sharp";
 import { prisma } from "../db";
 import { getStampListItem } from "../stamps";
 import { makeCatalogLabeller } from "../collection-search";
-import { getPhoneGoalMarks } from "../phone-goals";
-import { loadPhoneStampThumbs } from "../phone-stamp-thumbs";
+import { loadStampThumbs } from "../photos/stamp-thumbs";
 import { OPEN_OFFER_STATES } from "../offer-rules";
-import type { StampGoalMark } from "../collecting-goal-reads";
+import { getGoalMarks, type StampGoalMark } from "../collecting-goal-reads";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./access";
 import { readTile, type TileRead } from "./read-tile";
 import { AI_TILE_EDGE } from "./shortlist-rules";
@@ -262,8 +261,8 @@ async function describeCandidates(
   const ids = candidates.map((c) => c.stampId);
   const [vendors, thumbs, goals, offers] = await Promise.all([
     prisma.catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
-    loadPhoneStampThumbs(collectionId, ids),
-    getPhoneGoalMarks(ownerId, collectionId, ids),
+    loadStampThumbs(collectionId, ids),
+    getGoalMarks(ownerId, collectionId, ids).then((marks) => marks.byStamp),
     prisma.offer.findMany({
       where: {
         collectionId,

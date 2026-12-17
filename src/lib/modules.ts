@@ -386,6 +386,7 @@ export const FOLDERS: Readonly<Record<string, ModuleName>> = {
   auctions: "auctions",
   catalog: "catalog",
   demo: "admin",
+  goals: "goals",
   holdings: "holdings",
   intake: "intake",
   mail: "platform",

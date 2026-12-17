@@ -38,7 +38,7 @@ export function PhoneStampSearch({
   /** What was searched for, trimmed; empty when nothing was. */
   query: string;
   stamps: readonly CollectionSearchStamp[];
-  /** Each hit's thumbnail photo by stamp id (`loadPhoneStampThumbs`); a stamp absent has none. */
+  /** Each hit's thumbnail photo by stamp id (`loadStampThumbs`); a stamp absent has none. */
   thumbs: ReadonlyMap<string, string>;
   /** The desk's goal marks by stamp id (`getPhoneGoalMarks`, #3129); a stamp absent has none. */
   goalMarks: Readonly<Record<string, readonly StampGoalMark[]>>;

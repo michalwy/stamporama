@@ -74,3 +74,6 @@ and checks it against `src/lib/modules.ts`. Its baselines are in
   2026-12-17), and a new folder is added to `FOLDERS` in `modules.ts` in the same pull request.
   A setter of one module's collection setting lives in that module, not in the shell: a route that
   only reads its collection imports `shell/collection-access.ts`, never the setup path (#3300).
+- **A phone file (`phone*`) holds only the phone's view shaping.** A read or a rule another module
+  needs lives in the module that owns it — the goals' say about a stamp in `goals/`, a stamp's
+  picture rule in `photos/` — and the phone imports it from there (#3318).

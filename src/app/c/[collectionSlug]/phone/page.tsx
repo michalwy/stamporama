@@ -5,7 +5,7 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug, getCollectionsByOwner } from "@/lib/shell/collection-access";
 import { searchCollection } from "@/lib/collection-search";
-import { loadPhoneStampThumbs } from "@/lib/phone-stamp-thumbs";
+import { loadStampThumbs } from "@/lib/photos/stamp-thumbs";
 import { getPhoneGoalMarks } from "@/lib/phone-goals";
 import { PICKER_LIMIT } from "@/lib/stamps";
 import { trimTextInput } from "@/lib/text-input";
@@ -46,7 +46,7 @@ export default async function PhoneHomePage({ params, searchParams }: PhoneHomeP
   const stamps = query
     ? (await searchCollection(session.user.id, collection.id, query)).stamps
     : [];
-  const thumbs = await loadPhoneStampThumbs(collection.id, stamps.map((s) => s.stampId));
+  const thumbs = await loadStampThumbs(collection.id, stamps.map((s) => s.stampId));
   // What the collecting goals make of each hit (#3129) — the desk's own marks, one read for the page.
   const goalMarks = await getPhoneGoalMarks(session.user.id, collection.id, stamps.map((s) => s.stampId));
   // *What stamp is this?* (#3267) is offered only with AI suggestions on and a key saved.

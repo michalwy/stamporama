@@ -1,18 +1,18 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { phoneGoalRowMark } from "../../src/lib/phone-goal-view";
 import {
-  phoneCertificateLines,
-  phoneGoalRowMark,
-  phoneGoalSections,
-  type PhoneGoalMarkSource,
-  type PhoneGoalNames,
-  type PhoneGoalRuleSource,
-} from "../../src/lib/phone-goal-view";
+  goalCertificateLines,
+  stampGoalSections,
+  type GoalMarkSource,
+  type GoalRuleSource,
+  type GoalSayingNames,
+} from "../../src/lib/goals/stamp-goal-words";
 
 // What the collecting goals say about a stamp on the phone (#3129): the wording of each status and
 // of the certificate rule per condition. The statuses themselves are the desk's goal mark's.
 
-const names: PhoneGoalNames = {
+const names: GoalSayingNames = {
   condition: (id) => id.toUpperCase(),
   certificateStatus: (id) => ({ gw: "Guarantee", photo: "Photo certificate" })[id] ?? id,
   amount: (value) => `${value.toLocaleString("en-US")} PLN`,
@@ -25,7 +25,7 @@ const ladder = [
   { minValue: 1000, certificateStatusId: "photo" },
 ];
 
-const mark = (over: Partial<PhoneGoalMarkSource> = {}): PhoneGoalMarkSource => ({
+const mark = (over: Partial<GoalMarkSource> = {}): GoalMarkSource => ({
   goalId: "g1",
   goalName: "Poland 1918–1939",
   status: "fine",
@@ -68,13 +68,13 @@ describe("phoneGoalRowMark — the chip on a row", () => {
   });
 });
 
-describe("phoneGoalSections — the stamp screen", () => {
+describe("stampGoalSections — the stamp screen", () => {
   it("has no section for a stamp in no goal", () => {
-    assert.deepEqual(phoneGoalSections([], [], names), []);
+    assert.deepEqual(stampGoalSections([], [], names), []);
   });
 
   it("words a missing stamp with what the goal is looking for", () => {
-    const [section] = phoneGoalSections(
+    const [section] = stampGoalSections(
       [mark({ status: "missing", servingItemNo: null, conditionId: null, betterConditionIds: ["mnh", "mh"] })],
       [],
       names
@@ -85,7 +85,7 @@ describe("phoneGoalSections — the stamp screen", () => {
   });
 
   it("words a copy held below the line with the tiers that would be better", () => {
-    const [section] = phoneGoalSections(
+    const [section] = stampGoalSections(
       [mark({ status: "below_line", conditionId: "u", betterConditionIds: ["mnh", "mh"] })],
       [],
       names
@@ -95,14 +95,14 @@ describe("phoneGoalSections — the stamp screen", () => {
   });
 
   it("words a fine copy, and one kept on purpose", () => {
-    assert.deepEqual(phoneGoalSections([mark()], [], names)[0].lines, ["You hold MNH, #123."]);
-    const [kept] = phoneGoalSections([mark({ conditionId: "u", kept: true })], [], names);
+    assert.deepEqual(stampGoalSections([mark()], [], names)[0].lines, ["You hold MNH, #123."]);
+    const [kept] = stampGoalSections([mark({ conditionId: "u", kept: true })], [], names);
     assert.equal(kept.headline, "Fine");
     assert.deepEqual(kept.lines, ["You hold U, #123 — marked Keep this one."]);
   });
 
   it("words a copy held without the certificate its value asks for", () => {
-    const [section] = phoneGoalSections(
+    const [section] = stampGoalSections(
       [
         mark({
           status: "without_certificate",
@@ -121,7 +121,7 @@ describe("phoneGoalSections — the stamp screen", () => {
   });
 
   it("says nothing more of a requirement that is met", () => {
-    const [section] = phoneGoalSections(
+    const [section] = stampGoalSections(
       [
         mark({
           value: 1400,
@@ -135,10 +135,10 @@ describe("phoneGoalSections — the stamp screen", () => {
   });
 
   it("gives each of two goals its own entry and its own certificate rule", () => {
-    const rules: PhoneGoalRuleSource[] = [
+    const rules: GoalRuleSource[] = [
       { goalId: "g2", ladder, values: [{ conditionId: "mnh", value: 1400 }] },
     ];
-    const sections = phoneGoalSections(
+    const sections = stampGoalSections(
       [mark(), mark({ goalId: "g2", goalName: "Classics", status: "missing", servingItemNo: null, conditionId: null })],
       rules,
       names
@@ -155,7 +155,7 @@ describe("phoneGoalSections — the stamp screen", () => {
 
 describe("an older-edition value (#3207)", () => {
   it("names the edition beside the amount, on the held copy and in the rule", () => {
-    const [section] = phoneGoalSections(
+    const [section] = stampGoalSections(
       [
         mark({
           status: "without_certificate",
@@ -177,10 +177,10 @@ describe("an older-edition value (#3207)", () => {
   });
 });
 
-describe("phoneCertificateLines — the certificate rule before buying", () => {
+describe("goalCertificateLines — the certificate rule before buying", () => {
   it("says what is asked for per condition that has a price", () => {
     assert.deepEqual(
-      phoneCertificateLines(
+      goalCertificateLines(
         {
           goalId: "g1",
           ladder,
@@ -203,14 +203,14 @@ describe("phoneCertificateLines — the certificate rule before buying", () => {
 
   it("takes a value at the threshold as reaching it", () => {
     assert.deepEqual(
-      phoneCertificateLines({ goalId: "g1", ladder, values: [{ conditionId: "mnh", value: 500 }] }, names),
+      goalCertificateLines({ goalId: "g1", ladder, values: [{ conditionId: "mnh", value: 500 }] }, names),
       ["MNH, 500 PLN — from 500 PLN: Guarantee or Photo certificate"]
     );
   });
 
   it("names the conditions under every threshold together", () => {
     assert.deepEqual(
-      phoneCertificateLines(
+      goalCertificateLines(
         { goalId: "g1", ladder, values: [{ conditionId: "mh", value: 60 }, { conditionId: "u", value: 40 }] },
         names
       ),
@@ -219,14 +219,14 @@ describe("phoneCertificateLines — the certificate rule before buying", () => {
   });
 
   it("says the rule cannot be checked for a stamp with no price, and states the rule", () => {
-    assert.deepEqual(phoneCertificateLines({ goalId: "g1", ladder, values: [] }, names), [
+    assert.deepEqual(goalCertificateLines({ goalId: "g1", ladder, values: [] }, names), [
       "No catalogue value, so the certificate rule cannot be checked (from 500 PLN: Guarantee or Photo certificate; from 1,000 PLN: Photo certificate).",
     ]);
   });
 
   it("says nothing for a goal with no ladder", () => {
     assert.deepEqual(
-      phoneCertificateLines({ goalId: "g1", ladder: [], values: [{ conditionId: "mnh", value: 9000 }] }, names),
+      goalCertificateLines({ goalId: "g1", ladder: [], values: [{ conditionId: "mnh", value: 9000 }] }, names),
       []
     );
   });

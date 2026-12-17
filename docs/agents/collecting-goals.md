@@ -278,8 +278,9 @@ construction**. Do not compute a status anywhere else.
     restate the reading.
   - **The browser extension** (#3131) draws goal rows in its *Find in Stamporama* window from what
     the search endpoint sends: `loadSearchStampGoals` (`collection-search-goals.ts`) over
-    `getStampGoalSayings` (`phone-goals.ts` — the marks plus the certificate rule's values, batched
-    for a page of stamps), worded by `phoneGoalSections`. The extension holds no rule; see
+    `getStampGoalSayings` (`goals/stamp-goal-sayings.ts` — the marks plus the certificate rule's
+    values, batched for a page of stamps), worded by `stampGoalSections` (`goals/stamp-goal-words.ts`;
+    both out of the phone's files since #3318). The extension holds no rule; see
     `extension.md`.
   - **A line that is not a copy yet** (#3130) — an auction lot line, a trade's receive line — is
     `GoalLineMark` (`goals/goal-line-mark.tsx`): the stamp's `GoalMark` while the line's condition
@@ -297,7 +298,7 @@ construction**. Do not compute a status anywhere else.
     orders them, through the editors' own domain calls — never deleting one; see `agent-api.md`,
     *The collecting goals, read* and *written*.
   - **The phone** (#3129) does exactly that: `phone-goals.ts` reads `getGoalMarks` and
-    `getGoalThresholdValues`, `phone-goal-view.ts` words them, and the statuses' colours are
+    `getStampGoalSayings`, `goals/stamp-goal-words.ts` words them (`phone-goal-view.ts` the row chip), and the statuses' colours are
     `GOAL_STATUS_CHIP` here in the rules, shared with the desk's chip. See `phone.md`, *What the
     goals say*.
 

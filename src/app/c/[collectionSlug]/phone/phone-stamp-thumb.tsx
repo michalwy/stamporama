@@ -4,7 +4,7 @@ import { photoThumbUrl } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 
 // The thumbnail at the start of a phone stamp row (#2075): an issue's stamps when browsing and the
-// search's hits. The photo is `loadPhoneStampThumbs`' — the stamp screen's own picture rule — and a
+// search's hits. The photo is `loadStampThumbs`' — the stamp screen's own picture rule — and a
 // stamp with none keeps an empty frame of the same size, so the rows stay aligned. It is part of the
 // row's link, not a target of its own: a tap anywhere on the row opens the stamp.
 //

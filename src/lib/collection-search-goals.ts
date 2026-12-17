@@ -4,8 +4,8 @@ import type { PositionStatus } from "./collecting-goal-judging-rules";
 import type { CollectionSearchResult, CollectionSearchStamp } from "./collection-search";
 import { generatedAmount, roundAmount } from "./decimal-input";
 import { formatItemNo } from "./item-number";
-import { getStampGoalSayings } from "./phone-goals";
-import { phoneGoalSections } from "./phone-goal-view";
+import { getStampGoalSayings } from "./goals/stamp-goal-sayings";
+import { stampGoalSections } from "./goals/stamp-goal-words";
 
 // What the collecting goals say about the stamps a search found (#3131) — carried by the search
 // endpoint the browser extension's **Find in Stamporama** window reads, so the window can lead with
@@ -14,7 +14,7 @@ import { phoneGoalSections } from "./phone-goal-view";
 // **Nothing is decided here, and nothing in the extension.** The statuses are the desk's goal marks
 // (`getGoalMarks`, #3128) and the certificate rule is read at the goal's own values (#3124) —
 // one batched read for the page of hits — and the sentences are the phone stamp screen's
-// (`phoneGoalSections`, #3129), written here on the instance. The extension draws what it is sent:
+// (`stampGoalSections`, #3129), written here on the instance. The extension draws what it is sent:
 // an extension older than this field ignores it, and one newer than an instance without it shows
 // no goal rows.
 
@@ -68,7 +68,7 @@ export async function loadSearchStampGoals(
     const { marks, rules } = byStamp[stampId];
     out.set(
       stampId,
-      phoneGoalSections(marks, rules, names).map((section) => ({
+      stampGoalSections(marks, rules, names).map((section) => ({
         // A goal collecting by format speaks once per row (#3173); the row rides on the name, so an
         // extension that knows no rows still tells them apart.
         goalName: section.rowName ? `${section.goalName} · ${section.rowName}` : section.goalName,

@@ -55,8 +55,6 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["catalogue-export.ts", "copy-counts.ts"],
     ["checklist-completeness.ts", "candidate-set-predicates.ts"],
     ["collecting-goal-reads.ts", "album-goal.ts"],
-    ["collection-search-goals.ts", "phone-goal-view.ts"],
-    ["collection-search-goals.ts", "phone-goals.ts"],
     ["completeness-screen-rules.ts", "collecting-goal-mark-rules.ts"],
     ["completeness-screen.ts", "collecting-goal-reads.ts"],
     ["contacts.ts", "facebook-profile-rules.ts"],
