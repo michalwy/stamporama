@@ -108,6 +108,14 @@ interface PreparedAttachment {
  * Check one file: its size, what its bytes are, and — for a picture — that it can be read, making its
  * thumbnail. Throws {@link ConversationAttachmentError} with the sentence saying why it is refused.
  */
+/**
+ * The most pixels a picture attached here may decode to (#3342): 2^26, about 67 megapixels — a
+ * 50-megapixel phone photo passes, a picture built to decode to gigabytes does not. These files come
+ * from a conversation, a sale, or a report a signed-out visitor sent, so `sharp`'s own default (about
+ * 268 megapixels) is too generous for them.
+ */
+export const ATTACHMENT_MAX_INPUT_PIXELS = 2 ** 26;
+
 export async function prepareConversationAttachment(input: ConversationAttachmentInput): Promise<PreparedAttachment> {
   const type = sniffAttachment(input.bytes);
   const shownName = input.name.trim() || "The file";
@@ -123,12 +131,12 @@ export async function prepareConversationAttachment(input: ConversationAttachmen
   try {
     // `rotate()` with no angle turns by the EXIF orientation, so a phone's photo thumbnails upright;
     // the stored original keeps its tag and a browser honours it when it is opened.
-    const { data, info } = await sharp(input.bytes, { failOn: "error" })
+    const { data, info } = await sharp(input.bytes, { failOn: "error", limitInputPixels: ATTACHMENT_MAX_INPUT_PIXELS })
       .rotate()
       .resize(THUMB_MAX_EDGE, THUMB_MAX_EDGE, { fit: "inside", withoutEnlargement: true })
       .webp()
       .toBuffer({ resolveWithObject: true });
-    const meta = await sharp(input.bytes).metadata();
+    const meta = await sharp(input.bytes, { limitInputPixels: ATTACHMENT_MAX_INPUT_PIXELS }).metadata();
     const turned = (meta.orientation ?? 1) >= 5;
     const width = meta.width ?? info.width;
     const height = meta.height ?? info.height;

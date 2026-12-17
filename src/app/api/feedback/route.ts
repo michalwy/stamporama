@@ -7,6 +7,7 @@ import {
   checkFeedbackFiles,
 } from "@/lib/feedback-attachment-rules";
 import { fireFeedbackNotification } from "@/lib/feedback-notify";
+import { isIssuedSharedPageToken } from "@/lib/feedback-shared-page";
 import {
   ANONYMOUS_PER_ADDRESS,
   ANONYMOUS_TOTAL,
@@ -25,8 +26,9 @@ import { clientAddress, rateLimit } from "@/lib/rate-limit";
 // bounded twice — per address and for all anonymous senders together — so the worst a script can
 // do is fill a window's allowance. A signed-in collector is limited by their account being theirs.
 //
-// A report from a shared page is only *counted* as one when the address it names is a shared page;
-// an anonymous request naming any other page is refused, since nothing else is reachable signed out.
+// A report from a shared page is only *counted* as one when the address it names is a shared page
+// **whose link this instance issued** (#3342); an anonymous request naming any other page, or a link
+// that does not exist, is refused, since nothing else is reachable signed out.
 //
 // **Pictures ride along as multipart** (#2727): the report as JSON in the `report` field, and up to
 // five images in `file`, 10 MB each — from a visitor as from a collector (the owner, 2026-11-28). A
@@ -108,6 +110,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   // The hidden field a person never sees was filled in: answer as if it had worked, store nothing.
   if (parsed.honeypot) return NextResponse.json({ ok: true });
+
+  // A signed-out report counts only from a link this instance issued (#3342): the token in the page's
+  // address is looked up before anything is stored. Only the lookup reads it; the stored route keeps
+  // `[token]` in its place.
+  if (!userId) {
+    const sharedPage = parsed.submission.sharedPage;
+    const token = parsed.shareToken;
+    if (!sharedPage || !token || !(await isIssuedSharedPageToken(sharedPage, token))) {
+      return refuse(401, "Sign in to send a report from here.");
+    }
+  }
 
   try {
     const inputs = await Promise.all(

@@ -18,7 +18,10 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   `createPortal(<DialogShell …>, document.body)` for every entry point, shared pages included;
   `tests/unit/feedback-dialog-portal.test.ts` holds it there.
 - **`POST /api/feedback` takes a request with no session, on purpose**, and that is bounded three
-  ways: an anonymous request must name a shared page (anything else is `401`); `rate-limit.ts` allows
+  ways: an anonymous request must name a shared page **whose link this instance issued** (#3342:
+  `isIssuedSharedPageToken` in `feedback-shared-page.ts` looks the token up with each kind's own
+  reader, untouched, before the route is redacted; an expired or locked link still counts, an unknown
+  one is `401`, as is any other page); `rate-limit.ts` allows
   five an hour per address and sixty an hour for all anonymous senders together (`429`); and the
   message is capped at 4,000 characters, context trimmed. A hidden field a person never sees is
   answered `200` and stored nowhere. A signed-in sender has thirty an hour.
@@ -31,6 +34,11 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   `request.json()` or `request.formData()` on the raw request. The header decides nothing alone:
   the body's route must still be a shared page. The address the limits key on is `clientAddress`'s
   (`STAMPORAMA_CLIENT_IP_HEADER`, #2747; `docs/architecture/overview.md` § *Behind a reverse proxy*).
+- **A picture is decoded with a pixel ceiling** (#3342): `prepareConversationAttachment` — the reader
+  of feedback, conversation and sale attachments — passes `limitInputPixels:
+  ATTACHMENT_MAX_INPUT_PIXELS` (2^26, about 67 megapixels, so a 50-megapixel phone photo passes) to
+  `sharp`; a larger picture is refused as unreadable. The owner's own scan and photo pipelines keep
+  `sharp`'s default, since a high-resolution scan sheet is legitimately larger.
 - **Pictures ride along, from anyone who may send** (#2727; the owner, 2026-11-28): images only —
   PNG, JPEG, WebP, read from the bytes (`sniffFeedbackAttachment`, the conversation log's reader with
   PDF refused) — **at most 5 per report, 10 MB each**, for an anonymous visitor of a shared page as
@@ -84,7 +92,7 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   "New in-app feedback." in the project and the coordinator starts the triage
   ([`feedback-triage.md`](feedback-triage.md)). The rules, each held by
   `tests/unit/feedback-notify.test.ts`: it is **not awaited and cannot throw**, so a report is
-  stored and answered whatever the trigger does; **at most one fire per 30 seconds** (in memory, per
+  stored and answered whatever the trigger does; **at most one fire per 5 minutes** (#3342) (in memory, per
   process — the claim is taken before the request, so a trigger that is down is not hammered);
   **both settings or nothing**, silently; `https` only; a five-second timeout; and **the log line is
   the status code or the error's name — never the token, the address or the response body**. Not

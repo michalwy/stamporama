@@ -8,6 +8,7 @@ import { getActiveStorage, getStorage } from "./storage";
 import { attachmentExtension } from "./conversation-attachment-rules";
 import {
   ConversationAttachmentError,
+  ATTACHMENT_MAX_INPUT_PIXELS,
   prepareConversationAttachment,
   type ConversationAttachmentInput,
 } from "./conversation-attachments";
@@ -372,7 +373,7 @@ export async function readFeedbackAttachmentForAgent(
   if (original.length <= AGENT_IMAGE_MAX_BYTES && longest > 0 && longest <= AGENT_IMAGE_MAX_EDGE) {
     return { attachment, mimeType: row.contentType, bytes: original, reduced: false };
   }
-  const bytes = await sharp(original)
+  const bytes = await sharp(original, { limitInputPixels: ATTACHMENT_MAX_INPUT_PIXELS })
     .rotate()
     .resize(AGENT_IMAGE_MAX_EDGE, AGENT_IMAGE_MAX_EDGE, { fit: "inside", withoutEnlargement: true })
     .webp({ quality: 90 })

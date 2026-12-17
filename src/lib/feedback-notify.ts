@@ -11,7 +11,7 @@
 //   throws or rejects: a failure is one log line.
 // - **The body is exactly `{}`.** A body with a `text` field is refused by the trigger with
 //   403 "this project is paused"; an empty object is answered 200.
-// - **At most one fire per 30 seconds**, so a burst of reports is one notification. The reports
+// - **At most one fire per 5 minutes** (#3342; 30 seconds before), so a burst of reports is one notification. The reports
 //   themselves are all stored; triage lists every `new` one whatever woke it.
 // - **Unconfigured means silent.** Without both `FEEDBACK_NOTIFY_URL` and `FEEDBACK_NOTIFY_TOKEN`
 //   nothing is sent and nothing is logged — an instance that is not the owner's has no routine.
@@ -20,7 +20,7 @@
 //
 // No Prisma, no `server-only`: `pnpm test:unit` drives it with a fake `fetch` and a fake clock.
 
-export const FEEDBACK_NOTIFY_DEBOUNCE_MS = 30_000;
+export const FEEDBACK_NOTIFY_DEBOUNCE_MS = 5 * 60_000;
 export const FEEDBACK_NOTIFY_TIMEOUT_MS = 5_000;
 
 export type NotifyOutcome =
