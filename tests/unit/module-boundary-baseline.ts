@@ -143,3 +143,78 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["variant-prices.ts", "format-pricing.ts"],
     ["variant-prices.ts", "offer-labels.ts"],
   ];
+
+/**
+ * Runtime imports from the shared screens folder (`src/app/c/[collectionSlug]/shared/`) into a
+ * feature folder (any other folder directly under `src/app/c/[collectionSlug]/`), as
+ * `[importing file below shared/, imported file below c/[collectionSlug]/]`, sorted (#3317).
+ * `shared` is the screens' base: what several features draw. A feature's own dialog lives in its
+ * feature folder, and what a shared file needs from a feature moves down into `shared` instead.
+ *
+ * On 2026-12-17: 68 imports; 41 after #3317 moved the scans card, the tile identify dialog and
+ * chain and the issue-run dialog into `scans/`, `identify/` and `issue-run/`.
+ */
+export const SHARED_SCREENS_IMPORT_FEATURES: readonly (readonly [
+  from: string,
+  to: string,
+])[] = [
+  ["area-filter-sidebar.tsx", "goals/goal-facet-marks.tsx"],
+  ["carrier-value-sections.tsx", "inventory/use-inventory-query.ts"],
+  ["conversation-panel.tsx", "auctions/auction-format.ts"],
+  ["copy-api-review-chip.tsx", "auctions/auction-format.ts"],
+  ["intake-condition-dialog.tsx", "inventory/photo-editor.tsx"],
+  ["intake-condition-dialog.tsx", "inventory/stamp-picker-shared.ts"],
+  ["intake-condition-dialog.tsx", "inventory/use-inventory-query.ts"],
+  [
+    "intake-condition-dialog.tsx",
+    "purchases/[purchaseId]/held-copies-compare-dialog.tsx",
+  ],
+  [
+    "intake-condition-dialog.tsx",
+    "purchases/[purchaseId]/held-copy-thumbs.tsx",
+  ],
+  [
+    "intake-condition-dialog.tsx",
+    "purchases/[purchaseId]/intake-catalog-value.tsx",
+  ],
+  [
+    "intake-condition-dialog.tsx",
+    "purchases/[purchaseId]/intake-goal-hints.tsx",
+  ],
+  [
+    "intake-condition-dialog.tsx",
+    "purchases/[purchaseId]/intake-holdings-line.tsx",
+  ],
+  ["intake-condition-dialog.tsx", "stamps/use-stamps-query.ts"],
+  ["issue-view.tsx", "goals/goal-mark.tsx"],
+  ["list-filter-sidebar.tsx", "goals/goal-facet-marks.tsx"],
+  ["list-filter-sidebar.tsx", "goals/goal-filter-control.tsx"],
+  ["list-view-specs.ts", "inventory/copies-list-filters.ts"],
+  ["list-view-specs.ts", "offers/posts/posts-view-params.ts"],
+  ["list-view-specs.ts", "purchases/intake-view-params.ts"],
+  ["list-view-specs.ts", "supplies/supplies-view-params.ts"],
+  ["packing-sheet.tsx", "inventory/photo-thumb.tsx"],
+  ["photo-cover-walk-dialog.tsx", "inventory/photo-thumb.tsx"],
+  ["photo-scale-list-dialog.tsx", "inventory/photo-thumb.tsx"],
+  ["piece-stamp-thumb.tsx", "inventory/photo-thumb.tsx"],
+  ["piece-stamp-thumb.tsx", "stamps/use-stamps-query.ts"],
+  ["price-observation-sections.tsx", "auctions/use-auctions-query.ts"],
+  ["price-observation-sections.tsx", "inventory/use-inventory-query.ts"],
+  ["price-observation-sections.tsx", "purchases/purchase-contact-select.tsx"],
+  ["quick-price-dialog.tsx", "inventory/photo-thumb.tsx"],
+  [
+    "quick-price-dialog.tsx",
+    "purchases/[purchaseId]/intake-variant-prices.tsx",
+  ],
+  ["reference-compare-dialog.tsx", "inventory/photo-thumb.tsx"],
+  ["reference-compare-dialog.tsx", "inventory/use-inventory-query.ts"],
+  ["stamp-form-dialog.tsx", "inventory/photo-editor.tsx"],
+  ["stamp-form-dialog.tsx", "issues/use-issues-query.ts"],
+  ["tile-stamp-photo-field.tsx", "inventory/photo-thumb.tsx"],
+  ["use-checklists-action.tsx", "issues/use-issues-query.ts"],
+  ["use-edit-picked-stamp.tsx", "inventory/use-inventory-query.ts"],
+  ["use-invalidate-stamps-and-issues.ts", "issues/use-issues-query.ts"],
+  ["use-invalidate-stamps-and-issues.ts", "stamps/use-stamps-query.ts"],
+  ["use-scans-query.ts", "purchases/use-purchases-query.ts"],
+  ["year-filter-panel.tsx", "goals/goal-facet-marks.tsx"],
+];

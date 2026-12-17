@@ -34,7 +34,7 @@ import {
 } from "@/lib/tile-identify-history";
 import { rowsInTickOrder } from "@/lib/item-stamp-additions";
 import type { IdentifyAs } from "@/lib/piece-valuation";
-import { useAreaVendorMaps, type AreaVendorMaps } from "./use-area-vendor-maps";
+import { useAreaVendorMaps, type AreaVendorMaps } from "../shared/use-area-vendor-maps";
 import { TileStampsDialog } from "./tile-stamps-dialog";
 import {
   IntakeConditionDialog,
@@ -42,13 +42,13 @@ import {
   type CarriedStampLine,
   type IntakeConditionDialogProps,
   type PendingSelection,
-} from "./intake-condition-dialog";
-import { IdentifiedPieceAside, type IdentifiedPiece } from "./tile-zoom-view";
+} from "../shared/intake-condition-dialog";
+import { IdentifiedPieceAside, type IdentifiedPiece } from "../shared/tile-zoom-view";
 import {
   ReferenceCompareDialog,
   piecePictures,
   type ReferenceSubject,
-} from "./reference-compare-dialog";
+} from "../shared/reference-compare-dialog";
 import type { ScanTileData } from "@/lib/scan-sheets";
 import type { ArrivingCopy } from "@/lib/arriving-copy";
 import type { ScanActionState, TilesOutcomeActionState } from "@/app/actions/scans";
@@ -56,7 +56,7 @@ import type { IntakeWriteScope } from "@/app/c/[collectionSlug]/purchases/[purch
 import type { IdentifyHistoryAnswers } from "@/lib/tile-identify-history";
 import type { TileStampPick } from "./tile-identify-dialog";
 import type { IssueListItem } from "@/lib/issues";
-import { IssueRunDialog } from "./issue-run-dialog";
+import { IssueRunDialog } from "../issue-run/issue-run-dialog";
 import {
   runBackTarget,
   runCorrectionFormFields,
@@ -980,7 +980,7 @@ export function TileIdentifyChainDialogs({
                 // Identifying a tile touches **both** — it creates a copy *and* consumes the tile —
                 // so both namespaces are re-read: the shared runner invalidates the copies, and this
                 // adds the scans, without which the strip keeps showing a tile that is already a
-                // copy. (`shared/scans-card.tsx` states the rule the other outcomes follow.) A
+                // copy. (`scans/scans-card.tsx` states the rule the other outcomes follow.) A
                 // correction touches both for the same reason: the copy changed, and the tile's
                 // square is what says what it became.
                 else void onIdentified();

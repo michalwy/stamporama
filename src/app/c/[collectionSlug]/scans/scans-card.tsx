@@ -15,15 +15,15 @@ import {
 } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { useScanPreviews, type ScanPreview } from "./use-scan-previews";
 import { scanPreviewTurn } from "@/lib/scan-preview";
-import { usePurchaseScansUi } from "./purchase-ui-state";
-import { Segmented } from "./segmented";
+import { usePurchaseScansUi } from "../shared/purchase-ui-state";
+import { Segmented } from "../shared/segmented";
 import {
   FILTER_MENU_Z_INDEX,
   filterMenuStyle,
   useFilterPopover,
-} from "./filter-popover";
+} from "../shared/filter-popover";
 import { createPortal } from "react-dom";
-import { RowActionsMenu } from "./row-actions-menu";
+import { RowActionsMenu } from "../shared/row-actions-menu";
 import { useScanTileSize } from "./use-scan-tile-size";
 import {
   SCAN_TILE_CHROME,
@@ -32,7 +32,7 @@ import {
   SCAN_TILE_WIDTH_REM,
   type ScanTileChrome,
 } from "@/lib/scan-tile-size";
-import { CELL_GLYPH, CheckCell } from "./cell-target";
+import { CELL_GLYPH, CheckCell } from "../shared/cell-target";
 import {
   ConfirmDialog,
   DIALOG_MAX_HEIGHT,
@@ -93,7 +93,7 @@ import {
   type StripSides,
 } from "@/lib/scan-strip-side";
 import { tileSideViews, type TileSide } from "@/lib/scan-tile-view";
-import { scrollIntoView } from "./motion";
+import { scrollIntoView } from "../shared/motion";
 import { TILE_ARRIVAL_PARAM, tileArrival } from "./tile-arrival";
 import {
   TILE_FILTER_PARAM,
@@ -145,19 +145,19 @@ import {
   TileIdentifyDialog,
   type SelectedTile,
   type TileStampPick,
-} from "./tile-identify-dialog";
-import type { IdentifiedPiece } from "./tile-zoom-view";
+} from "../identify/tile-identify-dialog";
+import type { IdentifiedPiece } from "../shared/tile-zoom-view";
 import { useInvalidateLotCopies } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/use-lot-copies-query";
-import { useFollowAiReads, useInvalidateScans, useScans } from "./use-scans-query";
+import { useFollowAiReads, useInvalidateScans, useScans } from "../shared/use-scans-query";
 import { followedTileIds } from "@/lib/ai-suggestions/follow-reads";
 import {
   SheetUploadError,
   discardSheetUpload,
   retrySheetPreparation,
   uploadSheetAnyway,
-} from "./upload-sheet-chunks";
-import { enqueueCardPairs, enqueueScans, onScanSent, useQueuedScans } from "./scan-upload-queue";
-import { usePersistentString } from "./lot-view-prefs";
+} from "../shared/upload-sheet-chunks";
+import { enqueueCardPairs, enqueueScans, onScanSent, useQueuedScans } from "../shared/scan-upload-queue";
+import { usePersistentString } from "../shared/lot-view-prefs";
 import {
   pairAlternating,
   removeFiles,
@@ -176,7 +176,7 @@ import {
   scanUploadStatusText,
   type ScanUploadCard,
 } from "@/lib/scan-upload-status-rules";
-import { TextInput } from "./text-input";
+import { TextInput } from "../shared/text-input";
 import { useToast } from "@/app/toast-provider";
 import { startNoHurrySuggestionsAction } from "@/app/actions/ai-suggestions";
 import { keyPatch, unmarkedCounts, type MarkPatch, type TileMark } from "@/lib/tile-marks";

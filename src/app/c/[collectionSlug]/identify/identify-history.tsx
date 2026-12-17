@@ -3,10 +3,10 @@
 import { THUMB_OBJECT_FIT, ThumbPreview } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { useCollectionFormats } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
 import { ConditionChip } from "@/app/c/[collectionSlug]/shared/dictionary-chip";
-import { useAreaVendorMaps, type AreaVendorMaps } from "./use-area-vendor-maps";
+import { useAreaVendorMaps, type AreaVendorMaps } from "../shared/use-area-vendor-maps";
 import type { CollectionAreaData } from "@/lib/areas";
 import { catalogChipLabels, catalogLabel } from "@/lib/area-vendor";
-import { CatalogNumberChips } from "./catalog-number-chips";
+import { CatalogNumberChips } from "../shared/catalog-number-chips";
 import { formatItemNo } from "@/lib/item-number";
 import {
   historyRowRepeats,

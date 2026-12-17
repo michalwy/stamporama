@@ -15,6 +15,7 @@ import {
 } from "./import-graph";
 import {
   DATABASE_CLIENT_OUTSIDE_LIB,
+  SHARED_SCREENS_IMPORT_FEATURES,
   UPWARD_IMPORTS,
 } from "./module-boundary-baseline";
 
@@ -29,6 +30,8 @@ import {
 // - an import from a lower module to a higher one that is neither a shared contract nor in a
 //   baseline (`UPWARD_IMPORTS`, `MARKETPLACE_NAMED_FROM_CORE`);
 // - a shared contract that reaches database code through any runtime import;
+// - an import from the shared screens folder into a feature folder that is not in its baseline
+//   (`SHARED_SCREENS_IMPORT_FEATURES`, #3317);
 // - a baseline entry that is no longer true. The baselines only shrink: the pull request that
 //   removes an import removes its entry.
 //
@@ -87,6 +90,34 @@ function upwardImports(): Map<string, string> {
 }
 
 const key = (from: string, to: string) => `${from} → ${to}`;
+
+const SCREENS = "src/app/c/[collectionSlug]/";
+const SHARED_SCREENS = `${SCREENS}shared/`;
+
+/**
+ * Every runtime import from the shared screens folder into a feature folder — a folder directly
+ * under `src/app/c/[collectionSlug]/` other than `shared` — as `shared file → feature file`, the
+ * first below `shared/`, the second below `c/[collectionSlug]/`. A file directly in
+ * `c/[collectionSlug]/` is the collection frame's, not a feature's, and is not counted.
+ */
+function sharedScreensImportingFeatures(): Set<string> {
+  const found = new Set<string>();
+  for (const [file, targets] of graph.edges) {
+    if (!file.startsWith(SHARED_SCREENS)) continue;
+    for (const target of targets) {
+      if (target.kind !== "file") continue;
+      if (
+        !target.file.startsWith(SCREENS) ||
+        target.file.startsWith(SHARED_SCREENS)
+      )
+        continue;
+      const below = target.file.slice(SCREENS.length);
+      if (!below.includes("/")) continue;
+      found.add(key(file.slice(SHARED_SCREENS.length), below));
+    }
+  }
+  return found;
+}
 
 describe("the module boundaries of src", () => {
   it("reads the whole of src, and every import resolves", () => {
@@ -221,6 +252,31 @@ describe("the module boundaries of src", () => {
       "a shared contract may be imported by any module, so it must stay pure (ADR-0092 §4). Take " +
         "the database code out of it, or take the file off SHARED_CONTRACTS:\n  " +
         reaching.join("\n  "),
+    );
+  });
+
+  it("lets the shared screens folder import a feature folder only where it did on 2026-12-17", () => {
+    const found = sharedScreensImportingFeatures();
+    const allowed = new Set(
+      SHARED_SCREENS_IMPORT_FEATURES.map(([from, to]) => key(from, to)),
+    );
+    assert.deepEqual(
+      [...found].filter((edge) => !allowed.has(edge)),
+      [],
+      `these files in ${SHARED_SCREENS} import a feature folder. shared is the screens' base: put a ` +
+        `feature's own screen in its feature folder, and move what shared needs from a feature ` +
+        `down into shared (platform.md, Module boundaries)`,
+    );
+    assert.deepEqual(
+      [...allowed].filter((edge) => !found.has(edge)),
+      [],
+      "these no longer import a feature folder: remove them from SHARED_SCREENS_IMPORT_FEATURES in " +
+        "tests/unit/module-boundary-baseline.ts — the baseline only shrinks",
+    );
+    assert.equal(
+      allowed.size,
+      SHARED_SCREENS_IMPORT_FEATURES.length,
+      "SHARED_SCREENS_IMPORT_FEATURES lists an import twice",
     );
   });
 });

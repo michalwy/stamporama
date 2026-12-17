@@ -77,3 +77,9 @@ and checks it against `src/lib/modules.ts`. Its baselines are in
 - **A phone file (`phone*`) holds only the phone's view shaping.** A read or a rule another module
   needs lives in the module that owns it — the goals' say about a stamp in `goals/`, a stamp's
   picture rule in `photos/` — and the phone imports it from there (#3318).
+- **The shared screens folder imports no feature folder** (#3317). `src/app/c/[collectionSlug]/shared/`
+  holds what several features draw; a feature's own screens live in its folder under
+  `c/[collectionSlug]/` — the card scans in `scans/`, the tile identify dialog and chain in
+  `identify/`, the issue-run dialog in `issue-run/`. The same test checks it at runtime imports, with
+  the imports of 2026-12-17 in `SHARED_SCREENS_IMPORT_FEATURES` (only shrinks): move what a shared
+  file needs from a feature down into `shared`, never add an entry.
