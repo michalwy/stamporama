@@ -8,7 +8,7 @@ import "server-only";
 import { assertIssueFormatInCollection } from "../stamp-issue-formats";
 import { stampSizeProfileWrite } from "../catalog/stamp-size-profile";
 import { prisma, type DbTransaction } from "../db";
-import { deletePhotoBytesForStamp } from "../photos";
+import { deletePhotoStorageRefs, stampPhotoStorageRefs, type PhotoStorageRef } from "../photos";
 import { recomputeStampSortKeys } from "../catalog-sort-key-recompute";
 import { putStampOnChecklists, syncChecklistsToIssueOrder } from "../checklists";
 import { settleUmbrellaPrices, wouldActAsVariant } from "../umbrella-prices";
@@ -70,18 +70,19 @@ async function clearStampFromCopiesTx(
 async function deleteStampTreeTx(
   tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
   stampId: string,
-  deletedIds: string[]
+  files: PhotoStorageRef[]
 ): Promise<void> {
   const children = await tx.stamp.findMany({
     where: { parentId: stampId },
     select: { id: true },
   });
   for (const child of children) {
-    await deleteStampTreeTx(tx, child.id, deletedIds);
+    await deleteStampTreeTx(tx, child.id, files);
   }
+  // Read before the copies and the stamp go: the cascade takes the rows, never the files (#3347).
+  files.push(...(await stampPhotoStorageRefs(tx, [stampId])));
   await clearStampFromCopiesTx(tx, stampId);
   await tx.stamp.delete({ where: { id: stampId } });
-  deletedIds.push(stampId);
 }
 
 export async function deleteStamp(
@@ -92,10 +93,12 @@ export async function deleteStamp(
   const collectionId = await resolveStampCollection(stampId);
   await assertCollectionOwner(ownerId, collectionId);
 
-  // Ids of every stamp actually removed, so their photo bytes are cleaned up post-commit
-  // (Prisma cascade drops the `Photo` rows, but not the stored files — #137). Reparent removes
-  // only the target; cascade removes the whole subtree.
-  const deletedIds: string[] = [];
+  // The photo files of every stamp actually removed and of the copies removed with it, read inside
+  // the transaction before the rows go and deleted after the commit (Prisma's cascade drops the
+  // `Photo` rows, but not the stored files — #137, #3347; a read after the commit finds nothing).
+  // A refused delete rolls back and deletes no file. Reparent removes only the target; cascade
+  // removes the whole subtree.
+  const files: PhotoStorageRef[] = [];
 
   if (mode === "reparent") {
     await prisma.$transaction(async (tx) => {
@@ -108,9 +111,9 @@ export async function deleteStamp(
         data: { parentId: stamp.parentId },
       });
       const issues = await tx.issueMember.findMany({ where: { stampId }, select: { issueId: true } });
+      files.push(...(await stampPhotoStorageRefs(tx, [stampId])));
       await clearStampFromCopiesTx(tx, stampId);
       await tx.stamp.delete({ where: { id: stampId } });
-      deletedIds.push(stampId);
       // The children moved up a level, which can join or split the variant trees a candidate set
       // spans (#1651).
       await refreshCandidateCopiesTx(tx, collectionId);
@@ -120,11 +123,11 @@ export async function deleteStamp(
     });
   } else {
     await prisma.$transaction(async (tx) => {
-      await deleteStampTreeTx(tx, stampId, deletedIds);
+      await deleteStampTreeTx(tx, stampId, files);
     });
   }
 
-  await Promise.all(deletedIds.map((id) => deletePhotoBytesForStamp(id)));
+  await deletePhotoStorageRefs(files);
 }
 
 /** Whether the stamp hangs under a parent — the only kind *on Colnect as its parent item* means
