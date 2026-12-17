@@ -1173,12 +1173,6 @@ export async function deletePhotoBytesForItem(itemId: string): Promise<void> {
   await deletePhotoBytesForOwner({ itemId });
 }
 
-/** Delete all stored bytes for a stamp's photos. Called before deleting the `Stamp` — Prisma
- * cascade drops the `Photo` rows, but not the files (#137 byte cleanup on delete). */
-export async function deletePhotoBytesForStamp(stampId: string): Promise<void> {
-  await deletePhotoBytesForOwner({ stampId });
-}
-
 /** Where a purchase's photos' bytes are (#2011), read **before** the purchase is deleted — the
  * cascade drops the rows, never the files — and deleted with {@link deletePhotoStorageRefs} only
  * **after** the delete went through, since it can be refused (a lot still holding copies). */
@@ -1210,7 +1204,25 @@ export async function copyPhotoStorageRefs(
   });
 }
 
-/** Delete the bytes {@link purchasePhotoStorageRefs} or {@link copyPhotoStorageRefs} read,
+/** Where the photos of the stamps `stampIds` **and of the copies of them** are (#3347, #137), read
+ * inside the delete's transaction **before** the stamps go — the cascade drops the stamps' and the
+ * copies' `Photo` rows, never the files, and a read after it finds nothing — so the caller deletes
+ * them with {@link deletePhotoStorageRefs} once the delete has committed. A copy *of* a stamp is one
+ * whose `stampId` it is: the copies the delete removes with it. */
+export async function stampPhotoStorageRefs(
+  db: DbTransaction,
+  stampIds: readonly string[]
+): Promise<PhotoStorageRef[]> {
+  if (stampIds.length === 0) return [];
+  const ids = [...stampIds];
+  return db.photo.findMany({
+    where: { OR: [{ stampId: { in: ids } }, { item: { is: { stampId: { in: ids } } } }] },
+    select: { storageBackend: true, storageKey: true, mime: true },
+  });
+}
+
+/** Delete the bytes {@link purchasePhotoStorageRefs}, {@link copyPhotoStorageRefs} or
+ * {@link stampPhotoStorageRefs} read,
  * best-effort. */
 export async function deletePhotoStorageRefs(refs: readonly PhotoStorageRef[]): Promise<void> {
   await Promise.all(refs.map((r) => deleteVariants(r.storageBackend, r.storageKey, r.mime)));

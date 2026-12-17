@@ -13,7 +13,12 @@ import {
   isUnknownVariantStamp,
   VARIANT_FLAG_SELECT,
 } from "./variant-classification";
-import { type PhotoSummary } from "./photos";
+import {
+  deletePhotoStorageRefs,
+  stampPhotoStorageRefs,
+  type PhotoStorageRef,
+  type PhotoSummary,
+} from "./photos";
 import {
   AUTO_CREATE_MAX_STAMPS,
   computeIssueRangeSuggestions,
@@ -1555,12 +1560,15 @@ export async function deleteIssue(
   if (issueCollection !== collectionId) throw new Error("Issue not found.");
   await assertCollectionOwner(ownerId, collectionId);
 
-  await prisma.$transaction(async (tx) => {
+  // The photo files of the stamps deleted with the issue and of their copies, which the cascade
+  // takes with them: read before the rows go, deleted after the commit (#3347).
+  const files = await prisma.$transaction(async (tx) => {
     const members = await tx.issueMember.findMany({
       where: { issueId },
       select: { stampId: true },
     });
     if (options.onlyIfEmpty && members.length > 0) throw new Error("The issue has stamps.");
+    let deletedFiles: PhotoStorageRef[] = [];
 
     if (members.length > 0) {
       const stampIds = members.map((m) => m.stampId);
@@ -1572,12 +1580,15 @@ export async function deleteIssue(
       const exclusiveIds = stampIds.filter((id) => !sharedIds.has(id));
 
       if (exclusiveIds.length > 0) {
+        deletedFiles = await stampPhotoStorageRefs(tx, exclusiveIds);
         await deleteStampsDepthFirst(tx, exclusiveIds);
       }
     }
 
     await tx.issue.delete({ where: { id: issueId } });
+    return deletedFiles;
   });
+  await deletePhotoStorageRefs(files);
 }
 
 async function deleteStampsDepthFirst(
