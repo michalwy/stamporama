@@ -57,7 +57,8 @@ describe("feedback notification", () => {
     assert.ok(calls[0].init.signal instanceof AbortSignal, "the request carries a timeout");
   });
 
-  it("fires at most once per 30 seconds, and again after that", async () => {
+  it("fires at most once per 5 minutes, and again after that", async () => {
+    assert.equal(FEEDBACK_NOTIFY_DEBOUNCE_MS, 5 * 60 * 1000);
     const { fn, calls } = fakeFetch();
     let now = 1_000;
     const deps = { env, fetch: fn, now: () => now };

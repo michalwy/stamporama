@@ -1,5 +1,6 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -31,6 +32,13 @@ import { POST as postFeedback } from "../../src/app/api/feedback/route";
 import { POST as postMcp } from "../../src/app/api/mcp/route";
 import { GET as serveFeedbackAttachment } from "../../src/app/api/admin/feedback-attachments/[attachmentId]/route";
 import { getStorage } from "../../src/lib/storage";
+import { ATTACHMENT_MAX_INPUT_PIXELS } from "../../src/lib/conversation-attachments";
+import { createSale } from "../../src/lib/sales/sale-core";
+import { createSaleShareToken } from "../../src/lib/sale-share";
+import { createTrade } from "../../src/lib/trades";
+import { createTradeShareToken } from "../../src/lib/trade-share";
+import { createOffer } from "../../src/lib/offers";
+import { createOfferSpecificationShareToken } from "../../src/lib/offer-specification-share";
 
 // The filesystem backend under a throwaway directory, as the photo tests do (#2727's pictures).
 process.env.STAMPORAMA_DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-feedback-"));
@@ -185,17 +193,55 @@ describe("in-app feedback", () => {
   let adminId: string;
   let collectorId: string;
   let collectionId: string;
+  /** Live share links this instance issued (#3342): a signed-out report counts only from one. */
+  const PROPOSAL_TOKEN = `stmpd_feedback-${RUN}`;
+  const POST_TOKEN = `stmpf_feedback-${RUN}`;
+  let saleToken: string;
+  let tradeToken: string;
+  let specificationToken: string;
 
   before(async () => {
     adminId = (await createUser("admin")).id;
     collectorId = (await createUser("collector")).id;
     collectionId = (await createCollection(collectorId, `Feedback ${RUN}`, "EUR")).id;
+
+    // A proposal's and a post's link may outlive what they showed; the rows alone are the links.
+    const hash = (token: string) => createHash("sha256").update(token, "utf8").digest("hex");
+    await prisma.proposalShareToken.create({ data: { collectionId, tokenHash: hash(PROPOSAL_TOKEN) } });
+    await prisma.facebookPostPreviewToken.create({ data: { collectionId, tokenHash: hash(POST_TOKEN) } });
+
+    const platformId = (await prisma.platform.create({ data: { collectionId, name: `Shop ${RUN}` } })).id;
+    const past = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const saleId = await createSale(collectorId, collectionId, {
+      platformId,
+      buyerId: null,
+      externalRef: null,
+      transactionUrl: null,
+      soldAt: new Date(),
+      currency: "EUR",
+      buyerHandling: null,
+      buyerPaidTotal: null,
+      commission: null,
+    });
+    // Expired on purpose: its holder may be reporting exactly that, so it still counts.
+    saleToken = (await createSaleShareToken(collectorId, saleId, { expiresAt: past })).token;
+    const trade = await createTrade(collectorId, collectionId, { partnerName: `Partner ${RUN}`, currency: "EUR" });
+    tradeToken = (await createTradeShareToken(collectorId, trade.id, { showValues: false, expiresAt: past })).token;
+    const offerId = await createOffer(collectorId, collectionId, {
+      platformId,
+      url: null,
+      price: "5.00",
+      currency: "EUR",
+      listingDate: null,
+    });
+    specificationToken = (await createOfferSpecificationShareToken(collectorId, offerId)).token;
   });
 
   beforeEach(() => resetRateLimits());
 
   after(async () => {
     await prisma.feedbackReport.deleteMany({ where: { message: { contains: RUN } } });
+    await prisma.sale.deleteMany({ where: { collectionId } });
     await prisma.collection.deleteMany({ where: { owner: { id: { startsWith: `test-user-${RUN}` } } } });
     await prisma.user.deleteMany({ where: { id: { startsWith: `test-user-${RUN}` } } });
   });
@@ -207,7 +253,7 @@ describe("in-app feedback", () => {
           kind: "question",
           message: `Is lot 3 still available? ${RUN} anonymous`,
           contact: "buyer@example.com",
-          route: "/p/SUPERSECRETTOKEN?x=1",
+          route: `/p/${PROPOSAL_TOKEN}?x=1`,
           userAgent: "Firefox 140",
           viewport: "390x844",
           language: "pl-PL",
@@ -233,7 +279,7 @@ describe("in-app feedback", () => {
       assert.equal(report.language, "pl-PL");
       assert.equal(report.recentErrors, "TypeError: picks is undefined");
       assert.ok(report.appVersion.length > 0);
-      assert.ok(!JSON.stringify(report).includes("SUPERSECRETTOKEN"));
+      assert.ok(!JSON.stringify(report).includes(PROPOSAL_TOKEN));
     });
 
     it("refuses an anonymous report from anywhere that is not a shared page", async () => {
@@ -248,6 +294,36 @@ describe("in-app feedback", () => {
       assert.equal((await ownReports()).filter((row) => row.message.includes("not allowed")).length, 0);
     });
 
+    it("takes a report from each kind of link this instance issued, expired ones included (#3342)", async () => {
+      const links: [string, string][] = [
+        [`/p/${PROPOSAL_TOKEN}/print`, "proposal"],
+        [`/s/${saleToken}`, "sale"],
+        [`/t/${tradeToken}?view=values`, "trade"],
+        [`/spec/${specificationToken}`, "specification"],
+        [`/fb/${POST_TOKEN}`, "facebook_post"],
+      ];
+      for (const [route, kind] of links) {
+        const response = await postFeedback(
+          feedbackRequest({ kind: "problem", message: `${RUN} issued ${kind}`, route }, `203.0.113.${60 + links.findIndex(([r]) => r === route)}`)
+        );
+        assert.equal(response.status, 200, kind);
+        const [report] = (await ownReports()).filter((row) => row.message.endsWith(`issued ${kind}`));
+        assert.equal(report?.sharedPage, kind);
+        assert.ok(!report.route.includes(route.split("/")[2].split("?")[0]), "the token is not stored");
+      }
+    });
+
+    it("refuses a link this instance never issued, and stores nothing (#3342)", async () => {
+      for (const route of ["/p/stmpd_invented", "/s/stmps_invented", "/t/stmpx_invented", "/spec/stmpo_x", "/fb/stmpf_x", "/p/", "/s/tok"]) {
+        const response = await postFeedback(
+          feedbackRequest({ kind: "problem", message: `${RUN} invented ${route}`, route }, "203.0.113.70")
+        );
+        assert.equal(response.status, 401, route);
+        resetRateLimits();
+      }
+      assert.equal((await ownReports()).filter((row) => row.message.includes("invented")).length, 0);
+    });
+
     it("refuses what is not a report", async () => {
       assert.equal((await postFeedback(feedbackRequest("{not json"))).status, 400);
       assert.equal((await postFeedback(feedbackRequest({ kind: "problem", message: " ", route: "/p/x" }))).status, 400);
@@ -256,7 +332,7 @@ describe("in-app feedback", () => {
 
     it("bounds how many one address may send, and leaves another address alone", async () => {
       const send = (n: number, address: string) =>
-        postFeedback(feedbackRequest({ kind: "idea", message: `${RUN} burst ${address} ${n}`, route: "/t/tok" }, address));
+        postFeedback(feedbackRequest({ kind: "idea", message: `${RUN} burst ${address} ${n}`, route: `/p/${PROPOSAL_TOKEN}` }, address));
       for (let n = 0; n < ANONYMOUS_PER_ADDRESS; n += 1) {
         assert.equal((await send(n, "198.51.100.1")).status, 200, `report ${n}`);
       }
@@ -328,7 +404,7 @@ describe("in-app feedback", () => {
       const address = "203.0.113.46";
       for (let n = 0; n < ANONYMOUS_PER_ADDRESS; n += 1) {
         const sent = await postFeedback(
-          feedbackRequest({ kind: "idea", message: `${RUN} early limit ${n}`, route: "/p/tok" }, address)
+          feedbackRequest({ kind: "idea", message: `${RUN} early limit ${n}`, route: `/p/${PROPOSAL_TOKEN}` }, address)
         );
         assert.equal(sent.status, 200, `report ${n}`);
       }
@@ -449,7 +525,7 @@ describe("in-app feedback", () => {
 
     it("stores what an anonymous visitor attaches, and the admin tools list and hand over each picture", async () => {
       const response = await postFeedback(
-        await multipartRequest({ kind: "problem", message: `${RUN} with pictures`, route: "/s/SECRET" }, [
+        await multipartRequest({ kind: "problem", message: `${RUN} with pictures`, route: `/fb/${POST_TOKEN}` }, [
           { name: "screen.png", bytes: await picture(320, 200) },
           // What Chrome calls a pasted screenshot.
           { name: "image.png", bytes: await picture(2400, 1200, 20) },
@@ -532,7 +608,7 @@ describe("in-app feedback", () => {
       assert.match((await tooLarge.json()).message, /10 MB/);
 
       const pdf = await postFeedback(
-        await multipartRequest({ kind: "problem", message: `${RUN} pdf`, route: "/s/x" }, [{ name: "a.png", bytes: Buffer.from("%PDF-1.7\n"), type: "image/png" }], "203.0.113.32")
+        await multipartRequest({ kind: "problem", message: `${RUN} pdf`, route: `/p/${PROPOSAL_TOKEN}` }, [{ name: "a.png", bytes: Buffer.from("%PDF-1.7\n"), type: "image/png" }], "203.0.113.32")
       );
       assert.equal(pdf.status, 422);
       assert.match((await pdf.json()).message, /Only pictures/);
@@ -544,6 +620,22 @@ describe("in-app feedback", () => {
         ]),
         FeedbackAttachmentError
       );
+    });
+
+    it("refuses a picture that would decode past the pixel ceiling, storing nothing (#3342)", async () => {
+      // 8200 × 8200 is about 67.2 megapixels, just over `ATTACHMENT_MAX_INPUT_PIXELS` (2^26); a
+      // single colour keeps the file small, so only the decoded size is over.
+      const huge = await picture(8200, 8200);
+      assert.ok(huge.length < 10 * 1024 * 1024);
+      const before = (await ownReports()).length;
+      await assert.rejects(
+        createFeedbackReport({ userId: null }, submission({ kind: "problem", message: `${RUN} huge`, route: "/s/x" }), [
+          { name: "huge.png", bytes: huge },
+        ]),
+        FeedbackAttachmentError
+      );
+      assert.equal((await ownReports()).length, before);
+      assert.ok(8192 * 8192 <= ATTACHMENT_MAX_INPUT_PIXELS, "a picture at the ceiling still passes");
     });
   });
 
@@ -669,7 +761,7 @@ describe("in-app feedback", () => {
 
     const send = (label: string, extra: Record<string, unknown> = {}) =>
       postFeedback(
-        feedbackRequest({ kind: "problem", message: `${RUN} notify ${label}`, route: "/p/tok", ...extra }, "203.0.113.90")
+        feedbackRequest({ kind: "problem", message: `${RUN} notify ${label}`, route: `/p/${PROPOSAL_TOKEN}`, ...extra }, "203.0.113.90")
       );
 
     it("fires the trigger once for a stored report, with an empty body, and once for a burst", async () => {

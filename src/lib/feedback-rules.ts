@@ -76,7 +76,17 @@ export interface FeedbackSubmission {
 }
 
 export type FeedbackParse =
-  | { ok: true; submission: FeedbackSubmission; honeypot: boolean }
+  | {
+      ok: true;
+      submission: FeedbackSubmission;
+      honeypot: boolean;
+      /**
+       * The share link's token as the page's address carried it, **for the lookup only** (#3342):
+       * a signed-out report is accepted only when this names a link that exists. It is never stored
+       * — `submission.route` keeps `[token]` in its place — and null when the page is not a shared one.
+       */
+      shareToken: string | null;
+    }
   | { ok: false; message: string };
 
 function text(value: unknown, max: number): string | null {
@@ -109,6 +119,21 @@ export function redactRoute(route: string): { route: string; sharedPage: SharedP
 }
 
 /**
+ * The token in a shared page's address — the segment after `/p/`, `/s/`, `/t/`, `/spec/` or `/fb/` —
+ * or null when the address is not a shared page's or names no token. Read from the address **before**
+ * `redactRoute` replaces it, and used only to look the link up (#3342).
+ */
+export function sharedPageToken(route: string): string | null {
+  const raw = route.trim().slice(0, ROUTE_MAX);
+  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
+  const [pathname] = raw.split(/[?#]/, 1);
+  const segments = pathname.split("/").filter((segment) => segment.length > 0);
+  if (!Object.hasOwn(SHARED_PAGE_KINDS, segments[0] ?? "")) return null;
+  const token = segments[1] ?? "";
+  return token.length > 0 ? token : null;
+}
+
+/**
  * Read a submission out of whatever the request body was. Refuses with a sentence a person can act
  * on; trims and caps everything else rather than refusing it, because context that is too long is
  * still context. `honeypot` is true when the hidden field a person never sees was filled in — the
@@ -128,7 +153,8 @@ export function parseFeedbackSubmission(body: unknown): FeedbackParse {
     return { ok: false, message: `Keep the report under ${FEEDBACK_MESSAGE_MAX} characters.` };
   }
 
-  const { route, sharedPage } = redactRoute(typeof raw.route === "string" ? raw.route : "/");
+  const rawRoute = typeof raw.route === "string" ? raw.route : "/";
+  const { route, sharedPage } = redactRoute(rawRoute);
   const errors = Array.isArray(raw.recentErrors)
     ? raw.recentErrors
         .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
@@ -139,6 +165,7 @@ export function parseFeedbackSubmission(body: unknown): FeedbackParse {
   return {
     ok: true,
     honeypot: typeof raw.website === "string" && raw.website.trim().length > 0,
+    shareToken: sharedPage ? sharedPageToken(rawRoute) : null,
     submission: {
       kind: raw.kind,
       message,
