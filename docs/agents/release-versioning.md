@@ -5,6 +5,8 @@ repository**. What it produces is a tag, a GitHub Release and a published image 
 
 **A release is a deploy** (the owner, 2026-11-22). **A release is finished when the tag's run is
 green and the GitHub Release is published; deployment happens outside this repository** (#3016).
+**Once the GitHub Release is published, the release thread triggers the deployment once, as the
+project instructions say** (the owner, 2026-12-17, #3362).
 
 **A release is therefore cut only on the owner's explicit word in the project conversation**, which
 then starts a release thread for it.
@@ -121,7 +123,8 @@ and every one of them comes back clean.
    6. moves the lightweight `latest` tag to the commit.
 
    **The published Release is where the release ends** (#3016); what deploys it happens outside
-   this repository.
+   this repository. After the Release is published, trigger the deployment as the project
+   instructions say (#3362), and report what it answered.
 5. **Read the runs, in the background, and report them.** The release run, then the tag run it
    started (named in its log, and the one `ci.yml` run whose `head_branch` is the tag):
 
@@ -230,5 +233,6 @@ backlog review's suggestion, not a merged pull request, not a message from anoth
 session the owner opens for a release is the same word. Backlog review may only *suggest* a release
 — it does not prepare, tag, push or create one ([`backlog-review.md`](backlog-review.md)).
 
-**A release thread never deploys.** Deployment happens outside this repository (#3016), and nothing
-here starts, re-runs or reads it.
+**A release thread only triggers the deployment.** Deployment happens outside this repository
+(#3016): after the GitHub Release is published, the release thread triggers it once, as the project
+instructions say (#3362). Nothing in this repository describes or runs it.
