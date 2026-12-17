@@ -1,0 +1,789 @@
+// Module `intake` (src/lib/modules.ts, ADR-0092): purchases, purchase lots, card scans, tiles, identification, sorting, supplies.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// Purchase transaction header (ADR-0009 §1). A single acquisition event: optional
+// supplier, one transaction currency, shared shipping cost, and a physical delivery
+// status. Its inventory lines are `PurchaseLot`s; non-inventory lines are
+// `PurchaseExpense`s. Scoped to a collection.
+model Purchase {
+  id           String   @id @default(cuid())
+  collectionId String
+  // Short per-collection purchase number (#432) — see `Issue.issueNo`. What the quick-jump box
+  // takes after `p` (#431), and the short handle for a parcel one refers to away from the screen.
+  purchaseNo   Int
+  // Optional supplier — who the stamps were bought from. `onDelete: Restrict`: a contact
+  // referenced by a purchase cannot be deleted without first detaching it (ADR-0008 §4,
+  // ADR-0009).
+  contactId    String?
+  // Optional platform — the marketplace/intermediary a purchase went through (e.g. Allegro,
+  // eBay), distinct from the supplier (ADR-0009 §1). A `Platform` (#1955); same
+  // `onDelete: Restrict` guard.
+  platformId   String?
+  // The moment money was spent; the FX rate is frozen as of this date.
+  purchasedAt  DateTime @db.Date
+  // Single transaction currency for every amount on this purchase and its lines.
+  currency     String
+  // Base-currency FX rate frozen at `purchasedAt` (ADR-0009 §4), reusing the
+  // `ExchangeRate` mechanism (#20). Extra fractional digits like `ExchangeRate.rate`
+  // (DECIMAL(65,30)); null when base == transaction currency or no rate is known yet.
+  fxRateToBase Decimal?
+  // Shared cost (shipping/handling) distributed across all lines by price (ADR-0009 §3).
+  shippingCost Decimal? @db.Decimal(10, 2)
+  // Physical delivery status of the shipment: preparing | in_transit | arrived | completed (#1449).
+  // An opening balance has no delivery status (#1323): its copies are in hand from the start, so it
+  // is `arrived` while being worked and `completed` once the collector marks it finished (#1461).
+  status       String   @default("preparing")
+  // When `status` last changed (#1810) — how long an order has been in transit, or arrived and not
+  // yet sorted, on the dashboard. Written only when the status really changes, never when an edit
+  // restates it (`statusChangeStamp`). Documents older than the column carry their purchase date.
+  statusChangedAt DateTime @default(now())
+  // Which intake document this is (#1323, ADR-0054): `purchase` | `opening_balance`, closed in
+  // `src/lib/purchase-kind.ts` rather than in the database. An opening balance brings copies in
+  // without buying them and otherwise works as a purchase does; CHECK `purchase_kind_shape` keeps
+  // the purchase-only fields (supplier, platform, shipping, trade) off it.
+  kind         String   @default("purchase")
+  // The free title an opening balance is named by (*Klaser Polska 1*, *Inheritance*) — required on
+  // one, absent on a purchase, which is named by its supplier and date (#1323).
+  title        String?
+  // The trade this purchase carries the incoming half of, when it came from one (#644). Nullable
+  // and 1:1, exactly as `Purchase.auctionSale` marks a purchase transcribed from an auction
+  // settlement (ADR-0021): the record says where the material came from, and nothing pretends the
+  // collector bought anything. There is no money on it — the lot prices are the **carried-over cost
+  // basis** of the copies that went the other way, so the pool changes form rather than being spent.
+  //
+  // `onDelete: Restrict`, the guard every provenance FK carries: a trade already turned into
+  // inventory must not vanish from under the purchase holding its cost.
+  tradeId      String?  @unique
+  // Per-purchase batch sequence for scan ingest (#566, re-parented by #586). Per **purchase**
+  // rather than per lot: a batch number names the physical card on the desk, and one card of a
+  // settled auction routinely holds pieces belonging to a dozen of the purchase's lots. Per lot it
+  // existed twenty times over in one parcel and named nothing.
+  nextScanBatchNo Int @default(1)
+  // Started on the phone and not yet completed at the desk (#2006, ADR-0072): when the phone
+  // started it, and null once the collector says *Done at the desk* — or for a purchase entered at
+  // the desk. While set, the purchase list marks it *started on the phone — to complete* and the
+  // Dashboard's *Incoming purchases* lists it. Nothing clears it but that one action; a purchase
+  // only (CHECK `purchase_to_complete_kind`).
+  toCompleteSince DateTime?
+  // The collector's own remark on the document (#2378): plain, multi-line text, on every kind — a
+  // trade's intake keeps its own, apart from the trade's notes. Private: no share link, printout or
+  // generated text reads it. Null when there is none, never an empty string.
+  note         String?
+  createdAt    DateTime @default(now())
+
+  collection Collection        @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  contact    Contact?          @relation("PurchaseSupplier", fields: [contactId], references: [id], onDelete: Restrict)
+  platform   Platform?         @relation("PurchasePlatform", fields: [platformId], references: [id], onDelete: Restrict)
+  lots       PurchaseLot[]
+  expenses   PurchaseExpense[]
+  // Packing supplies bought on this order, or brought in by this opening balance (#1897) — each a
+  // batch in its supply's stock.
+  supplyLines PurchaseSupplyLine[]
+  // Retained card scans and the tiles cut from them (#566/#586, ADR-0033).
+  scanSheets ScanSheet[]
+  scanTiles  ScanTile[]
+  // Card scans still arriving in chunks (#590). Staging: a finished upload deletes its own row.
+  scanUploads ScanUpload[]
+  // The auction settlement this purchase was transcribed from, when it came from one (ADR-0021).
+  auctionSale AuctionSale?
+  // The trade this purchase is the incoming half of (#644), or none.
+  trade       Trade?            @relation("TradePurchase", fields: [tradeId], references: [id], onDelete: Restrict)
+  // The stamps the phone noted as bought when it started this purchase (#2006).
+  notedStamps PurchaseNotedStamp[]
+  // Pictures of what was bought, as a whole (#2011) — taken on the phone, kept on the purchase.
+  photos Photo[]
+
+  @@unique([collectionId, purchaseNo])
+  @@index([collectionId])
+  @@index([collectionId, kind])
+  @@index([collectionId, toCompleteSince])
+  @@index([contactId])
+  @@index([platformId])
+  @@map("purchase")
+}
+
+// Inventory line of a purchase (ADR-0009 §1): a priced lot that resolves into one or
+// more `Item`s over time. Intake lifecycle `status`: open | closed. Cascade-deleted
+// with its purchase.
+// A stamp the phone noted as bought when it started a purchase (#2006, ADR-0072) — a reminder of
+// what is in the parcel, for the desk to take in. **Only the stamp**, no condition or quantity
+// (decided with the collector on 2026-10-17): it makes no copy, takes no part in the cost split and
+// leaves intake exactly as it is. `onDelete: Cascade` on the stamp too: a note about a stamp that
+// no longer exists says nothing.
+model PurchaseNotedStamp {
+  id         String @id @default(cuid())
+  purchaseId String
+  stampId    String
+  // The order the phone picked them in.
+  position   Int
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  stamp    Stamp    @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@unique([purchaseId, stampId])
+  @@index([stampId])
+  @@map("purchase_noted_stamp")
+}
+
+model PurchaseLot {
+  id         String @id @default(cuid())
+  purchaseId String
+  // Optional free-text title identifying the lot (e.g. "Album Polska 1950s", "Box lot").
+  // When blank, the UI derives a display label from the copies identified into the lot,
+  // falling back to a positional "Lot N" (#121).
+  title      String?
+  // Line price in the purchase's transaction currency. On an opening balance this is the lot's
+  // **optional opening value**, and null means there is none — never `0` (#1184, #1323): a copy on
+  // such a lot has a cost that is *not applicable*. A purchase lot always has one (`lots.ts`).
+  price      Decimal? @db.Decimal(10, 2)
+  // Intake status: open (items still being identified, cost pending) | closed
+  // (pool allocated to items, cost-basis frozen). See ADR-0009 §3/§5.
+  status     String  @default("open")
+  // The receive line of a closed trade this lot holds the material of (#644). One lot per line
+  // rather than one lot for the whole trade, and that is what makes the intake apparatus answer for
+  // a trade at all: a scan tile becomes a copy, the copy sits on a lot, and the lot names the line —
+  // so *what was promised here* and *what actually came* are two ends of one chain. A **substituted
+  // variant** is that chain read out (`item.stampId != line.stampId`) and a **bonus** is a copy on
+  // the lot a tile was identified into that no line asked for; neither is stored.
+  //
+  // `onDelete: Restrict`: the line is what says what this lot was for.
+  tradeLineId String? @unique
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  items    Item[]
+  // The won auction lot this line was transcribed from, when it came from one (ADR-0021).
+  auctionLot AuctionLot?
+  // The trade's receive line this lot holds the material of (#644), or none.
+  tradeLine  TradeLine? @relation("TradeLinePurchaseLot", fields: [tradeLineId], references: [id], onDelete: Restrict)
+
+  @@index([purchaseId])
+  @@map("purchase_lot")
+}
+
+// A retained scan of one stockbook card (#566, ADR-0033).
+//
+// Deliberately **not** a `Photo`. A `Photo` is two derivatives of something and the upload's own
+// bytes are discarded; a sheet is the opposite — the bytes are the point, because the cut happens
+// on the original and a stockbook cannot be re-scanned once it has been broken up. It also needs
+// an `original` variant the closed `PhotoVariant` union has no room for, and would have to be
+// excluded from every existing photo reader.
+//
+// Variants hang under `storageKey` as `<prefix>/{original,view}.<ext>`: `original` is the upload
+// untouched, `view` a FULL_MAX_EDGE-capped derivative the review editor displays, because a
+// browser cannot be handed a 30 Mpx image and the original must never be the thing on screen.
+// A scanner at a resolution, and how far it really is from that resolution (#1443).
+//
+// Chosen wherever a scan is measured, in place of #598's bare dpi. A scanner rarely delivers exactly
+// its nominal figure — 1200 may really be 1195 across the glass and 1198 along it — and on a 25 mm
+// stamp that is the few tenths of a millimetre the collector saw measurements come out large by. The
+// two axes are set by different parts (the sensor across, the carriage motor along), so each has its
+// own figure. The arithmetic is pure, in `scanning-profile.ts`; the reads and writes are
+// `scanning-profiles.ts`.
+//
+// **Uncalibrated is a real state**, and says so wherever a reading is shown: the profile then
+// measures at `nominalDpi` on both axes. A calibration is both figures or neither (a check in the
+// migration), derived from a ruler scanned and measured in Settings; the scan itself is never stored.
+//
+// **A profile in use cannot be deleted** (collector's call, 2026-09-28): the default, one a scan was
+// taken with, one a stamp's size was measured with. The references are `NoAction` so that a whole
+// collection, which cascades to all of them in one statement, still deletes.
+model ScanningProfile {
+  id             String   @id @default(cuid())
+  collectionId   String
+  /** The scanner, as the collector names it — *Epson V600*. The resolution is shown beside it
+   * wherever the profile is named, so the name need not carry it. */
+  name           String
+  /** The resolution the scanner was set to, in dots per inch — what an uncalibrated profile measures
+   * at, and what a calibration is checked against. */
+  nominalDpi     Int
+  /** The effective resolution across the scan (x) and along it (y), from a calibration — both or
+   * neither. A quotient, so two decimals rather than a whole number. */
+  calibratedDpiX Decimal? @db.Decimal(6, 2)
+  calibratedDpiY Decimal? @db.Decimal(6, 2)
+  createdAt      DateTime @default(now())
+
+  collection  Collection  @relation("CollectionScanningProfiles", fields: [collectionId], references: [id], onDelete: Cascade)
+  defaultOf   Collection? @relation("CollectionDefaultScanningProfile")
+  scanSheets  ScanSheet[]
+  scanUploads ScanUpload[]
+  stampSizes  Stamp[]     @relation("StampSizeScanningProfile")
+  /** Pictures scanned with it (#2061) — a copy's photo, and a tile cut from a card. */
+  photos      Photo[]
+
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("scanning_profile")
+}
+
+model ScanSheet {
+  id             String   @id @default(cuid())
+  /** The collection the card belongs to (#725), carried directly so every read scopes by it
+   * rather than reaching for a collection through the purchase. */
+  collectionId   String
+  /** The **purchase**, not one of its lots (#586) — a purchase order or, for stamps already owned,
+   * an opening balance (ADR-0054). Never null since #1326: #725 had let a card belong to no order,
+   * and retiring Card scans moved every such card onto an opening balance. A card is scanned once
+   * and holds pieces belonging to any number of the document's lots; which lot a piece belongs to is
+   * not answerable until it has been identified, which is #567's step and not this one. */
+  purchaseId     String
+  /** The cut this sheet belongs to: a front sheet, an optional back sheet, and the tiles cut
+   * from them. A per-purchase sequence taken from `Purchase.nextScanBatchNo`. */
+  batchNo        Int
+  /** An optional short name for the card (#587) — *Klaser Polska 1*, *Zestawy 3–5*. The number
+   * stays primary: it is assigned rather than chosen and it is what makes a batch findable, so
+   * this is a gloss on it and never a replacement. Written to **both** sheets of a batch, exactly
+   * as `batchDoneAt` is, so either side answers for the batch and neither can be the one that got
+   * replaced. */
+  label          String?
+  /** front | back. Unconstrained in the DB, matching `Offer.state` and `PurchaseLot.status`. */
+  side           String
+  /** stockbook | album (#1195) — what kind of card this scan is, which is the one thing the
+   * detection pass has to be told. A **stockbook card** is black with the stamps laid on it; an
+   * **album page** is light, with a black hawid mount glued to it and the stamp inside the mount,
+   * so the light and the dark run the other way round and alternate three deep. Guessed from the
+   * scan's own border when it is uploaded (`recogniseSheetKind`) and changeable afterwards, which
+   * re-cuts the batch rather than asking for the card again. Written to **both** sheets of a batch,
+   * as `label` and `batchDoneAt` are. Unconstrained here for the reason `side` is. */
+  kind           String   @default("stockbook")
+  storageBackend String   @default("filesystem")
+  /** Key **prefix**, exactly as `Photo.storageKey` is. */
+  storageKey     String
+  mime           String
+  /** The original's dimensions. Every box is stored in these coordinates — this is what the editor
+   * scales by and what `sharp.extract` is handed. */
+  width          Int
+  height         Int
+  /** The `view` derivative's dimensions; the editor's display scale is `viewWidth / width`. */
+  viewWidth      Int
+  viewHeight     Int
+  /** The retained original's size, counted in the collection's storage total: it is the largest
+   * object the app stores and it would be dishonest for it to be the invisible one. */
+  sizeBytes      Int
+  /** When the **last** tile of this batch left `unidentified` (#567) — consumed into a copy or
+   * discarded. From that moment nothing on the batch is left to work (a re-cut keeps every consumed
+   * tile, #2055), so the retained original has no remaining function. Nothing reads it yet; #578's retention sweep is
+   * what will, on the closed-offer photos' TTL-after-a-terminal-state pattern (#512). Written now
+   * because deriving it from the tiles afterwards is fragile and adding the column later is a
+   * migration. Cleared again if a tile ever returns to `unidentified`. */
+  batchDoneAt    DateTime?
+  /** When the retention sweep deleted this sheet's bytes (#578), or null while they are still
+   * there. **The row survives the purge**: a re-cut then refuses with *the scan has been deleted*
+   * and the batch still lists what it held, rather than a missing file surfacing as a read error —
+   * which is the worst way for a collector to learn about it. `sizeBytes` goes to 0 at the same
+   * moment, so the collection's storage total (#144) drops without any reader having to know this
+   * column exists. */
+  purgedAt       DateTime?
+  /** What the card was scanned with (#1443), chosen at upload and prefilled with the collection's
+   * default. Null on a sheet uploaded before profiles existed, which measures with the default —
+   * exactly what it measured with before, when the default was a bare dpi. */
+  scanningProfileId String?
+  /** How a **back** sheet's backs were made (#1555) — `in_place` (each stamp turned over where it
+   * lies, so a back sits where its front did), `card_left_right` or `card_top_bottom` (the whole
+   * card turned over, so the positions are mirrored across one of its axes). Asked when the back is
+   * added and changeable afterwards, which pairs the backs again. Meaningless on a front sheet,
+   * which keeps the default. Unconstrained here for the reason `side` is; `back-turnover.ts` is the
+   * vocabulary. */
+  turnover       String   @default("in_place")
+  /** Whether this sheet is waiting to be cut again **around the copies a re-cut kept** (#2055). A
+   * re-cut on a card some of whose tiles became copies keeps those tiles, and their boxes stay on
+   * this sheet, so tiles still name it — this is what says the rest of it is uncut all the same.
+   * Set by the re-cut on the batch's sheets, cleared by this sheet's next commit. While it stands the
+   * batch is not finished with, so the retention sweep cannot take the scan being cut. */
+  recutPending   Boolean  @default(false)
+  /** Cut from its detected boxes with no editor (#2164), and not looked at since: the card shows
+   * *Cut not reviewed* while either sheet carries it. Cleared by this sheet's next commit by hand, by
+   * a re-cut of the batch, and by *The cut is fine*. */
+  cutUnreviewed  Boolean  @default(false)
+  /** The scan's perceptual hash (#3273): a 64-bit dHash of its `view` derivative, stored signed
+   * because PostgreSQL's `bigint` is (`perceptual-hash.ts`). What a scan added later is compared
+   * with, so a card uploaded a second time is noticed before it becomes a second batch of the same
+   * tiles. Null on a sheet the backfill could not read (its bytes were swept). */
+  dhash          BigInt?
+  createdAt      DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  purchase   Purchase   @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  scanningProfile ScanningProfile? @relation(fields: [scanningProfileId], references: [id], onDelete: NoAction)
+  frontTiles ScanTile[] @relation("ScanTileFrontSheet")
+  backTiles  ScanTile[] @relation("ScanTileBackSheet")
+  /** Every picture cut from this sheet (#1915), on a tile or on the copy it became. */
+  photos     Photo[]
+  /** The background preparation that made this sheet (#1567), while its row is kept. */
+  upload     ScanUpload? @relation("ScanUploadSheet")
+  /** Scans held because they look like this one (#3273), waiting for *Upload anyway* or *Discard*. */
+  lookalikeUploads ScanUpload[] @relation("ScanUploadDuplicateOf")
+
+  // A purchase's batches are unique by side here; the **purchase-less** ones cannot be, Postgres
+  // treating nulls as distinct, so the migration adds a partial unique index on
+  // `(collectionId, batchNo, side) WHERE "purchaseId" IS NULL` that Prisma has no syntax for. Both
+  // are enforced in the database; neither is used as a `findUnique` key any more (#725).
+  @@unique([purchaseId, batchNo, side])
+  @@index([collectionId])
+  @@index([collectionId, batchNo])
+  @@index([collectionId, dhash])
+  @@index([purchaseId])
+  @@index([scanningProfileId])
+  @@map("scan_sheet")
+}
+
+// One region of one cut (#566, ADR-0033) — an image of something not yet identified, sitting on a
+// purchase until #567 turns it into a copy on one of its lots or records that it became nothing.
+//
+// Why this is not an `Item`: `Item.stampId` is NOT NULL and stays that way. Every read in the app
+// assumes a copy points at a stamp, and lot closing decides it — the pool is split across copies by
+// primary-catalog price, before the parcel arrives, so a stamp-less stub copy would have no weight
+// in that split. As its own entity a tile is simply not in the split, and the lot header warns
+// "N tiles unidentified" the way the existing "N to sort" warning does.
+//
+// The boxes are retained though nothing needs them to *serve* a tile: they are what lets a re-cut
+// reopen the editor on the previous cut rather than an empty canvas.
+model ScanTile {
+  id           String   @id @default(cuid())
+  /** The collection (#725), mirroring `ScanSheet`: every read scopes by this. */
+  collectionId String
+  /** The **purchase** (#586), never null since #1326. A tile is an unidentified image, and which
+   * lot it belongs to is exactly the question identification answers — `itemId` below is where that
+   * answer lands, via the copy's own lot. A tile consumed on Card scans before #1326 points at a copy
+   * on no lot: those copies were left as they were when their tiles moved to an opening balance. */
+  purchaseId   String
+  batchNo      Int
+  /** Reading order within the batch: rows by top edge within a tolerance taken from the median box
+   * height, each row left to right. Assigned at commit and stable afterwards. */
+  position     Int
+  /** unidentified | consumed | discarded (#567) | parked (#597). `consumed` means the tile became a
+   * copy and handed it these very images; `discarded` means it became nothing and keeps them;
+   * `parked` is still to be identified, set aside because the answer is not at the desk. */
+  state        String   @default("unidentified")
+  /** The copy a `consumed` tile became (#567) — created from it, or an already-identified copy on
+   * the lot that needed photographs rather than identification. `SetNull` rather than cascade: a
+   * deleted copy must not take the record of the tile with it, and the tile stays `consumed`
+   * because its images left with the copy and there is nothing to go back to. */
+  itemId       String?
+  /** Where the front came from. Null on a **back-only** tile: an unmatched back box becomes a tile
+   * of its own so it can be dragged onto a front tile, which is the manual pairing path. */
+  frontSheetId String?
+  frontX       Int?
+  frontY       Int?
+  frontW       Int?
+  frontH       Int?
+  backSheetId  String?
+  backX        Int?
+  backY        Int?
+  backW        Int?
+  backH        Int?
+  /** How far each side is turned to stand the right way up (#1006) — degrees clockwise, one of
+   * 0/90/180/270 (`QuarterTurn`). A property of the tile rather than a rewrite of the sheet,
+   * because the box above addresses the **sheet**: the side's crop is cut already turned, and the
+   * viewer maps its turned picture back onto the box. Per side, since a piece turned over in place
+   * lies the other way round on its back. */
+  frontTurn    Int      @default(0)
+  backTurn     Int      @default(0)
+  /** Whether the back was put on this tile **by hand** (#1555) — dragged onto it, rather than
+   * paired by position when the back was cut. Changing how a card's backs were made pairs its backs
+   * again, and a pair the collector made is kept through that. False on a tile with no back. */
+  backPairedByHand Boolean @default(false)
+  /** The tile's condition and certificate, **marked before it is identified** (#1550) — on the strip
+   * or on the box in the cut editor, with the card still in hand, because the scan alone often
+   * cannot tell MNH from MNG. Either half may be absent. A mark only seeds the identification
+   * dialogs: the copy takes what the dialog confirms, and once the tile is identified its mark has no
+   * further effect. `markedAt` is when it last changed, which decides between a front's and a back's
+   * different marks when they are paired — the mark given last wins (`tile-marks.ts`). */
+  markConditionId         String?
+  markCertificateStatusId String?
+  markedAt                DateTime?
+  /** Why a tile was discarded (#567) — junk, damaged beyond interest, unidentifiable. For a
+   * stockbook bought sight-unseen this is the only record of what was actually inside. */
+  note         String?
+  /** The perceptual hash of the tile's front crop as it stands (#3273) — 64-bit dHash, stored
+   * signed (`perceptual-hash.ts`), written at the cut and again when the front is turned. Tiles of
+   * one card whose hashes are close are drawn with *looks like tile N*; nothing is grouped or
+   * identified by it. Null on a back-only tile, and on one the backfill could not read. */
+  frontDhash   BigInt?
+  createdAt    DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  purchase   Purchase   @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  item       Item?      @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  /** `Restrict`: a sheet cannot be deleted out from under the tiles cut from it. */
+  frontSheet ScanSheet? @relation("ScanTileFrontSheet", fields: [frontSheetId], references: [id], onDelete: Restrict)
+  backSheet  ScanSheet? @relation("ScanTileBackSheet", fields: [backSheetId], references: [id], onDelete: Restrict)
+  /** `SetNull`: a dictionary entry deleted takes the mark with it and nothing else (#1550). */
+  markCondition         StampCondition?    @relation(fields: [markConditionId], references: [id], onDelete: SetNull)
+  markCertificateStatus CertificateStatus? @relation(fields: [markCertificateStatusId], references: [id], onDelete: SetNull)
+  /** The tile's front/back crops, as `Photo` rows under the fourth owner. */
+  photos     Photo[]
+  /** The shortlist a parked tile carries (#607): what this piece could be, kept so the return
+   * sitting does not repeat the narrowing that discovered the picture cannot settle it. */
+  candidates ScanTileCandidate[]
+  /** What reading this tile with AI cost (#3180), kept when the tile goes. */
+  aiUsage    AiUsage[]
+  /** The tile's AI read (#3181), and the stamps the collector ruled out for it. */
+  aiSuggestion ScanTileSuggestion?
+  aiBatchReads AiBatchRead[]
+  ruledOut     ScanTileRuledOut[]
+  /** The faults marked on the tile before it is identified (#1558) — the third part of the mark
+   * above, and seeding the identification dialogs the same way. */
+  markFaults ScanTileFault[]
+  /** The tags marked on the tile before it is identified (#1599) — the mark's fourth part, seeding
+   * the identification dialogs as the faults do. */
+  markTags   ScanTileTag[]
+
+  // The "a tile has at least one side" CHECK is declared in the migration SQL — Prisma cannot
+  // express check constraints.
+  @@index([collectionId])
+  @@index([collectionId, batchNo])
+  @@index([collectionId, state])
+  @@index([purchaseId])
+  @@index([purchaseId, batchNo])
+  @@index([purchaseId, state])
+  @@index([itemId])
+  @@index([markConditionId])
+  @@index([markCertificateStatusId])
+  @@map("scan_tile")
+}
+
+// A fault marked on a tile before it is identified (#1558), beside its marked condition and
+// certificate (#1550): the piece is in hand straight after scanning, and that is when a crease or a
+// thinned gum is seen. Like the rest of the mark it only seeds the identification dialogs.
+//
+// Cascade at both ends. A mark is not a statement anybody is owed, unlike a copy's fault, so a fault
+// deleted from the dictionary simply takes its marks with it — the `SetNull` the condition and
+// certificate halves have, for a link row.
+model ScanTileFault {
+  tileId  String
+  faultId String
+
+  tile  ScanTile @relation(fields: [tileId], references: [id], onDelete: Cascade)
+  fault Fault    @relation(fields: [faultId], references: [id], onDelete: Cascade)
+
+  @@id([tileId, faultId])
+  @@index([faultId])
+  @@map("scan_tile_fault")
+}
+
+// A tag marked on a tile before it is identified (#1599), beside its marked condition, certificate
+// and faults: *to check*, *for expertising*, *from the box grandfather left* are often known with the
+// card in hand. Like the rest of the mark it only seeds the identification dialogs.
+//
+// Cascade at both ends, as `ScanTileFault`: a mark is owed to nobody, so a tag deleted from the
+// dictionary takes its marks with it.
+model ScanTileTag {
+  tileId String
+  tagId  String
+
+  tile ScanTile @relation(fields: [tileId], references: [id], onDelete: Cascade)
+  tag  Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([tileId, tagId])
+  @@index([tagId])
+  @@map("scan_tile_tag")
+}
+
+// What a parked tile **could be** (#607) — the narrowing that discovering "this cannot be
+// identified from its picture" already required.
+//
+// Knowing that a watermark or a shade decides a piece means having worked out which stamps it could
+// be, and #597 kept the note and threw that away. A row here is one of those possibilities;
+// returning to the tile offers them as one-press identifications.
+//
+// **Nothing survives the identification.** What the copy became is the record, and refinement
+// history (#101/#130) is where a later change of mind is written — a shortlist standing beside it
+// would be a second, staler account of the same question. So these rows are deleted when the tile is
+// consumed, and when it is put back in the queue with its note (the doubt is spent either way). A
+// discard keeps them for the reason it keeps the note: for a sight-unseen stockbook the tile is the
+// only record of what the parcel held.
+//
+// No `position`: a shortlist of two or three has no order worth storing, and the surfaces read it in
+// the order it was built.
+model ScanTileCandidate {
+  tileId    String
+  stampId   String
+  createdAt DateTime @default(now())
+  /** Who put it on the list (#3181): `manual` (the collector, or the assistant through the agent
+   * API, as before) or `ai` (the in-app AI suggestion). Only `ai` rows are replaced by a new read. */
+  source     String  @default("manual")
+  /** The AI's order, best first; null on a row the collector added. */
+  rank       Int?
+  /** The AI's word for how sure it is: `most_likely`, `possible` or `less_likely`. */
+  likelihood String?
+  /** The AI's one line on what it saw. */
+  reason     String?
+
+  tile  ScanTile @relation(fields: [tileId], references: [id], onDelete: Cascade)
+  /** `Cascade`: a stamp that has been deleted is no longer one of the possibilities, and a
+   * shortlist is a working note rather than a record anything is owed to. */
+  stamp Stamp    @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  // The pair **is** the row: one stamp is on a tile's shortlist or it is not, so the composite key
+  // is also the "no duplicates" rule and there is nothing for a write to have to check.
+  @@id([tileId, stampId])
+  @@index([stampId])
+  @@map("scan_tile_candidate")
+}
+
+// A stamp the collector ruled out for a tile (#3181): taken off its shortlist with ✕. A new AI read
+// never suggests it again for this tile; adding it back by hand lifts it.
+model ScanTileRuledOut {
+  tileId    String
+  stampId   String
+  createdAt DateTime @default(now())
+
+  tile  ScanTile @relation(fields: [tileId], references: [id], onDelete: Cascade)
+  stamp Stamp    @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([tileId, stampId])
+  @@index([stampId])
+  @@map("scan_tile_ruled_out")
+}
+
+// A card scan arriving in **parts** (#590) — the row that holds an upload together between the
+// request that opens it and the one that finalizes it.
+//
+// A 1200 dpi card is 100–200 MB and no ordinary deployment can carry that in one request body:
+// nginx defaults `client_max_body_size` to 1 MB and Cloudflare caps at 100 MB, so the app's own
+// 200 MB `MAX_UPLOAD_BYTES` was asking the operator's proxy for something it refuses. Chunking
+// removes the requirement rather than restating it at a higher number.
+//
+// The parts do **not** go to the storage backend. They live on local disk under
+// `STAMPORAMA_DATA_DIR/scan-uploads/<id>/`, whatever `STAMPORAMA_STORAGE_BACKEND` says: a chunk is
+// written once, read once and deleted, so sending it to a bucket would mean 200 MB going up as
+// parts and coming straight back down to be assembled seconds later. Only the assembled sheet is
+// handed to the storage interface. This is not a cache of a remote object (#591) — a chunk was
+// never remote.
+//
+// The row is what makes an abandoned upload findable: a directory says what is on disk but not
+// whose it is or when it last moved, and a sweep trusting a listing would be one race away from
+// deleting an upload mid-flight. It is staging in the same sense a `PhotoUpload` is, and is swept
+// on the same TTL by the same pass.
+//
+// Since #1567 it is also the **queue** the scan is prepared from: finalize marks it `queued` and an
+// in-process worker prepares one scan at a time (ADR-0018), because preparing a large card inside
+// the finalize request outlived the proxy's timeout. A queued or preparing row is never swept.
+model ScanUpload {
+  id             String   @id @default(cuid())
+  /** The collection every chunk request is checked against, carried directly (#725). */
+  collectionId   String
+  /** The intake document the finished scan belongs to. */
+  purchaseId     String
+  /** Everything the finalize step will hand `uploadSheet`, captured at open time: a chunk request
+   * carries bytes and an index and nothing else. */
+  side           String
+  batchNo        Int?
+  label          String?
+  /** The profile chosen at the open (#1443), handed to the sheet at finalize. `SetNull`: an upload is
+   * staging, and an abandoned one must not stop a profile being deleted — the sheet then takes the
+   * default. */
+  scanningProfileId String?
+  /** How a back's backs were made (#1555), chosen beside the button and carried to the sheet at
+   * finalize. Null on a front, and on a back sent without one, which takes the collection's last. */
+  turnover       String?
+  /** Cut from its detected boxes as soon as it is ready, with no editor (#2164) — the collection's
+   * switch as it stood when the scan was added. */
+  commitDetectedCut Boolean @default(false)
+  mime           String
+  /** The size the client declared, checked against `MAX_UPLOAD_BYTES` before a byte is sent — a
+   * scan too large is refused at the open rather than after 200 MB have crossed the wire. */
+  totalBytes     Int
+  /** The chunk size this upload was opened at. Held per upload rather than read from the
+   * environment at finalize time, so a restart mid-upload cannot change the arithmetic under an
+   * upload already in flight. */
+  chunkBytes     Int
+  /** How many parts have been stored. Also the index of the **next** part expected: chunks arrive
+   * in order, so this is both the progress the client is acknowledged with and the count the
+   * sweep addresses the parts by. */
+  receivedChunks Int      @default(0)
+  receivedBytes  Int      @default(0)
+  createdAt      DateTime @default(now())
+  /** Bumped by every accepted chunk, so the sweep measures an upload's age from the last sign of
+   * life rather than from when it was opened — a 200 MB card over a slow line can legitimately
+   * take longer than the TTL to send. */
+  updatedAt      DateTime @updatedAt
+  /** Where the scan is once its bytes are in (#1567): uploading → queued → preparing → done |
+   * failed — or uploading → interrupted when the page sending it closed first (#1568), a report
+   * with no bytes kept until the collector dismisses it. Preparing — assembling the parts, the ~140 Mpx decode and the `view` — runs in the
+   * background, one scan at a time, because a large card outlived the proxy's timeout when it ran
+   * inside the request that finished the upload. The row is the queue and the state the page reads.
+   * Unconstrained in the DB, like `Offer.state`. */
+  status         String   @default("uploading")
+  /** Why a preparation failed, in words for the card. Null unless `failed`. */
+  error          String?
+  /** When the scan joined the queue — the queue's order. A retry takes a new place at the back. */
+  queuedAt       DateTime?
+  /** The sheet a finished preparation made: how a page still open finds the card to cut. */
+  sheetId        String?  @unique
+  /** A back uploaded together with its front (#2163): the front's upload, whose card it joins. The
+   * front's batch number exists only once the front is prepared, so it is written onto `batchNo` in
+   * that transaction, and the worker leaves the back queued while the front is still on its way.
+   * `SetNull`: a front discarded first leaves the back with no card, which its preparation says. */
+  frontUploadId  String?
+  /** The sheet a held scan looks like (#3273), while `status` is `duplicate`: the card names where
+   * that scan went (order, batch, date) and offers *Upload anyway*. `SetNull`: a batch deleted
+   * meanwhile leaves a scan that no longer looks like anything, which *Upload anyway* still takes. */
+  duplicateOfSheetId String?
+  /** *Upload anyway* was pressed (#3273): the preparation does not compare this scan again. */
+  allowDuplicate Boolean  @default(false)
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  purchase   Purchase   @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  scanningProfile ScanningProfile? @relation(fields: [scanningProfileId], references: [id], onDelete: SetNull)
+  sheet      ScanSheet? @relation("ScanUploadSheet", fields: [sheetId], references: [id], onDelete: Cascade)
+  duplicateOf ScanSheet? @relation("ScanUploadDuplicateOf", fields: [duplicateOfSheetId], references: [id], onDelete: SetNull)
+  frontUpload ScanUpload?  @relation("ScanUploadBacks", fields: [frontUploadId], references: [id], onDelete: SetNull)
+  backUploads ScanUpload[] @relation("ScanUploadBacks")
+
+  @@index([collectionId])
+  @@index([purchaseId])
+  @@index([updatedAt])
+  @@index([status, queuedAt])
+  @@index([frontUploadId])
+  @@index([duplicateOfSheetId])
+  @@map("scan_upload")
+}
+
+// Non-inventory line of a purchase (ADR-0009 §1), e.g. a magnifier bought alongside
+// the stamps: a label and a price, with no lifecycle and no items. It absorbs its
+// fair share of the shared cost so it does not inflate the stamps. Separate table
+// from `PurchaseLot` on purpose (ADR-0009 §1). Cascade-deleted with its purchase.
+model PurchaseExpense {
+  id         String  @id @default(cuid())
+  purchaseId String
+  label      String
+  // Line price in the purchase's transaction currency.
+  price      Decimal @db.Decimal(10, 2)
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  // The won *not stamps* auction lot this expense was settled from, when it came from one (#1624).
+  auctionLot AuctionLot?
+
+  @@index([purchaseId])
+  @@map("purchase_expense")
+}
+
+// A packing supply (#1897, ADR-0068) — *C6 envelope*, *bubble envelope 15×21*, *transport card A6*:
+// what goes into a parcel besides the stamps. A named dictionary entry per collection with nothing
+// else to set; its **price is never typed** — it comes from the purchase-order lines it was bought
+// on (`PurchaseSupplyLine`), each of which is a batch in its stock, costed FIFO.
+model PackingSupply {
+  id           String   @id @default(cuid())
+  collectionId String
+  name         String
+  createdAt    DateTime @default(now())
+
+  collection Collection           @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  lines      PurchaseSupplyLine[]
+  // What sales packed with it (#1898).
+  saleLines  SaleSupplyLine[]
+  // The carrier services that usually use it (#1899, moved there by #1909).
+  serviceDefaults CarrierServiceSupply[]
+  // What was taken out of stock without a sale (#1900).
+  ownUses    SupplyOwnUse[]
+
+  // The name is the pick-list, as it is for carriers.
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("packing_supply")
+}
+
+// A packing supply bought on a purchase order, or brought in by an opening balance (#1897,
+// ADR-0068) — and **a batch in that supply's stock**. A line of its own beside the order's lots and
+// expenses (ADR-0009 §1): it holds no copies, so it is not a lot, and it is stock, so it is not an
+// expense. Like both it absorbs its share of the order's shipping by price (ADR-0009 §3.1), and the
+// batch's unit cost is *(price + that share) ÷ quantity*, derived rather than stored: it moves while
+// the order's shipping is still being restated, exactly as an open lot's estimate does.
+//
+// On an opening balance `price` is the batch's opening value, and it is required there too — the
+// collector's call on 2026-10-14: a batch without a cost would leave every parcel packed from it
+// without one.
+//
+// `onDelete: NoAction` on the supply: a supply that was bought cannot be deleted (the app checks
+// first and says why), while a whole collection — cascading to its supplies and its purchases in one
+// statement — still deletes.
+model PurchaseSupplyLine {
+  id         String   @id @default(cuid())
+  purchaseId String
+  supplyId   String
+  // How many units the line bought: a box of 100 envelopes is 100. Always positive.
+  quantity   Int
+  // Line price in the purchase's transaction currency (>= 0); the opening value on an opening balance.
+  price      Decimal  @db.Decimal(10, 2)
+  createdAt  DateTime @default(now())
+
+  purchase Purchase      @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  supply   PackingSupply @relation(fields: [supplyId], references: [id], onDelete: NoAction)
+  // The units sales have taken from this batch (#1898).
+  uses     SaleSupplyUse[]
+  // The units taken from this batch without a sale (#1900).
+  ownUseTakes SupplyOwnUseTake[]
+
+  @@index([purchaseId])
+  @@index([supplyId])
+  @@map("purchase_supply_line")
+}
+
+// Units of a sale's supply line taken from one batch (#1898, ADR-0068 §7). Each costs its batch's
+// unit cost, derived as the batch's is — so the sale's figure settles when the purchase does — and
+// going back to stock means going back to **this** batch, at the cost it was taken at. Deleting the
+// line or the sale returns them (cascade); deleting the batch turns them into a shortfall, which the
+// app at once covers from the supply's other batches where it can.
+model SaleSupplyUse {
+  id       String @id @default(cuid())
+  lineId   String
+  batchId  String
+  // Units taken from the batch. Always positive.
+  quantity Int
+
+  line  SaleSupplyLine     @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  batch PurchaseSupplyLine @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([lineId, batchId])
+  @@index([batchId])
+  @@map("sale_supply_use")
+}
+
+// Packing supplies taken out of stock **without a sale** (#1900, ADR-0068 §9) — transport cards the
+// collector keeps stamps in at home. A quantity, the day it was used and an optional note; its units
+// leave stock FIFO under the same rule as a sale's (`settleSupplyUses`), and its cost is charged to
+// no sale and no copy: the Supplies screen states it as a cost of its own, by period.
+//
+// Taking more than is on hand is refused when the use is written. A batch lowered or deleted later
+// can still leave it short, as it can a sale (the collector's call, 2026-10-14): it is then covered
+// from the supply's other batches, or by the next purchase.
+//
+// `onDelete: NoAction` on the supply, for `PurchaseSupplyLine`'s reason; the collection cascades.
+model SupplyOwnUse {
+  id           String   @id @default(cuid())
+  collectionId String
+  supplyId     String
+  // Units taken. Always positive.
+  quantity     Int
+  // The day the supplies were used: what "first" means beside the sales' dates.
+  usedAt       DateTime @db.Date
+  // What they were used for — *storage*. Optional.
+  note         String?
+  createdAt    DateTime @default(now())
+
+  collection Collection         @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  supply     PackingSupply      @relation(fields: [supplyId], references: [id], onDelete: NoAction)
+  takes      SupplyOwnUseTake[]
+
+  @@index([collectionId, usedAt])
+  @@index([supplyId])
+  @@map("supply_own_use")
+}
+
+// Units of an own use taken from one batch (#1900) — `SaleSupplyUse`'s twin. Its cost is the batch's
+// unit cost, derived on read; deleting the use returns the units to this batch (cascade).
+model SupplyOwnUseTake {
+  id       String @id @default(cuid())
+  useId    String
+  batchId  String
+  // Units taken from the batch. Always positive.
+  quantity Int
+
+  use   SupplyOwnUse       @relation(fields: [useId], references: [id], onDelete: Cascade)
+  batch PurchaseSupplyLine @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([useId, batchId])
+  @@index([batchId])
+  @@map("supply_own_use_take")
+}

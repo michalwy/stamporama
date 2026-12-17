@@ -1,0 +1,610 @@
+// Module `holdings` (src/lib/modules.ts, ADR-0092): copies (`Item`), conditions, locations, refs, replacements, copy lists.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+model StampCondition {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+  abbreviation String
+  /** The catalogue symbol (#1739) — `**`, `*`, `(*)` — behind `{conditionSymbol}`. Optional and
+   *  null until the collector sets it; the same in every language, so it has no translation. */
+  symbol       String?
+  sortOrder    Int
+  /** Chip colour (#728): one of `TAG_COLORS`, or null for the neutral chip. A palette key rather
+   *  than a hex — the theme decides what the hue is worth on each background. */
+  color        String?
+  /** A price column only (#2374): a condition the catalogues price — a cover's FP / FW / FM, Michel's
+   *  ⊠ EF / MeF / MiF — that no copy is ever in. On every price surface; in no picker that sets a
+   *  copy's, a line's or any other record's condition. Refused while anything uses it. */
+  priceOnly    Boolean @default(false)
+
+  collection    Collection          @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  catalogPrices StampCatalogPrice[]
+  unsettledPrices StampUnsettledPrice[]
+  items         Item[]
+  translations  StampConditionTranslation[]
+  formatFactors StampFormatFactor[]
+  auctionLotLines AuctionLotLine[]
+  priceObservations PriceObservation[]
+  /** Lot lines that may be in this condition, their condition not yet settled (#1623). */
+  auctionLotLinePossibilities AuctionLotLineCondition[]
+  colnectMapping ColnectConditionMapping?
+  platformCategoryLessons PlatformCategoryLesson[]
+  /** The condition priority presets that rank this condition (#3124). */
+  presetEntries  ConditionPresetEntry[]
+  /** The condition half of a hand-picked listing variant — the cheapest variant is a per-condition
+   *  answer, so overriding it is too. See {@link OfferListedVariant}. */
+  offerListedVariants OfferListedVariant[]
+  tradeLines        TradeLine[]
+  /** Sections that read this grade where their imported rows state none (#645). */
+  tradeSectionDefaults TradeSection[] @relation("TradeSectionDefaultCondition")
+  /** Tiles marked with this condition before they were identified (#1550). */
+  scanTileMarks        ScanTile[]
+  /** The roles of the valuation methods this condition plays (#2375). */
+  valuationMethodRoles ValuationMethodRole[]
+
+  @@index([collectionId])
+  @@map("stamp_condition")
+}
+
+// Per-language `name` / `abbreviation` for a condition (#294), behind the `{condition}` and
+// `{conditionAbbr}` title tokens. Same shape as `CollectionAreaTranslation` (#293): the parent's
+// own columns stay the default-language values, a row here overrides them for one language, and
+// each field falls back **independently** — a language may translate the name but keep the
+// abbreviation (`MNH` is often left as-is).
+model StampConditionTranslation {
+  stampConditionId String
+  language         String
+  name             String?
+  abbreviation     String?
+
+  stampCondition StampCondition @relation(fields: [stampConditionId], references: [id], onDelete: Cascade)
+
+  @@id([stampConditionId, language])
+  @@map("stamp_condition_translation")
+}
+
+/// A blank ref-card format (#569) — the paper stationery the ref-card sheet
+/// (`locations/ref-cards`) prints, named so a collection can keep several: a ref card is slipped
+/// into a transport card's pocket alongside the stamps, so its size is set by that pocket and its
+/// type size by how much of the card stays visible above them.
+///
+/// Read **live** at print time and never copied anywhere, which is the opposite of
+/// {@link CollageTemplate}'s seeding (#308) and deliberately so: nothing about a printed sheet is
+/// recorded, so an edit has no past act to change retroactively. Hence no in-use check, no
+/// `templateId` on anything, and no snapshot.
+model RefCardTemplate {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+  // Millimetres throughout — the whole purpose is matching a physical card, and one print unit is
+  // worth more here than the convenience of `rem`. Fractional: index-card stock is sold at sizes
+  // like 62.5 mm, and rounding a card to the millimetre is what makes it not fit.
+  cardWidthMm  Float
+  cardHeightMm Float
+  // Type size of the ref, and how far down the card it sits. The ref is printed at the top rather
+  // than centred because the rest of the card is hidden inside the pocket.
+  fontSizeMm   Float
+  paddingTopMm Float
+  createdAt    DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  // The sheet's picker names them, so two formats called "Postcard" is a dictionary nobody can
+  // read — the rule of #533, reported as its own error rather than as a failed save.
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("ref_card_template")
+}
+
+// How refs are numbered inside a stockbook (#2928): `PREFIX-PAGE-STRIP`, e.g. `K1-3-5` for page 3,
+// strip 5. A collection-level, named dictionary ("Klaser, 16 kart") so a stockbook is described once
+// and picked by every location of that make; each location keeps its own prefix. A location with no
+// scheme numbers its refs with the plain running counter (`A1`, `A2`, …), which has no settings and so
+// no row. **Referenced, not seeded**: editing a scheme changes what every location using it suggests
+// next — the owner's decision — and nothing already written, since refs live on the copies.
+model RefScheme {
+  id             String   @id @default(cuid())
+  collectionId   String
+  name           String
+  // One number for the whole stockbook (owner, 2026-12-09): a page with a different count is filed
+  // into a location of its own.
+  stripsPerPage  Int
+  // Optional limit in **cards**; a card has two pages, so the last page is `2 × cardCount`. Null is
+  // no limit.
+  cardCount      Int?
+  createdAt      DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  // A scheme in use is not deleted (the domain layer refuses and names the locations); Restrict is
+  // the backstop.
+  locations  Location[]
+
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("ref_scheme")
+}
+
+model Item {
+  id                  String   @id @default(cuid())
+  collectionId        String
+  // Human-readable internal identifier (#268): a per-collection sequence starting at 1,
+  // assigned on creation from `Collection.nextItemNo` and never editable afterwards. It is
+  // what a collector writes on the physical piece, so it must stay stable and must not be
+  // reused — deleting a copy retires its number.
+  itemNo              Int
+  // The leading stamp, and since ADR-0044 a **denormalised pointer** rather than an assertion:
+  // it always equals the first entry of `stamps` (`sortOrder` 0). It is kept — and not made
+  // nullable — because 171 files under `src/` read it, but a copy whose `stampCount` is above 1 is
+  // a copy of *none* of its stamps, this one included (ADR-0044 §3). Derived: written only by
+  // `src/lib/item-stamps.ts`.
+  stampId             String
+  // The summed `quantity` of `stamps`, materialised (ADR-0044 §4) so that every "held copies"
+  // predicate stays a flat `where` beside `disposedAt: null` rather than a join — three queries
+  // answering "how much of this do I have" must not be able to disagree. It counts **described
+  // components, not sheets of paper**: a block of four on a cover is one component of quantity 1
+  // with the entry's `formatId` set, never four. Derived: written only by `src/lib/item-stamps.ts`.
+  stampCount          Int      @default(1)
+  // Null exactly when the copy is a **piece** (#2383, ADR-0079): it carries several stamps, or one on
+  // a format with a kind. A loose stamp always has one. Kept in step by `item-condition.ts`.
+  conditionId         String?
+  certificateStatusId String?
+  // The certificate's details (#3270), all optional: who signed it, its number, its date and its
+  // verdict — `genuine`, `with_remarks` or `forgery` (a CHECK in the migration). Typed in the copy
+  // form or accepted from an AI read of the certificate; the certificate file itself is not kept.
+  certificateExpert   String?
+  certificateNumber   String?
+  certificateDate     DateTime? @db.Date
+  certificateVerdict  String?
+  // Physical format of this copy; null = single. A multiple is one copy in one format — it is
+  // never stored as, or counted as, N single copies (see `StampFormat`).
+  formatId            String?
+  inCollection        Boolean  @default(true)
+  forSale             Boolean  @default(false)
+  forTrade            Boolean  @default(false)
+  // Acquisition link (ADR-0009). A purchase is one channel among several; `lotId` is a
+  // nullable FK to a `PurchaseLot` (`onDelete: Restrict`). Supplier/date/price now live
+  // on `Purchase`/`PurchaseLot`, superseding the flat cost fields from ADR-0007.
+  lotId               String?
+  // Physical delivery axis (ADR-0009 §5), orthogonal to `inCollection`/`forSale`/`forTrade`.
+  // One of: ordered | in_transit | delivered | not_delivered | damaged. Defaults `delivered`
+  // — a manually added copy is in hand; purchase intake sets `ordered` explicitly (and leaves
+  // the copy out of the collection until it arrives).
+  deliveryState       String   @default("delivered")
+  // Disposal axis (#394), orthogonal to disposition and delivery: the copy left the collector's
+  // hands *after* it arrived — lost, damaged in storage, discarded. The involuntary counterpart to
+  // a sale. `disposedAt` doubles as flag and timestamp (null = still held), so every filter stays a
+  // plain `where`; `disposalReason` is one of lost | damaged | other, and `disposalNote` is
+  // required when the reason is `other`. The lot allocation is never touched — unlike
+  // `not_delivered`, the cost really was incurred, so `costBasis`/`lotId`/`itemNo` all stay.
+  disposedAt          DateTime?
+  disposalReason      String?
+  disposalNote        String?
+  // Base-currency cost-basis snapshot (ADR-0009 §2/§3). Null = pending (lot still open,
+  // or the copy entered via a channel that has not written a cost yet).
+  costBasis           Decimal? @db.Decimal(10, 2)
+  // The value the collector recorded on a multi-stamp copy before #2359 computed it (#747). **Read by
+  // nothing but the boot conversion** (`piece-value-conversion.ts`), which moves each onto an amount
+  // modifier and clears it; a later migration drops both columns.
+  explicitValue         Decimal? @db.Decimal(10, 2)
+  explicitValueCurrency String?
+  // How much this copy's faults take off its value (#1560): a whole percentage, 1–100 (CHECK
+  // `item_fault_reduction_percent_range`), null for none. Typed on the copy rather than stored per
+  // fault, and allowed without listed faults. Lowers every value of the copy — catalogue or recorded
+  // value and market value — through `applyFaultReduction`; the stamp's catalogue prices are untouched.
+  faultReductionPercent Int?
+  // A modifier on this copy's catalogue value (#2357): value × (1 + percent / 100) + amount, never
+  // below zero, applied before the fault reduction through `applyValueModifier`. The percentage is a
+  // whole number ≥ −100 and ≠ 0, the amount ≠ 0 and in the currency of the figure it adjusts; the note
+  // says why and exists only beside one of them (CHECKs `item_value_modifier_*`). Null is none.
+  valueModifierPercent  Int?
+  valueModifierAmount   Decimal? @db.Decimal(10, 2)
+  valueModifierNote     String?
+  // How this piece was franked and posted (#2359; ADR-0076): `rate_correct` (the default),
+  // `philatelic_posted` or `not_posted` (CHECK). Read only when the copy is a piece on a cover.
+  franking              String   @default("rate_correct")
+  // This copy's own valuation method (#2359), winning over its area's; null follows the area.
+  valuationMethod       String?
+  // How many variant trees this copy's **candidate set** spans (#1651, ADR-0065): 0 for an ordinary
+  // copy, 1 when every candidate climbs variant edges to one root, 2+ when they do not. A copy whose
+  // candidates lie in several trees counts towards no completeness, and this column keeps that a flat
+  // `where` (`NOT_ACROSS_TREES`). Derived: written only by `src/lib/item-candidates.ts`.
+  candidateTrees      Int      @default(0)
+  // The copy is the **main type** of its leading stamp (#2873), not an unsettled variant of it. Read
+  // only while that stamp is an umbrella that can also be the main type (`Stamp.canBeMainType`);
+  // otherwise ignored. Copies that existed when the option was turned on keep false — unsettled, as
+  // before (the owner, 2026-12-07); a copy filed under such an umbrella afterwards starts true. Written
+  // with the leading entry by `src/lib/item-stamps.ts`.
+  asMainType          Boolean  @default(false)
+  // *Keep this one* (#3124; ADR-0087 §9): the collector's word that this copy stays as it is. In
+  // every collecting goal it reads *fine* — no replacement is proposed against it and it is not on
+  // the *To certify* list — whatever its condition tier or certificate. The only exception to a
+  // goal's rules, set and cleared by hand (`collecting-goals.ts`), never derived.
+  keepThisOne         Boolean  @default(false)
+  notes               String?
+  // Physical storage: at most one assignable `Location` per copy, plus an optional
+  // free-text identifier within that location (e.g. a page/pocket ref like `A234`),
+  // not unique. `onDelete: Restrict` guards against orphaning a stored copy (#56).
+  locationId          String?
+  locationRef         String?
+  createdAt           DateTime @default(now())
+  // The *to review* marker (#2551), exactly as on `AuctionLot` (#1626): set when the agent API adds
+  // this copy to a purchase lot or corrects it there, cleared only by the collector's *Confirm* on
+  // the purchase's screen. `apiReviewAt` null is no marker; `apiReviewCreated` says the API added the
+  // copy, `apiReviewFields` what it corrected (`copy-review.ts`). Editing in the app leaves all three.
+  apiReviewAt         DateTime?
+  apiReviewCreated    Boolean  @default(false)
+  apiReviewFields     String[] @default([])
+
+  collection        Collection           @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  stamp             Stamp                @relation("ItemStamp", fields: [stampId], references: [id], onDelete: Cascade)
+  condition         StampCondition?      @relation(fields: [conditionId], references: [id], onDelete: Restrict)
+  certificateStatus CertificateStatus?   @relation(fields: [certificateStatusId], references: [id], onDelete: Restrict)
+  format            StampFormat?         @relation(fields: [formatId], references: [id], onDelete: Restrict)
+  lot               PurchaseLot?         @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  location          Location?            @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  variantHistory    ItemVariantHistory[]
+  /** Where this copy has been (#2277), one entry per change of its location or ref. See
+   *  {@link ItemLocationMove}. */
+  locationMoves     ItemLocationMove[]
+  /** Every stamp this copy carries, the leading one included (ADR-0044 §2). See {@link ItemStamp}. */
+  stamps            ItemStamp[]
+  /** The stamps this copy **might be** — one of them, not known which (#1651, ADR-0065). Empty for an
+   *  ordinary copy, two or more otherwise. See {@link ItemCandidate}. */
+  candidates        ItemCandidate[]
+  photos            Photo[]
+  // Sales module (ADR-0013). A copy is packaged into offer sets (N:M — the same copy can be
+  // listed on several platforms at once) and, once sold, is recorded on exactly one `SaleLine`
+  // via the `sale_line_item` join (the DB-level no-double-sale guard is the unique on `itemId`).
+  offerSetMemberships OfferSetItem[]
+  saleLineItems       SaleLineItem[]
+  /** Manual offer attachments (#313) whose label tokens resolve from this copy. */
+  offerPhotoAttachments OfferPhotoAttachment[]
+  offerPhotoAttachmentTiles OfferPhotoAttachmentTile[]
+  /** Platforms this copy is deliberately never listed on (#506). */
+  platformExclusions ItemPlatformExclusion[]
+  /** The trades this copy has been taken out of the candidate pool of (#657). See
+   *  {@link TradeCopyBlock}. */
+  tradeCopyBlocks    TradeCopyBlock[]  @relation("TradeCopyBlockItem")
+  /** Scan tiles this copy was identified from (#567). Normally none or one; several when two
+   * tiles of the same piece — a front card and a back card cut as separate batches — were both
+   * assigned to it. */
+  scanTiles ScanTile[]
+  /** Give-side trade lines naming this copy (#646). `onDelete: Restrict` — a copy promised to a
+   * partner must not vanish from under the agreement. */
+  tradeLines TradeLine[] @relation("TradeLineItem")
+  /** Give-side trade lines the partner has **suggested** this copy against (#658). Advisory: it is
+   * not a promise, so unlike the line above it guards nothing — `onDelete: SetNull` takes the
+   * suggestion out and leaves the line naming the copy it always named. */
+  proposedTradeLines TradeLine[] @relation("TradeLineProposedItem")
+  /** The collector's own labels on this copy (#1181). See {@link ItemTag}: nothing is inherited
+   *  from the stamp this copy is linked to, or from that stamp's issue. */
+  tags ItemTag[]
+  /** What is wrong with this piece (#1557) — a thinned gum, a missing tooth, a crease. See
+   *  {@link ItemFault}. */
+  faults ItemFault[]
+  /** The replacement pairs this copy is the **new** copy of — *Replaces #M* (#1936, ADR-0070). */
+  replaces   ItemReplacement[] @relation("ItemReplacementNew")
+  /** The replacement pairs this copy is the **old** copy of — *Replaced by #N*. */
+  replacedBy ItemReplacement[] @relation("ItemReplacementOld")
+  /** Kept with every other copy of its stamp in the duplicate review (#1938) — see
+   *  {@link DuplicateKeepAll}. */
+  duplicateKeepAll DuplicateKeepAll?
+
+  @@unique([collectionId, itemNo])
+  @@index([collectionId])
+  @@index([stampId])
+  @@index([conditionId])
+  @@index([lotId])
+  @@index([locationId])
+  @@index([formatId])
+  // Every collection-scoped read narrows to the copies still held (#394/#396), so the flag is
+  // indexed together with the scope rather than on its own.
+  @@index([collectionId, disposedAt])
+  @@map("item")
+}
+
+// One stamp on one copy (ADR-0044, #744) — the join that lets a **multi-stamp copy** exist: an
+// indivisible carrier (a cover, a fragment, a card, an FDC) bearing several different catalogue
+// positions the catalogue never numbered as a whole.
+//
+// The carrier is still **one** `Item`, exactly as ADR-0020 §2 refuses to decompose a block of four
+// into four copies: `itemNo`, location, cost basis, photos, offers, sales and trades all describe
+// the thing that is sold, and splitting a cover into three copies would force every one of them to
+// answer "which of the three?".
+//
+// This table carries **every** stamp on the piece, the leading one included. `Item.stampId` is then
+// a denormalised pointer at the first entry, which is what makes "which pieces carry Mi 200" one
+// query instead of two that could come to disagree.
+//
+// `quantity` counts **described components, not sheets of paper** (ADR-0044 §4). A block of four on
+// the cover is one entry of quantity 1 whose `formatId` is `Blk4`; a cover bearing Mi 200 twice,
+// loose, is one entry of quantity 2. Reading the block as "four" would mean inventing a unit count
+// for formats, which ADR-0020 §2 exists to refuse.
+//
+// `formatId` describes **the component** — "a block of four, on this cover" — with null meaning
+// single, the ADR-0020 §3 idiom. `Item.formatId` keeps the meaning it has always had, *what this
+// physical thing is*, which for a carrier is the carrier type ("Cover", "FDC"), itself an ordinary
+// `StampFormat` row (ADR-0044 §5).
+//
+// `sortOrder` is the collector's order, not a ranking: the order the stamps sit on the piece is a
+// fact about it, and it drives what `{catalog}` enumerates (ADR-0044 §8). Deliberately **not**
+// unique per item — a reorder that shifted values along a unique index would collide transiently
+// (`platform.md`), and nothing needs the database to enforce a permutation.
+//
+// `onDelete`: **Cascade** from the copy — the entries describe it and have no life without it — and
+// **Restrict** from the format, the way `Item.formatId` already is. The stamp side is `Cascade`
+// rather than the `Restrict` ADR-0044 asked for, and the rule the ADR wanted is kept in
+// `deleteStamp` instead: PostgreSQL checks a RESTRICT before the cascades queued beside it have run,
+// so the constraint fired on every ordinary copy and made a collection undeletable. The migration
+// that introduces the table carries the measurement.
+//
+// Written **only** by `src/lib/item-stamps.ts`, which also derives `Item.stampId` and
+// `Item.stampCount` from these rows. No call site sets those two by hand, or the rule they carry
+// decays silently.
+model ItemStamp {
+  id        String  @id @default(cuid())
+  itemId    String
+  stampId   String
+  /** How many of this component the carrier bears. Never a count of the stamps in a multiple. */
+  quantity  Int     @default(1)
+  /** The component's own format; null = single. */
+  formatId  String?
+  sortOrder Int
+
+  item   Item         @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  stamp  Stamp        @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  format StampFormat? @relation(fields: [formatId], references: [id], onDelete: Restrict)
+
+  @@index([itemId])
+  @@index([stampId])
+  @@index([formatId])
+  // One carrier may hold the same stamp as a single *and* as a block — two entries — so the
+  // identity includes the format. The unique index over ("itemId", "stampId", "formatId") lives in
+  // the migration only: it needs `NULLS NOT DISTINCT`, which Prisma cannot express (ADR-0006 §3).
+  @@map("item_stamp")
+}
+
+// One stamp a copy **might be** (#1651, ADR-0065) — a copy identified as *123aI or 123bI*, or as
+// *Mi 85 or Mi 101* when the watermark that tells two issues apart cannot be read.
+//
+// "One of these", which is why it is not `ItemStamp` ("every one of these", ADR-0044): that table is
+// summed into `stampCount`, enumerated by `{catalog}` and searched as stamps the piece carries. A set
+// is offered on a single-stamp copy only, so such a copy keeps its one `ItemStamp` entry, and
+// `Item.stampId` stays a pointer: at the candidates' nearest common variant ancestor when they share
+// a variant tree — so the copy counts as an umbrella copy of it — and at the first candidate in
+// catalogue order when they do not, where `Item.candidateTrees` takes the copy out of every count.
+//
+// An ordinary copy has no rows. A set has at least two, never a candidate together with its own
+// descendant, and never every variant of one umbrella — that set is the umbrella, and is stored as
+// it (`canonicalCandidateSet`).
+//
+// Written only by `src/lib/item-candidates.ts`. Both FKs cascade; `deleteStamp` refuses a stamp still
+// named here, as it does one a piece still carries.
+model ItemCandidate {
+  itemId  String
+  stampId String
+
+  item  Item  @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  stamp Stamp @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, stampId])
+  @@index([stampId])
+  @@map("item_candidate")
+}
+
+// A copy the collector has decided is **never** to be listed on one platform (#506).
+//
+// The *not offered on X* worklist (#259) answers "what is for sale and still needs a listing there",
+// and its weakness is that a copy deliberately kept off a marketplace answers it truthfully for
+// ever: a thousand such copies bury the one that arrived yesterday. This row is the collector saying
+// "stop asking about this one, here" — a decision, not a fact about the goods, which is why it lives
+// beside the copy rather than on it and is scoped to one platform at a time.
+//
+// A flag and a timestamp, no reason field: the worklist only needs to know the question is settled,
+// and anything worth writing down about *why* is what the copy's own `notes` are. The presence of
+// the row is the whole state, so setting it twice is a no-op and clearing it is a delete — which is
+// what makes the bulk write idempotent.
+//
+// Both FKs **cascade**. Unlike a purchase or a sale, an exclusion records nothing that happened:
+// deleting the copy takes its exclusions with it, and deleting the platform must not be
+// blocked by a preference that stops meaning anything the moment the platform is gone.
+model ItemPlatformExclusion {
+  id         String   @id @default(cuid())
+  itemId     String
+  // A `Platform` — the same reference `Offer.platformId` is.
+  platformId String
+  createdAt  DateTime @default(now())
+
+  item     Item    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  platform Platform @relation("PlatformItemExclusion", fields: [platformId], references: [id], onDelete: Cascade)
+
+  // One decision per copy per platform; the unique is what lets the write be an upsert-by-absence.
+  @@unique([itemId, platformId])
+  @@index([platformId])
+  @@map("item_platform_exclusion")
+}
+
+model ItemVariantHistory {
+  id          String   @id @default(cuid())
+  itemId      String
+  fromStampId String
+  toStampId   String
+  changedAt   DateTime @default(now())
+  note        String?
+
+  item      Item  @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  fromStamp Stamp @relation("ItemVariantHistoryFrom", fields: [fromStampId], references: [id], onDelete: Cascade)
+  toStamp   Stamp @relation("ItemVariantHistoryTo", fields: [toStampId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@map("item_variant_history")
+}
+
+// Where a copy has been (#2277, ADR-0074): one entry per change of a copy's location or ref — the
+// ref is part of the place, so card 12 to card 13 of one box is a move too — including being taken
+// off a location with no new one. **Written only by the database**: the `item_record_location_move`
+// trigger (see migration) adds an entry on every insert of a copy and on every update that changes
+// `locationId` or `locationRef`, whichever code made it, so no way of moving a copy can forget to
+// record it. What the app adds is *what did it*: `source` and `sourceId` are read from the
+// transaction-local settings `setMoveSourceTx` (`src/lib/location-moves.ts`) writes; a write that
+// sets none is recorded as `created` (an insert) or `other` (an update). Entries are never edited
+// or deleted by the app — a wrong move is put right by another move, and both stay.
+//
+// The history starts with the migration: every copy then got a `start` entry naming where it was.
+//
+// `sale_packing`, `trade_packing` and `write_off` (#2278) are the moments a copy is taken off its
+// location because it is leaving: packed for a sale (`sourceId` the sale), packed for a trade it is
+// given away in (`sourceId` the trade), written off.
+enum ItemLocationMoveSource {
+  start
+  created
+  copy_form
+  bulk_edit
+  purchase
+  scan
+  replacement
+  other
+  sale_packing
+  trade_packing
+  write_off
+}
+
+model ItemLocationMove {
+  id               String                 @id @default(dbgenerated("(gen_random_uuid())::text"))
+  collectionId     String
+  itemId           String
+  movedAt          DateTime               @default(now())
+  fromLocationId   String?
+  // The location's name when the entry was written, read only once the location is deleted and its
+  // id has gone with it — so a move out of a box since thrown away still says which box.
+  fromLocationName String?
+  fromRef          String?
+  toLocationId     String?
+  toLocationName   String?
+  toRef            String?
+  source           ItemLocationMoveSource
+  // What `source` names, where it names one: the purchase for `purchase`. Not a foreign key, since
+  // what it points at depends on `source`; a reader that cannot find it shows the source unnamed.
+  sourceId         String?
+
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  item         Item       @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  // A deleted location leaves the entries that named it, which keep its name (above).
+  fromLocation Location?  @relation("ItemLocationMoveFrom", fields: [fromLocationId], references: [id], onDelete: SetNull)
+  toLocation   Location?  @relation("ItemLocationMoveTo", fields: [toLocationId], references: [id], onDelete: SetNull)
+
+  @@index([itemId, movedAt])
+  @@index([fromLocationId, movedAt])
+  @@index([toLocationId, movedAt])
+  @@index([collectionId])
+  @@map("item_location_move")
+}
+
+model Location {
+  id           String   @id @default(cuid())
+  collectionId String
+  name         String
+  // This level's code (#2191, per level since #2235): any text without a dot, kept as typed. The
+  // location's full code is its levels' codes joined with dots (`A.B.C.1`), built where it is shown
+  // (`src/lib/location-code.ts`), and stands in for the path where the path is too long or too
+  // private to print. Unique among its siblings regardless of case, by a raw
+  // `UNIQUE ("collectionId", "parentId", lower("code")) NULLS NOT DISTINCT` index (see migration)
+  // that Prisma cannot express.
+  code         String
+  parentId     String?
+  description  String?
+  // Grouping-only nodes (e.g. a cabinet) have `assignable = false`; leaf storage
+  // that can hold copies (e.g. a stockbook) has `assignable = true`. Defaults true (#56).
+  assignable   Boolean  @default(true)
+  // How refs are numbered here (#2928): null is the plain running counter, as every location had
+  // before; a scheme makes them `refPrefix-PAGE-STRIP`. The prefix is stored as typed rather than
+  // derived from the code, because the cards it is printed on are paper and must not change when
+  // the tree is reorganised. Set together with the scheme and cleared with it.
+  refSchemeId  String?
+  refPrefix    String?
+  // A location's own stockbook numbers (#2940), for a one-off stockbook with no saved scheme: set
+  // instead of `refSchemeId`, never with it (a CHECK in the migration). The prefix is optional for
+  // either kind; with none the refs are bare `PAGE-STRIP`.
+  refStripsPerPage Int?
+  refCardCount     Int?
+  createdAt    DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  refScheme  RefScheme? @relation(fields: [refSchemeId], references: [id], onDelete: Restrict)
+  // Adjacency-list hierarchy (same pattern as `CollectionArea`). Deleting a location
+  // with children or items is blocked in the domain layer; the FK is SetNull as a
+  // backstop, matching `CollectionArea`.
+  parent     Location?  @relation("LocationChildren", fields: [parentId], references: [id])
+  children   Location[] @relation("LocationChildren")
+  items      Item[]
+  // What left this location and what came into it (#2277).
+  movesOut   ItemLocationMove[] @relation("ItemLocationMoveFrom")
+  movesIn    ItemLocationMove[] @relation("ItemLocationMoveTo")
+
+  @@index([collectionId])
+  @@index([refSchemeId])
+  @@map("location")
+}
+
+// A replacement pair (#1936, ADR-0070): a **new** copy that replaces an **old** one in the
+// collection. Recording it moves nothing — the new copy stays where identification filed it, and the
+// old one stays where it lies until the pair is settled on the Replacements screen.
+//
+// `status` is the lifecycle: `open` → `done` (the old copy was put on the current sale card, taken
+// out of the collection and marked for sale), `cancelled` (the collector withdrew it), or `moot`
+// (either copy left the collection's hands first — sold, traded away, disposed of or deleted — and
+// the pair had nothing left to settle). Only an open pair is ever written again; the other three are
+// history on both copies (*Replaced by #N* / *Replaces #M*).
+//
+// A copy is the **old copy of at most one open pair** — a partial unique index in the migration,
+// which Prisma cannot express. It may be the new copy of several (#1938: the copy kept in the
+// duplicate review replaces every other), and the new copy of one pair and the old copy of another.
+//
+// Both copy references are `SET NULL` rather than cascades: a deleted copy closes the pair as moot,
+// and the other copy keeps the history. `newItemNo`/`oldItemNo` are the copies' numbers written when
+// the pair was recorded, so that history still names a copy that no longer exists — a copy number is
+// never reused (#268).
+model ItemReplacement {
+  id           String    @id @default(cuid())
+  collectionId String
+  newItemId    String?
+  oldItemId    String?
+  newItemNo    Int
+  oldItemNo    Int
+  /** `open` | `done` | `cancelled` | `moot` (`replacement-rules.ts`). */
+  status       String    @default("open")
+  /** Why a moot pair closed: `sold` | `traded` | `disposed` | `deleted`; null otherwise. */
+  mootReason   String?
+  /** Which copy's departure made it moot: `new` | `old`; null unless moot. */
+  mootSide     String?
+  createdAt    DateTime  @default(now())
+  /** When the pair left `open`; null while open (CHECK). */
+  closedAt     DateTime?
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  newItem    Item?      @relation("ItemReplacementNew", fields: [newItemId], references: [id], onDelete: SetNull)
+  oldItem    Item?      @relation("ItemReplacementOld", fields: [oldItemId], references: [id], onDelete: SetNull)
+
+  @@index([collectionId, status])
+  @@index([newItemId])
+  @@index([oldItemId])
+  @@map("item_replacement")
+}
+
+// A copy kept, with every other copy of its stamp, when the stamp came up in the Replacements
+// screen's duplicate review (#1938, ADR-0070). A stamp stays out of the review while **every** copy
+// it is reviewed over carries a row here, so a copy joining the collection later — which has none —
+// brings it back. One row per copy rather than per stamp: the review groups under the *Split by …*
+// switches (#1932), and a mark per copy holds under any of them.
+model DuplicateKeepAll {
+  itemId       String   @id
+  collectionId String
+  createdAt    DateTime @default(now())
+
+  item       Item       @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([collectionId])
+  @@map("duplicate_keep_all")
+}

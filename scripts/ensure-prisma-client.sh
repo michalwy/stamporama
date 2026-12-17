@@ -27,8 +27,8 @@
 #
 # The mtime comparison is what keeps that cheap enough to run unconditionally: generating costs
 # ~0.5 s and this check costs nothing, so the common case pays nothing. It also covers a case the
-# postinstall never did — rebasing onto a `main` that carries a new migration rewrites
-# `prisma/schema.prisma`, leaving a client that is *stale rather than missing*, which compiles and
+# postinstall never did — rebasing onto a `main` that carries a new migration rewrites a schema
+# file under `prisma/`, leaving a client that is *stale rather than missing*, which compiles and
 # whose tests pass against a schema the branch no longer declares.
 #
 # Deliberately not wired into `pnpm build` or `pnpm lint`: `scripts/static-checks.sh` runs those
@@ -40,6 +40,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# The schema is a folder (#3305): `prisma/schema.prisma` holds the generator and the datasource,
+# and the models live in `prisma/models/<module>.prisma`. Any of them newer than the client counts.
 schema=prisma/schema.prisma
 lockfile=pnpm-lock.yaml
 # `client.ts` rather than the directory: the directory exists as soon as generation starts.
@@ -51,8 +53,9 @@ marker=src/generated/prisma/client.ts
 
 if [ ! -f "$marker" ]; then
   reason="no generated client"
-elif [ "$schema" -nt "$marker" ]; then
-  reason="$schema is newer than the generated client"
+elif newer=$(find prisma -path prisma/migrations -prune -o -name '*.prisma' -newer "$marker" -print -quit) \
+  && [ -n "$newer" ]; then
+  reason="$newer is newer than the generated client"
 elif [ -f "$lockfile" ] && [ "$lockfile" -nt "$marker" ]; then
   reason="$lockfile is newer than the generated client"
 else

@@ -1,0 +1,1182 @@
+// Module `catalog` (src/lib/modules.ts, ADR-0092): areas, issues, stamps, variants, catalogue numbers and prices, checklists, tags, faults.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// A physical **format** — how many stamps are attached to each other and how (horizontal pair,
+// block of four, strip of three…). Supersedes the #135 convention, under which a multiple was
+// recorded as its own `Stamp` with a self-descriptive number (`245 x4`): that collapses two
+// independent axes into one and produces `formats × variant-tree nodes` stamps, while making
+// "a pair, variant not yet identified" inexpressible — a pair of `309BP` is not a child of a
+// pair of `309B`. Zusammendrucke / se-tenant that carry their **own** catalog number (Michel
+// `S`/`W`/`K`/`Zd`) are unaffected and stay their own `Stamp`; they really are distinct entries.
+//
+// A format is a peer of `StampCondition`, not a quantity. A multiple is **never** decomposed
+// into N singles — there is deliberately no unit count, and nothing anywhere multiplies or
+// divides by one. Completeness asks "do I have the whole series in pairs?" exactly the way it
+// asks "in MNH?", so format is a breakdown dimension alongside condition, not a factor applied
+// to counts.
+//
+// There is no "single" row, and none is seeded: a null `formatId` **means single**, exactly as a
+// null `certificateStatusId` means "no certificate" (ADR-0006 §2). That keeps every pre-existing
+// price and copy valid with no backfill, and extends the existing `NULLS NOT DISTINCT` idiom to
+// the new column instead of inventing a second convention.
+model StampFormat {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+  abbreviation String
+  sortOrder    Int
+  // What a **copy** in this format is (#2359; ADR-0076): `on_cover`, `on_piece`, or null for neither
+  // (CHECK). A copy — or a lot line, a trade line — whose format has a kind is valued by its
+  // piece's valuation method from the conditions the method maps (#2375), so the format has no
+  // prices of its own and is left off the price surfaces.
+  pieceKind    String?
+
+  collection    Collection          @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  catalogPrices StampCatalogPrice[]
+  unsettledPrices StampUnsettledPrice[]
+  items         Item[]
+  /** Components of a multi-stamp copy described by this format (ADR-0044) — "a block of four, on
+   *  this cover" — as distinct from `items`, which is what a whole copy physically is. */
+  itemStamps    ItemStamp[]
+  factors       StampFormatFactor[]
+  translations  StampFormatTranslation[]
+  auctionLotLines AuctionLotLine[]
+  priceObservations PriceObservation[]
+  tradeLines    TradeLine[]
+  /** The goals' format rows naming it (#3173). */
+  goalFormats   CollectingGoalFormat[]
+
+  @@index([collectionId])
+  @@map("stamp_format")
+}
+
+// Per-language `name` / `abbreviation` for a format (#344), behind the `{format}` / `{formatAbbr}`
+// tokens (#345) — a German listing should read "Viererblock", not "Block of 4". See
+// {@link StampConditionTranslation}: identical shape, and the two fields fall back
+// **independently**, because a language often translates the name and keeps the abbreviation.
+model StampFormatTranslation {
+  stampFormatId String
+  language      String
+  name          String?
+  abbreviation  String?
+
+  stampFormat StampFormat @relation(fields: [stampFormatId], references: [id], onDelete: Cascade)
+
+  @@id([stampFormatId, language])
+  @@map("stamp_format_translation")
+}
+
+model StampSubtype {
+  id            String  @id @default(cuid())
+  collectionId  String
+  name          String
+  actsAsVariant Boolean @default(true)
+  isDefault     Boolean @default(false)
+  sortOrder     Int
+
+  collection   Collection                @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  stamps       Stamp[]
+  translations StampSubtypeTranslation[]
+  platformCategoryLessons PlatformCategoryLesson[]
+
+  @@index([collectionId])
+  // Exactly-one-default is enforced by a partial unique index written by hand in
+  // the migration SQL (Prisma cannot express partial indexes):
+  //   CREATE UNIQUE INDEX "stamp_subtype_one_default"
+  //     ON "stamp_subtype"("collectionId") WHERE "isDefault";
+  @@map("stamp_subtype")
+}
+
+// Per-language `name` for a subtype (#338), behind the `{subtype}` token (#339). See
+// {@link IssueTranslation} — identical shape and fallback rules, and one translatable column
+// because a subtype has no abbreviation.
+model StampSubtypeTranslation {
+  stampSubtypeId String
+  language       String
+  name           String?
+
+  stampSubtype StampSubtype @relation(fields: [stampSubtypeId], references: [id], onDelete: Cascade)
+
+  @@id([stampSubtypeId, language])
+  @@map("stamp_subtype_translation")
+}
+
+// The four stamp-attribute dictionaries (#71/#72): colour, watermark, paper and printing method.
+// Each is `StampSubtype`'s shape with the behaviour stripped — no `actsAsVariant`, and **no
+// `isDefault`**: unlike a condition there is no "usual colour", a stamp that states none simply
+// has none. That is also why nothing is seeded into a new collection and nothing was backfilled.
+// Referenced from `Stamp` with `onDelete: Restrict`, as every other dictionary, so a row in use
+// cannot be deleted out from under a stamp. Translated because they are listing text (#738): as
+// free text they would give `carmine` / `karminowy` / `Karmin` as three values of one thing —
+// the argument that produced `StampCondition` in the first place.
+model StampColor {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+  sortOrder    Int
+  // What Colnect prints for this value (#739), or null while nothing is mapped. A column rather
+  // than a `ColnectConditionMapping`-shaped table (#404) because the mapping is one-to-one with the
+  // row, and four join tables over four parallel dictionaries would each be a table whose every row
+  // is a column. Unique per collection so the lookup from Colnect's printed text is unambiguous.
+  colnectValue String?
+
+  collection   Collection              @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  stamps       Stamp[]
+  translations StampColorTranslation[]
+  aiCatalogueProposals AiCatalogueProposal[]
+
+  @@unique([collectionId, colnectValue])
+  @@index([collectionId])
+  @@map("stamp_color")
+}
+
+model StampColorTranslation {
+  stampColorId String
+  language     String
+  name         String?
+
+  stampColor StampColor @relation(fields: [stampColorId], references: [id], onDelete: Cascade)
+
+  @@id([stampColorId, language])
+  @@map("stamp_color_translation")
+}
+
+model StampWatermark {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+  sortOrder    Int
+  // What Colnect prints for this value (#739), or null while nothing is mapped. A column rather
+  // than a `ColnectConditionMapping`-shaped table (#404) because the mapping is one-to-one with the
+  // row, and four join tables over four parallel dictionaries would each be a table whose every row
+  // is a column. Unique per collection so the lookup from Colnect's printed text is unambiguous.
+  colnectValue String?
+
+  collection   Collection                  @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  stamps       Stamp[]
+  translations StampWatermarkTranslation[]
+
+  @@unique([collectionId, colnectValue])
+  @@index([collectionId])
+  @@map("stamp_watermark")
+}
+
+model StampWatermarkTranslation {
+  stampWatermarkId String
+  language         String
+  name             String?
+
+  stampWatermark StampWatermark @relation(fields: [stampWatermarkId], references: [id], onDelete: Cascade)
+
+  @@id([stampWatermarkId, language])
+  @@map("stamp_watermark_translation")
+}
+
+model StampPaper {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+  sortOrder    Int
+  // What Colnect prints for this value (#739), or null while nothing is mapped. A column rather
+  // than a `ColnectConditionMapping`-shaped table (#404) because the mapping is one-to-one with the
+  // row, and four join tables over four parallel dictionaries would each be a table whose every row
+  // is a column. Unique per collection so the lookup from Colnect's printed text is unambiguous.
+  colnectValue String?
+
+  collection   Collection              @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  stamps       Stamp[]
+  translations StampPaperTranslation[]
+
+  @@unique([collectionId, colnectValue])
+  @@index([collectionId])
+  @@map("stamp_paper")
+}
+
+model StampPaperTranslation {
+  stampPaperId String
+  language     String
+  name         String?
+
+  stampPaper StampPaper @relation(fields: [stampPaperId], references: [id], onDelete: Cascade)
+
+  @@id([stampPaperId, language])
+  @@map("stamp_paper_translation")
+}
+
+model StampPrinting {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+  sortOrder    Int
+  // What Colnect prints for this value (#739), or null while nothing is mapped. A column rather
+  // than a `ColnectConditionMapping`-shaped table (#404) because the mapping is one-to-one with the
+  // row, and four join tables over four parallel dictionaries would each be a table whose every row
+  // is a column. Unique per collection so the lookup from Colnect's printed text is unambiguous.
+  colnectValue String?
+
+  collection   Collection                 @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  stamps       Stamp[]
+  translations StampPrintingTranslation[]
+
+  @@unique([collectionId, colnectValue])
+  @@index([collectionId])
+  @@map("stamp_printing")
+}
+
+model StampPrintingTranslation {
+  stampPrintingId String
+  language        String
+  name            String?
+
+  stampPrinting StampPrinting @relation(fields: [stampPrintingId], references: [id], onDelete: Cascade)
+
+  @@id([stampPrintingId, language])
+  @@map("stamp_printing_translation")
+}
+
+// The form the stamp was **issued** in (#2439) — souvenir sheet, miniature sheet, tête-bêche,
+// booklet pane — as distinct from a copy's `StampFormat`, which is how the collector's piece was
+// cut or kept. Catalogue identity, so it sits on `Stamp` and is the same for every copy. Shaped like
+// `StampFormat` (name and abbreviation, both translatable) with a condition's chip colour (#728).
+// **No issue format means an ordinary stamp**: no "Stamp" row exists or is seeded, exactly as no
+// "Single" format does. Seeded on collection creation, then the collector's to edit.
+model StampIssueFormat {
+  id           String  @id @default(cuid())
+  collectionId String
+  name         String
+  abbreviation String
+  sortOrder    Int
+  /** Chip colour: one of `TAG_COLORS`, or null for the neutral chip — as a condition's (#728). */
+  color        String?
+  // What Colnect prints in a stamp's "Format" for this value (#2443), or null while nothing is
+  // mapped — the four attribute dictionaries' own column (#739). Colnect's "Stamp" is no issue
+  // format, so no row stands for it. Unique per collection so the lookup is unambiguous.
+  colnectValue String?
+  // Whether entries in this issue format count towards the series (#2470, ADR-0080). Off for a piece
+  // a catalogue prices as a whole — an FDC, postal stationery — which can still be held,
+  // valued and offered. Read wherever a checklist is read as a series
+  // (`issue-format-series.ts`); the checklist's own rows are left alone.
+  countsTowardsSeries Boolean @default(true)
+
+  collection   Collection                    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  stamps       Stamp[]
+  translations StampIssueFormatTranslation[]
+
+  @@unique([collectionId, colnectValue])
+  @@index([collectionId])
+  @@map("stamp_issue_format")
+}
+
+// Per-language `name` / `abbreviation` for an issue format — `StampFormatTranslation`'s shape; the
+// two fall back independently.
+model StampIssueFormatTranslation {
+  stampIssueFormatId String
+  language           String
+  name               String?
+  abbreviation       String?
+
+  stampIssueFormat StampIssueFormat @relation(fields: [stampIssueFormatId], references: [id], onDelete: Cascade)
+
+  @@id([stampIssueFormatId, language])
+  @@map("stamp_issue_format_translation")
+}
+
+model StampSizePreset {
+  id           String   @id @default(cuid())
+  collectionId String
+  widthMm      Decimal  @db.Decimal(5, 1)
+  heightMm     Decimal  @db.Decimal(5, 1)
+  // What the collector calls it — `Germania` — optional, because the pair is already an identity.
+  // The picker reads `25 × 30 mm · Germania`, or plain `25 × 30 mm` where there is none.
+  name         String?
+  // The collector's own order, dragged in Settings. Deliberately not a most-recently-used ordering:
+  // that would cost a column and a write per application, and a list that reorders itself cannot be
+  // found by muscle memory (ADR-0048, *Deliberately left out*).
+  sortOrder    Int
+  createdAt    DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  // Two presets stating the same pair are one preset. The numbers are the identity (ADR-0048 §3),
+  // so this is the row's own key rather than a convenience — `HawidStrip`'s
+  // `@@unique([collectionId, heightMm])` exactly, and the reason both figures are `Decimal` rather
+  // than `Float`.
+  @@unique([collectionId, widthMm, heightMm])
+  @@index([collectionId])
+  @@map("stamp_size_preset")
+}
+
+// A **tag** (#152) — the collector's own label for what the fixed schema does not name: *to check*,
+// *for expertising*, *birds*, *from the box grandfather left*. Areas, subtypes, catalogue attributes
+// (#71) and dispositions each answer one fixed question; the collector's own reason for
+// putting things together is not one of them, and a tag is that free label.
+//
+// **A dictionary row, not a free-text field on the thing.** A word typed onto each of forty stamps
+// is forty spellings of it, and nothing could then find them; a row means one spelling, one colour,
+// one rename. It is the shape `StampSubtype` and the four attribute dictionaries already have,
+// minus the parts a tag has no use for: **no `sortOrder`** (a tag list is the collector's whole
+// invented vocabulary rather than a handful of grades, so it is read alphabetically and there is no
+// order to drag), and **no translations** — a tag is never printed in a listing, it is what the
+// collector calls his own filing, so #344's rule does not reach it.
+//
+// `color` is a `TagColor` key from `src/lib/tag-colors.ts` (#728), the same closed vocabulary a
+// condition and a certificate status are painted from — never a hex. Null is *no colour* and is a
+// real answer: a collector who wants one tag to jump out wants the rest quiet.
+model Tag {
+  id           String   @id @default(cuid())
+  collectionId String
+  name         String
+  // A palette key (#728) or null for the neutral chip. Stored as text and validated by
+  // `isTagColor` on the way in and out, exactly as `StampCondition.color` is — the vocabulary
+  // lives in one pure module rather than in a Postgres enum that a migration would have to widen.
+  color        String?
+  createdAt    DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  issues     IssueTag[]
+  stamps     StampTag[]
+  // The third thing a tag hangs on (#1181) — the physical piece, where the collector's own labels
+  // are worth most. Nothing is inherited from the stamp a copy is linked to.
+  copies     ItemTag[]
+  /** Tiles marked with this tag before they were identified (#1599). */
+  tileMarks  ScanTileTag[]
+  /** Auction lots carrying it (#1625) — labels on a lot being bid on, before it is anything else. */
+  auctionLots AuctionLotTag[]
+
+  // Names are unique within a collection and a duplicate is refused with a message rather than
+  // silently merged (#152). A tag is found by reading its name, so two rows spelled the same are
+  // two piles nobody can tell apart.
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("tag")
+}
+
+// A tag hung on an issue (#152). **Cascade on both sides**, which is where this table parts company
+// with every other dictionary here: the four attribute dictionaries are `onDelete: Restrict`,
+// because a colour in use is a fact about the stamp that a delete would silently erase, while
+// deleting a tag *is* the act of taking that label off everything carrying it — the collector is
+// told how many things that is and confirms it. Nothing about the issue changes.
+model IssueTag {
+  issueId String
+  tagId   String
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  tag   Tag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([issueId, tagId])
+  // *What carries this tag* — the direction the delete confirmation's count and the list filter
+  // (#1182, `src/lib/tag-filter.ts`) both read it in. Under that filter's *all* reading one list
+  // query is one `some` per ticked tag, so this index is on the hot path rather than beside it.
+  @@index([tagId])
+  @@map("issue_tag")
+}
+
+// A tag hung on a stamp (#152). **Nothing is inherited** — a tag on an issue is not on its stamps,
+// a tag on a parent stamp is not on its variants, and a tag on a variant is not on its parent —
+// which is the answer ADR-0010 already gives for catalogue attributes: a variant is its own stamp.
+// So there is no resolution to write and no walk to filter: a row here is the whole statement.
+model StampTag {
+  stampId String
+  tagId   String
+
+  stamp Stamp @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  tag   Tag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([stampId, tagId])
+  @@index([tagId])
+  @@map("stamp_tag")
+}
+
+// A tag hung on a **copy** (#1181) — the physical piece in the collector's hands, which is where
+// this vocabulary earns most of its keep: *to check*, *for expertising*, *duplicate for the swap
+// box*. `IssueTag`'s rules exactly, one level down from `StampTag`, cascading at both ends for the
+// same reason.
+//
+// **Nothing is inherited here either**, and this direction is the one a reader will look for: a tag
+// on a stamp is not on the copies of that stamp, and a copy carrying several stamps (ADR-0044)
+// takes tags of its own rather than any of theirs. A copy is a physical object and a stamp is a
+// catalogue entry — *this one needs expertising* is never a statement about the catalogue.
+model ItemTag {
+  itemId String
+  tagId  String
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, tagId])
+  @@index([tagId])
+  @@map("item_tag")
+}
+
+// A tag hung on an **auction lot** (#1625) — *for the Danzig album*, *agent-found*, *ask about the
+// gum*. `ItemTag`'s rules exactly: cascade at both ends, `tagId` indexed for the filter and the
+// delete count. **Nothing is inherited and nothing travels**: a lot's tags are not its sale's, and
+// settling a won lot (#28) does not hand them to the copies it becomes — a label on a lot being bid
+// on is a statement about the bidding, and the copies take their own.
+model AuctionLotTag {
+  auctionLotId String
+  tagId        String
+
+  auctionLot AuctionLot @relation(fields: [auctionLotId], references: [id], onDelete: Cascade)
+  tag        Tag        @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([auctionLotId, tagId])
+  @@index([tagId])
+  @@map("auction_lot_tag")
+}
+
+// A fault a copy can carry (#1557): a thin, a thinned gum, a missing tooth, a crease, a hinge
+// remnant. A **dictionary the collector defines** and a copy picks from, so *crease* on forty copies
+// is one row that a filter can find, not forty spellings.
+//
+// Shaped like the catalogue dictionaries rather than like `Tag`, and each difference is the point:
+// **ordered by hand** (`sortOrder`), because a short list of faults reads best in the order the
+// collector checks a stamp in; **translated** (`FaultTranslation`), because a fault is printed in
+// an offer's description in the platform's language (#1559); and **seeded** with the common faults
+// (`DEFAULT_FAULTS` in `src/lib/faults.ts`), which the collector can rename, reorder or remove.
+//
+// No colour and no percentage. A fault's effect on value is a percentage typed **on the copy**
+// (#1560), never a figure stored here — settled with the collector on 2026-10-03.
+//
+// Names are unique per collection, as a tag's are: a fault is typed into the copy dialog and matched
+// by name, so two rows spelled the same would be two filters nobody could tell apart.
+model Fault {
+  id           String   @id @default(cuid())
+  collectionId String
+  name         String
+  sortOrder    Int
+  createdAt    DateTime @default(now())
+
+  collection   Collection         @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  translations FaultTranslation[]
+  copies       ItemFault[]
+  /** Tiles marked with this fault before they were identified (#1558). */
+  tileMarks    ScanTileFault[]
+
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("fault")
+}
+
+// Per-language `name` for a fault (#1557), what an offer's description prints in the platform's
+// language (#1559). The row's own `name` is the collection's default language; a row here overrides
+// it for one language, and a missing one falls back to it.
+model FaultTranslation {
+  faultId  String
+  language String
+  name     String?
+
+  fault Fault @relation(fields: [faultId], references: [id], onDelete: Cascade)
+
+  @@id([faultId, language])
+  @@map("fault_translation")
+}
+
+// A fault on a copy (#1557). Any number per copy; the copy's own, inherited from nothing.
+//
+// **Cascade at both ends in the database, and a fault in use is still never deleted.** The rule —
+// a fault some copy carries cannot be removed from the dictionary — is enforced by `deleteFault`
+// (`src/lib/faults.ts`), which refuses and names the count. As a RESTRICT constraint it would also
+// fire while a whole collection is being deleted: the cascade into `fault` is queued before the one
+// into `item_fault` that deleting the copies only queues later, which is the collision measured in
+// `20260911120000_multi_stamp_copies` for `item_stamp`. So the constraint stays out of the way and
+// the cascade from the fault side is only ever reached by a deletion taking the collection anyway.
+model ItemFault {
+  itemId  String
+  faultId String
+
+  item  Item  @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  fault Fault @relation(fields: [faultId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, faultId])
+  // *Which copies carry this fault* — the direction the fault filter and the delete refusal's count
+  // both read it in.
+  @@index([faultId])
+  @@map("item_fault")
+}
+
+model CatalogVendor {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+  abbreviation String
+  // The manual factor every book of this vendor inherits while it has none of its own (#3049) —
+  // catalogue ÷ realised, as on `CatalogName.manualFactor`. Null is no factor. CHECK > 0.
+  manualFactor Decimal? @db.Decimal(6, 2)
+
+  collection            Collection             @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  catalogNames          CatalogName[]
+  stampCatalogNumbers   StampCatalogNumber[]
+  issueCatalogNumbers   IssueCatalogNumber[]
+  issueCatalogPrefixes  IssueCatalogPrefix[]
+  collectionAreaVendors CollectionAreaVendor[]
+  /** Areas that lead their numbering with this vendor (#675). */
+  primaryForAreas       CollectionArea[]       @relation("CollectionAreaPrimaryVendor")
+  colnectCatalogMappings ColnectCatalogMapping[]
+  /** Trades that named this vendor as the catalog both sides speak in (#646). A vendor rather than
+   *  a `CatalogName`: one book covers one part of the world, and a trade routinely spans several. */
+  agreedInTrades        Trade[]                @relation("TradeAgreedCatalog")
+  /** Lines that read this vendor's book instead of their trade's agreed one (#638). */
+  agreedOnTradeLines    TradeLine[]            @relation("TradeLineAgreedCatalog")
+
+  @@map("catalog_vendor")
+}
+
+model CatalogName {
+  id       String @id @default(cuid())
+  vendorId String
+  name     String
+  currency String
+  // The collector's estimate of how far this catalogue overstates what its stamps fetch, as
+  // catalogue ÷ realised — `10` for "Michel runs ten times high" (#1828; ADR-0029 §2 as amended).
+  // The realisation-ratio ladder takes its inverse when this catalogue's own results are too few to
+  // learn from, ahead of the collection-wide bucket. Null is no factor. CHECK > 0.
+  manualFactor Decimal? @db.Decimal(6, 2)
+
+  vendor                 CatalogVendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  catalogEditions        CatalogEdition[]
+  collectionAreaCatalogs CollectionAreaCatalog[]
+  primaryForAreas        CollectionArea[]        @relation("CollectionAreaPrimaryCatalog")
+
+  @@map("catalog_name")
+}
+
+model CatalogEdition {
+  id            String @id @default(cuid())
+  catalogNameId String
+  year          Int
+
+  catalogName        CatalogName          @relation(fields: [catalogNameId], references: [id], onDelete: Cascade)
+  stampCatalogPrices StampCatalogPrice[]
+  stampUnsettledPrices StampUnsettledPrice[]
+
+  @@map("catalog_edition")
+}
+
+model CollectionArea {
+  id                   String   @id @default(cuid())
+  collectionId         String
+  name                 String
+  parentId             String?
+  description          String?
+  catalogId            String?
+  // Which book gives a copy in this area its catalogue value (`item-valuation.ts`). Since #675 that
+  // is *all* it answers — the vendor that leads numbering rides on `primaryCatalogVendorId` beside
+  // it, so a vendor whose books this collection does not own can still lead the labels.
+  primaryCatalogNameId String?
+  // Which vendor leads numbering here (#675): the catalog sort key (#181), the leading catalog label
+  // and the primary chip. Inherited down the tree from the nearest ancestor that sets one, exactly
+  // as the primary book is.
+  primaryCatalogVendorId String?
+  // The area's catalog prefix for *every* vendor (#675) — `PL` on Poland rather than once per Mi,
+  // Sg, Yt, Fi. `CollectionAreaVendor.areaPrefix` stays as the per-vendor exception, and resolving a
+  // (area, vendor) pair walks up to the **first area that says anything** (a vendor row or its own
+  // `catalogPrefix`), the vendor row winning inside that one area. ADR-0020's rule: *where* outranks
+  // *for which*. Null means this area says nothing and the question passes to its parent.
+  catalogPrefix        String?
+  // Whether `catalogPrefix` joins the number with nothing between them (#2657): `DR D` + `12` reads
+  // `DR D12`, where the ordinary prefix reads `PL 123`. It travels with the prefix — whoever
+  // inherits the prefix inherits its joining — and means nothing without one.
+  catalogPrefixJoined  Boolean  @default(false)
+  // The markets whose results this area's valuations rest on (#1634; ADR-0064) — ISO 3166-1 alpha-2
+  // codes. Results from any other market are shown as hints and never enter a figure. Empty means
+  // this area says nothing and the question passes to its parent, the **whole list** inheriting as
+  // the price sources do (#675); a tree that says nothing anchors on `Collection.homeMarket`.
+  anchorMarkets        String[] @default([])
+  // Optional name to use for this area in auto-generated listing titles (#210), independent of the
+  // internal `name`. When blank, the `{area}` token walks up the tree and uses the nearest ancestor
+  // that sets one, else the area's own `name` — so internal grouping levels (e.g. "Second Republic")
+  // roll up to a public area ("Poland") while siblings ("General Gouvernement") keep their own.
+  titleName            String?
+  // The area's symbol (#1740) — usually its flag as an emoji (🇳🇱) — behind `{areaSymbol}`. Optional
+  // and null until the collector sets it; the same in every language, so it has no translation. It
+  // does **not** roll up: a sub-area without one renders `{areaSymbol}` empty (#1692).
+  symbol               String?
+  // Whether this area's stamps may carry forbidden symbols (#1891; ADR-0066 §4) — only the photos of
+  // copies in such an area are asked about before an offer on a covering platform goes Ready. Null
+  // follows the parent area; true and false are set here and pass down. A tree that says nothing is
+  // off. It decides what is asked, never what is drawn: a cover on a photo is applied regardless.
+  coverSymbols         Boolean?
+  // Whether this area's stamps are still valid for postage (#2358) — Michel then prints no ⊠ price
+  // and the stamp's EF, MeF and MiF prices come from his rule where none is typed. Null follows the
+  // parent area; true and false are set here and pass down, as `coverSymbols` does. A tree that says
+  // nothing is not still valid.
+  stillValidForPostage Boolean?
+  // How the pieces whose most expensive stamp is in this area are valued (#2359; ADR-0076) — one of
+  // `piece-valuation.ts`'s methods. Null follows the parent; a tree that says nothing follows
+  // `Collection.valuationMethod`.
+  valuationMethod      String?
+  // Grouping-only areas (e.g. "Europe") have `assignable = false`: they organize child
+  // areas but cannot themselves receive Issues/stamps directly. Leaf areas that hold
+  // material have `assignable = true`. Defaults true. Mirrors `Location.assignable` (#56, #263).
+  assignable           Boolean  @default(true)
+  // Custom display order among siblings under the same parent (#78). Lower sorts first;
+  // ties break by name. New areas are appended (max sibling `sortOrder` + 1).
+  sortOrder            Int      @default(0)
+  createdAt            DateTime @default(now())
+
+  collection             Collection             @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  parent                 CollectionArea?        @relation("CollectionAreaChildren", fields: [parentId], references: [id])
+  children               CollectionArea[]       @relation("CollectionAreaChildren")
+  translations           CollectionAreaTranslation[]
+  stampAreaLinks         StampCollectionArea[]
+  primaryCatalogName     CatalogName?           @relation("CollectionAreaPrimaryCatalog", fields: [primaryCatalogNameId], references: [id])
+  primaryCatalogVendor   CatalogVendor?         @relation("CollectionAreaPrimaryVendor", fields: [primaryCatalogVendorId], references: [id])
+  collectionAreaCatalogs CollectionAreaCatalog[]
+  collectionAreaVendors  CollectionAreaVendor[]
+  issues                 Issue[]
+  /** Albums made on this area (#767): one with no goal gathers from its subtree, and every album
+   *  takes its name suggestion and page-range prefix from it. An area an album is on cannot be
+   *  deleted (#3261). */
+  albums                 Album[]
+  /** The album chapters that are of this area (#3262). An area a chapter names cannot be deleted. */
+  albumChapters          AlbumChapterArea[]
+  formatFactors          StampFormatFactor[]
+  platformCategoryLessons PlatformCategoryLesson[]
+  valueSnapshots         CollectionAreaValueSnapshot[]
+  overviewChoices        CollectionOverviewArea[]
+  /** The scope lines of collecting goals that name this area with its sub-areas (#3124). */
+  goalScopes             CollectingGoalScope[]
+
+  @@index([primaryCatalogVendorId])
+  @@map("collection_area")
+}
+
+// Per-language text for an area (#265, #293). The parent's own `titleName` column stays the
+// **default-language** value; a row here overrides it for one language. `language` is a free
+// ISO 639-1 code, and the set of languages a collection uses is the union of its platforms'
+// listing languages (`Platform.titleLanguage`) and its albums' printed languages (`Album.language`,
+// #767/#777) — derived **from use** either way, never configured: there is no language-configuration
+// screen, and adding one stays the thing not to do. Cascade-deleted with the area. First of the
+// per-entity translation tables; condition/certificate (#294), issue (#295) and stamp (#296)
+// follow the same shape.
+model CollectionAreaTranslation {
+  collectionAreaId String
+  language         String
+  titleName        String?
+
+  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+
+  @@id([collectionAreaId, language])
+  @@map("collection_area_translation")
+}
+
+model StampCollectionArea {
+  stampId          String
+  collectionAreaId String
+  isPrimary        Boolean @default(false)
+
+  stamp          Stamp          @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+
+  @@id([stampId, collectionAreaId])
+  @@map("stamp_collection_area")
+}
+
+model Stamp {
+  id           String   @id @default(cuid())
+  collectionId String
+  // Short per-collection stamp number (#1574), variants included — what the quick-jump box takes
+  // after `st`, and what the agent API accepts as `st 123` wherever a stamp is named. Allocated from
+  // `Collection.nextStampNo` and never reused, as every other short number is, but **by a `BEFORE
+  // INSERT` trigger** rather than by `allocateEntityNumber` (ADR-0062): a stamp is written from
+  // many paths, nested creates and a few hundred test fixtures among them, and the trigger makes
+  // *every stamp has a number* a fact of the database rather than of each caller's discipline. Any
+  // value a caller supplies is overwritten, and an update that changes it is refused. `dbgenerated`
+  // only tells Prisma to leave the column out of an insert — the column has no SQL default.
+  stampNo      Int      @default(dbgenerated())
+  parentId     String?
+  subtypeId    String?
+  // Per-stamp override of the subtype's `actsAsVariant` (ADR-0010). Tri-state:
+  // null = inherit from the subtype; true/false = force. Effective value is
+  // `actsAsVariantOverride ?? subtype.actsAsVariant`. Meaningful only for children.
+  actsAsVariantOverride Boolean?
+  // The umbrella **can also be the main type** (#2873): Fischer's 768 beside its variant 768a, where
+  // 768 is a fully priced stamp of its own and not a meta-stamp. Off by default, and with it off the
+  // stamp behaves exactly as before. With it on, the stamp's own catalogue prices are the main type's,
+  // a copy filed under it says whether it is the main type or still unsettled (`Item.asMainType`), and
+  // an unsettled copy may take a price of its own (`StampUnsettledPrice`). Meaningful only on a stamp
+  // with variant children (`isUnknownVariantStamp`); ignored on any other.
+  canBeMainType Boolean @default(false)
+  name         String?
+  // The name folded for search (#3274): lower case, no diacritics, punctuation as single spaces —
+  // `search_fold(name)`, written by a trigger on every insert and update (the migration
+  // `20261216020000_catalogue_search_fold`), so the app never writes it. `search-fold.ts` folds a
+  // search box's text the same way.
+  searchName   String?
+  // What is printed on the stamp, as printed (#3265) — "POCZTA POLSKA", "REPUBLIQUE FRANCAISE". A
+  // text attribute on the same terms as `denomination`: optional, never translated, not inherited
+  // down the variant tree, matched by the Stamps list's search like the name. Filled by hand or,
+  // accepted by the collector, from an AI catalogue-fill proposal.
+  inscriptions String?
+  // Which of the stamp's fields an accepted AI catalogue-fill proposal wrote (#3265): any of
+  // `denomination`, `color`, `name`, `inscriptions`. Shown beside the value as the AI's; a field the
+  // collector edits afterwards drops off the list, since it is then theirs.
+  aiFilledFields String[] @default([])
+  // The stamp's catalogue attributes (#71/#72). Two are printed facts stored as printed — never
+  // parsed, never translated: `10 gr`, `1 zł`, `50 h`; `11½`, `11½:12`, `imperf`. A dictionary of
+  // either would hold roughly a row per stamp. Four are references into per-collection dictionaries
+  // shaped on `StampSubtype`, because they are named sets a catalogue reuses and listing text a
+  // buyer reads in their own language. All six are optional and empty is the normal state: a stamp
+  // that states no colour simply has none, which is also why nothing is inherited down the variant
+  // tree (ADR-0010 — a variant is its own stamp) and nothing was backfilled. They live on the stamp,
+  // never the copy: `Stamp` is catalogue identity, `Item` is condition, format and location.
+  denomination String?
+  perforation  String?
+  colorId      String?
+  watermarkId  String?
+  paperId      String?
+  printingId   String?
+  // The form the stamp was issued in (#2439) — souvenir sheet, booklet pane… — or null for an
+  // ordinary stamp. At most one, not inherited down the variant tree (ADR-0010).
+  issueFormatId String?
+  // The stamp's physical size in millimetres (#763), a seventh and eighth catalogue fact on the
+  // same terms as the six above: on `Stamp` because size is catalogue identity, optional because a
+  // stamp that states none is the normal case, and not inherited down the variant tree. A tenth of
+  // a millimetre is what a catalogue prints and rather more than a scan measured through a stated
+  // dpi can honestly claim. There is no *inherited* column and no *estimated* flag — a stamp with
+  // no size of its own borrows its checklist neighbour's at read time (`src/lib/stamp-size.ts`),
+  // and an estimate off a tile's crop is a proposal until it is accepted, after which it is an
+  // ordinary stated value.
+  widthMm      Decimal? @db.Decimal(5, 1)
+  heightMm     Decimal? @db.Decimal(5, 1)
+  // The scanning profile the size was measured with (#1443), or null — a size typed, applied from a
+  // preset, written by the assistant, or saved before profiles existed. Only the profile is recorded
+  // (collector's call, 2026-09-28), and a profile a size refers to cannot be deleted. Set by a write
+  // that carries a measurement, and cleared by any write that changes the size without one
+  // (`sizeProfileAfterWrite`), so it never names a scanner for a figure somebody typed.
+  sizeScanningProfileId String?
+  issuedDay    Int?
+  issuedMonth  Int?
+  issuedYear   Int?
+  createdAt    DateTime @default(now())
+  // Denormalized sort key for catalog-number ordering (#181): the encoded number of the stamp's
+  // effective primary-catalog vendor (via its primary area link), else the lowest key across its
+  // numbers, else null (sorts last). `<prefix><10-digit zero-padded number><suffix>`, lowercase —
+  // "200a" -> "0000000200a", "Bl 3" -> "bl0000000003" — so each numbering family sorts as its own
+  // block after the basic numbering. Stored as text `COLLATE "C"` (set by the migration, invisible
+  // to Prisma) so the database orders these keys byte by byte, exactly as the in-memory
+  // comparators do. Maintained on every write that changes the stamp's numbers or area link, and
+  // bulk-recomputed when an area's primary catalog changes. See ADR-0014.
+  primaryCatalogSortKey String?
+  // Colnect Marketplace item-ID (#247, part of #155). Colnect has no API/import — every catalog
+  // page exposes the numeric item-ID (header link `/en/stamps/stamp/<ID>-…`, `data-xid`). Stored
+  // as a plain optional string, not through the catalog-vendor machinery: a Colnect item-ID is an
+  // external identifier, not a priced catalog number, and it must be settable on any stamp
+  // regardless of area. No uniqueness constraint. A later browser agent (#155) will populate it.
+  colnectId    String?
+  // On Colnect **as its parent item** (#3053, the owner's decision of 2026-12-12): Colnect has no item
+  // for this variant, only the higher-level stamp. Set by hand, never inferred. While the stamp has no
+  // `colnectId` of its own, listing, the market read, pricing and Link all use the nearest ancestor's
+  // (`src/lib/listing-catalog-ids.ts`); an own id always wins. Off on a stamp without a parent.
+  colnectAsParent Boolean @default(false)
+
+  collection        Collection            @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  parent            Stamp?                @relation("StampVariants", fields: [parentId], references: [id])
+  subtype           StampSubtype?         @relation(fields: [subtypeId], references: [id], onDelete: Restrict)
+  color             StampColor?           @relation(fields: [colorId], references: [id], onDelete: Restrict)
+  watermark         StampWatermark?       @relation(fields: [watermarkId], references: [id], onDelete: Restrict)
+  paper             StampPaper?           @relation(fields: [paperId], references: [id], onDelete: Restrict)
+  printing          StampPrinting?        @relation(fields: [printingId], references: [id], onDelete: Restrict)
+  issueFormat       StampIssueFormat?     @relation(fields: [issueFormatId], references: [id], onDelete: Restrict)
+  sizeScanningProfile ScanningProfile?    @relation("StampSizeScanningProfile", fields: [sizeScanningProfileId], references: [id], onDelete: NoAction)
+  variants          Stamp[]               @relation("StampVariants")
+  stampAreaLinks    StampCollectionArea[]
+  catalogNumbers    StampCatalogNumber[]
+  catalogPrices     StampCatalogPrice[]
+  /** Prices of a copy still unsettled under this umbrella when it can also be the main type (#2873). */
+  unsettledPrices   StampUnsettledPrice[]
+  issueMemberships  IssueMember[]         @relation("IssueMemberStamp")
+  checklistEntries  ChecklistStamp[]      @relation("ChecklistStampStamp")
+  /** Per-album overrides of where this stamp reads within a checklist (#767). */
+  albumStampOrders  AlbumEntryStampOrder[]
+  /** Per-box size corrections the collector has made by hand on an album page (#769). */
+  albumBoxAdjustments AlbumBoxAdjustment[]
+  /** Rows of boxes the collector has broken by hand in front of this stamp on an album page (#1214). */
+  albumRowBreaks    AlbumRowBreak[]
+  /** The album sheets already in a binder that carry this stamp (#778). */
+  albumPrintedPages AlbumPrintedPageStamp[]
+  items              Item[]               @relation("ItemStamp")
+  /** The copies that **carry** this stamp (ADR-0044) — a superset of `items` in meaning, since the
+   *  leading entry of every ordinary copy is here too. See {@link ItemStamp}. */
+  itemStamps         ItemStamp[]
+  /** The copies that might be this stamp (#1651) — see {@link ItemCandidate}. */
+  itemCandidates     ItemCandidate[]
+  variantHistoryFrom ItemVariantHistory[] @relation("ItemVariantHistoryFrom")
+  variantHistoryTo   ItemVariantHistory[] @relation("ItemVariantHistoryTo")
+  auctionLotLines    AuctionLotLine[]
+  /** Purchases started on the phone that note this stamp as bought (#2006). */
+  purchaseNotes      PurchaseNotedStamp[]
+  priceObservations  PriceObservation[]
+  photos             Photo[]
+  translations       StampTranslation[]
+  aiCatalogueProposals AiCatalogueProposal[]
+  aiPhotoReadCandidates AiPhotoReadCandidate[]
+  tileCandidates     ScanTileCandidate[]
+  tileRuledOut       ScanTileRuledOut[]
+  /** Offers that hold this stamp as an umbrella and were told by hand which variant to list it
+   *  under, and offers that named this stamp as that variant. See {@link OfferListedVariant}. */
+  listedVariantUmbrellas OfferListedVariant[] @relation("OfferListedVariantUmbrella")
+  listedVariantChoices   OfferListedVariant[] @relation("OfferListedVariantChoice")
+  /** Receive-side trade lines naming this stamp (#646). */
+  tradeLines             TradeLine[]          @relation("TradeLineStamp")
+  /** The collector's own labels on this stamp (#152). Nothing is inherited from its parent or
+   *  from its issue — see {@link StampTag}. */
+  tags                   StampTag[]
+
+  @@index([subtypeId])
+  @@index([sizeScanningProfileId])
+  @@index([colorId])
+  @@index([watermarkId])
+  @@index([paperId])
+  @@index([printingId])
+  @@index([issueFormatId])
+  @@index([collectionId, issuedYear, primaryCatalogSortKey])
+  @@index([collectionId, primaryCatalogSortKey])
+  // *Which stamp is Colnect item 1234567* (#687/#688) — the join key read in the direction the list
+  // sync's fixes need it, a pass of hundreds of ids at a time. Non-unique on purpose: one Colnect id
+  // on two stamps is a mistake the matcher refuses to make (#250), not one to turn into a failed
+  // insert somewhere else.
+  @@index([collectionId, colnectId])
+  @@unique([collectionId, stampNo])
+  @@index([collectionId, searchName])
+  @@map("stamp")
+}
+
+// Per-language `name` for a stamp (#296), behind the `{name}` title token. Same shape as
+// `CollectionAreaTranslation` (#293): `Stamp.name` stays the default-language value and a row here
+// overrides it for one language. The highest-row-count translation table — every value is typed by
+// hand, so most stamps carry no rows at all and simply fall back.
+model StampTranslation {
+  stampId  String
+  language String
+  name     String?
+  // The name folded for search (#3274) — see `Stamp.searchName`; written by a trigger.
+  searchName String?
+
+  stamp Stamp @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([stampId, language])
+  @@map("stamp_translation")
+}
+
+model StampCatalogNumber {
+  stampId         String
+  catalogVendorId String
+  number          String
+
+  stamp         Stamp         @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  catalogVendor CatalogVendor @relation(fields: [catalogVendorId], references: [id], onDelete: Cascade)
+
+  @@id([stampId, catalogVendorId])
+  // The primary key answers "this stamp's number in that catalog"; the Colnect matcher asks the
+  // opposite question — who holds this catalog's number — over a batch at a time. Its recall
+  // predicate is a substring match, so this index cannot serve it directly, but it keeps the
+  // planner's cost estimate for that scan honest as the collection grows.
+  @@index([catalogVendorId, number])
+  @@map("stamp_catalog_number")
+}
+
+model StampCatalogPrice {
+  id                  String  @id @default(cuid())
+  stampId             String
+  catalogEditionId    String
+  conditionId         String
+  certificateStatusId String?
+  // Physical format this price is for; null = single, the only value before formats existed.
+  // A row here is an **explicit** price that wins over anything `StampFormatFactor` would
+  // derive — recording what a catalog actually prints for that multiple.
+  formatId            String?
+  // Null exactly when `mark` is set (a CHECK in the migration): a row holds a price **or** says the
+  // catalogue gives none (#1615) — `nonexistent` where it prints —, `undeterminable` where it prints
+  // ?. No row at all is still *not entered yet*. Read through `catalog-price-mark.ts`.
+  price               Decimal? @db.Decimal(10, 2)
+  mark                String?
+  currency            String
+
+  stamp             Stamp              @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  catalogEdition    CatalogEdition     @relation(fields: [catalogEditionId], references: [id], onDelete: Cascade)
+  condition         StampCondition     @relation(fields: [conditionId], references: [id], onDelete: Restrict)
+  certificateStatus CertificateStatus? @relation(fields: [certificateStatusId], references: [id], onDelete: Restrict)
+  format            StampFormat?       @relation(fields: [formatId], references: [id], onDelete: Restrict)
+
+  // Uniqueness on (stampId, catalogEditionId, conditionId, certificateStatusId, formatId)
+  // is enforced by a raw `UNIQUE ... NULLS NOT DISTINCT` index (see migration),
+  // which Prisma cannot express — so no @@unique here. Requires PostgreSQL 15+.
+  @@index([stampId])
+  @@index([catalogEditionId])
+  @@index([conditionId])
+  @@index([certificateStatusId])
+  @@index([formatId])
+  @@map("stamp_catalog_price")
+}
+
+// What a copy **still unsettled** under an umbrella that can also be the main type is worth (#2873).
+// With `Stamp.canBeMainType` on, the umbrella's own `StampCatalogPrice` rows are the main type's price,
+// so the catalogue's figure for "variant not determined" (Michel's specialised catalogue prints one,
+// usually well below the cheapest settled variant) needs a place of its own. Same axes and the same
+// price-or-mark rule as `StampCatalogPrice`; no row means none entered, and an unsettled copy then
+// takes the lowest of the main type and its variants. A separate table rather than a flag on
+// `StampCatalogPrice`, so no reader of catalogue prices can take one of these for the stamp's own.
+model StampUnsettledPrice {
+  id                  String   @id @default(cuid())
+  stampId             String
+  catalogEditionId    String
+  conditionId         String
+  certificateStatusId String?
+  formatId            String?
+  price               Decimal? @db.Decimal(10, 2)
+  mark                String?
+  currency            String
+
+  stamp             Stamp              @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  catalogEdition    CatalogEdition     @relation(fields: [catalogEditionId], references: [id], onDelete: Cascade)
+  condition         StampCondition     @relation(fields: [conditionId], references: [id], onDelete: Restrict)
+  certificateStatus CertificateStatus? @relation(fields: [certificateStatusId], references: [id], onDelete: Restrict)
+  format            StampFormat?       @relation(fields: [formatId], references: [id], onDelete: Restrict)
+
+  // Unique over (stampId, catalogEditionId, conditionId, certificateStatusId, formatId) NULLS NOT
+  // DISTINCT, in the migration only — as `stamp_catalog_price_unique`.
+  @@index([stampId])
+  @@index([catalogEditionId])
+  @@index([conditionId])
+  @@index([certificateStatusId])
+  @@index([formatId])
+  @@map("stamp_unsettled_price")
+}
+
+model CollectionAreaCatalog {
+  collectionAreaId String
+  catalogNameId    String
+
+  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+  catalogName    CatalogName    @relation(fields: [catalogNameId], references: [id], onDelete: Cascade)
+
+  @@id([collectionAreaId, catalogNameId])
+  @@map("collection_area_catalog")
+}
+
+// The numbering vendors an area's stamps carry numbers for (#675). **Written, not derived**: until
+// #675 these rows were rebuilt at save time from the books attached in `CollectionAreaCatalog`, which
+// made "record Michel numbers in an area I own no Michel volume for" inexpressible and collapsed two
+// books of one vendor onto one prefix box. A row may now exist with no book behind it.
+//
+// `areaPrefix` carries three states, because the row's *presence* and its *prefix* answer different
+// questions: NULL means the vendor is declared here and its prefix **inherits** (the area's own
+// `catalogPrefix` first, then up the tree) — the ordinary tick; `''` means **no prefix** for this
+// vendor here, a stated exception that stops the walk; anything else is that prefix. Two states
+// could not express the ordinary tick without killing the area prefix it was meant to pick up.
+model CollectionAreaVendor {
+  collectionAreaId String
+  catalogVendorId  String
+  areaPrefix       String?
+  // Whether `areaPrefix` joins the number with no space (#2657) — see `CollectionArea.catalogPrefixJoined`.
+  // Meaningful only when `areaPrefix` states a prefix; an inheriting row inherits the joining too.
+  prefixJoined     Boolean @default(false)
+
+  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+  catalogVendor  CatalogVendor  @relation(fields: [catalogVendorId], references: [id], onDelete: Cascade)
+
+  @@id([collectionAreaId, catalogVendorId])
+  @@map("collection_area_vendor")
+}
+
+// Per-issue override of the area-resolved catalog prefix (#377). The prefix an issue's stamps show
+// in front of their bare numbers normally comes from `CollectionAreaVendor.areaPrefix`, inherited
+// down the area tree (#66); a row here replaces it for one issue and one vendor, for the *whole*
+// catalog identity — the displayed label, duplicate detection (#85) and the Colnect strict full-key
+// match (#155) alike. There is no stored "no prefix at all": the dialog's blank field means inherit,
+// and inheriting is the absence of a row, so `areaPrefix` is non-null here (unlike the area's own,
+// where a null row is what stops inheritance).
+model IssueCatalogPrefix {
+  issueId         String
+  catalogVendorId String
+  areaPrefix      String
+  // Whether `areaPrefix` joins the number with no space (#2657) — see `CollectionArea.catalogPrefixJoined`.
+  prefixJoined    Boolean @default(false)
+
+  issue         Issue         @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  catalogVendor CatalogVendor @relation(fields: [catalogVendorId], references: [id], onDelete: Cascade)
+
+  @@id([issueId, catalogVendorId])
+  @@map("issue_catalog_prefix")
+}
+
+model Issue {
+  id               String   @id @default(cuid())
+  collectionId     String
+  // Short per-collection issue number (#432), allocated from `Collection.nextIssueNo` exactly as
+  // `Item.itemNo` (#268) and `Offer.offerNo` (#416) are. Assigned at creation, never editable,
+  // never reused. It is what the quick-jump box takes after `iss` (#431).
+  issueNo          Int
+  collectionAreaId String
+  name             String?
+  // The name folded for search (#3274) — see `Stamp.searchName`; written by a trigger.
+  searchName       String?
+  year             Int?
+  isAutoCreated    Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  // Denormalized sort key for catalog-number ordering (#181): the encoded number of the issue's
+  // effective primary-catalog vendor, else the lowest key across its numbers, else null (sorts
+  // last). `<prefix><10-digit zero-padded number><suffix>`, lowercase — "200" -> "0000000200",
+  // "P15" -> "p0000000015" — so each numbering family (Michel Bl, P, D) sorts as its own block
+  // after the basic numbering instead of landing in the number-less bucket. Stored as text
+  // `COLLATE "C"` (set by the migration, invisible to Prisma) so the database orders these keys
+  // byte by byte, exactly as the in-memory comparators do. Maintained on every write that changes
+  // the issue's numbers or area, and bulk-recomputed when an area's effective primary catalog
+  // changes. See ADR-0014.
+  primaryCatalogSortKey String?
+  // Whether this issue's stamps are still valid for postage (#2358): null follows its area, true and
+  // false override it — so an issue can be unmarked under a marked area.
+  stillValidForPostage Boolean?
+
+  collection     Collection          @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  collectionArea CollectionArea       @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+  members        IssueMember[]
+  checklists     Checklist[]
+  catalogNumbers IssueCatalogNumber[]
+  catalogPrefixes IssueCatalogPrefix[]
+  translations   IssueTranslation[]
+  formatFactors  StampFormatFactor[]
+  /** The collector's own labels on this issue (#152) — see {@link IssueTag}. */
+  tags           IssueTag[]
+
+  @@unique([collectionId, issueNo])
+  @@index([collectionId, year, primaryCatalogSortKey])
+  @@index([collectionId, primaryCatalogSortKey])
+  @@index([collectionId, searchName])
+  @@map("issue")
+}
+
+// Per-language `name` for an issue (#295), behind the `{issueName}` title token. Same shape as
+// `CollectionAreaTranslation` (#293): `Issue.name` stays the default-language value and a row here
+// overrides it for one language.
+model IssueTranslation {
+  issueId  String
+  language String
+  name     String?
+  // The name folded for search (#3274) — see `Stamp.searchName`; written by a trigger.
+  searchName String?
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  @@id([issueId, language])
+  @@map("issue_translation")
+}
+
+model IssueCatalogNumber {
+  issueId         String
+  catalogVendorId String
+  firstNumber     String
+  lastNumber      String?
+
+  issue         Issue         @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  catalogVendor CatalogVendor @relation(fields: [catalogVendorId], references: [id], onDelete: Cascade)
+
+  @@id([issueId, catalogVendorId])
+  @@map("issue_catalog_number")
+}
+
+model IssueMember {
+  issueId String
+  stampId String
+  // Manual position in the issue's stamp tree (#549). The value only ever has to be consistent
+  // **within one sibling group** — root nodes are read against root nodes and a parent's children
+  // against each other, and the two groups never compare — so a reorder densely renumbers the one
+  // group it was handed and leaves every other group's values alone. A new member appends at
+  // `max(sortOrder) over the issue + 1`, which is past every group, so it lands last in whichever
+  // group it joins. Backfilled by `stamp.createdAt`, which is the order added.
+  sortOrder Int @default(0)
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  stamp Stamp @relation("IssueMemberStamp", fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([issueId, stampId])
+  @@index([issueId, sortOrder])
+  @@map("issue_member")
+}
+
+// A **checklist** (#531; ADR-0031) is a named list of stamps that counts as one complete unit —
+// the collecting goal, as against `Issue`, which is the publication event. They are usually 1:1
+// and used to be welded together by `IssueMember.requiredForCompleteness`, one boolean giving an
+// issue exactly one complete set. They are not always 1:1: the same series is collected basic and
+// specialized, perforated and imperforate, tabbed and plain, and each of those needs its own
+// completeness.
+//
+// `issueId` is the same nullable anchor `StampFormatFactor` uses: a row naming an issue is that
+// issue's goal and is edited on its row, and null means the checklist spans issues (a thematic
+// set, "all Grosik 1928-1932") — one kind of checklist with an optional anchor, rather than two.
+model Checklist {
+  id           String   @id @default(cuid())
+  collectionId String
+  // Null = spans issues. Not null = this issue's own goal, edited from the issue's row.
+  issueId      String?
+  name         String
+  sortOrder    Int      @default(0)
+  // `standard` or `specialised` (#1617, ADR-0031 §11). A standard checklist is a set collected in
+  // everyday work; a specialised one is a finer goal — every colour variant of one stamp — kept for
+  // album building and specialised collecting. Every read that lists, offers or counts checklists
+  // leaves specialised ones out unless the collector has switched them on (`checklist-kind.ts`);
+  // a read naming one by id answers whatever its kind.
+  kind         String   @default("standard")
+  // Whether its stamps read in an order of its own (#2208). An issue's checklist that has none
+  // **follows the issue's stamp order**, read flat down the issue's tree, and `ChecklistStamp.sortOrder`
+  // is kept written in that order by every write that changes the issue's tree or the checklist's
+  // stamps (`syncChecklistsToIssueOrder`) — so every reader of the order reads it unchanged. A drag
+  // of its stamps sets this; *Follow the issue's order* clears it. A checklist spanning issues has
+  // no issue to follow and is created with it set.
+  ownOrder     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  collection Collection       @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  issue      Issue?           @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  stamps     ChecklistStamp[]
+  /** The album entries that print this checklist (#767). */
+  albumEntries AlbumEntry[]
+  /** Per-language names, for an album printing `{checklistName}` in its own language (#1308). */
+  translations ChecklistTranslation[]
+
+  @@index([collectionId])
+  @@index([issueId, sortOrder])
+  @@map("checklist")
+}
+
+// A checklist's name in another language (#1308), the `IssueTranslation` shape. A checklist still
+// named after its issue follows the issue's translation instead (`checklist-name.ts`), so a row here
+// is the collector saying this checklist differently — or naming one he named himself.
+model ChecklistTranslation {
+  checklistId String
+  language    String
+  name        String?
+
+  checklist Checklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+
+  @@id([checklistId, language])
+  @@map("checklist_translation")
+}
+
+// Membership **is** required-ness (#531). The old per-membership boolean expressed exactly this,
+// and a stamp that is an optional extra is simply an `IssueMember` in no checklist — so a checklist
+// needs no second flag. Many-to-many both ways: a stamp belongs to as many checklists as apply,
+// exactly as `IssueMember` already lets it belong to several issues.
+model ChecklistStamp {
+  checklistId String
+  stampId     String
+  // The order the set reads in (#764), the same mechanism `IssueMember.sortOrder` (#549) is one
+  // level over — and simpler, because a checklist is **flat** where the issue's stamp tree is not:
+  // there are no sibling groups to keep apart, so a reorder densely renumbers the whole list. This
+  // is the **collection-wide** answer to "in what order does this set read"; an album page may
+  // override it locally (#767), and the base order is this one. A stamp joining a checklist with an
+  // order of its own is appended at `max(sortOrder) + 1`; on one following its issue (#2208,
+  // `Checklist.ownOrder`) it takes its place in the issue's order. Backfilled in catalog-sort order, which is what every
+  // surface fell back to before the column existed.
+  sortOrder   Int    @default(0)
+
+  checklist Checklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  stamp     Stamp     @relation("ChecklistStampStamp", fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([checklistId, stampId])
+  @@index([stampId])
+  @@index([checklistId, sortOrder])
+  @@map("checklist_stamp")
+}

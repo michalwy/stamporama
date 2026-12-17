@@ -62,7 +62,7 @@ whose keys are *all* operators is an instruction and is walked; an object with a
 `Json` column's value and is left exactly as it is. That test is the whole reason the extension is
 safe to have: `AlbumPrintedPage.snapshot` is a printed sheet's stored result, compared against a
 freshly computed one by `album-divergence.ts`, and a string trimmed inside it would report the card
-as diverged forever. `tests/unit/prisma-text-trim.test.ts` reads `prisma/schema.prisma` and fails if
+as diverged forever. `tests/unit/prisma-text-trim.test.ts` reads the Prisma schema (every file under `prisma/`, #3305) and fails if
 the set of `Json` columns, the absence of a column named like an operator, or the six `String[]`
 id columns ever change — so the reasoning is re-read rather than inherited.
 

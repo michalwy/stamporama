@@ -1,0 +1,947 @@
+// Module `albums` (src/lib/modules.ts, ADR-0092): albums, page layout, printing, templates, hawid stock.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// The hawid strips this collection actually owns (#765) — the stock an album page's boxes are cut
+// from, and the reason a box is not simply "the stamp plus a few millimetres".
+//
+// Hawid is sold as **strips of a fixed height that are cut across**: the height is whatever is in
+// the drawer, the width is the cut. So a box's height has to be a real strip's height, or the drawn
+// page and the cut piece disagree — and a piece cut to the wrong size does not come back. This
+// dictionary is what the rule in `src/lib/hawid.ts` chooses from.
+//
+// Shaped like `StampFormat` and the collection's other dictionaries — collection-scoped, ordered by
+// a `sortOrder` the collector drags. **Nothing is seeded**: a collection that has said nothing about
+// its stock has an empty one, and an empty stock makes every box oversize, which is a true statement
+// about a drawer nobody has described rather than a default 4 mm nobody chose.
+model HawidStrip {
+  id           String @id @default(cuid())
+  collectionId String
+  // The height printed on the packet: **the tallest stamp this strip takes**, not the strip's own
+  // height (#793). A packet marked 26 mm accepts a 26 mm stamp and is itself about 30 mm tall,
+  // because the welded border is part of the product. Millimetres to a tenth, like every other
+  // measurement the album track works in; Float rather than Decimal for `RefCardTemplate`'s reason:
+  // these are print geometry read into arithmetic, not money.
+  heightMm     Float
+  // The strip's own outer height, border included — what a ruler laid against it reads, and the
+  // figure a page's box is drawn at, because that is the piece that ends up on the card (#793).
+  // **0 means the collector has not measured it yet**, and the rule then reads `heightMm` as the
+  // total — exactly the arithmetic that ran before #793, so no existing page changes size until a
+  // real figure is typed. Never guessed: the border differs by product, and a guessed millimetre is
+  // a hawid cut wrong.
+  totalHeightMm Float @default(0)
+  // How long a strip is as sold — 210 mm is the usual. The cutting list (#770) counts pieces
+  // against it; the box rule uses it only to rule out a box wider than any strip could be cut from.
+  stockLengthMm Float
+  // What the collector calls it — `Hawid 264`. Optional while a packet number is the only one of its
+  // kind in the drawer; the other half of the row's identity once it is not (#796).
+  label        String?
+  sortOrder    Int
+  createdAt    DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  // Uniqueness on (collectionId, heightMm, label) is enforced by a raw `UNIQUE ... NULLS NOT
+  // DISTINCT` index (see migration `20260915120000_hawid_strip_label_identity`), which Prisma cannot
+  // express — so no @@unique here. Two products can share a packet number and differ only in border
+  // (#796), and the label is how every surface tells them apart; a second row with the same packet
+  // number and the same label — or with no label either — would print as the same line. Reported
+  // as its own error rather than as a failed save. Requires PostgreSQL 15+.
+  @@index([collectionId])
+  @@map("hawid_strip")
+}
+
+// A collection-level **render preset** for album pages (#766) — everything about how an album
+// *looks*, held once so a new album is not an evening of retyping page sizes and font names. The
+// direct analogue of {@link CollageTemplate} (#307), and it follows that model's decisions rather
+// than inventing parallel ones.
+//
+// **Seeded, never referenced** (#308's rule). Choosing a template on an album *copies* its values
+// onto the album (#767); the album holds no `albumTemplateId` and nothing here is read at plan
+// time. That rule matters more on this model than anywhere else in the schema: an album is printed
+// on paper and stamps are glued into it, so an edit here must not be able to reach back into a page
+// already sitting in a binder. The columns below are duplicated onto `Album` deliberately — the
+// shared piece is the TypeScript type `AlbumRenderPreset`, never a shared row and never a foreign
+// key.
+//
+// **Two units, on purpose.** Geometry is millimetres, because millimetres are what gets cut: the
+// clearances feed the box rule (#765) directly, at the tenth `src/lib/hawid.ts` rounds to. Type
+// sizes are **points** — the unit the collector's existing AlbumEasy sources state type in
+// (`PAGE_TEXT_CENTRE (STAMP_H1 12 …)`) and the unit a PDF is natively drawn in (#768), so neither
+// the collector nor the renderer converts.
+//
+// The four text columns are **templates over the shared `{token}` vocabulary**, not translated
+// strings — which is what lets one template serve an album in any language, the album's own (#767),
+// resolved at plan time. There is deliberately no second, album-only token engine:
+// `src/lib/offer-title-template.ts` is the vocabulary, scoped per text role so a chapter heading is
+// never offered a token only a page can answer.
+model AlbumTemplate {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+
+  // ── Page ──
+  // The sheet itself. Millimetres, fractional: A4 is 210 × 297 and a collector cutting his own
+  // stock is not wrong.
+  pageWidthMm    Float
+  pageHeightMm   Float
+  marginTopMm    Float
+  marginRightMm  Float
+  marginBottomMm Float
+  marginLeftMm   Float
+  // How many checklist **blocks** may share one horizontal band, and the gap between two that do.
+  //
+  // This is deliberately **not** a page divided into columns with content flowing down one and into
+  // the next. AlbumEasy's `PAGE_COLUMN_START` looks like a column mode until you notice it is opened
+  // and closed several times on one page — the collector's own sources hold 35 of them, every one a
+  // pair, and `PL-1933.txt` has six on a single page. What he is doing is putting two short
+  // checklists side by side and running full width everywhere else, so that is what this models: a
+  // ceiling on how many blocks may pair, never a frame. Nothing overflows sideways.
+  blocksPerBand  Int   @default(1)
+  blockGapMm     Float
+  // The optional decorative border: `none` | `single` | `double`, its line weight, and how far in
+  // from the page edge it is drawn. `none` leaves the other two unread rather than null — a border
+  // that is off still remembers what it was set to when it is turned back on.
+  borderStyle    String @default("none")
+  borderWidthMm  Float
+  borderInsetMm  Float
+  // The page frame's ornament (#1427). `borderGapMm` is the white between the two rules of a double
+  // border, edge to edge — 1.2 mm is what every PDF was drawn with before it was a value.
+  // `frameOrnament` is `none`, a built-in ornament's key (`album-ornaments.ts`) or the id of one of
+  // the collection's own `AlbumOrnament` rows, drawn at each corner with its longer side
+  // `frameOrnamentSizeMm` long; the rules run between the ornaments. Paint, not layout: none of the
+  // three moves a block. A plain string rather than a foreign key, like every other preset column —
+  // a printed card copies the drawing itself (ADR-0047 §1), so no card depends on the row.
+  borderGapMm         Float  @default(1.2)
+  frameOrnament       String @default("none")
+  frameOrnamentSizeMm Float  @default(25)
+  // Where a sheet's content sits vertically in the space between its headings and its footer
+  // (#1419): `top` | `center` | `justify` | `center-justify`. Only the leftover space moves; what
+  // lands on a sheet is packed exactly as before. `top` is every page printed before this existed.
+  verticalPlacement String @default("top")
+  // Where the album's title sits (#1428): `below-frame`, every page printed before this existed, or
+  // `in-frame`, set into the frame's top line with the rule broken around it and `titleFrameGapMm`
+  // of white each side. Layout: the title then takes no band of its own.
+  titlePlacement  String @default("below-frame")
+  titleFrameGapMm Float  @default(5)
+  // Where the page footer sits (#1457), positioned on its own rather than as the foot of the
+  // content: `inside-frame`, every page printed before this existed; `in-frame`, set into the
+  // frame's bottom line as the title is into the top one, `footerFrameGapMm` of white each side; or
+  // `below-frame`, between the frame and the paper's edge. `footerOffsetMm` is measured from the
+  // frame's line — up to the footer's foot inside it, down to its head below it. A page with no rule
+  // sets the footer on the bottom margin whichever is chosen.
+  footerPlacement  String @default("inside-frame")
+  footerOffsetMm   Float
+  footerFrameGapMm Float  @default(5)
+
+  // ── Spacing ──
+  // Between boxes, horizontally and vertically; then the space a checklist heading reserves above
+  // and below itself. Two numbers rather than one because the two axes of an album page are not
+  // symmetric: rows carry labels under the boxes, columns do not.
+  boxGapXMm           Float
+  boxGapYMm           Float
+  headingSpaceAboveMm Float
+  headingSpaceBelowMm Float
+  /// Between a row of boxes and its labels (#1420). 0 is every page printed before it.
+  labelGapMm          Float @default(0)
+  /// Above and below the album's name at the head of every page (#1426). 0 is every page printed
+  /// before it: the name sat on the top margin and the content began under its last line.
+  titleSpaceAboveMm   Float @default(0)
+  titleSpaceBelowMm   Float @default(0)
+  /// Above and below the chapter heading (#1426). Seeded from the checklist heading's space, which
+  /// the chapter heading shared until then.
+  chapterSpaceAboveMm Float
+  chapterSpaceBelowMm Float
+  /// Above and below a checklist's sub-heading under its issue's heading (#1509). The defaults are
+  /// the collector's own `STAMP_H2`: the rows' 6 mm above, 3 mm below.
+  subheadingSpaceAboveMm Float @default(6)
+  subheadingSpaceBelowMm Float @default(3)
+
+  // ── Hawid margins (#765) ──
+  // The clearances the box rule adds to a stamp. The **vertical** one is added before a strip is
+  // chosen — it is how much strip has to be there above and below the stamp — while the
+  // **horizontal** one is the cut itself. They live on the template rather than in `hawid.ts`
+  // because they are a statement about how this album looks, and the rule stays pure by taking
+  // them as plain numbers. AlbumEasy's single global `STAMP_BOXES_SIZE_ADJUST(4)` is what these
+  // two replace.
+  verticalClearanceMm  Float
+  horizontalMarginMm   Float
+
+  // ── Type ──
+  // A face and a size for each of the five roles. The face is an id from the set the app ships and
+  // embeds (`src/lib/album-fonts.ts`, #768) — **not** a system font name. AlbumEasy names a system
+  // face and gets away with it because it runs on the collector's desktop; this renders on a
+  // server, where a free-text name produces a PDF that is right on one machine and wrong on the
+  // next. A face is a family *and* a style (`liberation-sans-bold-italic`), the unit
+  // `ALBUM_DEFINE_FONT` itself names.
+  titleFace     String
+  titleSizePt   Float
+  // Whether the album's name prints as a **running head** on every page. Off is a real album, not a
+  // degenerate one: four of the collector's five areas carry a head and DA does not — and DA starts
+  // its content at 30 mm rather than 20 because it is not spending those millimetres on one.
+  printTitle    Boolean @default(true)
+  chapterFace   String
+  chapterSizePt Float
+  headingFace   String
+  headingSizePt Float
+  // The sixth role (#1509): a checklist printed within its issue names itself under the issue's
+  // heading. `STAMP_H2 "Arial Italic"` at 10 pt in the collector's own sources.
+  subheadingFace   String @default("liberation-sans-italic")
+  subheadingSizePt Float  @default(10)
+  labelFace     String
+  labelSizePt   Float
+  footerFace    String
+  footerSizePt  Float
+
+  // ── Boxes ──
+  // The outline drawn around a mount, and where its label sits: `none` | `solid` | `dashed` |
+  // `dotted`, a weight in millimetres, and `below` | `above` | `none`.
+  boxBorderStyle   String @default("solid")
+  boxBorderWidthMm Float
+  labelPosition    String @default("below")
+
+  // ── Photos ──
+  // Whether a box prints the photo it has, and at what opacity — a faint image behind the mount is
+  // a placeholder showing what belongs there, which is a different thing from a page that prints
+  // the stamps it already owns at full strength. Percent, because it is a share of ink and not a
+  // measurement.
+  printPhotos         Boolean @default(false)
+  photoOpacityPercent Int     @default(100)
+
+  // ── Texts ──
+  // Templates over the shared token vocabulary, each scoped to what its role can answer. Blank is
+  // a real value on all four: a page with no footer is an ordinary thing to want.
+  chapterTemplate   String @default("")
+  checklistTemplate String @default("")
+  boxLabelTemplate  String @default("")
+  footerTemplate    String @default("")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  // Unique per collection: an album's template is picked by name, and two templates called
+  // "Polska A4" would make which one you seeded from depend on which the database handed back
+  // first — `RefCardTemplate`'s rule (#569), reported as its own error rather than a failed save.
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("album_template")
+}
+
+// A corner ornament the collector uploaded for his page frames (#1427). The file is kept in storage
+// as it came (`<collectionId>/ornaments/<id>/original.svg`); `drawing` is what it was read into — an
+// `AlbumOrnamentDrawing`, the outlines the PDF and the canvas both draw — so nothing ever reads the
+// SVG again to print it, and nothing the collector uploaded reaches a browser as markup.
+//
+// **Immutable once written.** A template or an album names one by id (`frameOrnament`), and a card
+// in a binder copies the drawing into its snapshot; replacing a drawing under an id would change
+// what a live page prints with nothing on the divergence report to say so. A different drawing is a
+// new upload. Deleting one is refused while a template or an album names it.
+model AlbumOrnament {
+  id             String   @id @default(cuid())
+  collectionId   String
+  // Picked by name in the template's frame field, so unique in the collection — the upload takes
+  // the file's name and numbers a second one.
+  name           String
+  storageKey     String
+  storageBackend String
+  sizeBytes      Int
+  drawing        Json
+  createdAt      DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("album_ornament")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Albums (#767) — the design is #755; ADR-0045 states the model and its reasoning.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// An album is a **durable, printed object**, and the app's job is to plan it rather than to render
+// it once. Anchored on a `CollectionArea`, its entries gathered from that area's subtree, grouped
+// into chapters by `Issue.year`.
+//
+// **The template's values are copied here, never referenced** (#308's rule, #766). There is
+// deliberately no `albumTemplateId`: choosing a template seeds these columns and the link ends
+// there, so editing a template cannot reach into a page that is already in a binder with stamps
+// glued to it. The duplicated column list is kept in step by `AlbumRenderPreset` in
+// `src/lib/album-template-rules.ts`, which is a shared *type* and must never become a shared row.
+//
+// The hawid stock (#765) is the deliberate exception and is read live: it is a statement about a
+// drawer, and a drawer changes. What must not change under a printed page is the page, and that is
+// #778's snapshot rather than anything here.
+model Album {
+  id               String @id @default(cuid())
+  collectionId     String
+  // The area whose subtree supplies the entries, and whose primary vendor gives the catalog prefix
+  // a page range is written under — the `PL` of `PL 303-309` (`albumAreaPrefix` in the plan).
+  //
+  // **`{area}` does not resolve against it** (#810). The chapter, checklist and footer texts render
+  // one `TitleTemplateCopy` per stamp (`album-plan.ts` through `title-copy.ts`), so the token
+  // resolves per stamp against that stamp's own primary area — through the same roll-up a
+  // generated listing title uses — and a group whose stamps span two areas prints both, joined.
+  // The prefix above is the deliberate contrast: it is taken from this column precisely because a
+  // footer names the binder rather than the stamps on the sheet.
+  collectionAreaId String
+  // The collecting goal the album takes its contents from (#3261), or null — an album that gathers
+  // from `collectionAreaId`'s subtree, as every album did before and as one whose goal was deleted
+  // does again (`SetNull`: it keeps every entry). Never set by a migration or on read: the collector
+  // links an existing album by hand.
+  goalId           String?
+  // The album's own span of years inside the goal (#3261), so one goal can fill several binders.
+  // Either end may be open; both null is every year of the goal. It only narrows the goal, and is
+  // read only while `goalId` is set.
+  yearFrom         Int?
+  yearTo           Int?
+  // The album's own choice of checklist kinds (#3261): both null is *as the goal* — the goal's
+  // kinds, or the line's where a line states its own — otherwise both stated, at least one on
+  // (CHECK). Read only while `goalId` is set.
+  countStandard    Boolean?
+  countSpecialised Boolean?
+  name             String
+  // The area's translated name this album was offered and turned down (#1311). An album named after
+  // its area in the default language is offered the area's name in the album's language once one
+  // exists; turning it down stores that name, so the offer stays away until the translation changes.
+  dismissedNameSuggestion String?
+
+  // **An album is printed in one language, and it is the album's own** (#755). Not the render's:
+  // headings are longer in some languages, longer headings wrap, and wrapping changes where a block
+  // stops fitting — so the page plan itself depends on this column, and a language chosen at render
+  // time would make a page's catalog-range identity not a property of the album at all.
+  //
+  // A free ISO 639-1 code, as `Platform.titleLanguage` is, and **not nullable**: the collection's
+  // default is a real code and is what a new album starts at, so a null would be a second way of
+  // saying what `Collection.defaultLanguage` already says. #777 unions these into the collection's
+  // language set, so an album in a language nothing is sold in still gets an input in every entity
+  // dialog instead of falling back on every token with no way to fix it.
+  language String
+
+  // ── The seeded render preset (#766) ──
+  // Identical in name, type and meaning to `AlbumTemplate`'s columns. A change to one is a change to
+  // both and to `AlbumRenderPreset`; the reasoning behind each field is stated on the template and
+  // is deliberately not repeated here.
+  pageWidthMm    Float
+  pageHeightMm   Float
+  marginTopMm    Float
+  marginRightMm  Float
+  marginBottomMm Float
+  marginLeftMm   Float
+  blocksPerBand  Int    @default(1)
+  blockGapMm     Float
+  borderStyle    String @default("none")
+  borderWidthMm  Float
+  borderInsetMm  Float
+  borderGapMm         Float  @default(1.2)
+  frameOrnament       String @default("none")
+  frameOrnamentSizeMm Float  @default(25)
+  verticalPlacement String @default("top")
+  titlePlacement    String @default("below-frame")
+  titleFrameGapMm   Float  @default(5)
+  footerPlacement   String @default("inside-frame")
+  footerOffsetMm    Float
+  footerFrameGapMm  Float  @default(5)
+
+  boxGapXMm           Float
+  boxGapYMm           Float
+  headingSpaceAboveMm Float
+  headingSpaceBelowMm Float
+  /// Between a row of boxes and its labels (#1420). 0 is every page printed before it.
+  labelGapMm          Float @default(0)
+  /// Above and below the album's name at the head of every page (#1426). 0 is every page printed
+  /// before it: the name sat on the top margin and the content began under its last line.
+  titleSpaceAboveMm   Float @default(0)
+  titleSpaceBelowMm   Float @default(0)
+  /// Above and below the chapter heading (#1426). Seeded from the checklist heading's space, which
+  /// the chapter heading shared until then.
+  chapterSpaceAboveMm Float
+  chapterSpaceBelowMm Float
+  /// Above and below a checklist's sub-heading under its issue's heading (#1509). The defaults are
+  /// the collector's own `STAMP_H2`: the rows' 6 mm above, 3 mm below.
+  subheadingSpaceAboveMm Float @default(6)
+  subheadingSpaceBelowMm Float @default(3)
+
+  verticalClearanceMm Float
+  horizontalMarginMm  Float
+
+  titleFace     String
+  titleSizePt   Float
+  // Whether the album's name prints as a **running head** on every page. Off is a real album, not a
+  // degenerate one: four of the collector's five areas carry a head and DA does not — and DA starts
+  // its content at 30 mm rather than 20 because it is not spending those millimetres on one.
+  printTitle    Boolean @default(true)
+  chapterFace   String
+  chapterSizePt Float
+  headingFace   String
+  headingSizePt Float
+  // The sixth role (#1509): a checklist printed within its issue names itself under the issue's
+  // heading. `STAMP_H2 "Arial Italic"` at 10 pt in the collector's own sources.
+  subheadingFace   String @default("liberation-sans-italic")
+  subheadingSizePt Float  @default(10)
+  labelFace     String
+  labelSizePt   Float
+  footerFace    String
+  footerSizePt  Float
+
+  boxBorderStyle   String @default("solid")
+  boxBorderWidthMm Float
+  labelPosition    String @default("below")
+
+  printPhotos         Boolean @default(false)
+  photoOpacityPercent Int     @default(100)
+
+  chapterTemplate   String @default("")
+  checklistTemplate String @default("")
+  boxLabelTemplate  String @default("")
+  footerTemplate    String @default("")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  collection     Collection     @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  // `NoAction` since #3261 (it was `Cascade`): deleting an area an album is on is refused, instead
+  // of deleting the album and the record of its printed cards with it. Not `Restrict`, so a whole
+  // collection — which cascades to its albums and its areas in one statement — still deletes.
+  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: NoAction)
+  goal           CollectingGoal? @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  entries        AlbumEntry[]
+  printedPages   AlbumPrintedPage[]
+  textBlocks     AlbumTextBlock[]
+  freePages      AlbumFreePage[]
+  /// The album's chapters by area (#3262), in `sortOrder`. **None is one chapter of the album's own
+  /// area** — every album made before #3262, and one made on an area or linked to a goal.
+  chapters       AlbumChapter[]
+
+  // An album is picked and printed by name, and two albums called "Polska" would make which binder a
+  // footer names depend on which row the database handed back first — `AlbumTemplate`'s rule.
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@index([collectionAreaId])
+  @@index([goalId])
+  @@map("album")
+}
+
+// One checklist in one album — **a checklist, not an issue** (#531, ADR-0031, #755). A checklist is
+// what counts as one complete unit — basic against specialized, perforated against imperforate — and
+// that is exactly what a card is laid out for; an issue is a publication event whose variant tree
+// would burst the card. Every slot gets a box whether or not a copy is owned, which is what makes a
+// page double as a want list.
+//
+// Entries are **gathered** from the area's subtree in catalog order and seeded in it. The one
+// exception is a checklist with no issue (`Checklist.issueId` null — one that spans issues): it has
+// no area, so it cannot be gathered and is added by hand.
+model AlbumEntry {
+  id          String @id @default(cuid())
+  albumId     String
+  checklistId String
+  // The order the album prints its entries in. Seeded in catalog order and then the collector's,
+  // densely renumbered on a reorder exactly as `ChecklistStamp.sortOrder` (#764) is one level down.
+  sortOrder   Int    @default(0)
+
+  // The printed sheet whose divergence the collector answered with a **continuation page** (#778),
+  // or null — which is the ordinary state and the one every entry starts in.
+  //
+  // Set, it says exactly one thing: *plan the stamps of this entry that are on no sheet yet, as a
+  // block filed after the sheets that already carry it.* Without it those stamps appear **nowhere**,
+  // which is the deliberate silence ADR-0045 describes — a stamp that joins a checklist whose card
+  // is in a binder has no home until the collector gives it one, and inventing one would hide the
+  // thing they need to be told.
+  //
+  // It is cleared when the continuation is itself marked printed, because *the choice is per
+  // divergence, not a setting* (#778): the next stamp to arrive asks again. `SetNull` on the sheet's
+  // deletion, so un-printing the card an open continuation answers takes the continuation with it.
+  continuesPrintedPageId String?
+
+  // ── The collector's corrections to the automatic layout (#769) ──
+  //
+  // Relative, never positions. `spaceBeforeMm` and `spaceAfterMm` are millimetres added to the space
+  // the packer already leaves around this block, and they ride on the block's own lead — so its
+  // height is still the same wherever it lands and "does not fit, so move it whole" stays
+  // well-defined. Extra space is the correction the collector actually makes: **480** `PAGE_VSPACE`
+  // across the **198** pages of his own AlbumEasy sources, about 2.4 a page.
+  //
+  // Signed, because closing a gap the automatic lead opened is a real thing to want — but the layout
+  // floors the resulting lead at zero rather than letting one block print over another. Every one of
+  // the corpus's 18 negative `PAGE_VSPACE` is in a `_*.txt` running-head include, building the head
+  // `printTitle` already models; not one is in page content.
+  //
+  // `breakBefore` is `auto` | `always` | `avoid`, and unlike the two above it has no corpus behind
+  // it — AlbumEasy paginates by hand, so his `PAGE_START(` *are* the breaks and there is no
+  // `PAGE_BREAK` in the sources at all. `avoid` is a **preference**: a run of them taller than a
+  // sheet cannot be satisfied, and the packer drops it rather than looping.
+  spaceBeforeMm Float  @default(0)
+  spaceAfterMm  Float  @default(0)
+  breakBefore   String @default("auto")
+  // Start a band of its own rather than sit beside the block before it (#1421). Only prevents that
+  // pairing: it is not a page break, and a block that no longer fits once it has moved down goes to
+  // the next page as any block does. The block after it may still pair with it.
+  bandBreakBefore Boolean @default(false)
+  // A single page's own vertical placement (#1419), overriding the album's, or null to follow it.
+  // Kept on the block that **opens** the page rather than on the page, for the reason every
+  // correction here is: a live page has no row and its identity moves with its contents, so the
+  // override follows the content that opens the page through a re-flow.
+  pagePlacement String?
+  // How this entry prints relative to its issue (#1509): `own` (a block under its own heading),
+  // `within` (under the issue's heading, no heading of its own) or `within-subheading` (under the
+  // issue's heading, its name as a sub-heading) — or null to follow the default, which is derived on
+  // read from the album's other entries (`album-print-mode.ts`). On the entry, not the checklist, so
+  // one checklist can be grouped in one album and printed on its own in another.
+  printMode String?
+
+  album             Album                  @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  checklist         Checklist              @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  stampOrder        AlbumEntryStampOrder[]
+  boxAdjustments    AlbumBoxAdjustment[]
+  rowBreaks         AlbumRowBreak[]
+  textBlocks       AlbumTextBlock[]       @relation("AlbumTextBlockAnchor")
+  freePages        AlbumFreePage[]        @relation("AlbumFreePageAnchor")
+  continuesPrintedPage AlbumPrintedPage? @relation("AlbumEntryContinuation", fields: [continuesPrintedPageId], references: [id], onDelete: SetNull)
+  printedStamps     AlbumPrintedPageStamp[]
+
+  // One entry per checklist: the same checklist printed twice in one album is two cards each
+  // claiming to be the same complete unit.
+  @@unique([albumId, checklistId])
+  @@index([albumId, sortOrder])
+  @@index([checklistId])
+  @@index([continuesPrintedPageId])
+  @@map("album_entry")
+}
+
+// This album's own order for the stamps of one entry, overriding the checklist's collection-wide
+// order (#764).
+//
+// Written for **every** stamp of the entry, or for none. A sparse override cannot define an order — a
+// stamp placed third with nothing else stated leaves the rest unanswered — so the first reorder
+// writes the whole list, and the mere presence of rows is what the page editor (#769) reads to say
+// whether a block is following the checklist's order or the album's.
+//
+// Nothing backfills these, and an entry that agrees with its checklist keeps no rows at all: an
+// album that has never disagreed should be indistinguishable from one that never could.
+model AlbumEntryStampOrder {
+  albumEntryId String
+  stampId      String
+  sortOrder    Int
+
+  albumEntry AlbumEntry @relation(fields: [albumEntryId], references: [id], onDelete: Cascade)
+  stamp      Stamp      @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([albumEntryId, stampId])
+  @@index([albumEntryId, sortOrder])
+  @@index([stampId])
+  @@map("album_entry_stamp_order")
+}
+
+// A box the collector has corrected by hand (#769) — this box, on this album's page, a couple of
+// millimetres bigger than the rule made it.
+//
+// **Keyed on the box, and a box is a slot rather than a stamp.** That is ADR-0047 §2's fact and it
+// is why the key is not `(album, stamp)`: a stamp can be on two checklists of one issue — basic and
+// specialized, perforated and imperforate (ADR-0031) — and an album gathers both from the same area,
+// so one stamp can have two boxes on one card. Correcting one of them must not silently correct the
+// other.
+//
+// The millimetres are added to the **stamp's size, before the box rule runs** (#765), never to the
+// box the rule produced. A hawid box's height is not chosen: it is the shortest strip in the drawer
+// the piece fits into, so a correction that moved it continuously would draw a box at a height no
+// strip has, which is the one thing that rule exists to prevent. The height therefore moves in strip
+// steps, and raising it past the tallest strip — or widening past a strip's stock length — turns the
+// box into a pocket, which the cutting list (#770) then says.
+model AlbumBoxAdjustment {
+  albumEntryId  String
+  stampId       String
+  widthDeltaMm  Float @default(0)
+  heightDeltaMm Float @default(0)
+
+  albumEntry AlbumEntry @relation(fields: [albumEntryId], references: [id], onDelete: Cascade)
+  stamp      Stamp      @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([albumEntryId, stampId])
+  @@index([stampId])
+  @@map("album_box_adjustment")
+}
+
+// A row of boxes the collector has broken by hand (#1214): *a new row starts at this stamp*.
+//
+// **Anchored to the box, never to a place on the page**, for the reason every other correction on
+// this track is (ADR-0045 §3): a stamp added or removed elsewhere in the checklist re-flows the rows,
+// and the break is still in front of the stamp it was put in front of. Keyed `(entry, stamp)` like
+// `AlbumBoxAdjustment`, because a box is a slot and one stamp can have two of them (ADR-0047 §2).
+//
+// A row of its own rather than a column on `album_box_adjustment`. That table is *this box is a
+// different size*, and both zeroes there deletes the row; a break is a statement about the row, not
+// the piece of hawid, and *undo every box correction* must not quietly take the breaks with it.
+//
+// Presence is the whole statement — nothing to backfill, and a block nobody has broken keeps no rows.
+// A stamp that leaves the checklist leaves its row behind, inert: the plan only reads breaks for the
+// stamps a block actually holds, exactly as it only reads size corrections for them.
+model AlbumRowBreak {
+  albumEntryId String
+  stampId      String
+
+  albumEntry AlbumEntry @relation(fields: [albumEntryId], references: [id], onDelete: Cascade)
+  stamp      Stamp      @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([albumEntryId, stampId])
+  @@index([stampId])
+  @@map("album_row_break")
+}
+
+// A block of the collector's own words on a page (#769), set in one of the template's five roles.
+//
+// **An invention, and it says so.** Everything else on this track was measured off
+// `~/Documents/AlbumEasy` before it was built; this was not, because there is nothing there to
+// measure — `PAGE_TEXT_PARAGRAPH_START` appears 21 times in AlbumEasy's own `examples/` and not once
+// in the collector's six areas, and `PAGE_TEXT(` not at all. It is asked for in #755 and built as
+// asked.
+//
+// **Anchored to an entry, not positioned among them.** A position is exactly what this model refuses
+// to store — it moves when the collection grows — and an anchor is what makes a note travel with the
+// series it is about when the album is reordered. It is a note that goes with the entry it was
+// written next to, the way *5 mm more before this block* goes with the block.
+//
+// The anchor carries a **side**, and that is not tidiness: *after X* and *before Y* are different
+// statements under a re-flow, and a note that **opens a chapter** is the case that separates them.
+// Written as *after the last entry of 1949* it is right only until a newly gathered 1949 checklist
+// is dragged into place, at which point the note is in the middle of 1949 rather than opening 1950 —
+// having moved without anybody moving it.
+//
+// A null anchor says something on each side too, and both are steadier than naming an entry:
+// **null + `before` is the head of the album, null + `after` is the end of it**, neither of which
+// moves when the first or last checklist changes. Null is also where a note goes when the entry it
+// was about is taken out of the binder (`SetNull`) — a note that jumps to the head is loud and one
+// drag from being right, where a note deleted with its anchor is the collector's own words gone.
+//
+// `printedPageId` is the seam `AlbumEntry.continuesPrintedPageId` is one of: a text block on a card
+// in a binder is on that card, and the plan steps over it rather than emitting it again on live
+// paper (ADR-0047 §4).
+model AlbumTextBlock {
+  id                 String  @id @default(cuid())
+  albumId            String
+  anchorAlbumEntryId String?
+  /// `before` | `after` that anchor. See the note above: the two are different statements once the
+  /// album is reordered, and a chapter's opening note is the case that needs `before`.
+  side               String  @default("after")
+  // Among the notes sharing one anchor *and* one side. Densely renumbered on a reorder, as every
+  // other order in this model is.
+  sortOrder          Int     @default(0)
+  // Which of the template's roles the note is set in: `title` | `chapter` | `heading` | `label` |
+  // `footer`. Reusing the roles rather than growing a sixth type setting is the whole of what "from
+  // the template's text roles" buys — a note in the album's own voice, with nothing new to configure.
+  role              String  @default("heading")
+  text              String  @default("")
+
+  // The same corrections an entry carries, and for the same reasons — including the placement of a
+  // page this note opens (#1419).
+  spaceBeforeMm Float  @default(0)
+  spaceAfterMm  Float  @default(0)
+  breakBefore   String @default("auto")
+  bandBreakBefore Boolean @default(false)
+  pagePlacement String?
+
+  printedPageId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  album            Album             @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  anchorAlbumEntry AlbumEntry?       @relation("AlbumTextBlockAnchor", fields: [anchorAlbumEntryId], references: [id], onDelete: SetNull)
+  printedPage      AlbumPrintedPage? @relation("AlbumTextBlockPrinted", fields: [printedPageId], references: [id], onDelete: SetNull)
+
+  @@index([albumId])
+  @@index([anchorAlbumEntryId, sortOrder])
+  @@index([printedPageId])
+  @@map("album_text_block")
+}
+
+// A sheet that has been printed and glued into (#778, #755).
+//
+// **A stored result, not a flag.** The row keeps what went onto the paper — the resolved texts
+// already translated into the album's language, the box geometry in millimetres, the stamps and
+// their order, the catalog range that is its identity, the strip each box was cut from, and the
+// render preset the sheet was set under — and it is immutable from that moment.
+//
+// A `frozen` boolean on the recompute path was the obvious alternative and is the bug this model
+// exists to prevent: it would stop the *layout* being re-planned while every text and every
+// dimension went on resolving from live data, so renaming an issue would quietly change what a
+// reprint produces and the reprint would no longer match the card it replaces. The whole point is
+// that a reprint a year later is the same sheet. It also means a printed page needs no fallbacks and
+// no resolution at render time: the PDF (#768) draws stored values.
+//
+// A row is created **only** by the collector saying *these sheets went onto paper*. Generating a PDF
+// creates none: a draft is generated to be looked at, and an album that froze itself on the first
+// preview would be a trap.
+model AlbumPrintedPage {
+  id      String @id @default(cuid())
+  albumId String
+
+  // The identity the sheet was printed under — `PL 303-309`. **Stored, never re-derived**: a range
+  // is a function of the sheet's contents, and the contents on the card cannot change.
+  range String
+
+  // When the collector said this went onto paper, which is also the order the sheets were filed in.
+  printedAt DateTime @default(now())
+
+  // Everything that went onto the paper, as an `AlbumPageSnapshot` (`src/lib/album-snapshot.ts`).
+  //
+  // JSON rather than a table of placements: this is a **result**, not data anyone queries. It is
+  // written once, read whole by the renderer and by the divergence report, and never joined against.
+  // What *is* queried — which stamps of this album are on paper — is the index beside it, derived
+  // from this same value in the same transaction and never written from anywhere else.
+  snapshot Json
+
+  // Set when the collector has answered a divergence with a **reprint**: the sheet's content returns
+  // to the live plan and is re-planned in full, while this row survives to say that a card matching
+  // it is still in the binder until it is replaced. The row is discarded when a newly printed sheet
+  // covers every stamp it holds — the replacement, per #778, happens when the new sheet is marked
+  // printed in its turn and not before.
+  //
+  // Not the same act as un-printing, which throws the snapshot away outright and says so first.
+  reprintingAt DateTime?
+
+  // The chapter whose heading this card prints (#1498) — its key, or null for a card that prints
+  // none. An index over `snapshot` like the stamps below, written with it and from nowhere else: the
+  // planner asks on every read whether a card carries a chapter's year, and a card carrying the year
+  // and nothing else is filed at the head of its chapter by it. A free page's card is null whatever
+  // it prints, because a free page never carries the year for its chapter (ADR-0058).
+  chapterHeadingKey String?
+
+  album              Album                   @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  stamps             AlbumPrintedPageStamp[]
+  // Entries whose open continuation page answers this sheet.
+  continuationOf     AlbumEntry[]            @relation("AlbumEntryContinuation")
+  // The collector's own text blocks (#769) that went onto this sheet, so the plan steps over them
+  // instead of emitting them again on live paper.
+  textBlocks         AlbumTextBlock[]        @relation("AlbumTextBlockPrinted")
+  // The collector's free pages (#1429) that went onto this sheet — the same seam as the notes above.
+  freePages          AlbumFreePage[]         @relation("AlbumFreePagePrinted")
+  // The index of the pictures this card prints (#1429), derived from its snapshot.
+  pictures           AlbumPrintedPagePicture[]
+
+  @@index([albumId, printedAt])
+  @@map("album_printed_page")
+}
+
+// Which stamps of an album are on which printed sheet (#778) — the queryable index over
+// `AlbumPrintedPage.snapshot`.
+//
+// **Derived, never authored.** These rows are written from the same snapshot in the same
+// transaction that stores it, and nothing else writes them. They exist because the page plan asks
+// *is this block already on paper* on every read, and reading a few hundred snapshots to answer it
+// would be a page of geometry loaded to look at a list of ids.
+//
+// `part` is which sheet of a split block this is — 1 for an ordinary block, 2 and 3 for the tails of
+// a checklist too tall for a page. A block that spans sheets is printed across all of them or across
+// none: half a checklist on paper and half in the live plan is not a state the model allows.
+//
+// A row is one **slot**, so the key carries the entry as well as the stamp: a stamp can be on two
+// checklists of one issue — basic and specialized — and both can land on one sheet, which is two
+// boxes on the card.
+model AlbumPrintedPageStamp {
+  albumPrintedPageId String
+  stampId            String
+  albumEntryId       String
+  part               Int    @default(1)
+  sortOrder          Int
+
+  printedPage AlbumPrintedPage @relation(fields: [albumPrintedPageId], references: [id], onDelete: Cascade)
+  stamp       Stamp            @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  albumEntry  AlbumEntry       @relation(fields: [albumEntryId], references: [id], onDelete: Cascade)
+
+  // Keyed by the **slot**, not the stamp: a stamp can be on two checklists — basic and specialized —
+  // and both of them can be on one sheet, which is two boxes on the card and two rows here.
+  @@id([albumPrintedPageId, albumEntryId, stampId])
+  @@index([albumEntryId, part, sortOrder])
+  @@index([stampId])
+  @@map("album_printed_page_stamp")
+}
+
+// Which pictures a printed card carries (#1429) — the index over `AlbumPrintedPage.snapshot`, derived
+// from it in the same transaction and written from nowhere else, as `AlbumPrintedPageStamp` is. It is
+// what lets the database refuse deleting a picture a card in a binder still prints.
+model AlbumPrintedPagePicture {
+  albumPrintedPageId String
+  pictureId          String
+
+  printedPage AlbumPrintedPage @relation(fields: [albumPrintedPageId], references: [id], onDelete: Cascade)
+  picture     AlbumPicture     @relation(fields: [pictureId], references: [id], onDelete: NoAction)
+
+  @@id([albumPrintedPageId, pictureId])
+  @@index([pictureId])
+  @@map("album_printed_page_picture")
+}
+
+// A picture in the collection's library, for the album's free pages (#1429) — a coat of arms, a map,
+// an emblem. Uploaded once and used on as many pages as the collector wants.
+//
+// **Never changed once written.** An element names it by id, so replacing its bytes would change what
+// a live page prints with nothing to say so; a different picture is a new upload. Deleting one is
+// refused while an element or a printed card names it (`NoAction` on both, checked at the end of the
+// statement so deleting the whole collection still cascades).
+//
+// Two ways to print, and the row says which:
+//
+// - `drawing` — an SVG the frame's ornament reader takes (ADR-0057), kept as its outlines and printed
+//   as vectors. The PDF and the canvas draw the same four commands; the file is never drawn as SVG.
+// - raster — a PNG or a JPEG as uploaded (`storageKey`), or an SVG the reader refuses, **rasterised
+//   once at upload** (`rasterKey`) with the reason in `rasterReason`. Decided with the collector on
+//   2026-09-28: a coat of arms with a gradient is worth printing, and the screen says it will print as
+//   a picture rather than as lines. `widthPx` / `heightPx` are the raster's, so the editor can flag
+//   one that would print below 300 dpi at its placed size.
+model AlbumPicture {
+  id             String   @id @default(cuid())
+  collectionId   String
+  // Picked by name, so unique in the collection — the upload takes the file's name and numbers a
+  // second one, as an ornament does.
+  name           String
+  storageKey     String
+  storageBackend String
+  contentType    String
+  sizeBytes      Int
+  widthPx        Int?
+  heightPx       Int?
+  drawing        Json?
+  rasterKey      String?
+  rasterReason   String?
+  createdAt      DateTime @default(now())
+
+  collection Collection                @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  elements   AlbumFreePageElement[]
+  printedOn  AlbumPrintedPagePicture[]
+
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("album_picture")
+}
+
+// A page without stamps (#1429): a title page, a section divider, a map, a page of notes — pictures,
+// headings and texts placed freely inside the album's frame.
+//
+// **Anchored to an entry, not positioned**, exactly as `AlbumTextBlock` is and for the same reason
+// (ADR-0045 §3): a live page has no row, so a free page is filed *before* or *after* an entry and
+// moves with it when the album re-flows. Null + `before` is the album's opening page and null +
+// `after` its closing one, and a removed entry sets the anchor null rather than taking the page.
+//
+// Unlike a note it **is a sheet**, so it carries the page-level switches: whether it prints the
+// running head, its chapter's heading and the footer. All three are off by default.
+//
+// `printedPageId` is the seam a note has (ADR-0047 §4): a free page on a card is on that card, and
+// the plan steps over it.
+model AlbumFreePage {
+  id                 String  @id @default(cuid())
+  albumId            String
+  anchorAlbumEntryId String?
+  /// `before` | `after` that anchor.
+  side               String  @default("after")
+  /// Among the free pages sharing one anchor and one side.
+  sortOrder          Int     @default(0)
+  printTitle         Boolean @default(false)
+  printChapter       Boolean @default(false)
+  printFooter        Boolean @default(false)
+  printedPageId      String?
+  /// The chapter this page opens (#3262) — a chapter's **title page**. Anchored to the chapter rather
+  /// than to its first entry, so it stays at the chapter's head through any reorder of chapters or
+  /// entries. Set, the entry anchor is null; a removed chapter sets it null (`SET NULL`), though the
+  /// writes that remove a chapter move or delete its pages first.
+  chapterId          String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  album            Album                  @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  anchorAlbumEntry AlbumEntry?            @relation("AlbumFreePageAnchor", fields: [anchorAlbumEntryId], references: [id], onDelete: SetNull)
+  printedPage      AlbumPrintedPage?      @relation("AlbumFreePagePrinted", fields: [printedPageId], references: [id], onDelete: SetNull)
+  chapter          AlbumChapter?          @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  elements         AlbumFreePageElement[]
+
+  @@index([albumId])
+  @@index([anchorAlbumEntryId, sortOrder])
+  @@index([printedPageId])
+  @@index([chapterId])
+  @@map("album_free_page")
+}
+
+// One chapter of an album (#3262, ADR-0045 §8): an **area**, or several once chapters are merged.
+//
+// A goal of several areas makes an album of several areas, and a year is not enough to organise it:
+// each area opens with its own title page, its years do not interleave with another area's, and its
+// sheets are named under its own catalog prefix — Alsace and Lorraine are both numbered 1-16.
+//
+// **An entry's chapter is derived, never stored**: the chapter naming the deepest area on the way up
+// from the entry's issue area (`album-chapter-rules.ts`). Merging, splitting and reordering chapters
+// therefore move no entry row. **An album with no rows here is one chapter of its own area** and
+// plans exactly as it did before chapters existed — nothing was backfilled.
+model AlbumChapter {
+  id        String  @id @default(cuid())
+  albumId   String
+  /// The order the album prints its chapters in.
+  sortOrder Int     @default(0)
+  /// Whether the chapter opens with its title page — the free pages anchored to it
+  /// (`AlbumFreePage.chapterId`). Off is the collector's *No title page*: the page is kept, not planned.
+  titlePage Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  album     Album              @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  areas     AlbumChapterArea[]
+  freePages AlbumFreePage[]
+
+  @@index([albumId, sortOrder])
+  @@map("album_chapter")
+}
+
+// An area of a chapter (#3262). One row for an ordinary chapter; several for a merged one, in the
+// order they were put together. An area is in at most one chapter of an album — the writes hold
+// that, since the key cannot (it would need the album's id).
+//
+// Deleting an area a chapter names is refused by `deleteCollectionArea`, as it is for an area an
+// album stands on; the cascade is for a whole collection going at once.
+model AlbumChapterArea {
+  chapterId        String
+  collectionAreaId String
+  sortOrder        Int    @default(0)
+
+  chapter        AlbumChapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+
+  @@id([chapterId, collectionAreaId])
+  @@index([collectionAreaId])
+  @@map("album_chapter_area")
+}
+
+// One picture or one run of text on a free page (#1429).
+//
+// **A position, in millimetres from the sheet's top-left corner** — the one place on this track where
+// the collector places something himself rather than correcting the layout by a delta. It is not
+// ADR-0045 §3 broken: the position is on the free page, which is a row, and no re-flow can move it.
+//
+// Only the **width** is stored. A text wraps to it and is as tall as its lines; a picture keeps its
+// proportions and is as tall as the width makes it. `sortOrder` is the drawing order — a later element
+// is drawn over an earlier one.
+model AlbumFreePageElement {
+  id         String  @id @default(cuid())
+  freePageId String
+  /// `picture` | `text`.
+  kind       String
+  sortOrder  Int     @default(0)
+  xMm        Float
+  yMm        Float
+  widthMm    Float
+  /// A text's words. Line breaks the collector types are kept.
+  text       String  @default("")
+  /// Which of the template's five faces a text is set in (#766) — its face, not its size.
+  role       String  @default("heading")
+  sizePt     Float   @default(12)
+  /// `left` | `center` | `right` within the element's width.
+  align      String  @default("center")
+  pictureId  String?
+
+  freePage AlbumFreePage @relation(fields: [freePageId], references: [id], onDelete: Cascade)
+  picture  AlbumPicture? @relation(fields: [pictureId], references: [id], onDelete: NoAction)
+
+  @@index([freePageId, sortOrder])
+  @@index([pictureId])
+  @@map("album_free_page_element")
+}

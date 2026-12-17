@@ -1,0 +1,322 @@
+// Module `shell` (src/lib/modules.ts, ADR-0092): collections, dashboard, overview, action items, quick jump, sidebar, search.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+model Collection {
+  id           String   @id @default(cuid())
+  slug         String
+  name         String
+  baseCurrency String
+  // The country whose results anchor every area that names no anchoring markets of its own, and the
+  // market a result counts as when its contacts name none (#1634; ADR-0064) — ISO 3166-1 alpha-2.
+  homeMarket   String   @default("PL")
+  // The language the collection's own entity text is written in (#293) — a free ISO 639-1 code.
+  // `CollectionArea.titleName` and the other default-language columns hold text in this language,
+  // so a platform listing in it needs no translation: it is excluded from the per-language inputs
+  // and resolves straight to the default value. Existing collections were backfilled to "en".
+  defaultLanguage String @default("en")
+  // How a piece carrying stamps on cover or on piece is valued where no area and no copy says
+  // otherwise (#2359; ADR-0076): `sum_of_used`, `michel` (the default), `fischer`, `fischer_fp_fw_fm`
+  // (CHECK). See `piece-valuation.ts`.
+  valuationMethod String @default("michel")
+  // Duplicate catalog-number policy (#85): "warn" (default) shows a non-blocking
+  // warning; "block" prevents saving a stamp whose catalog identity (vendor +
+  // effective area prefix + number) already exists in the collection.
+  duplicateCatalogMode String @default("warn")
+  // Allocation counter for the per-collection copy numbering (#268). Handing out `Item.itemNo`
+  // is an atomic bump of this column (`UPDATE ... SET next_item_no = next_item_no + n RETURNING`),
+  // never `max(itemNo) + 1` — a deleted copy must not hand its number to the next one, and a bulk
+  // intake takes a whole range in one statement.
+  nextItemNo   Int      @default(1)
+  // The scanning profile a measurement uses unless the collector picks another (#1443) — the
+  // successor of #598's `scanDpi`, which became this collection's first profile, uncalibrated, so
+  // nothing measured differently until the collector calibrated. **Stated, never inferred**: no EXIF
+  // is read anywhere (#574's corpus claimed a resolution its images did not have), and a gauge is an
+  // absolute claim where philately separates perf 11½ from perf 12 (under 4%).
+  //
+  // Nullable only because the two rows refer to each other: `createCollection` writes the default
+  // in the transaction that creates the collection, and the migration backfilled every existing
+  // one. It is chosen in Settings; the measuring tool's switch holds for the sitting only.
+  defaultScanningProfileId String? @unique
+  // How the last back scan added in this collection was made (#1555) — `in_place`,
+  // `card_left_right` or `card_top_bottom`, the vocabulary of `ScanSheet.turnover`. Offered as the
+  // choice for the next back: a collector who has moved to turning whole cards over turns every
+  // card that way. Written whenever a back is added or its choice is changed.
+  lastBackTurnover String @default("in_place")
+  // Whether card scans added here are cut from their detected boxes as soon as they are ready, with
+  // no cut editor (#2164) — the switch beside *Add card scans*, remembered per collection. Each
+  // upload takes it as it stood when the scan was added (`ScanUpload.commitDetectedCut`).
+  commitDetectedCuts Boolean @default(false)
+  // How long this collection's closed offers keep their generated listing images (#577), holding
+  // **exactly** what `STAMPORAMA_CLOSED_OFFER_PHOTO_TTL_DAYS` holds — `off`/`never` for keep for
+  // ever, `0` to purge at the next sweep, otherwise days — so one parser reads both and the two
+  // sides cannot come to disagree. This is the first **nullable** setting on `Collection`, and the
+  // difference is the point: `bidFloorPercent` and its kind have a default that means something for
+  // every collection, while this one has to be able to say *I have no opinion, use the instance's*, which
+  // no default can express. Null therefore defers to the environment variable and then to the
+  // built-in seven days, so an operator who configured one keeps exactly what they configured.
+  closedOfferPhotoTtlDays String?
+  // How long this collection keeps the retained card scans of a batch it has finished with (#578),
+  // in the *same* vocabulary as the column above — `off`/`never` for keep for ever, `0` to sweep at
+  // the next pass, otherwise days — because two retention settings on one screen where `0` means
+  // opposite things would be a trap. A separate column all the same: a collector may keep card scans
+  // for ever while purging offer images weekly, and one column could not say both.
+  //
+  // Null defers to `STAMPORAMA_SCAN_SHEET_TTL_DAYS` and then to the built-in default, which for this
+  // setting is **keep for ever** — a scan is a source, not output (#137), so the sweep ships off and
+  // is switched on by the collector who has the disk problem.
+  scanSheetTtlDays String?
+  // How long a copy that has left — sold, given away in a trade, or marked no longer held — keeps its
+  // full-resolution photos (#2547) before they are replaced by a thumbnail and a reduced photo. The
+  // same vocabulary as the two columns above; null defers to `STAMPORAMA_DEPARTED_COPY_PHOTO_TTL_DAYS`
+  // and then to the built-in default of 90 days.
+  departedCopyPhotoTtlDays String?
+  // The band a bid recommendation is stated as, in percent of the lot's fair figure (#508;
+  // ADR-0029 §3, §4). Below the floor a lot is a bargain, past the ceiling it belongs to somebody
+  // else. A percentage of `fair` rather than the market's own spread: at the sample sizes this
+  // evidence has, a measured range would be one or two results wearing a statistic's name (§4).
+  // Floor ≤ 100 ≤ ceiling is deliberately not enforced — "I only buy at 40–60% of what it is
+  // worth" is a trading style, not a mistake.
+  bidFloorPercent   Int @default(75)
+  bidCeilingPercent Int @default(125)
+  // Catalogue → anchor while the collection has no ratio evidence at all (ADR-0029 §2, bucket 5).
+  // The realization ratio itself is *learned* from recorded results (#520) and is deliberately not
+  // a setting: a single configured percentage is a market opinion stated once and wrong nearly
+  // everywhere, which is what a base of recorded hammer prices exists to replace. 100 so that,
+  // until anything has been learned, a catalogue-anchored recommendation is exactly what the
+  // "ceiling ← catalogue value" quick fill (#370) already writes.
+  bidFallbackPercent Int @default(100)
+  // The morning email of the watched auction lots ending that day (#1373). Off by default, and it
+  // cannot be switched on while the instance has no mail provider (#1372). The hour (0–23) and
+  // "today" are the collector's own, read in `auctionReminderTimeZone` — an IANA zone the Settings
+  // page fills from the browser when the reminder is first switched on, since nothing else here
+  // knows the collector's zone. `auctionReminderLastDay` is the collector's calendar day the
+  // reminder was last done for, sent or empty: moving it is how the sweep claims a day, so a
+  // restart never sends the same day twice.
+  auctionReminderEnabled  Boolean   @default(false)
+  auctionReminderHour     Int       @default(8)
+  auctionReminderTimeZone String?
+  auctionReminderLastDay  DateTime? @db.Date
+  // The same allocation counter for `Offer.offerNo` (#416), bumped the same atomic way and for the
+  // same reason: an offer number that has been published in a marketplace note must never be handed
+  // to a different offer. Separate from `nextItemNo` because copies and listings are counted
+  // separately — sharing one sequence would make both numbers jump for no reason a collector can see.
+  nextOfferNo  Int      @default(1)
+  // The same counter, once per remaining major entity (#432): `Issue.issueNo`,
+  // `Purchase.purchaseNo`, `Sale.saleNo`, `AuctionLot.auctionLotNo`. Bumped by the same atomic
+  // `UPDATE ... RETURNING` and never `max + 1`, for the reason #268 gives: a number a collector has
+  // quoted — in the quick-jump box (#431), in a note, out loud — must not later mean something else.
+  // One counter per entity rather than one shared sequence: a collector counts purchases and issues
+  // separately, and a shared sequence would make every number jump for reasons nothing on screen
+  // explains.
+  nextIssueNo    Int    @default(1)
+  nextPurchaseNo Int    @default(1)
+  nextSaleNo     Int    @default(1)
+  nextAuctionLotNo Int  @default(1)
+  // And once more for `Trade.tradeNo` (#646). A trade number is quoted *to somebody else* — it is
+  // what the partner's copy of the list is headed with — so reuse would be worse here than
+  // anywhere: two different exchanges answering to "trade 7" is an argument waiting to happen.
+  nextTradeNo    Int    @default(1)
+  // And for `Stamp.stampNo` (#1574) — with one difference worth knowing: this counter is bumped by
+  // a database trigger on every stamp insert, never by application code. See `Stamp.stampNo`.
+  nextStampNo    Int    @default(1)
+  // And for `FacebookPost.postNo` (#1842): a post of several lots is named by its number on each of
+  // its lots' rows, and a dissolved post retires it.
+  nextFacebookPostNo Int  @default(1)
+  // And for `Proposal.proposalNo` (#2287; ADR-0075): what *Proposal #4* names on its lots and on the
+  // contact's page, never reused.
+  nextProposalNo Int  @default(1)
+  ownerId      String
+  createdAt    DateTime @default(now())
+
+  feedbackReports FeedbackReport[]
+  owner           User              @relation("CollectionOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  // The accounts whose phone opens here (#2574) — the owner's at most.
+  phoneUsers      User[]            @relation("PhoneCollection")
+  // The accounts whose sign-in opens here (#2765) — the owner's at most.
+  deskUsers       User[]            @relation("DeskCollection")
+  defaultScanningProfile ScanningProfile? @relation("CollectionDefaultScanningProfile", fields: [defaultScanningProfileId], references: [id], onDelete: NoAction)
+  scanningProfiles ScanningProfile[] @relation("CollectionScanningProfiles")
+  collectionAreas CollectionArea[]
+  catalogVendors  CatalogVendor[]
+  stamps          Stamp[]
+  issues          Issue[]
+  exchangeRates   ExchangeRate[]
+  stampConditions StampCondition[]
+  certificateStatuses CertificateStatus[]
+  stampFormats    StampFormat[]
+  /** Which condition plays each role of each valuation method (#2375). */
+  valuationMethodRoles ValuationMethodRole[]
+  stampFormatFactors StampFormatFactor[]
+  stampSubtypes   StampSubtype[]
+  stampColors     StampColor[]
+  stampWatermarks StampWatermark[]
+  stampPapers     StampPaper[]
+  stampPrintings  StampPrinting[]
+  stampIssueFormats StampIssueFormat[]
+  checklists      Checklist[]
+  // Condition priorities and collecting goals (#3124; ADR-0087).
+  conditionPresets ConditionPreset[]
+  certificatePresets CertificatePreset[]
+  collectingGoals  CollectingGoal[]
+  collageTemplates CollageTemplate[]
+  refCardTemplates RefCardTemplate[]
+  refSchemes       RefScheme[]
+  hawidStrips     HawidStrip[]
+  stampSizePresets StampSizePreset[]
+  buyerInvitationTemplates BuyerInvitationTemplate[]
+  tags            Tag[]
+  faults          Fault[]
+  listPresets     ListPreset[]
+  pricingStrategies PricingStrategy[]
+  sidebarPins     SidebarPin[]
+  albumTemplates  AlbumTemplate[]
+  albumOrnaments  AlbumOrnament[]
+  albumPictures   AlbumPicture[]
+  albums          Album[]
+  lotBuilderPresets LotBuilderPreset[]
+  items           Item[]
+  contacts        Contact[]
+  contactFacebookProfiles ContactFacebookProfile[]
+  // The marketplaces it sells and buys on (#1955; ADR-0071) — the five module platforms and the
+  // collector's own generic ones.
+  platforms       Platform[]
+  locations       Location[]
+  purchases       Purchase[]
+  // Card scans and the tiles cut from them (#566/#586). Every one belongs to an intake document
+  // (#1326); the collection is carried as well because every read scopes by it (#725).
+  scanSheets      ScanSheet[]
+  scanTiles       ScanTile[]
+  scanUploads     ScanUpload[]
+  offers          Offer[]
+  sales           Sale[]
+  conversationEntries ConversationEntry[]
+  conversationAttachments ConversationAttachment[]
+  // The collector's own files about a sale (#2198): shipment photos, posting receipts.
+  saleAttachments SaleAttachment[]
+  shippingOptions ShippingOption[]
+  carriers        Carrier[]
+  carrierServices CarrierService[]
+  // Envelopes, transport cards and the like (#1897, ADR-0068): bought on purchase orders, held in stock.
+  packingSupplies PackingSupply[]
+  // Packing supplies taken out of stock without a sale (#1900).
+  supplyOwnUses   SupplyOwnUse[]
+  // A new copy replacing an old one (#1936, ADR-0070), settled on the Replacements screen.
+  itemReplacements ItemReplacement[]
+  // The copies kept, every one, when their stamp came up in the duplicate review (#1938).
+  duplicateKeepAlls DuplicateKeepAll[]
+  auctionSales    AuctionSale[]
+  priceObservations PriceObservation[]
+  trades          Trade[]
+  colnectCatalogMappings ColnectCatalogMapping[]
+  colnectConditionMappings ColnectConditionMapping[]
+  colnectListMappings ColnectListMapping[]
+  assistantTokens AssistantToken[]
+  oauthAuthorizationCodes OAuthAuthorizationCode[]
+  oauthGrants OAuthGrant[]
+  oauthGrantCollections OAuthGrantCollection[]
+  agentFileLinks AgentFileLink[]
+  agentImports   AgentImport[]
+  assistantRegistrationCodes AssistantRegistrationCode[]
+  // AI suggestions for card-scan tiles (#3180; ADR-0089): the switch, the sealed key, the limit.
+  aiSuggestionSettings AiSuggestionSettings?
+  aiUsage              AiUsage[]
+  aiBatches            AiBatch[]
+  aiCompareRuns        AiCompareRun[]
+  aiBatchReads         AiBatchRead[]
+  aiCatalogueProposals AiCatalogueProposal[]
+  aiPhotoReads         AiPhotoRead[]
+  scanTileSuggestions  ScanTileSuggestion[]
+  allegroConnection AllegroConnection?
+  allegroSyncState  AllegroSyncState?
+  allegroOrders     AllegroOrder[]
+  allegroOrderLines AllegroOrderLine[]
+  allegroListings   AllegroListing[]
+  allegroListingProfiles AllegroListingProfile[]
+  delcampeListingProfiles DelcampeListingProfile[]
+  delcampeListings  DelcampeListing[]
+  delcampeImportState DelcampeImportState?
+  facebookGroups  FacebookGroup[]
+  facebookPosts   FacebookPost[]
+  // Buyers' links to Facebook posts' previews (#2212), kept here too so a link outliving its post
+  // still goes with the collection.
+  facebookPostPreviewTokens FacebookPostPreviewToken[]
+  proposalShareTokens       ProposalShareToken[]
+  // Every share link it has handed out, with who opened them (#2557).
+  shareLinks                ShareLink[]
+  proposals       Proposal[]
+  platformCategoryLessons PlatformCategoryLesson[]
+  allegroCategoryParameterMemories AllegroCategoryParameterMemory[]
+  valueSnapshots  CollectionValueSnapshot[]
+  // Mail sent to the collector on this collection's behalf (#1372).
+  mailMessages    MailMessage[]
+  overviewAreas   CollectionOverviewArea[]
+  // Every copy's moves between locations (#2277).
+  itemLocationMoves ItemLocationMove[]
+
+  @@unique([ownerId, slug])
+  @@map("collection")
+}
+
+// The areas the Overview breaks the collection down by (#1330), chosen by the collector on the
+// Overview itself. No rows is the default and means **top-level areas**, so a collection that never
+// opens the control sees no change. Any area at any depth; each counts its whole subtree, a nested
+// pair included. Value over time and Progress read the same rows, so the two never break down by
+// different areas. An area deleted drops out of the choice with it.
+model CollectionOverviewArea {
+  collectionId     String
+  collectionAreaId String
+
+  collection     Collection     @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, collectionAreaId])
+  @@index([collectionAreaId])
+  @@map("collection_overview_area")
+}
+
+// A named view of one list (#2487): the filters, area, years, search with its fields, sort and
+// grouping the collector saved under a name, applied again in one click. Kept on the server so the
+// same presets are there on every device. `list` is the list's stable key (`list-views.ts`); `view`
+// is the list's view as `readListView` captured it; `refs` says which of its parameters name a
+// collection record and of what kind, and `labels` the names those records had when the preset was
+// saved — so a record deleted since can be dropped on apply and named in the note that says so.
+model ListPreset {
+  id           String   @id @default(cuid())
+  collectionId String
+  list         String
+  name         String
+  view         Json
+  refs         Json
+  labels       Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, list, name])
+  @@map("list_preset")
+}
+
+// An entry the collector pinned to the top of the sidebar (#2504): a screen of the sidebar's own, or
+// one record — an opening balance, an offer, a post — worked on for weeks. Kept on the server so the
+// pins are the same on every device. `kind` is `screen` or the record's kind (`sidebar-pins.ts`);
+// `target` is the screen's path under the collection, or the record's id; `href` where the entry
+// goes, under the collection; `label` the name a record goes by, as its own screen names it, kept in
+// step whenever that screen is opened (null for a screen, which the sidebar names itself). `position`
+// is the order dragged into. A record deleted since is left out when the pins are read.
+model SidebarPin {
+  id           String   @id @default(cuid())
+  collectionId String
+  kind         String
+  target       String
+  href         String
+  label        String?
+  position     Int
+  createdAt    DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, kind, target])
+  @@index([collectionId, position])
+  @@map("sidebar_pin")
+}

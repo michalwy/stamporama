@@ -1,0 +1,286 @@
+// Module `ai` (src/lib/modules.ts, ADR-0092): AI suggestions for tiles, batches and catalogue fill.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// Settings → AI suggestions (#3180; ADR-0089): one row per collection, absent until the collector
+// first saves the page. Holds the one secret this feature has — the collector's own Anthropic API
+// key, `sealSecret()` output and never plaintext — and is the only row anything opens it from.
+model AiSuggestionSettings {
+  collectionId String  @id
+  /** Off by default: without a key and the switch, the app looks exactly as it did. */
+  enabled      Boolean @default(false)
+  /** `sealSecret()` of the API key. Never sent to the browser, not even masked. */
+  apiKeySealed String?
+  keyAddedAt   DateTime?
+  /** The last call the provider accepted with this key (a Check or a suggestion). */
+  keyWorkedAt  DateTime?
+  /**
+   * Why the provider last refused the key, from `AI_KEY_PROBLEMS` (`refused`, `billing`), with when.
+   * Latched so that every later tile does not ask again only to be told the same; cleared by a call
+   * that works or a new key.
+   */
+  keyProblem   String?
+  keyProblemAt DateTime?
+  /** A model id from `AI_MODELS`. */
+  model        String  @default("claude-haiku-5-5")
+  /** `after_cut` (read every tile as soon as its card is cut) or `on_demand`. */
+  runWhen      String  @default("after_cut")
+  /** What a calendar month (UTC) may spend, in US cents. The owner's starting limit: 5 USD. */
+  monthlyLimitCents Int @default(500)
+  /** Read a tile once more with Sonnet when the chosen model is itself unsure of it (#3272). On by
+   * default — the owner's decision of 2026-12-15 — and inside the same monthly limit. */
+  escalateWhenUnsure Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@map("ai_suggestion_settings")
+}
+
+// What the provider was paid for (#3180; ADR-0089): one row per call that was billed — a key check,
+// or one tile read (every turn of that read summed into one row, so "tiles read" is a row count).
+// The ledger the monthly limit is checked against, so it is written whatever happens to the tile.
+model AiUsage {
+  id           String   @id @default(cuid())
+  collectionId String
+  createdAt    DateTime @default(now())
+  /** `check`, `suggest`, `escalate` (a tile's second read by Sonnet, #3272), or one of the other AI
+   * uses the check constraint lists: `translate`, `message`, `lot`, `catalogue`, `phone`,
+   * `certificate`, `compare` (#3265–#3271). */
+  purpose      String
+  model        String
+  inputTokens      Int
+  outputTokens     Int
+  cacheReadTokens  Int @default(0)
+  cacheWriteTokens Int @default(0)
+  /** What it cost at `AI_MODELS`' prices when it was made, in millionths of a US dollar. */
+  costMicroUsd Int
+  /** The tile read, for a suggestion. `SetNull`: money spent stays spent when the tile goes. */
+  tileId       String?
+  /** How the collector's identification compared with this read (#3182): `first`, `listed` or
+   * `missed`; null until the tile is identified, and on a read that was not the tile's last. On the
+   * ledger rather than the tile's read, so the hit rate outlives the card scans being deleted. */
+  outcome      String?
+  /** A tile read's requests to the model, and how long it took from its first request to its
+   * answer, in milliseconds (#3191): what Settings' *typical read* is the median of. Null on a check,
+   * and on reads made before they were kept. */
+  turns        Int?
+  durationMs   Int?
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  tile       ScanTile?  @relation(fields: [tileId], references: [id], onDelete: SetNull)
+
+  @@index([collectionId, createdAt])
+  @@index([tileId])
+  @@map("ai_usage")
+}
+
+// A batch of AI requests sent through the provider's Message Batches API (#3265; ADR-0089 §12): half
+// the price, nobody waits, results within minutes (at most a day). One row per batch; the in-process
+// worker asks the provider about every `in_progress` batch and, once it has ended, hands each result
+// to its purpose's collector and writes one ledger row for the batch. `purpose` is `catalogue`
+// (#3265) or `compare` (#3271), `status` `in_progress`, `collected`, `failed` or `canceled` (CHECKs).
+model AiBatch {
+  id              String    @id @default(cuid())
+  collectionId    String
+  purpose         String
+  providerBatchId String    @unique
+  model           String
+  status          String    @default("in_progress")
+  requestCount    Int
+  succeeded       Int       @default(0)
+  errored         Int       @default(0)
+  /** What the batch cost, in millionths of a US dollar — the ledger row's figure, kept for the screen. */
+  costMicroUsd    Int       @default(0)
+  error           String?
+  createdAt       DateTime  @default(now())
+  collectedAt     DateTime?
+
+  collection         Collection            @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  catalogueProposals AiCatalogueProposal[]
+
+  @@index([status])
+  @@index([collectionId, createdAt])
+  @@map("ai_batch")
+}
+
+// A blind comparison of a model on the collector's own identified tiles (#3271; ADR-0089 §15): the
+// tiles are re-read through the Batch API without their answer and scored against it. Its figures are
+// summed from its reads; nothing is written to a tile.
+model AiCompareRun {
+  id               String    @id @default(cuid())
+  collectionId     String
+  model            String
+  /** `running`, `done` or `canceled`. */
+  status           String    @default("running")
+  tileCount        Int
+  /** The most it was estimated to cost when started, in millionths of a US dollar. */
+  estimateMicroUsd Int       @default(0)
+  createdAt        DateTime  @default(now())
+  finishedAt       DateTime?
+
+  collection Collection    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  reads      AiBatchRead[]
+
+  @@index([collectionId, createdAt])
+  @@map("ai_compare_run")
+}
+
+// One tile read carried across batch rounds (#3271): each round is one turn of the tile read's tool
+// loop. `kind` is `compare` (a comparison's blind re-read, scored into `outcome`, writing nothing to
+// the tile) or `suggest_batch` (a card's waiting tile suggested "no hurry", put on the tile like a
+// live read). `status`: `waiting` (its next request is to be sent), `sent` (in batch `batchId`),
+// `answered` (the round's `response` is in, to be taken a turn further), then `done`, `no_answer`,
+// `failed` or `canceled`. `conversation` holds the messages so far with every picture by reference.
+model AiBatchRead {
+  id                String    @id @default(cuid())
+  collectionId      String
+  kind              String
+  runId             String?
+  tileId            String
+  model             String
+  status            String    @default("waiting")
+  turn              Int       @default(0)
+  conversation      Json?
+  response          Json?
+  batchId           String?
+  inputTokens       Int       @default(0)
+  outputTokens      Int       @default(0)
+  cacheReadTokens   Int       @default(0)
+  cacheWriteTokens  Int       @default(0)
+  costMicroUsd      Int       @default(0)
+  suggestedStampIds String[]  @default([])
+  readout           String?
+  /** A comparison's score against the tile's identification: `first`, `listed` or `missed`. */
+  outcome           String?
+  error             String?
+  createdAt         DateTime  @default(now())
+  finishedAt        DateTime?
+
+  collection Collection    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  run        AiCompareRun? @relation(fields: [runId], references: [id], onDelete: Cascade)
+  tile       ScanTile      @relation(fields: [tileId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([runId])
+  @@index([tileId])
+  @@map("ai_batch_read")
+}
+
+// What the AI read off one stamp's catalogue photo for its **empty** fields (#3265): a proposal the
+// collector accepts field by field, or rejects. Nothing is written to the stamp until then, and then
+// only into a field still empty. `status` is `pending`, `accepted` or `rejected` (CHECK). The colour is
+// a row of the collection's colour dictionary, never free text.
+model AiCatalogueProposal {
+  id           String    @id @default(cuid())
+  collectionId String
+  batchId      String
+  stampId      String
+  denomination String?
+  colorId      String?
+  name         String?
+  inscriptions String?
+  /** What the AI says the photo shows, one line — for the collector, never written to the stamp. */
+  readout      String?
+  status       String    @default("pending")
+  createdAt    DateTime  @default(now())
+  decidedAt    DateTime?
+
+  collection Collection  @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  batch      AiBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  stamp      Stamp       @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  color      StampColor? @relation(fields: [colorId], references: [id], onDelete: SetNull)
+
+  @@unique([batchId, stampId])
+  @@index([collectionId, status])
+  @@index([stampId])
+  @@map("ai_catalogue_proposal")
+}
+
+// A tile's AI read (#3181; ADR-0089): the queue row the worker claims and the state the tile dialog
+// shows — queued, reading, done, nothing fits, failed, paused (and why), or skipped because the tile
+// was no longer open when its turn came. One per tile; a new read (Suggest again) reuses it.
+model ScanTileSuggestion {
+  tileId       String   @id
+  collectionId String
+  /** `queued`, `running`, `done`, `nothing`, `failed`, `paused` or `skipped`. */
+  status       String   @default("queued")
+  /** Why a `paused` read waits: `off`, `no_key`, `secret_key_missing`, `refused`, `billing`, `limit`. */
+  blockedReason String?
+  /** What asked for it: `cut` (read after the card was cut), `asked` (Suggest on the tile), `card`
+   * (Suggest for waiting tiles). */
+  trigger      String   @default("cut")
+  /** Higher first: a tile the collector opened or asked for goes ahead of a card's queue. */
+  priority     Int      @default(0)
+  queuedAt     DateTime @default(now())
+  /** Not before this: a provider that was busy is asked again a little later. */
+  notBefore    DateTime?
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  attempts     Int      @default(0)
+  model        String?
+  costMicroUsd Int      @default(0)
+  /** The collector's own words sent with this read (#3206): *only postage dues*, *1970s*. Kept
+   * with the read so the dialog can say which hint its rows came from; never carried to another
+   * tile. Null for a read without one. */
+  hint         String?
+  /** What the model read off the picture, said when nothing in the catalogue fits. */
+  readout      String?
+  error        String?
+  /** The stamps the last read suggested, best first — kept after the tile is identified, when its
+   * shortlist rows are gone, so the hit rate (#3182) can be measured. */
+  suggestedStampIds String[] @default([])
+
+  tile       ScanTile   @relation(fields: [tileId], references: [id], onDelete: Cascade)
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([status, priority, queuedAt])
+  @@index([collectionId, status])
+  @@map("scan_tile_suggestion")
+}
+
+// A **loose read** (#3267; ADR-0089 §13): a photo the collector took on the phone ("What stamp is
+// this?"), read by the AI with the tile read's tools into a shortlist to look at. Kept so the result
+// survives a reload: the photo only as a small thumbnail, and only the collection's latest twenty
+// reads. Nothing here is identified or written anywhere else.
+model AiPhotoRead {
+  id           String    @id @default(cuid())
+  collectionId String
+  /** `reading` while the AI works, then `done`, `no_answer` or `failed`. */
+  status       String    @default("reading")
+  /** What the AI says the piece is, one line. */
+  readout      String?
+  /** Why there is no shortlist, for the collector, when there is none. */
+  message      String?
+  /** The collector's hint, quoted to the AI after the picture, or null. */
+  hint         String?
+  model        String?
+  /** The photo as the screen shows it again: WebP, at most 320 px. */
+  thumbnail    Bytes?
+  costMicroUsd Int       @default(0)
+  createdAt    DateTime  @default(now())
+  finishedAt   DateTime?
+
+  collection Collection             @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  candidates AiPhotoReadCandidate[]
+
+  @@index([collectionId, createdAt])
+  @@map("ai_photo_read")
+}
+
+/** One stamp on a loose read's shortlist, best first. */
+model AiPhotoReadCandidate {
+  readId     String
+  stampId    String
+  rank       Int
+  likelihood String
+  reason     String
+
+  read  AiPhotoRead @relation(fields: [readId], references: [id], onDelete: Cascade)
+  stamp Stamp       @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([readId, stampId])
+  @@index([stampId])
+  @@map("ai_photo_read_candidate")
+}

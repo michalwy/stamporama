@@ -1,0 +1,522 @@
+// Module `trades` (src/lib/modules.ts, ADR-0092): trades, trade lines, trade proposals, balancing, the partner's share page.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// ── Trades (#646; ADR-0039) ──────────────────────────────────────────────────────────────────────
+//
+// An exchange with another collector: what leaves on one side, what arrives on the other, and the
+// lifecycle the whole thing moves through. It reuses two anchors rather than duplicating them —
+// `Item.forTrade` (the disposition) and `Contact.exchangePartner` (the role) — and describes what
+// arrives by a `stamp x condition x certificate x format` key, which is exactly the shape a
+// receive-side line needs.
+//
+// A trade is **not** modelled as a purchase with a negative price, nor as a sale paid in stamps.
+// Both sides are goods, only one of them is in anyone's inventory, and the whole negotiation happens
+// before either parcel moves. See ADR-0039 for the reasoning, and `docs/agents/trades.md` for the
+// rules the rest of the track extends.
+model Trade {
+  id           String @id @default(cuid())
+  collectionId String
+  // Short per-collection trade number (#646) — allocated exactly as `Item.itemNo` and
+  // `Offer.offerNo` are, from a counter on `Collection`, and never reused. What the quick-jump box
+  // takes after `t`, and what the partner's copy of the list is headed with.
+  tradeNo      Int
+  // The other collector. **Required**, unlike a purchase's optional supplier: a purchase can be a
+  // parcel bought at a fair from nobody in particular, while an exchange is by definition with
+  // somebody. `onDelete: Restrict`, the guard every other counterparty FK carries (ADR-0008 §4).
+  partnerId    String
+  // preparing | shared | agreed | closed, with cancelled reachable from anywhere. The vocabulary
+  // and the legal transitions live in `trade-rules.ts`, never in this column's spelling.
+  //
+  // *Partner has responded* is deliberately **not** a status: a round of negotiation would otherwise
+  // mean clicking a state back and forth by hand. It is a derived badge, from partner feedback
+  // (#641).
+  status       String @default("preparing")
+  // The currency the partner's figures are expressed in (#638). The collector's own valuation stays
+  // in the collection's base currency, and the two are labelled apart everywhere they meet.
+  currency     String
+  notes        String?
+  // Shipping is **two timestamps, not two states**. The parcels cross in the post and arrive in
+  // either order, so folding them into the linear status would force an ordering the world does not
+  // have — the same split `Purchase` makes between its delivery status and its lot lifecycle.
+  sentAt       DateTime?
+  receivedAt   DateTime?
+  // When the trade became `agreed` (#1813), or null. Lives as long as the agreement's frozen
+  // valuations: written on reaching `agreed`, cleared on going back to an editable status, kept
+  // through `closed` and `cancelled`. What the dashboard's *To send* group measures the wait from.
+  agreedAt     DateTime?
+  // When the trade was closed (#2547), or null for one that is not. Written in the write that moves
+  // it to `closed`, which is terminal. What the reduction of a given-away copy's photos counts from.
+  closedAt     DateTime?
+  // ── Balancing (#638 reads these; they land here because they are terms of the agreement) ───────
+  // The catalog both sides agreed to speak in, or null when the trade names none. That StampWorld
+  // says something different from Fischer is a property of the negotiation, not a discrepancy to
+  // reconcile. Independent of `balanceByValue`: a trade balanced 1:1 on pieces may still name a
+  // catalog, which drives what the partner is shown (#640) without gating anything.
+  //
+  // A **vendor** (Michel, StampWorld, Fischer), never a `CatalogName`. A catalog name is one book
+  // covering one part of the world — *Michel Deutschland* prices nothing Polish — while a trade
+  // routinely spans several areas, so naming one book would leave half the lines unvaluable. The
+  // vendor is what the two collectors actually agree on ("we go by Michel"), and the book to read a
+  // given line in then follows from the stamp's area exactly as it does everywhere else in the app
+  // (`CollectionAreaCatalog`, the area's primary catalog for that vendor).
+  catalogVendorId   String?
+  // Value balancing (true) or piece-count balancing (false, the default — the way most exchanges
+  // between collectors are actually struck).
+  balanceByValue    Boolean @default(false)
+  // Tolerance in **pieces** for count mode, and in **percent** for value mode. Two columns rather
+  // than one: they are measured in different units, and a single number would mean "2 stamps" in
+  // one mode and "2%" in the other with nothing on the row to say which.
+  countTolerance    Int     @default(0)
+  valueTolerancePct Decimal @default(0) @db.Decimal(5, 2)
+  // The skew, in percent, past which the collector's **own** valuation raises a warning — the "am I
+  // giving away 1000 EUR for 10 EUR" guard. A warning and never a block: a deliberately uneven trade
+  // is a normal thing and the app has no business forbidding it.
+  ownValueWarnPct   Decimal @default(25) @db.Decimal(5, 2)
+  createdAt         DateTime @default(now())
+
+  collection    Collection     @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  partner       Contact        @relation("TradePartner", fields: [partnerId], references: [id], onDelete: Restrict)
+  catalogVendor CatalogVendor? @relation("TradeAgreedCatalog", fields: [catalogVendorId], references: [id], onDelete: Restrict)
+  sections      TradeSection[]
+  lines         TradeLine[]
+  /** The conversion rates this trade's figures are read through (#638), frozen at the first share.
+   *  See {@link TradeFxRate}. */
+  fxRates       TradeFxRate[]
+  /** The partner's read-only link (#640), or none. At most one — see {@link TradeShareToken}. */
+  shareToken    TradeShareToken?
+  /** What the partner said back through that link (#641). One row per line they marked or wrote on,
+   *  plus at most one about the whole trade. See {@link TradeFeedback}. */
+  feedback      TradeFeedback[]
+  /** The purchase closing this trade created (#644), or none — the incoming half, carrying the cost
+   *  basis of what went the other way. At most one; the FK lives on `Purchase`. */
+  purchase      Purchase?      @relation("TradePurchase")
+  /** The copies the collector has taken out of this trade's candidate pools (#657). See
+   *  {@link TradeCopyBlock}. */
+  copyBlocks    TradeCopyBlock[]
+  @@unique([collectionId, tradeNo])
+  @@index([collectionId])
+  // Every list read narrows to a status, so it is indexed with the scope rather than on its own.
+  @@index([collectionId, status])
+  @@index([partnerId])
+  @@index([catalogVendorId])
+  @@map("trade")
+}
+
+// A named part of a trade — "mint", "used", "the Polish material". A name, a position, and
+// optionally a balance rule of its own.
+//
+// A section either **inherits the trade's rule whole or states its own**. The four override columns
+// are therefore written and cleared as a unit, and `balanceByValue` is the one that says which: null
+// means inherit everything, non-null means this section states the lot. Two half-inherited settings
+// would be two things to keep in step for no gain.
+//
+// Every trade has at least one section, created with it: `TradeLine.sectionId` is required, so a
+// trade with no sections would be a trade nothing can be put into. Deleting the last one is refused
+// for the same reason.
+model TradeSection {
+  id       String @id @default(cuid())
+  tradeId  String
+  name     String
+  // Hand-ordered, dragged rather than typed — the dictionaries' idiom. Gaplessness is not promised.
+  position Int    @default(0)
+
+  /** Null = inherit the trade's rule whole. Non-null = this section states its own, and the three
+   *  columns below are written and cleared with it. */
+  balanceByValue    Boolean?
+  countTolerance    Int?
+  valueTolerancePct Decimal? @db.Decimal(5, 2)
+  ownValueWarnPct   Decimal? @db.Decimal(5, 2)
+
+  /** The grade this section's lines are in when nothing else says (#645). Read by the Colnect list
+   *  import, whose files state a condition on some rows and not on others: a section is already the
+   *  unit a collector groups a list into ("Poland, used"), so the grade belongs to it far more often
+   *  than to a row. Null means the section states none, and a silent row is then a **gap** to settle
+   *  rather than a guess to make. */
+  defaultConditionId String?
+
+  trade            Trade           @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  defaultCondition StampCondition? @relation("TradeSectionDefaultCondition", fields: [defaultConditionId], references: [id], onDelete: Restrict)
+  lines            TradeLine[]
+  /** The Colnect lists **this part** of the exchange is about (#645; re-parented in #680) — the
+   *  partner's and the collector's, any number of each, shown on this section on both screens. See
+   *  {@link TradeColnectList}. */
+  colnectLists     TradeColnectList[]
+
+  @@index([tradeId])
+  @@index([defaultConditionId])
+  @@map("trade_section")
+}
+
+// One line of a trade, on one side of it.
+//
+// **The two sides are not symmetric, and that asymmetry is the whole reason `side` is an axis rather
+// than two optional FKs on one row.** The give side names a concrete copy — an `Item` — because the
+// stamps are in the collection and a copy is a copy. The receive side cannot: the partner's stamps
+// are in nobody's inventory, so it names a `stamp x condition x certificate x format` key,
+// plus a quantity.
+//
+// **There is no pairing between the sides.** They are two independent bags, the only structure over
+// them is the section, and the counts routinely differ — ten cheap ones for two good ones is a
+// normal value trade. Nothing anywhere matches a give line to a receive line.
+//
+// A give line's `quantity` is always 1: a multiple is **one copy in one format**, never N singles
+// (the `StampFormat` invariant holds here as everywhere).
+model TradeLine {
+  id        String @id @default(cuid())
+  tradeId   String
+  sectionId String
+  /** give | receive. See `trade-rules.ts`. */
+  side      String
+  position  Int    @default(0)
+
+  /** Give side: the copy leaving — the **effective** reference. Null on a receive line.
+   *
+   *  Since #658 this is one of two copy references on the row, and the distinction is who put it
+   *  there. This one is the collector's, and it is the only one every other reader knows about: the
+   *  reservation gate (#639), the balance figures (#638), the packing list (#643) and the exit
+   *  record at closing (#644) all read this and nothing else. */
+  itemId              String?
+
+  /** **The partner's suggestion** (#658; ADR-0039 §15) — which of the interchangeable copies behind
+   *  this line they would rather have, chosen from #657's candidate pool through the shared link.
+   *
+   *  It **moves nothing on its own.** Accepting writes it into `itemId` and clears it; dismissing
+   *  clears it alone. That keeps one rule rather than a rule and an exception: everything arriving
+   *  through the share link is advisory and the collector settles it (#641; ADR-0039 §10). The
+   *  copies in the pool have been declared interchangeable in advance, but *interchangeable* is a
+   *  judgement about a set, and the collector may have a reason about one particular piece that the
+   *  pool never encoded — a thin spot noticed on the second look, a copy promised out loud to
+   *  somebody else. A proposal costs one click and keeps that reason expressible.
+   *
+   *  It also puts the eligibility check where it belongs. A candidate can be sold, disposed of or
+   *  promised elsewhere while the partner is looking at it; with a proposal the re-check happens at
+   *  **acceptance**, on the collector's screen, where a refusal is actionable — rather than failing
+   *  in the partner's hands, in a browser with no session and nothing to do about it.
+   *
+   *  `onDelete: SetNull`, which is the whole difference from `itemId`'s `Restrict`: a suggestion
+   *  records nothing that happened and guards nothing, so a copy deleted takes its suggestions with
+   *  it and leaves every line naming exactly what it named before.
+   *
+   *  Give side only, and written with {@link proposedAt} as a unit — a CHECK says both. One
+   *  proposal per copy per trade, said by a **partial** unique index in the migration: two lines
+   *  sharing a key ("two of these") must not both end up proposed the same piece. */
+  proposedItemId      String?
+  /** When the suggestion arrived. Half of one fact with {@link proposedItemId} — written and
+   *  cleared with it, which a CHECK enforces rather than trusting every future writer to. */
+  proposedAt          DateTime?
+
+  /** Receive side: the key of what is coming. All null on a give line — but note
+   *  that on a receive line a null `certificateStatusId` **is a value** ("no certificate",
+   *  ADR-0006 §2) and a null `formatId` **means single**, so only `stampId` / `conditionId` say
+   *  which side a row is on. */
+  stampId             String?
+  conditionId         String?
+  certificateStatusId String?
+  formatId            String?
+  /** How many. Always 1 on the give side (a CHECK enforces it, and so does the domain). */
+  quantity            Int     @default(1)
+
+  notes     String?
+
+  /** **What actually happened to this line** (#642; ADR-0039 §11) — `pending | fulfilled | missing |
+   *  withdrawn`, the vocabulary in `trade-realisation-rules.ts` and never in this column's spelling.
+   *
+   *  A **second layer**, never an edit to the first. The agreement freezes at `agreed` and the partner
+   *  is holding a copy of it, so what was shaken hands on stays exactly as it is: the quantity, the
+   *  key, `manualValue` and the frozen `TradeLineValuation` rows are all untouched by a verdict. What
+   *  moves is the *realised* balance, which is the agreement minus what was struck off, and the
+   *  difference between the two is what the collector decides on — go back to the partner, or let it
+   *  go.
+   *
+   *  **One flag with two words on top**, `TradeFeedback.rejected`'s shape: `withdrawn` reads *I
+   *  withdrew it* of the collector's material and *Partner withdrew it* of the partner's, and one
+   *  label would be wrong on one side of every list.
+   *
+   *  Recorded only while the trade is `agreed`: before it nothing has happened yet, and `closed` is
+   *  history. `closed` in turn requires a verdict on every line — a trade closed with lines nobody
+   *  ever answered for is a record that says nothing about the parcel. */
+  fulfillment     String  @default("pending")
+  /** Why, in the collector's own words — found damaged, could not be located, the parcel arrived two
+   *  short. Free text, because the reason is a memory of one parcel and no list of causes would fit. */
+  fulfillmentNote String?
+
+  /** The collector's **own** figure for this line, in the collection's **base** currency (#638).
+   *
+   *  The escape hatch, and deliberately a narrow one: the default reflex must stay "type the price
+   *  on the stamp", because a price is a property of the stamp and once entered it is there for
+   *  good, while a figure here describes one line of one trade. But material that no catalog in the
+   *  collection prices must not deadlock a trade, and this is categorically different from the zero
+   *  the app refuses to assume — it is marked as the collector's own figure everywhere it is shown
+   *  and never dressed up as a catalog one. It satisfies **both** gates: a line the collector has
+   *  put a number on is not an unvalued line. */
+  manualValue Decimal? @db.Decimal(12, 2)
+
+  /** Per-line rescue for the agreed catalog (#638): "this one line we look up in Fischer instead".
+   *
+   *  A **vendor**, for `Trade.catalogVendorId`'s reason — which volume this line is read in still
+   *  follows from its stamp's area through `CollectionAreaCatalog`. Null is the ordinary case and
+   *  means the trade's own agreed catalog. Read only where the trade names an agreed catalog at
+   *  all; on a trade that names none there is no second valuation for it to redirect. */
+  catalogVendorId String?
+
+  createdAt DateTime @default(now())
+
+  trade             Trade              @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  section           TradeSection       @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  item              Item?              @relation("TradeLineItem", fields: [itemId], references: [id], onDelete: Restrict)
+  proposedItem      Item?              @relation("TradeLineProposedItem", fields: [proposedItemId], references: [id], onDelete: SetNull)
+  stamp             Stamp?             @relation("TradeLineStamp", fields: [stampId], references: [id], onDelete: Cascade)
+  condition         StampCondition?    @relation(fields: [conditionId], references: [id], onDelete: Restrict)
+  certificateStatus CertificateStatus? @relation(fields: [certificateStatusId], references: [id], onDelete: Restrict)
+  format            StampFormat?       @relation(fields: [formatId], references: [id], onDelete: Restrict)
+  catalogVendor     CatalogVendor?     @relation("TradeLineAgreedCatalog", fields: [catalogVendorId], references: [id], onDelete: Restrict)
+  /** What this line was worth the day the trade was agreed (#638). Empty while the trade is still
+   *  editable — a live trade is valued live — and written on the move to `agreed`. */
+  valuations        TradeLineValuation[]
+  /** What the partner said about this line (#641). At most one — one trade, one partner, one link,
+   *  so a second row would be the same person talking over themselves. */
+  feedback          TradeFeedback?
+  /** The purchase lot holding what this receive line actually brought (#644), or none. A give line
+   *  never has one, and neither does a receive line that never arrived. The FK lives on
+   *  `PurchaseLot`, beside the auction lot's own link to the line it was transcribed from. */
+  purchaseLot       PurchaseLot?       @relation("TradeLinePurchaseLot")
+
+  // One copy cannot be on the same trade twice. Nulls are distinct in Postgres, so this constrains
+  // the give side only and leaves the receive side alone — which is right: two receive lines for the
+  // same stamp in the same condition are a perfectly ordinary way to write "two of these", and the
+  // quantity column is the other way. Collisions *across* trades are #639's job, not a constraint.
+  // The realisation read asks "what on this trade has a verdict", and on nearly every trade the
+  // answer is none — so its index is **partial**, on the rows that say something, and is declared in
+  // the migration because Prisma's schema language cannot express a `WHERE`.
+  // The partner's suggestion (#658) is held to one copy per trade the same way, and it is a
+  // **partial** unique index for the realisation index's reason above: nearly every line has none,
+  // so only the rows that say something belong in it. Declared in the migration, Prisma's schema
+  // language having no `WHERE`.
+  @@unique([tradeId, itemId])
+  @@index([tradeId])
+  @@index([sectionId])
+  @@index([tradeId, side])
+  @@index([itemId])
+  @@index([proposedItemId])
+  @@index([stampId])
+  @@index([conditionId])
+  @@index([certificateStatusId])
+  @@index([formatId])
+  @@index([catalogVendorId])
+  @@map("trade_line")
+}
+
+// What one trade line was worth on the day the trade was agreed (#638; ADR-0039 §7).
+//
+// **Two valuations, never merged**, and they are the same shape because they ask the same question
+// of two different books — which is exactly the argument that made `side` an axis of `TradeLine`
+// rather than two sets of columns on one row (ADR-0039 §1). So `kind` is the axis here too, and
+// neither valuation can quietly acquire a field the other lacks.
+//
+// Rows exist **only for a frozen trade**. One still being composed is valued live, from the catalogs
+// as they stand this minute; the freeze happens on the move to `agreed` and is released the moment
+// the trade goes back to a status its list can be edited in — what is editable is not frozen, and a
+// snapshot shadowing a live edit is the one way this table could lie.
+//
+// The catalog's **name and currency are text, not foreign keys**. That is the whole point: a catalog
+// renamed, re-priced or deleted next week must not rewrite a figure two people have shaken hands on,
+// and the partner is holding a printout of it.
+model TradeLineValuation {
+  id     String @id @default(cuid())
+  lineId String
+  /// own | agreed. The vocabulary lives in `trade-rules.ts`; nothing reads this spelling.
+  kind   String
+
+  /// The picked catalog price in the currency that catalog prints, or null where the line carries no
+  /// catalog figure at all (a manual value, or nothing).
+  amount      Decimal? @db.Decimal(12, 2)
+  currency    String?
+  /// The book the figure was read in and the edition it was read at, as they read that day.
+  catalogName String?
+  editionYear Int?
+
+  /// `currency` → `targetCurrency`, frozen with everything else. Null when the two agree, and null
+  /// when no rate could be had — in which case `value` is null too, a converted figure nobody can
+  /// reproduce being worse than none.
+  rate           Decimal? @db.Decimal(65, 30)
+  /// What this valuation is expressed in: the collection's **base** currency for `own`, the
+  /// **trade's** currency for `agreed`. Stored rather than derived, because the base currency is a
+  /// setting and a trade agreed under the old one still means what it meant.
+  targetCurrency String
+  /// The figure in `targetCurrency` — what the totals are summed from.
+  value          Decimal? @db.Decimal(12, 2)
+
+  /// An unknown-variant rollup (#238): the lowest priced descendant, an estimate and flagged as one
+  /// wherever it is printed. It still **counts as a value** for both gates — blocking on it would
+  /// throw every umbrella stamp out of every trade, and a negotiating figure claims nothing of what
+  /// a listing claims (#617).
+  uncertain Boolean  @default(false)
+  /// The figure is the collector's own (`TradeLine.manualValue`), never a catalog one. Carried into
+  /// the freeze so a printed list cannot present a typed number as a published price.
+  manual    Boolean  @default(false)
+  frozenAt  DateTime @default(now())
+
+  line TradeLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@unique([lineId, kind])
+  @@index([lineId])
+  @@map("trade_line_valuation")
+}
+
+// The conversion rates one trade's figures are read through (#638).
+//
+// The `ExchangeRate` mechanism (#20) with the collection swapped for a trade, because that is the
+// difference that matters: a collection's rate is *today's*, and a trade's is **the one both sides
+// negotiated under**. Frozen at the first share, refreshable while `shared` (a negotiation that runs
+// three weeks deserves current money), and hard-frozen at `agreed` — after which loading a new rate
+// would silently restate a total the partner has a printout of.
+//
+// `toCurrency` is in the key because a trade converts toward **two** targets: the collector's own
+// valuation lands in the collection's base currency and the agreed one in the trade's currency, and
+// one row cannot mean both.
+model TradeFxRate {
+  id           String   @id @default(cuid())
+  tradeId      String
+  fromCurrency String
+  toCurrency   String
+  rate         Decimal  @db.Decimal(65, 30)
+  /// When this rate was taken — printed beside the figures, because a rate with no date is a number
+  /// nobody can check.
+  fetchedAt    DateTime
+
+  trade Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+
+  @@unique([tradeId, fromCurrency, toCurrency])
+  @@index([tradeId])
+  @@map("trade_fx_rate")
+}
+
+// The partner's read-only link to one trade (#640; ADR-0039 §9).
+//
+// `AssistantToken`'s pattern, with the collection swapped for a single trade — and that swap is the
+// whole security argument. An Assistant token acts as the collection's owner across the collection;
+// this one names **one trade** and every read it authorises is scoped to that trade's own lines, so
+// a leaked link exposes exactly the list the collector chose to hand over and nothing beside it.
+//
+// **One per trade** (`tradeId` unique), because a second live link is a second thing to remember to
+// revoke. Regenerating replaces the row: the old link stops working, which is what revocation means.
+//
+// Only the SHA-256 hash is stored. The raw value is shown once, on the dialog that minted it, and
+// cannot be recovered — a collector who loses it regenerates, exactly as with an Assistant token.
+model TradeShareToken {
+  id         String    @id @default(cuid())
+  tradeId    String    @unique
+  // SHA-256 hex of the raw token (prefix "stmpx_"). What a request is resolved by, and the only
+  // form a lookup ever touches — sealing the token below did not make it the key.
+  tokenHash  String    @unique
+  // The same raw token, **sealed** (`secret-box.ts`, AES-256-GCM under `STAMPORAMA_SECRET_KEY`), so
+  // the collector can be shown their own link again (#681). `AssistantToken`'s hash-only bargain does
+  // not transfer: that token authorises writes across a whole collection, while this one authorises
+  // reading one trade whose every figure and scan is already in this database — an attacker holding
+  // this row holds what the row would let them fetch. Null where there is nothing to open: a link
+  // minted before #681, or one minted on an install with no key configured, which keeps working for
+  // the partner and reads as *not recoverable* on the collector's side.
+  tokenSealed String?
+  // Whether the page prints figures at all, or counts only. The collector's **explicit** choice: the
+  // fallback valuation is the collector's own, so this is what decides whether that reaches the
+  // partner. Off by default, because a default that discloses is not a choice.
+  showValues Boolean   @default(false)
+  // Optional. Null is a link that stays live until it is revoked, which is the common case — an
+  // exchange runs for weeks and a link that dies mid-negotiation is a support call.
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
+  // When the partner last opened it. The one signal the collector has that the list was actually
+  // read, and the reason the page bumps it on every serve.
+  lastUsedAt DateTime?
+
+  trade Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+
+  @@map("trade_share_token")
+}
+
+// **What the partner said back** (#641; ADR-0039 §10).
+//
+// One row is one thing the partner has to say: a note on a line, a line struck out, a note about the
+// whole exchange. Feedback **never edits the list** — it lands here and the collector accepts or
+// ignores it. A list that rearranged itself under the person who agreed it would be worse than no
+// feedback at all, and past `agreed` the list is locked anyway, so partner input there is a request
+// to reopen rather than a change.
+//
+// **One row per line, and at most one about the trade.** There are no accounts here and no
+// per-person attribution: one trade, one partner, one link, so a second row for the same line would
+// be the same person talking over themselves. Saying something again replaces what was said —
+// `lineId` is unique for that, and the whole-trade row (`lineId` null) is held to one by a partial
+// unique index the migration carries, which Prisma's schema language cannot express.
+//
+// **Unresolved is unread.** There is no separate read marker: an item sits in the collector's inbox
+// until it is accepted or dismissed, and a partner who edits it afterwards clears `resolvedAt` and
+// puts it back. That is what *Partner has responded* is derived from (ADR-0039 §6) — a badge, never
+// a status the collector has to maintain.
+model TradeFeedback {
+  id         String    @id @default(cuid())
+  tradeId    String
+  /** The line this is about, or null when it is about the whole trade. */
+  lineId     String?   @unique
+  /** The partner's own words. Null when striking the line out is all they did. */
+  note       String?
+  /** The partner does not want this line. **Never** true on the whole-trade row: there is no such
+   *  thing as rejecting an entire exchange through a note box, and a CHECK says so. What the word
+   *  means depends on the side and is worded per side on screen — *not wanted* of the collector's
+   *  material, *cannot send* of the partner's own. */
+  rejected   Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  /** Bumped on every edit by the partner, which is also what puts a resolved item back in the inbox. */
+  updatedAt  DateTime  @updatedAt
+  /** Null while it is still in the inbox. */
+  resolvedAt DateTime?
+  /** `applied` | `dismissed`, and null while unresolved. What the collector did about it — kept
+   *  because *I removed the line* and *I decided to keep it* are different answers to give a
+   *  partner who asks again. */
+  resolution String?
+
+  trade Trade      @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  /** CASCADE: accepting a rejection deletes the line, and the request goes with the thing it was
+   *  about. The inbox states what is outstanding; it is not an archive of a list that has moved on. */
+  line  TradeLine? @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  // Every read is "this trade's feedback", and the inbox narrows to the unresolved.
+  @@index([tradeId, resolvedAt])
+  @@map("trade_feedback")
+}
+
+// A copy the collector has taken **out of this trade's candidate pool** (#657; ADR-0039 §13).
+//
+// A give line names one copy, but a collection holding several copies that answer the same
+// requirement — the same stamp, in the same condition, with the same certificate and the same
+// format — leaves the question of *which one travels* open, and the partner is the one who should
+// answer it (#658). The set they choose from is **derived, never stored**: it is what
+// `listOfferableCopies` would allow, matched on that key. There is no candidate table, because a
+// stored pool is a pool that is wrong the first time a copy is sold and nobody re-runs anything.
+//
+// What *is* stored is the collector's exception. Everything eligible is offered by default and this
+// row is "not this one, not to this person" — `ItemPlatformExclusion`'s design exactly, and for the
+// same reasons: the presence of the row is the whole state, so setting it twice is a no-op and
+// clearing it is a delete, and there is no reason field, because anything worth writing down goes in
+// the trade line's own notes.
+//
+// Scoped to the **trade**, not to the line. "This one is not going to this person" is what a
+// collector means, and two lines of the same trade sharing a key would otherwise need the same
+// decision taken twice.
+//
+// Both FKs **cascade**. A block records nothing that happened — unlike a sale line or a give line on
+// a closed trade — so it follows the trade or the copy out of existence without leaving a trace to
+// guard.
+model TradeCopyBlock {
+  id        String   @id @default(cuid())
+  tradeId   String
+  itemId    String
+  createdAt DateTime @default(now())
+
+  trade Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  item  Item  @relation("TradeCopyBlockItem", fields: [itemId], references: [id], onDelete: Cascade)
+
+  // One decision per copy per trade; the unique is what lets the write be an upsert-by-absence.
+  @@unique([tradeId, itemId])
+  @@index([itemId])
+  @@map("trade_copy_block")
+}

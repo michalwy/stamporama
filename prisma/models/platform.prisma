@@ -1,0 +1,162 @@
+// Module `platform` (src/lib/modules.ts, ADR-0092): database client, auth and sessions, storage, mail, rate limits, small utilities.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+model User {
+  id            String       @id
+  name          String
+  email         String       @unique
+  emailVerified Boolean
+  image         String?
+  createdAt     DateTime
+  updatedAt     DateTime
+  sessions      Session[]
+  accounts      Account[]
+  collections   Collection[]  @relation("CollectionOwner")
+  oauthAuthorizationCodes OAuthAuthorizationCode[]
+  oauthGrants   OAuthGrant[]
+  // The collection the phone opens on its next start (#2574; ADR-0072 §3, amended): the last one a
+  // phone screen was opened in, kept for the account so it holds on another phone and across signing
+  // in again. Only a phone screen sets it — working at the desk never does. Null when none is
+  // remembered, and again once that collection is deleted.
+  phoneCollectionId String?
+  phoneCollection   Collection?  @relation("PhoneCollection", fields: [phoneCollectionId], references: [id], onDelete: SetNull)
+  // The collection signing in opens (#2765): the last one a desk screen was opened in, kept for the
+  // account so it holds on another computer and across signing in again. Only a desk screen sets it —
+  // the phone keeps its own above. Null when none is remembered, and again once that collection is
+  // deleted.
+  deskCollectionId  String?
+  deskCollection    Collection?  @relation("DeskCollection", fields: [deskCollectionId], references: [id], onDelete: SetNull)
+  // Unused since #2729: administrators are the accounts whose email is listed in `ADMIN_EMAILS`
+  // (`admin-access.ts`). The column, added by #2719, stays because dropping it would be a
+  // destructive migration; nothing reads or writes it.
+  isAdmin       Boolean      @default(false)
+  feedbackReports FeedbackReport[]
+
+  @@map("user")
+}
+
+// One locally held copy of a **remote** storage object (#591), and the `used` a least-recently-used
+// cache needs somewhere to record.
+//
+// Emphatically not `ScanUpload`'s neighbour in kind, however alike two tables of local bytes look:
+// a chunk (#590) was never remote and has an explicit lifecycle, while every row here is a copy of
+// something that still exists in the bucket and can be thrown away at any moment without losing
+// anything. Nothing may merge the two on the strength of both being local bytes.
+//
+// **A table rather than filesystem metadata**, because there is no filesystem metadata to use:
+// `atime` is off on most modern mounts (`relatime`, `noatime`) and `mtime` records writing, not
+// use. A row touched per access is affordable precisely because only *work* populates the cache
+// and never delivery (see `StorageAccess`), so accesses are few and large — it would not be if
+// every thumbnail served counted. It also means the cache **survives a restart**, without which
+// the first detection after a deploy fetches back the 200 MB this exists to stop.
+//
+// **The row and the file may drift, and neither trusts the other.** A row whose file is gone is a
+// *miss*, not an error; a file with no row is garbage the eviction pass collects. A cache that
+// throws when its own bookkeeping is stale is worse than no cache, because every caller then has
+// to handle a failure that has nothing to do with what it asked for.
+//
+// `key` is the backend-agnostic storage key, which is already collection-scoped (ADR-0011) — so
+// *clear this collection's entries* is a delete by prefix and the cache needs no partitioning to
+// be clearable per collection, while its cap stays one number for the instance.
+model StorageCacheEntry {
+  /** Which binding the original lives on. Part of the identity because the same key names a
+   * different object on a different backend, and because the cache is only ever in front of a
+   * remote one — a filesystem object is already local and is never copied here. */
+  backend    String
+  key        String
+  /** The local copy's size on disk, as `stat` reported it after writing. What the cap is counted
+   * against, and what an eviction pass frees. */
+  sizeBytes  Int
+  createdAt  DateTime @default(now())
+  /** The LRU's ordering. Bumped by every work read that hits, and set by the write that
+   * populated. */
+  lastUsedAt DateTime @default(now())
+
+  @@id([backend, key])
+  @@index([lastUsedAt])
+  @@index([key])
+  @@map("storage_cache_entry")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime
+  updatedAt DateTime
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime
+  updatedAt             DateTime
+
+  @@map("account")
+}
+
+model Verification {
+  id         String    @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime?
+  updatedAt  DateTime?
+
+  @@map("verification")
+}
+
+// One email to the collector, queued by a feature of this collection and sent through the mail
+// provider the instance was deployed with (#1372; ADR-0060).
+//
+// The row is the queue and the record at once, like `OfferPhotoGeneration` (ADR-0018): the worker
+// claims a due `queued` row, and a failed attempt puts it back with a later `nextAttemptAt` until the
+// retry schedule (`mail/retry-rules.ts`) runs out, when it becomes `failed` and the notification
+// centre reports it. There is no recipient column: mail only ever goes to the collection owner's
+// account address, read at the moment of sending, so a changed address is where the next attempt
+// goes. `sentTo` records where it actually went.
+model MailMessage {
+  id           String   @id @default(cuid())
+  collectionId String
+  /** `queued` | `sending` | `sent` | `failed`. */
+  status       String   @default("queued")
+  subject      String
+  /** Plain text: nothing sent yet needs markup, and plain text reads the same in every client. */
+  text         String
+  /** Attempts started so far, the current one included. Also names the attempt to the provider
+   * (its idempotency key), so a send a restart interrupted is repeated under the same name. */
+  attempts     Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+  /** The provider's own words about the last failed attempt; kept once sent, as a record. */
+  lastError    String?
+  providerMessageId String?
+  sentTo       String?
+  createdAt    DateTime @default(now())
+  sentAt       DateTime?
+  failedAt     DateTime?
+  /** When the collector opened Settings → Email after the final failure — what takes it off the
+   * notification centre. The row itself stays on that tab. */
+  seenAt       DateTime?
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([collectionId, status])
+  @@map("mail_message")
+}

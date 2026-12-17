@@ -140,7 +140,7 @@ Stamporama uses [Prisma](https://www.prisma.io/) with the `@prisma/adapter-pg` d
 | CI (integration job) | `pnpm exec prisma migrate deploy` | Runs against a fresh service-container DB |
 | Production | Handled automatically on container start | `docker-compose.prod.yml` runs migrate deploy before `pnpm start` |
 
-**Schema:** `prisma/schema.prisma` — PostgreSQL datasource, client output at `src/generated/prisma`.
+**Schema:** a folder (#3305). `prisma/schema.prisma` holds the PostgreSQL datasource and the generator (client output at `src/generated/prisma`); the models live in `prisma/models/<module>.prisma`, one file per module of the module map below — a table in the file of the module that mainly writes it, an enum beside its main user. `prisma.config.ts` points Prisma at `prisma/`, which reads every `.prisma` file under it; migrations stay in `prisma/migrations/`.
 
 **Config:** `prisma.config.ts` — loads `DATABASE_URL` from the environment (via dotenv), sets schema and migrations paths.
 
@@ -150,7 +150,8 @@ Stamporama uses [Prisma](https://www.prisma.io/) with the `@prisma/adapter-pg` d
 
 `src/lib` is mostly one flat folder; its modules and their layers are written down in
 `src/lib/modules.ts` ([ADR-0092](../decisions/0092-module-map-of-src-lib.md), #3297), and
-`tests/unit/module-map.test.ts` holds every file to exactly one module. Layers, lowest first:
+`tests/unit/module-map.test.ts` holds every file to exactly one module, and the Prisma schema is
+split along the same modules (`prisma/models/<module>.prisma`, #3305). Layers, lowest first:
 platform and photos; catalog; valuation, holdings and goals; intake, offers, sales, trades,
 auctions, contacts and albums; the marketplaces; the composition modules (shell, phone, admin, ai,
 agent-api). Files are not moved in bulk: new files split out of a big file go into
@@ -162,7 +163,7 @@ agent-api). Files are not moved in bulk: new files split out of a big file go in
 
 The `Collection` model is the top-level organizing unit. All stamp data belongs to a collection. A user can own multiple collections; each collection belongs to exactly one user.
 
-**Prisma model** (`prisma/schema.prisma`):
+**Prisma model** (`prisma/models/shell.prisma`):
 
 ```prisma
 model Collection {

@@ -1,0 +1,262 @@
+// Module `agent-api` (src/lib/modules.ts, ADR-0092): `/api/v1`, the MCP endpoint, operations, tokens, OAuth, route authorization, file imports.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// Bearer token letting the Stamporama Assistant browser extension (#253, part of #155) call a
+// collection's Colnect matcher endpoints. An extension running on colnect.com reaches our origin
+// cross-site, where Better Auth's session cookie is not sent, so a token is needed. A token
+// authorizes as the collection's owner for that one collection (owner-only access model). Only the
+// SHA-256 hash of the raw token is stored; the raw value is shown once at creation. The full
+// registration/code-exchange issuance UX is #252 — this is the minimal generator behind it.
+model AssistantToken {
+  id           String    @id @default(cuid())
+  collectionId String
+  // SHA-256 hex of the raw token; the raw value (prefix "stmpa_") is never stored.
+  tokenHash    String    @unique
+  // Optional human label, e.g. the profile/instance name it was issued for.
+  label        String?
+  /** How far the token reaches (#707): `read` or `read_write`, from `ASSISTANT_TOKEN_SCOPES` in
+   *  `src/lib/assistant-token-scope.ts`. Enforced server-side in `route-auth.ts` against the
+   *  operation's own `writes` declaration — a `read` token is refused on a writing `/api/v1`
+   *  operation. Deliberately **no** `@default`: the migration's default existed only to backfill the
+   *  extension tokens that predate the column and was dropped straight after, so every mint has to
+   *  state a scope rather than arrive at the widest one by omission. */
+  scope        String
+  /** What kind of client this was minted for (#707): `extension` or `agent`. A label the collector
+   *  reads in Settings, never a permission — what a token may do is `scope` and nothing else. */
+  kind         String
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([collectionId])
+  @@map("assistant_token")
+}
+
+model AssistantRegistrationCode {
+  id           String    @id @default(cuid())
+  collectionId String
+  // SHA-256 hex of the raw code; the raw value (prefix "stmpr_") is shown once, on the page that
+  // minted it, and exchanged by the extension for an AssistantToken.
+  codeHash     String    @unique
+  expiresAt    DateTime
+  // Set when redeemed — the row is kept (not deleted) so a replayed code fails as "used", and
+  // expired/used rows are swept when the collection mints its next code.
+  usedAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([collectionId])
+  @@map("assistant_registration_code")
+}
+
+// An app that registered itself with this instance's OAuth authorization server (#2715, ADR-0084):
+// claude.ai adding Stamporama as a connector, or any other MCP client that signs in the same way.
+// Registration is open (RFC 7591) and proves nothing — a row here is a name and the addresses the
+// app may be sent back to, and it can do nothing until a signed-in collector allows it. Every client
+// is a public one: there is no secret column because there is no secret, and PKCE stands in its
+// place. `id` is the `client_id`. `authorizedAt` is the first time a collector allowed it; a
+// registration nobody ever allowed is swept a day later (`oauth-server.ts`).
+model OAuthClient {
+  id           String    @id
+  name         String
+  redirectUris String[]
+  createdAt    DateTime  @default(now())
+  authorizedAt DateTime?
+
+  codes  OAuthAuthorizationCode[]
+  grants OAuthGrant[]
+
+  @@map("oauth_client")
+}
+
+// The one-time code the collector's browser carries back to the app after the consent screen
+// (#2715). Only its SHA-256 is stored (the raw value has the prefix "stmpoc_"). It holds everything
+// the token endpoint must find unchanged: which client, which redirect URI, the PKCE challenge, and
+// what the collector allowed — the collections and the scope. A redeemed row is kept until it expires
+// with `usedAt` and the grant it produced, so a code presented twice ends that grant instead of
+// minting a second one.
+//
+// Since #2728 what was allowed is `allCollections`, or the ids in `collectionIds`. `collectionId` is
+// the column a code carried before that, read only for a code minted in the two minutes before the
+// upgrade and never written since.
+model OAuthAuthorizationCode {
+  id             String    @id @default(cuid())
+  codeHash       String    @unique
+  clientId       String
+  userId         String
+  collectionId   String?
+  /** Every collection of the account, including ones made later (#2728). */
+  allCollections Boolean   @default(false)
+  /** The chosen collections when `allCollections` is false (#2728). Ids, never typed text. */
+  collectionIds  String[]  @default([])
+  /** `read` or `read_write`, from `ASSISTANT_TOKEN_SCOPES`. */
+  scope          String
+  redirectUri    String
+  codeChallenge  String
+  expiresAt      DateTime
+  usedAt         DateTime?
+  grantId        String?
+  createdAt      DateTime  @default(now())
+
+  client     OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collection Collection? @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("oauth_authorization_code")
+}
+
+// What a collector allowed one app to do (#2715, ADR-0084): work as the account that allowed it, with
+// one scope, on the collections it was given — **every collection of the account, including ones
+// made later** (`allCollections`), **or the chosen ones** (`collections`), as an app is installed on
+// all repositories or on selected ones (#2728). The row holds the hashes of the current access token
+// ("stmpoa_", an hour) and refresh token ("stmpor_", until disconnected), and of the refresh token
+// just replaced, which is honoured for a minute and ends the grant if presented later. Deleting the
+// row is disconnecting the app, from Settings → Assistant & API or by the app itself.
+//
+// `collectionId` is the one collection a grant named before #2728. Nothing reads or writes it now —
+// the migration copied it into `collections` — and it stays only because dropping a column is a
+// decision of the owner's that issue did not record.
+model OAuthGrant {
+  id                       String    @id @default(cuid())
+  clientId                 String
+  userId                   String
+  collectionId             String?
+  allCollections           Boolean   @default(false)
+  /** `read` or `read_write`, from `ASSISTANT_TOKEN_SCOPES`; enforced exactly as a token's is (#707). */
+  scope                    String
+  accessTokenHash          String    @unique
+  accessTokenExpiresAt     DateTime
+  refreshTokenHash         String    @unique
+  previousRefreshTokenHash String?   @unique
+  refreshRotatedAt         DateTime?
+  createdAt                DateTime  @default(now())
+  lastUsedAt               DateTime?
+
+  client      OAuthClient            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collection  Collection?            @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  collections OAuthGrantCollection[]
+
+  @@index([collectionId])
+  @@index([clientId])
+  @@index([userId])
+  @@map("oauth_grant")
+}
+
+// One collection a grant reaches when it is not for all of them (#2728). Deleting the collection
+// removes the row and leaves the grant, which then reaches one collection fewer.
+model OAuthGrantCollection {
+  grantId      String
+  collectionId String
+
+  grant      OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@id([grantId, collectionId])
+  @@index([collectionId])
+  @@map("oauth_grant_collection")
+}
+
+// A one-time link to a file the agent API hands out (#3107): the address `export_catalogue` answers
+// with, which the assistant's sandbox fetches without a token — so a whole area leaves as a file and
+// never passes through the model. The key in the address is the whole credential, so only its
+// SHA-256 is stored, as every token here is; the raw key is in the one answer that minted it.
+//
+// A link is for **one collection and one operation**: `purpose` names the operation and `spec` holds
+// what it was asked for, as JSON text, already resolved to ids when the link was minted — the request
+// that follows the link carries nothing but the key. It works **once** (`usedAt`) and only until
+// `expiresAt`, about fifteen minutes. A link past its time is dead whatever `usedAt` says; the rows
+// are swept by the next mint, as OAuth authorization codes are.
+model AgentFileLink {
+  id           String    @id @default(cuid())
+  collectionId String
+  keyHash      String    @unique
+  /** What following the link does — `AGENT_FILE_LINK_PURPOSES` in `agent-file-link-rules.ts`. */
+  purpose      String
+  /** What the link serves, as JSON text; read by the purpose's own reader and nothing else. */
+  spec         String
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([collectionId])
+  @@index([expiresAt])
+  @@map("agent_file_link")
+}
+
+// A file of changes an assistant uploads, previews and applies (#3108) — thousands of Colnect IDs,
+// catalogue numbers or catalogue prices that have no business passing through the model a hundred
+// at a time. `create_import` makes this row and a one-time link (#3107) to upload a JSONL file to;
+// `preview_import` judges every row and writes nothing else; `apply_import` writes what the preview
+// meant to write.
+//
+// `status` walks one way: `awaiting_upload` → `uploaded` → `previewed` → `applying` → `applied`. A
+// preview or an apply holds the import through `busyUntil`, so two calls never work on it at once
+// and a call that died lets go by itself. An import never applied is swept a week after it was
+// made; one that was applied — in whole or in part — is kept, because its rows are the record of
+// what was written over.
+model AgentImport {
+  id           String    @id @default(cuid())
+  collectionId String
+  /** What the rows change — `IMPORT_KINDS` in `agent-api/imports.ts`. */
+  kind         String
+  status       String    @default("awaiting_upload")
+  /** How many rows the uploaded file carried. */
+  rowCount     Int       @default(0)
+  busyUntil    DateTime?
+  uploadedAt   DateTime?
+  previewedAt  DateTime?
+  appliedAt    DateTime?
+  /** When a revert (#3111) finished putting back what the apply wrote. */
+  revertedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  collection Collection       @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  rows       AgentImportRow[]
+
+  @@index([collectionId])
+  @@index([createdAt])
+  @@map("agent_import")
+}
+
+// One line of an import's file (#3108), kept by its line number so every answer can point back
+// into the file the assistant wrote.
+//
+// `status` is the preview's verdict — `write`, `unchanged`, `refused` or `conflict` — and null
+// until there is one. `payload` is what the apply writes **and what the target held when the
+// preview read it**, resolved to ids, as JSON text: the apply compares the target against it and
+// leaves a row alone whose target has changed since. `outcome` is what the apply did with the row —
+// `written`, `unchanged`, `changed_since_preview` or `refused` — and is what makes a second apply
+// write nothing. `detail` is the row as the result file shows it, as JSON text.
+//
+// A revert (#3111) walks the rows the apply wrote, from the last line back, and puts back what each
+// row's payload says its target held before; a checklist row's payload also carries the checklist
+// as the write left it (`after`), which the revert compares against. `revertOutcome` makes a second
+// revert write nothing.
+model AgentImportRow {
+  importId      String
+  /** The row's line in the uploaded file, counted from 1. */
+  line          Int
+  /** The line as it was uploaded. */
+  raw           String
+  status        String?
+  reason        String?
+  detail        String?
+  payload       String?
+  outcome       String?
+  outcomeReason String?
+  /** What a revert (#3111) did with a row the apply wrote — `reverted`, `unchanged`,
+   *  `changed_since_import` or `refused` — and why; null until a revert reaches it. */
+  revertOutcome String?
+  revertReason  String?
+
+  import AgentImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@id([importId, line])
+  @@map("agent_import_row")
+}

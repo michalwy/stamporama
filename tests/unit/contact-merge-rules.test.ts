@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { readPrismaSchema } from "../fixtures/prisma-schema";
 import {
   mergedContactDetails,
   mergedNotes,
@@ -128,7 +129,7 @@ describe("mergedNotes (#2043)", () => {
 // the schema must be one the merge re-points.
 describe("mergeContacts covers every relation to a contact (#2043)", () => {
   const ROOT = path.resolve(import.meta.dirname, "../..");
-  const schema = readFileSync(path.join(ROOT, "prisma/schema.prisma"), "utf8");
+  const schema = readPrismaSchema();
   const domain = readFileSync(path.join(ROOT, "src/lib/contacts.ts"), "utf8");
   const merge = domain.slice(domain.indexOf("export async function mergeContacts("));
   const keys = [...schema.matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)].flatMap(([, model, body]) =>

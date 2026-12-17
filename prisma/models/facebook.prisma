@@ -1,0 +1,264 @@
+// Module `facebook` (src/lib/modules.ts, ADR-0092): Facebook groups, posts, group auctions and quick buys, lot photos.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// A Facebook group the collector sells in — by auction, or as quick buys (#1671) (#1543; ADR-0061).
+//
+// Facebook is **one platform** — the Facebook module platform (#1955), configured on its own Settings
+// page — and the groups sit under it. A group is not a
+// platform of its own: that was rejected when the track was designed, because sales reports want
+// Facebook as a whole first and per group second, and the platform's currency, templates and photo
+// limits are one answer for every group.
+//
+// What a group holds is its **customs**: how a post there reads (the template), the standing note on
+// shipping, payment and terms every post carries, and the figures a new auction there starts from.
+// Every one of them is a default read when an offer is created (#1544) and then owned by the offer —
+// the rule every platform setting here follows — so changing a group never re-prices an auction
+// already running.
+//
+// A group is **archived, never deleted, once it has offers**: an offer names its group, and a sale
+// report per group needs that group to still exist. One with no offers can be deleted outright.
+model FacebookGroup {
+  id           String @id @default(cuid())
+  collectionId String
+  platformId   String
+  // What the collector calls it — unique per platform, the list being read by name.
+  name         String
+  // The group's address on Facebook. Any http(s) address is taken: Facebook writes the same group
+  // several ways (`/groups/<id>`, `/groups/<slug>`, `m.` and `www.`), and the link is for opening
+  // the group, never for parsing.
+  url          String
+  // When the collector stopped using it. Archived groups are kept and listed apart, and offered to no
+  // new auction; clearing the column brings a group back.
+  archivedAt   DateTime?
+
+  // Which of the settings below are this group's own (#1661): the keys of
+  // `FACEBOOK_GROUP_SETTINGS`. Every other setting **follows the platform's** (`FacebookDefaults`),
+  // read live, and its column here is blank — switching a setting back to the platform's drops the
+  // group's value. A new group follows the platform throughout, so this starts empty.
+  customSettings String[] @default([])
+
+  // ── How a post here reads ─────────────────────────────────────────────────────────────────────
+  // How a new offer here is sold (#1671): `auction` or `fixed` (a quick buy), the offer's own
+  // `listingType` vocabulary. Changeable on the offer.
+  listingType  String @default("auction")
+  // The text an **auction's** post is prepared from (#1544), with `{token}` placeholders — the
+  // vocabulary is `facebook-group-rules.ts`'s. Empty is allowed and means the post carries no
+  // template text yet.
+  postTemplate String @default("")
+  // The text a **quick buy's** post is prepared from (#1671), the same way: a post is built from the
+  // template matching its offer's type, never the other.
+  quickBuyTemplate String @default("")
+  // Whether the lots of one post may be of both types (#1671). Off, a post's lots share one type.
+  mixedListingTypes Boolean @default(false)
+  // Shipping, payment and terms, as written — placed in a post where its template's `{terms}` is
+  // (#1689); nothing appends it any more.
+  standingNote String @default("")
+  // The message a buyer is sent after a sale here (#1815): what to pay, where, and what happens next,
+  // with the `{token}` placeholders of `buyer-message-rules.ts`. Empty is no message — the sale offers
+  // none (#1692).
+  buyerMessageTemplate String @default("")
+
+  // ── How a post of several lots is laid out (#1841) ─────────────────────────────────────────────
+  // `text`: every lot's text in the post's own text, from the post templates above. `captions`: each
+  // lot is one photo and its text is that photo's caption, from the caption templates, while the
+  // post's text is `captionPostTemplate`. A post may override it (`FacebookPost.layout`).
+  multiLotLayout          String @default("text")
+  auctionCaptionTemplate  String @default("")
+  quickBuyCaptionTemplate String @default("")
+  captionPostTemplate     String @default("")
+
+  // ── What a new auction starts from ─────────────────────────────────────────────────────────────
+  // The starting price, stated one of two ways: `amount` (a figure in the group's currency) or
+  // `catalogPercent` (a percentage of the copies' catalogue value). Null mode is "no default", and
+  // the value is meaningless — and cleared — without one.
+  startingPriceMode  String?
+  startingPriceValue Decimal? @db.Decimal(10, 2)
+  // The default step a bid must beat the last one by, in the group's currency.
+  bidIncrement       Decimal? @db.Decimal(10, 2)
+  // How many days an auction here runs, and the time of day it closes (`HH:MM`, 24-hour, the
+  // collector's own clock). Both nullable — no default is the ordinary state of a new group.
+  auctionDays        Int?
+  closingTime        String?
+  // The currency figures in this group are stated in, or null for the platform's own
+  // (`Platform.platformCurrency`, #196) — which is what nearly every group wants.
+  currency           String?
+
+  // ── When a quick buy here needs posting again ──────────────────────────────────────────────────
+  // After how many days an active quick buy in this group is past being seen (#1718); null is never.
+  // A followed setting like the rest (`refreshQuickBuysAfterDays` in `customSettings`).
+  refreshQuickBuysAfterDays Int?
+
+  // ── How many lots one post may hold ───────────────────────────────────────────────────────────
+  // The group's limit on lots per post (#2480): Generate offers' *In a new post* splits its new
+  // offers into as many posts as it needs. Null is no limit. A followed setting like the rest.
+  maxLotsPerPost Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  platform   Platform   @relation("PlatformFacebookGroup", fields: [platformId], references: [id], onDelete: Cascade)
+  offers     Offer[]    @relation("OfferFacebookGroup")
+  posts      FacebookPost[]
+
+  @@unique([platformId, name])
+  @@index([collectionId])
+  @@index([platformId])
+  @@map("facebook_group")
+}
+
+// The Facebook platform's own posting settings (#1661): what every group follows unless it marks a
+// setting custom (`FacebookGroup.customSettings`). The same fields as a group's, under the same
+// rules (`facebook-group-rules.ts`), except the currency — that is the platform's own
+// `Platform.platformCurrency` (#196), which a group following the platform already used. One row per
+// platform, written the first time Settings → Facebook saves one; no row reads as every
+// setting blank. Read live by the groups that follow it, and — like a group's — read when an auction
+// is created and then owned by the offer, so changing it never reaches an auction already made.
+model FacebookDefaults {
+  platformId String @id
+
+  // Every Facebook offer was an auction until #1671, so that is what a platform starts as.
+  listingType       String  @default("auction")
+  postTemplate      String  @default("")
+  quickBuyTemplate  String  @default("")
+  mixedListingTypes Boolean @default(false)
+  standingNote      String  @default("")
+  // The message to a buyer (#1815); empty is none.
+  buyerMessageTemplate String @default("")
+  // How a post of several lots is laid out, and the templates a captioned one is written from (#1841).
+  multiLotLayout          String @default("text")
+  auctionCaptionTemplate  String @default("")
+  quickBuyCaptionTemplate String @default("")
+  captionPostTemplate     String @default("")
+
+  startingPriceMode  String?
+  startingPriceValue Decimal? @db.Decimal(10, 2)
+  bidIncrement       Decimal? @db.Decimal(10, 2)
+  auctionDays        Int?
+  closingTime        String?
+  // After how many days an active quick buy needs posting again (#1718); null is never.
+  refreshQuickBuysAfterDays Int?
+  // How many lots one post may hold (#2480); null is no limit, which every group follows to begin with.
+  maxLotsPerPost Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  platform Platform @relation("PlatformFacebookDefaults", fields: [platformId], references: [id], onDelete: Cascade)
+
+  @@map("facebook_defaults")
+}
+
+// A post in one Facebook group (#1544; ADR-0061 §2): one offer posted alone, or an album of several,
+// each photo a lot bid on in its own comments. Every Facebook offer is in one from the moment it is
+// made (#2116; #1989 made it at publishing) — an offer meant to go up alone is a post of one lot. Its
+// lots are offers naming it (`Offer.facebookPostId`), numbered by `Offer.facebookLotNo`, sharing its
+// group and their closing time. The closing time is kept on each lot (`Offer.endsAt`), where everything that reads an
+// auction's end already looks, and written to all of them together. The post's link is likewise each
+// lot's own `url` (#1668): activating the post writes it into every lot that has no link of its own.
+model FacebookPost {
+  id           String   @id @default(cuid())
+  collectionId String
+  groupId      String
+  // The post's short number within its collection (#1842), allocated by `allocateEntityNumber` from
+  // `Collection.nextFacebookPostNo` and never reused — what *Post #12 · lot 3* names on the offers list.
+  postNo       Int
+  // The post's title (#1862) — what tells it apart beside its number, and what `{postTitle}` puts into
+  // its text. A post of several lots is given one (*Post together* asks for it); a post of one takes
+  // its offer's (#2068, #2116). Null on a post made before titles, or of one whose offer has none.
+  title        String?
+  // Whether the title is its one lot's offer's title, kept in step as that changes (#2116): true on a
+  // post of one from the moment it is made, false once the post is renamed by hand or gains a second
+  // lot — and then for good. `syncFollowingPostTitles` is the one writer of a following title.
+  titleFollowsOffer Boolean @default(false)
+  // How this post is laid out (#1841): `text` or `captions`, or null to follow its group's setting,
+  // read live. Changeable only until a lot has gone up — after that the post is what was posted.
+  layout       String?
+  createdAt    DateTime @default(now())
+
+  collection Collection    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  // Restrict, for the offers' own reason: a group with posts is where sales happened.
+  group      FacebookGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  lots       Offer[]       @relation("OfferFacebookPost")
+  /** The buyer's link to this post's preview (#2212), or none. At most one — see
+   * {@link FacebookPostPreviewToken}. */
+  previewToken FacebookPostPreviewToken?
+  /** The proposals made from this post (#2602) — at most one of them open at a time. */
+  proposals    Proposal[]
+
+  @@unique([collectionId, postNo])
+  @@index([collectionId])
+  @@index([groupId])
+  @@map("facebook_post")
+}
+
+// **A buyer's link to a Facebook post's preview** (#2212) — the post as it will appear in the group,
+// its text and every lot with its number, title, price and photos, as a page a buyer opens without an
+// account while the group has yet to approve the post.
+//
+// `OfferSpecificationShareToken`'s shape (#1760) with the offer swapped for **one post**, and the
+// same security argument: the token names one post, and everything the page shows is that post's
+// preview — nothing else from the collection.
+//
+// **One row per post** (`postId` unique): a new link replaces the row, which is what revocation means.
+// **The link stays live** rather than promising one version of the post: it gains the post's link in
+// the group once that is approved and marks sold lots *Sold*. So unlike a specification link there is
+// no contents hash.
+//
+// **The post may go and the link stay**: `postId` is set null when the post is deleted (or a post of
+// one whose offer joined another, #2116), and the address then says that the offer is no longer
+// current — in `language`, the post's language as last read, since there is no post left to read it
+// from. `collectionId` carries the row away with its collection.
+//
+// The hash resolves a request and the seal is for display (#681), with the same best-effort sealing.
+model FacebookPostPreviewToken {
+  id           String  @id @default(cuid())
+  collectionId String
+  postId       String? @unique
+  // SHA-256 hex of the raw token (prefix "stmpf_"). The only form a lookup ever touches.
+  tokenHash    String  @unique
+  // The same raw token, sealed (`secret-box.ts`); null on an install with no key configured.
+  tokenSealed  String?
+  // The post's language when the link was made or last opened — what the notice speaks once the post
+  // is gone. Null is English.
+  language     String?
+  createdAt    DateTime  @default(now())
+  // When a buyer last opened it — the collector's one sign that the link reached anybody.
+  lastUsedAt   DateTime?
+
+  collection Collection    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  post       FacebookPost? @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@index([collectionId])
+  @@map("facebook_post_preview_token")
+}
+
+// A lot's one photo in a captioned Facebook post (#1861), drawn once in the background and stored —
+// the queue row and the record of what is stored, as `OfferPhotoGeneration` is for the offer's own
+// images. One row per offer: an offer is a lot of one post at most.
+//
+// The image is generated bytes: a `Photo` owned by the offer with `kind = generated`, so it counts in
+// the collection's storage and goes with the closed-offer sweep (#512) like the offer's own images.
+// `fingerprint` is what the stored image was drawn from — the offer's upload set and the collage
+// shape — or, on a failed run, what the run tried to draw, so a failure is not retried until that
+// changes. A stale image is never served: every read compares it with the fingerprint of now.
+model FacebookLotPhoto {
+  id      String @id @default(cuid())
+  offerId String @unique
+  /** `queued` | `running` | `ready` | `failed`. */
+  status  String @default("queued")
+  fingerprint String?
+  /** The stored image; null until the first run succeeds, or once the closed-offer sweep took it. */
+  photoId String? @unique
+  /** Why the last run failed, shown verbatim; null once a run succeeds. */
+  error   String?
+  queuedAt   DateTime  @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+
+  offer Offer  @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  photo Photo? @relation("FacebookLotPhotoImage", fields: [photoId], references: [id], onDelete: SetNull)
+
+  @@index([status, queuedAt])
+  @@map("facebook_lot_photo")
+}

@@ -145,6 +145,28 @@ These numbers are for orientation only; the ratchet test's baseline is the autho
   nothing checks imports against it; reviewers of a change can read `moduleOf` and the layers.
 - The `MARKETPLACE_NAMED_FROM_CORE` list shows how far the offers core is from naming no platform.
 
+## Amendment: the Prisma schema follows the map (#3305)
+
+The owner decided on 2026-12-17 to split `prisma/schema.prisma` (9,726 lines, 216 models, the most
+edited file in the repository) into files. It uses Prisma's multi-file schema: `prisma.config.ts`
+sets `schema: "prisma"`, `prisma/schema.prisma` keeps the generator and the datasource, and the
+models live in `prisma/models/<module>.prisma`, one file per module of this map. Migrations stay in
+`prisma/migrations/`, beside the root file.
+
+- **A table goes in the file of the module that mainly writes it** — measured, when the split was
+  made, as the module with the most `create`/`update`/`upsert`/`delete` call sites on that delegate
+  under `src/lib`, leaving out `admin`, whose demo data and collection deletion write nearly every
+  table. A table nothing writes through its delegate goes beside its parent. **An enum sits beside
+  its main user.**
+- Where the count and the map's own `holds` line disagree, the map wins: `Item` is in
+  `holdings` and `Photo` in `photos`, although `intake` writes both more often; the authentication
+  tables (`User`, `Session`, `Account`, `Verification`) are `platform`.
+- The split changed no model: `prisma migrate diff` from the single file to the folder is empty, and
+  the generated client differs only in the order of its declarations.
+- `tests/unit/prisma-schema-layout.test.ts` holds the shape (the root file has no models; every other
+  file is named after a module); tests that read the schema as text go through
+  `tests/fixtures/prisma-schema.ts`.
+
 ## Alternatives considered
 
 - **A JSON manifest.** Readable by any tool, but no union type for module names and no room for the

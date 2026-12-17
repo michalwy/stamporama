@@ -1,0 +1,862 @@
+// Module `sales` (src/lib/modules.ts, ADR-0092): sales, proposals, buyers, shipping, share links, conversation log, profit and loss.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// A pair of millimetres the collector already knows, saved so it can be put onto a stamp — or onto
+// forty — without a scan (#803; ADR-0048).
+//
+// The gap it fills is #763's fallback boundary. Both ways of *obtaining* a size need the stamp in
+// hand (the ruler in `TileZoomView` through `Collection.scanDpi`, or an estimate off a `ScanTile`'s
+// crop), and a stamp with none borrows the nearest neighbour **of the same checklist**. A new
+// overprint run is its own checklist, so it has no neighbour to borrow from and every stamp in it
+// resolves to nothing — while the collector knows the figure perfectly well, having measured the
+// base issue years ago on another list.
+//
+// **Copied, never referenced** — as `AlbumTemplate` below is.
+// Applying a preset writes `Stamp.widthMm` / `Stamp.heightMm` and the relationship ends there:
+// there is no `stampSizePresetId` on `Stamp`, and that absence *is* the decision (ADR-0048 §1), so
+// nothing downstream can tell a stamp sized from a preset from one sized with a ruler. #763's own
+// architecture refused an `inherited` column and an `estimated` flag on the argument that a size is
+// either set on this stamp or absent, one source of truth; a reference would be a third state —
+// *set, but somewhere else, and liable to change under you* — and every surface that draws a box
+// (#769) or cuts a strip (#770) would have to learn about it. The accepted cost is that correcting
+// a preset does not correct the stamps already set from it.
+//
+// **Width × height and nothing else.** No strip, no clearance, no box: `hawid.ts` (#765) picks the
+// strip out of the collector's drawer, and a second claim about that number would disagree with it
+// the first time the drawer changed. That separation earned itself inside a day — #793 rewrote the
+// strip model underneath ADR-0048 while it was being drafted, and nothing in this track moved,
+// because none of it names a strip column.
+//
+// **The pair is the identity and the name is a label**, `HawidStrip`'s shape one model up. It is
+// not only symmetry: a preset is saved from the middle of a measurement, beside the width and
+// height fields on the attributes tab (#736/#761), and a required name would put a text field
+// between finishing a measurement and keeping it. Two presets with the same pair are one preset,
+// and the collision is reported as its own error rather than as a failed save.
+//
+// `Decimal(5, 1)`, **not** `Float` — and `HawidStrip.heightMm` being `Float` is not a precedent
+// against it. Those numbers are print geometry read into arithmetic; these two are a verbatim copy
+// of a `Decimal(5, 1)` column, and they feed an exact-match unique index, where a binary float's
+// last bit is the difference between one preset and two.
+//
+// **Nothing is seeded**, in a real collection or in the demo dataset — the standing habit of
+// `HawidStrip`, `StampFormat` and the four attribute dictionaries, with a sharper edge here: a
+// seeded preset is the app asserting a millimetre nobody measured, and the collector cuts material
+// to it. **Not translatable**, either: #344's rule turns on a dictionary value reaching a listing a
+// buyer reads, and a preset's name is never written to a stamp, so the only thing that travels is
+// the pair of numbers, which is not language.
+// The collector's own wording of the message that invites a buyer to the copy-choice page (#2926),
+// one per language of that page (`SALE_SHARE_LANGUAGES`). *Write on Colnect* in *Ask the buyer*
+// writes it into Colnect's message form (#2919). A language with no row here uses the built-in text
+// (`SaleShareLabels.invitationMessage`): saving an empty text deletes the row rather than storing an
+// empty one, so "no row" is the only way to say "built in". Placeholders `{link}`, `{expires}`,
+// `{buyer}` are filled where the message is written (`buyer-invitation-rules.ts`).
+model BuyerInvitationTemplate {
+  id           String   @id @default(cuid())
+  collectionId String
+  // An ISO 639-1 code the copy-choice page has words in.
+  language     String
+  text         String
+  updatedAt    DateTime @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, language])
+  @@map("buyer_invitation_template")
+}
+
+// **An offer prepared for one contact** (#2287; ADR-0075) — the answer to a buyer asking whether
+// there is more: lots chosen and priced for that person, sent to them, and then sold as whichever
+// lots they take (#2289) or declined.
+//
+// Built like a Facebook post: the proposal is the workspace and its lots are **ordinary offers**
+// (`Offer.proposalId`) on the collection's **Direct** platform — Facebook, Messenger or the phone are
+// only how the buyer is reached. So everything an offer can do works on a lot unchanged.
+//
+// `status` is `preparing` | `sent` | `sold` | `declined` (`proposal-rules.ts`). Prices stay editable
+// while it is sent; the two closed states are final. *Declined* withdraws the lots still open.
+//
+// **Cascades with its contact**: a proposal is one person's, and a contact deleted takes the offers
+// made for them out of their proposals (the lots' `SetNull`), never the offers themselves.
+//
+// **Deleted by hand** (#2641, `deleteProposal`) — any but a Sold one — it takes its lots with it, as
+// deleting those offers would; a sold lot, and a post's lots (#2602), stay, no longer naming it.
+model Proposal {
+  id           String    @id @default(cuid())
+  collectionId String
+  // Its short number within the collection, allocated by `allocateEntityNumber` from
+  // `Collection.nextProposalNo` and never reused.
+  proposalNo   Int
+  contactId    String
+  status       String    @default("preparing")
+  createdAt    DateTime  @default(now())
+  // When it was last marked sent to the buyer; null while it never was.
+  sentAt       DateTime?
+  // When it was sold or declined; null while it is open.
+  closedAt     DateTime?
+  // The sale its accepted lots went into (#2289) — a new Direct sale or the buyer's open sale on any
+  // platform. Null until it is sold, and again if that sale is deleted (`SetNull`).
+  saleId       String?
+  // When the buyer last ticked or unticked a lot on the live page (#2601) — what *Buyer picked 3 lots
+  // · 2 h ago* is timed from. Null while they never have.
+  buyerPicksChangedAt DateTime?
+  // The Facebook post it was made from (#2602), or null for a proposal of its own Direct lots. Its lots
+  // are then the post's own offers, on Facebook in the post's group and numbered as the post numbers
+  // them, joining and leaving as the post's lots do while it is being prepared. Null again if the post
+  // is deleted (`SetNull`).
+  facebookPostId String?
+
+  collection   Collection    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  contact      Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  sale         Sale?         @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  facebookPost FacebookPost? @relation(fields: [facebookPostId], references: [id], onDelete: SetNull)
+  lots       Offer[]    @relation("OfferProposal")
+  // The buyer's link to the proposal's document (#2288), when one has been made.
+  shareToken ProposalShareToken?
+
+  @@unique([collectionId, proposalNo])
+  @@index([collectionId])
+  @@index([contactId])
+  @@index([saleId])
+  @@index([facebookPostId])
+  @@map("proposal")
+}
+
+// **A buyer's link to a proposal's document** (#2288) — the proposal as the buyer is sent it: every lot
+// with its number, title, price and photos, and the total, as a page they open without an account.
+//
+// `FacebookPostPreviewToken`'s shape (#2212) with the post swapped for **one proposal**, and the same
+// security argument: the token names one proposal, and everything the page shows is that proposal's
+// document — nothing else from the collection. One row per proposal; a new link replaces the row.
+//
+// **The link stays live** until the proposal closes: it follows the prices, and marks a lot no longer
+// available once it is withdrawn. Once the proposal is sold or declined the page says only that the
+// offer is closed; once it is deleted, which sets `proposalId` null, that the offer is no longer
+// available (#2641) — in `language`, the proposal's language as last read.
+//
+// The hash resolves a request and the seal is for display (#681), with the same best-effort sealing.
+model ProposalShareToken {
+  id           String    @id @default(cuid())
+  collectionId String
+  proposalId   String?   @unique
+  // SHA-256 hex of the raw token (prefix "stmpd_"). The only form a lookup ever touches.
+  tokenHash    String    @unique
+  // The same raw token, sealed (`secret-box.ts`); null on an install with no key configured.
+  tokenSealed  String?
+  // The proposal's language when the link was made or last opened — what the notice speaks once the
+  // proposal is gone. Null is English.
+  language     String?
+  createdAt    DateTime  @default(now())
+  // When a buyer last opened it — the collector's one sign that the link reached anybody.
+  lastUsedAt   DateTime?
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  proposal   Proposal?  @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+
+  @@index([collectionId])
+  @@map("proposal_share_token")
+}
+
+// Packing supplies used on a sale (#1898, ADR-0068 §7) — *C6 envelope × 1*, *transport card A6 × 2*.
+// The sale's own shipping cost (*my shipping*) is its postage plus what these lines cost, summed by
+// the app rather than typed. A sale recorded before has none, and keeps its typed amount.
+//
+// `quantity` is what the parcel used. Where those units came from is `SaleSupplyUse`: taken from
+// stock FIFO when the line is written, and **fewer than `quantity` when stock ran short** — the
+// shortfall is the difference, uncosted, and covered by the next purchase of the supply.
+//
+// `onDelete: NoAction` on the supply, as on a purchase line: a supply a sale used cannot be deleted,
+// while a whole collection still deletes.
+model SaleSupplyLine {
+  id        String   @id @default(cuid())
+  saleId    String
+  supplyId  String
+  // Units the parcel used. Always positive.
+  quantity  Int
+  createdAt DateTime @default(now())
+
+  sale   Sale            @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  supply PackingSupply   @relation(fields: [supplyId], references: [id], onDelete: NoAction)
+  uses   SaleSupplyUse[]
+
+  @@index([saleId])
+  @@index([supplyId])
+  @@map("sale_supply_line")
+}
+
+// A sale transaction (ADR-0012). Single platform, single currency. Shared amounts —
+// buyer-paid handling (+), my actual shipping (−), platform commission (−, entered manually) —
+// are allocated proportionally to line sale prices by the pure engine (#163). `fxRateToBase`
+// is frozen at `soldAt` (#20). A single sale can span multiple offers within the one platform.
+model Sale {
+  id            String   @id @default(cuid())
+  collectionId  String
+  // Short per-collection sale number (#432) — see `Issue.issueNo`. What the quick-jump box takes
+  // after `s` (#431). Distinct from `externalRef`, which is the *marketplace's* order number: that
+  // one is the platform's word for the transaction, this one is the collection's.
+  saleNo        Int
+  platformId    String
+  // Optional buyer — the `Contact` (carrying the `buyer` role) the sale went to. `onDelete:
+  // Restrict`: a referenced buyer cannot be deleted without first detaching it (like the
+  // purchase supplier). Null when the buyer is unknown/anonymous.
+  buyerId       String?
+  // The moment of sale; the FX rate is frozen as of this date.
+  soldAt        DateTime @db.Date
+  // Single transaction currency for every amount on this sale and its lines.
+  currency      String
+  // The transaction / order number in the external system (e.g. a Delcampe or Allegro order id),
+  // free-text. Null when not recorded. Handy for reconciling against the marketplace.
+  externalRef   String?
+  // Link to the transaction/order page on the marketplace (#292), the sale-side counterpart of
+  // `Offer.url`. Free-text, stored as pasted (only trimmed) — collectors paste whatever the
+  // platform gives them. Editable in any fulfillment status, for record-keeping (mirrors #213).
+  transactionUrl String?
+  // Base-currency FX rate frozen at `soldAt` (DECIMAL(65,30), like `ExchangeRate.rate`);
+  // null when base == transaction currency or no rate is known yet.
+  fxRateToBase  Decimal?
+  // Buyer-paid handling/postage collected from the buyer (adds to proceeds, +). The buyer-side
+  // proceeds have exactly one anchor (#205): either this handling is stored directly, or the total
+  // the buyer paid is stored in `buyerPaidTotal` and handling is derived (total − gross). At most
+  // one of the two is non-null.
+  buyerHandling Decimal? @db.Decimal(10, 2)
+  // The full amount the buyer paid, when that is the anchor (#205). When set, buyer handling is
+  // derived = this − gross (sum of line prices) and recomputed as sold sets change, so `buyerHandling`
+  // is null. Null when handling is entered directly.
+  buyerPaidTotal Decimal? @db.Decimal(10, 2)
+  // The currency `buyerPaidTotal` was paid in (#2888) — an offer priced in EUR is often paid by a
+  // transfer in PLN. Null means the sale's own `currency`, which is how every sale recorded before
+  // reads; a write naming the sale's currency stores null, so there is one way to say it. Null too
+  // when no total is recorded.
+  buyerPaidCurrency String?
+  // Base-currency FX rate for `buyerPaidCurrency`, frozen when the total is saved (DECIMAL(65,30),
+  // like `shippingFxRateToBase`). Null when the payment is in the sale's currency, in the base
+  // currency (identity), or no rate is known. With it the net proceeds are the payment converted
+  // straight to base, and handling (total − gross) is derived through the two frozen rates.
+  buyerPaidFxRateToBase Decimal?
+  // Which shipping option the buyer chose (#468, #1909), from the platform's own list. Nullable —
+  // a sale recorded before the list existed, or one whose shipping was a one-off, carries none.
+  // `onDelete: Restrict`: an option a sale points at cannot be deleted without first detaching it
+  // (the dictionary guard the other reference lists use).
+  shippingOptionId String?
+  // What the option was **called at sale time** — always written beside the FK, and the only thing
+  // written for a one-off *Custom* option (which has no row). A snapshot on purpose: the options and
+  // the rate list are live lists the collector re-prices and renames as the carriers do, and a sale
+  // must keep saying which service was actually bought. Null when no option was recorded.
+  shippingOptionName String?
+  // The carrier service the parcel was **actually sent with** (#1923), which is not always the one
+  // the buyer's option is linked to: a parcel that turns out too big or too heavy goes by another of
+  // the carrier's services, or another carrier's. Null means *as the option* — the option's linked
+  // service, read through its link — which is how every sale recorded before #1923 reads; a write
+  // that names the option's own service stores null. The postage, the default packing supplies and
+  // the tracking carrier's default follow this, not the option. `onDelete: Restrict`.
+  sentAsServiceId String?
+  // My actual shipping/postage cost, in `shippingCurrency` (subtracts from proceeds, −). Entered in
+  // any currency (#206) — converted straight to the base currency for profit, not to the sale's
+  // transaction currency. Pre-filled from the cost of the carrier service the chosen option is
+  // linked to (#1909) and editable afterwards: what the service costs is what it usually costs, not
+  // what this parcel cost. An option with no linked service leaves it to be entered.
+  //
+  // Since #1898 this is the **postage**: *my shipping* is it plus the packing supplies the parcel
+  // used (`supplyLines`), summed by the app. A sale recorded before has no supply lines, so its
+  // typed amount is still the whole of it.
+  shippingCost  Decimal? @db.Decimal(10, 2)
+  // Currency `shippingCost` was paid in (#206), independent of the sale's transaction currency.
+  // Null when no shipping cost is recorded; defaults to the sale currency in the UI.
+  shippingCurrency String?
+  // Base-currency FX rate for `shippingCurrency`, frozen at `soldAt` (DECIMAL(65,30), like
+  // `fxRateToBase`). Null when `shippingCurrency == base` (identity) or no rate is known (#206).
+  shippingFxRateToBase Decimal?
+  // The shipment's tracking number (#491), as the carrier stated it — free text, trimmed only.
+  // Null until the parcel is sent (the `sent` transition asks for it) or where the service has no
+  // tracking at all. Deliberately **not** a link: the address is built on read from the carrier's
+  // own template, so re-pointing a carrier at a new tracking site fixes every sale at once rather
+  // than none of them.
+  trackingCode  String?
+  // Who actually carried **this** parcel (#491). Null on a sale that never said, which then falls
+  // back on read to the carrier of the service its shipping option is linked to (#1909).
+  //
+  // A sale needs its own answer because the two questions are genuinely different: the buyer picks
+  // a *service* at checkout ("Courier"), and which courier that turns out to be is decided at the
+  // parcel counter days later. The option's carrier is therefore a **default**, not the truth —
+  // seeded into the prompt shown while a sale is marked `sent`, and overridable there. `onDelete:
+  // Restrict`, the guard every other dictionary reference carries.
+  carrierId     String?
+  // Platform commission/fees, entered manually per transaction (subtracts, −).
+  commission    Decimal? @db.Decimal(10, 2)
+  // Fulfillment status in lifecycle order (#191): ordered → paid → packed → sent → received.
+  // Defaults `ordered` — a freshly recorded sale is placed but not yet paid/shipped. Each change
+  // also appends a `SaleStatusEvent` so the transition timeline is preserved for reporting/audit.
+  // Or **`cancelled`** (#2500, ADR-0082): the buyer never paid, and the sale is kept as a record
+  // rather than deleted. Reached only from an unsent status and never left; its sold sets are gone
+  // (their copies and offers released as a delete releases them) and what they were is kept in
+  // `cancelledLines`. A cancelled sale counts nowhere — revenue, profit, sold counts, figures.
+  status        String   @default("ordered")
+  // Why the sale was cancelled (#2500) — free text, prefilled *Not paid* by the dialog; null on a
+  // sale that is not cancelled, or one cancelled without a reason.
+  cancelReason  String?
+  // When the sale was cancelled (#2500); null on a sale that is not.
+  cancelledAt   DateTime?
+  // The *to review* marker (#1948), the sale-side twin of `AuctionSale`'s (#1626): set by every
+  // write the agent API makes to this sale, cleared only by the collector's *Confirm* — or by the
+  // collector cancelling the sale in the app (#2516). `apiReviewAt` is the latest such write and null
+  // means no marker; `apiReviewCreated` says the API recorded the sale, and `apiReviewActions` what it
+  // did, worded by the code that wrote it (*added offer #2680 at 15 PLN*) and accumulated until
+  // confirmed (`sale-review.ts`). Editing the sale in the app leaves all three alone.
+  apiReviewAt      DateTime?
+  apiReviewCreated Boolean   @default(false)
+  apiReviewActions String[]  @default([])
+  // The collector's own remark about the sale (#2379) — what was agreed with the buyer, a promised
+  // extra, why the parcel waits. Plain multi-line text, nothing formatted; null when there is none
+  // (a blank write stores null). **Private**: no share link, printout or generated message reads it.
+  // Not copied from the offer's `privateNote`; merging two sales appends the other's below this one.
+  note          String?
+  // The rating the collector gave the buyer on the marketplace (#2788) — `positive`, `neutral` or
+  // `negative` (`buyer-rating-rules.ts`), as the Assistant read it off the transaction page after the
+  // collector submitted it there, and when it was read. Null until then. Written once: a Colnect
+  // marketplace rating cannot be changed after it is given, so a later report never overwrites it.
+  buyerRating   String?
+  buyerRatedAt  DateTime?
+  createdAt     DateTime @default(now())
+
+  collection    Collection        @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  platform      Platform          @relation("SalePlatform", fields: [platformId], references: [id], onDelete: Restrict)
+  buyer         Contact?          @relation("SaleBuyer", fields: [buyerId], references: [id], onDelete: Restrict)
+  shippingOption ShippingOption?  @relation(fields: [shippingOptionId], references: [id], onDelete: Restrict)
+  sentAs        CarrierService?   @relation("SaleSentAs", fields: [sentAsServiceId], references: [id], onDelete: Restrict)
+  carrier       Carrier?          @relation(fields: [carrierId], references: [id], onDelete: Restrict)
+  lines         SaleLine[]
+  // Packing supplies the parcel used (#1898): with the postage, what *my shipping* is.
+  supplyLines   SaleSupplyLine[]
+  statusEvents  SaleStatusEvent[]
+  // What a cancelled sale had sold (#2500) — see `SaleCancelledLine`. Empty on any other sale.
+  cancelledLines SaleCancelledLine[]
+  // What was said with the buyer about this sale (#2149) — see `ConversationEntry`.
+  conversationEntries ConversationEntry[]
+  // The collector's own files about the sale (#2198) — see `SaleAttachment`.
+  attachments   SaleAttachment[]
+  /** The buyer's link for choosing their own copy (#699), or none. At most one — see
+   *  {@link SaleShareToken}. */
+  shareToken    SaleShareToken?
+  // The proposals whose accepted lots came into this sale (#2289).
+  proposals     Proposal[]
+
+  @@unique([collectionId, saleNo])
+  @@index([collectionId])
+  @@index([platformId])
+  @@index([buyerId])
+  @@index([shippingOptionId])
+  @@index([sentAsServiceId])
+  @@index([carrierId])
+  @@index([apiReviewAt])
+  @@map("sale")
+}
+
+// One shipping option a platform offers its buyers, at the price **the buyer** pays for it (#468,
+// #1909) — *registered letter — 9 PLN* on Allegro. What sending it costs the collector is not here:
+// that is the carrier's rate list (`CarrierService`), which is global, because the cost of posting a
+// letter has nothing to do with where the stamp sold. An option is linked to at most one carrier
+// service, and choosing the option on a sale takes the postage and the usual packing supplies from
+// that service. Managed on the contact dialog's Platform tab beside the listing templates.
+//
+// `price` + `currency` are the **current** buyer price, listed by the buyer message's
+// `{shippingOptions}` (#1815). Nothing recalculates a sale already recorded when it changes.
+model ShippingOption {
+  id           String   @id @default(cuid())
+  collectionId String
+  // The platform this option is offered on.
+  platformId   String
+  // The carrier service a parcel sent this way goes by, or null where it was never said — then a
+  // sale choosing the option has its postage entered by hand and no supplies filled in. `onDelete:
+  // Restrict`, the detach-before-delete guard every other dictionary reference carries.
+  serviceId    String?
+  name         String
+  // What the buyer pays for this option on this platform. Not the collector's cost (that is the
+  // linked service's), and not a sale's own buyer handling, which is what this buyer actually paid.
+  price        Decimal  @db.Decimal(10, 2)
+  currency     String
+  createdAt    DateTime @default(now())
+
+  collection Collection      @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  // An option belongs to its platform: deleting the platform takes its options with it. (In
+  // practice a platform with sales cannot be deleted at all — `Sale.platformId` is `Restrict`.)
+  platform   Platform        @relation("PlatformShippingOption", fields: [platformId], references: [id], onDelete: Cascade)
+  service    CarrierService? @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  sales      Sale[]
+
+  // Names are the pick-list, so they are unique per platform — two "Courier" rows would be a
+  // select nobody could choose from.
+  @@unique([platformId, name])
+  @@index([collectionId])
+  @@index([platformId])
+  @@index([serviceId])
+  @@map("shipping_option")
+}
+
+// A carrier the collection posts with (#491) — the post office or courier that actually moves the
+// parcel, where its consignments are tracked, and what its services cost (#1909).
+//
+// A dictionary of the **collection**, tied to no platform: the same Poczta Polska carries an
+// Allegro parcel and a Delcampe one, tracks both at the same address and charges the same for both.
+// Managed under Settings → Carriers.
+model Carrier {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+  // Where a consignment is looked up, with `{code}` standing in for the tracking number — e.g.
+  // `https://emonitoring.poczta-polska.pl/?numer={code}`. Null (or blank) where the carrier has no
+  // tracking page worth linking to, which is a real case: the code is then still recorded and shown,
+  // just not as a link. A stored template always carries the `{code}` token — a template without it
+  // would build a link that lands somewhere other than this parcel, so it is refused on save.
+  trackingUrlTemplate String?
+  createdAt    DateTime @default(now())
+
+  collection Collection       @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  // Its rate list (#1909).
+  services   CarrierService[]
+  sales      Sale[]
+
+  // The name is the pick-list, as it is for shipping options.
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("carrier")
+}
+
+// One service of a carrier's and what sending by it costs the collector (#1909) — *List polecony
+// ekonomiczny — 9.50 PLN*. The collector's own rate list, global and **never per platform**: a
+// platform's shipping options link to a service, and choosing such an option on a sale pre-fills its
+// postage from `cost` and its packing supplies from `supplies`.
+//
+// `cost` + `currency` are the **current** price, copied onto a sale when an option linked here is
+// chosen. Nothing recalculates a sale already recorded when the carrier raises its rates.
+model CarrierService {
+  id           String   @id @default(cuid())
+  collectionId String
+  carrierId    String
+  name         String
+  // What sending by this service costs *me* — the seller-side postage a sale's `shippingCost`
+  // records. Not what a buyer is charged (that is the platform option's `price`).
+  cost         Decimal  @db.Decimal(10, 2)
+  // The currency the postage is paid in — usually the collector's own, which is exactly why
+  // shipping carries a currency of its own on the sale (#206) rather than the transaction's.
+  currency     String
+  createdAt    DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  // A carrier with services cannot be deleted — its services go first, each one no option links to.
+  carrier    Carrier    @relation(fields: [carrierId], references: [id], onDelete: Restrict)
+  options    ShippingOption[]
+  // Sales whose parcel was sent this way rather than by their option's service (#1923).
+  sentSales  Sale[]           @relation("SaleSentAs")
+  // The packing supplies a parcel sent this way usually takes (#1899).
+  supplies   CarrierServiceSupply[]
+
+  // The name is the pick-list within its carrier.
+  @@unique([carrierId, name])
+  @@index([collectionId])
+  @@index([carrierId])
+  @@map("carrier_service")
+}
+
+// A packing supply a carrier service usually uses, and how many (#1899, ADR-0068 §8, moved here
+// from the shipping method by #1909) — *registered letter: C6 envelope × 1, transport card A6 × 2*.
+// A **default**, read only when a sale's shipping option is chosen or changed: choosing it fills the
+// sale's supply lines in from the option's service, editable there, and changing the option swaps
+// the lines that still match the old service's list for the new one's. Nothing here reaches a sale
+// already recorded.
+//
+// One row per supply per service. Both references cascade: the list goes with its service, and a
+// supply deleted (only one nothing bought or used) leaves the lists it was on.
+model CarrierServiceSupply {
+  id        String @id @default(cuid())
+  serviceId String
+  supplyId  String
+  // Units a parcel sent this way usually takes. Always positive.
+  quantity  Int
+
+  service CarrierService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  supply  PackingSupply  @relation(fields: [supplyId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, supplyId])
+  @@index([supplyId])
+  @@map("carrier_service_supply")
+}
+
+// Append-only fulfillment-status transition log for a sale (#191). One row per status change,
+// stamped at the moment of transition, so the sale's progression through ordered → paid → packed
+// → sent → received is preserved for future reporting/audit. Cascades with its sale.
+model SaleStatusEvent {
+  id        String   @id @default(cuid())
+  saleId    String
+  // The status the sale moved to at `changedAt` (same token set as `Sale.status`).
+  status    String
+  changedAt DateTime @default(now())
+
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@index([saleId])
+  @@map("sale_status_event")
+}
+
+// One sold set of a **cancelled** sale (#2500, ADR-0082), as it read when the sale was cancelled.
+//
+// Cancelling deletes the sale's `SaleLine`s — that is what frees their copies (the no-double-sale
+// `UNIQUE` on `sale_line_item.itemId`), their sets and their offers, exactly as deleting the sale does
+// — so what the buyer had bought is kept here instead, as words and an amount: the line's heading and
+// catalogue numbers as the sale's screen named them, and its price in the sale's currency. A record,
+// not a sale line: no read that counts sales, sold sets or copies looks at this table.
+model SaleCancelledLine {
+  id           String   @id @default(cuid())
+  saleId       String
+  // The offer the line came through, for a link back to it; `SetNull` so deleting the offer leaves
+  // the record. Null on a set that was on no offer, and on free extras.
+  offerId      String?
+  // The offer's number as it was — kept beside `offerId` so the heading still reads once the offer
+  // is gone.
+  offerNo      Int?
+  // The line's heading (`saleLineName().title`) and its muted second line of catalogue numbers.
+  title        String
+  numbers      String?
+  // The line's price, in the sale's currency.
+  price        Decimal  @db.Decimal(10, 2)
+  freeExtra    Boolean  @default(false)
+  // What the cancel did to the line's offer (#2500): `active` (back on sale, marked out of step with
+  // its listing) or `withdrawn`. Null where it did nothing to one — a set on no offer, or an offer
+  // the sale had not closed because it still had sets of its own to sell.
+  offerOutcome String?
+  // The line's place on the sale's screen, so the record reads in the order the sale did.
+  position     Int
+
+  sale  Sale   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  offer Offer? @relation(fields: [offerId], references: [id], onDelete: SetNull)
+
+  @@index([saleId])
+  @@index([offerId])
+  @@map("sale_cancelled_line")
+}
+
+// The conversation log (#2149, ADR-0073): what was said with a buyer — an agreement, an address, an
+// amount, a complaint — kept here so it does not have to be found again in Messenger or the mail.
+// Written mostly by the Assistant reading those conversations, through the agent API.
+//
+// **An entry belongs to the contact, and only optionally to one of their sales**: a conversation
+// often spans several sales or happens before there is one. While `saleId` is set it is a sale *of
+// this contact* — the domain holds that (`conversation-log.ts`), a sale whose buyer changes or which
+// is merged into another buyer's drops the link and the entry stays with the person it was with.
+// Deleting a sale drops the link the same way (`SetNull`); deleting the contact deletes its log.
+//
+// **A record, not an act**: an entry changes no sale, status or amount, so nothing waits for the
+// collector's review — `author` only says who wrote it.
+model ConversationEntry {
+  id           String   @id @default(cuid())
+  collectionId String
+  contactId    String
+  saleId       String?
+  // When it was said — an instant, as the conversation's own timestamps are.
+  occurredAt   DateTime
+  // messenger | email | allegro | phone | other — `conversation-log-rules.ts`.
+  channel      String
+  // from_buyer | to_buyer | note.
+  direction    String
+  // What matters, in a sentence or two.
+  summary      String
+  // What was said word for word, where the words themselves matter (an address, an amount). Optional.
+  quote        String?
+  // Where the conversation can be found — a Messenger thread, a marketplace message. Optional.
+  url          String?
+  // assistant | collector — who wrote the entry, fixed when it is written.
+  author       String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  contact    Contact    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  sale       Sale?      @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  attachments ConversationAttachment[]
+
+  @@index([collectionId, occurredAt])
+  @@index([contactId, occurredAt])
+  @@index([saleId])
+  @@map("conversation_entry")
+}
+
+// A file kept with a conversation entry (#2150, ADR-0073 §7): a payment confirmation, a photo of a
+// damaged stamp, a scan of a certificate — an image (JPEG, PNG, WebP) or a PDF, as it came. Never an
+// offer photo or anything else's: it belongs to its entry alone and goes with it.
+//
+// **The bytes are kept as uploaded** (`storageKey`), what kind they are read from the bytes and never
+// from the name; an image also gets a thumbnail (`thumbKey`, WebP) for the card. Both under
+// `<collectionId>/conversation/<uuid>/` through `src/lib/storage/`. **The cascade drops rows, never
+// files**: deleting an entry, or the contact whose log it is, deletes the bytes explicitly
+// (`conversation-attachments.ts`), as every other owner of stored bytes does.
+model ConversationAttachment {
+  id             String   @id @default(cuid())
+  collectionId   String
+  entryId        String
+  // The file's name as it was sent, cleaned of path separators and control characters.
+  fileName       String
+  // image/jpeg | image/png | image/webp | application/pdf — read from the bytes.
+  contentType    String
+  sizeBytes      Int
+  storageBackend String
+  storageKey     String
+  // An image's thumbnail; null for a PDF.
+  thumbKey       String?
+  widthPx        Int?
+  heightPx       Int?
+  createdAt      DateTime @default(now())
+
+  collection Collection        @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  entry      ConversationEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([entryId, createdAt])
+  @@index([collectionId])
+  @@map("conversation_attachment")
+}
+
+// A file the collector keeps with a sale (#2198): a photo of the packed parcel and what went into it,
+// the posting receipt, a tracking slip — what settles a dispute about a lost or damaged parcel. An
+// image (JPEG, PNG, WebP) or a PDF, as it came; mostly taken on the phone at the post office.
+//
+// **The sale's own**, apart from the conversation log's files (`ConversationAttachment`) and from any
+// copy's or offer's photos, and built the same way as the log's: the bytes as uploaded
+// (`storageKey`), what kind they are read from the bytes, a WebP thumbnail for an image (`thumbKey`),
+// all under `<collectionId>/sale/<uuid>/` through `src/lib/storage/`. **The cascade drops rows, never
+// files**: deleting the sale deletes the bytes explicitly (`sale-attachments.ts`); merging it into
+// another sale moves its files to that one.
+model SaleAttachment {
+  id             String   @id @default(cuid())
+  collectionId   String
+  saleId         String
+  // The file's name as it was sent, cleaned of path separators and control characters.
+  fileName       String
+  // image/jpeg | image/png | image/webp | application/pdf — read from the bytes.
+  contentType    String
+  sizeBytes      Int
+  storageBackend String
+  storageKey     String
+  // An image's thumbnail; null for a PDF.
+  thumbKey       String?
+  widthPx        Int?
+  heightPx       Int?
+  createdAt      DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  sale       Sale       @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@index([saleId, createdAt])
+  @@index([collectionId])
+  @@map("sale_attachment")
+}
+
+// One line of a sale (ADR-0013): the offer set that went, the offer it sold through, its line
+// sale price (sale currency), and the exact physical `Item`s that left (via `sale_line_item`).
+// One line per set sold — a quantity offer selling K units records K lines.
+model SaleLine {
+  id         String  @id @default(cuid())
+  saleId     String
+  // The offer the sale came through; `SetNull` so a historical sale survives offer cleanup.
+  offerId    String?
+  // The offer set sold; `Restrict` so a sold set cannot be deleted out from under the sale record.
+  // **Null on a set of copies that were on no offer** (#2021, ADR-0013 §8): picked on the sale's own
+  // screen or ticked on Copies, they are one set that belongs to the sale alone — no offer is made
+  // for them, so `offerId` is null too. The copies are this line's `items`, as on every line.
+  offerSetId String?
+  // Line sale price in the sale's transaction currency.
+  price      Decimal @db.Decimal(10, 2)
+  // A **free extra** (#2408): a copy put into the parcel for nothing, on top of what the buyer
+  // bought — proposed on the sale's screen, cheapest first. Otherwise an ordinary line: the copy
+  // leaves the holdings on it and its cost basis counts against the sale's profit. A CHECK
+  // (`sale_line_free_extra_shape`) holds it to a set on no offer at price 0, so its price is not
+  // edited and it adds nothing to the order's value.
+  freeExtra  Boolean @default(false)
+  // The line names a set, but **nobody has chosen it yet** (#697).
+  //
+  // An offer listed at quantity 3 has three sets, and a buyer who takes one has said *one of these*,
+  // not *this one*. The sets of one offer are the same thing at the same price — that is why they
+  // are one listing — so which copy leaves is the seller's own fulfilment choice, made at the
+  // packing table, and it can change after the fact when a copy turns out to have a thin.
+  //
+  // `offerSetId` stays NOT NULL through all of it and every read that assumes a set keeps working:
+  // the line does name one, it was just **picked rather than chosen**. Set by an automatic pick —
+  // an imported multi-quantity order (#698), a buyer's own pick (#699) — and cleared the moment a
+  // person confirms the set or swaps it (`swapSaleLineSet`). A hand-recorded sale never sets it: the
+  // collector picked the set on the way in.
+  setChoicePending Boolean @default(false)
+  // When the **buyer** said which one they wanted, through the sale's share link (#699). Null on
+  // every line the seller settled themselves, which is nearly all of them.
+  //
+  // Two jobs, and it is one column because they are one fact. The seller reads it to know that the
+  // pick on this line is not their own — *Buyer chose, 3 Aug* beside the set — and the buyer's page
+  // reads it to know which settled lines are still **theirs to change**: a line they answered stays
+  // on that page, marked, until the parcel is packed, while a line the seller settled leaves it.
+  //
+  // Cleared by any later `swapSaleLineSet` the seller makes: the parcel is theirs to pack, and once
+  // they have overridden the pick the line is no longer the buyer's answer.
+  setChosenByBuyerAt DateTime?
+
+  sale     Sale      @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  offer    Offer?    @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  offerSet OfferSet? @relation(fields: [offerSetId], references: [id], onDelete: Restrict)
+  items    SaleLineItem[]
+
+  @@index([saleId])
+  @@index([offerId])
+  @@index([offerSetId])
+  @@map("sale_line")
+}
+
+// The specific physical copies that left on a sale line (ADR-0012). The **no-double-sale**
+// invariant is a DB-level `@@unique([itemId])`: a copy can appear on at most one sale line
+// ever. `onDelete: Restrict` on the item so a sold copy cannot be deleted while the sale
+// record references it; the join cascades with its sale line.
+model SaleLineItem {
+  saleLineId String
+  itemId     String
+  // Whether this individual physical copy has been packed (#192). Independent of the sale's overall
+  // fulfillment status (#191): packing happens per copy, and a sale can span many copies packed at
+  // different times.
+  //
+  // The UI relates the two in **both directions**, and never silently (#192, #973):
+  //   • copies → sale: when every copy is packed, the detail screen *hints* that the sale can
+  //     advance to the `packed` status. It never changes `Sale.status` automatically.
+  //   • sale → copies: moving a sale to `packed` or past it while some copies are unmarked *asks*,
+  //     naming how many, and one of the answers sets this flag on all of them at once. That is a
+  //     write to copy flags from an explicit choice the collector made in a dialog, not the sale
+  //     status moving on its own — the rule above is untouched by it.
+  packed     Boolean  @default(false)
+  // When the copy was found **missing** at the packing table (#3162): it cannot be put in the parcel
+  // because nobody can find it. A reversible mark and nothing more — the copy stays sold on this line,
+  // the sale's amounts, the copy's location and the offer are untouched, and nothing is sent to a
+  // marketplace; what to do about it (a refund, taking it off the sale) stays the collector's own
+  // step. It excludes `packed` both ways: marking it missing clears `packed`, packing it clears this.
+  // The buyer's copy-choice page shows it, highlighted, so the buyer learns it from the link.
+  missingAt  DateTime?
+
+  saleLine SaleLine @relation(fields: [saleLineId], references: [id], onDelete: Cascade)
+  item     Item     @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@id([saleLineId, itemId])
+  @@unique([itemId])
+  @@map("sale_line_item")
+}
+
+// **The buyer's link for choosing their own copy** (#699; ADR-0013 §7).
+//
+// `TradeShareToken`'s shape (ADR-0039 §9) with the trade swapped for a **single sale**, and that
+// swap is the whole security argument here too: the token names one sale, and every read it
+// authorises is about that sale's own lines — the ones nobody has chosen a set for, and the copies
+// those sets hold. A leaked link exposes exactly the question the seller asked and nothing beside
+// it: not the sale's figures, not the collection, not the collector.
+//
+// **Why ask at all.** An offer listed at quantity 3 has three sets, and a buyer who takes one has
+// said *one of these* (#697). The three are the same thing only as far as the listing was concerned
+// — the centring, a corner perf, the exact shade differ — and the person who is going to own it has
+// an opinion the seller does not. Asking them costs a link.
+//
+// **One row per sale** (`saleId` unique), `TradeShareToken`'s rule for its reason: a second live
+// link is a second thing to remember to revoke. Regenerating replaces the row, which is what
+// revocation means.
+//
+// The hash resolves a request and the seal is for display (#681), the same division and the same
+// best-effort sealing: without `STAMPORAMA_SECRET_KEY` a link is still minted and shown once, and
+// afterwards says why it cannot be shown again.
+model SaleShareToken {
+  id          String    @id @default(cuid())
+  saleId      String    @unique
+  // SHA-256 hex of the raw token (prefix "stmps_" — an Assistant token is "stmpa_" and a trade's
+  // share link "stmpx_"; three credentials authorising three different things are told apart before
+  // anything is hashed). The only form a lookup ever touches.
+  tokenHash   String    @unique
+  // The same raw token, **sealed** (`secret-box.ts`, AES-256-GCM under `STAMPORAMA_SECRET_KEY`), so
+  // the seller can be shown their own link again. Null where there is nothing to open: an install
+  // with no key configured, which keeps working for the buyer and reads as *not recoverable* on the
+  // seller's side.
+  tokenSealed String?
+  // Optional. Null is a link that stays live until it is revoked, which is the common case — the
+  // question is only open until the parcel is packed anyway, and that is a better fence than a date.
+  // Once it passes, the link still opens and the choice is locked, as with `choiceLockedAt` (#2886);
+  // the buyer's page counts down to it.
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+  // When the buyer last opened it. The one signal the seller has that the question was actually
+  // read, and the reason the page bumps it on every serve.
+  lastUsedAt  DateTime?
+  // The language the buyer's page opens in (#2759) — a free ISO 639-1 code, set by the seller when the
+  // link is made (the buyer contact's language by default) and switchable by the buyer on the page.
+  // Null is a link made before the choice existed: it opens in English.
+  language    String?
+  // When the seller locked the buyer's choice (#2802), or null while it is open. A locked link still
+  // opens and still shows what the buyer picked; it just takes no new pick — the seller has started
+  // packing and the answer must stop moving. Set and cleared from the seller's dialog; regenerating
+  // the address leaves it as it was, because it is a fact about the sale's question, not the address.
+  choiceLockedAt DateTime?
+  // When the buyer marked their choice as final (#2910), or null. Confirming also sets
+  // `choiceLockedAt`, so the choice closes exactly as with the seller's lock; this column only says
+  // who closed it and when, for the buyer's banner and the seller's screens. The seller's *Unlock*
+  // clears both, and regenerating the address leaves both as they were, as with the lock.
+  choiceConfirmedAt DateTime?
+
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@map("sale_share_token")
+}
+
+// **Every share link handed out, and every time it was opened** (#2557). A link's own row (the five
+// `*ShareToken` / `FacebookPostPreviewToken` tables) says only whether it works now: a new link
+// replaces it in place and withdrawing deletes it. The collector also wants to know who opened a link
+// they sent, how often and when — and that question outlives the link, since *New link* must not wipe
+// the record of who read the old one.
+//
+// So one history, beside the five tables rather than inside them: a row here per link ever minted,
+// written by the mint in the same transaction, with the same `tokenHash` the live row is looked up by.
+// **The hash is how a visit finds its link**, live or not: the buyer pages record a visit before
+// asking whether the link still works, so an opening of a replaced or withdrawn link — which shows the
+// buyer only a notice — is recorded under the link that was opened. This row authorises nothing: no
+// read goes through it, it is never consulted to decide what a page shows, and so keeping the hash of a
+// withdrawn link does not un-revoke it.
+//
+// `kind` + `subjectId` name what the link was to (`share-link-visit-rules.ts` holds the five kinds),
+// with no foreign key, because the five subjects are five tables and a link's history is read only
+// from its subject's own dialog. `endedAt`/`endReason` are written when a new link replaces this one
+// (`replaced`) or it is withdrawn (`withdrawn`); a link whose live row went another way (its subject
+// deleted) reads as withdrawn. The hourly sweep removes visits after 90 days, and then a link that has
+// ended with nothing left to show.
+model ShareLink {
+  id           String    @id @default(cuid())
+  collectionId String
+  // post_preview | offer_specification | proposal | sale | trade
+  kind         String
+  // The post, offer, proposal, sale or trade the link was to.
+  subjectId    String
+  // SHA-256 hex of the raw token — equal to the live row's `tokenHash` while the link works.
+  tokenHash    String    @unique
+  createdAt    DateTime  @default(now())
+  endedAt      DateTime?
+  // replaced | withdrawn; null while the link is the subject's current one.
+  endReason    String?
+
+  collection Collection       @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  visits     ShareLinkVisit[]
+
+  @@index([collectionId, kind, subjectId])
+  @@map("share_link")
+}
+
+// **One opening of a share link's page** (#2557): a load or a reload of the page itself, never the
+// photos or files it loads. The IP address and the browser are stored as they arrived — no lookup of
+// who or where — and are a buyer's personal data, which is why the sweep removes a visit after 90 days.
+// `own` marks an opening by the collection's owner, signed in (*Open as the buyer sees it* included),
+// so the collector's own checks are not mistaken for a buyer.
+model ShareLinkVisit {
+  id          String   @id @default(cuid())
+  shareLinkId String
+  at          DateTime @default(now())
+  ipAddress   String?
+  userAgent   String?
+  own         Boolean  @default(false)
+
+  shareLink ShareLink @relation(fields: [shareLinkId], references: [id], onDelete: Cascade)
+
+  @@index([shareLinkId, at])
+  @@index([at])
+  @@map("share_link_visit")
+}

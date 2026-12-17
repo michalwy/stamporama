@@ -200,8 +200,8 @@ The Prisma client under `src/generated/prisma/` is generated rather than committ
 git creates it: without it `pnpm typecheck` fails in hundreds of places that are perfectly correct,
 which reads as a broken tree rather than a missing step. `pnpm typecheck`, `pnpm test:unit` and
 `pnpm test:integration` each generate it for you when it is missing or out of date, so there is no
-extra step to remember — including after editing `prisma/schema.prisma`, and after rebasing onto a
-branch that changed it. (`pnpm lint` is the one above that never needs it.)
+extra step to remember — including after editing a schema file under `prisma/`, and after rebasing onto a
+branch that changed one. (`pnpm lint` is the one above that never needs it.)
 
 `pnpm install` also generates it, through a `postinstall` script, but do not rely on that: pnpm skips
 lifecycle scripts whenever it decides an install is already up to date, which is exactly what happens
