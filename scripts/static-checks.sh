@@ -79,11 +79,15 @@ prelude=$((SECONDS - prelude_started))
 # Two costs in the build are known, measured and kept, so do not re-file them as discoveries.
 # `next build` type-checks the same program as `tsc` below (#889), and it finds no build cache
 # (#890). Neither can shorten a required run while this job finishes under `Integration tests`.
-# The numbers and the reasons are in `docs/agents/platform.md`.
+# The numbers and the reasons are in `docs/agents/platform-test-performance.md`.
+#
+# The type check and the build each need more heap than Node gives a process by default (#3352).
+# `tsc` gets it from `scripts/with-node-heap.sh` here, and the build from its own `package.json`
+# script, which runs through the same wrapper. Lint stays well under the default and is left alone.
 names=(lint typecheck build)
 commands=(
   "pnpm lint"
-  "pnpm exec tsc --noEmit -p tsconfig.typecheck.json"
+  "sh scripts/with-node-heap.sh pnpm exec tsc --noEmit -p tsconfig.typecheck.json"
   "pnpm build"
 )
 
