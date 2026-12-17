@@ -13,7 +13,10 @@ import {
 } from "@/app/dialog-shell";
 import { Icon } from "@/app/icons";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { CopyDispositionFilter, LotStateFilter } from "@/lib/intake/intake-copies";
+import type {
+  CopyDispositionFilter,
+  LotStateFilter,
+} from "@/lib/intake/intake-copies";
 import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { LocationData } from "@/lib/locations";
 import {
@@ -75,6 +78,12 @@ interface SortQueueResponse {
   catalogue: Record<string, SortCatalogueKey>;
 }
 
+/** Every Sort mode queue of a collection — what a write on the screen behind invalidates, so an edit
+ *  made from Sort mode (#3370) shows on the copy on screen. */
+export function sortQueueKeyPrefix(collectionId: string) {
+  return ["sort-queue", collectionId] as const;
+}
+
 function sortQueueKey(
   collectionId: string,
   purchaseId: string,
@@ -82,8 +91,7 @@ function sortQueueKey(
   lotState: LotStateFilter | undefined,
 ) {
   return [
-    "sort-queue",
-    collectionId,
+    ...sortQueueKeyPrefix(collectionId),
     purchaseId,
     disposition ?? "",
     lotState ?? "",
@@ -110,6 +118,10 @@ const DISPOSITION_LABEL: Record<CopyDispositionFilter, string> = {
  * Store; the disposition is left as it is; a skipped copy comes back at the end of the round; the
  * order is the cards' or the identification's, remembered per order; the pile is kept in this
  * browser until it is stored, and nothing is written before that.
+ *
+ * The copy on screen can be corrected without leaving (#3370, the owner, 2026-12-17): *Edit copy*
+ * (key E) and *Edit stamp* open the purchase screen's own dialogs over this one, and the queue is
+ * read again once they save (`sortQueueKeyPrefix`).
  */
 export function SortModeDialog({
   collectionId,
@@ -122,6 +134,8 @@ export function SortModeDialog({
   isPending,
   error,
   onStore,
+  onEditCopy,
+  onEditStamp,
   onClose,
 }: {
   collectionId: string;
@@ -142,6 +156,10 @@ export function SortModeDialog({
     target: { locationId: string; locationRef: string },
     onStored: () => void,
   ) => void;
+  /** Open the purchase screen's *Edit copy* dialog for this copy, over Sort mode (#3370). */
+  onEditCopy: (item: ItemListItem) => void;
+  /** Open the purchase screen's *Edit stamp* dialog for the copy's stamp (#3370). */
+  onEditStamp: (item: ItemListItem) => void;
   onClose: () => void;
 }) {
   const params = useParams<{ collectionSlug: string }>();
@@ -314,11 +332,14 @@ export function SortModeDialog({
     setView("sort");
   };
 
-  // ── Keys: Enter places, S skips, Backspace goes back ─────────────────────────────────────────
+  // ── Keys: Enter places, S skips, Backspace goes back, E edits the copy ─────────────────────────
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (showSummary) return;
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      // A dialog opened over Sort mode (Edit copy, Edit stamp…) keeps every key: Enter on its Save
+      // must not also place the copy.
+      if (!sortModeOnTop()) return;
       const t = e.target as HTMLElement | null;
       // Typing a ref, or choosing a location, keeps every key it is given.
       if (
@@ -337,11 +358,14 @@ export function SortModeDialog({
       } else if (e.key === "Backspace") {
         e.preventDefault();
         back();
+      } else if ((e.key === "e" || e.key === "E") && current) {
+        e.preventDefault();
+        onEditCopy(current);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [place, skip, back, showSummary]);
+  }, [place, skip, back, showSummary, current, onEditCopy]);
 
   const total = queueIds.length;
   const position = Math.min(
@@ -356,6 +380,7 @@ export function SortModeDialog({
       maxWidth={DIALOG_MAX_WIDTH}
       height={DIALOG_MAX_HEIGHT}
     >
+      <span hidden data-sort-mode="" />
       {/* What the round walks, its order, and how far it has got. */}
       <div
         style={{
@@ -525,6 +550,8 @@ export function SortModeDialog({
                   areas={areas}
                   locations={locations}
                   baseCurrency={baseCurrency}
+                  onEditCopy={() => onEditCopy(current)}
+                  onEditStamp={() => onEditStamp(current)}
                 />
               </>
             ) : (
@@ -828,6 +855,14 @@ function storeLabel(count: number, ref: string): string {
   return ref ? `${what} as ${ref}` : what;
 }
 
+/** Whether Sort mode is the topmost dialog. Dialogs stack in document order (`DialogShell`, one
+ *  z-index), so the last one in the page is the one the collector is looking at. */
+function sortModeOnTop(): boolean {
+  const dialogs = document.querySelectorAll('[role="dialog"]');
+  const top = dialogs[dialogs.length - 1];
+  return !!top?.querySelector("[data-sort-mode]");
+}
+
 function KeyHint({ children }: { children: React.ReactNode }) {
   return (
     <span
@@ -978,19 +1013,24 @@ function SideButton({
 }
 
 /** The copy's own row, read-only — the catalogue numbers, the issue and the condition the sort
- *  screen shows, so the stamp on screen reads exactly as its row does. */
+ *  screen shows, so the stamp on screen reads exactly as its row does — with *Edit copy* and *Edit
+ *  stamp* beside it (#3370): what the large picture shows wrong is put right here. */
 function SortCopyLine({
   collectionId,
   item,
   areas,
   locations,
   baseCurrency,
+  onEditCopy,
+  onEditStamp,
 }: {
   collectionId: string;
   item: ItemListItem;
   areas: CollectionAreaData[];
   locations: LocationData[];
   baseCurrency: string;
+  onEditCopy: () => void;
+  onEditStamp: () => void;
 }) {
   const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(
     areas,
@@ -1020,6 +1060,27 @@ function SortCopyLine({
         readOnly
         hideDeliveryState
         showCostBasis={false}
+        // Beside the value, on the catalogue line: the two ways to put the copy right (#3370).
+        valueAside={
+          <span
+            style={{
+              display: "inline-flex",
+              gap: "0.5rem",
+              alignSelf: "center",
+            }}
+          >
+            <Tooltip content="Condition, certificate, faults, tags, notes, location… — the purchase screen's Edit copy">
+              <DialogSecondaryButton onClick={onEditCopy}>
+                <Icon name="edit" size="sm" /> Edit copy <KeyHint>E</KeyHint>
+              </DialogSecondaryButton>
+            </Tooltip>
+            <Tooltip content="Name, catalogue numbers, prices — the stamp behind this copy">
+              <DialogSecondaryButton onClick={onEditStamp}>
+                Edit stamp
+              </DialogSecondaryButton>
+            </Tooltip>
+          </span>
+        }
       />
     </div>
   );
