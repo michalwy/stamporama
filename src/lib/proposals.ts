@@ -16,6 +16,13 @@ import {
   writeGeneratedOffers,
 } from "./offers/generation";
 import { setOfferState, withdrawOpenOffersTx } from "./offers/lifecycle";
+import {
+  deleteProposalLotsTx,
+  detachOffersFromProposalTx,
+  placeOfferInProposalTx,
+  setProposalLotNoTx,
+  takeOfferOutOfProposalTx,
+} from "./offers/sale-writes";
 import type { NewOfferInput } from "./offers/input";
 import { offersTextStatus, type OfferTextStatus } from "./offers/listing-texts";
 import { OfferActionBlockedError } from "./offers/errors";
@@ -751,10 +758,7 @@ export async function writeProposalLots(
   const joining = [...offers].sort((a, b) => a.offerNo - b.offerNo);
   for (const [index, offer] of joining.entries()) {
     // A pick is the buyer's of this proposal (#2601): none follows an offer in from anywhere.
-    await tx.offer.update({
-      where: { id: offer.id },
-      data: { proposalId, proposalLotNo: first + index, proposalPickedAt: null },
-    });
+    await placeOfferInProposalTx(tx, offer.id, proposalId, first + index);
   }
 }
 
@@ -770,10 +774,10 @@ async function renumberProposalLots(tx: DbTransaction, proposalId: string): Prom
     select: { id: true },
   });
   for (const [index, lot] of lots.entries()) {
-    await tx.offer.update({ where: { id: lot.id }, data: { proposalLotNo: -1 - index } });
+    await setProposalLotNoTx(tx, lot.id, -1 - index);
   }
   for (const [index, lot] of lots.entries()) {
-    await tx.offer.update({ where: { id: lot.id }, data: { proposalLotNo: index + 1 } });
+    await setProposalLotNoTx(tx, lot.id, index + 1);
   }
 }
 
@@ -793,11 +797,8 @@ export async function removeProposalLot(ownerId: string, proposalId: string, off
   if (closed) throw new OfferActionBlockedError("not-eligible", closed);
   if (postId) throw new OfferActionBlockedError("not-eligible", postLotsRefusal(await postNoOf(postId)));
   await prisma.$transaction(async (tx) => {
-    const { count } = await tx.offer.updateMany({
-      where: { id: offerId, collectionId, proposalId },
-      // A lot taken out loses its pick (#2601).
-      data: { proposalId: null, proposalLotNo: null, proposalPickedAt: null },
-    });
+    // A lot taken out loses its pick (#2601).
+    const count = await takeOfferOutOfProposalTx(tx, { offerId, collectionId, proposalId });
     if (count === 0) throw new OfferActionBlockedError("not-eligible", "That offer is not a lot of this proposal.");
     if (proposalRenumbersLots(status, everSent)) await renumberProposalLots(tx, proposalId);
   });
@@ -998,17 +999,14 @@ export async function deleteProposal(
     const refusal = proposalDeleteRefusal(proposalStatusOf(proposal.status));
     if (refusal) throw new OfferActionBlockedError("bad-transition", refusal);
     const { deleted, soldKept, postKept } = await readDeletionLots(tx, proposalId, proposal.facebookPostId);
-    await tx.offer.updateMany({
-      where: { id: { in: [...soldKept, ...postKept] } },
-      data: { proposalId: null, proposalLotNo: null, proposalPickedAt: null },
-    });
+    await detachOffersFromProposalTx(tx, [...soldKept, ...postKept]);
     // Every image the offers own goes with their rows by cascade, but never its file: read now, deleted
     // once the write is in.
     const photos = await tx.photo.findMany({
       where: { offerId: { in: deleted } },
       select: { storageBackend: true, storageKey: true, mime: true },
     });
-    await tx.offer.deleteMany({ where: { id: { in: deleted } } });
+    await deleteProposalLotsTx(tx, deleted);
     await tx.proposal.delete({ where: { id: proposalId } });
     return {
       proposalNo: proposal.proposalNo,

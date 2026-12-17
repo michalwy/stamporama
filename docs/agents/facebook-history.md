@@ -825,7 +825,7 @@ read together, and #1671 (ADR-0061 §8) adds quick buys beside the auctions.
   (`removeFacebookLot`, and its row's `⋮`), and the lot-group tools that write texts, titles and photo
   settings skip closed lots (`openLots`) while reordering still sees every lot — reordering and taking
   an earlier lot out renumber as before, the collector chose on 2026-11-17. **Undoing the sale**
-  (`reopenSoldOffers` in `sales.ts`: a line removed, a sale deleted or cancelled to *active*) withdraws
+  (`reopenSoldOffersTx` in `offers/sale-writes.ts`, called by the sale flow: a line removed, a sale deleted or cancelled to *active*) withdraws
   a left-out lot instead of reopening it to `active` — it never went up and its post may be up by then
   (settled with the collector on 2026-11-17: its stamps are listed again in a new offer). The preview
   shows the lot *Sold* and leaves it out of the text, so a buyer with an earlier link sees what they

@@ -6,6 +6,7 @@ import { prisma } from "./db";
 import type { Prisma } from "@/generated/prisma/client";
 import { getOrFetchRate } from "./exchange-rates";
 import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
+import { writeColnectOfferColumns } from "./offers/marketplace-writes";
 import {
   carryMarketVerdicts,
   colnectMarketGap,
@@ -141,12 +142,9 @@ export async function recordColnectMarketRead(ownerId: string, offerId: string, 
   // The collector's verdicts on listings (#3085) outlive the read, for every listing still on sale.
   const read = carryMarketVerdicts(readStoredColnectMarketRead(offer.colnectMarketRead), stored.read);
 
-  await prisma.offer.update({
-    where: { id: offerId },
-    data: {
-      colnectMarketRead: read as unknown as Prisma.InputJsonValue,
-      colnectMarketReadAt: new Date(),
-    },
+  await writeColnectOfferColumns(offerId, {
+    colnectMarketRead: read as unknown as Prisma.InputJsonValue,
+    colnectMarketReadAt: new Date(),
   });
 }
 
@@ -176,8 +174,7 @@ export async function setColnectMarketVerdict(
   if (!next) {
     throw new ColnectMarketReadError("That listing is not in this offer's last Colnect read — read the market again.");
   }
-  await prisma.offer.update({
-    where: { id: offerId },
-    data: { colnectMarketRead: next as unknown as Prisma.InputJsonValue },
+  await writeColnectOfferColumns(offerId, {
+    colnectMarketRead: next as unknown as Prisma.InputJsonValue,
   });
 }

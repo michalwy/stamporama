@@ -17,6 +17,7 @@ import {
   type AllegroListingProfileData,
 } from "./allegro-listing-profile";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
+import { writeAllegroOfferColumns } from "./offers/marketplace-writes";
 
 // What an offer is configured to be listed as on Allegro (#494) — the category, its parameter
 // answers, and which listing profile it goes out with.
@@ -193,16 +194,13 @@ export async function setAllegroOfferCategory(
 ): Promise<AllegroOfferListingConfig | null> {
   const offer = await allegroOfferRef(offerId);
   if (!offer) return null;
-  await prisma.offer.update({
-    where: { id: offerId },
-    data: {
-      allegroCategoryId: input.categoryId,
-      allegroCategoryName: input.categoryName?.trim() || null,
-      allegroCategoryPath: input.categoryPath?.trim() || null,
-      allegroCategorySource: "manual",
-      allegroCategoryMatchedOn: null,
-      allegroCategoryParameters: sendableParameters(input.parameters),
-    },
+  await writeAllegroOfferColumns(offerId, {
+    allegroCategoryId: input.categoryId,
+    allegroCategoryName: input.categoryName?.trim() || null,
+    allegroCategoryPath: input.categoryPath?.trim() || null,
+    allegroCategorySource: "manual",
+    allegroCategoryMatchedOn: null,
+    allegroCategoryParameters: sendableParameters(input.parameters),
   });
   return getAllegroOfferListingConfig(ownerId, offerId);
 }
@@ -256,9 +254,8 @@ export async function setAllegroOfferParameter(
       ? [...stored, answer]
       : stored;
 
-  await prisma.offer.update({
-    where: { id: offerId },
-    data: { allegroCategoryParameters: sendableParameters(next) },
+  await writeAllegroOfferColumns(offerId, {
+    allegroCategoryParameters: sendableParameters(next),
   });
   return getAllegroOfferListingConfig(ownerId, offerId);
 }
@@ -282,10 +279,7 @@ export async function setAllegroOfferProfile(
     });
     if (!owned) throw new Error("That listing profile does not belong to this offer's platform.");
   }
-  await prisma.offer.update({
-    where: { id: offerId },
-    data: { allegroListingProfileId: profileId },
-  });
+  await writeAllegroOfferColumns(offerId, { allegroListingProfileId: profileId });
   return getAllegroOfferListingConfig(ownerId, offerId);
 }
 
@@ -374,16 +368,13 @@ async function matchAndStore(
       : []
   );
 
-  await prisma.offer.update({
-    where: { id: offerId },
-    data: {
-      allegroCategoryId: suggestion.categoryId,
-      allegroCategoryName: suggestion.categoryName,
-      allegroCategoryPath: suggestion.categoryPath,
-      allegroCategorySource: suggestion.source === "learned" ? "learned" : "allegro",
-      allegroCategoryMatchedOn: suggestion.matchedOn,
-      allegroCategoryParameters: sendableParameters(parameters),
-    },
+  await writeAllegroOfferColumns(offerId, {
+    allegroCategoryId: suggestion.categoryId,
+    allegroCategoryName: suggestion.categoryName,
+    allegroCategoryPath: suggestion.categoryPath,
+    allegroCategorySource: suggestion.source === "learned" ? "learned" : "allegro",
+    allegroCategoryMatchedOn: suggestion.matchedOn,
+    allegroCategoryParameters: sendableParameters(parameters),
   });
 }
 

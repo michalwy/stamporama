@@ -3,6 +3,7 @@ import { prisma } from "./db";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { getModulePlatform } from "./module-platform";
 import { publishOffer } from "./offers/listing-actions";
+import { recordObservedBidding, writeDelcampeOfferColumns } from "./offers/marketplace-writes";
 import { patchOffer } from "./offers/update";
 import { isOfferState, type OfferState } from "./offer-rules";
 import {
@@ -227,10 +228,7 @@ export async function importDelcampeActiveItems(
       // The transition first and the URL after, exactly as `publishOffer` does it everywhere else
       // (#246/#320): a refused publication must leave no listing URL behind.
       await publishOffer(ownerId, offer.id, delcampeItemUrl(entry.row.itemId));
-      await prisma.offer.update({
-        where: { id: offer.id },
-        data: { delcampeItemId: entry.row.itemId },
-      });
+      await writeDelcampeOfferColumns(offer.id, { delcampeItemId: entry.row.itemId });
       outcome.activated.push(touched);
     } else if (entry.action === "confirm") {
       // Already live here. The id is written (it is what #612 will match an order's items on) and a
@@ -242,10 +240,7 @@ export async function importDelcampeActiveItems(
       // that have not moved, and an offer rewritten with what it already says is an `updatedAt` that
       // claims something happened.
       if (offer.delcampeItemId !== entry.row.itemId) {
-        await prisma.offer.update({
-          where: { id: offer.id },
-          data: { delcampeItemId: entry.row.itemId },
-        });
+        await writeDelcampeOfferColumns(offer.id, { delcampeItemId: entry.row.itemId });
       }
       if (!offer.url) await patchOffer(ownerId, offer.id, { url: delcampeItemUrl(entry.row.itemId) });
     } else {
@@ -257,15 +252,9 @@ export async function importDelcampeActiveItems(
 
     const write = delcampeBidWriteFor(entry.row, { ...offer, state }, fileCurrency, now);
     if (write) {
-      await prisma.offer.update({
-        where: { id: offer.id },
-        data: {
-          ...write,
-          // The flag *is* the news, so the notice is raised in the same write that raises it and
-          // never on a refresh of a bid already flagged (#481).
-          ...(write.inActiveBidding ? { biddingNoticeAt: now } : {}),
-        },
-      });
+      // The flag *is* the news, so the notice is raised in the same write that raises it and never
+      // on a refresh of a bid already flagged (#481) — `recordObservedBidding`'s rule.
+      await recordObservedBidding(offer.id, write, now);
       if (write.inActiveBidding) outcome.biddingFlagged += 1;
       if (write.price !== undefined) outcome.bidsRefreshed += 1;
     }
