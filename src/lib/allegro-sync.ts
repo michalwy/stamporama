@@ -19,6 +19,7 @@ import {
 } from "./allegro-connection";
 import { getModulePlatform } from "./module-platform";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
+import { recordObservedBidding } from "./offers/marketplace-writes";
 import {
   ACTIVE_PUBLICATION_STATUSES,
   BID_DETAIL_BATCH,
@@ -987,16 +988,9 @@ async function applyBidding(
   const write = bidWriteFor(listing, offer, now);
   if (!write) return none;
 
-  await prisma.offer.update({
-    where: { id: offer.id },
-    data: {
-      ...write,
-      // Flagging it *is* the news, so the notice is raised in the same write that raises the flag —
-      // never on a refresh of a bid already flagged, which would put an auction back on the bell
-      // every time somebody outbid somebody else. Cleared when the collector opens the offer.
-      ...(write.inActiveBidding ? { biddingNoticeAt: now } : {}),
-    },
-  });
+  // The notice is raised in the same write that raises the flag, never on a refresh of a bid
+  // already flagged — `recordObservedBidding`'s rule.
+  await recordObservedBidding(offer.id, write, now);
 
   // The loaded row is the pass's own copy, so it is brought up to date rather than left stating what
   // was true before this write — two listings resolving to one offer must not both report a flag.

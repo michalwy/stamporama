@@ -33,6 +33,7 @@ import { getOfferListingKit } from "./listing-kit";
 import { STAMP_LABEL_SELECT } from "./offer-labels";
 import { normalizeListingType, type OfferListingType } from "./offer-rules";
 import { publishOffer } from "./offers/listing-actions";
+import { writeAllegroOfferColumns } from "./offers/marketplace-writes";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 
 // Publishing an offer to Allegro through the API (#477; ADR-0027) — the I/O half. Every judgement it
@@ -434,10 +435,7 @@ async function recordPublication(
   allegroOfferId: string,
   status: AllegroPublishState
 ): Promise<void> {
-  await prisma.offer.update({
-    where: { id: offerId },
-    data: { allegroOfferId, allegroPublishStatus: status },
-  });
+  await writeAllegroOfferColumns(offerId, { allegroOfferId, allegroPublishStatus: status });
 }
 
 /**

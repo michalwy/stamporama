@@ -5,6 +5,7 @@ import { prisma } from "./db";
 import { buyerMaterialLanguage, isLanguageCode, languageLabel, normalizeLanguage } from "./languages";
 import { getCollectionLanguageChoices, setContactLanguage } from "./contacts";
 import { offerTitlesInLanguage } from "./offers/listing-texts";
+import { setProposalLotPickedAtTx } from "./offers/sale-writes";
 import { readShareAddress, sealShareToken, type ShareAddress } from "./share-address";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
 import { zip, type ZipEntry } from "./zip";
@@ -677,10 +678,7 @@ export async function saveProposalBuyerPick(
     if (!lot) throw new VisitorError("There is no such lot in this offer.");
     const refusal = proposalBuyerPickRefusal(proposalStatusOf(proposal.status), lot.state as OfferState, picked);
     if (refusal) throw new VisitorError(refusal);
-    await tx.offer.update({
-      where: { id: lot.id },
-      data: { proposalPickedAt: picked ? (lot.proposalPickedAt ?? now) : null },
-    });
+    await setProposalLotPickedAtTx(tx, lot.id, picked ? (lot.proposalPickedAt ?? now) : null);
     await tx.proposal.update({ where: { id: proposalId }, data: { buyerPicksChangedAt: now } });
     const rows = await tx.offer.findMany({
       where: { proposalId, proposalPickedAt: { not: null }, state: { notIn: ["sold", "withdrawn"] } },

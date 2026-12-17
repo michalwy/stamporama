@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "./db";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
+import { writeDelcampeOfferColumns } from "./offers/marketplace-writes";
 import {
   type DelcampeListingProfileData,
   listDelcampeListingProfiles,
@@ -227,10 +228,7 @@ export async function setOfferDelcampeListingProfile(
     if (!profile) throw new Error("That listing profile is not one of this platform's.");
   }
 
-  await prisma.offer.update({
-    where: { id: offerId },
-    data: { delcampeListingProfileId: profileId },
-  });
+  await writeDelcampeOfferColumns(offerId, { delcampeListingProfileId: profileId });
 }
 
 // ---------------------------------------------------------------------------
@@ -264,15 +262,12 @@ export async function setDelcampeOfferCategory(
 
   const categoryId = input.categoryId.trim();
   if (!categoryId) throw new Error("A Delcampe listing needs a category.");
-  await prisma.offer.update({
-    where: { id: offerId },
-    data: {
-      delcampeCategoryId: categoryId,
-      delcampeCategoryName: input.categoryName?.trim() || null,
-      delcampeCategoryPath: input.categoryPath?.trim() || null,
-      delcampeCategorySource: "manual",
-      delcampeCategoryMatchedOn: null,
-    },
+  await writeDelcampeOfferColumns(offerId, {
+    delcampeCategoryId: categoryId,
+    delcampeCategoryName: input.categoryName?.trim() || null,
+    delcampeCategoryPath: input.categoryPath?.trim() || null,
+    delcampeCategorySource: "manual",
+    delcampeCategoryMatchedOn: null,
   });
   return getDelcampeOfferListingConfig(ownerId, offerId);
 }
@@ -332,32 +327,26 @@ async function matchAndStore(
 
   if (!learned) {
     if (!options.clearOnMiss) return;
-    await prisma.offer.update({
-      where: { id: offerId },
-      data: {
-        delcampeCategoryId: null,
-        delcampeCategoryName: null,
-        delcampeCategoryPath: null,
-        delcampeCategorySource: null,
-        delcampeCategoryMatchedOn: null,
-      },
+    await writeDelcampeOfferColumns(offerId, {
+      delcampeCategoryId: null,
+      delcampeCategoryName: null,
+      delcampeCategoryPath: null,
+      delcampeCategorySource: null,
+      delcampeCategoryMatchedOn: null,
     });
     return;
   }
 
-  await prisma.offer.update({
-    where: { id: offerId },
-    data: {
-      delcampeCategoryId: learned.categoryId,
-      delcampeCategoryName: learned.categoryName,
-      delcampeCategoryPath: learned.categoryPath,
-      delcampeCategorySource: "learned",
-      delcampeCategoryMatchedOn: explainLearnedCategoryMatch({
-        matchedOn: matchedPartNames(keyView, learned.relaxed),
-        relaxed: learned.relaxed,
-        timesUsed: learned.timesUsed,
-      }),
-    },
+  await writeDelcampeOfferColumns(offerId, {
+    delcampeCategoryId: learned.categoryId,
+    delcampeCategoryName: learned.categoryName,
+    delcampeCategoryPath: learned.categoryPath,
+    delcampeCategorySource: "learned",
+    delcampeCategoryMatchedOn: explainLearnedCategoryMatch({
+      matchedOn: matchedPartNames(keyView, learned.relaxed),
+      relaxed: learned.relaxed,
+      timesUsed: learned.timesUsed,
+    }),
   });
 }
 

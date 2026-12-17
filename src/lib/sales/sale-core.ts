@@ -51,6 +51,7 @@ import { IN_HAND_DELIVERY_STATES } from "../delivery-state";
 import { NOT_TRADED_AWAY } from "../trade-exit";
 import { resolveShippingOptionForPlatform } from "../shipping-options";
 import { markListingContentChanged } from "../offer-listing-sync";
+import { markOfferSoldTx, reopenSoldOffersTx, withdrawSoldOffersTx } from "../offers/sale-writes";
 import { LISTED_OFFER_STATES } from "../offer-listing-drift";
 import { DIRECT_PLATFORM_MODULE } from "../platform-modules";
 import { saleBuyerRatingDraft, type BuyerRatingDraft } from "../buyer-rating-rules";
@@ -1315,19 +1316,9 @@ async function writeSaleLines(
         offer.platform.platformModule !== DIRECT_PLATFORM_MODULE &&
         isOfferState(offer.state) &&
         LISTED_OFFER_STATES.includes(offer.state);
-      const now = new Date();
-      await tx.offer.update({
-        where: { id: offerId },
-        // `closedAt` (#512) is stamped with the state, as it is on a withdrawal: it is what the
-        // generated-photo purge measures the grace period from.
-        data: {
-          state: "sold",
-          stateChangedAt: now,
-          inActiveBidding: false,
-          closedAt: now,
-          listingToCloseAt: listingLeftUp ? now : null,
-        },
-      });
+      // `closedAt` (#512) is stamped with the state, as it is on a withdrawal: it is what the
+      // generated-photo purge measures the grace period from.
+      await markOfferSoldTx(tx, offerId, new Date(), { listingLeftUp });
     }
   }
   // A sale is a **composition change** (#700), and the strongest of them: the sets that sold
@@ -2119,32 +2110,6 @@ export async function removeSaleLines(
   return { removed: ids.length, photoRuns: await regenerateCleanedUpOfferPhotos(ownerId, offerIds) };
 }
 
-/**
- * Open again the offers a sale had closed (`sold`), now that the sale no longer holds them: `active`,
- * with `closedAt` (#512) cleared, which takes them back out of the generated-photo purge's reach.
- *
- * A lot sold **before its Facebook post went up** (#2560) is withdrawn instead (settled with the
- * collector on 2026-11-17): it never went up, and its post may have gone up without it since, which
- * is no longer edited — its stamps are listed again in a new offer. It stays in its post, closed, so
- * nothing of it goes up there either way.
- */
-async function reopenSoldOffers(tx: DbTransaction, offerIds: readonly string[], now: Date): Promise<void> {
-  if (offerIds.length === 0) return;
-  await tx.offer.updateMany({
-    where: {
-      id: { in: [...offerIds] },
-      state: "sold",
-      facebookPostId: { not: null },
-      facebookPostSnapshot: { equals: Prisma.DbNull },
-    },
-    data: { state: "withdrawn", stateChangedAt: now, closedAt: now, listingToCloseAt: null },
-  });
-  await tx.offer.updateMany({
-    where: { id: { in: [...offerIds] }, state: "sold" },
-    data: { state: "active", stateChangedAt: now, closedAt: null, listingToCloseAt: null },
-  });
-}
-
 /** What removing a sold set does to its offer (ADR-0013): back to active if it had been flipped to
  * `sold` and is no longer fully sold, and a live listing marked changed. The images the sweep may
  * have cleaned up are queued again by the caller once this commits (#2317). */
@@ -2154,7 +2119,7 @@ async function releaseOfferAfterRemoval(tx: DbTransaction, offerId: string): Pro
     select: { state: true },
   });
   if (offer && offer.state === "sold" && !(await isOfferFullySold(tx, offerId))) {
-    await reopenSoldOffers(tx, [offerId], new Date());
+    await reopenSoldOffersTx(tx, [offerId], new Date());
   }
   // The set is back in what this offer sells, which is the same composition change in reverse
   // (#700/#542): a live listing now understates what is there.
@@ -3119,7 +3084,7 @@ export async function deleteSale(ownerId: string, saleId: string): Promise<numbe
       sale.supplyLines.map((l) => l.supplyId)
     );
     if (offerIds.length > 0) {
-      await reopenSoldOffers(tx, offerIds, new Date());
+      await reopenSoldOffersTx(tx, offerIds, new Date());
       // As in `removeSaleLine`: every set the sale held is sellable again, so a listing still up is
       // out of step with it (#700/#542). After the reopen above, so an offer this call just took
       // back out of `sold` is stamped as well.
@@ -3290,13 +3255,8 @@ async function cancelSaleIn(
     await tx.saleStatusEvent.create({ data: { saleId, status: SALE_CANCELLED, changedAt: now } });
 
     // Open again, as on a delete — a lot sold before its post went up is withdrawn (#2560).
-    await reopenSoldOffers(tx, activeOfferIds, now);
-    if (withdrawnOfferIds.length > 0) {
-      await tx.offer.updateMany({
-        where: { id: { in: withdrawnOfferIds }, state: "sold" },
-        data: { state: "withdrawn", stateChangedAt: now, closedAt: now, listingToCloseAt: null },
-      });
-    }
+    await reopenSoldOffersTx(tx, activeOfferIds, now);
+    if (withdrawnOfferIds.length > 0) await withdrawSoldOffersTx(tx, withdrawnOfferIds, now);
     // Every set the sale held is sellable again, so a listing still up is out of step with it
     // (#700/#542) — the offers back to active and those the sale had not closed. A withdrawn offer is
     // not listed, so the mark passes it by.
