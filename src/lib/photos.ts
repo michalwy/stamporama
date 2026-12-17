@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { prisma } from "./db";
+import { prisma, type DbTransaction } from "./db";
+import type { Prisma } from "@/generated/prisma/client";
 import {
   getActiveStorage,
   getStorage,
@@ -1194,7 +1195,23 @@ export interface PhotoStorageRef {
   mime: string;
 }
 
-/** Delete the bytes {@link purchasePhotoStorageRefs} read, best-effort. */
+/** Where the photos of the copies matching `copies` are (#3337), read **before** those copies are
+ * deleted — the cascade drops the rows, never the files — so the caller deletes them with
+ * {@link deletePhotoStorageRefs} only once the delete has committed (it can be refused: a copy on a
+ * sale or a trade line). Only the copies' own photos: a card scan or a tile crop still on its tile
+ * is not owned by a copy and is never among them. */
+export async function copyPhotoStorageRefs(
+  db: DbTransaction,
+  copies: Prisma.ItemWhereInput
+): Promise<PhotoStorageRef[]> {
+  return db.photo.findMany({
+    where: { item: { is: copies } },
+    select: { storageBackend: true, storageKey: true, mime: true },
+  });
+}
+
+/** Delete the bytes {@link purchasePhotoStorageRefs} or {@link copyPhotoStorageRefs} read,
+ * best-effort. */
 export async function deletePhotoStorageRefs(refs: readonly PhotoStorageRef[]): Promise<void> {
   await Promise.all(refs.map((r) => deleteVariants(r.storageBackend, r.storageKey, r.mime)));
 }

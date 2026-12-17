@@ -9,6 +9,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import type { DbTransaction } from "../db";
+import { copyPhotoStorageRefs, type PhotoStorageRef } from "../photos";
 import { settleCopyConditionsTx } from "../item-condition";
 import { applyItemTagChanges, hasItemTagChanges } from "../tags";
 import { applyItemFaultChanges, hasItemFaultChanges } from "../faults";
@@ -49,28 +50,45 @@ export async function createLotCopiesTx(
   return tx.item.createManyAndReturn({ data, select: CREATED_LOT_COPY_SELECT });
 }
 
-/** Delete every copy of a lot, the step before the lot itself is deleted (#121). */
+// A delete hands back where the deleted copies' photo files are (#3337): the cascade drops the
+// `Photo` rows with the copies, never the stored files, and the files may go only once the
+// caller's transaction has committed — `deletePhotoStorageRefs` in `photos.ts`, after it.
+
+/** Delete every copy of a lot, the step before the lot itself is deleted (#121). Returns the
+ *  deleted copies' photo files, for the caller to delete after its commit. */
 export async function deleteLotCopiesTx(
   tx: DbTransaction,
   collectionId: string,
   lotId: string
-): Promise<void> {
-  await tx.item.deleteMany({ where: { lotId, collectionId } });
+): Promise<PhotoStorageRef[]> {
+  const where = { lotId, collectionId };
+  const files = await copyPhotoStorageRefs(tx, where);
+  await tx.item.deleteMany({ where });
+  return files;
 }
 
-/** Delete one copy taken off its lot (ADR-0009 §5, #121). The caller has asserted its owner. */
-export async function deleteLotCopyTx(tx: DbTransaction, itemId: string): Promise<void> {
+/** Delete one copy taken off its lot (ADR-0009 §5, #121). The caller has asserted its owner.
+ *  Returns its photo files, for the caller to delete after its commit. */
+export async function deleteLotCopyTx(
+  tx: DbTransaction,
+  itemId: string
+): Promise<PhotoStorageRef[]> {
+  const files = await copyPhotoStorageRefs(tx, { id: itemId });
   await tx.item.delete({ where: { id: itemId } });
+  return files;
 }
 
 /** Delete the named copies taken off their lots (#3010). The caller has refused the ones that may
- *  not go. */
+ *  not go. Returns their photo files, for the caller to delete after its commit. */
 export async function deleteLotCopiesByIdTx(
   tx: DbTransaction,
   collectionId: string,
   itemIds: string[]
-): Promise<void> {
-  await tx.item.deleteMany({ where: { id: { in: itemIds }, collectionId } });
+): Promise<PhotoStorageRef[]> {
+  const where = { id: { in: itemIds }, collectionId };
+  const files = await copyPhotoStorageRefs(tx, where);
+  await tx.item.deleteMany({ where });
+  return files;
 }
 
 // ---------------------------------------------------------------------------
