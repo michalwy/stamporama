@@ -54,15 +54,55 @@ permissions:
   contents: read
 
 jobs:
-  drift:
-    # Not one of the five contexts `main` requires (`.github/rulesets/main.json`). Renaming it costs
-    # nothing, which is itself a sign it is no part of the gate.
+  # **Two jobs, one per trigger, so the token with Administration: read never reaches a pull
+  # request** (#3344). A pull request runs its own branch's copy of this file and of the script, so
+  # any secret its job can name is a secret the branch can print. `RULESET_READ_TOKEN` therefore
+  # lives in the `ruleset-read` environment, whose deployment branches are `main` only, and only the
+  # scheduled and dispatched job names that environment.
+  #
+  # The pull-request job runs with the workflow token and **declares** the one field that token
+  # cannot read (`--allow-unverifiable=bypass_actors`). The declaration is decided by the *trigger*,
+  # written here and reviewed in a diff — never by whether the secret happens to be set, which is the
+  # conditional #956 removed (`.github/rulesets/README.md`). Deleting the secret still turns the
+  # scheduled run red, because that job declares nothing.
+  drift-pr:
+    # Not one of the five contexts `main` requires (`.github/rulesets/main.json`).
     name: Ruleset drift
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare .github/rulesets/main.json against GitHub (workflow token)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          node scripts/check-ruleset.mjs --allow-unverifiable=bypass_actors 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          status=${PIPESTATUS[0]}
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  drift:
+    # Not one of the five contexts `main` requires (`.github/rulesets/main.json`). Renaming it costs
+    # nothing, which is itself a sign it is no part of the gate.
+    name: Ruleset drift
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The environment holds `RULESET_READ_TOKEN` and admits `main` only (the owner's setting, #3344).
+    environment: ruleset-read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # No `setup-node` and no `pnpm install`: the script has no dependencies, and the runner ships
       # both Node and `gh`. Installing a toolchain to run one dependency-free file is a minute spent

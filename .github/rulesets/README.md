@@ -402,6 +402,16 @@ account either: the run reached the API call and failed there. Expiry was alread
 nothing, then and now. This is written down because a reader who conflates the two concludes the
 conditional was guarding expiry — and puts it back.
 
+**One declaration exists again, and it is decided by the trigger, not by the secret** (#3344). A
+pull request runs its own branch's copy of the workflow and the script, so any secret its job could
+name is a secret that branch could print. `RULESET_READ_TOKEN` therefore lives in the
+`ruleset-read` environment, which admits `main` only, and only the scheduled and dispatched job
+(`drift`) names it. The pull-request job (`drift-pr`) runs with the workflow token and passes
+`--allow-unverifiable=bypass_actors`, written in the workflow and reviewed in a diff. That is not the
+conditional above come back: it does not change with the secret. **Deleting the secret still turns the
+daily run red**, because `drift` declares nothing, and a pull request's run was only ever a fast
+signal for whoever edits the artifact.
+
 The declarable set is an **enumerated allowlist of one**. Not a key-prefix match and not "any
 top-level key", because `rules` is a top-level key: `--allow-unverifiable=rules` would exclude every
 required context, linear history and the allowed merge methods in a single word and pass, wearing
