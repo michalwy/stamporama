@@ -40,19 +40,24 @@
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           {
-            "context": "Closing reference check"
+            "context": "Closing reference check",
+            "integration_id": 15368
           },
           {
-            "context": "Extension checks"
+            "context": "Extension checks",
+            "integration_id": 15368
           },
           {
-            "context": "Integration tests"
+            "context": "Integration tests",
+            "integration_id": 15368
           },
           {
-            "context": "Static checks"
+            "context": "Static checks",
+            "integration_id": 15368
           },
           {
-            "context": "Unit tests"
+            "context": "Unit tests",
+            "integration_id": 15368
           }
         ],
         "strict_required_status_checks_policy": false

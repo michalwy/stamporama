@@ -20,8 +20,8 @@ name: Closing references
 #     concurrency group, and an edit costs this one job and nothing else.
 #
 # **The required context is the job's `name:`, not this file.** `main`'s ruleset
-# (`.github/rulesets/main.json`) names `Closing reference check` and pins no workflow and no app,
-# so the job moved here without the ruleset changing. That makes the `name:` below load-bearing:
+# (`.github/rulesets/main.json`) names `Closing reference check` and pins the GitHub Actions app but
+# no workflow (#3345), so the job moved here without the ruleset changing. That makes the `name:` below load-bearing:
 # rename it and every pull request waits for ever on a context nothing reports.
 #
 # **No `paths:` and no job-level `if:`, ever.** `ci.yml` explains the first at length: a workflow
