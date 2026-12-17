@@ -5,7 +5,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getPhoneStamp, PHONE_STAMP_COPY_LIMIT } from "@/lib/phone-stamp";
 import { getPhoneStampGoals } from "@/lib/phone-goals";
 import { phoneGoalSections } from "@/lib/phone-goal-view";

@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { getCollectionsByOwner } from "@/lib/collections";
+import { getCollectionsByOwner } from "@/lib/shell/collection-access";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { headersBaseUrl } from "@/lib/oauth-http";
 import { checkAuthorizationRequest, type AuthorizationParams } from "@/lib/oauth-rules";

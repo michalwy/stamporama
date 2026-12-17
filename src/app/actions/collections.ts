@@ -4,16 +4,13 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import {
-  createCollection,
-  setCollectionBidPercents,
-  setCollectionClosedOfferPhotoTtl,
-  setCollectionDefaultLanguage,
-  setCollectionHomeMarket,
-  setCollectionScanSheetTtl,
-  setCollectionDepartedCopyPhotoTtl,
-  type BidPercentPatch,
-} from "@/lib/collections";
+import { createCollection } from "@/lib/shell/collection-setup";
+import { setCollectionBidPercents, type BidPercentPatch } from "@/lib/auctions/bid-percent-settings";
+import { setCollectionClosedOfferPhotoTtl } from "@/lib/offers/closed-offer-photo-ttl-setting";
+import { setCollectionDefaultLanguage } from "@/lib/catalog/default-language-setting";
+import { setCollectionHomeMarket } from "@/lib/valuation/home-market-setting";
+import { setCollectionScanSheetTtl } from "@/lib/intake/scan-sheet-ttl-setting";
+import { setCollectionDepartedCopyPhotoTtl } from "@/lib/holdings/departed-copy-photo-ttl-setting";
 import { clearCollectionStorageCache } from "@/lib/storage-cache";
 import { BASE_CURRENCIES, DEFAULT_BASE_CURRENCY } from "@/lib/currencies";
 

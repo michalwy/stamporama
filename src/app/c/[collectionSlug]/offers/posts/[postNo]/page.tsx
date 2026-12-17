@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { findFacebookPostId } from "@/lib/facebook-posts";
 import { parseFacebookPostNo } from "@/lib/facebook-post-rules";
 import { FacebookPostPanel } from "./facebook-post-panel";

@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { getCollectionsByOwner } from "@/lib/collections";
+import { getCollectionsByOwner } from "@/lib/shell/collection-access";
 import { isAdmin } from "@/lib/admin-access";
 import Link from "next/link";
 import SignOutButton from "./sign-out-button";

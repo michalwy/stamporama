@@ -7,7 +7,7 @@ import sharp from "sharp";
 import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
-import { createCollection } from "../../src/lib/collections";
+import { createCollection } from "../../src/lib/shell/collection-setup";
 import { AdminError } from "../../src/lib/admin-access";
 import {
   FeedbackAttachmentError,

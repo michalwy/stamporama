@@ -5,7 +5,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getIssueListItem } from "@/lib/issues";
 import { getPhoneBrowseIssue } from "@/lib/phone-browse";
 import { formatEntityNo } from "@/lib/quick-jump";

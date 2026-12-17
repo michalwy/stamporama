@@ -19,7 +19,7 @@ import {
 import { describeScanSheetTtl, scanSheetTtlMs } from "@/lib/scan-sheet-cleanup-rules";
 import { describeDepartedCopyPhotoTtl, departedCopyPhotoTtlMs } from "@/lib/departed-copy-photo-rules";
 import { RETENTION_FOREVER, parseRetentionSetting } from "@/lib/retention-ttl";
-import type { BidPercentPatch } from "@/lib/collections";
+import type { BidPercentPatch } from "@/lib/auctions/bid-percent-settings";
 import { MAX_BID_PERCENT, MIN_BID_PERCENT, parseBidPercent } from "@/lib/bid-recommendation";
 import { COMMON_LANGUAGES } from "@/lib/languages";
 import { COMMON_MARKETS } from "@/lib/market-anchoring";

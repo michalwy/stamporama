@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { getCollectionsByOwner } from "@/lib/collections";
+import { getCollectionsByOwner } from "@/lib/shell/collection-access";
 import { getPhoneCollectionId } from "@/lib/phone-collection";
 import { PHONE_COLLECTIONS_PATH, phoneStart } from "@/lib/phone";
 

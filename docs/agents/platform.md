@@ -70,3 +70,7 @@ and checks it against `src/lib/modules.ts`. Its baselines are in
 - **A baseline entry is never added to make a new feature pass.** It is added only with a decision
   recorded in its issue, named in a comment beside the entry. A small pure fact that low modules
   need goes on `SHARED_CONTRACTS` instead, as a change to the module map with its own reason.
+- **A file split out of a flat hub goes into its module's folder**, `src/lib/<module>/` (the owner,
+  2026-12-17), and a new folder is added to `FOLDERS` in `modules.ts` in the same pull request.
+  A setter of one module's collection setting lives in that module, not in the shell: a route that
+  only reads its collection imports `shell/collection-access.ts`, never the setup path (#3300).

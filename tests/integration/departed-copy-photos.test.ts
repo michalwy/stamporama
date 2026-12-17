@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
-import { setCollectionDepartedCopyPhotoTtl } from "../../src/lib/collections";
+import { setCollectionDepartedCopyPhotoTtl } from "../../src/lib/holdings/departed-copy-photo-ttl-setting";
 import { createItem, disposeItem } from "../../src/lib/items";
 import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
 import { addSaleLines, cancelSale, createSale } from "../../src/lib/sales";

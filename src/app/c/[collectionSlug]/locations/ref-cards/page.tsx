@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getLocations, getLocationRefUsage } from "@/lib/locations";
 import { getRefCardTemplates } from "@/lib/ref-card-templates";
 import { DEFAULT_REF_CARD_GEOMETRY, type RefCardGeometry } from "@/lib/ref-card-template-rules";

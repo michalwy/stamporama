@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getPhoneBrowseIssues, PHONE_BROWSE_ISSUE_LIMIT } from "@/lib/phone-browse";
 import { parsePhoneYear, phoneBrowseIssuePath, PHONE_NO_YEAR } from "@/lib/phone";
 import { phoneIssueName, phoneStampCountText, phoneYearLabel } from "@/lib/phone-browse-view";

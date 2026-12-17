@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
-import { setCollectionScanSheetTtl } from "../../src/lib/collections";
+import { setCollectionScanSheetTtl } from "../../src/lib/intake/scan-sheet-ttl-setting";
 import { createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import { getCollectionPhotoStorageBytes } from "../../src/lib/photos";

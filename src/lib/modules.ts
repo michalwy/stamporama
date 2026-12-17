@@ -383,10 +383,17 @@ export const MODULES: readonly ModuleDefinition[] = [
 export const FOLDERS: Readonly<Record<string, ModuleName>> = {
   "agent-api": "agent-api",
   "ai-suggestions": "ai",
+  auctions: "auctions",
+  catalog: "catalog",
   demo: "admin",
+  holdings: "holdings",
+  intake: "intake",
   mail: "platform",
+  offers: "offers",
   photos: "photos",
+  shell: "shell",
   storage: "platform",
+  valuation: "valuation",
 };
 
 /**

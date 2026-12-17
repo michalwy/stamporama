@@ -15,7 +15,7 @@ import {
 import { loadRealizationRatios } from "../../src/lib/realization-ratios";
 import { createContact, updateContact } from "../../src/lib/contacts";
 import { createPlatform, updatePlatform } from "../../src/lib/platforms";
-import { setCollectionHomeMarket } from "../../src/lib/collections";
+import { setCollectionHomeMarket } from "../../src/lib/valuation/home-market-setting";
 import { getCollectionAreas, updateCollectionArea } from "../../src/lib/areas";
 import { OPERATIONS, matchPath, pickMethod } from "../../src/lib/agent-api/registry";
 import { parseParameters } from "../../src/lib/agent-api/params";

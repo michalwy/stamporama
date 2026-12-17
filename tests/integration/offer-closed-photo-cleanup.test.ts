@@ -24,7 +24,7 @@ import {
   runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
 import { getStorage, variantKey } from "../../src/lib/storage";
-import { setCollectionClosedOfferPhotoTtl } from "../../src/lib/collections";
+import { setCollectionClosedOfferPhotoTtl } from "../../src/lib/offers/closed-offer-photo-ttl-setting";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
 
 // As in the generation test: point the filesystem backend at a throwaway directory rather than the

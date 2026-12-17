@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createCollection } from "../../src/lib/collections";
+import { createCollection } from "../../src/lib/shell/collection-setup";
 import { addStampToIssue } from "../../src/lib/issues";
 import { updateStampWithCatalog, getStampSubtypeAssignment } from "../../src/lib/stamps";
 import { getDefaultSubtypeId, getStampSubtypes } from "../../src/lib/subtypes";
