@@ -24,6 +24,14 @@ Renovate pull requests*).
 
 ## What the thread does, per pull request
 
+**Only Renovate's own pull requests are dependency updates** (#3340): the author is `renovate[bot]`
+and the head branch is in this repository. Anything else that looks like one — another account, a
+fork, a title shaped like Renovate's — is not reviewed, merged or rebased; name it in the report.
+
+```bash
+gh api $R/pulls/<n> --jq '"\(.user.login)  \(.head.repo.full_name)"'   # must print: renovate[bot]  michalwy/stamporama
+```
+
 1. **Classify it.** Read the title, the branch (`renovate/major-*` is a major) and the diff.
    - **Major** — any `major` update, whatever group.
    - **Risky** — authentication (`better-auth`), cloud storage (`@google-cloud/storage`), and
