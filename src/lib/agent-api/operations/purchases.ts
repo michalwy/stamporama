@@ -1151,3 +1151,33 @@ export const addPurchaseSupplyLineOperation: Operation = {
   },
   handler: async (context, params) => addSupplyLine(context, params),
 };
+
+/**
+ * Is it already here, who sold it, the purchase and its lots: before the lot copies.
+ *
+ * This module's operations sit in more than one place in the registry's order, so it exports one
+ * list per place (#3304).
+ */
+export const purchasesOperations: readonly Operation[] = [
+  listPurchasesOperation,
+  getPurchaseOperation,
+  createSellerOperation,
+  createPurchaseOperation,
+  updatePurchaseOperation,
+  addPurchaseLotOperation,
+  updatePurchaseLotOperation,
+  removePurchaseLotOperation,
+];
+
+/**
+ * A purchase's expenses and packing supplies: after the lot copies.
+ *
+ * This module's operations sit in more than one place in the registry's order, so it exports one
+ * list per place (#3304).
+ */
+export const purchaseCostsOperations: readonly Operation[] = [
+  addPurchaseExpenseOperation,
+  updatePurchaseExpenseOperation,
+  removePurchaseExpenseOperation,
+  addPurchaseSupplyLineOperation,
+];

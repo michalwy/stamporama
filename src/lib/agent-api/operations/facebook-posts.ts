@@ -126,3 +126,8 @@ export const getFacebookPostOperation: Operation = {
   handler: async (context, params) =>
     loadFacebookPost(context, (await resolveFacebookPost(context, requiredString(params, "post"))).id),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const facebookPostsOperations: readonly Operation[] = [
+  getFacebookPostOperation,
+];

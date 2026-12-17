@@ -237,3 +237,33 @@ export const getCompletenessReportOperation: Operation = {
   },
   handler: async (context, params) => readCompletenessReport(context, params),
 };
+
+/**
+ * What is waiting on the collector (#2982): second in the registry, after the vocabulary.
+ *
+ * This module's operations sit in more than one place in the registry's order, so it exports one
+ * list per place (#3304).
+ */
+export const actionItemsOperations: readonly Operation[] = [
+  getActionItemsOperation,
+];
+
+/**
+ * How sales went (#2982): after the sales and their attachments.
+ *
+ * This module's operations sit in more than one place in the registry's order, so it exports one
+ * list per place (#3304).
+ */
+export const profitAndLossOperations: readonly Operation[] = [
+  getProfitAndLossOperation,
+];
+
+/**
+ * How complete an area is (#2982): after the checklist gap, in the exchange workflow.
+ *
+ * This module's operations sit in more than one place in the registry's order, so it exports one
+ * list per place (#3304).
+ */
+export const completenessReportOperations: readonly Operation[] = [
+  getCompletenessReportOperation,
+];

@@ -835,3 +835,13 @@ export const moveIssueToAreaOperation: Operation = {
   },
   handler: async (context, params) => moveIssueToAreaFromParams(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const areasOperations: readonly Operation[] = [
+  listAreasOperation,
+  createAreaOperation,
+  updateAreaOperation,
+  moveAreaOperation,
+  setAreaOrderOperation,
+  moveIssueToAreaOperation,
+];

@@ -155,3 +155,9 @@ export const setValuationMethodRoleOperation: Operation = {
   },
   handler: async (context, params) => setValuationMethodRoleFromParams(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const valuationMethodsOperations: readonly Operation[] = [
+  getValuationMethodsOperation,
+  setValuationMethodRoleOperation,
+];

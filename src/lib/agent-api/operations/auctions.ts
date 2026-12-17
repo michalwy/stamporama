@@ -198,3 +198,10 @@ export const findTrackedAuctionLotsOperation: Operation = {
   },
   handler: async (context, params) => readTrackedAuctionLots(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const auctionsOperations: readonly Operation[] = [
+  listAuctionWatchlistOperation,
+  summarizeAuctionExposureOperation,
+  findTrackedAuctionLotsOperation,
+];

@@ -555,3 +555,9 @@ export async function deleteRevertedIssue(context: OperationContext, issueId: st
     throw error;
   }
 }
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const issueTreeOperations: readonly Operation[] = [
+  moveStampToIssueOperation,
+  deleteIssueOperation,
+];

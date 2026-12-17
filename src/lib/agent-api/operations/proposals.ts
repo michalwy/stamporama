@@ -815,3 +815,34 @@ export const deleteProposalOperation: Operation = {
   },
   handler: async (context, params) => deleteProposalFromParams(context, params),
 };
+
+/**
+ * The proposals kept, one read, a new one: before the Facebook post read.
+ *
+ * This module's operations sit in more than one place in the registry's order, so it exports one
+ * list per place (#3304).
+ */
+export const proposalsOperations: readonly Operation[] = [
+  listProposalsOperation,
+  getProposalOperation,
+  showProposalOperation,
+  createProposalOperation,
+];
+
+/**
+ * One made from a post, its lots, what the buyer took, and deleting: after the Facebook post read.
+ *
+ * This module's operations sit in more than one place in the registry's order, so it exports one
+ * list per place (#3304).
+ */
+export const proposalBuildingOperations: readonly Operation[] = [
+  createProposalFromPostOperation,
+  addProposalLotsOperation,
+  makeProposalLotsOperation,
+  setProposalLotPriceOperation,
+  removeProposalLotOperation,
+  getProposalSaleOptionsOperation,
+  convertProposalToSaleOperation,
+  previewProposalDeleteOperation,
+  deleteProposalOperation,
+];

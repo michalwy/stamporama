@@ -220,3 +220,9 @@ export const setCopyValuationOperation: Operation = {
   },
   handler: async (context, params) => setCopyValuationFromParams(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const copiesOperations: readonly Operation[] = [
+  setCopyStampOperation,
+  setCopyValuationOperation,
+];

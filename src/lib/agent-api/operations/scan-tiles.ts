@@ -632,3 +632,13 @@ export const checkTileShortlistsOperation: Operation = {
     };
   },
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const scanTilesOperations: readonly Operation[] = [
+  listScanTilesOperation,
+  getScanTileImageOperation,
+  getStampImagesOperation,
+  addTileCandidatesOperation,
+  removeTileCandidatesOperation,
+  checkTileShortlistsOperation,
+];

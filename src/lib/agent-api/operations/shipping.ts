@@ -1022,3 +1022,21 @@ export const updateSupplyUseOperation: Operation = {
   result: { kind: "object", description: "The use as it now stands, costed, and what the supply now has on hand." },
   handler: async (context, params) => editUse(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const shippingOperations: readonly Operation[] = [
+  listCarriersOperation,
+  createCarrierOperation,
+  updateCarrierOperation,
+  addCarrierServiceOperation,
+  updateCarrierServiceOperation,
+  listShippingOptionsOperation,
+  createShippingOptionOperation,
+  updateShippingOptionOperation,
+  listPackingSuppliesOperation,
+  getPackingSupplyHistoryOperation,
+  createPackingSupplyOperation,
+  updatePackingSupplyOperation,
+  recordSupplyUseOperation,
+  updateSupplyUseOperation,
+];

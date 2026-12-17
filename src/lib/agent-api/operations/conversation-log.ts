@@ -693,3 +693,14 @@ export const removeConversationAttachmentOperation: Operation = {
   result: { kind: "object", description: "`removed`, the attachment's id, and `entry`, the entry as it now stands." },
   handler: async (context, params) => removeConversationFile(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const conversationLogOperations: readonly Operation[] = [
+  listConversationEntriesOperation,
+  addConversationEntriesOperation,
+  updateConversationEntryOperation,
+  moveConversationEntryOperation,
+  deleteConversationEntryOperation,
+  attachConversationFilesOperation,
+  removeConversationAttachmentOperation,
+];

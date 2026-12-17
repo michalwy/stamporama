@@ -409,3 +409,8 @@ export const getCollectionVocabularyOperation: Operation = {
   },
   handler: async (context) => readCollectionVocabulary(context),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const vocabularyOperations: readonly Operation[] = [
+  getCollectionVocabularyOperation,
+];

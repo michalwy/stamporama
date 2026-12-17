@@ -247,3 +247,10 @@ export const getCopyOperation: Operation = {
   },
   handler: async (context, params) => readCopy(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const recordsOperations: readonly Operation[] = [
+  getStampOperation,
+  getIssueOperation,
+  getCopyOperation,
+];

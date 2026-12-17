@@ -587,3 +587,14 @@ export const applyStampSizeOperation: Operation = {
   },
   handler: async (context, params) => applyFromParams(context, params, false),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const sizesOperations: readonly Operation[] = [
+  listSizePresetsOperation,
+  getStampSizeOperation,
+  createSizePresetOperation,
+  updateSizePresetOperation,
+  setStampSizeOperation,
+  previewStampSizeApplyOperation,
+  applyStampSizeOperation,
+];

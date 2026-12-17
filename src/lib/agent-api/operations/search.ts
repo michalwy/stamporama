@@ -96,3 +96,8 @@ export const searchCollectionOperation: Operation = {
   },
   handler: async (context, params) => readCollectionSearch(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const searchOperations: readonly Operation[] = [
+  searchCollectionOperation,
+];

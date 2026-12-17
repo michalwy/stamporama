@@ -131,3 +131,9 @@ export const addSaleAttachmentsOperation: Operation = {
   },
   handler: async (context, params) => attachSaleFiles(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const saleAttachmentsOperations: readonly Operation[] = [
+  listSaleAttachmentsOperation,
+  addSaleAttachmentsOperation,
+];

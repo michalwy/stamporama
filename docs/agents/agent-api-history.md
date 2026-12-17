@@ -4776,3 +4776,14 @@ this way: absent is *any format*.
 **Why `include_specialised`.** Every read that counts checklists takes it (#1617). Here it is the
 Entries tab's per-browser switch, which only an album with no goal reads (#3261) — an album on a
 goal gathers by kinds it stores, and two callers must get the same count for it.
+
+## The registry as a list of lists (#3304)
+
+The module-boundary review of 2026-12-17 found `registry.ts` edited by every MCP issue (24 commits in
+30 days), so parallel MCP threads conflicted in its one array. Each operation module now exports its
+own list and `registry.ts` flattens a list of those lists; the tool set, its order, descriptions and
+schemas are unchanged (the pull request compares the OpenAPI document and the MCP tool list before
+and after). **The order was kept, not regrouped**: it is the order an agent meets the operations in,
+and five modules (`attention`, `offers`, `proposals`, `checklists`, `purchases`) have operations in
+more than one place in it, so each of those exports one list per place rather than the registry
+being reordered by module. No file moved into a module folder: the split produced no new file.

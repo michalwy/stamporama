@@ -683,3 +683,11 @@ export const clearCatalogPricesOperation: Operation = {
   },
   handler: async (context, params) => writeCells(context, params, "clear"),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const catalogPricesOperations: readonly Operation[] = [
+  listCatalogEditionsOperation,
+  getCatalogPricesOperation,
+  setCatalogPricesOperation,
+  clearCatalogPricesOperation,
+];

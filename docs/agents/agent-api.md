@@ -22,7 +22,7 @@ the same heading in the history.
 
 ## Adding an operation
 
-- **Adding an operation is one edit** — an entry in the registry (`name` in snake_case = OpenAPI operationId = MCP tool name, `method`, `path` relative to `/api/v1`, `description`, `writes`, `parameters`, `result`, `handler`); it appears in the OpenAPI document and the MCP tool list with no second place to change (#709).
+- **Adding an operation is one edit** — an entry in its operation module's list (`operations/<area>.ts` exports `<area>Operations`; `registry.ts` is only a list of those lists, so a new module adds one line there, #3304) (`name` in snake_case = OpenAPI operationId = MCP tool name, `method`, `path` relative to `/api/v1`, `description`, `writes`, `parameters`, `result`, `handler`); it appears in the OpenAPI document and the MCP tool list with no second place to change (#709). **The registry's order is the order clients see**: a module whose operations sit in more than one place in it exports one list per place (#3304).
 - **Name it after the task, not a resource** (`find_unlisted_copies`, not `GET /items` with eighteen filters). **Write the description for a model** — it is the first thing in the MCP tool description, the `result` description after it. **Declare `writes` honestly** — it is the one place that decides (#707 refuses a `read` token on it).
 
 ## The module layout is the Prisma-free split

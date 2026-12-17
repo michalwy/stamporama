@@ -326,3 +326,8 @@ export const exportCatalogueOperation: Operation = {
   },
   handler: async (context, params) => exportCatalogue(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const catalogueExportOperations: readonly Operation[] = [
+  exportCatalogueOperation,
+];

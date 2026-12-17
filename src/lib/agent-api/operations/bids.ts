@@ -327,3 +327,8 @@ export const recommendBidOperation: Operation = {
   },
   handler: async (context, params) => readBidRecommendation(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const bidsOperations: readonly Operation[] = [
+  recommendBidOperation,
+];

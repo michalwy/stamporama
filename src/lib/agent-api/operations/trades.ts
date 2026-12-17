@@ -1037,3 +1037,16 @@ export const removeTradeLineOperation: Operation = {
   },
   handler: async (context, params) => removeTradeLine(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const tradesOperations: readonly Operation[] = [
+  listTradesOperation,
+  createTradeOperation,
+  getTradeOperation,
+  listTradeLinesOperation,
+  getTradeBalanceOperation,
+  addTradeGiveLinesOperation,
+  serveTradeRequirementOperation,
+  addTradeReceiveLinesOperation,
+  removeTradeLineOperation,
+];

@@ -357,3 +357,12 @@ export const applyPricingStrategyOperation: Operation = {
   },
   handler: async (context, params) => applyPricing(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const pricingOperations: readonly Operation[] = [
+  listPricingStrategiesOperation,
+  createPricingStrategyOperation,
+  updatePricingStrategyOperation,
+  previewOfferPricingOperation,
+  applyPricingStrategyOperation,
+];

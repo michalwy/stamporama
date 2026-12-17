@@ -868,3 +868,28 @@ export const withdrawOfferOperation: Operation = {
   },
   handler: async (context, params) => withdrawOffers(context, params),
 };
+
+/**
+ * Finding what is unlisted, drafting and pricing a listing: before the pricing strategies.
+ *
+ * This module's operations sit in more than one place in the registry's order, so it exports one
+ * list per place (#3304).
+ */
+export const offersOperations: readonly Operation[] = [
+  findUnlistedCopiesOperation,
+  listOffersOperation,
+  getOfferOperation,
+  draftOfferOperation,
+  setOfferPriceOperation,
+];
+
+/**
+ * Wording and withdrawing a listing: after the pricing strategies.
+ *
+ * This module's operations sit in more than one place in the registry's order, so it exports one
+ * list per place (#3304).
+ */
+export const offerTextAndWithdrawOperations: readonly Operation[] = [
+  setOfferTextOperation,
+  withdrawOfferOperation,
+];

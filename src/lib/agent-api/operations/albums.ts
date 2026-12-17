@@ -119,3 +119,8 @@ export const listAlbumsOperation: Operation = {
   },
   handler: async (context, params) => readAlbums(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const albumsOperations: readonly Operation[] = [
+  listAlbumsOperation,
+];
