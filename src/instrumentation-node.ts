@@ -40,6 +40,8 @@ import { describeDepartedCopyPhotoTtl } from "@/lib/departed-copy-photo-rules";
 import { instanceDepartedCopyPhotoTtlMs } from "@/lib/departed-copy-photo-retention";
 import { offerPhotoWorker } from "@/lib/offer-photo-worker";
 import { sweepShareLinkVisits } from "@/lib/share-link-visits";
+import { purgeClosedFeedbackPictures } from "@/lib/feedback";
+import { CLOSED_FEEDBACK_PICTURE_DAYS } from "@/lib/feedback-attachment-rules";
 import { describeMailConfig, readMailConfig } from "@/lib/mail/config";
 import { mailWorker } from "@/lib/mail/worker";
 import { scanUploadWorker } from "@/lib/scan-upload-worker";
@@ -254,6 +256,28 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
       const swept = await sweepShareLinkVisits();
       if (swept.visits > 0 || swept.links > 0) {
         console.log(`[share-link] removed ${swept.visits} visit(s) past 90 days and ${swept.links} ended link(s)`);
+      }
+    },
+  }),
+
+  // The closed-report picture purge (#3365): the pictures sent with a feedback report that was
+  // resolved or dismissed more than 90 days ago — often a screenshot of somebody's collection or of a
+  // page shared with a buyer, kept no longer than the report needs them (the owner, 2026-12-17). The
+  // report stays. A constant, like the visit sweep's.
+  periodicJob({
+    id: "closed-feedback-pictures",
+    tag: "feedback",
+    firstRunAfterMs: 115_000,
+    everyMs: HOURLY_MS,
+    failure: "closed-report picture purge failed",
+    announce: () => `closed feedback reports keep their pictures for ${CLOSED_FEEDBACK_PICTURE_DAYS} days`,
+    async run() {
+      const purged = await purgeClosedFeedbackPictures();
+      if (purged.pictures > 0) {
+        console.log(
+          `[feedback] deleted ${purged.pictures} picture(s) of ${purged.reports} closed report(s), ` +
+            `freeing ${formatBytes(purged.bytes)}`
+        );
       }
     },
   }),

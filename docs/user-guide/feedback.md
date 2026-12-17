@@ -26,6 +26,9 @@ on a page shared with you, with or without an account.
 A screenshot shows whatever was on the screen. Crop or cover what you would not want the
 administrator to read before you attach it.
 
+Pictures are not kept for ever: **90 days after a report is closed** (resolved or dismissed), its
+pictures are deleted. The report itself stays.
+
 ## From a page shared with you
 
 The pages a seller shares by link — an offer's specification, a proposal, a post's preview, a

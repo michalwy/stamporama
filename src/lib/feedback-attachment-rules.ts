@@ -8,6 +8,7 @@
 // name or declared type; a PDF, which that reader also knows, is refused here.
 
 import { sniffAttachment } from "./conversation-attachment-rules";
+import type { FeedbackStatus } from "./feedback-rules";
 
 export const FEEDBACK_ATTACHMENT_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type FeedbackAttachmentType = (typeof FEEDBACK_ATTACHMENT_TYPES)[number];
@@ -26,6 +27,26 @@ export const MAX_FEEDBACK_ATTACHMENT_BYTES = 10 * 1024 * 1024;
  * fields and the multipart framing. A body declared larger is refused before it is read.
  */
 export const MAX_FEEDBACK_REQUEST_BYTES = MAX_FEEDBACK_ATTACHMENTS * MAX_FEEDBACK_ATTACHMENT_BYTES + 1024 * 1024;
+
+/**
+ * How long a closed report keeps its pictures (#3365; the owner, 2026-12-17): **90 days after it was
+ * closed**. A picture is often a screenshot of somebody's collection or of a page shared with a
+ * buyer; once the report is resolved or dismissed it has done its job. The report itself stays. A
+ * constant, not a setting: the owner fixed the number and asked for no control.
+ */
+export const CLOSED_FEEDBACK_PICTURE_DAYS = 90;
+
+/** The statuses that close a report, and so start its pictures' clock. */
+export const CLOSED_FEEDBACK_STATUSES = ["resolved", "dismissed"] as const satisfies readonly FeedbackStatus[];
+
+/**
+ * The moment before which a closed report loses its pictures. There is no closing date of its own, so
+ * the clock reads the report's `updatedAt`: closing is the last change a report normally gets, and any
+ * later change (a note, a link) only restarts the clock, which errs on keeping.
+ */
+export function closedFeedbackPictureCutoff(now: Date): Date {
+  return new Date(now.getTime() - CLOSED_FEEDBACK_PICTURE_DAYS * 24 * 60 * 60 * 1000);
+}
 
 export function isFeedbackAttachmentType(value: string): value is FeedbackAttachmentType {
   return (FEEDBACK_ATTACHMENT_TYPES as readonly string[]).includes(value);
