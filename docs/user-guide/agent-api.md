@@ -1263,6 +1263,16 @@ with [Report a problem](feedback.md):
 - `update_feedback` — set its status, the GitHub issue it became and a note (needs a credential
   that may write).
 
+Two more read how the server's background jobs are doing — the figures of the *Background jobs*
+section of the [administrator's panel](admin.md#background-jobs) — so the assistant can analyse
+them:
+
+- `get_job_timing` — per job, its last run, the last 24 hours' runs, average and longest duration,
+  failures with the last error, and the queue of a queue worker; and how long the event loop was
+  blocked;
+- `list_job_runs` — the recorded runs, newest first, narrowed by job, time (`since`, `until`),
+  outcome and a minimum duration, up to 500 at a time. Runs are kept for 30 days.
+
 Nobody else's assistant sees these tools, and they are not part of the HTTP API below.
 
 ## For a client that speaks plain HTTP

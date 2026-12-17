@@ -572,8 +572,9 @@ describe("in-app feedback", () => {
       const forCollector = await toolNames(collectorToken);
       assert.deepEqual(forAdmin.filter((name) => TOOLS.includes(name)).sort(), TOOLS);
       assert.deepEqual(forCollector.filter((name) => TOOLS.includes(name)), []);
-      // Everything else is the same list.
-      assert.deepEqual(forAdmin.filter((name) => !TOOLS.includes(name)), forCollector);
+      // Everything else is the same list, but for the other admin tools (job timing, #3316).
+      const otherAdminTools = ["get_job_timing", "list_job_runs"];
+      assert.deepEqual(forAdmin.filter((name) => !TOOLS.includes(name) && !otherAdminTools.includes(name)), forCollector);
     });
 
     it("do not exist for anyone else, even called by name", async () => {

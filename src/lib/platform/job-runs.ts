@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "../db";
 import type { JobRunRecord } from "./jobs";
 import type { EventLoopReading } from "./event-loop";
-import { clipJobError, JOB_TIMING_RETENTION_MS, JOB_TIMING_WINDOW_MS } from "./job-timing-rules";
+import { clipJobError, JOB_TIMING_RETENTION_MS, JOB_TIMING_WINDOW_MS, type JobRunOutcome } from "./job-timing-rules";
 
 // Background job timing in the database (#3315): the recorder the process installs in the job
 // registry, the event-loop samples, the 30-day prune, and the per-job summary the administrator's
@@ -168,4 +168,56 @@ export async function readJobTimingSummary(now: Date = new Date()): Promise<JobT
     })),
     eventLoop: { latest, longest, samples },
   };
+}
+
+/** What `listJobRuns` narrows by; every filter is optional and they are ANDed. */
+export interface JobRunFilter {
+  job?: string;
+  /** Runs that started at or after this moment. */
+  since?: Date;
+  /** Runs that started before this moment. */
+  until?: Date;
+  outcome?: JobRunOutcome;
+  /** Runs that took at least this long. */
+  minDurationMs?: number;
+}
+
+export interface JobRunView {
+  id: string;
+  job: string;
+  kind: string;
+  startedAt: Date;
+  durationMs: number;
+  outcome: string;
+  error: string | null;
+}
+
+/** The recorded runs, newest first, a page at a time, with how many match in all (#3316). */
+export async function listJobRuns(
+  filter: JobRunFilter,
+  window: { limit: number; offset: number }
+): Promise<{ runs: JobRunView[]; total: number }> {
+  const where = {
+    ...(filter.job !== undefined ? { job: filter.job } : {}),
+    ...(filter.since !== undefined || filter.until !== undefined
+      ? {
+          startedAt: {
+            ...(filter.since !== undefined ? { gte: filter.since } : {}),
+            ...(filter.until !== undefined ? { lt: filter.until } : {}),
+          },
+        }
+      : {}),
+    ...(filter.outcome !== undefined ? { outcome: filter.outcome } : {}),
+    ...(filter.minDurationMs !== undefined ? { durationMs: { gte: filter.minDurationMs } } : {}),
+  };
+  const [runs, total] = await Promise.all([
+    prisma.backgroundJobRun.findMany({
+      where,
+      orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+      skip: window.offset,
+      take: window.limit,
+    }),
+    prisma.backgroundJobRun.count({ where }),
+  ]);
+  return { runs, total };
 }

@@ -1,6 +1,13 @@
 import "server-only";
 import { assertAdmin } from "./admin-access";
-import { readJobTimingSummary, type JobTimingFigures, type JobTimingSummary } from "./platform/job-runs";
+import {
+  listJobRuns,
+  readJobTimingSummary,
+  type JobRunFilter,
+  type JobRunView,
+  type JobTimingFigures,
+  type JobTimingSummary,
+} from "./platform/job-runs";
 import type { QueueWorker } from "./platform/jobs";
 import { offerPhotoWorker } from "./offer-photo-worker";
 import { mailWorker } from "./mail/worker";
@@ -60,4 +67,14 @@ export async function getJobTimingSummary(actingUserId: string, now: Date = new 
   }
   jobs.sort((a, b) => a.job.localeCompare(b.job));
   return { ...summary, jobs };
+}
+
+/** The recorded runs for an administrator, newest first (#3316). */
+export async function listJobRunsAsAdmin(
+  actingUserId: string,
+  filter: JobRunFilter,
+  window: { limit: number; offset: number }
+): Promise<{ runs: JobRunView[]; total: number }> {
+  await assertAdmin(actingUserId);
+  return listJobRuns(filter, window);
 }

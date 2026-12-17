@@ -11,6 +11,10 @@ export const JOB_TIMING_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** How often the event loop is sampled: one row per window. */
 export const EVENT_LOOP_SAMPLE_EVERY_MS = 5 * 60 * 1000;
 
+/** What a run came to. */
+export const JOB_RUN_OUTCOMES = ["ok", "failed"] as const;
+export type JobRunOutcome = (typeof JOB_RUN_OUTCOMES)[number];
+
 /** An error's message is kept to this many characters; a stack trace is the log's business. */
 export const JOB_ERROR_MAX = 2000;
 
