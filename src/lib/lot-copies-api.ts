@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
+import { copyPhotoStorageRefs, deletePhotoStorageRefs } from "./photos";
 import { intakeStamps } from "./lots";
 import { updateItem, type ItemUpdateInput } from "./holdings/copies";
 import { hasPurchaseArrived } from "./purchase-status";
@@ -179,6 +180,9 @@ export async function correctLotCopyByApi(
  */
 export async function removeLotCopyByApi(ownerId: string, itemId: string): Promise<void> {
   const { lot } = await loadCopyGuard(ownerId, itemId);
+  // Read before the delete, deleted only after it went through (#3337): the cascade drops the
+  // photo rows, never the files, and a refused delete must keep them.
+  const files = await copyPhotoStorageRefs(prisma, { id: itemId, collectionId: lot.collectionId });
   const { count } = await prisma.item.deleteMany({
     where: {
       id: itemId,
@@ -192,6 +196,7 @@ export async function removeLotCopyByApi(ownerId: string, itemId: string): Promi
     await loadCopyGuard(ownerId, itemId);
     throw new LotCopyRefusedError("This copy changed while it was being removed. Read the purchase again.");
   }
+  await deletePhotoStorageRefs(files);
 }
 
 /**

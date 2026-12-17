@@ -43,7 +43,7 @@ import {
   type ItemStampEntryInput,
 } from "./item-stamps";
 import { parseDispositionFilter } from "./intake-filter-params";
-import { applyPhotoChangeSet, type PhotoChangeSet } from "./photos";
+import { applyPhotoChangeSet, deletePhotoStorageRefs, type PhotoChangeSet } from "./photos";
 import { isDeliveryState } from "./delivery-state";
 import { hasPurchaseArrived } from "./purchase-status";
 import type { ArrivingCopy } from "./arriving-copy";
@@ -697,10 +697,13 @@ export async function deleteLot(ownerId: string, lotId: string): Promise<void> {
   // from is still here, and so is every other lot the same card holds pieces of. A tile that had
   // already become a copy on this lot keeps its record and its `itemId` goes null through #567's
   // `SetNull`, which is the case the strip already draws in words as *copy deleted*.
-  await prisma.$transaction(async (tx) => {
-    await deleteLotCopiesTx(tx, collectionId, lotId);
+  // The copies' own photo files go after the commit (#3337): the cascade drops the rows only.
+  const files = await prisma.$transaction(async (tx) => {
+    const deleted = await deleteLotCopiesTx(tx, collectionId, lotId);
     await tx.purchaseLot.delete({ where: { id: lotId } });
+    return deleted;
   });
+  await deletePhotoStorageRefs(files);
 }
 
 /**
@@ -729,7 +732,8 @@ export async function removeLotItem(ownerId: string, itemId: string): Promise<vo
   });
   if (!item) throw new Error("Copy not found.");
   await assertCollectionOwner(ownerId, item.collectionId);
-  await deleteLotCopyTx(prisma, itemId);
+  // Its photo files go once the delete went through (#3337); a refused delete keeps them.
+  await deletePhotoStorageRefs(await deleteLotCopyTx(prisma, itemId));
 }
 
 /**
@@ -758,7 +762,7 @@ export async function removeLotItems(
   }
   if (ids.length === 0) throw new Error("Nothing selected to remove.");
 
-  return prisma.$transaction(async (tx) => {
+  const { files, ...result } = await prisma.$transaction(async (tx) => {
     const items = await tx.item.findMany({
       where: { id: { in: ids }, collectionId },
       select: {
@@ -799,11 +803,13 @@ export async function removeLotItems(
       }
     }
 
-    if (toRemove.length > 0) {
-      await deleteLotCopiesByIdTx(tx, collectionId, toRemove);
-    }
-    return { removed: toRemove.length, refused, lotIds: [...lots] };
+    const files =
+      toRemove.length > 0 ? await deleteLotCopiesByIdTx(tx, collectionId, toRemove) : [];
+    return { removed: toRemove.length, refused, lotIds: [...lots], files };
   });
+  // The removed copies' photo files, once the delete has committed (#3337).
+  await deletePhotoStorageRefs(files);
+  return result;
 }
 
 /** The sale a copy went out on (#2120), named the way the sale's own screen is: its number. */
