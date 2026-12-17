@@ -1093,6 +1093,9 @@ model IssueMember {
 
   @@id([issueId, stampId])
   @@index([issueId, sortOrder])
+  // The issues of one stamp (#3364): the key leads with the issue, so without this a search asking
+  // it row by row reads the whole table each time.
+  @@index([stampId])
   @@map("issue_member")
 }
 

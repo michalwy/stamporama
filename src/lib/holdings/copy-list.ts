@@ -587,53 +587,53 @@ export function buildItemWhere(
     // entries must stay AND-ed).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const or: any[] = [];
-    // Every stamp the copy **carries** (#748; ADR-0044 §3), not only the one `Item.stampId` points
-    // at: a carrier's stamps are a description of the piece and stay searchable, and a buyer — or
-    // the collector — looking for the third number on a cover must find the cover. The leading
-    // stamp's branches stay as they are: they are the same question about it, and reach a copy an
-    // older build left with no entry at all.
-    const carried: Prisma.StampWhereInput[] = [];
+    // What the search asks of **a stamp**, written once and asked twice below: of the copy's leading
+    // stamp, and of every other stamp the copy carries.
+    const stampMatch: Prisma.StampWhereInput[] = [];
     // A name is also matched folded (#3274) — case, diacritics and punctuation aside, in the row's
     // own name or any of its translations — beside the plain match, never instead of it.
-    if (on("stampName")) {
-      const name: Prisma.StampWhereInput = { OR: nameSearchClauses(text, s, filters.searchExact) };
-      or.push({ stamp: name });
-      carried.push(name);
-    }
+    if (on("stampName")) stampMatch.push(...nameSearchClauses(text, s, filters.searchExact));
     if (on("issueName")) {
-      const issue: Prisma.StampWhereInput = {
+      stampMatch.push({
         issueMemberships: { some: { issue: { OR: nameSearchClauses(text, s, filters.searchExact) } } },
-      };
-      or.push({ stamp: issue });
-      carried.push(issue);
+      });
     }
     if (on("catalogNumber")) {
       // In the ticked catalogues only (#2529); a prefix typed with the number is read below.
-      const catalog: Prisma.StampWhereInput = {
+      stampMatch.push({
         catalogNumbers: {
           some: {
             number: text,
             ...catalogVendorWhere(null, filters.catalogScope),
           },
         },
-      };
-      or.push({ stamp: catalog });
-      carried.push(catalog);
+      });
       // Prefixed catalog input (#146): match the parsed number (narrowed to a vendor
       // when one was recognized) so "Mi PL 200" resolves even though the raw text
       // isn't a substring of the stored "200".
       if (filters.catalogNumber) {
-        const parsed: Prisma.StampWhereInput = {
+        stampMatch.push({
           catalogNumbers: {
             some: {
               number: searchTextFilter(filters.catalogNumber, filters.searchExact),
               ...catalogVendorWhere(filters.catalogVendorId, filters.catalogScope),
             },
           },
-        };
-        or.push({ stamp: parsed });
-        carried.push(parsed);
+        });
       }
+    }
+    if (stampMatch.length > 0) {
+      const stamp: Prisma.StampWhereInput = { OR: stampMatch };
+      // The leading stamp, through `Item.stampId` — which also reaches a copy an older build left
+      // with no entry at all. One relation filter rather than one per field: each is a join of its own.
+      or.push({ stamp });
+      // Every **other** stamp the copy carries (#748; ADR-0044 §3): a carrier's stamps are a
+      // description of the piece and stay searchable, and a buyer — or the collector — looking for
+      // the third number on a cover must find the cover. Only the entries past the first are read
+      // (#3364): the first is the leading stamp (`item-stamps.ts` keeps `Item.stampId` on it and the
+      // positions at `0..n-1`), already asked above, and asking it again of every copy's own entry
+      // is what made this search slow — PostgreSQL answers this branch one entry at a time.
+      or.push({ stamps: { some: { sortOrder: { gt: 0 }, stamp } } });
     }
     if (on("locationRef")) or.push({ locationRef: text });
     // Internal copy number (#268): a bare numeric entry also looks up the copy by its own number,
@@ -643,7 +643,6 @@ export function buildItemWhere(
       const itemNo = parseItemNoSearch(s);
       if (itemNo !== null) or.push({ itemNo });
     }
-    if (carried.length > 0) or.push({ stamps: { some: { stamp: { OR: carried } } } });
     // Only *Copy number* ticked and text that is not a number: nothing can match, said outright
     // rather than left to how an empty `OR` happens to read.
     and.push(or.length > 0 ? { OR: or } : { id: { in: [] } });
