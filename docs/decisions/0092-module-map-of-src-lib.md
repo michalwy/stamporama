@@ -5,7 +5,7 @@
 Accepted, implemented in #3297. The owner decided the module list, the two splits below and the
 way forward on 2026-12-17, after a review of the module boundaries measured on `main` at `dfc953d`.
 This ADR writes the map down; **no file moves and no import changes**. The boundary ratchet test
-that checks imports against it is #3299.
+that checks imports against it landed in #3299 (`tests/unit/module-boundary.test.ts`).
 
 ## Context
 
@@ -141,8 +141,9 @@ These numbers are for orientation only; the ratchet test's baseline is the autho
 
 - A new file under `src/lib` with a prefix the map does not know fails the unit suite. The fix is a
   pattern on the right module or an entry in `FILES`, in the same change.
-- *Respect the module boundaries under `src/`* (`AGENTS.md`) now has a definition. Until #3299 lands
-  nothing checks imports against it; reviewers of a change can read `moduleOf` and the layers.
+- *Respect the module boundaries under `src/`* (`AGENTS.md`) now has a definition, and since #3299
+  `tests/unit/module-boundary.test.ts` checks imports against it (`platform.md`, *Module
+  boundaries*).
 - The `MARKETPLACE_NAMED_FROM_CORE` list shows how far the offers core is from naming no platform.
 
 ## Alternatives considered
