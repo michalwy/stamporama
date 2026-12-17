@@ -28,15 +28,11 @@ const DELEGATE_WRITE =
 const RAW_WRITE = /\b(UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+"?offer"?[\s(]/g;
 
 /**
- * Files outside the offers module that still write `Offer` rows themselves, below `src/`. **It only
- * shrinks**: an entry is removed by the pull request that moves its writes into the offers module,
- * and none is added. The three Facebook files move in #3311.
+ * Files outside the offers module that still write `Offer` rows themselves, below `src/`. **Empty
+ * since #3311**, which moved the last three (Facebook's), and nothing is added: a new write goes
+ * into the offers module.
  */
-const WRITERS_OUTSIDE_OFFERS: readonly string[] = [
-  "lib/facebook-auctions.ts",
-  "lib/facebook-posts.ts",
-  "lib/post-proposal-lots.ts",
-];
+const WRITERS_OUTSIDE_OFFERS: readonly string[] = [];
 
 /** Every source file under `src/` but the generated client, as its path below `src/`. */
 function sourceFiles(dir = SRC): string[] {

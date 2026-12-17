@@ -1,20 +1,24 @@
-// An offer's (`Offer`) writes on behalf of a marketplace module (#3310, ADR-0092): the offers
-// module owns the offer table, so a marketplace (Colnect, Allegro, Delcampe) decides *what* its
-// listing says about an offer — the category and profile it is listed with, the id it has there,
-// the bidding seen on it, the market read beside it — and calls these to write it.
+// An offer's (`Offer`) writes on behalf of a marketplace module (#3310, #3311, ADR-0092): the
+// offers module owns the offer table, so a marketplace (Colnect, Allegro, Delcampe, Facebook)
+// decides *what* its listing says about an offer — the category and profile it is listed with, the
+// id it has there, the bidding seen on it, the market read beside it, the post it is a lot of — and
+// calls these to write it.
 //
-// The offer row carries a group of columns for each marketplace, named after it. Each marketplace
-// gets one writer typed to **its own columns only**, so it can reach neither another marketplace's
-// columns nor the offer's own (state, price, texts): those change through the offers module's
-// lifecycle and update functions, and through `recordObservedBidding` below.
+// The offer row carries a group of columns for each marketplace, named after it. Colnect, Allegro
+// and Delcampe each get one writer typed to **its own columns only**, so it can reach neither
+// another marketplace's columns nor the offer's own (state, price, texts): those change through the
+// offers module's lifecycle and update functions, and through `recordObservedBidding` below.
+// Facebook's writes are a post's — which lot an offer is, the text frozen when it went up, the
+// closing time and the link its lots share — and each is a function of its own, further down.
 //
-// Each takes the caller's client last: `prisma` when the write stands alone, which is every call
-// today, or a transaction (`tx`) when it is one step of the caller's own. None of them checks
-// ownership or the offer's platform; the caller has done that before it calls, exactly as it did
-// when the writes were inline.
+// Each takes the caller's client: `prisma` when the write stands alone, or a transaction (`tx`) when
+// it is one step of the caller's own — optional and last where both happen, required and first
+// (`…Tx`) where the write only ever is a step of a transaction. None of them checks ownership or
+// the offer's platform; the caller has done that before it calls, exactly as it did when the writes
+// were inline.
 
 import "server-only";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "../db";
 
 /** Either the client or a transaction's — the writes below are the same either way. */
@@ -126,5 +130,103 @@ export async function recordObservedBidding(
       ...write,
       ...(write.inActiveBidding ? { biddingNoticeAt: now } : {}),
     },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Facebook: an offer as a lot of a post
+// ---------------------------------------------------------------------------
+
+/**
+ * Make an offer a lot of a Facebook post, under `lotNo` (#1862). `endsAt`, where it is given, is the
+ * closing time the post's auctions share, written in the same statement; left out, the offer's own
+ * closing time stays.
+ */
+export async function placeOfferInFacebookPostTx(
+  tx: DbTransaction,
+  offerId: string,
+  lot: { postId: string; lotNo: number; endsAt?: Date | null }
+): Promise<void> {
+  await tx.offer.update({
+    where: { id: offerId },
+    data: {
+      facebookPostId: lot.postId,
+      facebookLotNo: lot.lotNo,
+      ...(lot.endsAt !== undefined ? { endsAt: lot.endsAt } : {}),
+    },
+  });
+}
+
+/** Take an offer out of its Facebook post: it names no post and has no lot number. What becomes of
+ *  the post and of the lots after it is the caller's. */
+export async function takeOfferOutOfFacebookPostTx(tx: DbTransaction, offerId: string): Promise<void> {
+  await tx.offer.update({
+    where: { id: offerId },
+    data: { facebookPostId: null, facebookLotNo: null },
+  });
+}
+
+/** Give a post's lot another number. The unique (post, lot) index is checked row by row, so a
+ *  renumbering goes through negatives first — the caller's loop. */
+export async function setFacebookLotNoTx(tx: DbTransaction, offerId: string, lotNo: number): Promise<void> {
+  await tx.offer.update({ where: { id: offerId }, data: { facebookLotNo: lotNo } });
+}
+
+/** Delete the offers that go with a deleted post (#2060). Every image an offer owns goes with its
+ *  row by cascade, never its file: the caller reads those first and deletes them once its
+ *  transaction is in. */
+export async function deleteFacebookPostLotsTx(tx: DbTransaction, offerIds: readonly string[]): Promise<void> {
+  await tx.offer.deleteMany({ where: { id: { in: [...offerIds] } } });
+}
+
+/** Keep the text an offer's post went up with (#1800): the snapshot Facebook's own rules built. */
+export async function setFacebookPostSnapshot(
+  offerId: string,
+  snapshot: Prisma.InputJsonObject,
+  client: OfferWriter = prisma
+): Promise<void> {
+  await client.offer.update({ where: { id: offerId }, data: { facebookPostSnapshot: snapshot } });
+}
+
+/** Let these offers' post text follow the template again (#1800): the snapshot goes, where there
+ *  is one. */
+export async function clearFacebookPostSnapshots(
+  offerIds: readonly string[],
+  client: OfferWriter = prisma
+): Promise<void> {
+  await client.offer.updateMany({
+    where: { id: { in: [...offerIds] }, facebookPostSnapshot: { not: Prisma.DbNull } },
+    data: { facebookPostSnapshot: Prisma.DbNull },
+  });
+}
+
+/** Give these offers one closing time — the auctions of a post close together (#1862), and an
+ *  approval may state when (#1779). */
+export async function setOffersClosingTime(
+  offerIds: readonly string[],
+  endsAt: Date | null,
+  client: OfferWriter = prisma
+): Promise<void> {
+  await client.offer.updateMany({ where: { id: { in: [...offerIds] } }, data: { endsAt } });
+}
+
+/**
+ * Give the lots of a post the post's link, where a lot has none — and, on an approval, where it
+ * still carries the pending post's (`replacing`, #1778). A lot left out never went up, so it has no
+ * address in the group (#2560).
+ */
+export async function linkFacebookPostLots(
+  postId: string,
+  link: string,
+  options: { leftOut: readonly string[]; replacing: string | null },
+  client: OfferWriter = prisma
+): Promise<void> {
+  await client.offer.updateMany({
+    where: {
+      facebookPostId: postId,
+      id: { notIn: [...options.leftOut] },
+      OR: [{ url: null }, { url: "" }, ...(options.replacing ? [{ url: options.replacing }] : [])],
+    },
+    data: { url: link },
   });
 }

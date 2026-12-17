@@ -63,6 +63,13 @@ import { deleteVariants } from "./offer-photo-generation";
 import { readOfferPickerContents } from "./offer-picker-contents";
 import type { OfferPickerContents } from "./offer-picker-contents-rules";
 import { OfferActionBlockedError } from "./offers/errors";
+import {
+  deleteFacebookPostLotsTx,
+  linkFacebookPostLots,
+  placeOfferInFacebookPostTx,
+  setOffersClosingTime,
+} from "./offers/marketplace-writes";
+import { detachProposalsLotsTx } from "./offers/sale-writes";
 import { createOffer } from "./offers/create";
 import { publishOffer } from "./offers/listing-actions";
 import {
@@ -212,9 +219,10 @@ export async function writeFacebookPost(
     select: { id: true },
   });
   for (const [index, lot] of lots.entries()) {
-    await tx.offer.update({
-      where: { id: lot.id },
-      data: { facebookPostId: post.id, facebookLotNo: index + 1, ...(auction(lot) ? { endsAt } : {}) },
+    await placeOfferInFacebookPostTx(tx, lot.id, {
+      postId: post.id,
+      lotNo: index + 1,
+      ...(auction(lot) ? { endsAt } : {}),
     });
   }
   return { postId: post.id, postNo };
@@ -303,15 +311,16 @@ export async function addFacebookLots(
     await tx.facebookPost.update({ where: { id: postId }, data: { titleFollowsOffer: false } });
     const numbered: FacebookLotsAdded["added"] = [];
     for (const [index, offer] of joining.entries()) {
-      await tx.offer.update({
-        where: { id: offer.id },
-        data: { facebookPostId: postId, facebookLotNo: first + index },
-      });
+      await placeOfferInFacebookPostTx(tx, offer.id, { postId, lotNo: first + index });
       numbered.push({ offerId: offer.id, offerNo: offer.offerNo, lotNo: first + index });
     }
     const retimed = auctions.filter((l) => (l.endsAt?.getTime() ?? null) !== (endsAt?.getTime() ?? null));
     if (retimed.length > 0) {
-      await tx.offer.updateMany({ where: { id: { in: retimed.map((l) => l.id) } }, data: { endsAt } });
+      await setOffersClosingTime(
+        retimed.map((l) => l.id),
+        endsAt,
+        tx
+      );
     }
     // The new lots join a proposal made from the post, with the same numbers (#2602).
     await syncPostProposalLots(tx, postId);
@@ -433,12 +442,16 @@ async function joinPostAsNextLot(tx: DbTransaction, postId: string, offerId: str
     offer,
   ].filter((l) => isAuctionListing(l.listingType));
   const endsAt = auctions.find((l) => l.endsAt !== null)?.endsAt ?? null;
-  await tx.offer.update({ where: { id: offerId }, data: { facebookPostId: postId, facebookLotNo: lotNo } });
+  await placeOfferInFacebookPostTx(tx, offerId, { postId, lotNo });
   // A post of one that gains a second lot keeps the title it has, as its own from now on (#2116).
   await tx.facebookPost.update({ where: { id: postId }, data: { titleFollowsOffer: false } });
   const retimed = auctions.filter((l) => (l.endsAt?.getTime() ?? null) !== (endsAt?.getTime() ?? null));
   if (retimed.length > 0) {
-    await tx.offer.updateMany({ where: { id: { in: retimed.map((l) => l.id) } }, data: { endsAt } });
+    await setOffersClosingTime(
+      retimed.map((l) => l.id),
+      endsAt,
+      tx
+    );
   }
   // The new lot joins a proposal made from the post, with the same number (#2602).
   await syncPostProposalLots(tx, postId);
@@ -1182,17 +1195,14 @@ export async function deleteFacebookPost(ownerId: string, postId: string): Promi
     // as *Delete proposal…* would delete it (#2641): a lot of it no longer in the post — one taken out
     // after the decline — stays where it is, no longer naming it, with its number and pick cleared.
     const declined = (await readDeclinedPostProposals(tx, postId)).map((p) => p.id);
-    await tx.offer.updateMany({
-      where: { proposalId: { in: declined }, id: { notIn: ids } },
-      data: { proposalId: null, proposalLotNo: null, proposalPickedAt: null },
-    });
+    await detachProposalsLotsTx(tx, declined, { except: ids });
     // Every image the offers own — generated listing images, uploaded attachments, captioned lot photos
     // — goes with their rows by cascade, but never their files: those are read now and deleted below.
     const photos = await tx.photo.findMany({
       where: { offerId: { in: ids } },
       select: { storageBackend: true, storageKey: true, mime: true },
     });
-    await tx.offer.deleteMany({ where: { id: { in: ids } } });
+    await deleteFacebookPostLotsTx(tx, ids);
     await tx.proposal.deleteMany({ where: { id: { in: declined } } });
     const post = await tx.facebookPost.delete({ where: { id: postId }, select: { postNo: true } });
     return { postNo: post.postNo, offerCount: ids.length, photos };
@@ -1284,7 +1294,7 @@ export async function publishOfferOrPost(
   if (!offer?.facebookPostId) await publishOffer(ownerId, offerId, url, to);
   else await publishFacebookPost(ownerId, offer.facebookPostId, url, to);
   if (approved.length > 0) {
-    await prisma.offer.updateMany({ where: { id: { in: approved } }, data: { endsAt } });
+    await setOffersClosingTime(approved, endsAt ?? null);
     // The post in the group is corrected to the closing time the approval states, so the text frozen
     // when it was submitted takes it too — and nothing else (#1800).
     await setFrozenFacebookClosing(approved, endsAt ?? null);
@@ -1421,15 +1431,8 @@ export async function publishFacebookPost(
   }
   const link = url?.trim();
   if (link) {
-    await prisma.offer.updateMany({
-      where: {
-        facebookPostId: postId,
-        // A lot left out never went up, so it has no address in the group (#2560).
-        id: { notIn: [...leftOut] },
-        OR: [{ url: null }, { url: "" }, ...(approving && pending ? [{ url: pending }] : [])],
-      },
-      data: { url: link },
-    });
+    // A lot left out never went up, so it has no address in the group (#2560).
+    await linkFacebookPostLots(postId, link, { leftOut: [...leftOut], replacing: pending });
   }
   return { activated };
 }
@@ -1560,10 +1563,7 @@ export async function takeFacebookPostBackToReady(ownerId: string, offerId: stri
         select: { id: true },
       });
       for (const [index, lot] of going.entries()) {
-        await tx.offer.update({
-          where: { id: lot.id },
-          data: { facebookPostId: split.id, facebookLotNo: index + 1 },
-        });
+        await placeOfferInFacebookPostTx(tx, lot.id, { postId: split.id, lotNo: index + 1 });
       }
       return { postId: split.id, postNo, keptPostNo: post.postNo };
     });

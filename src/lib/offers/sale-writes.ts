@@ -2,7 +2,8 @@
 // module owns the offer table, so the sales module (`sales/sale-core.ts`, `proposals.ts`,
 // `proposal-handout.ts`) decides *what* happens to an offer — which ones sold out, which open again
 // when a sale lets go of them, which are a proposal's lots and under which number — and calls these
-// to write it.
+// to write it. A proposal made from a Facebook post follows the post's lots through the same
+// functions (`post-proposal-lots.ts`, `facebook-posts.ts`, #3311).
 //
 // Each takes the caller's transaction: every one of these writes is a step of a sale's or a
 // proposal's own transaction, and stands or falls with it. None of them checks ownership, a
@@ -141,6 +142,20 @@ export async function detachOffersFromProposalTx(
 ): Promise<void> {
   await tx.offer.updateMany({
     where: { id: { in: [...offerIds] } },
+    data: { proposalId: null, proposalLotNo: null, proposalPickedAt: null },
+  });
+}
+
+/** Stop the lots of these proposals naming them, but for the offers in `except` — a declined
+ *  proposal deleted with the Facebook post it was made from (#2643), whose lots still in the post
+ *  go with the post. Lot numbers and picks go too (#2601). */
+export async function detachProposalsLotsTx(
+  tx: DbTransaction,
+  proposalIds: readonly string[],
+  options: { except: readonly string[] }
+): Promise<void> {
+  await tx.offer.updateMany({
+    where: { proposalId: { in: [...proposalIds] }, id: { notIn: [...options.except] } },
     data: { proposalId: null, proposalLotNo: null, proposalPickedAt: null },
   });
 }
