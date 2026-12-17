@@ -71,8 +71,9 @@ wrong, and search it for the issue number the rule names (#2979). Do not restate
   threads** (the owner, 2026-12-11), and small related issues from one area share a thread (the owner,
   2026-11-22, #2700).
 - **A release is a deploy**, so it is cut **only on the owner's explicit word** in the project
-  conversation. **No thread ever deploys**: a release is finished when the tag's run is green and the
-  GitHub Release is published; deployment happens outside this repository (#3016).
+  conversation. **No task thread ever deploys**: a release is finished when the tag's run is green and
+  the GitHub Release is published; deployment happens outside this repository, and the release thread
+  then triggers it as the project instructions say (#3016, #3362).
   → [`release-versioning.md`](docs/agents/release-versioning.md)
 - **GraphQL is blocked in a cloud thread**: `gh issue`, `gh pr`, `gh run`, `gh release` and
   GitHub's auto-merge all fail. Use `gh api` (REST) or the built-in GitHub tools.
