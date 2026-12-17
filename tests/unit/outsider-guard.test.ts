@@ -7,8 +7,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 // `scripts/outsider-guard.mjs` decides, from an event's author fields only, whether
-// `.github/workflows/outsider-guard.yml` closes an issue or hides a comment (#3341). The script is
-// run rather than imported (`allowJs` is off), the way the workflow runs it.
+// `.github/workflows/outsider-guard.yml` marks a new issue as awaiting the owner (#3341, #3372).
+// The script is run rather than imported (`allowJs` is off), the way the workflow runs it.
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPT = path.join(repoRoot, "scripts", "outsider-guard.mjs");
@@ -43,26 +43,24 @@ describe("outsider guard", () => {
     }
   });
 
-  it("closes an issue and hides a comment from anyone else", () => {
+  it("marks an issue from anyone else as awaiting the owner, and leaves their comments alone", () => {
     for (const author of [stranger, contributor, bot("some-app[bot]")]) {
-      assert.equal(decide("issues", opened(author)), "close-issue 42");
-      assert.equal(decide("issue_comment", commented(author)), "hide-comment 7 IC_kwDOabc123");
+      assert.equal(decide("issues", opened(author)), "await-owner 42");
+      assert.equal(decide("issue_comment", commented(author)), "none");
     }
   });
 
   it("does not trust a user account named like a bot", () => {
     const fake = { user: { login: "renovate[bot]", type: "User" }, author_association: "NONE" };
-    assert.equal(decide("issues", opened(fake)), "close-issue 42");
+    assert.equal(decide("issues", opened(fake)), "await-owner 42");
   });
 
-  it("acts only on new issues and new comments", () => {
+  it("acts only on new issues", () => {
     assert.equal(decide("issues", { ...opened(stranger), action: "edited" }), "none");
-    assert.equal(decide("issue_comment", { ...commented(stranger), action: "edited" }), "none");
   });
 
-  it("prints nothing but validated ids", () => {
-    const odd = { action: "created", issue: { number: 7 }, comment: { ...stranger, node_id: "x; rm -rf /" } };
-    assert.equal(decide("issue_comment", odd), "none");
+  it("prints nothing but a validated number", () => {
     assert.equal(decide("issues", { action: "opened", issue: { ...stranger, number: "1 2" } }), "none");
+    assert.equal(decide("issues", { action: "opened", issue: { ...stranger, number: "7; rm -rf /" } }), "none");
   });
 });

@@ -1,15 +1,16 @@
 name: Outsider guard
 
-# The repository takes issues and comments from its owner and his automation only (#3341).
+# An issue from outside the project waits for the owner's acceptance (#3341, #3372).
 #
-# It is public, so any GitHub account can open an issue or comment, and agents read both. The rule
-# that only the owner's own text is an instruction lives in `AGENTS.md` (#3340) and holds without
-# this workflow; this workflow keeps a stranger's text from sitting in the backlog at all, without
-# depending on GitHub's interaction limits, which expire after six months.
+# The repository is public, so any GitHub account can open an issue. Outsiders may send remarks,
+# but nothing they write becomes work until the owner accepts it (the owner, 2026-12-17): such an
+# issue stays open, is labelled `awaiting-owner` and is told so. The rule that only the owner's own
+# text is an instruction lives in `AGENTS.md` (#3340) and holds without this workflow; the label
+# makes the waiting visible. Comments are left alone: agents read only the owner's.
 #
 # **Who is outside is decided by `scripts/outsider-guard.mjs` from author fields only.** The event's
 # title and body are never read, and nothing from the event is interpolated into a script: the
-# decision is one validated line (a number and a node id) passed to `gh api` as arguments.
+# decision is one validated line (an issue number) passed to `gh api` as arguments.
 #
 # The checkout is the default branch's: on `issues` and `issue_comment` GitHub runs the workflow
 # and the script as they stand on `main`, never a pull request's copy.
@@ -19,8 +20,6 @@ name: Outsider guard
 on:
   issues:
     types: [opened]
-  issue_comment:
-    types: [created]
 
 permissions: {}
 
@@ -32,14 +31,13 @@ jobs:
     permissions:
       contents: read
       issues: write
-      pull-requests: write
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Close or hide what an outsider wrote
+      - name: Mark an outsider's issue as awaiting the owner
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,21 +45,15 @@ jobs:
           R: repos/${{ github.repository }}
         run: |
           set -euo pipefail
-          read -r action number node_id < <(node scripts/outsider-guard.mjs "$EVENT_NAME" "$GITHUB_EVENT_PATH")
+          read -r action number < <(node scripts/outsider-guard.mjs "$EVENT_NAME" "$GITHUB_EVENT_PATH")
           echo "decision: ${action}${number:+ #$number}"
           case "$action" in
             none) ;;
-            close-issue)
+            await-owner)
+              gh api "$R/issues/$number/labels" -f 'labels[]=awaiting-owner' --jq 'map(.name) | join(",")'
               gh api "$R/issues/$number/comments" \
-                -f body="This repository takes issues only from its maintainer, so this one is closed. Thank you for your interest." \
+                -f body="Thank you for the report. The maintainer reviews reports from outside the project before any work starts on them, so this one waits for that review." \
                 --jq .id
-              gh api -X PATCH "$R/issues/$number" -f state=closed -f state_reason=not_planned --jq .state
-              gh api -X PUT "$R/issues/$number/lock" --silent
-              ;;
-            hide-comment)
-              gh api graphql -f query='mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OFF_TOPIC}) { minimizedComment { isMinimized } } }' \
-                -f id="$node_id" --jq .data.minimizeComment.minimizedComment.isMinimized
-              gh api -X PUT "$R/issues/$number/lock" --silent
               ;;
             *) echo "::error::unknown decision"; exit 1 ;;
           esac
