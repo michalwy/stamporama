@@ -1,0 +1,291 @@
+// Module `goals` (src/lib/modules.ts, ADR-0092): collecting goals, condition presets, certificates.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+model CertificateStatus {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+  abbreviation String
+  sortOrder    Int
+  /** Chip colour (#728), read exactly as {@link StampCondition.color} is. */
+  color        String?
+  /** What a copy with this certificate is worth against the plain (no-certificate) catalogue price,
+   *  in whole percent (#1242): 120 means 120%. Null is *not set* — the grids' fill action leaves the
+   *  status's column empty rather than assuming 100%. Read by that action — a one-time copy into
+   *  ordinary price cells — and by the bid anchor, which derives a figure for a certificate with no
+   *  price of its own (#1636); never a live factor behind a catalogue valuation. */
+  pricePercent Int?
+
+  collection    Collection          @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  catalogPrices StampCatalogPrice[]
+  unsettledPrices StampUnsettledPrice[]
+  items         Item[]
+  auctionLotLines AuctionLotLine[]
+  priceObservations PriceObservation[]
+  translations  CertificateStatusTranslation[]
+  /** The steps of collecting goals' certificate ladders that name this status (#3124). */
+  goalCertSteps CollectingGoalCertStep[]
+  certPresetSteps CertificatePresetStep[]
+  tradeLines    TradeLine[]
+  /** Tiles marked with this certificate before they were identified (#1550). */
+  scanTileMarks ScanTile[]
+
+  @@index([collectionId])
+  @@map("certificate_status")
+}
+
+// Per-language `name` / `abbreviation` for a certificate status (#294), behind `{certificate}` and
+// `{certificateAbbr}`. See {@link StampConditionTranslation} — identical shape and fallback rules.
+model CertificateStatusTranslation {
+  certificateStatusId String
+  language            String
+  name                String?
+  abbreviation        String?
+
+  certificateStatus CertificateStatus @relation(fields: [certificateStatusId], references: [id], onDelete: Cascade)
+
+  @@id([certificateStatusId, language])
+  @@map("certificate_status_translation")
+}
+
+// A **condition priority preset** (#3124; ADR-0087) — the collector's own ranking of the collection's
+// conditions, named and reusable: *MNH, then MH or MNG, then U*. It is the one place a condition is
+// better than another, and only because the collector said so: nothing here or anywhere else is
+// derived from `StampCondition.sortOrder` (ADR-0032 §2 stands for everything outside a preset).
+//
+// The ranking is `ConditionPresetEntry` rows: **equal `rank` is one tier**, a lower rank is a higher
+// tier. `goodEnoughRank` is the *good enough* line — the rank of the last tier at or above it: a copy
+// in a tier at or above the line is *held, not looking*, one below is *held, looking for better*.
+// Null is the default, **after the last tier**: every condition on the list is good enough.
+//
+// **Referenced, never seeded** — the opposite of the retired acceptance profiles (ADR-0032 §9),
+// and safe for the reason those were not: a goal names its preset and everything that follows is
+// derived on read, so editing a preset rewrites nothing. A preset a goal names cannot be deleted
+// (`NoAction` on `CollectingGoal.presetId`, and `condition-presets.ts` says which goals).
+model ConditionPreset {
+  id             String   @id @default(cuid())
+  collectionId   String
+  name           String
+  /** Display order in Settings and in the goal editor's picker, dragged rather than typed. */
+  sortOrder      Int      @default(0)
+  /** The rank of the last tier that is good enough; null = after the last tier. */
+  goodEnoughRank Int?
+  createdAt      DateTime @default(now())
+
+  collection Collection             @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  entries    ConditionPresetEntry[]
+  goals      CollectingGoal[]
+
+  @@unique([collectionId, name])
+  @@index([collectionId, sortOrder])
+  @@map("condition_preset")
+}
+
+// One condition on a preset. A condition appears at most once per preset (the key), a price-only
+// condition (#2374) never, and a condition the preset does not list is **not comparable** in a goal
+// that names it. Deleting the condition takes its entries with it.
+model ConditionPresetEntry {
+  presetId    String
+  conditionId String
+  /** The tier: 0 is the highest, and entries of equal rank are of equal standing. */
+  rank        Int
+
+  preset    ConditionPreset @relation(fields: [presetId], references: [id], onDelete: Cascade)
+  condition StampCondition  @relation(fields: [conditionId], references: [id], onDelete: Cascade)
+
+  @@id([presetId, conditionId])
+  @@index([conditionId])
+  @@map("condition_preset_entry")
+}
+
+// A **collecting goal** (#3124; ADR-0087; nav label *Goals*) — what the collector collects and to
+// what standard: scope lines, the kinds of checklists it counts, a condition priority preset and a
+// certificate ladder. Everything a goal says about a stamp or a copy is **derived on read**: it
+// assigns no copies and closes nothing, so one copy can serve several goals and an
+// edit applies at once.
+//
+// - `presetId` null is *collected, no condition preference*: every condition is as good as another.
+// - `countStandard` / `countSpecialised` are the kinds of checklists whose stamps are the goal's
+//   positions (ADR-0031 §11) — stored here, so the per-browser *Show specialised checklists* switch
+//   is never read. At least one (CHECK); a scope line may state its own.
+// - `paused` keeps the goal and silences it.
+// - `byFormat` false is *Any format* — one position per stamp, filled in any format; true reads the
+//   goal's format rows (#3173), each a position of its own for every stamp.
+model CollectingGoal {
+  id               String   @id @default(cuid())
+  collectionId     String
+  name             String
+  sortOrder        Int      @default(0)
+  presetId         String?
+  /** The certificate requirement set (#3171); null reads the goal's own `certSteps`, possibly none. */
+  certPresetId     String?
+  countStandard    Boolean  @default(true)
+  countSpecialised Boolean  @default(false)
+  paused           Boolean  @default(false)
+  byFormat         Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  collection Collection               @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  /** `NoAction`: a preset in use cannot be deleted, while a whole collection, which cascades to
+   *  both in one statement, still deletes (`ScanningProfile`'s reason). */
+  preset     ConditionPreset?         @relation(fields: [presetId], references: [id], onDelete: NoAction)
+  /** `NoAction` for the same reason: a set in use cannot be deleted (#3171). */
+  certPreset CertificatePreset?       @relation(fields: [certPresetId], references: [id], onDelete: NoAction)
+  scopes     CollectingGoalScope[]
+  certSteps  CollectingGoalCertStep[]
+  formatRows CollectingGoalFormatRow[]
+  formats    CollectingGoalFormat[]
+  /** The albums that take their contents from this goal (#3261); deleting the goal unlinks them. */
+  albums     Album[]
+
+  @@unique([collectionId, name])
+  @@index([collectionId, sortOrder])
+  @@index([presetId])
+  @@index([certPresetId])
+  @@map("collecting_goal")
+}
+
+// One **scope line** of a goal: an area with its sub-areas and an optional span of years, both ends
+// included and either open. A stamp belongs to the line when any of its area links lies in the
+// area's subtree and its own `issuedYear` is inside the span — a stamp with no year only when the
+// line names no years (`collecting-goal-scope-rules.ts`, the Copies and Stamps lists' predicate).
+// A goal's scope is its lines minus its `isExcept` lines, which always win; one area may carry
+// several lines, and their order means nothing (`sortOrder` only keeps the editor's).
+//
+// `countStandard` / `countSpecialised` are the line's own choice of checklist kinds, both null for
+// *as the goal*; an *except* line has none (CHECK) — it removes a stamp whole. Deleting the area
+// takes its lines with it. `ownFormats` likewise: false is *as the goal* (every format row), true
+// reads the rows the line names (`formatRows`, #3173); never on an *except* line (CHECK).
+model CollectingGoalScope {
+  id               String   @id @default(cuid())
+  goalId           String
+  collectionAreaId String
+  yearFrom         Int?
+  yearTo           Int?
+  isExcept         Boolean  @default(false)
+  countStandard    Boolean?
+  countSpecialised Boolean?
+  ownFormats       Boolean  @default(false)
+  sortOrder        Int      @default(0)
+
+  goal           CollectingGoal                 @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  collectionArea CollectionArea                 @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+  formatRows     CollectingGoalScopeFormatRow[]
+
+  @@index([goalId])
+  @@index([collectionAreaId])
+  @@map("collecting_goal_scope")
+}
+
+// One **format row** of a goal (#3173): a position of its own for every stamp in scope, filled by a
+// copy in any of the row's formats (`CollectingGoalFormat`) — a horizontal or a vertical pair, a
+// single or a margin copy. Read only while the goal is `byFormat`. A row with no format left reads
+// as no row (`goalFormats`), though a format a goal collects cannot be deleted. Ids are kept across
+// an edit, so a link narrowed to a row stays good while the row does.
+model CollectingGoalFormatRow {
+  id        String @id @default(cuid())
+  goalId    String
+  sortOrder Int    @default(0)
+
+  goal    CollectingGoal                 @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  formats CollectingGoalFormat[]
+  lines   CollectingGoalScopeFormatRow[]
+
+  @@index([goalId])
+  @@map("collecting_goal_format_row")
+}
+
+// One format on a goal's format row (#3173). `formatId` null is the single (ADR-0020). **A format
+// sits in one row of a goal at most**: the unique index over (`goalId`, `formatId`) is NULLS NOT
+// DISTINCT and lives in the migration (ADR-0006). A format a goal collects cannot be deleted
+// (`isFormatInUse`); the cascade only serves a collection's own delete. A format with a piece kind
+// is never stored (`collecting-goals.ts`).
+model CollectingGoalFormat {
+  id        String  @id @default(cuid())
+  goalId    String
+  rowId     String
+  formatId  String?
+  sortOrder Int     @default(0)
+
+  goal   CollectingGoal          @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  row    CollectingGoalFormatRow @relation(fields: [rowId], references: [id], onDelete: Cascade)
+  format StampFormat?            @relation(fields: [formatId], references: [id], onDelete: Cascade)
+
+  @@index([rowId])
+  @@index([formatId])
+  @@map("collecting_goal_format")
+}
+
+// A scope line's own choice of its goal's format rows (#3173), read while the line's `ownFormats`
+// is true. Deleting the row or the line takes the link.
+model CollectingGoalScopeFormatRow {
+  scopeId String
+  rowId   String
+
+  scope CollectingGoalScope     @relation(fields: [scopeId], references: [id], onDelete: Cascade)
+  row   CollectingGoalFormatRow @relation(fields: [rowId], references: [id], onDelete: Cascade)
+
+  @@id([scopeId, rowId])
+  @@index([rowId])
+  @@map("collecting_goal_scope_format_row")
+}
+
+// One row of a goal's **certificate ladder**: *from this value, this certificate status*. The value
+// is the stamp's catalogue value in the copy's condition, without a certificate, in the collection's
+// base currency (`collecting-goal-reads.ts`). Rows sharing a `minValue` are one step and mean any of
+// their statuses; a status from a higher step satisfies every lower one, a status on no step
+// satisfies none, and below the lowest step nothing is required
+// (`collecting-goal-certificate-rules.ts`). Nothing is read from the order of the certificate
+// statuses. Deleting the status takes its rows with it.
+model CollectingGoalCertStep {
+  id                  String  @id @default(cuid())
+  goalId              String
+  minValue            Decimal @db.Decimal(10, 2)
+  certificateStatusId String
+
+  goal              CollectingGoal    @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  certificateStatus CertificateStatus @relation(fields: [certificateStatusId], references: [id], onDelete: Cascade)
+
+  // Named: the default name is longer than PostgreSQL keeps.
+  @@unique([goalId, minValue, certificateStatusId], map: "collecting_goal_cert_step_unique")
+  @@index([certificateStatusId])
+  @@map("collecting_goal_cert_step")
+}
+
+// A **certificate requirement set** (#3171) — a certificate ladder defined once in Settings and named
+// by goals, **shared by reference** (the owner, 2026-12-13): editing a set changes what every goal
+// that names it reads, at once, and a set a goal names cannot be deleted. Its rows mean exactly what a
+// goal's own `CollectingGoalCertStep` rows mean (`collecting-goal-certificate-rules.ts`); a goal reads
+// one ladder or the other, never both (`goalLadderRows`).
+model CertificatePreset {
+  id           String   @id @default(cuid())
+  collectionId String
+  name         String
+  /** Display order in Settings and in the goal editor's picker, dragged rather than typed. */
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  collection Collection              @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  steps      CertificatePresetStep[]
+  goals      CollectingGoal[]
+
+  @@unique([collectionId, name])
+  @@index([collectionId, sortOrder])
+  @@map("certificate_preset")
+}
+
+// One row of a set's ladder: *from this value, this certificate status* — the shape and meaning of
+// `CollectingGoalCertStep`. Deleting the status takes its rows with it.
+model CertificatePresetStep {
+  id                  String  @id @default(cuid())
+  presetId            String
+  minValue            Decimal @db.Decimal(10, 2)
+  certificateStatusId String
+
+  preset            CertificatePreset @relation(fields: [presetId], references: [id], onDelete: Cascade)
+  certificateStatus CertificateStatus @relation(fields: [certificateStatusId], references: [id], onDelete: Cascade)
+
+  @@unique([presetId, minValue, certificateStatusId], map: "certificate_preset_step_unique")
+  @@index([certificateStatusId])
+  @@map("certificate_preset_step")
+}

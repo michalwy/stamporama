@@ -114,6 +114,7 @@ const OUTSIDE = [
   "pnpm-lock.yaml",
   ".github/workflows/ci.yml",
   "prisma/schema.prisma",
+  "prisma/models/catalog.prisma",
   "src/lib/x.ts",
   "scripts/e2e-db.sh",
   "scripts/detect-changes.sh",

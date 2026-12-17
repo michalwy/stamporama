@@ -1,0 +1,243 @@
+// Module `valuation` (src/lib/modules.ts, ADR-0092): market value, estimates, cost basis, value snapshots, price observations, rates.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// Which of the collection's conditions plays each role a valuation method reads (#2375; ADR-0077):
+// *Michel* reads used, cover EF, MeF, MiF, on piece and never hinged; *Fischer* used, cover ⊠ and on
+// piece; *Fischer FP/FW/FM* used, FP, FW, FM and on piece; *Sum of used* used. Every price a piece's
+// value reads comes from the mapped condition — at the single, no certificate — and a role with no
+// row is not set up: the value is partial and says so, never filled from another role. Any condition
+// may be mapped, a price column only (#2374) or not. The pairs a method reads are listed by a CHECK
+// and in `valuation-method-roles.ts`. Deleting the condition unmaps the role.
+model ValuationMethodRole {
+  id           String @id @default(cuid())
+  collectionId String
+  method       String
+  role         String
+  conditionId  String
+
+  collection Collection     @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  condition  StampCondition @relation(fields: [conditionId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, method, role])
+  @@index([conditionId])
+  @@map("valuation_method_role")
+}
+
+// The multiplier that derives a format's catalog price from the single's, when no explicit price
+// was recorded for that format. Catalogs are written this way — Michel Spezial prints one
+// Viererblock factor per issue and an explicit price only where the multiple deviates — so
+// following the source keeps entry proportional to what is actually published, instead of
+// demanding a condition × certificate × format grid per stamp.
+//
+// One table with **nullable anchors**: the all-nulls row *is* the collection default, so there is
+// a single mechanism and a single editor rather than a `defaultFactor` column plus an override
+// table. A row applies only when every anchor it sets matches the stamp being priced — the area
+// anchor matching any descendant of itself, so a factor on "German Reich" covers "Infla" unless
+// Infla sets its own.
+//
+// Resolution is a **fixed precedence order**, not a specificity score: candidates are compared on
+// `(issue set?, area depth, condition set?)` lexicographically and the first difference wins.
+// Scoring independent dimensions against each other produces orderings nobody can predict; a
+// fixed order is always explainable in one line in the UI ("from: Infla 1923 → block of 4").
+// Note the consequence, chosen deliberately: *where* beats *for which condition*, so a factor
+// pinned to an issue outranks a collection-wide factor pinned to "used".
+model StampFormatFactor {
+  id           String  @id @default(cuid())
+  collectionId String
+  formatId     String
+  // Multiplier applied to the single's price. Four decimals because catalog factors are not
+  // always whole (a pair is commonly 2.2×, a block 4.5×).
+  factor       Decimal @db.Decimal(10, 4)
+  // Anchors. Null means "any" — the dimension simply does not narrow this row.
+  collectionAreaId String?
+  issueId          String?
+  conditionId      String?
+
+  collection     Collection      @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  format         StampFormat     @relation(fields: [formatId], references: [id], onDelete: Cascade)
+  collectionArea CollectionArea? @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+  issue          Issue?          @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  condition      StampCondition? @relation(fields: [conditionId], references: [id], onDelete: Restrict)
+
+  // Uniqueness on (collectionId, formatId, collectionAreaId, issueId, conditionId) is enforced by
+  // a raw `UNIQUE ... NULLS NOT DISTINCT` index (see migration) for the same reason as
+  // `stamp_catalog_price`: three of the five columns are nullable, and Postgres would otherwise
+  // treat every null-anchored row as distinct from every other. Requires PostgreSQL 15+.
+  @@index([collectionId])
+  @@index([formatId])
+  @@index([collectionAreaId])
+  @@index([issueId])
+  @@index([conditionId])
+  @@map("stamp_format_factor")
+}
+
+// A realised price from **someone else's** auction (#1633; ADR-0063, amending ADR-0022) — what a
+// Philasearch page or an Allegro listing says a stamp fetched. A market fact, not the collector's
+// transaction: never a lot, a sale or a purchase, so it never reaches the watchlist, exposure or
+// purchase history. An exact one counts in market value beside the collector's own closed lots; an
+// uncertain one is shown as a hint and never counts.
+//
+// **Uncertainty is mostly derived, never typed twice.** The variant is not established when the stamp
+// is an unknown-variant umbrella (#238), and the condition is not when `conditionId` is null — both
+// read live, so a stamp that grows variants later turns its observations into hints without anything
+// being rewritten. The certificate is the one axis whose doubt cannot be read off a column: null
+// already means *none* (ADR-0006 §2), so `certificateUncertain` says the listing did not establish it.
+//
+// **The price is stored as observed** — `hammer` or `all_in` in its own currency, with the buyer's
+// premium it was subject to — and reduced to the hammer when it is counted, because market value stays
+// on hammer prices (ADR-0022 §2). The premium is copied from the house when one is named and is the
+// observation's from then on: a house changing its terms later does not re-price old results.
+model PriceObservation {
+  id                  String   @id @default(cuid())
+  collectionId        String
+  stampId             String
+  conditionId         String?
+  certificateStatusId String?
+  certificateUncertain Boolean @default(false)
+  formatId            String?
+  price               Decimal  @db.Decimal(10, 2)
+  currency            String
+  // `hammer` | `all_in`.
+  priceBasis          String
+  premiumPercent      Decimal? @db.Decimal(5, 2)
+  premiumFixed        Decimal? @db.Decimal(10, 2)
+  // The day of the sale — what the datapoint is dated with, and the day its rate is read for.
+  soldOn              DateTime @db.Date
+  // The ECB reference rate **of `soldOn`** into the base currency, frozen at the write. Null when the
+  // price is already in the base currency and when no rate could be had; only `currency` tells the two
+  // apart, exactly as on `AuctionLot.fxRateToBase`. An unconvertible observation does not count.
+  fxRateToBase        Decimal?
+  // Where it was sold: the platform always, the house when there is one (an Allegro seller is not a
+  // house). Both are contacts, so the premium is proposed from the house and #1634's market from either.
+  platformId          String
+  auctionHouseId      String?
+  auctionName         String?
+  lotNo               String?
+  url                 String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  collection        Collection         @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  // Cascade: an observation is a fact about one catalogue position and about nothing else.
+  stamp             Stamp              @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  condition         StampCondition?    @relation(fields: [conditionId], references: [id], onDelete: Restrict)
+  certificateStatus CertificateStatus? @relation(fields: [certificateStatusId], references: [id], onDelete: Restrict)
+  format            StampFormat?       @relation(fields: [formatId], references: [id], onDelete: Restrict)
+  platform          Platform           @relation("PriceObservationPlatform", fields: [platformId], references: [id], onDelete: Restrict)
+  auctionHouse      Contact?           @relation("PriceObservationHouse", fields: [auctionHouseId], references: [id], onDelete: Restrict)
+
+  @@index([collectionId])
+  @@index([stampId])
+  @@index([conditionId])
+  @@index([certificateStatusId])
+  @@index([formatId])
+  @@index([platformId])
+  @@index([auctionHouseId])
+  @@map("price_observation")
+}
+
+model ExchangeRate {
+  id           String   @id @default(cuid())
+  collectionId String
+  fromCurrency String
+  toCurrency   String
+  rate         Decimal
+  fetchedAt    DateTime
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, fromCurrency, toCurrency])
+  @@map("exchange_rate")
+}
+
+// One day's value of a collection (#652; ADR-0053) — the one figure the Overview cannot compute after
+// the fact. Growth in copies and spend falls out of event dates; what the holdings were worth on a
+// past day does not, because catalogue prices, holdings and rates have all moved since.
+//
+// Written by the hourly sweep (`value-snapshots.ts`), **one row per collection per UTC day**: a later
+// pass the same day replaces the day's figures rather than appending, and a day the app was down is
+// left as a gap — nothing is back-filled from state that cannot say what that day looked like.
+//
+// Every figure is the Overview's own read at its own default scope, in `baseCurrency`, with the
+// honesty counts beside each sum (unpriced, unconvertible, no evidence, pending cost) so a point on a
+// curve can say what it left out. `rates` is the exchange-rate table the pass converted with,
+// restated into the base currency, dated by `ratesFetchedAt`.
+model CollectionValueSnapshot {
+  id             String    @id @default(cuid())
+  collectionId   String
+  /// The UTC calendar day this row stands for.
+  day            DateTime  @db.Date
+  /// When the day's figures were last written — the last pass of that day.
+  takenAt        DateTime
+  baseCurrency   String
+  /// `{ currency: rate into baseCurrency }` — the collection's rate table at the pass. `{}` when it
+  /// held none.
+  rates          Json
+  ratesFetchedAt DateTime?
+
+  catalogueValue              Decimal @db.Decimal(14, 2)
+  catalogueUncertainValue     Decimal @db.Decimal(14, 2)
+  cataloguePricedCount        Int
+  catalogueUnpricedCount      Int
+  catalogueUnconvertibleCount Int
+  catalogueUncertainCount     Int
+  marketValue                 Decimal @db.Decimal(14, 2)
+  marketValuedCount           Int
+  marketNoEvidenceCount       Int
+  acquisitionCost             Decimal @db.Decimal(14, 2)
+  costKnownCount              Int
+  costPendingCount            Int
+  costNoneCount               Int
+  copiesHeld                  Int
+  /// Active listings' asking value (the Overview's `state=active`). Collection-level only: an offer
+  /// can mix copies of several areas, so it does not split by area.
+  askingValue              Decimal @db.Decimal(14, 2)
+  askingOfferCount         Int
+  askingUnpricedCount      Int
+  askingUnconvertibleCount Int
+
+  /// Open auction bids (the watchlist's default scope). Collection-level only, for the same reason.
+  exposureCommitted          Decimal @db.Decimal(14, 2)
+  exposureCeiling            Decimal @db.Decimal(14, 2)
+  exposurePayableCount       Int
+  exposureUncappedCount      Int
+  exposureUnconvertibleCount Int
+
+  collection Collection                    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  areas      CollectionAreaValueSnapshot[]
+
+  @@unique([collectionId, day])
+  @@map("collection_value_snapshot")
+}
+
+// The same day's holdings figures for one area's **subtree** (#652) — exactly what the Copies screen
+// sums with that area selected: every copy whose stamp is linked into the area or anything under it.
+// A stamp filed in two areas counts under both, so area rows need not add up to the collection row.
+// Stored per subtree rather than rolled up on read so that a later reparenting cannot rewrite the
+// history. An area deleted takes its own history with it; the collection row is untouched.
+model CollectionAreaValueSnapshot {
+  id               String @id @default(cuid())
+  snapshotId       String
+  collectionAreaId String
+
+  catalogueValue              Decimal @db.Decimal(14, 2)
+  catalogueUncertainValue     Decimal @db.Decimal(14, 2)
+  cataloguePricedCount        Int
+  catalogueUnpricedCount      Int
+  catalogueUnconvertibleCount Int
+  catalogueUncertainCount     Int
+  marketValue                 Decimal @db.Decimal(14, 2)
+  marketValuedCount           Int
+  marketNoEvidenceCount       Int
+  acquisitionCost             Decimal @db.Decimal(14, 2)
+  costKnownCount              Int
+  costPendingCount            Int
+  costNoneCount               Int
+  copiesHeld                  Int
+  snapshot       CollectionValueSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  collectionArea CollectionArea          @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, collectionAreaId])
+  @@index([collectionAreaId])
+  @@map("collection_area_value_snapshot")
+}

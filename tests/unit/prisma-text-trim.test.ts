@@ -1,12 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { trimWriteArgs, WRITING_OPERATIONS } from "@/lib/prisma-text-trim";
-
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SCHEMA = path.resolve(HERE, "../../prisma/schema.prisma");
+import { readPrismaSchema } from "../fixtures/prisma-schema";
 
 describe("trimWriteArgs", () => {
   it("trims a create's columns", () => {
@@ -128,7 +123,7 @@ describe("trimWriteArgs", () => {
 });
 
 describe("the schema this rule was reasoned about", () => {
-  const schema = readFileSync(SCHEMA, "utf8");
+  const schema = readPrismaSchema();
 
   it("still holds exactly the Json columns the rule steps around", () => {
     // Each of these holds an object of the app's own making rather than typed prose, which is why

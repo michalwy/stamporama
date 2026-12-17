@@ -1,0 +1,90 @@
+// Module `admin` (src/lib/modules.ts, ADR-0092): the administrator's panel, registration, feedback reports, demo data.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// What an administrator has set for the whole instance (#2719) — one row, id "instance", made the
+// first time something is set. `registrationOpen` is the registration switch: null until an
+// administrator has used it, and until then `STAMPORAMA_ALLOW_REGISTRATION` decides (#2713).
+model InstanceSettings {
+  id               String   @id
+  registrationOpen Boolean?
+  updatedAt        DateTime @updatedAt
+
+  @@map("instance_settings")
+}
+
+// A report sent with "Report a problem" (#2720) — from inside a collection by its collector, or from
+// a page shared with a customer by somebody with no account. Instance-level: it is read in the
+// administrator's panel and through the admin MCP tools, never from inside a collection.
+//
+// The account and the collection are kept as plain relations that go null when either is deleted —
+// a report about a problem outlives the account that reported it. Everything from `route` down is
+// context the browser gathered and the server trimmed; each is its own text column rather than one
+// `Json`, so a list can show them and none needs parsing. `route` never carries a share link's
+// token: it is replaced by `[token]` before the row is written (`feedback-rules.ts`).
+model FeedbackReport {
+  id           String   @id @default(cuid())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  /** `app` or `shared`, from `FEEDBACK_SOURCES`. */
+  source       String
+  /** `problem`, `idea` or `question`, from `FEEDBACK_KINDS`. */
+  kind         String
+  message      String
+  /** `new`, `triaged`, `resolved` or `dismissed`, from `FEEDBACK_STATUSES`. */
+  status       String   @default("new")
+  /** The GitHub issue the report became, when it became one. */
+  issueUrl     String?
+  /** The administrator's own note; never shown to the sender. */
+  adminNote    String?
+  /** How to reach the sender, when an anonymous visitor chose to say. */
+  contact      String?
+  userId       String?
+  collectionId String?
+  route        String
+  /** Which kind of shared page it was sent from, from `SHARED_PAGE_KINDS`; null inside the app. */
+  sharedPage   String?
+  appVersion   String
+  userAgent    String?
+  viewport     String?
+  language     String?
+  timeZone     String?
+  theme        String?
+  /** The page's last few script errors, one per line. */
+  recentErrors String?
+
+  user        User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  collection  Collection?          @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  attachments FeedbackAttachment[]
+
+  @@index([status, createdAt])
+  @@index([userId])
+  @@index([collectionId])
+  @@map("feedback_report")
+}
+
+// A picture sent with a feedback report (#2727) — a screenshot, most often pasted. Images only (PNG,
+// JPEG, WebP), at most five per report and 10 MB each (the owner, 2026-11-28). Kept as it came, read
+// from its bytes, with a thumbnail, in the shape of a sale's or a conversation entry's files — but
+// owned by no collection: a report comes from a visitor as often as from a collector, and outlives
+// both. Bytes under `feedback/<uuid>/`; the cascade from a report drops rows only, and nothing
+// deletes a report today.
+model FeedbackAttachment {
+  id               String   @id @default(cuid())
+  feedbackReportId String
+  // The file's name as it was sent, cleaned of path separators and control characters.
+  fileName         String
+  // image/jpeg | image/png | image/webp — read from the bytes.
+  contentType      String
+  sizeBytes        Int
+  storageBackend   String
+  storageKey       String
+  thumbKey         String?
+  widthPx          Int?
+  heightPx         Int?
+  createdAt        DateTime @default(now())
+
+  report FeedbackReport @relation(fields: [feedbackReportId], references: [id], onDelete: Cascade)
+
+  @@index([feedbackReportId, createdAt])
+  @@map("feedback_attachment")
+}

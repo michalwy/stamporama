@@ -7,7 +7,7 @@ const databaseUrl =
   "postgresql://stamporama:stamporama@localhost:5432/stamporama";
 
 export default defineConfig({
-  schema: "prisma/schema.prisma",
+  schema: "prisma",
   migrations: {
     path: "prisma/migrations",
   },

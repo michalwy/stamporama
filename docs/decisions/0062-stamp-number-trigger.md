@@ -43,7 +43,7 @@ has **no SQL default**: it is `NOT NULL`, and the trigger fills it before the co
 
 - This is the first trigger in the schema. It lives in its migration
   (`20261003220000_stamp_short_numbers`) and nowhere in TypeScript, so the comment on `Stamp.stampNo`
-  in `schema.prisma` points here. Reading `src/` alone will not show where a stamp's number comes from.
+  in the schema (`prisma/models/catalog.prisma` since #3305) points here. Reading `src/` alone will not show where a stamp's number comes from.
 - **The other short numbers stay as they are.** Their writers are few and their fixtures already
   supply numbers. Moving them onto triggers would be churn without a defect behind it. Whether a new
   short number follows this ADR or `allocateEntityNumber` is decided by the same question: how many

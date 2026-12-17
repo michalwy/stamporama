@@ -99,7 +99,7 @@ export function applyCollagePairing(sides: PhotoSides, pairSides: boolean): Phot
  * as an explicit "do not pair" is what silently turned a platform set to `paired` into offers on
  * `both` (#878). `paired` therefore stays `paired` unless the collector unpairs the offer itself.
  *
- * This is what the model beside it has always said: `CollageTemplate.pairSides` in `schema.prisma`
+ * This is what the model beside it has always said: `CollageTemplate.pairSides` in `prisma/models/offers.prisma`
  * specifies that seeding *upgrades* rather than overrides. Use this at creation; use
  * `applyCollagePairing` for a template picked by hand.
  */

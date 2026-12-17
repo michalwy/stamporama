@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readPrismaSchema } from "../fixtures/prisma-schema";
 import {
   LOCATION_MOVE_SOURCES,
   locationMoveDirection,
@@ -88,7 +88,7 @@ describe("locationMoveSourceLabel", () => {
 
 describe("LOCATION_MOVE_SOURCES", () => {
   it("is the schema's ItemLocationMoveSource, in its order", () => {
-    const schema = readFileSync("prisma/schema.prisma", "utf8");
+    const schema = readPrismaSchema();
     const block = /enum ItemLocationMoveSource \{([^}]*)\}/.exec(schema);
     assert.ok(block, "the enum is in the schema");
     const values = block[1]

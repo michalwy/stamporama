@@ -1,0 +1,444 @@
+// Module `allegro` (src/lib/modules.ts, ADR-0092): the Allegro API client, sync, publishing, listing profiles.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// This collection's authenticated access to the collector's Allegro account through Allegro's
+// public REST API (#476; ADR-0023). It is the foundation the sold-listing worklist (#467) and the
+// order → Sale flow (#463) read through; on its own it reads no business data.
+//
+// **Per collection**, matching the Allegro platform (#355) it attaches to and every other
+// platform setting here — an Allegro account belongs to a seller rather than to a collection, but
+// this app has one authorization model (`collectionId` + owner check) and an instance-level secret
+// would sit outside it. One row per collection, hence the unique.
+//
+// Self-hosting is what puts the client credentials in this table at all: no OAuth application can
+// ship in a public image, so each instance registers its own at `apps.developer.allegro.pl`. The
+// client **secret** and both tokens are therefore stored sealed (AES-256-GCM under
+// `STAMPORAMA_SECRET_KEY`, `src/lib/secret-box.ts`) — a hash would be useless for a value that is
+// replayed, and a database dump is a routinely-copied artefact in a self-hosted install. The client
+// *id* is not a secret and stays plain, so Settings can state which application is connected even
+// when the key is missing.
+model AllegroConnection {
+  id           String @id @default(cuid())
+  collectionId String @unique
+
+  // The registered application. `clientSecretSealed` is `sealSecret()` output, never plaintext.
+  clientId           String
+  clientSecretSealed String
+  // What the collector called that application on `apps.developer.allegro.pl`. Allegro requires a
+  // `User-Agent` on every request (mandatory from the end of June 2026) and wants it to name the
+  // registered application, so that they can reach whoever is generating the traffic — which in a
+  // self-hosted install is a name only the collector knows. Null falls back to `Stamporama`, which
+  // still answers Allegro's question; `allegroUserAgent` in `allegro-oauth.ts` builds the header.
+  applicationName    String?
+  // Allegro's sandbox is a property of the *connection*, not of the deployment: an application
+  // registered in the sandbox has different credentials from one registered in production.
+  sandbox            Boolean @default(false)
+
+  // The grant, absent until the collector completes a flow. Both sealed.
+  accessTokenSealed  String?
+  refreshTokenSealed String?
+  // When the access token expires, so it can be refreshed *ahead* of expiry rather than after a
+  // call has already failed.
+  expiresAt          DateTime?
+  // Which flow made the grant is deliberately **not** stored. It was, until the refresh turned out
+  // to be identical for both — same endpoint, same parameters, no redirect_uri — leaving a column
+  // nothing read.
+
+  // Who is connected, for the status line. Allegro's own account id and login.
+  accountId    String?
+  accountLogin String?
+
+  // Set when a refresh was rejected: the connection is then explicitly "needs reconnecting" rather
+  // than every later call failing on its own with a different message. Cleared by a successful
+  // refresh or a fresh connect.
+  needsReconnect  Boolean   @default(false)
+  lastError       String?
+  lastRefreshedAt DateTime?
+  // Why this account cannot publish a listing through the API, in **Allegro's own words**, latched
+  // the first time Allegro said so (#477).
+  //
+  // It exists because the answer cannot be asked for in advance. Allegro's selling endpoints are
+  // open to **business accounts only**, and a private seller's grant is issued, refreshed and used
+  // for reading orders and bids perfectly happily — the refusal arrives only when something is
+  // actually published, and it is a permanent property of the account rather than a fault in the
+  // request. Without recording it, the collector re-discovers it once per offer.
+  //
+  // Deliberately **not** `needsReconnect` (ADR-0023's single unusable state): reconnecting changes
+  // nothing here, and this connection is not unusable — everything it was connected for still works.
+  // It is a text rather than a flag because the sentence is Allegro's and this app has no business
+  // paraphrasing a rule about somebody's account status. Cleared when a fresh grant is stored or the
+  // application is re-saved, which are the two moments the answer could have changed.
+  publishRefusedReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@map("allegro_connection")
+}
+
+// Where the Allegro sold-listing sync has got to (#467; ADR-0024). One row per collection, beside
+// the connection rather than on it: `AllegroConnection` holds secrets and exists to hold as few as
+// possible, while this holds a cursor and an error message, which are neither sensitive nor read by
+// anything that decrypts.
+model AllegroSyncState {
+  id           String @id @default(cuid())
+  collectionId String @unique
+
+  // The last order event Allegro handed us, its own event id. A pass resumes from here, which is
+  // what makes a re-run a refresh rather than a re-import. Null before the first sync, and reset to
+  // null when Allegro no longer accepts it (the stream is retained for a limited window) — the pass
+  // then falls back to the dated window read, which is safe because every write is an upsert.
+  orderCursor    String?
+  // The instant the *lines* are current as of: the `boughtAt` floor a window read would use. Null
+  // before the first sync, which is what makes that first pass read `SYNC_WINDOW_DAYS` back.
+  ordersSyncedAt DateTime?
+  // When the seller's active listings were last swept end to end. "Ended without selling" is derived
+  // from a listing's *absence* from that sweep, so a half-finished sweep must never be read as one:
+  // this is stamped only after the last page.
+  listingsSweptAt DateTime?
+
+  // ── The bidding poll (#481) ────────────────────────────────────────────────────────────────
+  // Its own cursor, its own dates and its own error, because it is its own cadence: a bid has to be
+  // acted on in minutes, and re-sweeping every listing that often to discover that nothing happened
+  // would spend the account's quota to learn nothing. It follows Allegro's **offer** event stream
+  // (`GET /sale/offer-events`) instead and reads details only for the offers that were bid on.
+  //
+  // The stream is retained for 24 hours, so a cursor older than that is refused and reset to null —
+  // the poll then seeks to the end of the stream and leaves the state itself to the full sweep,
+  // which reads every listing's bidding anyway.
+  offerEventCursor  String?
+  eventPolledAt   DateTime?
+  // Kept apart from `lastError` on purpose: a failing bid poll must not make the sold-listing
+  // worklist read as stale, and the other way round. Two questions, two answers.
+  eventPollError      String?
+
+  // The last pass that finished, and the last one that did not. A worklist whose newest observation
+  // is hours old has to say so rather than look current, which is the whole reason both are here.
+  lastSucceededAt DateTime?
+  lastFailedAt    DateTime?
+  lastError       String?
+  // True while a pass is running, so the poll and a **Sync now** click cannot read the same events
+  // twice. Cleared on both outcomes; a stale flag from a killed process is timed out against
+  // `startedAt`, since a lock nothing can release is worse than a second pass over idempotent writes.
+  running   Boolean   @default(false)
+  startedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@map("allegro_sync_state")
+}
+
+// One Allegro order, as the API reported it (#467; ADR-0024) — an **observation**, never a financial
+// record: creating the `Sale` stays an explicit act (#463), and nothing here is written by the
+// collector.
+//
+// A header of its own rather than order columns repeated on every line: the buyer, the status and
+// the total are facts about the *order*, and one order routinely carries several of the collector's
+// listings. `orderId` is Allegro's checkout form id — what a `Sale` records as `externalRef`, which
+// is how a recorded sale takes its order back out of the worklist.
+model AllegroOrder {
+  id           String @id @default(cuid())
+  collectionId String
+  orderId      String
+
+  // Allegro's own status for the order, and the payment reading derived from it (`unpaid` | `paid` |
+  // `cancelled`). The second is what decides whether the order is waiting to be recorded at all — a
+  // cancelled one is never actioned.
+  status        String
+  paymentStatus String
+  // The earliest of its lines' purchase instants: what the order is dated by, and sorted by.
+  boughtAt      DateTime
+
+  // Who bought it — the buyer's Allegro login, and their name or company where the order carries
+  // one. **Deliberately only these two.** The order also carries an email, a phone number and a
+  // delivery address, and none of that belongs in a table whose question is "what has sold": the
+  // sale #463 writes is where a buyer becomes a `Contact`, and it reads the order again at the
+  // moment the collector confirms it.
+  buyerLogin String?
+  buyerName  String?
+
+  // What the buyer paid in total, in `currency` — Allegro's own `summary.totalToPay`, so it includes
+  // delivery. Stored rather than summed from the lines because the two are different numbers and the
+  // one worth showing is what actually changed hands (`Sale.buyerPaidTotal`'s own anchor, #205).
+  // Null where Allegro stated no summary.
+  totalPaid Decimal? @db.Decimal(10, 2)
+  currency  String?
+
+  // When the sync last saw this order, and when it first did. The first is what dates the worklist —
+  // an undated "sold" says nothing about how current the picture is (#449's `priceCheckedAt`).
+  observedAt  DateTime
+  firstSeenAt DateTime @default(now())
+
+  // Allegro's order id of the checkout form that **took this one over** (#495), or null on an order
+  // still standing in its own right — which is all the worklist shows.
+  //
+  // A buyer who wins several auctions has one checkout form per purchase until they pay; paying for
+  // several at once makes Allegro issue a *new* form carrying the same `lineItemId`s and abandon the
+  // originals, unpaid and never updated again. Nothing in the API then says so — no event, no status
+  // change — so the leftovers would ask for ever to be recorded as sales that the merged order has
+  // already accounted for. The shared line item ids are what gives it away, and the sync works it out
+  // from rows it already holds rather than by asking Allegro anything.
+  supersededByOrderId String?
+
+  collection Collection         @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  lines      AllegroOrderLine[]
+
+  @@unique([collectionId, orderId])
+  @@index([collectionId, boughtAt])
+  @@map("allegro_order")
+}
+
+// One line of one Allegro order.
+//
+// Per line rather than per offer because an order line is not one-to-one with a listing: an offer
+// with stock above one sells a copy at a time, and one order can carry several of the collector's
+// offers.
+model AllegroOrderLine {
+  id           String @id @default(cuid())
+  collectionId String
+
+  // The order this belongs to, and Allegro's own id for the line within it. The pair is the identity
+  // of this observation, so a second sync updates the row instead of adding one.
+  allegroOrderId String
+  lineItemId     String
+
+  // The listing that sold. `platformOfferId` is Allegro's offer id — the same digits the capture
+  // module matches on (#355) — and `externalId` is the listing's own external id, which is the
+  // Stamporama offer number when the listing was published through the API. The second is an exact
+  // match where it exists; the first is what everything published by hand is matched on.
+  platformOfferId String
+  externalId      String?
+  title           String
+  quantity        Int
+  // What the buyer paid for this line, per unit, in `currency`. Allegro states the price per item
+  // and the quantity separately, and so does this: a total would lose which of the two moved.
+  unitPrice Decimal @db.Decimal(10, 2)
+  currency  String
+
+  // When this particular line was bought. Allegro dates the purchase per line, and so does this —
+  // the order's own `boughtAt` is the earliest of them.
+  boughtAt DateTime
+
+  // The local offer this line was matched to, and how (`external` | `url`). Null when nothing here
+  // matched: an unmatched line is **shown** rather than dropped, because that is how the collector
+  // learns a listing was posted outside Stamporama or that its URL was never recorded.
+  offerId   String?
+  matchedBy String?
+
+  observedAt DateTime
+
+  collection   Collection   @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  allegroOrder AllegroOrder @relation(fields: [allegroOrderId], references: [id], onDelete: Cascade)
+  offer        Offer?       @relation("AllegroOrderLineOffer", fields: [offerId], references: [id], onDelete: SetNull)
+
+  @@unique([allegroOrderId, lineItemId])
+  @@index([collectionId])
+  @@index([offerId])
+  @@map("allegro_order_line")
+}
+
+// One of the seller's own listings as the sweep has seen it (#467; ADR-0024). The sweep reads the
+// account's **active** listings only — paging every listing an account has ever ended is unbounded
+// and answers a question nobody asked — and a row the newest sweep did not see is marked `ENDED`
+// rather than deleted. That absence *is* the ended-without-selling signal, and keeping the row is
+// what lets it be shown with the date it was last seen up.
+model AllegroListing {
+  id           String @id @default(cuid())
+  collectionId String
+
+  platformOfferId String
+  externalId      String?
+  title           String
+  // Allegro's publication status as the sweep last saw it (`ACTIVE`, `ACTIVATING`), or `ENDED` —
+  // which is this app's own word for a row that dropped out of a sweep, Allegro never having been
+  // asked about it. `endingAt` is when the listing was due to end, as given.
+  status    String
+  endingAt  DateTime?
+  // How many are still on sale and how many have gone. A listing still active with stock sold is
+  // exactly the case an ended-only reading would miss.
+  available Int?
+  sold      Int?
+
+  // What the sweep saw of the **bidding** (#481). Allegro states all three on the same page the rest
+  // of this row comes from, so they cost no extra request.
+  //
+  // `format` is Allegro's own selling mode (`AUCTION` | `BUY_NOW` | `ADVERTISEMENT`): it is what
+  // decides whether the two figures below mean anything at all, and it is deliberately recorded
+  // rather than inferred from the local offer, which can disagree. `biddersCount` is how many people
+  // have bid — `0` being "up, nobody has bid", not "unknown". `currentPrice` is the standing bid,
+  // with its own currency beside it because the marketplace's currency is the marketplace's and a
+  // figure without one is not a price.
+  //
+  // The same observation is copied onto the matched `Offer` (its `price` / `priceCheckedAt` /
+  // `bidderCount`), which is what the collector's own screens read. This row keeps the platform's
+  // side of it: what Allegro said, and when it said it.
+  format          String?
+  biddersCount    Int?
+  currentPrice    Decimal? @db.Decimal(10, 2)
+  currentCurrency String?
+
+  offerId   String?
+  matchedBy String?
+
+  // When the listing was last seen **up**. It is deliberately not restamped when the row is marked
+  // `ENDED`, so an ended row still says when the listing was last observed active — which is the
+  // only date the collector has for it, Allegro's sweep being the one thing that saw it.
+  observedAt DateTime
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  offer      Offer?     @relation("AllegroListingOffer", fields: [offerId], references: [id], onDelete: SetNull)
+
+  @@unique([collectionId, platformOfferId])
+  @@index([offerId])
+  @@map("allegro_listing")
+}
+
+// The seller-side settings every published Allegro listing needs and no offer has any notion of
+// (#486; ADR-0025) — delivery, after-sales services and where the parcel is sent from — held as a
+// **named profile** on the Allegro platform.
+//
+// `POST /sale/product-offers` demands all of it beyond what an offer holds, and every field of it is
+// the collector's *account configuration* rather than anything about a stamp: it is identical for a
+// 1918 Polish issue and a modern block, and it changes when the collector moves house or adds a
+// courier — never when they list something else. Hence one profile, a default per platform, and an
+// offer that may point at another when a heavier package wants a different rate set.
+//
+// The category and its parameters are deliberately **not** here. Those *are* about the stamp, they
+// differ per listing, and they are learned from what was published before rather than configured —
+// that is #488's, and it is where they live.
+//
+// The three dictionary references below are **Allegro's own ids**, not rows of this database: they
+// name things defined in the collector's Allegro account, which is the only place they can be
+// created. The `*Name` beside each is a **snapshot for display**, written when the profile was saved
+// from what the account then said, so a screen can name a rate set without a live call and can say
+// what a profile points at when Allegro cannot be reached. The id is the truth; the name is a label.
+// Nothing re-validates them on save (ADR-0025 §3) — the editor reads the account live, and #477's
+// publish is where a rate set deleted on Allegro actually matters.
+model AllegroListingProfile {
+  id           String @id @default(cuid())
+  collectionId String
+  // The platform (the one this collection calls
+  // Allegro) whose listings are published with this. Owned by it, exactly as the shipping options
+  // are (#468).
+  platformId   String
+  // What the collector calls it — "Home, letter rates", "Away, courier". The pick-list, so unique
+  // per platform.
+  name         String
+
+  // ── Delivery ──────────────────────────────────────────────────────────────────────────────
+  // Allegro's own **shipping rate set** (`GET /sale/shipping-rates`), by its id. Not our
+  // `ShippingOption` (#468, #1909), which is a name and a buyer price picked when a sale is made:
+  // that one describes what the buyer chose, this one is Allegro's table of what a listing *offers*.
+  shippingRatesId   String
+  shippingRatesName String?
+  // How long the collector takes to send, as the ISO-8601 duration Allegro states it in (`PT24H`,
+  // `P3D`). A string rather than a number of days because Allegro's vocabulary includes `PT0S` and
+  // hour-scale values, and re-deriving its wording from an integer is a translation with nothing to
+  // gain.
+  handlingTime String @default("PT24H")
+  // How long a listing runs, as the ISO-8601 duration Allegro's **sale form** offers (#493). Null is
+  // "leave it as the form was served", which is what every profile written before this existed says.
+  //
+  // It is here rather than on the offer because it is a way of selling rather than a fact about the
+  // stamps — the same reasoning that puts the handling time and the returns policy here. Read by the
+  // Assistant path only: `POST /sale/product-offers` (#477) does not send one and takes Allegro's own
+  // default, and this app has not established what that endpoint would do with a duration, so it is
+  // not sent there rather than sent untested to a live selling account.
+  durationLimit String?
+  // Whether Allegro re-lists the offer with a full set of items when its duration runs out (#493) —
+  // the sale form's *automatyczne wznawianie oferty*. A boolean and not a nullable one: it is a way
+  // of selling that the profile decides either way, so "unticked" is an answer rather than a gap,
+  // and the form is set to what the profile says in both directions.
+  //
+  // Read by the Assistant path only, for {@link durationLimit}'s reason.
+  autoRepublish Boolean @default(false)
+
+  // ── After-sales services ──────────────────────────────────────────────────────────────────
+  // The return policy and implied warranty from the account's own dictionaries
+  // (`GET /after-sales-service-conditions/*`). Nullable: Allegro defaults these for business
+  // accounts, so a private collector's account may legitimately have none defined — and a profile
+  // that cannot name one is still a profile worth having. #477 is what says whether a listing can
+  // go out without them.
+  returnPolicyId      String?
+  returnPolicyName    String?
+  impliedWarrantyId   String?
+  impliedWarrantyName String?
+
+  // ── Location ──────────────────────────────────────────────────────────────────────────────
+  // Where the parcel is sent from — nowhere else in the model, because nothing else here cares.
+  // Free text as Allegro takes it, with the country as an ISO 3166-1 alpha-2 code.
+  locationCountryCode String @default("PL")
+  locationCity        String
+  locationPostCode    String
+
+  // ── Payments ──────────────────────────────────────────────────────────────────────────────
+  // What the listing promises about invoicing (`payments.invoice`). A private collector sells
+  // without one, which is the default here; the vocabulary is Allegro's and is validated in
+  // `src/lib/allegro-listing-profile.ts` rather than by an enum, so a value Allegro adds is a
+  // one-line change and not a migration.
+  invoiceType String @default("NO_INVOICE")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  // A profile belongs to its platform: deleting the platform takes its profiles with it, exactly as
+  // it takes its shipping options.
+  platform   Platform   @relation("PlatformAllegroListingProfile", fields: [platformId], references: [id], onDelete: Cascade)
+  // The back-references of the two `SetNull` pointers at this row: the platform that publishes with
+  // it by default, and the offers that named it in place of that default.
+  defaultForPlatforms Platform[] @relation("PlatformDefaultAllegroListingProfile")
+  offers              Offer[]   @relation("OfferAllegroListingProfile")
+
+  // The names *are* the pick-list, so they are unique per platform — the shipping-option rule, for
+  // the shipping-option reason.
+  @@unique([platformId, name])
+  @@index([collectionId])
+  @@index([platformId])
+  @@map("allegro_listing_profile")
+}
+
+// What was answered for a category's parameters — the **category → parameter values** register
+// (#488; ADR-0026 §1).
+//
+// The second register, and separate from the first on purpose: this is what makes a *new* key still
+// cheap to publish once its category has been picked by hand, while the first is what makes an old
+// key free. One row **per parameter** rather than one per category holding all of them, so a category
+// that gains a parameter does not invalidate what is known about the others.
+//
+// It stayed **Allegro's** when the first register went platform-generic (#609): Delcampe's categories
+// carry no parameters, so there is nothing here for a second marketplace to share — and that the two
+// registers were separate tables from the start is exactly what made only the shared half shared.
+model AllegroCategoryParameterMemory {
+  id           String @id @default(cuid())
+  collectionId String
+  platformId   String
+
+  // Allegro's category and parameter ids, with the parameter's name as a display snapshot.
+  categoryId    String
+  parameterId   String
+  parameterName String?
+
+  // The value as Allegro takes it in `parameters[]` — `{ valuesIds?, values?, rangeValue? }`. Held as
+  // JSON rather than as columns because the shape is the parameter's type's: a dictionary parameter
+  // answers with ids, a float with a number, a range with two. Splitting that into nullable columns
+  // would be this app deciding it knows Allegro's parameter types, which it has no reason to.
+  value Json
+
+  timesUsed  Int      @default(1)
+  lastUsedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  platform   Platform   @relation("PlatformAllegroCategoryParameterMemory", fields: [platformId], references: [id], onDelete: Cascade)
+
+  @@unique([platformId, categoryId, parameterId])
+  @@index([collectionId])
+  @@index([platformId, categoryId])
+  @@map("allegro_category_parameter_memory")
+}

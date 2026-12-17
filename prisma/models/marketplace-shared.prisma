@@ -1,0 +1,359 @@
+// Module `marketplace-shared` (src/lib/modules.ts, ADR-0092): `Platform`, the platform module table, platform categories, order summaries.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// What was listed for a kind of stamp — the **key → category** register (#488; ADR-0026, generalised
+// across platforms by #609; ADR-0035).
+//
+// A marketplace listing needs a category, and unlike a listing profile it is a property of *this
+// stamp* rather than of the account: a 1935 Polish used definitive and a modern German souvenir sheet
+// belong in different categories on every marketplace there is. Nothing in the offer model says which
+// — but the collection already knows what a stamp is, so the association worth recording is between
+// those four facts and the category that was actually used. Learned, never configured: a row appears
+// only when an offer was **finished being prepared** with one (#494), and a draft teaches nothing.
+//
+// **One table for every platform**, keyed per (collection, `platformId`), which is what it has been
+// since #488 — the Allegro name it carried was the only Allegro thing about it. Delcampe (#609) files
+// its categories quite differently and still asks the same question in the same order, and two copies
+// of the relaxation ladder would drift on the first correction. What did *not* generalise is
+// `AllegroCategoryParameterMemory` below: Delcampe's categories carry no parameters, and keeping the
+// two registers apart (ADR-0026 §1) is exactly what makes only the shared half shared.
+//
+// Every part of the key is nullable, and null means **absent from this key** rather than "no value"
+// (ADR-0026 §2) — an offer whose copies disagree about their year asks a question that is not about a
+// year, exactly as a stamp with no year does. Lookup relaxes in one fixed order (§3): the exact key,
+// then without the year, then without the subtype, then one level up the area tree and again. The
+// condition is never dropped.
+model PlatformCategoryLesson {
+  id           String @id @default(cuid())
+  collectionId String
+  // The platform this row is about, which owns what is known about that marketplace's
+  // taxonomy — the `AllegroListingProfile` ownership, for the same reason (ADR-0026 §5). It is also
+  // what keeps one table honest: a category id means nothing without the marketplace it belongs to,
+  // and every read is filtered by it.
+  platformId   String
+
+  // ── The key ───────────────────────────────────────────────────────────────────────────────
+  // A node of the area tree; lookup walks upwards from the offer's own node and a tier matches this
+  // node **or any of its descendants**, which is what makes a lesson learned on one branch reach a
+  // sibling one.
+  areaId      String?
+  issuedYear  Int?
+  conditionId String?
+  subtypeId   String?
+
+  // ── What was listed ───────────────────────────────────────────────────────────────────────
+  // The marketplace's own category id, with the name and the breadcrumb beside it as **display
+  // snapshots** (the ADR-0025 §3 rule): the id is the truth, and a screen can name a category without
+  // a live call. A category restructured on the marketplace leaves this pointing at nothing — which
+  // on Allegro the publish turns into a refusal, on Delcampe the upload does, and which the settings
+  // panel is where it is deleted.
+  categoryId   String
+  categoryName String?
+  categoryPath String?
+
+  // How well backed this row is (ADR-0026 §4). The count is what breaks a tie between two rows one
+  // relaxed tier both matches, and what lets a suggestion say "used 7 times" rather than quoting a
+  // single publish.
+  timesUsed  Int      @default(1)
+  lastUsedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  collection Collection      @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  platform   Platform        @relation("PlatformCategoryLesson", fields: [platformId], references: [id], onDelete: Cascade)
+  // All three key references cascade: a learned association is derived knowledge about data that has
+  // gone, not something the collector would want left behind pointing at an id that no longer names
+  // anything.
+  area       CollectionArea? @relation(fields: [areaId], references: [id], onDelete: Cascade)
+  condition  StampCondition? @relation(fields: [conditionId], references: [id], onDelete: Cascade)
+  subtype    StampSubtype?   @relation(fields: [subtypeId], references: [id], onDelete: Cascade)
+
+  // One row per key per platform. The key parts are nullable and a null is a *value* of the key here,
+  // so the unique index is created `NULLS NOT DISTINCT` by hand in the migration (ADR-0006) — Prisma
+  // cannot express it, and without it every mixed offer would add a new row instead of bumping one:
+  //     CREATE UNIQUE INDEX "platform_category_lesson_key"
+  //         ON "platform_category_lesson"("platformId", "areaId", "issuedYear", "conditionId", "subtypeId")
+  //         NULLS NOT DISTINCT;
+  @@index([collectionId])
+  @@index([platformId])
+  @@index([areaId])
+  @@index([conditionId])
+  @@index([subtypeId])
+  @@map("platform_category_lesson")
+}
+
+// A marketplace the collection sells or buys on (#1955; ADR-0071) — Allegro, a forum, an auction
+// aggregator. It was a `Contact` carrying a Platform role until #1955, and its id is still the id
+// that contact had, so every reference moved across without a value changing. Two kinds: the five
+// **module platforms** (`platformModule` set — Allegro, Delcampe, Facebook, Colnect, Philasearch),
+// exactly one of each per collection, named after their module and configured on that module's own
+// Settings page; and any number of **generic platforms** the collector adds under Settings →
+// Platforms. The address book holds only people and firms: the seller, buyer or auction house of a
+// record is a `Contact`, and this is where the record happened.
+//
+// The settings columns kept their contact-era names (`platformCurrency`, `platformModule`), so the
+// reads that followed an offer's or a sale's `platform` relation needed no change.
+model Platform {
+  id               String   @id @default(cuid())
+  collectionId     String
+  // Unique within the collection, the module platforms' fixed names included — so no generic
+  // platform can be called Allegro. A module platform's name is its module's and is never renamed.
+  name             String
+  notes            String?
+  // Which module this platform is (#1955): `allegro` | `delcampe` | `facebook` | `colnect` |
+  // `philasearch` (`src/lib/platform-modules.ts`), or null for a generic platform. Unique per
+  // collection, so "which platform is Colnect" has exactly one answer. What the marker switches on
+  // is each module's own business: the listing preconditions for Colnect (#406), the platform a
+  // captured lot lands on for Allegro and Philasearch (#355, #742), the groups for Facebook (#1543).
+  platformModule   String?
+  // Whether the platform is offered in the platform pickers for a **new** record (#1955). Off keeps
+  // every record that already names it as it is — it only leaves the pickers. A module platform
+  // starts off unless the move found a contact for it; a generic one starts on.
+  enabled          Boolean  @default(true)
+  // The market this platform sells on — a country, as its ISO 3166-1 alpha-2 code (#1634;
+  // ADR-0064). A result's market is its auction house's, else its platform's (this). Null is *not
+  // known*, which counts as the collection's `homeMarket`.
+  market           String?
+  // Fixed transaction currency for a platform (#196). Every offer and sale routed to this
+  // platform inherits and locks this currency, guaranteeing offer↔sale consistency. Nullable —
+  // only platforms carry it, and it is required (domain-enforced, not a DB constraint) before the
+  // first offer/sale on the platform. A per-offer/-sale `currency` snapshot preserves history, so
+  // changing this later leaves existing offers/sales untouched.
+  platformCurrency String?
+  // Free-text title template for this platform's listings (#210), e.g. `{catalog} {name} {year}
+  // {condition}`. Tokens resolve over an offer's (or set's) copies to pre-fill the offer name (#209)
+  // and set/lot titles. Nullable — only platforms use it, and a null template falls back to the
+  // built-in default (`DEFAULT_TITLE_TEMPLATE`). See `offer-title-template.ts`.
+  titleTemplate    String?
+  // Templates for the platform's longer generated listing texts: the public description (#266) and
+  // the seller-only private note (#267). Same `{token}` engine as `titleTemplate`, but multi-line and
+  // able to repeat a block per set / copy (`{#set}…{/set}`, `{#copy}…{/copy}`). Nullable, and blank
+  // here means **generate nothing** (there is no built-in default to fall back to) — which is also
+  // how a platform that has no private-note feature at all is configured.
+  descriptionTemplate String?
+  privateNoteTemplate String?
+  // The message a buyer is sent after a sale on this platform (#1815) — what to pay, where, and what
+  // happens next, with `buyer-message-rules.ts`'s placeholders. Null or blank is no message. Not read
+  // on the Facebook platform: there it is `facebook_defaults`' and each group's, under #1661's rule.
+  buyerMessageTemplate String?
+  // What the platform's description field accepts (#319): `plain` | `html` | `markdown`. Marketplaces
+  // disagree — some show plain text with its line breaks, some take raw HTML, some paste rich text —
+  // and the app renders and copies the description accordingly (ADR-0019). **Seeded** onto every
+  // offer created on this platform, like the photo defaults: changing it here never re-interprets a
+  // listing already written. The private note (#267) has no format; it is always plain.
+  descriptionFormat String @default("plain")
+  // Language this platform's generated listing text is written in (#265, #293) — a free ISO 639-1
+  // code (`"pl"`, `"en"`). Nullable; only platforms carry it. Title tokens resolve translated
+  // entity text for this language and fall back to the entity's default-language value when a
+  // translation is missing. These values are one half of the collection's language set — #777
+  // unions them with the albums' `Album.language` — so entity forms only offer per-language inputs
+  // for languages actually in use.
+  titleLanguage    String?
+  // Fallback **starting price** for a new auction on this platform (#362, narrowed in #449), in the
+  // platform's own `platformCurrency` — an auction house one always opens at the same figure should
+  // not have it retyped per listing. It is the **lowest-priority** suggestion: a lot's suggested
+  // price (#190) and the copies' catalog value (#230) both describe the goods and win over it, so it
+  // only fills a figure nothing else could answer. Nullable — no default is the normal case.
+  //
+  // Only meaningful, and only kept, while `defaultListingType` is `auction` (the writers clear it
+  // otherwise). A quick buy has no such figure: its price follows from the goods, which is precisely
+  // what the two suggestions above already answer, so a flat default there only ever said "5" about
+  // stamps nobody had looked at. Not seeded onto anything: read at creation, then owned by the offer.
+  defaultStartingPrice Decimal? @db.Decimal(10, 2)
+  // The floor this platform lists at (#731), in its own `platformCurrency` — "never below 2 zł on
+  // Colnect", the figure a marketplace's own fees make the cheapest listing worth posting. Unlike
+  // `defaultStartingPrice` it is **not** tied to `defaultListingType`: a floor is a floor on whatever
+  // figure the seller states, so it is offered on a quick buy's asking price and on an auction's
+  // starting price alike.
+  //
+  // It is **advisory, and never applied on its own**. Nothing seeds it, nothing clamps to it, and no
+  // gate refuses a price under it: the collector asks it back with one button beside the price, on
+  // the offer's screen. A floor that wrote itself into
+  // offers would be indistinguishable from a considered price the moment it had, and the whole point
+  // of a floor is that it is the price you fall back to, not the one you meant.
+  //
+  // No currency column of its own, for #553's reason: the platform already locks one (#196), and a
+  // second one could only ever disagree with it. Nullable — no floor is the normal case.
+  minimumPrice Decimal? @db.Decimal(10, 2)
+  // How far under a Colnect market price a click on it prices an offer (#2454), in
+  // `platformCurrency`. Read on the Colnect platform only; null is the default step, 0.01. Positive
+  // when set (CHECK `platform_market_price_step_positive`).
+  marketPriceStep Decimal? @db.Decimal(10, 2)
+  // Price review of live listings (#3046, the owner 2026-12-12), read on the Colnect platform only.
+  // `priceReviewDays`: how long after its price was last set or reviewed a live offer is due for a
+  // re-check against the market and its strategy; null is review off, so nothing is ever due.
+  // `priceReviewThresholdPct`: how far (in %) a re-priced figure must move from the stated one to be
+  // worth an update on the marketplace — relative, never an amount; null counts every move. A move
+  // into or out of first place is significant whatever this says. CHECKs
+  // `platform_price_review_days_positive` and `platform_price_review_threshold_range` (0–100).
+  priceReviewDays         Int?
+  priceReviewThresholdPct Decimal? @db.Decimal(5, 2)
+  // How a new offer on this platform is sold by default (#449): `fixed` | `auction`. Read at
+  // creation exactly as `defaultOfferPrice` is and then owned by the offer, which is what makes a
+  // platform one only ever auctions on cost nothing per listing. Nullable — null is "no preference",
+  // which reads as `fixed`, and is deliberately distinct from a stored `fixed`: a platform that has
+  // never been asked the question and one told "quick buy" behave identically today, so nothing
+  // needs writing to leave it alone.
+  defaultListingType String?
+  // ── Offer photos (#308) ────────────────────────────────────────────────────────────────────
+  // Hard technical limits on what this platform physically accepts. All optional (null = no limit),
+  // and **not** seeded onto offers: they describe the platform, so the renderer reads them live
+  // (#310). They say nothing about how many stamps go on one collage — that is the collage
+  // template's job (#307).
+  maxPhotos        Int?
+  // Longest edge of an uploaded image, in pixels.
+  maxPhotoEdge     Int?
+  // Maximum file size per image, in mebibytes — the unit platforms actually quote, never bytes.
+  maxPhotoFileSizeMib Int?
+  // ── Listing text limits (#403) ─────────────────────────────────────────────────────────────
+  // The same kind of fact as the photo limits above: what this platform's own form physically
+  // accepts. Colnect caps both of its listing texts at 100 characters (#402), and a cap discovered
+  // in that form — after the text was written and the offer marked Ready — is discovered too late.
+  // Counted in UTF-16 code units, the unit an HTML `maxlength` enforces. Both optional (null = no
+  // limit, the normal case) and, like the photo limits, **not** seeded onto offers: they describe
+  // the platform, so every surface reads them live. Two columns rather than one because platforms
+  // cap the two texts independently — Colnect using one number for both is not a reason to fuse
+  // them. Nothing is ever truncated against them; the app reports, it does not cut.
+  // Delcampe caps a listing title and the cap is not published anywhere this app can read (#610),
+  // which is why it is a field rather than a constant: an upload refused for a title 4 characters
+  // over is discovered after the file was built, and a guess compiled into the exporter is one
+  // nobody could correct. Blank on every platform until somebody types the number they were told.
+  maxTitleLength       Int?
+  maxDescriptionLength Int?
+  maxPrivateNoteLength Int?
+  // Defaults **seeded** onto every offer created on this platform, exactly as the listing-text
+  // templates seed the offer's texts: which scan sides to include (`front` | `back` | `both` |
+  // `paired`, #694 — the default collage template's pairing upgrades `both` to `paired`) and
+  // the two per-tile label templates (#312). Changing any of them here never touches an offer
+  // already prepared — a buyer referring to a label on an uploaded image must keep getting that
+  // label. A tile's strip carries two independent annotations, drawn flush left and flush right;
+  // either may be null, and a lone one is centred.
+  photoSides       String  @default("front")
+  // Seeded default for #521's single-first grouping. On, like the offer column it seeds: the
+  // platform's photo limit is exactly the fact the rule reads, so the platform is where a collector
+  // who always wants collages says so once.
+  photoPreferSingles Boolean @default(true)
+  // Whether offers on this platform need symbols covered on their photos (#1665) — on for Facebook,
+  // whose rules punish a swastika or a portrait of Hitler on German Reich material. **Read live**,
+  // like the limits above, and overridable per offer (`Offer.coverSymbols`). `coverStyle` is the
+  // style a newly drawn cover starts as (`pixelate` | `blur` | `bar`); each cover keeps its own.
+  // `coverColor` is the colour the first bar starts in (#1702), lowercase `#rrggbb`; after that a new
+  // bar starts in the colour last used, remembered by the browser.
+  coverSymbols Boolean @default(false)
+  coverStyle   String  @default("pixelate")
+  coverColor   String  @default("#000000")
+  tileLabelLeftTemplate String?
+  tileLabelRightTemplate String?
+  // Which collage template (#307) a new offer on this platform copies its render numbers from.
+  // Null — or a template later deleted — leaves the offer without collage numbers until one is
+  // picked on the offer itself.
+  defaultCollageTemplateId String?
+  // Seeded onto a new offer's `photoGroupByChecklist` (#1673), with the template its group photos
+  // copy their numbers from — null, or a template since deleted, leaves the groups on the template
+  // above. Off by default, so nothing changes until the collector turns it on.
+  photoGroupByChecklist Boolean @default(false)
+  defaultGroupCollageTemplateId String?
+  // The Allegro listing profile (#486) every listing on this platform is published with unless the
+  // offer names another. Null on a platform that is not Allegro — which is most of them — and on an
+  // Allegro platform whose profiles have not been set up yet, which is what #477 refuses to publish
+  // from. `onDelete: SetNull`: deleting the default profile leaves the platform without one rather
+  // than blocking the delete, and "no default" is a state the settings tab states plainly.
+  defaultAllegroListingProfileId String?
+  // The Delcampe listing profile every upload row from this platform is written with unless the
+  // offer names another (#608). The column above's shape and its `SetNull`, on a marketplace that
+  // needs a great deal more of it: an Easy Uploader row carries a shipping model, renewal counters
+  // and five promotion flags, none of which is a fact about a stamp. Null on every platform that is
+  // not Delcampe, and on a Delcampe platform whose first profile has not been written yet.
+  defaultDelcampeListingProfileId String?
+  // After how many days an **active quick buy** here needs posting again to be seen (#1718): a
+  // Facebook post a few days old reaches nobody, and a Delcampe listing sinks; an Allegro listing
+  // does not. Null is never — the ordinary state, and every platform's before the column existed.
+  // Facebook's own is `FacebookDefaults.refreshQuickBuysAfterDays`, which its groups follow; this
+  // column is not read for the Facebook platform.
+  refreshQuickBuysAfterDays Int?
+  // How long a new buyer link (#699) for a sale on this platform runs by default, in hours (#2893;
+  // the owner, 2026-12-08: per platform, not per collection). The *Ask the buyer* dialog prefills
+  // *Expires* with now + this, rounded up to a full hour, and the seller can still change it. **Read
+  // live**, never seeded: a link keeps the instant it was saved with. Null is no default — the link
+  // starts with no expiry, as before. Positive when set (CHECK `platform_buyer_link_expiry_positive`),
+  // Facebook's platform included.
+  buyerLinkExpiryHours Int?
+  // ── Free extras (#2409) ────────────────────────────────────────────────────────────────────
+  // When this platform's sales are due free extras and how generous they are: the free-extras
+  // action on a sale (#2408) opens from them. All optional (null = not stated; none set = the action
+  // opens empty) and each positive when set (CHECK `platform_free_extras_positive`). **Read live**,
+  // never seeded: they prefill the dialog, which the collector can still change for the sale.
+  //
+  // The two amounts are in `platformCurrency`, or the collection's base where the platform has none,
+  // converted into the sale's currency where the two differ. Below the minimum order the sale shows
+  // that no free extra is due — a hint, not a block. The budget is the percentage of the order,
+  // capped at the maximum; with the maximum alone, the maximum is the budget.
+  freeExtrasMinimumOrder  Decimal? @db.Decimal(10, 2)
+  freeExtrasBudgetPercent Decimal? @db.Decimal(5, 2)
+  freeExtrasMaximumBudget Decimal? @db.Decimal(10, 2)
+  createdAt        DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  defaultCollageTemplate CollageTemplate? @relation("PlatformDefaultCollage", fields: [defaultCollageTemplateId], references: [id], onDelete: SetNull)
+  defaultGroupCollageTemplate CollageTemplate? @relation("PlatformDefaultGroupCollage", fields: [defaultGroupCollageTemplateId], references: [id], onDelete: SetNull)
+  // Purchases routed through this platform (e.g. Allegro). `onDelete: Restrict` from
+  // `Purchase.platformId`: a platform something names cannot be deleted (ADR-0008 §4, ADR-0009).
+  platformPurchases Purchase[] @relation("PurchasePlatform")
+  // Sales module (ADR-0012): offers listed on this platform, and sales transacted through it. Both
+  // FKs are `onDelete: Restrict` (the same detach-before-delete guard as purchases).
+  offers            Offer[]    @relation("OfferPlatform")
+  salesPlatform     Sale[]     @relation("SalePlatform")
+  // The shipping options this platform's buyers can choose from (#468, #1909), at their buyer
+  // prices — owned by the platform, so they go when the platform does.
+  shippingOptions   ShippingOption[] @relation("PlatformShippingOption")
+  // The Allegro listing profiles owned by this platform (#486), and the one of them it publishes
+  // with by default. Two relations to the same model, the second being a single reference back —
+  // the `defaultCollageTemplateId` shape (#308), for the same reason: a default is one row of the
+  // list, not a flag on every row that something has to keep exclusive.
+  allegroListingProfiles AllegroListingProfile[] @relation("PlatformAllegroListingProfile")
+  platformCategoryLessons PlatformCategoryLesson[] @relation("PlatformCategoryLesson")
+  allegroCategoryParameterMemories AllegroCategoryParameterMemory[] @relation("PlatformAllegroCategoryParameterMemory")
+  defaultAllegroListingProfile AllegroListingProfile? @relation("PlatformDefaultAllegroListingProfile", fields: [defaultAllegroListingProfileId], references: [id], onDelete: SetNull)
+  // The same pair for Delcampe (#608; ADR-0034).
+  delcampeListingProfiles DelcampeListingProfile[] @relation("PlatformDelcampeListingProfile")
+  defaultDelcampeListingProfile DelcampeListingProfile? @relation("PlatformDefaultDelcampeListingProfile", fields: [defaultDelcampeListingProfileId], references: [id], onDelete: SetNull)
+  // The groups this platform auctions in, when it is Facebook (#1543; ADR-0061). They go with it.
+  facebookGroups FacebookGroup[] @relation("PlatformFacebookGroup")
+  facebookDefaults FacebookDefaults? @relation("PlatformFacebookDefaults")
+  // Auction settlements routed through this platform (ADR-0021), `onDelete: Restrict`.
+  auctionSalesPlatform AuctionSale[] @relation("AuctionSalePlatform")
+  // Realised prices recorded on this platform (#1633).
+  priceObservationsPlatform PriceObservation[] @relation("PriceObservationPlatform")
+  // Copies deliberately never listed on this platform (#506). Cascades on delete — a preference
+  // about a platform that no longer exists is not a record worth keeping.
+  itemExclusions       ItemPlatformExclusion[] @relation("PlatformItemExclusion")
+  // The sellers last tracked on this platform (`Contact.defaultAuctionPlatformId`).
+  defaultAuctionPlatformFor Contact[] @relation("ContactAuctionPlatform")
+  // The message a proposal's buyer is sent, one text per language (#2288, per language since #2603) —
+  // see `PlatformProposalMessage`. Direct's only.
+  proposalMessages PlatformProposalMessage[]
+
+  @@unique([collectionId, name])
+  @@unique([collectionId, platformModule])
+  @@index([collectionId])
+  @@index([defaultCollageTemplateId])
+  @@index([defaultGroupCollageTemplateId])
+  @@index([defaultAllegroListingProfileId])
+  @@index([defaultDelcampeListingProfileId])
+  @@map("platform")
+}
+
+// The message a proposal's buyer is sent with its lots and prices (#2288), **one text per language**
+// (#2603), with `proposal-message-rules.ts`'s placeholders — as a post's text comes from its group's
+// template. Kept on the Direct platform only, the one a proposal's lots are on. A proposal reads the
+// row for its own language and no other: a language with no row has no message, and nothing is filled
+// in from another language (#1692). `language` is a normalised ISO 639-1 code.
+model PlatformProposalMessage {
+  platformId String
+  language   String
+  template   String
+
+  platform Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+
+  @@id([platformId, language])
+  @@map("platform_proposal_message")
+}

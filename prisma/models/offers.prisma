@@ -1,0 +1,1045 @@
+// Module `offers` (src/lib/modules.ts, ADR-0092): offers, offer lots, listing texts and kit, pricing strategies, offer photos, collage.
+// A table lives in the file of the module that mainly writes it; enums sit beside their main user (#3305).
+
+// A named, reusable collage render preset (#307). How many stamps fit sensibly on one collage is a
+// property of **stamp size**, not of the platform or the offer — many small definitives fit where
+// few large commemoratives do — so the numbers live in templates the collector maintains once,
+// rather than being set by hand on every offer.
+//
+// Two things to keep in mind:
+//
+//  - **Capacity, not frame.** `rows` × `columns` is a maximum. A set of 4 copies under a 5×4
+//    template produces a one-row collage sized to its contents, not a padded 5×4 canvas (#310).
+//  - **Two ways to read that maximum** (#413). In `fixed` mode `columns` is also the shape: rows are
+//    filled to that width and the last one is short. In `auto` mode the two numbers are bounds only,
+//    and the renderer picks the width from the tiles actually on the image — so one template stops
+//    needing a hand-adjustment every time an offer holds a different number of stamps.
+//  - **Seeded, not referenced.** A template is chosen on an offer and its values are *copied* onto
+//    the offer (#308), exactly as `Contact.descriptionTemplate` seeds `Offer.description`. Editing
+//    a template therefore never retroactively changes offers that were already prepared, and no
+//    *offer* points back here. The only references are the platform's defaults —
+//    `Contact.defaultCollageTemplateId` (#308) and `defaultGroupCollageTemplateId` (#1673), which
+//    templates a new offer on that platform seeds from — and both are `onDelete: SetNull`, so a
+//    template stays freely deletable.
+//
+// Templates carry no platform limits (max photos / edge / file size); those live on `Platform` and
+// are read live at render time (#308, #310).
+model CollageTemplate {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+  // Capacity of the collage. Both ≥ 1; a 1×1 template is the single-stamp case, which is the same
+  // rendering path as any other collage. In `auto` mode they are read as *max* rows and *max*
+  // columns — the product is still the capacity, so the grouping rules (#309) are unchanged.
+  rows         Int
+  columns      Int
+  // `fixed` | `auto` (#413). Fixed lays every row out at `columns`; auto solves the width per image
+  // from its tile count, staying inside both bounds. Defaults to fixed, which is what every template
+  // written before this existed does.
+  gridMode     String @default("fixed")
+  // `landscape` | `portrait` | `square` (#1699): the canvas shape the `auto` grid aims at — 4:3–16:9,
+  // 3:4–9:16 or 5:4–4:5, every shape inside the band equally good. Read only under `auto`; a fixed
+  // grid has no target. Defaults to landscape, the rule every template written before this follows.
+  gridShape    String @default("landscape")
+  // Spacing between tiles — one value used both between columns and between rows — as a **percent
+  // of the stamp height**, resolved by the renderer against the median tile of the collage it is
+  // laying out (#310, #312). Not pixels: a pixel number cannot be chosen without knowing the scan
+  // DPI and how far the platform's limits will shrink the finished image, and neither is known when
+  // the template is written.
+  gapPercent   Int
+  // Canvas colour behind the tiles, `#rrggbb`. Also what the label strip is drawn on. Defaults to
+  // black (#381): a scan's own pale margins dissolve into a white canvas, so the tiles lose their
+  // outlines, and the label ink follows the background's luminance either way. Existing templates
+  // keep the colour they were written with — only the default moved.
+  background   String @default("#000000")
+  // Height of the label strip drawn below each tile (#312) — and so the size of its caption — as a
+  // percent of the **finished image's longest edge**, not of the stamp (#337): every image of a
+  // listing is scaled to the same platform limit before upload, so only a share of the image renders
+  // at one size across a collage, a lone scan and a wide detail crop. Fractional, because the usable
+  // band is a couple of percent wide and whole numbers cannot land inside it. 0 = no strip.
+  labelPercent Float @default(0)
+  // Whether one cell holds a stamp's **two scans side by side** rather than a single scan (#694).
+  // The template is the reusable *look*, so it is where the arrangement is written; what an offer
+  // does with it is a fourth value of `Offer.photoSides`, because pairing is only meaningful when
+  // both sides are being photographed. Seeding therefore *upgrades* rather than overrides: a
+  // platform on `both` starts its offers on `paired`, and one on `front` or `back` is untouched —
+  // the platform says which sides, the template says how the two are arranged. Defaults to false,
+  // which is what every template written before this renders as.
+  pairSides    Boolean @default(false)
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  // Platforms that seed new offers from this template (#308). `onDelete: SetNull` on that FK — a
+  // template deleted while a platform points at it simply leaves the platform without a default.
+  defaultForPlatforms Platform[] @relation("PlatformDefaultCollage")
+  // Platforms whose checklist-group photos (#1673) seed from this template, on the same terms.
+  defaultGroupForPlatforms Platform[] @relation("PlatformDefaultGroupCollage")
+
+  @@index([collectionId])
+  @@map("collage_template")
+}
+
+/// A saved set of bulk-lot builder criteria (#773) — *how* a lot of this kind is picked, named so it
+/// need not be retyped. The builder (#760) carries eleven controls, and stating them is most of the
+/// work of building a lot; a collector who builds the same kind of lot repeatedly retypes all eleven
+/// and mistypes some.
+///
+/// **The area is deliberately absent**, and so is the area's subtree scope. The area is precisely
+/// what varies between two lots of one kind — one recipe is meant to be run over Germany and then
+/// over Poland — so carrying it would need one preset per area. **The platform is kept** (#1688), with
+/// the listing type and the Facebook group that depend on it: a kind of lot is listed on one
+/// platform, so leaving it out meant choosing it by hand on every load. The seed, the pins and the
+/// rejections are not criteria but one lot's own closing-in, and a preset holding them would propose
+/// the same hundred copies for ever. The vocabulary is `LotRecipe` in `lot-builder-criteria.ts`, and
+/// these columns are that type spelled out.
+///
+/// Read **live** and never copied onto anything, like {@link RefCardTemplate} and unlike
+/// {@link CollageTemplate}'s seeding: what a preset produces is a query string, and the offer that
+/// query string commits records its own copies. So there is no in-use check and no snapshot — an
+/// edited preset simply builds the next lot differently, which is what editing it means.
+model LotBuilderPreset {
+  id           String @id @default(cuid())
+  collectionId String
+  name         String
+
+  // Inclusive bounds on the stamp's issued year. Either alone; a stamp with no year is outside
+  // every span.
+  yearFrom Int?
+  yearTo   Int?
+
+  // Allowed conditions and physical formats — an OR each, **empty meaning every one of them**,
+  // which is why they are plain id arrays rather than join tables: the criteria they restore are a
+  // list of ids in a query string, nothing in the builder joins on them, and a join table would
+  // turn "no opinion" into a row count. `"single"` is a value like any other in `formatIds` and
+  // matches the copies with no format (ADR-0020). Ids of rows since deleted are dropped where the
+  // criteria are read, exactly as a stale link's are.
+  conditionIds String[]
+  formatIds    String[]
+  // The stamp's issue format (#2440), the same kind of list; `"stamp"` matches the ordinary stamps.
+  issueFormatIds String[] @default([])
+
+  // The per-copy catalogue-value ceiling. Decimal rather than Int: a ceiling of 2.50 is an ordinary
+  // thing to want, and the criterion is compared against a computed catalogue value.
+  maxCatalogValue Decimal? @db.Decimal(12, 2)
+
+  // The two targets, each a range with both bounds optional and either standing alone (#758). An
+  // axis with neither bound is "no opinion" and stays null on both sides.
+  countMin Int?
+  countMax Int?
+  valueMin Decimal? @db.Decimal(12, 2)
+  valueMax Decimal? @db.Decimal(12, 2)
+
+  // `preferComplete` | `preferSingles` | `neutral`, and `preferDuplicates` | `neutral` (#758).
+  // Stored as the words the criteria use, defaulting to the neutral of each — a preset written
+  // before either existed says nothing about it, which is what neutral means.
+  series     String @default("neutral")
+  duplicates String @default("neutral")
+
+  // How many copies of one stamp — rolled up through variants — the lot may hold. Null = no cap.
+  maxPerStamp Int?
+
+  // The listing title and description this kind of lot is worded with, as **templates** (#774) in
+  // the same `{token}` engine a platform's are. Part of the recipe because how a kind of lot is
+  // *worded* repeats exactly as much as how it is picked — "{area} {year}, {count} stamps" is as
+  // reusable as "about a hundred, used, deepest piles first". Null leaves the platform's own.
+  nameTemplate        String?
+  descriptionTemplate String?
+
+  // The platform the lot is listed on, how it is sold there — `auction` | `fixed`, the offer's own
+  // `listingType` vocabulary — and on Facebook the group it is offered in (#1688). Null on a preset
+  // saved before them, which then leaves the platform on screen as it is. **Plain ids with no
+  // relation**, like `conditionIds`: a platform deleted or a group archived since must be *reported*
+  // when the preset is loaded, and a `SetNull` would make it indistinguishable from a preset that
+  // never had one.
+  platformId      String?
+  listingType     String?
+  facebookGroupId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  // Unique per collection: the select names a preset by its name, and two rows called "Germany job
+  // lots" would make which one you applied depend on which the database handed back first.
+  @@unique([collectionId, name])
+  @@index([collectionId])
+  @@map("lot_builder_preset")
+}
+
+// A listing on one platform (ADR-0013, supersedes ADR-0012 §1–§2). The offer **owns its
+// composition** directly (mirroring `Purchase ⊃ PurchaseLot ⊃ Item`): it holds N `OfferSet`s,
+// each an atomic sellable unit. `platformId` is a `Platform` (#1955). Price +
+// currency are per-offer (platforms price independently). Lifecycle `state`: preparing | ready |
+// active | paused | sold | withdrawn — a new offer starts `preparing` (composed but not yet
+// published), is marked `ready` once assembled, then activated by hand (#188, #246). Nothing is
+// shared between offers — the same copy listed elsewhere is a
+// separate offer with its own sets. The derived "needs action" overlay (an active offer holding a
+// set whose copy has already sold) is computed, never stored.
+model Offer {
+  id           String   @id @default(cuid())
+  collectionId String
+  // Short per-collection listing number (#416), the offer-side counterpart of `Item.itemNo` (#268):
+  // assigned on creation from `Collection.nextOfferNo`, never editable and never reused. It exists
+  // because an offer's address has to fit somewhere tiny — Colnect's private note allows 100
+  // characters (#402), which a cuid-based URL nearly fills on its own — and because a short number
+  // is what one quotes about a listing at all.
+  offerNo      Int
+  platformId   String
+  // The listing's own title (#209), independent of the derived set/copy label. Generated at
+  // creation from the platform's title template (#210) over the seeded copies, then freely edited
+  // or regenerated by hand. Null when never generated (no seed copies) — the UI falls back to the
+  // label derived from the offer's sets.
+  name         String?
+  // The listing's long description (#266) and the seller-only private note some platforms allow on a
+  // listing (#267). Both follow `name`: generated at creation from the platform's own template
+  // (`Contact.descriptionTemplate` / `privateNoteTemplate`) over the seeded copies, then freely
+  // edited or regenerated per field. Null when never generated — a platform with no template for a
+  // field simply produces none, and the field stays manually editable.
+  description  String?
+  privateNote  String?
+  // How `description` is written (#319): `plain` | `html` | `markdown`. Seeded from the platform at
+  // creation and editable here, on the same reasoning as the photo configuration below — the text was
+  // written for one platform's field, so re-pointing an existing listing at another interpretation
+  // because a setting changed elsewhere is never what was meant. Drives how the description renders on
+  // screen and what the copy action puts on the clipboard (ADR-0019). `privateNote` has no format.
+  descriptionFormat String @default("plain")
+  // Which of the three generated texts the collector has **written themselves** (#380). A generated
+  // text follows the offer's composition: adding or removing a set re-renders it from the platform's
+  // template, so a listing's wording never falls behind what it lists. That is only safe while the
+  // text is still the template's — hence one flag per field, set the moment the field is edited in
+  // place and cleared by its ↻ Regenerate, which is how a field is handed back to the template.
+  //
+  // Deliberately three flags rather than one: the fields are edited, regenerated and copied one at a
+  // time, and a hand-written description is no reason to freeze the title beside it.
+  nameEdited        Boolean @default(false)
+  descriptionEdited Boolean @default(false)
+  privateNoteEdited Boolean @default(false)
+  // **This listing's own template**, preferred over the platform's wherever the platform's is read
+  // (#774). Null everywhere it has never been set, which is exactly what "use the platform's"
+  // already meant, so every offer written before this is unchanged.
+  //
+  // It exists for the bulk lot (#773). A lot's texts used to be rendered once and frozen with
+  // `nameEdited` — because regenerating them from the *platform's* template over a hundred unrelated
+  // stamps emits a dozen catalogue ranges, past most platforms' limit, and an over-long text blocks
+  // `preparing → ready` (#636). The cost was that the wording then stopped following the offer:
+  // strike a copy that sold elsewhere and the title still claimed a hundred. With its own template
+  // on the offer, a lot commits with the `*Edited` flags **false** and follows its composition like
+  // any other listing — safely, because the lot's template is short by construction
+  // (`{count} stamps from {area}`) rather than an enumeration.
+  //
+  // No `privateNoteTemplate` companion: a lot has nothing to say in a seller-only note that the
+  // platform's own template does not already say, and a column nothing writes is a column to keep in
+  // step for nothing.
+  nameTemplate        String?
+  descriptionTemplate String?
+  // Listing URL on the platform.
+  url          String?
+  // How the listing is sold (#449): `fixed` — a quick-buy at a stated asking price — or `auction`,
+  // where the figure moves with the bidding. It is a fact about *this* listing rather than about the
+  // platform: a marketplace that offers both (Allegro, Delcampe) carries offers of either kind.
+  listingType  String   @default("fixed")
+  // The figure the listing is *currently* at, in `currency` (the offer's own transaction currency):
+  // the asking price of a fixed-price listing, the standing bid of an auction. One column for both
+  // readings on purpose (#449) — it is what the lists show, what converts to base (#208), what the
+  // suggested price (#190) is judged against and what the sale is priced from, and all of those want
+  // the live number, not the historical one.
+  //
+  // On an auction it is an *observation*, so a listing nobody has bid on carries `0` and reads as
+  // "no bids yet": the opening figure is never copied into it, since that would record a bid that
+  // never happened. What such an auction is required to have is `startingPrice`, not this.
+  price        Decimal  @db.Decimal(10, 2)
+  // What an `auction` listing opened at (#449) — the figure the *seller states*, and so the one an
+  // auction must carry to go `ready`/`active`, in place of the asking price a quick buy needs.
+  // Nothing is calculated from it: every figure in the app is about what the lot is at now. Null on
+  // a fixed-price listing, and on an auction still being assembled.
+  startingPrice Decimal? @db.Decimal(10, 2)
+  // When an `auction` listing closes (#490) — the counterpart of `AuctionLot.endsAt` on the selling
+  // side, and the date the "ended, and somebody bid" flag is read against. Null on a fixed-price
+  // listing, which never ends of its own accord, and on any auction whose closing time is not known.
+  //
+  // Optional and **not** a gate on going ready/active, unlike `startingPrice`: a listing published
+  // before this field existed has none, and the field's job is to raise a flag rather than to hold a
+  // listing back. What fills it in on a connected platform is the sync (#481), from the same sweep
+  // that reads the bidding — which is what makes Allegro's automatic relist of an unsold auction
+  // safe here: a republished listing arrives with a new closing time, and the flag moves with it.
+  endsAt         DateTime?
+  // When `price` was last confirmed against the live listing (#449), the auction lot's
+  // `currentBid`/`checkedAt` pattern (#351): what a stored figure is worth depends on when it was
+  // last looked at. Stamped by the in-place price edit, and by the sync of a **connected selling
+  // platform** (#481, ADR-0021 §8 as amended) — on a marketplace this instance holds a grant for,
+  // its own feed is fresher than anything typed here. Null on a price never checked — which is every
+  // fixed-price listing, where the seller sets the number and nothing moves it, and every auction
+  // nobody has bid on, which has had nothing to observe yet.
+  priceCheckedAt DateTime?
+  // The unacknowledged **notice** that the app set `inActiveBidding` itself (#481): stamped by the
+  // sync at the moment it flags an auction, cleared when the collector has seen it — opening the
+  // offer is that acknowledgement — and cleared again if they clear the flag by hand.
+  //
+  // A notice rather than a "when was it flagged" date, because the question the notification centre
+  // asks is "is there anything here you have not seen yet", not "how long has this been bid on". A
+  // date would have to be paired with a window, and a window is a guess about how long a hundred
+  // live auctions should keep shouting; this simply stops when it has been read. Null on everything
+  // flagged by hand, which is not news to the person who did it.
+  biddingNoticeAt DateTime?
+  // How many bidders the connected platform reported on this auction, as of `priceCheckedAt` (#481).
+  // Written **only** by a platform sync and never editable by hand, which is what makes its presence
+  // the provenance of the figure beside it: a bid this app observed, rather than one typed in.
+  // Null on a fixed-price listing and on any auction no sync has read; `0` is an auction the sync has
+  // looked at and found unbid, which is a different thing from never having looked.
+  bidderCount    Int?
+  currency     String
+  state        String   @default("preparing")
+  // The date the listing went live on the platform (#257), captured at offer creation and remembered
+  // across creations. Distinct from `createdAt` (when the record was made); null when not recorded.
+  listingDate  DateTime? @db.Date
+  // When the listing was last **posted again** (#1718) — *Repost* stamps it with the new link. The
+  // listing date above stays the first listing, which time-to-sale figures read; the days an active
+  // quick buy has been up for its platform's refresh threshold run from the later of the two. Null on
+  // every offer never reposted.
+  lastPostedAt DateTime?
+  // The listing on the platform no longer says what this record says (#542): stamped the moment an
+  // offer that is **up** — `active` or `paused`, both of which are listings a buyer can see — has its
+  // composition, its stated price or one of its texts changed, and cleared the moment the live entry
+  // is brought back into step. That is the collector's whole question after #513's "add it to the
+  // offer that already exists": which of my live listings did I change, and therefore have to go and
+  // re-post?
+  //
+  // A **timestamp of the change, not a snapshot of what was posted**. #462 declined to store what
+  // went out, and that reasoning still holds — an update reloads every field precisely so that no
+  // second copy of the offer has to be kept honest — but it concluded there could be no drift signal
+  // at all, and that was the wrong conclusion: "something changed here since it went up" needs only
+  // to know *that* it changed, which is one column and can never disagree with the offer itself.
+  //
+  // Null is "as far as this record knows, the live listing matches" — which is every offer that has
+  // never been touched since it went up, every offer that is not up at all, and every offer whose
+  // update has been pushed. It is cleared only by the acts that genuinely put the current content in
+  // front of buyers: a first publication (`ready → active`), a listing URL captured by the Assistant,
+  // an Assistant **update** that saved (#462), or the collector saying so by hand. Pausing and
+  // **resuming** leave it exactly where it was — a resume puts the same live entry back up, which is
+  // no more a re-post than the pause was.
+  //
+  // It dates the **first** change since the listing was last in step, not the latest, so the flag
+  // reads as "diverging since…" — the number a collector triages by is how long the live listing has
+  // been wrong, and a field retyped this morning would otherwise hide a set added a fortnight ago.
+  //
+  // Two changes are deliberately **outside** it. An auction's *current* price is an observation of
+  // the bidding rather than a change to the listing, so recording a bid — by hand or by the sync
+  // (#481) — raises nothing; its **starting** price is the seller's own statement and does. And the
+  // generated photos have their own out-of-date signal (#311), which says the same thing about the
+  // images and says it where the images are.
+  listingContentChangedAt DateTime?
+  // The listing is **still up on its own platform** although the offer has sold here (#2343): its
+  // last set went into a sale on another platform (a Colnect listing bought by a Facebook buyer), so
+  // nothing on its platform ended it. Stamped when that sale sells the offer out; null for every
+  // other sale. Read only with `state = sold` — an offer the sale is taken back from is open again
+  // and its listing nothing to close. Cleared when the collector says the listing is closed.
+  listingToCloseAt DateTime?
+  // When this listing was **closed** (#512) — stamped the moment the offer entered `sold` or
+  // `withdrawn`, cleared if it ever leaves one (deleting the sale that sold it reverts it to
+  // `active`). Null on every offer that is still open.
+  //
+  // It exists for one reader: the sweep that purges a closed offer's generated images once the
+  // grace period is up. `state` alone cannot answer "how long has this been over", and the offer's
+  // own `updatedAt` would be reset by anything at all — a note edited on a sold listing is not the
+  // listing closing again.
+  closedAt     DateTime?
+  // When the offer entered the state it is in (#1811) — what the Dashboard's *Offers to handle*
+  // ages a Ready or Pending offer by. Stamped by every write that changes `state` (`setOfferState`,
+  // the repost to Pending, the sale flow's sold ↔ active, the series withdrawal) and by the column
+  // default on a create. Offers older than the column carry an estimate: their listing or closing
+  // date where one fits the state, their creation otherwise.
+  stateChangedAt DateTime @default(now())
+  // *Mark ready* pressed on a Preparing offer whose only blocker was its listing photos (#1893):
+  // the generation was queued, and the offer turns Ready by itself once the run succeeds. Set only
+  // while it waits; the worker clears it when the run ends, either way, and any change of state
+  // clears it too. The offer never turns Ready on it unless the whole gate passes then.
+  readyAfterPhotosAt DateTime?
+  // Why the last such wait did not end in Ready — the run failed, or another blocker stood in the
+  // way once the photos were done (#1893). Shown on the offer until it is marked ready again or
+  // leaves Preparing.
+  readyAfterPhotosRefusal String?
+  createdAt    DateTime @default(now())
+  // "In active bidding" (#215): an auction-platform offer that has received a bid, committing the
+  // collector before the sale is actually recorded. Independent axis from `state`/`sold` — freely
+  // revertible if the auction doesn't close. Setting it flags every other active offer holding the
+  // same copies as needing action, same as an actual sale collision (ADR-0013 §4).
+  //
+  // Set by hand, and **automatically** by the sync of a connected selling platform the moment that
+  // platform reports a bidder (#481). Never cleared automatically, on any signal: having pulled the
+  // copies from every other marketplace on this flag, a silent un-commit in the background is worse
+  // than a row to look at, so clearing stays the collector's own act exactly as #215 specifies.
+  inActiveBidding Boolean @default(false)
+  // ── Photo configuration (#308) ─────────────────────────────────────────────────────────────
+  // What *this listing's* photos should look like, seeded at creation from the platform's defaults
+  // and its default collage template (#307), then freely editable. Stored on the offer rather than
+  // read from the platform so that changing a platform setting never silently alters offers already
+  // prepared or listed — most of all the label template, since a buyer referring to a label on an
+  // uploaded image must keep getting the same label after a regeneration (#315). Editing any of
+  // these marks the generated photo plan out of date (#311).
+  //
+  // Scan sides to include: `front` | `back` | `both` | `paired`. The last two both photograph the
+  // whole stamp and differ only in the arrangement (#694): `both` renders a collage of fronts and a
+  // separate one of backs, `paired` renders one collage whose every cell holds a copy's front and
+  // back side by side. Seeded from the platform's own sides, upgraded to `paired` when the collage
+  // template it seeds from says so.
+  photoSides   String  @default("front")
+  // Whether a single-copy set is photographed **on its own while the platform's limit has room**
+  // (#521). A collage exists to fit more stamps than the listing has slots for, so it is a
+  // compromise, not a goal: with five slots and three one-stamp sets, three photos show the stamps
+  // better than one collage of three. The planner therefore spends the platform's `maxPhotos`
+  // budget on singles first and collages only the tail that does not fit. Off restores #309's
+  // original rule — every run of single-copy sets chunked into collages regardless of the limit —
+  // for a listing where the collector wants the grouped look. Multi-copy sets are unaffected either
+  // way: a set is one collage because it is one thing being sold.
+  photoPreferSingles Boolean @default(true)
+  // Per-tile label templates (#312), left and right annotation; null when the platform had none
+  // configured. Both resolve per copy, share one strip and one font size.
+  photoLabelLeftTemplate String?
+  photoLabelRightTemplate String?
+  // The collage numbers copied from the chosen template (#307). All null together when the platform
+  // had no default template and none has been picked on the offer yet — there is no collage to
+  // render until they are set. Units follow the template: percent of the stamp height for
+  // `collageGapPercent`, percent of the finished image's longest edge for `collageLabelPercent`
+  // (#337, fractional), `#rrggbb` for `collageBackground`.
+  // How the two numbers above are read (#413): `fixed` lays every row out at `collageColumns`,
+  // `auto` treats them as bounds and solves each image's width from its own tile count. Null is
+  // `fixed` — both for an offer with no collage numbers at all and for every offer prepared before
+  // the mode existed, which is why it is not part of the all-or-nothing group below.
+  collageGridMode String?
+  // The shape the `auto` grid aims at (#1699), copied from the template with the rest. Null is
+  // `landscape` — every offer prepared before the setting existed — and, like the mode, it sits
+  // outside the all-or-nothing group.
+  collageGridShape String?
+  collageRows  Int?
+  collageColumns Int?
+  collageGapPercent Int?
+  collageBackground String?
+  collageLabelPercent Float?
+  // A manual **plan order** over this offer's photos (#313): an ordered list of stable tokens, one
+  // per planned image — `c:<side>:<sortedItemIds>` for a generated collage side, `a:<attachmentId>`
+  // for a manual attachment. It is an *override* of the derived order (set order + grouping), not a
+  // replacement: the engine still groups the composition, then reorders the images by this list.
+  // Tokens the composition no longer contains are ignored; images added since the last reorder slot
+  // in after their natural predecessor. Empty (the default) means the derived order, so an offer
+  // never reordered by hand behaves exactly as before.
+  //
+  // The order is also the **priority** order: what the platform's photo limit drops is whatever
+  // falls off the end of it. And it is applied to the stored images directly (their entries are
+  // renumbered), so the plan and the stored files never disagree about the upload sequence.
+  photoPlanOrder String[] @default([])
+  // Plan tokens marked **do not publish**: still rendered and stored — the collector wants to look
+  // at them, and a collage cannot be "removed" the way a manual attachment can — but kept out of the
+  // upload set. They take no upload number, are absent from the plan's ZIP, and do not count toward
+  // the platform's photo limit, so hiding one can let a truncated image back in.
+  photoPlanUnpublished String[] @default([])
+  // Whether this listing's photos must have symbols covered (#1665) — **an override of the
+  // platform's `Platform.coverSymbols`, read live**, not a seeded copy: null follows the platform,
+  // true and false override it either way. A platform's rules are a fact about the platform (#310),
+  // so turning the flag on reaches every listing still following it at once. The covers themselves
+  // live on the copy's photo (`PhotoCover`), never on the offer.
+  coverSymbols Boolean?
+  // Whether this listing's photos **group a set's copies by checklist** (#1673): every standard
+  // checklist (#1617) the set holds at least two copies of gets photos of its own, in the
+  // checklist's order, and the copies on none follow as today. Seeded from the platform, off unless
+  // it says otherwise; off renders exactly as before. A series inside a bulk lot is then a photo of
+  // its own rather than scattered among the singles.
+  photoGroupByChecklist Boolean @default(false)
+  // The collage numbers the **group** photos are laid out with (#1673), copied from a collage
+  // template exactly as the `collage*` columns above are — seeded, never referenced. All null
+  // together when no group template was picked: the groups then use the numbers above. Separate
+  // because the two want different grids — a single on Facebook is a 1×2, a series a larger page.
+  groupCollageGridMode String?
+  groupCollageGridShape String?
+  groupCollageRows  Int?
+  groupCollageColumns Int?
+  groupCollageGapPercent Int?
+  groupCollageBackground String?
+  groupCollageLabelPercent Float?
+  // Which Allegro listing profile (#486) this listing is published with — the seller-side settings
+  // no offer has any notion of: the shipping rate set, the after-sales services, where the parcel is
+  // sent from. Null is the ordinary case and means *the platform's default*, which is what almost
+  // every listing wants; naming one here is the escape hatch for the listing that does not — a
+  // heavier package wanting a different rate set, a run posted while away from home.
+  //
+  // `onDelete: SetNull`, not `Restrict`: deleting a profile must never be blocked by a listing that
+  // merely preferred it, and falling back to the platform's default is a defined state rather than a
+  // gap. Nothing here is read until #477 publishes, and nothing about an already-published listing
+  // changes when it is edited — Allegro holds the published values from then on.
+  allegroListingProfileId String?
+  // The Delcampe listing profile this offer is uploaded with (#608), or null for the platform's
+  // default — the column above's rule, on the marketplace it was written for. Its escape hatch is a
+  // concrete one: a heavier lot needs the other shipping model, and a shipping model on Delcampe
+  // travels in a profile rather than on its own (ADR-0034 §1). Also `SetNull`, for the same reason.
+  delcampeListingProfileId String?
+  // The Facebook group this offer is in (#1543; ADR-0061) — an auction or a quick buy (#1671) — or
+  // null on every platform that is not Facebook. `Restrict`, unlike the profiles above: a group is
+  // where a sale happened, not a preference about one, so a group with offers is archived and never
+  // deleted — the reports per group need it to still be there.
+  facebookGroupId String?
+  // How much a bid must beat the last by (#1544), on a Facebook auction: read from the group when the
+  // offer is created, then the offer's own. Null on every other offer, a Facebook quick buy included.
+  bidIncrement Decimal? @db.Decimal(10, 2)
+  // The post this offer is a lot of, and its number there (#1544; ADR-0061 §2) — a post of one lot for
+  // an offer posted alone (#1989), made with the offer (#2116). Both null off Facebook only. `SetNull`:
+  // a post is removed only by the app, which renumbers first.
+  facebookPostId String?
+  facebookLotNo  Int?
+  // This offer's own post template (#1780), overriding its group's for this offer only — for the
+  // type the offer is now, so a change of type drops it (`updateOffer`). Null follows the group's
+  // template for the offer's type; text, even empty, is the offer's own. Still a template: the same
+  // placeholders and formatting as a group's, filled in from the offer's figures as they change.
+  facebookPostTemplate String?
+  // The post as it was published (#1800): this lot's template, the note and its figures, taken when
+  // the offer first goes up (Pending or Active) and drawn instead of the live ones from then on — so
+  // editing a template changes only offers not yet posted. Null until then, cleared again when the
+  // offer is back in Ready; a repost takes it afresh. Shape: `FacebookFrozenLot`.
+  facebookPostSnapshot Json?
+  // The proposal this offer is a lot of (#2287; ADR-0075) — an offer prepared for one contact, on the
+  // Direct platform. Null on every other offer. `SetNull`: deleting a contact takes its proposals and
+  // leaves their lots as ordinary Direct offers, and deleting an offer simply takes it out of its
+  // proposal. Deleting a proposal by hand (#2641) deletes its lots itself, keeping only a sold lot and
+  // a post's, whose lot number and pick it clears.
+  proposalId     String?
+  // Its lot number in that proposal (#2288) — what the buyer is sent, the photos, the document and
+  // the message alike, so *I'll take 2, 5 and 7* is ticked as said (#2289). The next free number on
+  // joining; a lot taken out renumbers the rest only while the proposal is being prepared, since once
+  // it is sent the buyer holds the numbers. Null off a proposal; left as it was when a proposal is
+  // deleted under it, which nothing reads.
+  proposalLotNo  Int?
+  // When the proposal's buyer ticked this lot on the live page (#2601; ADR-0075 §10) — null while
+  // they have not. Cleared when the lot leaves the proposal and when an offer joins one.
+  proposalPickedAt DateTime?
+  // ── The Allegro category this listing goes out in (#488, moved onto the offer by #494) ────────
+  // A listing needs a category and that category's parameters, and unlike the profile above they are
+  // a property of *these stamps* rather than of the account. They live here — on the offer, beside
+  // the profile — rather than being worked out at publish time, because there are two ways a listing
+  // reaches Allegro (the API, #477; the Assistant's sale form, #493) and a value each path resolved
+  // for itself is a value the two would eventually disagree about.
+  //
+  // Filled in **automatically when the offer gains its first copy**, from the learned register and
+  // then from Allegro's own guess at the title (`backfillAllegroCategory`) — the `syncGeneratedTexts`
+  // shape (#365/#380), except that this is a *backfill and never a refresh*: a category is a decision
+  // about what the goods are, and re-deriving it under a collector who has corrected it would undo
+  // that silently. Re-matching is an explicit ↻ on the offer's Allegro card.
+  //
+  // Nothing here is a gate. Whatever was matched is what publishes, and every value is correctable
+  // in place; `allegroCategorySource` (`learned` | `allegro` | `manual`) and `allegroCategoryMatchedOn`
+  // exist so the card can say where a value came from, which is the difference between a suggestion
+  // and a number nobody can account for.
+  allegroCategoryId        String?
+  allegroCategoryName      String?
+  allegroCategoryPath      String?
+  allegroCategorySource    String?
+  allegroCategoryMatchedOn String?
+  // The parameter answers this listing goes out with, as Allegro takes them:
+  // `[{ parameterId, parameterName, value }]`, where `value` is `{ valuesIds } | { values } |
+  // { rangeValue }`. Seeded from what the register recalls and then owned by the offer — the
+  // register learns from a listing that went live, and this is what it learns from.
+  //
+  // Only *offer*-section parameters are ever held here: Allegro splits a category's parameters into
+  // an offer half and a product half, and a product parameter sent among the offer's own is refused
+  // by name (ADR-0027 §2).
+  allegroCategoryParameters Json?
+  // ── The Delcampe category this upload row goes out in (#609) ──────────────────────────────────
+  // The same question on the marketplace next door, answered out of the same register
+  // (`PlatformCategoryLesson`) and stored the same way — on the offer, because the value is settled
+  // while the listing is being prepared and read later by the file that exports it (#610).
+  //
+  // Four columns rather than Allegro's six: a Delcampe category carries **no parameters at all**, so
+  // there is nothing corresponding to `allegroCategoryParameters`, and `delcampeCategorySource` has
+  // only two values (`learned` | `manual`) because Delcampe has no title-guess of its own to fall
+  // back on — an unmatched key falls through to the picker, which is a person rather than a source.
+  //
+  // The per-offer override is not a nicety here, it is the reason the design works: Delcampe files a
+  // souvenir sheet under its own category (`7911`) while the same country and condition as a single
+  // stamp goes to `7938`, and nothing in this collection records "this is a souvenir sheet"
+  // dependably enough to key on. So the key answers for the common case and the offer says otherwise
+  // where it must.
+  delcampeCategoryId        String?
+  delcampeCategoryName      String?
+  delcampeCategoryPath      String?
+  delcampeCategorySource    String?
+  delcampeCategoryMatchedOn String?
+  // The Allegro offer this listing was published as (#477), and the publication state this app last
+  // knew it in. Written only by a publish Allegro accepted, and never by hand.
+  //
+  // The id is kept even though #467 matches a synced listing on `external.id` (the offer number) and
+  // on `url`: those are how an *observation* finds its way back to an offer, while this is the
+  // address every later write goes to — activating a draft above all. A draft has no public page, so
+  // there is no URL to carry it, and re-deriving it from the address bar is exactly what publishing
+  // through the API exists to stop doing.
+  //
+  // `allegroPublishStatus` is what came back: `INACTIVE` for a draft left in the account for a last
+  // look, `ACTIVE` for a listing that went straight up, `PENDING` for a create Allegro accepted
+  // (202) whose validation had not concluded before the request gave up waiting. The third is the
+  // reason this is a column and not a boolean — a draft and an unfinished validation are both a
+  // `ready` offer carrying an Allegro offer id, and only one of them can be activated.
+  allegroOfferId      String?
+  allegroPublishStatus String?
+  // The Delcampe listing this offer is up as (#611) — Delcampe's own `id_auction`, written by the
+  // reconciliation of an active-items export and never by hand.
+  //
+  // It is `allegroOfferId`'s counterpart and arrives the other way round: Allegro hands its id back
+  // from the publish this app made, while Delcampe's listings are created from a file uploaded by
+  // hand and their ids only ever come back in an export. So this is written **on confirmation from
+  // the platform** and nothing is written at export time — an offer that was exported but never
+  // successfully uploaded must not read as live.
+  //
+  // `Offer.url` is composed from it (`…/collectibles/item/<id>.html`) rather than the address being
+  // stored a second time, and it is what #612 will match an order's items on. Unique per collection:
+  // two offers claiming one listing is a contradiction, not a state to be reconciled later.
+  delcampeItemId       String?
+  // The Colnect listing this offer is up as (#696) — the opaque sale code Colnect states at both of
+  // the addresses one entry has, `/<locale>/market/sale/<code>` and
+  // `/<locale>/sell/edit/sale_id/<code>`.
+  //
+  // `Offer.url` already carries that code inside it (#412) and #462 reads it back out to open the
+  // edit form, which is enough to *edit* a listing and not enough to *find* one: the locale segment
+  // is whatever Colnect served rather than the locale that was asked for, so an offer looked up by
+  // its URL string is looked up on a value that varies with the language of the answer, cannot be
+  // indexed and cannot be made unique. The transaction import (#698) needs exactly that lookup, once
+  // per imported row.
+  //
+  // So the two are stored side by side and neither is derived from the other at read time: the URL
+  // is the address a person clicks, this is the id the app joins on. It is written **wherever the
+  // URL is written** — `patchOffer` re-derives it from any URL it writes — so the pair cannot drift
+  // apart, and it is null on every offer whose URL states no sale code, including one on another
+  // marketplace entirely.
+  //
+  // Unique per collection, the guard `delcampeItemId` above carries and for its reason: two offers
+  // claiming one live listing is a contradiction, not a state to be reconciled later.
+  colnectSaleId        String?
+  // The last read of Colnect's marketplace for this offer's stamps (#2454): every condition's
+  // listings, already in the offer's currency, the collector's own set apart — the shape is
+  // `StoredColnectMarketRead` (`colnect-market-rules.ts`). Kept until the next read replaces it. Not a
+  // price observation and counted towards nothing: Market stays the realised-price figure (#1633).
+  colnectMarketRead    Json?
+  colnectMarketReadAt  DateTime?
+  // Price review (#3046, the owner 2026-12-12). `priceSetAt`: when the figure the listing states
+  // (a quick buy's price, an auction's starting price) last changed, whoever changed it — stamped
+  // by `patchOffer`; null on offers that predate it and were never given a date (the migration
+  // backfilled the listing date, else the creation date). `priceReviewedAt`: when a review last kept
+  // the price as it is. The review period runs from the later of the two. `pricingStrategyId`: the
+  // strategy that wrote the current figure, cleared by any other write of it and by the strategy's
+  // deletion; editing that strategy's rules makes the offer due (`price-review.ts`).
+  priceSetAt           DateTime?
+  priceReviewedAt      DateTime?
+  pricingStrategyId    String?
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  platform   Platform   @relation("OfferPlatform", fields: [platformId], references: [id], onDelete: Restrict)
+  allegroListingProfile AllegroListingProfile? @relation("OfferAllegroListingProfile", fields: [allegroListingProfileId], references: [id], onDelete: SetNull)
+  delcampeListingProfile DelcampeListingProfile? @relation("OfferDelcampeListingProfile", fields: [delcampeListingProfileId], references: [id], onDelete: SetNull)
+  facebookGroup FacebookGroup? @relation("OfferFacebookGroup", fields: [facebookGroupId], references: [id], onDelete: Restrict)
+  facebookPost  FacebookPost?  @relation("OfferFacebookPost", fields: [facebookPostId], references: [id], onDelete: SetNull)
+  proposal      Proposal?      @relation("OfferProposal", fields: [proposalId], references: [id], onDelete: SetNull)
+  pricingStrategy PricingStrategy? @relation(fields: [pricingStrategyId], references: [id], onDelete: SetNull)
+  sets       OfferSet[]
+  saleLines  SaleLine[]
+  // The lines of cancelled sales this offer was on (#2500) — a record only; nothing is sold by them.
+  cancelledSaleLines SaleCancelledLine[]
+  /** Listing images owned by this offer (#311): the generated collages, and the files uploaded
+   * straight to it for a manual attachment (#313). */
+  photos     Photo[]
+  photoEntries OfferPhotoEntry[]
+  photoAttachments OfferPhotoAttachment[]
+  photoGeneration OfferPhotoGeneration?
+  /** Its one photo as a lot of a captioned Facebook post (#1861), stored once it is drawn. */
+  facebookLotPhoto FacebookLotPhoto?
+  /** What the Allegro sync has observed about this listing (#467): the order lines matched to it,
+   * and its own row in the last sweep of the account's active listings. Both `SetNull` — an
+   * observation about a marketplace listing outlives the local offer being deleted, and it is then
+   * an unmatched row, which is a state the worklist already knows how to show. */
+  allegroOrderLines AllegroOrderLine[] @relation("AllegroOrderLineOffer")
+  allegroListing    AllegroListing[]   @relation("AllegroListingOffer")
+  /** What a Delcampe active-items export has said about this listing (#611). `SetNull` for the row
+   * above's reason: an observation about a marketplace listing outlives the offer being deleted. */
+  delcampeListings  DelcampeListing[]  @relation("DelcampeListingOffer")
+  /** Which variant this offer lists an unknown-variant umbrella under, where the collector has said
+   * so by hand. See {@link OfferListedVariant}. */
+  listedVariants    OfferListedVariant[]
+  /** The links this listing had before it was posted again (#1718), each with its dates. */
+  postings          OfferPosting[]
+  /** The buyer's read-only link to this offer's specification (#1760), or none. At most one — see
+   * {@link OfferSpecificationShareToken}. */
+  specificationShareToken OfferSpecificationShareToken?
+
+  // The short address `/o/<collectionSlug>/<offerNo>` (#416) resolves on this pair, and the
+  // uniqueness is the guarantee that it names one listing.
+  @@unique([collectionId, offerNo])
+  @@index([collectionId])
+  @@index([platformId])
+  @@index([allegroListingProfileId])
+  @@index([delcampeListingProfileId])
+  @@index([facebookGroupId])
+  @@index([facebookPostId])
+  @@index([proposalId])
+  @@index([pricingStrategyId])
+  // One lot number per post; offers outside a post carry nulls, which never collide.
+  @@unique([facebookPostId, facebookLotNo])
+  // And one per proposal (#2288), the same way.
+  @@unique([proposalId, proposalLotNo])
+  // One listing is one offer's (#611), which is what makes the reconciliation's refusal to guess
+  // enforceable rather than merely intended.
+  @@unique([collectionId, delcampeItemId])
+  // The same rule on the marketplace next door (#696), and the lookup the transaction import joins
+  // one imported row to one offer on.
+  @@unique([collectionId, colnectSaleId])
+  // The photo-purge sweep's own scan (#512): closed offers past the grace cutoff.
+  @@index([state, closedAt])
+  @@map("offer")
+}
+
+// **A buyer's link to an offer's specification** (#1760) — the specification (#1758) as a page a
+// buyer opens without an account, instead of an attached PDF or a pasted list.
+//
+// `SaleShareToken`'s shape (#699) with the sale swapped for a **single offer**, and the swap is the
+// security argument here as well: the token names one offer, and everything the page shows is that
+// offer's specification — the rows of the printable page and the thumbnails on them, nothing else
+// from the collection. No price and no value, because the specification carries none
+// (`OfferSpecificationRow` has no field for one).
+//
+// **One row per offer** (`offerId` unique), the trade and sale links' rule: a second live link is a
+// second thing to remember to revoke, and regenerating replaces the row, which is what revocation
+// means. **No expiry date**: a link lives as long as the specification it was made from. Once the
+// offer's specification reads differently, or the offer closes, the address still opens — and says
+// the offer has changed and to ask the seller for a new one, instead of showing contents the buyer
+// was not sent (`contentsHash`).
+//
+// The hash resolves a request and the seal is for display (#681), with the same best-effort sealing:
+// without `STAMPORAMA_SECRET_KEY` a link is still minted and shown once.
+model OfferSpecificationShareToken {
+  id          String    @id @default(cuid())
+  offerId     String    @unique
+  // SHA-256 hex of the raw token (prefix "stmpo_" — beside the Assistant's "stmpa_", a trade's
+  // "stmpx_" and a sale's "stmps_"). The only form a lookup ever touches.
+  tokenHash   String    @unique
+  // The same raw token, sealed (`secret-box.ts`), so the collector can be shown their own link
+  // again. Null on an install with no key configured.
+  tokenSealed String?
+  // SHA-256 hex of the specification's contents when the link was made
+  // (`specificationContentsKey`): the offer's number, title and language, and every row with every
+  // field. The page shows the specification only while today's contents hash the same.
+  contentsHash String
+  // The language the link shows the specification in, chosen when it was made (#2605). Null on a
+  // link made before the choice existed: the offer's own language, as it always was.
+  language    String?
+  createdAt   DateTime  @default(now())
+  // When a buyer last opened it — the collector's one sign that the link reached anybody.
+  lastUsedAt  DateTime?
+
+  offer Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@map("offer_specification_share_token")
+}
+
+// An earlier posting of an offer (#1718): the link it had and when it was up, kept when *Repost*
+// gives the offer a new link. The offer stays the same offer — its number, its copies, its texts —
+// so buyers' references keep matching; only the address and the date it was posted move on. Written
+// once, never edited.
+model OfferPosting {
+  id       String   @id @default(cuid())
+  offerId  String
+  // The link the listing had, or null where it had none recorded.
+  url      String?
+  // When that posting went up — the offer's last repost, else its listing date — or null where
+  // neither was known.
+  postedAt DateTime?
+  // When it was replaced by a new posting.
+  endedAt  DateTime
+
+  offer Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@index([offerId])
+  @@map("offer_posting")
+}
+
+// The state of one offer's photo generation (#311) — at most one row per offer, acting as both the
+// job queue entry and the state the panel reads.
+//
+// Generation is **explicit**: nothing renders until the collector presses Generate, which only
+// enqueues (`status = 'queued'`). An in-process worker started from `instrumentation.ts` `register()`
+// drains the queue, so a large offer never blocks a request. A row left `running` by a container
+// restart is requeued at boot — the render is idempotent (it replaces everything it finds).
+//
+// `fingerprint` is the hash of the inputs the *stored* images were produced from (composition and
+// order, source photo ids, the offer's photo configuration, the platform's limits). Comparing it with
+// the current inputs is what marks a plan **out of date**; it never triggers a render — images are
+// served as stored and regenerated on request alone — but it is read by the `preparing → ready` gate,
+// which refuses an offer whose plan would render images and whose stored ones are missing, stale, in
+// flight or left by a failed run. Null until a run has succeeded.
+model OfferPhotoGeneration {
+  id       String @id @default(cuid())
+  offerId  String @unique
+  /** `queued` | `running` | `ready` | `failed` | `purged` — the last being a `ready` run whose images
+   * the closed-offer sweep deleted once the grace period was up (#512). The row outlives them so the
+   * card can say the images were cleaned up rather than never made. */
+  status   String @default("queued")
+  fingerprint String?
+  /** Progress, for the panel: images the plan asked for, and images written so far. */
+  plannedCount  Int @default(0)
+  renderedCount Int @default(0)
+  /** Why the last run failed, shown verbatim; null once a run succeeds. */
+  error    String?
+  queuedAt   DateTime  @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+
+  offer Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@index([status, queuedAt])
+  @@map("offer_photo_generation")
+}
+
+// One image of an offer's photo plan (#309, #311). Thin on purpose: `Photo` stays the record of a
+// *file* (bytes, dimensions, mime, backend, owner), and everything that describes the image's place
+// in the plan lives here.
+//
+// `role` on the photo does not describe plan images — they carry `role = null` and take their order
+// from `sortOrder` here, which is the upload order for the platform.
+//
+// `setIds` is a plain array, not a foreign key: a group can cover several single-copy sets (#309
+// chunking), and the plan is a *snapshot* of what was rendered — a set disappearing afterwards is
+// exactly the staleness the fingerprint reports, not a referential error to repair.
+model OfferPhotoEntry {
+  id      String @id @default(cuid())
+  offerId String
+  /** The generated file this entry is. One entry per photo; deleting either drops the pair. */
+  photoId String @unique
+  /** 0-based position in the finished plan — the order the images are uploaded in. Rewritten when
+   * the collector reorders the plan (#313), so the stored files, their numbering and the ZIP always
+   * follow one order; the bytes are never touched by a reorder. */
+  sortOrder Int
+  /** The plan identity this image was rendered for (#313): `c:<side>:<sortedItemIds>` for a collage
+   * side, `a:<attachmentId>` for a manual attachment. It is what matches a stored file back to its
+   * planned entry — so the plan can preview a generated collage with the real image, and a reorder
+   * or a do-not-publish mark can name it. Null on rows generated before tokens existed that could
+   * not be backfilled; such a row simply does not match. */
+  token   String?
+  /** What the image was produced from: `collage` (a group of set copies) today; `copy_photo` and
+   * `upload` arrive with manual attachments (#313). */
+  source  String @default("collage")
+  /** `front` | `back` for a collage — or `paired` (#694), the one image whose cells each hold a
+   * copy's two scans; null for an attachment, which has no side. */
+  side    String?
+  /** Links the front/back pair rendered from the same copies; null when the image has no pair. */
+  pairKey String?
+  /** The sets that contributed copies, in plan order. */
+  setIds  String[]
+  /** The copies this image actually shows, in tile order (#314). `setIds` cannot answer that on its
+   * own: a set larger than the collage's capacity is split into several groups that all name it. */
+  itemIds String[]
+  createdAt DateTime @default(now())
+
+  offer Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  photo Photo @relation(fields: [photoId], references: [id], onDelete: Cascade)
+
+  @@index([offerId, sortOrder])
+  @@map("offer_photo_entry")
+}
+
+// A manual photo attachment on an offer (#313) — an image the collector put in the plan by hand,
+// rather than one a rule produced.
+//
+// Three modes, one row shape. `copy_photo` points at a *specific* photo of a copy in the offer (a
+// front, a back, or an extra), so a perforation or a cancel can be shown on its own; its label
+// tokens resolve from that copy. `upload` points at an image uploaded straight to the offer — an
+// offer-owned `Photo` with `kind = original` — which has no copy at all, so inventory tokens
+// resolve empty and only the literal text of the label template renders. `manual_collage` (#331) is a set
+// of chosen photos — either kind, mixed freely — combined into **one** image at a column count the
+// collector picks: the grouping the automatic rules do not produce. Its tiles are `tiles` rows and
+// its `photoId` is null, because there is no single image; the other two modes are the same shape
+// with one tile, which is what `photoId` is shorthand for.
+//
+// The row is the *plan entry*, not the image: this is where the derived/manual distinction lives,
+// which is what lets a regeneration (#315) recompute the collages and leave these alone. Being
+// manual, they are also protected from the platform's photo-count truncation (#309) — a collage is
+// the output of a rule, an attachment was added deliberately.
+//
+// `photoId` cascades on purpose. Deleting a copy's scan removes the attachment from *future* plans;
+// the image already generated from it is a separate `Photo` and survives, which is exactly the
+// staleness the fingerprint reports. An `upload` attachment's photo exists only for the attachment,
+// so removing the attachment deletes that row and its bytes explicitly.
+model OfferPhotoAttachment {
+  id      String @id @default(cuid())
+  offerId String
+  /** 0-based position in the finished plan. Out-of-range values clamp to the end (#309). */
+  sortOrder Int
+  /** `copy_photo` | `upload` | `manual_collage`. */
+  source  String
+  /** The image this attachment shows: a copy's own photo, or the offer's own upload. Null for a
+   * `manual_collage` (#331), whose images are its `tiles`. */
+  photoId String?
+  /** The copy whose data annotates the tile (#312); null for an upload and for a collage, whose
+   * tiles each name their own. */
+  itemId  String?
+  /** How many tiles per row a `manual_collage` is laid out at (#331); null for the single-image modes.
+   * Rows are not stored: the contents are explicit here, so the row count follows from the two. */
+  collageColumns Int?
+  /** The collector's own caption for the attachment, shown in the plan. Never drawn on the image —
+   * the tile's annotation comes from the offer's label templates like every other tile. */
+  title   String?
+  createdAt DateTime @default(now())
+
+  offer Offer  @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  photo Photo? @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  item  Item?  @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  tiles OfferPhotoAttachmentTile[]
+
+  // The per-mode shape (which of `photoId` / `itemId` / `collageColumns` each mode carries) is a
+  // CHECK in the migration — Prisma cannot express it.
+  @@index([offerId, sortOrder])
+  @@index([photoId])
+  @@index([itemId])
+  @@map("offer_photo_attachment")
+}
+
+// One tile of a manual collage attachment (#331), in the order the collector arranged them — tiles
+// fill the collage left to right, row by row.
+//
+// It carries its own `source` for the same reason the attachment does: it says who owns the bytes.
+// An `upload` tile's photo is offer-owned (`kind = original`) and exists for this collage alone, so
+// removing the attachment deletes that row and its bytes; a `copy_photo` tile only ever pointed at
+// the copy's own scan and leaves it be.
+model OfferPhotoAttachmentTile {
+  id           String @id @default(cuid())
+  attachmentId String
+  /** 0-based, dense. */
+  sortOrder    Int
+  /** `copy_photo` | `upload`. */
+  source       String
+  photoId      String
+  /** The copy whose data annotates this tile (#312); null for an uploaded image. */
+  itemId       String?
+
+  attachment OfferPhotoAttachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  photo      Photo                @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  item       Item?                @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([attachmentId, sortOrder])
+  @@index([photoId])
+  @@index([itemId])
+  @@map("offer_photo_attachment_tile")
+}
+
+// One atomic sellable unit inside an offer (ADR-0013). A set holds one or more `Item`s that sell
+// **together and indivisibly** — a series / *komplet* never breaks apart. There is no unit/quantity
+// discriminator: a single-stamp offer is one 1-item set, a series is one N-item set, and a
+// "quantity" listing is simply many sets. Cascade-deleted with its offer.
+model OfferSet {
+  id      String  @id @default(cuid())
+  offerId String
+  // Optional free-text label; the UI derives one from the copies when blank.
+  title   String?
+  // Explicit, user-controlled position within the offer (#306), 0-based and dense. Sets are what a
+  // buyer sees as "the second lot" and what the photo plan (#309) renders as image groups, so the
+  // order is canonical and persisted rather than incidental creation order. New sets append.
+  sortOrder Int @default(0)
+
+  offer     Offer          @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  items     OfferSetItem[]
+  saleLines SaleLine[]
+
+  @@index([offerId])
+  @@map("offer_set")
+}
+
+// The physical copies in an offer set (ADR-0013). **N:M** — unlike `PurchaseLot`, which owns its
+// items, a copy can belong to sets across several offers at once (listed on multiple platforms).
+// This is the cross-platform thread: selling a copy retires it globally (`sale_line_item.itemId`
+// UNIQUE) and every other offer whose set still holds it surfaces as needing action. Cascade-
+// deleted with either side.
+model OfferSetItem {
+  offerSetId String
+  itemId     String
+  // Position of the copy inside its set (#306) — the tile order in a collage, the copy order in a
+  // generated listing text. **Nullable on purpose**: `null` means "derive from the catalog sort
+  // key" (`stamp.primaryCatalogSortKey`), a value means the collector hand-corrected it. The
+  // distinction is what tells "this is how catalog order came out" from "this is how I want it".
+  // Kept all-or-nothing per set: reordering writes a value for every copy in the set, and the
+  // reset action clears the whole set back to null. A copy added to a hand-ordered set appends.
+  sortOrder  Int?
+
+  offerSet OfferSet @relation(fields: [offerSetId], references: [id], onDelete: Cascade)
+  item     Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@id([offerSetId, itemId])
+  @@index([itemId])
+  @@map("offer_set_item")
+}
+
+// Which catalogue entry one offer lists an **unknown-variant umbrella** under, chosen by hand.
+//
+// #616 derives that entry — the cheapest variant, from the same rollup that values the copy — and
+// stores nothing, deliberately: a derived answer cannot go stale and cannot assert that the umbrella
+// *is* the variant. This is the escape hatch for the cases a derivation cannot cover: a collector who
+// can rule a variant out from the piece in front of them, one who would rather sell under a variant
+// that is actually being traded on the platform, and one who does not want to price a whole tree
+// (#617) to post a single offer.
+//
+// **Keyed on the offer's own row — `offer × stamp × condition`.** Not per copy: `OfferSetItem` is
+// N:M (a copy can sit in several offers' sets at once), so a per-copy choice would leak into every
+// other listing holding that copy, and the sets of one offer have to stay interchangeable (#405),
+// which this key guarantees rather than merely permits. Not per stamp either: the cheapest variant is
+// a per-condition answer, so a used and an MNH copy of one umbrella may want different variants, and
+// a shared row would force them together. The certificate and format axes the rollup also resolves at
+// are deliberately *not* in the key — the On Colnect card the choice is made on is itself keyed on
+// `stamp × condition`, and a choice made on a line has to apply to that line.
+//
+// The chosen variant may be **any** stamp in the umbrella's subtree, matched or not. Choosing an
+// unmatched one still refuses the listing (#405's `missing-catalog-id`) — but against the variant the
+// collector picked, whose own match affordance is right there on the card; requiring a match first
+// would mean not being able to say what you want to sell before you can say it.
+//
+// What this deliberately does **not** move is the **valuation**. #616 held that a listing and its
+// valuation can never drift apart, which was true of a derivation and cannot be true of a choice:
+// what a copy is worth is a fact about the stamp and stays the rollup's lowest-variant answer, while
+// what it is sold as is a fact about one listing. A collector overriding this is choosing that drift.
+model OfferListedVariant {
+  offerId        String
+  /** The umbrella the offer holds copies of — the stamp whose variant is not identified. */
+  stampId        String
+  conditionId    String
+  /** The variant to list under. A descendant of `stampId`; validated by the writer rather than by
+   *  the database, a subtree not being expressible as a constraint. */
+  variantStampId String
+
+  offer     Offer          @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  stamp     Stamp          @relation("OfferListedVariantUmbrella", fields: [stampId], references: [id], onDelete: Cascade)
+  condition StampCondition @relation(fields: [conditionId], references: [id], onDelete: Cascade)
+  variant   Stamp          @relation("OfferListedVariantChoice", fields: [variantStampId], references: [id], onDelete: Cascade)
+
+  @@id([offerId, stampId, conditionId])
+  @@index([offerId])
+  @@index([stampId])
+  @@index([conditionId])
+  @@index([variantStampId])
+  @@map("offer_listed_variant")
+}
+
+// A pricing strategy (#2950, #2951; ADR-0085): a decision procedure the collector builds and saves
+// under a name, which turns an offer's figures into a price — run for the ticked Listing rows after
+// a preview. `definition` is the strategy's document (`pricing-strategy.ts`, a versioned decision
+// tree), written only after `parsePricingStrategy` accepted it and read back through it, so a row
+// this build cannot read is shown as unreadable rather than half-applied. The step every strategy
+// ends with — never below the platform's minimum price — is the evaluator's and is not stored.
+// Per collection, not per platform (the owner, 2026-12-10). At most one is the default: the one
+// *Apply pricing* runs on a plain click; the domain layer moves the flag in one transaction.
+model PricingStrategy {
+  id           String   @id @default(cuid())
+  collectionId String
+  name         String
+  definition   Json
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  // When `definition` last changed (#3046) — not a rename, not becoming the default. An offer this
+  // strategy priced before it is due for a price review.
+  definitionChangedAt DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  offers     Offer[]
+
+  @@unique([collectionId, name])
+  @@map("pricing_strategy")
+}
