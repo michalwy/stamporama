@@ -89,12 +89,12 @@ desktop-only.
 
 - **Every phone stamp row starts with the stamp's thumbnail** — an issue's stamps when browsing and
   the search's hits; area, year and issue rows have none. Decided with the collector on 2026-10-19.
-- **One picture rule for the row and the stamp screen**: `phoneStampPictures` (`phone-stamp-view.ts`,
-  pure) — the stamp's own photos, else its copies' (#1290) — and a row's thumbnail is the lead of that
-  list, chosen by `phoneStampThumbIds` in the order the screen draws: own front → back → extras, else
+- **One picture rule for the row and the stamp screen**: `stampPictures` (`photos/stamp-pictures.ts`,
+  pure; out of the phone's files since #3318) — the stamp's own photos, else its copies' (#1290) — and
+  a row's thumbnail is the lead of that list, chosen by `stampThumbIds` in the order the screen draws: own front → back → extras, else
   the lowest copy number's, the same order within it. The search's own `photoId` is **not** used: it
-  is the stamp's photo only, with no copy fallback. One read per page, `loadPhoneStampThumbs`
-  (`phone-stamp-thumbs.ts`); copies disposed of are left out, as on the screen.
+  is the stamp's photo only, with no copy fallback. One read per page, `loadStampThumbs`
+  (`photos/stamp-thumbs.ts`); copies disposed of are left out, as on the screen.
 - **`sortPhotos` moved to `photo-order.ts`** (pure) so the rule can be unit-tested; `photos.ts`
   re-exports it.
 - **`PhoneStampThumb`** (`phone/phone-stamp-thumb.tsx`, a client module for the photo address and
@@ -391,7 +391,7 @@ desktop-only.
 ## What stamp is this? (#3267)
 
 - **A photo, read by the tile read** (ADR-0089 §13; owner 2026-12-15): `phone/identify/` — `PhoneCameraButton`, then a crop frame drawn over the photo (move + two corner handles, pointer events; `initialCrop`/`clampCrop` in `photo-identify-rules.ts`, pure), cropped on a canvas to ≤ 1600 px JPEG and posted to `POST /api/collections/<id>/phone-identify` (a route: a phone photo can pass an action's 1 MB body). `startPhotoRead` (`ai-suggestions/photo-identify.ts`) checks access (`"suggest"`), scales to `AI_TILE_EDGE`, stores an `ai_photo_read` with a 320 px WebP thumbnail, prunes to the latest 20 and reads in the background with `readTile({ picture })`; `GET …/phone-identify/<readId>` is what the screen polls every 1.5 s, `…/photo` the thumbnail. The read's id is the page's `?read=`, so a reload shows it.
-- **The row**: the search row's shape plus the AI's likelihood and reason, the catalogue value (`getStampListItem`'s `mainCatalogPrice`) and open offers (`OPEN_OFFER_STATES`, through offer sets' items) — the owner's decision; nothing of it is sent. Goal chip and thumbnail are the search's (`getPhoneGoalMarks`, `loadPhoneStampThumbs`).
+- **The row**: the search row's shape plus the AI's likelihood and reason, the catalogue value (`getStampListItem`'s `mainCatalogPrice`) and open offers (`OPEN_OFFER_STATES`, through offer sets' items) — the owner's decision; nothing of it is sent. Goal chip and thumbnail are the search's (`getGoalMarks`, `loadStampThumbs`).
 - **Offered only with AI on and a key** (`aiActionsAvailable`): `PHONE_ENTRIES`' `needsAi` row is filtered on the start screen, and the page says where to switch it on otherwise. Ledger purpose `phone`; no Sonnet second read.
 
 ## Start a purchase (#2006)
@@ -476,14 +476,15 @@ where the stamp stands in the collecting goals (`collecting-goals.md`).
 
 - **The desk's goal mark, read again — no second implementation.** `src/lib/phone-goals.ts`:
   `getPhoneGoalMarks` is `getGoalMarks(...).byStamp` (#3128) for a page of stamps, and
-  `getPhoneStampGoals` (one stamp of the batched `getStampGoalSayings`, which the search endpoint
+  `getPhoneStampGoals` (one stamp of the batched `getStampGoalSayings` in `goals/stamp-goal-sayings.ts`, which the search endpoint
   the browser extension reads uses too, #3131) is the same marks plus, for each goal with a ladder, the
   stamp's value per condition from `getGoalThresholdValues` (#3124's reader, the one behind *Set
   condition*) — a single without a certificate, base currency. Paused goals say nothing, as on the
   desk. An integration test holds the phone's marks equal to the desk's.
-- **The words are pure**, in `src/lib/phone-goal-view.ts`, unit-tested: `phoneGoalRowMark` (a row's
-  chip), `phoneGoalSections` (the stamp screen's entries) and `phoneCertificateLines` (the rule
-  before buying). A phone has no hover, so what the desk's mark keeps in its panel is spelled out.
+- **The words are pure**, unit-tested: `phoneGoalRowMark` (a row's chip, `src/lib/phone-goal-view.ts`),
+  and the goals module's `stampGoalSections` (the stamp screen's entries) and `goalCertificateLines`
+  (the rule before buying), in `src/lib/goals/stamp-goal-words.ts` since #3318, because the search
+  endpoint words the extension's goal rows with them too. A phone has no hover, so what the desk's mark keeps in its panel is spelled out.
 - **A row's chip** (`phone-goal-chip.tsx`) on a search hit and a browsed stamp: `Goal: missing`,
   `Goal: looking for better`, `Goal: no certificate`, `Goal: fine`; with several goals `2 goals: …`
   and the status furthest from fine (`worstStatus`, the desk's rule). Its colours are the desk

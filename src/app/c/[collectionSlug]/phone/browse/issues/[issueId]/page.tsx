@@ -9,7 +9,7 @@ import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getIssueListItem } from "@/lib/issues";
 import { getPhoneBrowseIssue } from "@/lib/phone-browse";
 import { formatEntityNo } from "@/lib/quick-jump";
-import { loadPhoneStampThumbs } from "@/lib/phone-stamp-thumbs";
+import { loadStampThumbs } from "@/lib/photos/stamp-thumbs";
 import { phoneStampPath } from "@/lib/phone";
 import {
   phoneIssueName,
@@ -75,7 +75,7 @@ export default async function PhoneBrowseIssuePage({ params }: PhoneBrowseIssueP
   if (!data) notFound();
   const { issue } = data;
   const rows = phoneIssueStampRows(data.stamps);
-  const thumbs = await loadPhoneStampThumbs(collection.id, data.stamps.map((s) => s.stampId));
+  const thumbs = await loadStampThumbs(collection.id, data.stamps.map((s) => s.stampId));
   // What the collecting goals make of each stamp (#3129) — the desk's own marks, one read for the page.
   const goalMarks = await getPhoneGoalMarks(session.user.id, collection.id, data.stamps.map((s) => s.stampId));
 

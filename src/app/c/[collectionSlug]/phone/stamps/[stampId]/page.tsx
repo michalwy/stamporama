@@ -8,7 +8,7 @@ import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getPhoneStamp, PHONE_STAMP_COPY_LIMIT } from "@/lib/phone-stamp";
 import { getPhoneStampGoals } from "@/lib/phone-goals";
-import { phoneGoalSections } from "@/lib/phone-goal-view";
+import { stampGoalSections } from "@/lib/goals/stamp-goal-words";
 import { GOAL_STATUS_CHIP } from "@/lib/collecting-goal-mark-rules";
 import { generatedAmount, roundAmount } from "@/lib/decimal-input";
 import { formatItemNo } from "@/lib/item-number";
@@ -18,10 +18,10 @@ import {
   phoneCopiesSummary,
   phoneCopyLine,
   phoneMarketEvidence,
-  phoneStampPictures,
   phoneValueLabel,
   sortByValueAxes,
 } from "@/lib/phone-stamp-view";
+import { stampPictures } from "@/lib/photos/stamp-pictures";
 import { CATALOG_PRICE_MARK_LABEL } from "@/lib/catalog-price-mark";
 import { moneyPrimaryText, moneySecondaryText } from "@/app/stamp-display";
 import { PhoneScreen, PHONE_TAP_TARGET, phoneRow } from "@/app/phone-screen";
@@ -146,7 +146,7 @@ export default async function PhoneStampPage({ params }: PhoneStampPageProps) {
   // certificate rule at this stamp's values. Null — and no section — when no goal covers it.
   const goals = await getPhoneStampGoals(session.user.id, collection.id, stampId);
   const goalSections = goals
-    ? phoneGoalSections(goals.marks, goals.rules, {
+    ? stampGoalSections(goals.marks, goals.rules, {
         condition: (id) => {
           const c = data.dictionaries.conditions.find((x) => x.id === id);
           return c ? c.abbreviation || c.name : "—";
@@ -166,7 +166,7 @@ export default async function PhoneStampPage({ params }: PhoneStampPageProps) {
   const issueLine = issue ? [issue.issueYear, issue.issueName].filter(Boolean).join(", ") : "";
 
   // One rule with the stamp rows' thumbnails (#2075): the stamp's own, else its copies'.
-  const pictures = phoneStampPictures(stamp.photos, data.copyPhotos.photos);
+  const pictures = stampPictures(stamp.photos, data.copyPhotos.photos);
 
   const price = stamp.mainCatalogPrice;
   const market = sortByValueAxes(data.market.values);
