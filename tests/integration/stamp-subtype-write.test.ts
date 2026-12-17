@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createCollection } from "../../src/lib/shell/collection-setup";
 import { addStampToIssue } from "../../src/lib/issues";
-import { updateStampWithCatalog, getStampSubtypeAssignment } from "../../src/lib/stamps";
+import { updateStampWithCatalog } from "../../src/lib/shell/stamp-tree-writes";
+import { getStampSubtypeAssignment } from "../../src/lib/stamps";
 import { getDefaultSubtypeId, getStampSubtypes } from "../../src/lib/subtypes";
 import { DEFAULT_CHECKLIST } from "../../src/lib/checklist-vocabulary";
 

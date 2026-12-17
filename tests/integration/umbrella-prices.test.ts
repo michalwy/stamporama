@@ -5,10 +5,10 @@ import {
   addStampToIssue,
   addVariantRangeToStamp,
   addVariantTreeToStamp,
-  reparentStampNode,
 } from "../../src/lib/issues";
+import { reparentStampNode } from "../../src/lib/shell/issue-tree-writes";
 import { listIssueMembers } from "../../src/lib/shell/issue-reads";
-import { updateStampWithCatalog } from "../../src/lib/stamps";
+import { updateStampWithCatalog } from "../../src/lib/shell/stamp-tree-writes";
 import { UmbrellaPricesUnanswered } from "../../src/lib/umbrella-prices";
 
 // #1573: a stamp with catalogue prices of its own that gains its first variant becomes an umbrella,

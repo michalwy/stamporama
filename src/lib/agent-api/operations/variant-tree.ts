@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "../../db";
-import { reparentStampNode } from "../../issues";
-import { deleteStamp } from "../../stamps";
+import { reparentStampNode } from "../../shell/issue-tree-writes";
+import { deleteStamp } from "../../shell/stamp-tree-writes";
 import { invalidRequest, notFound } from "../errors";
 import { optionalBoolean, optionalString, requiredString } from "../params";
 import { baseStampHeldMessage, variantHeldMessage, type VariantHolders } from "../variant-tree";

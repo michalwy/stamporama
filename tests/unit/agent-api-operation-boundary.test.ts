@@ -872,15 +872,20 @@ describe("the agent API's operation modules (#1438)", () => {
  * does not refuse a base stamp.
  */
 const VARIANT_TREE_WRITES = new Map<string, string>([
-  ["reparentStampNode", "src/lib/issues.ts"],
-  ["deleteStamp", "src/lib/stamps.ts"],
+  ["reparentStampNode", "src/lib/shell/issue-tree-writes.ts"],
+  ["deleteStamp", "src/lib/shell/stamp-tree-writes.ts"],
 ]);
 
 describe("the agent API's operation modules (#2140)", () => {
   it("make variant-tree writes only in the variant-tree module, and only the ones allowed", () => {
     const treeModule = path.join(AGENT_API, "operations/variant-tree.ts");
     const fromDomain = importedBindings(treeModule)
-      .filter((binding) => binding.from === "../../issues" || binding.from === "../../stamps")
+      .filter((binding) =>
+        // The catalogue core, and the composition-layer files the two tree writes moved to (#3308).
+        ["../../issues", "../../stamps", "../../shell/issue-tree-writes", "../../shell/stamp-tree-writes"].includes(
+          binding.from
+        )
+      )
       .map((binding) => binding.name);
     assert.deepEqual(fromDomain.sort(), [...VARIANT_TREE_WRITES.keys()].sort());
 
@@ -1172,9 +1177,9 @@ describe("the agent API's operation modules (#1540)", () => {
       .map((file) => path.relative(ROOT, file));
     assert.deepEqual(sayers, []);
     assert.match(
-      readFileSync(path.join(ROOT, "src/lib/stamps.ts"), "utf8"),
+      readFileSync(path.join(ROOT, "src/lib/shell/stamp-tree-writes.ts"), "utf8"),
       /tx\.stampCatalogPrice\.deleteMany\(\{ where: \{ stampId \} \}\)/,
-      "the stamp edit no longer rewrites a stamp's prices whole — re-read this guard against stamps.ts"
+      "the stamp edit no longer rewrites a stamp's prices whole — re-read this guard against shell/stamp-tree-writes.ts"
     );
   });
 

@@ -10,7 +10,8 @@ import {
   setChecklistStamps,
   setStampChecklistsForIssue,
 } from "../../src/lib/checklists";
-import { reorderIssueMembers, reparentStampNode } from "../../src/lib/issues";
+import { reorderIssueMembers } from "../../src/lib/issues";
+import { reparentStampNode } from "../../src/lib/shell/issue-tree-writes";
 
 // An issue's checklist follows the issue's stamp order until it is given an order of its own (#2208).
 //

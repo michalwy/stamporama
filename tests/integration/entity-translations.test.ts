@@ -12,7 +12,8 @@ import {
   updateCertificateStatus,
 } from "../../src/lib/certificate-statuses";
 import { createIssue, updateIssue, addStampToIssue, deleteIssue } from "../../src/lib/issues";
-import { getStampTranslations, updateStampWithCatalog } from "../../src/lib/stamps";
+import { getStampTranslations } from "../../src/lib/stamps";
+import { updateStampWithCatalog } from "../../src/lib/shell/stamp-tree-writes";
 import { toTitleCopy, type TitleCopyRow } from "../../src/lib/title-copy";
 import type { AreaVendorMaps } from "../../src/lib/area-vendor";
 import { DEFAULT_CHECKLIST } from "../../src/lib/checklist-vocabulary";

@@ -25,7 +25,8 @@ import {
 import { STAMP_ATTRIBUTE_KINDS, type StampAttributeInput, type StampAttributeKind } from "../../stamp-attribute-kinds";
 import { getStampAttributeLists } from "../../stamp-attributes";
 import { getStampSizePresets } from "../../stamp-size-presets";
-import { getStampCatalogNumber, updateStampWithCatalog } from "../../stamps";
+import { getStampCatalogNumber } from "../../stamps";
+import { updateStampWithCatalog } from "../../shell/stamp-tree-writes";
 import type { TranslationValueMap } from "../../translations";
 import { nothingToJoin, parseJoinedPrefixes, resolvedCatalogues, sameResolvedCatalogues } from "../area-reads";
 import { checkBatchSize, countStatuses, parseLineFields, parsePairFields, refusalOf, refused, type BatchRefusal } from "../batch";

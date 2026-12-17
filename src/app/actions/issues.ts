@@ -18,7 +18,6 @@ import {
   removeStampFromIssue,
   reorderIssueMembers,
   moveStampNode,
-  reparentStampNode,
   moveIssueToArea,
   mergeIssues,
   previewIssueMerge,
@@ -29,6 +28,7 @@ import {
   setIssueStillValidForPostage,
   ISSUE_TRANSLATION_FIELDS,
 } from "@/lib/issues";
+import { reparentStampNode } from "@/lib/shell/issue-tree-writes";
 import { getChecklistPriceDetails } from "@/lib/shell/issue-reads";
 import type {
   AutoCreateStampsInput,

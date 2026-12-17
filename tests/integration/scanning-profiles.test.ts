@@ -23,7 +23,7 @@ import {
   StampMeasuredSizeError,
   writeMeasuredStampSize,
 } from "../../src/lib/stamp-measured-size";
-import { updateStampWithCatalog } from "../../src/lib/stamps";
+import { updateStampWithCatalog } from "../../src/lib/shell/stamp-tree-writes";
 import { applyStampSize } from "../../src/lib/stamp-size-presets";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
 import { MM_PER_INCH } from "../../src/lib/scan-measure";

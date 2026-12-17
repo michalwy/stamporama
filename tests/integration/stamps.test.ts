@@ -5,16 +5,15 @@ import {
   createStamp,
   createVariant,
   updateStamp,
-  deleteStamp,
   getStamp,
   listStamps,
   getStampChildCount,
   upsertStampCatalogNumber,
   deleteStampCatalogNumber,
-  updateStampWithCatalog,
   getStampCatalogPrices,
   findStaleCatalogPrices,
 } from "../../src/lib/stamps";
+import { deleteStamp, updateStampWithCatalog } from "../../src/lib/shell/stamp-tree-writes";
 import { listStampsPaginated } from "../../src/lib/shell/stamp-reads";
 import { deleteStampCondition, ConditionInUseError } from "../../src/lib/conditions";
 import { valuateItemRows, type ValuationRow } from "../../src/lib/item-valuation";
