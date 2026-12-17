@@ -5,14 +5,12 @@ import { getActionItems } from "../../src/lib/action-items";
 import { getDashboardSection } from "../../src/lib/dashboard";
 import type { DashboardGroup } from "../../src/lib/dashboard-rules";
 import { createItem } from "../../src/lib/holdings/copies";
+import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
 import {
-  addOfferSet,
   countOffers,
-  createOffer,
   listOffersPaginated,
-  setOfferState,
   type OfferListFilters,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/list";
 import { addSaleLines, createSale, deleteSale } from "../../src/lib/sales";
 
 // The Dashboard's *Offers to handle* section (#1811). What earns a real database is the shared-source

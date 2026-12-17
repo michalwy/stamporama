@@ -5,11 +5,11 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,
-  getOfferDetail,
   patchOffer,
   setOfferState,
   updateOffer,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // An offer is sold either as a quick buy or by auction (#449). The distinction is about the
 // **price**: `price` stays the one live figure everything downstream reads — an asking price on a

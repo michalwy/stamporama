@@ -5,11 +5,11 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,
-  getOfferDetail,
-  listOffersPaginated,
   removeOfferSetsSoldElsewhere,
   setOfferState,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import { listOffersPaginated } from "../../src/lib/offers/list";
 import { addSaleLines, createSale } from "../../src/lib/sales";
 import { planFixEverything, planSoldElsewhereRemoval } from "../../src/lib/offer-fix-everything";
 

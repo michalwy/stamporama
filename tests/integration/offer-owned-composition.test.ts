@@ -7,9 +7,9 @@ import {
   addOfferSet,
   setOfferState,
   setOfferInActiveBidding,
-  listOffersPaginated,
-  getOfferDetail,
 } from "../../src/lib/offers";
+import { listOffersPaginated } from "../../src/lib/offers/list";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 import { createSale, addSaleLines, listSellableOffers, SaleActionBlockedError } from "../../src/lib/sales";
 
 // Offer-owned composition + cross-platform coordination (ADR-0013, #198). An offer owns its sets;

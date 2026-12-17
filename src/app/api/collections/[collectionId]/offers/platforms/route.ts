@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listOfferPlatforms } from "@/lib/offers";
+import { listOfferPlatforms } from "@/lib/offers/list";
 
 // Distinct platforms that currently have at least one offer, for the Offers-screen filter
 // dropdown (ADR-0012, #165).

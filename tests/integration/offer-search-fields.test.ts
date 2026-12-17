@@ -2,7 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, listOffersPaginated, offerFilterCounts } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers";
+import { listOffersPaginated, offerFilterCounts } from "../../src/lib/offers/list";
 import type { OfferSearchField } from "../../src/lib/offer-search-fields";
 
 // #2242: the Offers list's search box matches only the fields ticked beside it. `40381234` is made

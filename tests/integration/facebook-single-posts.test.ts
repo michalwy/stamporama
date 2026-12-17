@@ -8,13 +8,13 @@ import {
   createOffer,
   deleteOffer,
   duplicateOffer,
-  getOfferDetail,
   patchOffer,
   readOfferPostTitles,
   setOfferState,
   syncFollowingPostTitles,
   updateOffer,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 import { createFacebookGroup } from "../../src/lib/facebook-groups";
 import { FACEBOOK_GROUP_DEFAULTS } from "../../src/lib/facebook-group-rules";
 import { getFacebookOfferKit } from "../../src/lib/facebook-auctions";
@@ -366,7 +366,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
     const detail = await getOfferDetail(userId, id);
     assert.ok(detail?.facebook?.post);
     const post = await postRow(id);
-    const { listOffersPaginated } = await import("../../src/lib/offers");
+    const { listOffersPaginated } = await import("../../src/lib/offers/list");
     const page = await listOffersPaginated(userId, collectionId, { facebookPostNo: post.postNo });
     assert.deepEqual(
       page.items.map((o) => o.facebookPost),

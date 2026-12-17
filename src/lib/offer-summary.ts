@@ -1,7 +1,7 @@
 import { hasPrice } from "./offer-rules";
 
-// Pure aggregation for the offer list's summary bar (#317). Kept apart from `offers.ts` — which
-// imports Prisma — so the arithmetic is unit-testable, mirroring how `valuation.ts` holds
+// Pure aggregation for the offer list's summary bar (#317). Kept apart from `offers/summary.ts` —
+// which imports Prisma — so the arithmetic is unit-testable, mirroring how `valuation.ts` holds
 // `aggregateHoldings` for the holdings bar (#134).
 //
 // The figure the bar leads with is the **asking value**: what the filtered offers would bring in if

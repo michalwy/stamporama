@@ -17,7 +17,7 @@ import { DIRECTION_COLOR } from "@/app/c/[collectionSlug]/shared/figure-directio
 import { Segmented } from "@/app/c/[collectionSlug]/shared/segmented";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
-import type { PrepareOffer } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
 import { formatEntityNo } from "@/lib/quick-jump";
 import {
   filterPricingPreview,

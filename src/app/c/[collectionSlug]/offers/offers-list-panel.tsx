@@ -24,7 +24,7 @@ import {
   planAssistantRuns,
   type AssistantRunAct,
 } from "@/lib/offer-assistant-runs";
-import type { OfferListItem } from "@/lib/offers";
+import type { OfferListItem } from "@/lib/offers/list";
 import {
   planFixEverything,
   planSoldElsewhereRemoval,

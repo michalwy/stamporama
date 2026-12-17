@@ -7,9 +7,11 @@ import {
   addOfferSet,
   setOfferState,
   setOfferInActiveBidding,
+} from "../../src/lib/offers";
+import {
   offerFilterCounts,
   listOffersPaginated,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/list";
 
 // Faceted counts for the offer list's filter controls (#332), plus the SQL-side "needs action"
 // derivation they share with the list (ADR-0013 §4). Covers:

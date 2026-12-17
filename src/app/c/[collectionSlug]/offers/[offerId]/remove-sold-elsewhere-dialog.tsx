@@ -8,7 +8,7 @@ import {
   DialogSecondaryButton,
   DialogShell,
 } from "@/app/dialog-shell";
-import type { OfferDetailSet } from "@/lib/offers";
+import type { OfferDetailSet } from "@/lib/offers/detail";
 import {
   soldElsewhereRemovalLabel,
   soldElsewhereUpdateLabel,

@@ -2,7 +2,7 @@
 
 import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { markedCopiesNote } from "@/lib/catalog-price-mark";
-import type { OffersSummary } from "@/lib/offers";
+import type { OffersSummary } from "@/lib/offers/summary";
 import { usePersistedFlag } from "@/app/c/[collectionSlug]/shared/use-persisted-flag";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { Icon } from "@/app/icons";

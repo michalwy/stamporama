@@ -3,7 +3,8 @@ import { forgetRealizationRatios } from "@/lib/realization-ratio-cache";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, addOfferSet, getOfferDetail } from "../../src/lib/offers";
+import { createOffer, addOfferSet } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // What each set of an offer is worth and what it cost (#378). The aggregation itself is the holdings
 // pair the summary bars use (#134/#179) — what is exercised here is that it is computed **per set**

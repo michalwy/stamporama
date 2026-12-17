@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listOffersForTarget, type OfferLookupTarget } from "@/lib/offers";
+import { listOffersForTarget, type OfferLookupTarget } from "@/lib/offers/list";
 
 // Every offer referencing a copy of one target — a copy, a stamp, an issue (#276, #349) or one of
 // its checklists (#1520) — across all platforms and all states, for the read-only "View offers"

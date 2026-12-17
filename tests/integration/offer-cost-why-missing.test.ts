@@ -2,7 +2,9 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { describeMissingCost, type CostGaps } from "../../src/lib/offer-cost";
-import { addOfferSet, createOffer, getOfferDetail, readPrepareOffers } from "../../src/lib/offers";
+import { addOfferSet, createOffer } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import { readPrepareOffers } from "../../src/lib/offers/prepare";
 
 // An offer's Cost is never `—` without saying why (#2436). The wording has its unit test; what this
 // covers is that both offer reads count the copies no longer held by why — they are left out of the

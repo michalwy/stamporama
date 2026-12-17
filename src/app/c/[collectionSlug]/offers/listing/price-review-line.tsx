@@ -1,6 +1,6 @@
 "use client";
 
-import type { PrepareOffer } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
 import { pricingFactsOf } from "@/lib/pricing-facts";
 import { isFirstOnColnect, priceReviewDueWords } from "@/lib/price-review";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";

@@ -6,10 +6,12 @@ import { giveCataloguePrice } from "./fixtures/catalogue-price";
 import {
   addOfferSet,
   createOffer,
-  listReadyOffersForListing,
   publishOffer,
   setOfferState,
 } from "../../src/lib/offers";
+import {
+  listReadyOffersForListing,
+} from "../../src/lib/offers/listing-workspace";
 import { offerGroupKey } from "../../src/lib/listing-groups";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
 

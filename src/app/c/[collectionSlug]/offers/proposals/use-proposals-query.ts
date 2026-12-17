@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { PrepareOffer } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
 import type {
   ProposalListItem,
   ProposalLotCandidate,

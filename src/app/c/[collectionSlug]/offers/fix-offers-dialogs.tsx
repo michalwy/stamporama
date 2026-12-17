@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { DialogActions, DialogBody, DialogShell } from "@/app/dialog-shell";
 import { Icon, type IconName } from "@/app/icons";
-import type { OfferListItem } from "@/lib/offers";
+import type { OfferListItem } from "@/lib/offers/list";
 import {
   FOLD_GROUP_OVER,
   groupFixes,

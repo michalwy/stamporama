@@ -10,9 +10,9 @@ import {
   addItemsToOfferSet,
   regenerateOfferText,
   patchOffer,
-  getOfferDetail,
   previewNewOfferTitle,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // The offer's generated description (#266) and seller-only private note (#267): produced at creation
 // (and on duplicate) from the platform's own templates, regenerated per field over the offer's real

@@ -6,8 +6,8 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
 import { recordColnectMarketRead, setColnectMarketVerdict } from "@/lib/colnect-market";
 import type { MarketVerdict, OfferColnectMarket } from "@/lib/colnect-market-rules";
+import { readListingRowColnectMarket } from "@/lib/offers/prepare";
 import {
-  readListingRowColnectMarket,
   createOffer,
   duplicateOffer,
   updateOffer,
@@ -22,7 +22,6 @@ import {
   patchOffer,
   regenerateOfferText,
   updateOfferPhotoConfig,
-  type OfferTextField,
   addOfferSet,
   addOfferSetsPerCopy,
   addItemsToOfferSet,
@@ -41,7 +40,6 @@ import {
   previewCopyChecklistSlots,
   offerTranslationGaps,
   type OfferTitlePreview,
-  OfferActionBlockedError,
   type OfferInput,
   type NewOfferInput,
   repostOffer,
@@ -49,6 +47,8 @@ import {
   applyFigurePrices,
   clearOfferPrices,
 } from "@/lib/offers";
+import type { OfferTextField } from "@/lib/offers/listing-texts";
+import { OfferActionBlockedError } from "@/lib/offers/errors";
 import type { TitleFallback } from "@/lib/offer-title-template";
 import type { PlanChecklistSlot } from "@/lib/offer-photo-plan";
 import { parseOfferPhotoConfigInput, readPhotoConfigFields } from "@/lib/offer-photo-config";

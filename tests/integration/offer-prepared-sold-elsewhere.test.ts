@@ -6,13 +6,13 @@ import { getActionItems } from "../../src/lib/action-items";
 import {
   addOfferSet,
   createOffer,
-  getOfferDetail,
-  listOffersPaginated,
-  OfferActionBlockedError,
   offersNeedingAction,
   removeOfferSetsSoldElsewhere,
   setOfferState,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import { listOffersPaginated } from "../../src/lib/offers/list";
+import { OfferActionBlockedError } from "../../src/lib/offers/errors";
 import { addSaleLines, createSale } from "../../src/lib/sales";
 import { createFacebookGroup } from "../../src/lib/facebook-groups";
 import { FACEBOOK_GROUP_DEFAULTS } from "../../src/lib/facebook-group-rules";

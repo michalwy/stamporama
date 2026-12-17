@@ -1,5 +1,5 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
-import type { PrepareOffer } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
 
 type ListingPage = { items: PrepareOffer[]; nextCursor: string | null };
 

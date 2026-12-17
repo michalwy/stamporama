@@ -11,12 +11,12 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,
-  getOfferDetail,
   publishOffer,
-  readPublishPhotoHold,
   setOfferState,
   updateOfferPhotoConfig,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import { readPublishPhotoHold } from "../../src/lib/offers/ready-blockers";
 import { applyPhotoChangeSet, stageUpload } from "../../src/lib/photos";
 import {
   claimNextOfferPhotoGeneration,

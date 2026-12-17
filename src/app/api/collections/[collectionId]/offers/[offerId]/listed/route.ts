@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
-import { OfferActionBlockedError, recordOfferListed } from "@/lib/offers";
+import { OfferActionBlockedError } from "@/lib/offers/errors";
+import { recordOfferListed } from "@/lib/offers";
 
 // The listing came back (#412, part of #155): the platform's own entry URL, read from the page the
 // sale form landed on, recorded against the offer — which goes `ready → active` with its listing date

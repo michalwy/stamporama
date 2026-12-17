@@ -17,7 +17,7 @@ import {
   statedPrice,
   type PricingFactsSource,
 } from "../../src/lib/pricing-facts";
-import type { PrepareOffer } from "../../src/lib/offers";
+import type { PrepareOffer } from "../../src/lib/offers/prepare";
 
 // What a pricing strategy is evaluated on (#2951): the figures and the Colnect state a Listing row
 // already shows. The Colnect half goes through the real card view, so the test holds the rule the

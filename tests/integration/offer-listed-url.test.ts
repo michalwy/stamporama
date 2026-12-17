@@ -5,11 +5,11 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,
-  getOfferDetail,
-  OfferActionBlockedError,
   recordOfferListed,
   setOfferState,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import { OfferActionBlockedError } from "../../src/lib/offers/errors";
 
 // Recording the URL a submitted listing came back with (#412). The write-back has **two** deliverers
 // by design — the page that handed the offer over publishes it, and the extension posts it when no

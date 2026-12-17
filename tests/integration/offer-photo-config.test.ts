@@ -4,9 +4,9 @@ import { prisma } from "../../src/lib/db";
 import {
   createOffer,
   duplicateOffer,
-  getOfferDetail,
   updateOfferPhotoConfig,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 import { updatePlatform } from "../../src/lib/platforms";
 
 // Offer photo configuration on two levels (#308): the platform holds what it accepts (limits, read

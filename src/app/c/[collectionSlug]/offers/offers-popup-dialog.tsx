@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import type { OfferLookupTarget } from "@/lib/offers";
+import type { OfferLookupTarget } from "@/lib/offers/list";
 import { DialogShell, DialogBody } from "@/app/dialog-shell";
 import { OfferTargetList, OFFERS_EMPTY_TEXT } from "./related-offers-card";
 import { useOffersForTarget } from "./use-offers-query";

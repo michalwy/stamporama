@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { PrepareOffer } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { DialogShell } from "@/app/dialog-shell";
 import { useOfferCopies, useOfferDetail } from "../use-offers-query";

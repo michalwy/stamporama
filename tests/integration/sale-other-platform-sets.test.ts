@@ -4,11 +4,11 @@ import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import {
   createOffer,
-  getOfferDetail,
-  listOffersPaginated,
   markOfferListingClosed,
   setOfferState,
 } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
+import { listOffersPaginated } from "../../src/lib/offers/list";
 import {
   addSaleLines,
   createSale,

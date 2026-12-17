@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listPreparingOffers, type PrepareListState, type PrepareOfferFilters } from "@/lib/offers";
+import { listPreparingOffers, type PrepareListState, type PrepareOfferFilters } from "@/lib/offers/prepare";
 import { readGatherPageSize } from "@/lib/listing-runs";
 import { readListingColnectFilter } from "@/lib/listing-colnect-filter";
 

@@ -6,11 +6,11 @@ import {
   addOfferSet,
   createOffer,
   findOfferCollisions,
-  listOffersPaginated,
   publishOffer,
   recordOfferListed,
   setOfferState,
 } from "../../src/lib/offers";
+import { listOffersPaginated } from "../../src/lib/offers/list";
 import { rejectOfferOrPost } from "../../src/lib/facebook-posts";
 import { addSaleLines, createSale, listSellableOffers } from "../../src/lib/sales";
 

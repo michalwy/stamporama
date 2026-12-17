@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { OfferListItem } from "@/lib/offers";
+import type { OfferListItem } from "@/lib/offers/list";
 import {
   isAuctionListing,
   isTerminalState,

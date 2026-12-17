@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
-import { getOfferDetail } from "@/lib/offers";
+import { getOfferDetail } from "@/lib/offers/detail";
 import { getPhoneOffer } from "@/lib/phone-offers";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { PhoneScreen } from "@/app/phone-screen";

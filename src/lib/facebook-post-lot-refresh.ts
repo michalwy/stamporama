@@ -1,6 +1,6 @@
 import type { FacebookPostLotUpdate, FacebookPostScreen } from "./facebook-posts";
 import type { FacebookPostPhotos } from "./facebook-lot-photos";
-import type { PrepareOffer } from "./offers";
+import type { PrepareOffer } from "./offers/prepare";
 import { titleFallbackKey } from "./offer-title-template";
 
 // One lot of a post's screen refreshed in place (#2221): a price, a title or the lot's own state saved

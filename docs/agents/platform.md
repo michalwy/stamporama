@@ -70,6 +70,12 @@ and checks it against `src/lib/modules.ts`. Its baselines are in
 - **A baseline entry is never added to make a new feature pass.** It is added only with a decision
   recorded in its issue, named in a comment beside the entry. A small pure fact that low modules
   need goes on `SHARED_CONTRACTS` instead, as a change to the module map with its own reason.
+- **Splitting a file re-keys its entries; it admits nothing new** (#3301). The baselines are keyed by
+  file, so when code moves out of a listed file its import moves with it: the old entry goes, and the
+  file the code moved to gets an entry **naming the same imported file**, with a comment beside it
+  naming the split. One old entry may become several, one per new file that holds a caller, and the
+  list then admits less than it did: each new entry covers part of what the old one covered. An
+  entry naming an imported file the old one did not name is a new import, not a re-keyed one.
 - **A file split out of a flat hub goes into its module's folder**, `src/lib/<module>/` (the owner,
   2026-12-17), and a new folder is added to `FOLDERS` in `modules.ts` in the same pull request.
   A setter of one module's collection setting lives in that module, not in the shell: a route that

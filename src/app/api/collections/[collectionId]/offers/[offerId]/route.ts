@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { getOfferDetail } from "@/lib/offers";
+import { getOfferDetail } from "@/lib/offers/detail";
 
 // Full offer read model (header + sets) for the offer detail / compose screen (ADR-0013).
 export async function GET(

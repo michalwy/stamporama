@@ -11,11 +11,11 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,
-  listOffersPaginated,
   offersNeedingAction,
   setOfferInActiveBidding,
   setOfferState,
 } from "../../src/lib/offers";
+import { listOffersPaginated } from "../../src/lib/offers/list";
 import { addSaleLines, createSale } from "../../src/lib/sales";
 import {
   createAuctionLot,

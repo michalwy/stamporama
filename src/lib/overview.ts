@@ -5,7 +5,7 @@ import { countItems } from "./holdings/copy-list";
 import { getHoldingsValuation, getHoldingsValuationOutsideAreas } from "./holdings/value-summaries";
 import { listIssueGroupCompleteness } from "./holdings/copy-list-groups";
 import type { HoldingsSummary } from "./valuation";
-import { offersSummary } from "./offers";
+import { offersSummary } from "./offers/summary";
 import { auctionLotExposure } from "./auctions";
 import { realizedProceedsByGroup, realizedProfit } from "./sales";
 import type { ProfitFigures } from "./sale-profit";

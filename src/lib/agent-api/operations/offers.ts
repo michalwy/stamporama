@@ -6,15 +6,10 @@ import { copyMarketMedian, marketStampIdsOf } from "../../market-value";
 import { readMarketMedians } from "../../market-values";
 import { reduceForFaults } from "../../valuation";
 import { withdrawOfferOrPost } from "../../facebook-posts";
-import {
-  OfferActionBlockedError,
-  countOffers,
-  createOffer,
-  getOfferDetail,
-  listOffersPaginated,
-  patchOffer,
-  regenerateOfferText,
-} from "../../offers";
+import { OfferActionBlockedError } from "../../offers/errors";
+import { countOffers, listOffersPaginated } from "../../offers/list";
+import { createOffer, patchOffer, regenerateOfferText } from "../../offers";
+import { getOfferDetail } from "../../offers/detail";
 import { OFFER_STATES, isAuctionListing, normalizeListingType } from "../../offer-rules";
 import { readOfferColnectReads } from "../../pricing-strategies";
 import { agentColnectMarket, COLNECT_STATE_SENTENCE, PRICE_REVIEW_SENTENCE } from "../pricing-reads";
@@ -94,7 +89,7 @@ import type { Operation, OperationContext, ParameterSpec, ParsedParams } from ".
 // **Nothing here computes a figure or decides a rule.** Every refusal below is a domain guard's,
 // every price rule is `offers.ts`'s, and every text is the template engine's. `agent-api.md` states
 // it as *if you find yourself writing domain logic in an operation, stop*, and the two things this
-// file did add — `countOffers` and the catalog-value band — went into `offers.ts` and `holdings/copy-list.ts`
+// file did add — `countOffers` and the catalog-value band — went into `offers/list.ts` and `holdings/copy-list.ts`
 // beside the reads they belong with.
 
 // ── Refusals ─────────────────────────────────────────────────────────────────
@@ -126,7 +121,7 @@ async function refusingDomainGuards<T>(run: () => Promise<T>): Promise<T> {
  *
  * Scoped by collection as well as by owner, which is #710's rule and not belt-and-braces: a token
  * is pinned to one collection and a collector routinely owns several, so *the owner's offer* is the
- * wrong question. `assertOfferOwner` inside `offers.ts` asks the owner's — correctly, for a screen
+ * wrong question. `assertOfferOwner` in `offers/access.ts` asks the owner's — correctly, for a screen
  * that knows its collection from the URL — and throws a plain `Error`, which would reach an agent
  * as a bare `internal_error` saying nothing it could act on.
  */

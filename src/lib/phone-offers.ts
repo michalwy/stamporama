@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
-import { getOfferDetail, type OfferDetail } from "./offers";
+import { getOfferDetail, type OfferDetail } from "./offers/detail";
 import { readOfferUploadPlan } from "./offer-photo-generation";
 import { normalizeRole, sortPhotos } from "./photos";
 import { createSaleWithLines, listSellableOffers } from "./sales";

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import type { OfferListItem, OfferLookupTarget } from "@/lib/offers";
+import type { OfferListItem, OfferLookupTarget } from "@/lib/offers/list";
 import { isTerminalState, OFFER_STATE_LABEL } from "@/lib/offer-rules";
 import {
   countOffersByState,

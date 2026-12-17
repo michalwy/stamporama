@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { findStampConditionCollisions } from "@/lib/offers";
+import { findStampConditionCollisions } from "@/lib/offers/collisions";
 
 // Live offers that already list the same **stamp in the same condition** as these copies (#513) —
 // the mistake Colnect refuses, caught before the copies go on. Non-blocking: a warning the copies

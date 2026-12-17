@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem, updateItem } from "../../src/lib/holdings/copies";
 import { setItemStamps } from "../../src/lib/item-stamps";
-import { createOffer, getOfferDetail, regenerateOfferText } from "../../src/lib/offers";
+import { createOffer, regenerateOfferText } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // `{catalog}` on a **multi-stamp copy** (ADR-0044 §8, #749). The rendering rules are unit-tested
 // (`tests/unit/offer-title-template.test.ts`, `tests/unit/offer-listing-template.test.ts`); what is

@@ -5,11 +5,13 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,
-  listOffersPaginated,
-  offerFilterCounts,
   offersWithEndedAuction,
   setOfferState,
 } from "../../src/lib/offers";
+import {
+  listOffersPaginated,
+  offerFilterCounts,
+} from "../../src/lib/offers/list";
 
 // Auctions that ended with a bid on them and are waiting to be resolved (#490).
 //

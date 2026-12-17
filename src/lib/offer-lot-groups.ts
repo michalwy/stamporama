@@ -22,12 +22,14 @@ import { enqueueOfferPhotoGeneration, OfferPhotoGenerationError } from "./offer-
 import { CLOSED_OFFER_STATES, type OfferState } from "./offer-rules";
 import {
   OfferActionBlockedError,
+  type OfferBlockReason,
+} from "./offers/errors";
+import {
   patchOffer,
   regenerateOfferText,
   regenerateOfferTitleAndDescription,
   syncGeneratedTexts,
   updateOfferPhotoConfig,
-  type OfferBlockReason,
 } from "./offers";
 import { DIRECT_PLATFORM_MODULE } from "./platform-modules";
 import { postProposalSentRefusal, proposalLotsRefusal, proposalStatusOf } from "./proposal-rules";

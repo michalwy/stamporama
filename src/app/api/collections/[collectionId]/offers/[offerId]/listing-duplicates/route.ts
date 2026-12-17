@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { findOfferListingDuplicates } from "@/lib/offers";
+import { findOfferListingDuplicates } from "@/lib/offers/collisions";
 
 // The live offers on this offer's platform that list the same thing it does (#1347) — same stamps,
 // same conditions, read by what each is listed as. What the offer's own screen flags so a pair made

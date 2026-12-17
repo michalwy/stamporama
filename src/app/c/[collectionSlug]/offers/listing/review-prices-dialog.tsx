@@ -16,7 +16,7 @@ import { FILTER_CONTROL_STYLE } from "@/app/c/[collectionSlug]/shared/filter-chi
 import { DIRECTION_COLOR } from "@/app/c/[collectionSlug]/shared/figure-direction-color";
 import { Segmented } from "@/app/c/[collectionSlug]/shared/segmented";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
-import type { PrepareOffer } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { pricingPreviewNeedingColnect, pricingRuleCounts, pricingRuleTone } from "@/lib/pricing-preview";
 import { factsOfOffers, seededChunk, type OfferPricingFacts } from "@/lib/pricing-facts";

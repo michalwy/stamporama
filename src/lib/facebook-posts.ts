@@ -62,15 +62,12 @@ import {
 import { deleteVariants } from "./offer-photo-generation";
 import { readOfferPickerContents } from "./offer-picker-contents";
 import type { OfferPickerContents } from "./offer-picker-contents-rules";
+import { OfferActionBlockedError } from "./offers/errors";
 import {
-  OfferActionBlockedError,
   createOffer,
-  offersPrintedTextGaps,
   offersTextStatus,
   publishOffer,
   readOwnOfferState,
-  readPrepareOffers,
-  readPublishPhotoHold,
   readOfferPostTitles,
   readSoldElsewhereRefusal,
   writePostOfOne,
@@ -79,8 +76,10 @@ import {
   takeFacebookOfferBackToReady,
   type NewOfferInput,
   type OfferTextStatus,
-  type PrepareOffer,
 } from "./offers";
+import { offersPrintedTextGaps } from "./offers/listing-texts";
+import { readPrepareOffers, type PrepareOffer } from "./offers/prepare";
+import { readPublishPhotoHold } from "./offers/ready-blockers";
 import { titleFallbackKey, type TitleFallback } from "./offer-title-template";
 import {
   CLOSED_OFFER_STATES,

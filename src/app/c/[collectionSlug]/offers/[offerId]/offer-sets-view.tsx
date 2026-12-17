@@ -12,7 +12,7 @@ import type { LocationData } from "@/lib/locations";
 import type { ItemIssueRef, ItemListItem } from "@/lib/holdings/copy-list";
 import { formatCatalogNumber } from "@/lib/catalog-number";
 import type { IssueHeader } from "@/lib/issues";
-import type { OfferDetailSet, OfferSetsTotals } from "@/lib/offers";
+import type { OfferDetailSet, OfferSetsTotals } from "@/lib/offers/detail";
 import { describeCostGaps, describeOpeningCount, offerCostEstimateNotes, offerCostNotes } from "@/lib/offer-cost";
 import { COST_ESTIMATE_STYLE } from "@/app/c/[collectionSlug]/shared/cost-estimate-text";
 import { formatEntityNo } from "@/lib/quick-jump";

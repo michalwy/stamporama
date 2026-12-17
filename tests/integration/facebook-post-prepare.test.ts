@@ -8,7 +8,8 @@ import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { stageUpload, applyPhotoChangeSet } from "../../src/lib/photos";
-import { createOffer, listPreparingOffers, patchOffer, setOfferState } from "../../src/lib/offers";
+import { createOffer, patchOffer, setOfferState } from "../../src/lib/offers";
+import { listPreparingOffers } from "../../src/lib/offers/prepare";
 import { createFacebookGroup } from "../../src/lib/facebook-groups";
 import { FACEBOOK_GROUP_DEFAULTS } from "../../src/lib/facebook-group-rules";
 import {

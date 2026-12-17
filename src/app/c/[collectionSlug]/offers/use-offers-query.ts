@@ -14,18 +14,19 @@ import {
 } from "@/app/c/[collectionSlug]/shared/area-scope-placeholder";
 import type {
   OfferListItem,
-  OfferCollision,
-  StampConditionCollision,
-  OfferListingDuplicate,
-  OfferDetail,
-  ComposeTargets,
   OfferFilterCounts,
-  OffersSummary,
-  PrepareOffer,
-  PrepareStateCounts,
   OfferLookupTarget,
   OfferListNeighbours,
-} from "@/lib/offers";
+} from "@/lib/offers/list";
+import type { OfferCollision } from "@/lib/offers";
+import type {
+  StampConditionCollision,
+  OfferListingDuplicate,
+} from "@/lib/offers/collisions";
+import type { OfferDetail } from "@/lib/offers/detail";
+import type { ComposeTargets } from "@/lib/offers/compose";
+import type { OffersSummary } from "@/lib/offers/summary";
+import type { PrepareOffer, PrepareStateCounts } from "@/lib/offers/prepare";
 import type { ListingYearFacet } from "@/lib/listing-year-facets";
 import { lotsAwaitingPhotos, lotsDoneWaiting } from "@/lib/lot-photo-wait";
 import { READY_WAIT_POLL_MS, useLotPoll } from "./use-lot-poll";

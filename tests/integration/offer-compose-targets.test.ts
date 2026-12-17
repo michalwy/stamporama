@@ -6,12 +6,14 @@ import {
   addOfferSet,
   createOffer,
   findOfferCollisions,
-  findStampConditionCollisions,
-  listComposeTargetSetCopies,
-  listComposeTargets,
   patchOffer,
   setOfferState,
 } from "../../src/lib/offers";
+import { findStampConditionCollisions } from "../../src/lib/offers/collisions";
+import {
+  listComposeTargetSetCopies,
+  listComposeTargets,
+} from "../../src/lib/offers/compose";
 import { catalogKeyMatches } from "../../src/lib/catalog-number";
 
 // What the Add-to-offer picker is handed when it opens (#188, #867).
@@ -23,7 +25,7 @@ import { catalogKeyMatches } from "../../src/lib/catalog-number";
 // silently stop matching if that resolution ever drifted from the labeller's.
 //
 // The collision half (#513, narrowed by #732) is deliberately re-checked here rather than taken on
-// trust: `offers.ts` records that the picker's note and the selection bar's chip read one source so
+// trust: `offers/collisions.ts` records that the picker's note and the selection bar's chip read one source so
 // that they cannot disagree, and a change that narrows what the picker reads is exactly how that
 // stops being true.
 

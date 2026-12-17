@@ -3,7 +3,7 @@
 import type { ColnectVerdictHandler } from "../colnect-listing-warnings";
 import { forwardRef, useState, useTransition } from "react";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { PrepareOffer } from "@/lib/offers";
+import type { PrepareOffer } from "@/lib/offers/prepare";
 import { isAuctionListing } from "@/lib/offer-rules";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { SELECT_STRIP } from "@/app/c/[collectionSlug]/inventory/inventory-copy-list";

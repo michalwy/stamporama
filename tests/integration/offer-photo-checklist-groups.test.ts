@@ -8,7 +8,8 @@ import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createPlatform } from "../../src/lib/platforms";
-import { createOffer, addOfferSet, getOfferDetail, updateOfferPhotoConfig } from "../../src/lib/offers";
+import { createOffer, addOfferSet, updateOfferPhotoConfig } from "../../src/lib/offers";
+import { getOfferDetail } from "../../src/lib/offers/detail";
 import { stageUpload, applyPhotoChangeSet } from "../../src/lib/photos";
 import {
   claimNextOfferPhotoGeneration,
