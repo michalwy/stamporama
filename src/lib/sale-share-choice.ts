@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "./db";
-import { listSaleLineSetOptions, swapSaleLineSet } from "./sales";
+import { listSaleLineSetOptions } from "./sales/sale-line-pickers";
+import { swapSaleLineSet } from "./sales/sale-core";
 import {
   makeOfferLabeller,
   STAMP_LABEL_SELECT,
@@ -26,7 +27,7 @@ import { sortSetItems } from "./offer-set-order";
 // **Which of these copies would you like?** (#699; ADR-0013 §7) — the question the buyer's link
 // asks, and the answer on its way back.
 //
-// It sits **above** `sales.ts` and reads {@link listSaleLineSetOptions} rather than deriving the
+// It sits **above** `sales/sale-line-pickers.ts` and reads {@link listSaleLineSetOptions} rather than deriving the
 // candidate sets a second time: what the buyer is offered has to be exactly what the seller's own
 // *Choose set* dialog offers, or the two ends of one link would be looking at different listings.
 // The pick itself is `swapSaleLineSet`, for the sharper version of the same reason — it **is** the

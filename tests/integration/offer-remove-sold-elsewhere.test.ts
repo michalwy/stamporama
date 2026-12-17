@@ -10,7 +10,7 @@ import {
 } from "../../src/lib/offers";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { OfferActionBlockedError } from "../../src/lib/offers/errors";
-import { addSaleLines, createSale } from "../../src/lib/sales";
+import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
 
 // *Remove sets sold elsewhere* (#1805), against a real database: of an active offer's sets it removes
 // exactly the ones whose copy sold through another offer — not a set sold through this offer, not one

@@ -1,7 +1,7 @@
 import "server-only";
 import { lotCostInputs } from "./cost-basis";
 import { prisma } from "./db";
-import { listSaleProfitRows, type SaleProfitRow } from "./sales";
+import { listSaleProfitRows, type SaleProfitRow } from "./sales/sale-profit";
 import { NOT_TRADED_AWAY } from "./trade-exit";
 import {
   buildProfitAndLoss,

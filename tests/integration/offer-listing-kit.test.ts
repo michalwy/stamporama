@@ -7,7 +7,7 @@ import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
 import { getOfferListingKit } from "../../src/lib/listing-kit";
-import { addSaleLines, createSale } from "../../src/lib/sales";
+import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
 import {
   getOfferListedVariantChoice,
   setOfferListedVariant,

@@ -13,7 +13,7 @@ import {
   SaleActionBlockedError,
   setSaleLineItemPacked,
   soldItemIds,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
 import { createPackingSupply, createPurchaseSupplyLine } from "../../src/lib/packing-supplies";
 import { createSaleSupplyLine } from "../../src/lib/sale-supplies";
 

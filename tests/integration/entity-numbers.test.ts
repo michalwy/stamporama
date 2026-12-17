@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createIssue, deleteIssue } from "../../src/lib/issues";
 import { createPurchase, deletePurchase } from "../../src/lib/purchases";
-import { createSale, deleteSale } from "../../src/lib/sales";
+import { createSale, deleteSale } from "../../src/lib/sales/sale-core";
 import { createAuctionSale, createAuctionLot, deleteAuctionLot } from "../../src/lib/auctions";
 import { resolveQuickJump } from "../../src/lib/quick-jump-server";
 import { parseQuickJump } from "../../src/lib/quick-jump";

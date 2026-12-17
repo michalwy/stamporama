@@ -9,7 +9,13 @@ import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { addOfferSet, createOffer, updateOfferPhotoConfig } from "../../src/lib/offers";
 import { applyPhotoChangeSet, stageUpload } from "../../src/lib/photos";
-import { addSaleLines, createSale, deleteSale, removeSaleLine, setSaleStatus } from "../../src/lib/sales";
+import {
+  addSaleLines,
+  createSale,
+  deleteSale,
+  removeSaleLine,
+  setSaleStatus,
+} from "../../src/lib/sales/sale-core";
 import {
   claimNextOfferPhotoGeneration,
   enqueueOfferPhotoGeneration,

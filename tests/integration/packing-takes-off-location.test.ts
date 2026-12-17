@@ -9,7 +9,7 @@ import {
   listSaleCopies,
   markSaleCopiesPacked,
   setSaleLineItemPacked,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
 import { createTrade } from "../../src/lib/trades";
 import { setTradeLineFulfillment } from "../../src/lib/trade-realisation";
 import { readTradePackingList } from "../../src/lib/trade-packing";

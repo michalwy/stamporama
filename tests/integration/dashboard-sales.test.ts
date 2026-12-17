@@ -5,13 +5,9 @@ import { getDashboardSection } from "../../src/lib/dashboard";
 import { getActionItems } from "../../src/lib/action-items";
 import { createItem } from "../../src/lib/holdings/copies";
 import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
-import {
-  createSale,
-  listSalesPaginated,
-  setSaleStatus,
-  type SaleHeaderInput,
-  type SaleStatus,
-} from "../../src/lib/sales";
+import { createSale, setSaleStatus, type SaleHeaderInput } from "../../src/lib/sales/sale-core";
+import { listSalesPaginated } from "../../src/lib/sales/sale-list";
+import { type SaleStatus } from "../../src/lib/sale-status";
 import { giveCataloguePrice } from "./fixtures/catalogue-price";
 
 // The Dashboard's Sales section (#1809): sales awaiting payment, to pack and to send, oldest in their

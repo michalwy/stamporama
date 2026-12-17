@@ -15,7 +15,7 @@ import {
   getShippingOptions,
   updateShippingOption,
 } from "../../src/lib/shipping-options";
-import { createSale, getSaleDetail, updateSaleShipment } from "../../src/lib/sales";
+import { createSale, getSaleDetail, updateSaleShipment } from "../../src/lib/sales/sale-core";
 
 // Carriers and shipment tracking (#491): the dictionary itself, and what it is for — a sale's tracking
 // number resolving to a link through the carrier of the service its shipping option is linked to

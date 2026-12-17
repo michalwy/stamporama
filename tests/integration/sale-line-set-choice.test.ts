@@ -7,13 +7,13 @@ import {
   addSaleLines,
   createSale,
   getSaleDetail,
-  listSalesPaginated,
-  listSaleLineSetOptions,
   setSaleLineItemPacked,
   swapSaleLineSet,
   resetSaleLineSetChoices,
   SaleActionBlockedError,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
+import { listSalesPaginated } from "../../src/lib/sales/sale-list";
+import { listSaleLineSetOptions } from "../../src/lib/sales/sale-line-pickers";
 
 // Which set left on a sale line (#697).
 //

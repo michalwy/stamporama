@@ -23,7 +23,7 @@ import type {
   FreeExtraPlatformDefaultsData,
   FreeExtraSeriesRow,
   FreeExtraTermsData,
-} from "@/lib/sales";
+} from "@/lib/sales/sale-line-pickers";
 import {
   combineFreeExtraTerms,
   freeExtraSummary,

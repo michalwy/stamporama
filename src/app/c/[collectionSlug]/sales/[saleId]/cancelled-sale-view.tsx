@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import type { SaleDetail } from "@/lib/sales";
+import type { SaleDetail } from "@/lib/sales/sale-core";
 import type { SaleAttachmentData } from "@/lib/sale-attachments";
 import { cancelOutcomeLabel } from "@/lib/sale-cancel-rules";
 import { formatEntityNo } from "@/lib/quick-jump";

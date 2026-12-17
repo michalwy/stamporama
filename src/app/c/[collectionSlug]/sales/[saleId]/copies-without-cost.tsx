@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import type { SaleCopyRef } from "@/lib/sales";
+import type { SaleCopyRef } from "@/lib/sales/sale-core";
 import { describeWithoutCost, explainWithoutCost } from "@/lib/sale-profit";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { useEscapeLayer } from "@/app/escape-stack";

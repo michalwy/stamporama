@@ -1,6 +1,6 @@
 // A sale's free extras through the agent API (#2532) — the pure half of `find_free_extras`: the
 // limits the proposal is made within, and what it says. The candidates and their values are
-// `listFreeExtraCandidates`' (`sales.ts`), the very read *Add free extras* (#2408) is drawn from, and
+// `listFreeExtraCandidates`' (`sales/sale-line-pickers.ts`), the very read *Add free extras* (#2408) is drawn from, and
 // the proposal is the dialog's own `proposeFreeExtras` — so the agent is proposed what the collector
 // would be, within the same count and budget.
 //

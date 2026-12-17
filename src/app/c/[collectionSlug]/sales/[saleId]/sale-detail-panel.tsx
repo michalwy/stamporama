@@ -11,7 +11,7 @@ import { PinToSidebarButton } from "@/app/c/[collectionSlug]/shared/pin-to-sideb
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
 import type { IssueHeader } from "@/lib/issues";
-import type { SaleCopyRef, SaleDetail, SaleSuppliesData } from "@/lib/sales";
+import type { SaleCopyRef, SaleDetail, SaleSuppliesData } from "@/lib/sales/sale-core";
 import type { PackingSupplyOnHand } from "@/lib/packing-supplies";
 import { describeUncostedSupplies } from "@/lib/supply-stock";
 import type { SaleBuyerMessage } from "@/lib/sale-buyer-message";

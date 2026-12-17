@@ -5,7 +5,8 @@ import { closeLot, createLot, intakeStamps } from "../../src/lib/lots";
 import { createPurchase, getPurchaseReturn } from "../../src/lib/purchases";
 import { getHoldingsValuation } from "../../src/lib/holdings/value-summaries";
 import { getPurchaseIntakeSummary } from "../../src/lib/intake/intake-copies";
-import { getItemSaleRecord, getSaleDetail } from "../../src/lib/sales";
+import { getItemSaleRecord } from "../../src/lib/sales/sale-profit";
+import { getSaleDetail } from "../../src/lib/sales/sale-core";
 import { getOverviewValue } from "../../src/lib/overview";
 import { getStampPurchaseCosts } from "../../src/lib/purchase-costs";
 

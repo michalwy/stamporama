@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
-import { createSale, mergeSales, updateSaleHeader, type SaleHeaderInput } from "../../src/lib/sales";
+import {
+  createSale,
+  mergeSales,
+  updateSaleHeader,
+  type SaleHeaderInput,
+} from "../../src/lib/sales/sale-core";
 import { deleteContact, mergeContacts } from "../../src/lib/contacts";
 import {
   ConversationEntryError,

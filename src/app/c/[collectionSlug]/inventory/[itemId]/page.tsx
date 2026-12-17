@@ -8,7 +8,7 @@ import { getCollectionAreas } from "@/lib/areas";
 import { getLocations } from "@/lib/locations";
 import { getCopyCertificate } from "@/lib/holdings/copies";
 import { getItemListItem, listItemsPaginated } from "@/lib/holdings/copy-list";
-import { getItemSaleRecord } from "@/lib/sales";
+import { getItemSaleRecord } from "@/lib/sales/sale-profit";
 import { getCopyPhotosReducedAt } from "@/lib/departed-copy-photos";
 import { getCopyLocationMoves } from "@/lib/location-moves";
 import { loadStampFamilies } from "@/lib/stamp-family";

@@ -12,7 +12,7 @@ import {
   removeSaleLines,
   SaleLinesGoneError,
   soldItemIds,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
 
 // Removing the ticked sold sets from a sale in one action (#2315), read back out of Prisma: each set
 // goes as a single removal takes it — copies sellable again, an offer no longer fully sold back to

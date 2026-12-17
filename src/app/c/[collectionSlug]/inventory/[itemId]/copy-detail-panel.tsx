@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { ItemListItem } from "@/lib/holdings/copy-list";
-import type { ItemSaleRecord } from "@/lib/sales";
+import type { ItemSaleRecord } from "@/lib/sales/sale-profit";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
 import { formatItemNo } from "@/lib/item-number";

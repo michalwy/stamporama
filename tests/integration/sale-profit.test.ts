@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createPurchase } from "../../src/lib/purchases";
 import { attachItemsToLot, closeLot, listAttachableCopies } from "../../src/lib/lots";
-import { getItemSaleRecord, getSaleDetail } from "../../src/lib/sales";
+import { getItemSaleRecord } from "../../src/lib/sales/sale-profit";
+import { getSaleDetail } from "../../src/lib/sales/sale-core";
 import { getOverviewValue } from "../../src/lib/overview";
 
 // Profit and loss on the sale screen, the copy page and the Overview (#168), end to end: a sale

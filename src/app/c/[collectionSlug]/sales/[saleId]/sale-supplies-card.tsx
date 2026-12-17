@@ -15,7 +15,7 @@ import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { Icon } from "@/app/icons";
 import { CHIP, INPUT_STYLE } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
-import type { SaleSupplyLineData, SaleSuppliesData } from "@/lib/sales";
+import type { SaleSupplyLineData, SaleSuppliesData } from "@/lib/sales/sale-core";
 import type { PackingSupplyOnHand } from "@/lib/packing-supplies";
 import { describeUncostedSupplies } from "@/lib/supply-stock";
 import {

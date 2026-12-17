@@ -9,12 +9,14 @@ import {
   createSale,
   addSaleCopySet,
   getSaleDetail,
-  listSaleLineSetOptions,
-  listStockCopiesForSale,
   removeSaleLine,
   swapSaleLineSet,
   SaleActionBlockedError,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
+import {
+  listSaleLineSetOptions,
+  listStockCopiesForSale,
+} from "../../src/lib/sales/sale-line-pickers";
 
 // Copies on no offer sold as one set on a sale (#2021, ADR-0013 §8). The line names no offer and no
 // set, carries its copies and the price typed for them, and counts in the sale's figures like any

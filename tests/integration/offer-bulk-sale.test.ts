@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer, addOfferSet, setOfferState } from "../../src/lib/offers";
-import { createSale, addSaleLines, listSellableOffers, readSaleHeadline } from "../../src/lib/sales";
+import { createSale, addSaleLines, readSaleHeadline } from "../../src/lib/sales/sale-core";
+import { listSellableOffers } from "../../src/lib/sales/sale-line-pickers";
 import { planOfferSale, saleTargetOf, type SaleCandidate } from "../../src/lib/offer-sale-plan";
 
 // Several ticked offers sold into one sale (#2050): the dialog plans the lines off the sellable-offers

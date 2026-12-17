@@ -11,7 +11,7 @@ import {
   setSaleStatus,
   swapSaleLineSet,
   updateSaleNote,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
 import {
   createSaleShareToken,
   readSaleShareLink,
@@ -26,7 +26,7 @@ import {
   readSaleShareView,
   saveBuyerSetChoice,
 } from "../../src/lib/sale-share-choice";
-import { salesWithConfirmedBuyerChoice } from "../../src/lib/sales";
+import { salesWithConfirmedBuyerChoice } from "../../src/lib/sales/sale-list";
 
 // The buyer chooses their own copy through a share link (#699).
 //

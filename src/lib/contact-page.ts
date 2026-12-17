@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "./db";
 import { getContactListItem, type ContactListItem } from "./contacts";
-import { resolveBuyerHandling } from "./sales";
+import { resolveBuyerHandling } from "./sales/sale-core";
 import { SALE_CANCELLED } from "./sale-status";
 import { auctionLotExposure, countAuctionLots, type AuctionLotExposure } from "./auctions";
 import { lotOutcome } from "./auction-lot";

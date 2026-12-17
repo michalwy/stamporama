@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createPurchase } from "../../src/lib/purchases";
-import { getSaleDetail } from "../../src/lib/sales";
+import { getSaleDetail } from "../../src/lib/sales/sale-core";
 import { getOverviewValue } from "../../src/lib/overview";
 import { getProfitAndLoss, listProfitAndLossSales } from "../../src/lib/profit-and-loss";
 

@@ -6,7 +6,7 @@ import type { LotChecklist } from "./lot-builder-rules";
 // bought. The sale proposes them and the collector confirms; this module is the pure half — the
 // limits as typed, the ranking, the proposal and the running totals — so the dialog and the tests
 // read one rule. The candidates themselves (which copies may be given away, and what each is worth in
-// the sale's currency) are the server's, in `sales.ts`.
+// the sale's currency) are the server's, in `sales/sale-core.ts`.
 //
 // Settled with the collector on 2026-11-04:
 //

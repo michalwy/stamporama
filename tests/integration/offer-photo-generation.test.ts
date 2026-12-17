@@ -14,7 +14,7 @@ import {
   attachOfferCopyPhoto,
   removeOfferPhotoAttachment,
 } from "../../src/lib/offer-photo-attachments";
-import { createSale, addSaleLines } from "../../src/lib/sales";
+import { createSale, addSaleLines } from "../../src/lib/sales/sale-core";
 import { inflateRawSync } from "node:zlib";
 import {
   buildOfferPhotoArchive,

@@ -5,7 +5,7 @@ import { candidateIdsOf } from "./candidate-set-rules";
 import { makeOfferLabeller, orderedLabelItems, STAMP_LABEL_SELECT } from "./offer-labels";
 import { offerDisplayLabel } from "./offer-set-rules";
 import { loadColnectConditionMap } from "./colnect";
-import { soldItemIds } from "./sales";
+import { soldItemIds } from "./sales/sale-core";
 import { colnectGradeFor } from "./colnect-conditions";
 import {
   getOfferPhotoPlanState,

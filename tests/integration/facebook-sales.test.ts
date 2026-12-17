@@ -10,7 +10,7 @@ import {
   type NewOfferInput,
 } from "../../src/lib/offers";
 import { listOffersPaginated } from "../../src/lib/offers/list";
-import { addSaleLines, createSale } from "../../src/lib/sales";
+import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
 import { resolveSaleHeader, type SaleHeaderRaw } from "../../src/lib/sale-header-input";
 import { createFacebookGroup } from "../../src/lib/facebook-groups";
 import { FACEBOOK_GROUP_DEFAULTS } from "../../src/lib/facebook-group-rules";

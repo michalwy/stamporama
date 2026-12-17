@@ -393,6 +393,7 @@ export const FOLDERS: Readonly<Record<string, ModuleName>> = {
   mail: "platform",
   offers: "offers",
   photos: "photos",
+  sales: "sales",
   platform: "platform",
   shell: "shell",
   storage: "platform",
@@ -505,7 +506,8 @@ export const MARKETPLACE_NAMED_FROM_CORE: readonly (readonly [
   ["sale-buyer-message.ts", "facebook-group-rules.ts"],
   ["sale-buyer-message.ts", "facebook-groups.ts"],
   ["sale-header-input.ts", "facebook-sales.ts"],
-  ["sales.ts", "colnect-buyer-message-rules.ts"],
+  // Was `sales.ts`, moved with the split (#3306).
+  ["sales/sale-core.ts", "colnect-buyer-message-rules.ts"],
 ];
 
 /** A module's layer, 1 being the lowest. */

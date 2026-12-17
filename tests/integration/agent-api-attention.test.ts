@@ -6,7 +6,7 @@ import { createItem } from "../../src/lib/holdings/copies";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { createCollectingGoal } from "../../src/lib/collecting-goals";
 import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
-import { addSaleLines, createSale } from "../../src/lib/sales";
+import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
 import { createSaleShareToken, setSaleShareChoiceLocked, verifySaleShareToken } from "../../src/lib/sale-share";
 import { confirmBuyerChoice, saveBuyerSetChoice } from "../../src/lib/sale-share-choice";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";

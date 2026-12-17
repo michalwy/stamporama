@@ -2,7 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createSale, listFreeExtraCandidates } from "../../src/lib/sales";
+import { createSale } from "../../src/lib/sales/sale-core";
+import { listFreeExtraCandidates } from "../../src/lib/sales/sale-line-pickers";
 import { NO_FREE_EXTRA_FILTERS, type FreeExtraFilters } from "../../src/lib/free-extra-filters";
 
 // *Add free extras* filters its candidates (#2423), against a real database: area, year, condition,

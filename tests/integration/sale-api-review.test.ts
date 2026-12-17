@@ -6,12 +6,12 @@ import {
   confirmSaleReview,
   createSale,
   getSaleDetail,
-  listSalesPaginated,
   markSaleWrittenByApi,
   setSaleStatus,
   updateSaleAmount,
   updateSaleTransactionUrl,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
+import { listSalesPaginated } from "../../src/lib/sales/sale-list";
 import { saleLineAddedAction } from "../../src/lib/sale-review";
 
 // The *to review* marker on sales written through the agent API (#1948): what a write leaves, how the

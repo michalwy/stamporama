@@ -1,5 +1,5 @@
 // Pure fulfillment-status constants for a sale (#191), safe to import from both server and client
-// code (no `server-only`, no Prisma). The server domain module (`sales.ts`) and the client UI both
+// code (no `server-only`, no Prisma). The server domain module (`sales/sale-core.ts`) and the client UI both
 // build on these so the token set + order stay in one place.
 
 /** A sale's fulfillment status in lifecycle order: ordered → paid → packed → sent → received. */

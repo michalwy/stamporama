@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import {
   getSaleDetail,
-  listSalesPaginated,
   updateSaleAmount,
   updateSaleBuyerPaidTotal,
   updateSaleHeader,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
+import { listSalesPaginated } from "../../src/lib/sales/sale-list";
 
 // The total the buyer paid, in the currency it was paid in (#2888; the owner's decision of
 // 2026-12-08): an offer priced in EUR on Colnect paid by a transfer in PLN. The net proceeds are the

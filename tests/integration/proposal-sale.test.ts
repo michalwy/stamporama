@@ -7,12 +7,12 @@ import {
   addSaleLines,
   createSale,
   getSaleDetail,
-  listSellableOffers,
   markSaleCopiesPacked,
   mergeSales,
   setSaleStatus,
   type SaleHeaderInput,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
+import { listSellableOffers } from "../../src/lib/sales/sale-line-pickers";
 import {
   addProposalLots,
   convertProposalToSale,

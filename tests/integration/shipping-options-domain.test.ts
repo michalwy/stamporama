@@ -8,7 +8,12 @@ import {
   deleteShippingOption,
   ShippingOptionInUseError,
 } from "../../src/lib/shipping-options";
-import { createSale, updateSaleShipping, updateSaleHeader, getSaleDetail } from "../../src/lib/sales";
+import {
+  createSale,
+  updateSaleShipping,
+  updateSaleHeader,
+  getSaleDetail,
+} from "../../src/lib/sales/sale-core";
 import {
   createCarrier,
   createCarrierService,

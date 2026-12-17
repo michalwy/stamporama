@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
-import { getSaleDetail, listSaleCopies, saleCopySetOrder } from "@/lib/sales";
+import { getSaleDetail, listSaleCopies, saleCopySetOrder } from "@/lib/sales/sale-core";
 import { getCollectionAreas } from "@/lib/areas";
 import { getLocations } from "@/lib/locations";
 import { buildAreaVendorMaps } from "@/lib/area-vendor";

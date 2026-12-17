@@ -11,7 +11,7 @@ import { createFacebookGroup } from "../../src/lib/facebook-groups";
 import { FACEBOOK_GROUP_DEFAULTS } from "../../src/lib/facebook-group-rules";
 import { createFacebookPost, getFacebookPostScreen, publishOfferOrPost } from "../../src/lib/facebook-posts";
 import { facebookPostStage } from "../../src/lib/facebook-post-rules";
-import { createSale } from "../../src/lib/sales";
+import { createSale } from "../../src/lib/sales/sale-core";
 import { sellPhonePostLots, withdrawPhonePostLots } from "../../src/lib/phone-post-close";
 
 // The desk's post screen reads the lots' photos, through the photo store.

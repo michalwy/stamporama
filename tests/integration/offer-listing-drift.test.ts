@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { getActionItems } from "../../src/lib/action-items";
-import { addSaleLines, createSale, deleteSale, removeSaleLine } from "../../src/lib/sales";
+import {
+  addSaleLines,
+  createSale,
+  deleteSale,
+  removeSaleLine,
+} from "../../src/lib/sales/sale-core";
 import {
   addItemsToOfferSet,
   addOfferSet,

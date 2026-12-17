@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listSellableOffers } from "@/lib/sales";
+import { listSellableOffers } from "@/lib/sales/sale-line-pickers";
 
 // Sellable-offer picker for the record-sale dialog (ADR-0012, #166): active/paused offers with
 // their still-available units, optionally scoped to one platform — or, with `salePlatformId`, what a

@@ -4,7 +4,7 @@ import { auctionLotWindows, platformSaleGroup } from "./action-items";
 import { countAuctionLots, listAuctionLots, type AuctionLotListItem } from "./auctions";
 import { auctionLotName, NOT_PURCHASED_LABEL } from "./auction-rules";
 import { salesDashboardGroups } from "./dashboard-sales-rules";
-import { listSalesAwaitingFulfilment } from "./sales";
+import { listSalesAwaitingFulfilment } from "./sales/sale-list";
 import { countTrades, listTradesPaginated } from "./trades";
 import { readTradeBalance } from "./trade-valuation";
 import { describeTradeBalanceShort } from "./trade-balance";

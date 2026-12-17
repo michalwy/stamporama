@@ -9,7 +9,7 @@ import {
   DialogPrimaryButton,
   DialogSecondaryButton,
 } from "@/app/dialog-shell";
-import type { SellableOffer } from "@/lib/sales";
+import type { SellableOffer } from "@/lib/sales/sale-line-pickers";
 import type { SaleLineRaw } from "@/app/actions/sales";
 import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { CollectionAreaData } from "@/lib/areas";

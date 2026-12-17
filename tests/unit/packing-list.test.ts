@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { AreaCatalogEntry, CollectionAreaData } from "../../src/lib/areas";
 import type { LocationData } from "../../src/lib/locations";
-import type { SaleCopyItem } from "../../src/lib/sales";
+import type { SaleCopyItem } from "../../src/lib/sales/sale-core";
 import type { AreaVendorMaps } from "../../src/lib/area-vendor";
 import {
   ALL_COPIES_LABEL,

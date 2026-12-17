@@ -13,7 +13,8 @@ import {
   withdrawFacebookPost,
 } from "../../src/lib/facebook-posts";
 import { facebookPostMoves, facebookPostStage } from "../../src/lib/facebook-post-rules";
-import { addSaleLines, createSale, listSellableOffers } from "../../src/lib/sales";
+import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
+import { listSellableOffers } from "../../src/lib/sales/sale-line-pickers";
 
 // *Withdraw post…* (#2590): in any stage, every lot of a post still for sale is withdrawn, as its own
 // *Withdraw* would; sold lots stay sold with their sales, an auction up with a recorded bid stays up,

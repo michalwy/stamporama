@@ -5,7 +5,7 @@ import { DialogShell, DialogActions } from "@/app/dialog-shell";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { formControl } from "@/app/control-style";
-import type { SaleDetailLine } from "@/lib/sales";
+import type { SaleDetailLine } from "@/lib/sales/sale-core";
 import { formatEntityNo } from "@/lib/quick-jump";
 import {
   DEFAULT_CANCEL_OFFER_OUTCOME,

@@ -3,7 +3,7 @@ import { prisma } from "./db";
 import { makeTitleCopyMapper, TITLE_COPY_SELECT, TITLE_COPY_STAMP_SELECT } from "./title-copy";
 import { loadChecklistSlots } from "./offer-photo-checklists";
 import { makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";
-import { soldItemIds } from "./sales";
+import { soldItemIds } from "./sales/sale-core";
 import { normalizeLanguage } from "./languages";
 import { getCollectionLanguageChoices } from "./contacts";
 import { offerTitlesInLanguage } from "./offers/listing-texts";

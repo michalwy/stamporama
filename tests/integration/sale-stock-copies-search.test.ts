@@ -2,7 +2,10 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { listStockCopiesForSale, STOCK_COPIES_FOR_SALE_BOUND } from "../../src/lib/sales";
+import {
+  listStockCopiesForSale,
+  STOCK_COPIES_FOR_SALE_BOUND,
+} from "../../src/lib/sales/sale-line-pickers";
 
 // A sale's *Add copies* searches on the server (#2960). It used to read the stock up to its bound
 // and search that read in the browser, so with more copies in stock than the bound a copy entered

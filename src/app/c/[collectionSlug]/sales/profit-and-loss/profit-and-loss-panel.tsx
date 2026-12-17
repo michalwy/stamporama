@@ -3,7 +3,7 @@
 import { useCallback, useMemo, type CSSProperties, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { ProfitAndLoss } from "@/lib/profit-and-loss";
-import type { SaleProfitRow } from "@/lib/sales";
+import type { SaleProfitRow } from "@/lib/sales/sale-profit";
 import { describeLeftOut, type ProfitFigures } from "@/lib/sale-profit";
 import {
   describeWriteOffLeftOut,

@@ -9,11 +9,11 @@ import {
   addSaleLines,
   createSale,
   getSaleDetail,
-  listSalesAwaitingFulfilment,
   markSaleCopiesPacked,
   setSaleStatus,
   updateSaleShipment,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
+import { listSalesAwaitingFulfilment } from "../../src/lib/sales/sale-list";
 import { phoneSaleGroups } from "../../src/lib/phone-sales-rules";
 
 // The phone's sales to do (#2007): the Dashboard's waiting sales, each carrying what its next step

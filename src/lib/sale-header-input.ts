@@ -6,7 +6,7 @@ import { parseAmount, parseSaleDate, CUSTOM_SHIPPING_OPTION } from "./sale-rules
 // The sale's transaction link (#292) follows the offer link's rule exactly — trim, blank clears —
 // so it reuses that normaliser rather than restating it.
 import { normalizeUrl } from "./offer-rules";
-import type { SaleShippingInput } from "./sales";
+import type { SaleShippingInput } from "./sales/sale-core";
 
 /**
  * The sale header as a **form** submits it, and the one place that turns that into what the domain

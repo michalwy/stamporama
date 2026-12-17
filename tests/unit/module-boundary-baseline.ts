@@ -112,7 +112,8 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["purchases.ts", "platforms.ts"],
     ["realization-ratios.ts", "auction-line-condition.ts"],
     ["sale-header-input.ts", "platforms.ts"],
-    ["sales.ts", "dashboard-sales-rules.ts"],
+    // Was `sales.ts → dashboard-sales-rules.ts`, moved with the split (#3306).
+    ["sales/sale-list.ts", "dashboard-sales-rules.ts"],
     ["scan-sheets.ts", "ai-suggestions/progress.ts"],
     ["scan-sheets.ts", "ai-suggestions/queue.ts"],
     ["scan-sheets.ts", "ai-suggestions/tile-ai.ts"],

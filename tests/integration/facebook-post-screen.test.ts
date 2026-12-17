@@ -23,7 +23,7 @@ import {
   removeFacebookLot,
   setFacebookPostTitle,
 } from "../../src/lib/facebook-posts";
-import { addSaleLines, createSale } from "../../src/lib/sales";
+import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
 
 // Bytes go through the filesystem backend, pointed at a throwaway directory (the photo tests' rule).
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-fb-post-screen-"));

@@ -1269,7 +1269,7 @@ const REVIEW_CLEARERS = new Map<string, string>([
   ["confirmAuctionLotReviews", "src/lib/auctions.ts"],
   ["confirmAuctionSaleReview", "src/lib/auctions.ts"],
   ["CONFIRMED_API_REVIEW", "src/lib/auction-review.ts"],
-  ["confirmSaleReview", "src/lib/sales.ts"],
+  ["confirmSaleReview", "src/lib/sales/sale-core.ts"],
   ["CONFIRMED_SALE_API_REVIEW", "src/lib/sale-review.ts"],
   ["confirmCopyApiReviews", "src/lib/lot-copies-api.ts"],
 ]);
@@ -1409,21 +1409,21 @@ describe("the agent API's operation modules (#1910)", () => {
  * and no moving a sale through payment and shipping.** So the map is of what is allowed, as
  * {@link AUCTION_API_WRITES} is: each writer is imported by `operations/sales.ts` and by nothing
  * else, the sale writer sets the *to review* marker (#1948) in its own transaction, and every other
- * writer of `sales.ts` — read off its exports by verb, so one added later has to be placed — and of
+ * writer of `sales/sale-core.ts` — read off its exports by verb, so one added later has to be placed — and of
  * the buyer's share link stays out of every operation module.
  */
 const SALE_API_WRITES = new Map<string, string>([
-  ["recordSaleLinesThroughApi", "src/lib/sales.ts"],
+  ["recordSaleLinesThroughApi", "src/lib/sales/sale-core.ts"],
   // Moving sold sets to another open sale of the same buyer (#2204), both sales marked.
-  ["moveSaleLinesThroughApi", "src/lib/sales.ts"],
+  ["moveSaleLinesThroughApi", "src/lib/sales/sale-core.ts"],
   // Setting or clearing the collector's note (#2379), the sale marked.
-  ["setSaleNoteThroughApi", "src/lib/sales.ts"],
+  ["setSaleNoteThroughApi", "src/lib/sales/sale-core.ts"],
   // Cancelling a sale the buyer never paid for (#2500), the sale marked — the one status change open.
-  ["cancelSaleThroughApi", "src/lib/sales.ts"],
+  ["cancelSaleThroughApi", "src/lib/sales/sale-core.ts"],
   // Copies on no offer sold as one set (#2531), the sale marked — new or added to.
-  ["addSaleCopySetThroughApi", "src/lib/sales.ts"],
+  ["addSaleCopySetThroughApi", "src/lib/sales/sale-core.ts"],
   // Free extras given away with a sale already recorded (#2532), the sale marked.
-  ["addSaleFreeExtrasThroughApi", "src/lib/sales.ts"],
+  ["addSaleFreeExtrasThroughApi", "src/lib/sales/sale-core.ts"],
   ["findOrCreateBuyer", "src/lib/facebook-sales.ts"],
 ]);
 
@@ -1437,7 +1437,7 @@ const SALE_SHARE_WRITES = [
 
 describe("the agent API's operation modules (#1949)", () => {
   const salesModule = path.join(AGENT_API, "operations/sales.ts");
-  const domain = readFileSync(path.join(ROOT, "src/lib/sales.ts"), "utf8");
+  const domain = readFileSync(path.join(ROOT, "src/lib/sales/sale-core.ts"), "utf8");
   const salesWriters = [
     ...domain.matchAll(
       /export async function ((?:create|update|set|delete|remove|add|swap|mark|confirm|record|settle|merge|move|cancel)[A-Za-z]*)\(/g
@@ -1499,7 +1499,7 @@ describe("the agent API's operation modules (#1949)", () => {
   });
 
   it("reach no other writer of a sale — no delete, no status, no header, line, packing or share link", () => {
-    assert.ok(salesWriters.length >= 10, `found only ${salesWriters.length} writers in sales.ts`);
+    assert.ok(salesWriters.length >= 10, `found only ${salesWriters.length} writers in sales/sale-core.ts`);
     assert.ok(salesWriters.includes("deleteSale") && salesWriters.includes("setSaleStatus"));
     // Merging two sales (#2041) deletes one of them, so it is the collector's, like deleting.
     assert.ok(salesWriters.includes("mergeSales"));

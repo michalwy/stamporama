@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
-import { addSaleLines, createSale, listSaleCopies, saleCopySetOrder } from "../../src/lib/sales";
+import {
+  addSaleLines,
+  createSale,
+  listSaleCopies,
+  saleCopySetOrder,
+} from "../../src/lib/sales/sale-core";
 import { sortCopiesInSetOrder } from "../../src/lib/order-summary";
 
 // The buyer's order summary (#2512) lists a set's copies in the set's own order: the offer set's

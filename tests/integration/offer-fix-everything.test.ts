@@ -10,7 +10,7 @@ import {
 } from "../../src/lib/offers";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { listOffersPaginated } from "../../src/lib/offers/list";
-import { addSaleLines, createSale } from "../../src/lib/sales";
+import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
 import { planFixEverything, planSoldElsewhereRemoval } from "../../src/lib/offer-fix-everything";
 
 // The selection bar's *Remove sets sold elsewhere from N* and *Fix everything* (#2581), against a
