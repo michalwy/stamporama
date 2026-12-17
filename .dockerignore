@@ -8,6 +8,12 @@ node_modules
 .env.local
 .env.*.local
 
+# Local secrets, local data and the local cloud-storage override never enter the build context
+# (#3344). CI builds from a clean checkout, so this guards a local `docker build`.
+secrets
+.data
+docker-compose.gcs.yml
+
 .claude
 docs
 tests
