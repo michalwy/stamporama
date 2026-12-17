@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "../db";
 import { type OfferState, isLiveState } from "../offer-rules";
 import { offerCommitmentRefusal } from "../trade-reservations";
-import { facebookAuctionRefusal } from "../facebook-auctions";
+import { groupPosts } from "../platform-module-registry";
 import { OfferActionBlockedError } from "./errors";
 
 // Which copies may join an offer: the checks every write that composes one asks first. Split out of
@@ -18,8 +18,17 @@ export async function assertNotInAnotherFacebookAuction(
   itemIds: readonly string[]
 ): Promise<void> {
   if (!offer.facebookGroupId) return;
-  const refusal = await facebookAuctionRefusal(collectionId, offer.id, itemIds);
+  const refusal = await (await groupPosts()).auctionRefusal(collectionId, offer.id, itemIds);
   if (refusal) throw new OfferActionBlockedError("facebook-auction", refusal);
+}
+
+/** The copies an offer holds now — what its activation is asked about. */
+export async function offerItemIds(offerId: string): Promise<string[]> {
+  const rows = await prisma.offerSetItem.findMany({
+    where: { offerSet: { offerId } },
+    select: { itemId: true },
+  });
+  return rows.map((r) => r.itemId);
 }
 
 /** Verify copies are addable to a set: they belong to the collection, have not already sold, and —

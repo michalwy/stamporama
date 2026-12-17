@@ -27,8 +27,7 @@ import { collisionStampIds, loadCollisionMembers } from "./offers/collisions";
 import { OfferActionBlockedError } from "./offers/errors";
 import type { LotChecklist } from "./lot-builder-rules";
 import { readFacebookCreateChoice } from "./facebook-post-rules";
-import { writeFacebookPost } from "./facebook-posts";
-import { syncFacebookPostLotPhotos } from "./facebook-lot-photos";
+import { groupPosts } from "./platform-module-registry";
 import { writeProposalLots } from "./proposals";
 import { readListedElsewhere, withoutTwinRow } from "./listed-elsewhere";
 import type { ListedElsewhereCopy } from "./listed-elsewhere-rules";
@@ -657,6 +656,7 @@ export async function commitOfferGeneration(
     }
   }
   const made: { posts: OfferGeneratorResult["posts"] } = { posts: [] };
+  const posts = await groupPosts();
 
   try {
     const written = await writeGeneratedOffers(
@@ -680,7 +680,7 @@ export async function commitOfferGeneration(
                 const lots = createdOfferIds.slice(start, start + size);
                 start += size;
                 made.posts.push(
-                  await writeFacebookPost(tx, collectionId, lots, titles[index], { allowOneLot: sizes.length > 1 })
+                  await posts.writePost(tx, collectionId, lots, titles[index], { allowOneLot: sizes.length > 1 })
                 );
               }
             },
@@ -694,7 +694,7 @@ export async function commitOfferGeneration(
           : {}
     );
     // A post captioned from the start has its lots' photos queued now (#1861), as *Post together*'s.
-    for (const post of made.posts) await syncFacebookPostLotPhotos(post.postId);
+    for (const post of made.posts) await posts.syncLotPhotos(post.postId);
     return {
       createdOffers: written.createdOfferIds.length,
       changedOffers: written.changedOfferIds.length,

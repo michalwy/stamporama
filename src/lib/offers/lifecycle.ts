@@ -18,10 +18,9 @@ import { isPhotoReadinessBlocker } from "../offer-photo-readiness";
 import { deleteOfferPhotoBytes, enqueueOfferPhotoGeneration } from "../offer-photo-generation";
 import { readOfferCommitments } from "../trade-reservations";
 import { describeCommittedCopies } from "../trade-reservation-rules";
-import { detachFacebookLot, freezeFacebookPostText, offerItemIds } from "../facebook-auctions";
-import { pruneFacebookLotPhotos, syncFacebookPostLotPhotos } from "../facebook-lot-photos";
+import { groupPosts } from "../platform-module-registry";
 import { assertOfferOwner } from "./access";
-import { assertNotInAnotherFacebookAuction } from "./copy-guards";
+import { assertNotInAnotherFacebookAuction, offerItemIds } from "./copy-guards";
 import { OfferActionBlockedError, transitionVerb } from "./errors";
 import { missingPriceField } from "./input";
 import { placeInOneLotFacebookPost } from "./one-lot-post";
@@ -338,7 +337,7 @@ async function transitionOffer(
   // placement is a no-op kept so nothing ever goes up in no post (#1989).
   if (ref.facebookGroupId && isLiveState(to)) {
     await placeInOneLotFacebookPost(offerId);
-    await freezeFacebookPostText([offerId], { onlyUnfrozen: true });
+    await (await groupPosts()).freezePostText([offerId], { onlyUnfrozen: true });
   }
 
   // What the Allegro category register learns from is an offer **finished being prepared** (#494),
@@ -467,11 +466,12 @@ export async function deleteOffer(ownerId: string, offerId: string): Promise<voi
     where: { id: offerId },
     select: { facebookPostId: true },
   });
+  const posts = await groupPosts();
   await prisma.$transaction(async (tx) => {
-    await detachFacebookLot(tx, offerId);
+    await posts.detachLot(tx, offerId);
     await tx.offer.delete({ where: { id: offerId } });
   });
   // A post left with one lot is laid out as text, so that lot's captioned photo goes too (#1861).
-  if (postId) await syncFacebookPostLotPhotos(postId);
-  await pruneFacebookLotPhotos(collectionId);
+  if (postId) await posts.syncLotPhotos(postId);
+  await posts.pruneLotPhotos(collectionId);
 }

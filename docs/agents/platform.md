@@ -44,6 +44,12 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
   `src/lib/<module>/`, added to `FOLDERS`; nothing is moved in bulk. Offers and sales are two
   modules, and Facebook is a marketplace: the offers core's direct imports of a named marketplace
   are recorded in `MARKETPLACE_NAMED_FROM_CORE` and may only shrink (the owner, 2026-12-17). The imports are checked against the map (*Module boundaries* below).
+  **The offers and sales cores reach a marketplace through the server-side platform module
+  registry** (#3311, [ADR-0093](../decisions/0093-server-side-platform-module-registry.md)):
+  `platform-module-registry.ts` declares the handlers, each marketplace exports its own
+  (`facebook-server-module.ts`), `platform-module-list.ts` lists them, and the core calls
+  `groupPosts()` instead of importing a marketplace's file. A new call from a core into a marketplace
+  is a handler there, never an import.
 
 - A **server component must not import a value from a `"use client"` module**. Under RSC those exports arrive as *client references*, not as values, and nothing warns: `Math.min(MAX_CARDS, n)` where `MAX_CARDS` came from a client file is `NaN`, which is how the ref-card sheet (#565) printed one card for every count typed — silently, and only once a `count` was in the URL, because the no-count path returned its default before ever touching the constant. A constant both halves read belongs in a **pure `src/lib/` module** neither owns (`MAX_REF_CARDS` / `parseRefCardCount` in `location-ref.ts`, moved there by #569), and the parse belongs there too so a unit test can hold it. The reverse direction — a client component importing a pure module — is fine and is the idiom.
 
@@ -78,6 +84,12 @@ and checks it against `src/lib/modules.ts`. Its baselines are in
   entry naming an imported file the old one did not name is a new import, not a re-keyed one.
 - **A file split out of a flat hub goes into its module's folder**, `src/lib/<module>/` (the owner,
   2026-12-17), and a new folder is added to `FOLDERS` in `modules.ts` in the same pull request.
+- **`import()` is not a way round a boundary** (#3311, ADR-0093). The graph does not count it, so
+  `tests/unit/lazy-imports.test.ts` lists every `import()` of a project file under `src/lib` and
+  fails on a new one. There are two: the platform module registry loading its list, and the Goal
+  filter loading its reads. An entry is added only with a decision recorded in its issue. Nothing
+  imports `platform-module-list.ts` statically; ask the registry, and ask it **before** opening a
+  transaction.
   A setter of one module's collection setting lives in that module, not in the shell: a route that
   only reads its collection imports `shell/collection-access.ts`, never the setup path (#3300).
 - **A phone file (`phone*`) holds only the phone's view shaping.** A read or a rule another module

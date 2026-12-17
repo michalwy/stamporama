@@ -1,6 +1,5 @@
 import "server-only";
 import { prisma } from "./db";
-import { readKitLots } from "./facebook-auctions";
 import {
   applyPostPhotoSettingsPatch,
   isEmptyPostPhotoSettingsPatch,
@@ -32,7 +31,7 @@ import {
 } from "./offers/text-writes";
 import { DIRECT_PLATFORM_MODULE } from "./platform-modules";
 import { postProposalSentRefusal, proposalLotsRefusal, proposalStatusOf } from "./proposal-rules";
-import { readOpenPostProposal, syncPostProposalLots } from "./post-proposal-lots";
+import { groupPosts } from "./platform-module-registry";
 
 // The tools a group of lots is worked on with from its screen (#2313) — a Facebook post's lots, or a
 // proposal's: every lot's photo settings in one dialog (#2032), their photos made (#2323), their texts
@@ -83,7 +82,7 @@ export async function readLotGroup(ownerId: string, group: LotGroup, postUp: str
     // A lot sold before the post went up (#2560) leaves it not up: the tools still work on the rest.
     if (hasFacebookPostGoneUp(lots)) throw new OfferActionBlockedError("facebook-group", postUp);
     // A proposal made from the post and sent holds the same lots fixed as the buyer saw them (#2602).
-    const proposal = await readOpenPostProposal(prisma, group.id);
+    const proposal = await (await groupPosts()).readOpenProposal(prisma, group.id);
     if (proposal?.status === "sent") throw new OfferActionBlockedError("facebook-group", postProposalSentRefusal(proposal));
     return {
       group,
@@ -340,7 +339,7 @@ export async function changeLotGroupTitleWords(
     throw new OfferActionBlockedError(blockReason(group), mode === "add" ? "Write the words to add." : "Write the words to remove.");
   }
   // The titles as the group's screen shows them — a lot with no title of its own reads its derived one.
-  const titled = await readKitLots(collectionId, { id: { in: lots.map((l) => l.id) } });
+  const titled = await (await groupPosts()).readKitLots(collectionId, { id: { in: lots.map((l) => l.id) } });
   const byId = new Map(titled.map((l) => [l.offerId, l.title]));
   let count = 0;
   for (const lot of lots) {
@@ -402,6 +401,7 @@ export async function reorderLotGroup(ownerId: string, given: LotGroup, offerIds
   );
   if (refusal) throw new OfferActionBlockedError(blockReason(group), refusal);
   const number = (n: number) => (group.kind === "post" ? { facebookLotNo: n } : { proposalLotNo: n });
+  const posts = await groupPosts();
   // Renumbered in two passes, as `detachFacebookLot` does: the unique (group, lot) index would refuse a
   // lot moved onto a number another has not left yet.
   await prisma.$transaction(async (tx) => {
@@ -411,7 +411,7 @@ export async function reorderLotGroup(ownerId: string, given: LotGroup, offerIds
     for (const [index, id] of offerIds.entries()) {
       await tx.offer.update({ where: { id }, data: number(index + 1) });
     }
-    if (group.kind === "post") await syncPostProposalLots(tx, group.id);
+    if (group.kind === "post") await posts.syncProposalLots(tx, group.id);
   });
 }
 

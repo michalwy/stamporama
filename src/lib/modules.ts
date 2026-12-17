@@ -435,6 +435,10 @@ export const FILES: Readonly<Record<string, ModuleName>> = {
  * table, the measuring helpers. A file goes on this list only if it cannot reach the database
  * through any runtime import (a type-only import of Prisma's types is fine); the ratchet test
  * (#3299) checks that. Layer-1 files need no place here: every module may import them already.
+ *
+ * `platform-module-registry.ts` is the one entry that is not a small fact (#3311, ADR-0093): it is
+ * what the offers and sales cores call instead of importing a marketplace. It imports nothing at
+ * run time and loads the marketplaces' list on demand.
  */
 export const SHARED_CONTRACTS: readonly string[] = [
   "quick-jump.ts",
@@ -443,6 +447,7 @@ export const SHARED_CONTRACTS: readonly string[] = [
   "trade-exit.ts",
   "facebook-post-rules.ts",
   "platform-modules.ts",
+  "platform-module-registry.ts",
   "platform-offer-url.ts",
   "multi-stamp.ts",
   "delivery-state.ts",
@@ -461,6 +466,10 @@ export const SHARED_CONTRACTS: readonly string[] = [
  * a named marketplace's files, as `[importing file, imported file]`. They point upward (layer 4 to
  * layer 5); the ratchet test (#3299) takes them as its starting baseline and only lets the list
  * shrink. `facebook-post-rules.ts` is not here: it is a shared contract.
+ *
+ * #3311 took out every import into a Facebook file that reaches the database (16 entries): those
+ * calls go through the platform module registry (ADR-0093). The Facebook entries left are pure rule
+ * files read synchronously, and the sales core's reads of Facebook groups and buyers.
  */
 export const MARKETPLACE_NAMED_FROM_CORE: readonly (readonly [
   from: string,
@@ -471,37 +480,25 @@ export const MARKETPLACE_NAMED_FROM_CORE: readonly (readonly [
   ["listing-kit.ts", "colnect-conditions.ts"],
   ["listing-kit.ts", "colnect.ts"],
   ["lot-group-summary-rules.ts", "facebook-post-price-totals.ts"],
-  ["offer-generator.ts", "facebook-lot-photos.ts"],
-  ["offer-generator.ts", "facebook-posts.ts"],
-  ["offer-lot-groups.ts", "facebook-auctions.ts"],
   ["offer-lot-groups.ts", "facebook-post-photo-settings-rules.ts"],
-  ["offer-lot-groups.ts", "post-proposal-lots.ts"],
-  ["offer-photo-worker.ts", "facebook-lot-photos.ts"],
   ["offer-refresh.ts", "facebook-group-rules.ts"],
   // `offers.ts` was split into `src/lib/offers/` (#3301 to #3303). Each `offers/` entry is one of
   // the eleven `offers.ts → marketplace file` entries re-keyed to the file that code moved to: the
   // import moved with the code, word for word, and none names a marketplace file `offers.ts` did
   // not name. One old entry became one entry per file that holds a caller.
-  ["offers/copy-guards.ts", "facebook-auctions.ts"],
   ["offers/create.ts", "allegro-offer-listing.ts"],
   ["offers/create.ts", "delcampe-offer-listing.ts"],
-  ["offers/create.ts", "facebook-auctions.ts"],
   ["offers/detail.ts", "allegro-offer-listing.ts"],
   ["offers/detail.ts", "colnect-conditions.ts"],
   ["offers/detail.ts", "colnect-link.ts"],
   ["offers/detail.ts", "colnect-market.ts"],
   ["offers/detail.ts", "colnect.ts"],
   ["offers/detail.ts", "delcampe-offer-listing.ts"],
-  ["offers/detail.ts", "facebook-auctions.ts"],
   ["offers/generation.ts", "allegro-offer-listing.ts"],
   ["offers/generation.ts", "delcampe-offer-listing.ts"],
-  ["offers/generation.ts", "facebook-auctions.ts"],
   ["offers/input.ts", "colnect-link.ts"],
   ["offers/lifecycle.ts", "allegro-offer-listing.ts"],
   ["offers/lifecycle.ts", "delcampe-offer-listing.ts"],
-  ["offers/lifecycle.ts", "facebook-auctions.ts"],
-  ["offers/lifecycle.ts", "facebook-lot-photos.ts"],
-  ["offers/listing-actions.ts", "facebook-auctions.ts"],
   ["offers/listing-workspace.ts", "colnect.ts"],
   ["offers/merge.ts", "colnect-offer-collisions.ts"],
   ["offers/needs-action.ts", "allegro-sync-rules.ts"],
@@ -512,12 +509,8 @@ export const MARKETPLACE_NAMED_FROM_CORE: readonly (readonly [
   ["offers/ready-blockers.ts", "colnect.ts"],
   ["offers/sets.ts", "allegro-offer-listing.ts"],
   ["offers/sets.ts", "delcampe-offer-listing.ts"],
-  ["offers/update.ts", "facebook-auctions.ts"],
-  ["offers/update.ts", "facebook-lot-photos.ts"],
   ["pricing-facts.ts", "colnect-market-rules.ts"],
   ["pricing-strategies.ts", "colnect-market-rules.ts"],
-  ["proposals.ts", "facebook-auctions.ts"],
-  ["proposals.ts", "post-proposal-lots.ts"],
   ["sale-buyer-message.ts", "facebook-group-rules.ts"],
   ["sale-buyer-message.ts", "facebook-groups.ts"],
   ["sale-header-input.ts", "facebook-sales.ts"],

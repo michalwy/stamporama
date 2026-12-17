@@ -7,9 +7,8 @@ import { clearListingContentChanged, markListingContentChanged } from "../offer-
 import { normalizeDescriptionFormat } from "../description-format";
 import { FACEBOOK_PLATFORM_MODULE } from "../platform-modules";
 import type { OfferPhotoConfigInput } from "../offer-photo-config";
-import { detachFacebookLot, facebookLotTypeRefusal, resolveFacebookOffer } from "../facebook-auctions";
 import { isFacebookLotPosted } from "../facebook-post-rules";
-import { pruneFacebookLotPhotos, syncFacebookPostLotPhotos } from "../facebook-lot-photos";
+import { groupPosts } from "../platform-module-registry";
 import { assertOfferOwner, assertPlatform } from "./access";
 import { OfferActionBlockedError } from "./errors";
 import {
@@ -65,8 +64,9 @@ export async function updateOffer(
   // and none of its defaults are read again. A lot of a multi-lot post shares its post's group, so
   // it moves to another only by leaving the post first; a post of one not yet up moves with its
   // offer (#2116).
+  const posts = await groupPosts();
   const facebook = facebookOrRefuse(
-    await resolveFacebookOffer(
+    await posts.resolveOffer(
       ref.collectionId,
       { id: input.platformId, platformModule: platform.platformModule },
       input,
@@ -103,7 +103,7 @@ export async function updateOffer(
   );
   // A lot of a post whose group keeps one type per post (#1671) changes type only by leaving it.
   if (postId && facebook.facebookGroupId && pricing.listingType !== ref.listingType) {
-    const refusal = await facebookLotTypeRefusal(postId, offerId, pricing.listingType);
+    const refusal = await posts.lotTypeRefusal(postId, offerId, pricing.listingType);
     if (refusal) throw new OfferActionBlockedError("facebook-group", refusal);
   }
   // The invariants the transition guard enforces (#336, #449): a ready or active offer always has a
@@ -159,7 +159,7 @@ export async function updateOffer(
   await prisma.$transaction(async (tx) => {
     // Moved off Facebook: a lot leaves its post, which renumbers or goes (ADR-0061 §2) — a post of
     // one goes with it (#2116).
-    if (postId && !facebook.facebookGroupId) await detachFacebookLot(tx, offerId);
+    if (postId && !facebook.facebookGroupId) await posts.detachLot(tx, offerId);
     // A post of one not yet up follows its offer into another group (#2116).
     if (regrouped) await tx.facebookPost.update({ where: { id: postId }, data: { groupId: facebook.facebookGroupId! } });
     // The lots of one post close together (ADR-0061 §2), so a closing time written on one is the
@@ -202,8 +202,8 @@ export async function updateOffer(
   // Off Facebook, it is no lot any more: its captioned photo goes, and so does the last lot's of a post
   // it left with one (#1861).
   if (postId && !facebook.facebookGroupId) {
-    await pruneFacebookLotPhotos(ref.collectionId);
-    await syncFacebookPostLotPhotos(postId);
+    await posts.pruneLotPhotos(ref.collectionId);
+    await posts.syncLotPhotos(postId);
   }
   // Moved onto Facebook, it is a Facebook offer, so it is in a post (#2116) — one of its own.
   if (!postId && facebook.facebookGroupId) await placeInOneLotFacebookPost(offerId);

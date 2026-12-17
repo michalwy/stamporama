@@ -8,7 +8,8 @@ import { normalizeDescriptionFormat } from "../description-format";
 import { backfillAllegroCategory } from "../allegro-offer-listing";
 import { backfillDelcampeCategory } from "../delcampe-offer-listing";
 import { hasManualItemOrder } from "../offer-set-order";
-import { resolveFacebookOffer, type FacebookOfferResolution } from "../facebook-auctions";
+import { groupPosts } from "../platform-module-registry";
+import type { FacebookOfferResolution } from "../facebook-auctions";
 import { facebookDefaultStartingPrice } from "../facebook-post-rules";
 import {
   assertCollectionOwner,
@@ -139,7 +140,7 @@ export async function prepareOfferCreation(
   // (#1544; ADR-0061 §6). A group with a currency of its own puts the auction in that currency —
   // settled with the collector on 2026-10-03 — and leaves the platform's lock (#196) untouched.
   const facebook = facebookOrRefuse(
-    await resolveFacebookOffer(
+    await (await groupPosts()).resolveOffer(
       collectionId,
       { id: input.platformId, platformModule: platform.platformModule },
       input,
@@ -346,7 +347,7 @@ export async function duplicateOffer(
   // The clone is a new auction where it lands (#1544): on Facebook it names its own group, from its
   // own form, and starts from that group's defaults exactly as a fresh offer does.
   const facebook = facebookOrRefuse(
-    await resolveFacebookOffer(
+    await (await groupPosts()).resolveOffer(
       ref.collectionId,
       { id: input.platformId, platformModule: platform.platformModule },
       input,

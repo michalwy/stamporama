@@ -4,7 +4,7 @@ import { prisma } from "../db";
 import { describePartialEstimate } from "../offer-price-table";
 import { type OfferListingType, isAuctionListing, pricingReadyFor } from "../offer-rules";
 import { countsForRefresh, lastPostedOn } from "../offer-refresh-rules";
-import { freezeFacebookPostText } from "../facebook-auctions";
+import { groupPosts } from "../platform-module-registry";
 import { assertCollectionOwner, assertOfferOwner } from "./access";
 import { OfferActionBlockedError } from "./errors";
 import { resolveColnectSaleId } from "./input";
@@ -298,7 +298,7 @@ export async function repostOffer(
   ]);
   // A repost is a new publication (#1800): what went up again is the current template and figures —
   // the text the repost dialog showed — and that is what is frozen now, in place of the old post's.
-  await freezeFacebookPostText(
+  await (await groupPosts()).freezePostText(
     listings.map((listing) => listing.id),
     { onlyUnfrozen: false }
   );

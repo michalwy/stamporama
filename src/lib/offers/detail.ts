@@ -41,6 +41,7 @@ import type { ResolvedCatalogItemId } from "../listing-catalog-ids";
 import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "../variant-classification";
 import { quickBuyRefreshDue } from "../offer-refresh-rules";
 import { readRefreshThresholds, refreshThresholdFor } from "../offer-refresh";
+import { groupPosts } from "../platform-module-registry";
 import { COLNECT_PLATFORM_MODULE } from "../platform-modules";
 import { getAllegroOfferListingConfig, type AllegroOfferListingConfig } from "../allegro-offer-listing";
 import { getDelcampeOfferListingConfig, type DelcampeOfferListingConfig } from "../delcampe-offer-listing";
@@ -50,7 +51,7 @@ import { offerPhotoConfigFromRow, type OfferPhotoConfigInput, type PlatformPhoto
 import { evaluateListingTextLimits, type PlatformTextLimits } from "../listing-text-limits";
 import { findCommittedCopies } from "../trade-reservations";
 import type { CommittedCopy } from "../trade-reservation-rules";
-import { getFacebookOfferKit, type FacebookOfferKit } from "../facebook-auctions";
+import type { FacebookOfferKit } from "../facebook-auctions";
 import { getOfferColnectMarket } from "../colnect-market";
 import type { OfferColnectMarket } from "../colnect-market-rules";
 import { transitionVerb } from "./errors";
@@ -1156,7 +1157,7 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
     // Gated the same way, on the platform's own marker, so only a Delcampe offer pays for it.
     delcampeListing: await getDelcampeOfferListingConfig(ownerId, offerId),
     // A Facebook auction's card (#1544), read only for an offer naming a group.
-    facebook: offer.facebookGroupId ? await getFacebookOfferKit(offerId) : null,
+    facebook: offer.facebookGroupId ? await (await groupPosts()).readOfferKit(offerId) : null,
     createdAt: offer.createdAt,
   };
 }

@@ -44,8 +44,10 @@ import { DEFAULT_CURRENCY_STYLE } from "./template-amount";
 // figures, and whether a copy is already in another Facebook auction — and reads the card the offer's
 // own screen draws its kit from.
 //
-// It imports nothing from `offers/`, which imports it; the writes that go through the offer
-// lifecycle (posting, activating) are `facebook-posts.ts`, on the far side of that edge.
+// `offers/` does not import this file: it asks the platform module registry, where
+// `facebook-server-module.ts` lists these functions (#3311, ADR-0093). The offer row is written for
+// it by `offers/marketplace-writes.ts`; the writes that go through the offer lifecycle (posting,
+// activating) are `facebook-posts.ts`.
 
 /**
  * The states in which a Facebook auction holds its copies (ADR-0061 §5): it is up in its group.
@@ -314,15 +316,6 @@ export async function facebookLotTypeRefusal(
   return facebookMixedTypesRefusal(lots)
     ? "This offer is a lot of a post whose lots share one listing type — take it out of the post before changing its type, or let the group's posts mix types in Settings → Facebook."
     : null;
-}
-
-/** The copies an offer holds now — what its activation is asked about. */
-export async function offerItemIds(offerId: string): Promise<string[]> {
-  const rows = await prisma.offerSetItem.findMany({
-    where: { offerSet: { offerId } },
-    select: { itemId: true },
-  });
-  return rows.map((r) => r.itemId);
 }
 
 /**
