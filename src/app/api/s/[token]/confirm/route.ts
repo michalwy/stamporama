@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { VISITOR_FALLBACK_MESSAGE, visitorMessage } from "@/lib/visitor-error";
+import { SaleActionBlockedError } from "@/lib/sales/sale-core";
 import { clientAddress, rateLimit } from "@/lib/rate-limit";
 import { verifySaleShareToken } from "@/lib/sale-share";
 import { confirmBuyerChoice } from "@/lib/sale-share-choice";
@@ -38,9 +40,10 @@ export async function POST(
   try {
     return NextResponse.json(await confirmBuyerChoice(verified.access));
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "That could not be saved." },
-      { status: 400 }
-    );
+    // Only a sentence written for the visitor is shown as it is (#3343); anything else could carry a
+    // database's or the runtime's own wording, so it is logged and answered with a fixed sentence.
+    const message = visitorMessage(error, [SaleActionBlockedError]);
+    if (message === null) console.error("[sale-share confirm] could not save", error);
+    return NextResponse.json({ error: message ?? VISITOR_FALLBACK_MESSAGE }, { status: message === null ? 500 : 400 });
   }
 }

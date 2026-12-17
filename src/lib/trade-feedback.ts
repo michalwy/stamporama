@@ -1,4 +1,5 @@
 import "server-only";
+import { VisitorError } from "./visitor-error";
 import { prisma } from "./db";
 import { assertTradeOwner } from "./trade-access";
 import { loadTradeLineLabeller, LABEL_STAMP_SELECT } from "./trade-line-label";
@@ -96,11 +97,11 @@ export async function savePartnerTradeFeedback(
   input: TradeFeedbackInput
 ): Promise<TradeFeedbackEntry | null> {
   if (!canLeaveTradeFeedback(access.status)) {
-    throw new Error(tradeFeedbackClosedMessage(access.status));
+    throw new VisitorError(tradeFeedbackClosedMessage(access.status));
   }
 
   const parsed = parseTradeFeedback(input, { allowReject: lineId !== null });
-  if (!parsed.ok) throw new Error(parsed.message);
+  if (!parsed.ok) throw new VisitorError(parsed.message);
 
   if (lineId) {
     // The one place a reader-supplied id reaches a query, and it is bounded by the token's own trade
@@ -109,7 +110,7 @@ export async function savePartnerTradeFeedback(
       where: { id: lineId, tradeId: access.tradeId },
       select: { id: true },
     });
-    if (!line) throw new Error("That line is not on this exchange.");
+    if (!line) throw new VisitorError("That line is not on this exchange.");
   }
 
   const value = parsed.value;

@@ -1,4 +1,5 @@
 import "server-only";
+import { VisitorError } from "./visitor-error";
 import { prisma } from "./db";
 import { assertLineOwner } from "./trade-access";
 import {
@@ -269,7 +270,7 @@ export async function saveTradeCopyProposal(
   itemId: string | null
 ): Promise<{ proposedItemId: string | null }> {
   if (!canProposeTradeCopy(access.status)) {
-    throw new Error(describeTradeProposalClosed(access.status));
+    throw new VisitorError(describeTradeProposalClosed(access.status));
   }
 
   // The one place a reader-supplied id reaches a query, and it is bounded by the token's own trade
@@ -278,7 +279,7 @@ export async function saveTradeCopyProposal(
     where: { id: lineId, tradeId: access.tradeId, side: "give" },
     select: LINE_SELECT,
   });
-  if (!line?.itemId || !line.item) throw new Error("That line is not on this exchange.");
+  if (!line?.itemId || !line.item) throw new VisitorError("That line is not on this exchange.");
 
   if (itemId === null || itemId === line.itemId) {
     await clearProposal(line.id);
@@ -292,14 +293,14 @@ export async function saveTradeCopyProposal(
     [line.item]
   );
   if (!offeredCandidateIds(pool, line.item).includes(itemId)) {
-    throw new Error(TRADE_PROPOSAL_NOT_OFFERED);
+    throw new VisitorError(TRADE_PROPOSAL_NOT_OFFERED);
   }
 
   const taken = await prisma.tradeLine.findFirst({
     where: { tradeId: access.tradeId, proposedItemId: itemId, id: { not: line.id } },
     select: { id: true },
   });
-  if (taken) throw new Error(TRADE_PROPOSAL_ALREADY_TAKEN);
+  if (taken) throw new VisitorError(TRADE_PROPOSAL_ALREADY_TAKEN);
 
   await prisma.tradeLine.update({
     where: { id: line.id },
