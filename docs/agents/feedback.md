@@ -56,7 +56,14 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   `prepareConversationAttachment` (thumbnail, cleaned name), but **owned by no collection**: bytes
   under `feedback/<uuid>/`, written before the rows and removed on a failure, not counted in any
   collection's storage. The cascade from a report drops rows only — and nothing deletes a report
-  today; whatever starts to must delete the bytes. The panel shows them through
+  today; whatever starts to must delete the bytes. **A closed report loses its pictures after 90
+  days** (#3365; the owner, 2026-12-17): `purgeClosedFeedbackPictures` (`feedback.ts`), hourly from
+  `instrumentation-node.ts`, deletes the bytes and thumbnail and then the row of every picture whose
+  report is `resolved` or `dismissed` and was last updated before `closedFeedbackPictureCutoff`
+  (`feedback-attachment-rules.ts`, `CLOSED_FEEDBACK_PICTURE_DAYS`). There is no closing date, so
+  `updatedAt` is the clock — a later note or link restarts it, which errs on keeping; a picture whose
+  bytes could not be deleted keeps its row for the next pass. The report is untouched. A constant,
+  not a setting, like the visit sweep's. The panel shows them through
   `/api/admin/feedback-attachments/<id>` (an administrator's session, `404` for anyone else);
   `get_feedback` lists them, and **`get_feedback_attachment` answers with the picture itself**, an
   MCP `image` block — as it came when it is at most 1568 px and 3.5 MB, otherwise a WebP fitted

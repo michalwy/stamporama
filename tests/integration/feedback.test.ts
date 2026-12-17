@@ -17,6 +17,7 @@ import {
   getFeedbackAttachmentForServing,
   getFeedbackReport,
   listFeedbackReports,
+  purgeClosedFeedbackPictures,
   updateFeedbackReport,
 } from "../../src/lib/feedback";
 import {
@@ -24,7 +25,7 @@ import {
   FEEDBACK_SHARED_PAGE_HEADER,
   parseFeedbackSubmission,
 } from "../../src/lib/feedback-rules";
-import { MAX_FEEDBACK_REQUEST_BYTES } from "../../src/lib/feedback-attachment-rules";
+import { CLOSED_FEEDBACK_PICTURE_DAYS, MAX_FEEDBACK_REQUEST_BYTES } from "../../src/lib/feedback-attachment-rules";
 import { resetRateLimits } from "../../src/lib/rate-limit";
 import { resetFeedbackNotify } from "../../src/lib/feedback-notify";
 import { deleteAccountAsAdmin } from "../../src/lib/admin";
@@ -573,6 +574,71 @@ describe("in-app feedback", () => {
       assert.equal(missing.body.code, "not_found");
       const asCollector = await mcp(collectorToken, "tools/call", { name: "get_feedback_attachment", arguments: { attachment_id: listed[0].id } });
       assert.match(asCollector.error?.message ?? "", /no tool named/);
+    });
+
+    it("deletes the pictures of a report closed over 90 days ago and keeps the report, an open one's and a younger one's (#3365)", async () => {
+      const withPicture = async (label: string) =>
+        (
+          await createFeedbackReport(
+            { userId: collectorId },
+            submission({ kind: "problem", message: `${RUN} ${label}`, route: "/c/x" }),
+            [{ name: `${label}.png`, bytes: await picture(60, 40) }]
+          )
+        ).id;
+      const oldClosed = await withPicture("old resolved");
+      const oldDismissed = await withPicture("old dismissed");
+      const oldOpen = await withPicture("old triaged");
+      const youngClosed = await withPicture("young resolved");
+      await updateFeedbackReport(adminId, oldClosed, { status: "resolved", adminNote: "fixed" });
+      await updateFeedbackReport(adminId, oldDismissed, { status: "dismissed" });
+      await updateFeedbackReport(adminId, oldOpen, { status: "triaged" });
+      await updateFeedbackReport(adminId, youngClosed, { status: "resolved" });
+
+      const now = new Date();
+      const dayMs = 24 * 60 * 60 * 1000;
+      const past = new Date(now.getTime() - (CLOSED_FEEDBACK_PICTURE_DAYS + 1) * dayMs);
+      const recent = new Date(now.getTime() - (CLOSED_FEEDBACK_PICTURE_DAYS - 1) * dayMs);
+      for (const id of [oldClosed, oldDismissed, oldOpen]) {
+        await prisma.$executeRaw`UPDATE "feedback_report" SET "updatedAt" = ${past} WHERE "id" = ${id}`;
+      }
+      await prisma.$executeRaw`UPDATE "feedback_report" SET "updatedAt" = ${recent} WHERE "id" = ${youngClosed}`;
+
+      const doomed = await prisma.feedbackAttachment.findMany({
+        where: { feedbackReportId: { in: [oldClosed, oldDismissed] } },
+      });
+      assert.equal(doomed.length, 2);
+
+      const purged = await purgeClosedFeedbackPictures(now);
+      assert.ok(purged.pictures >= 2 && purged.reports >= 2, JSON.stringify(purged));
+
+      for (const id of [oldClosed, oldDismissed]) {
+        const view = await getFeedbackReport(adminId, id);
+        assert.equal(view.attachments.length, 0, "a closed report past the period has no pictures");
+        assert.match(view.message, new RegExp(RUN), "the report itself stays");
+      }
+      assert.equal((await getFeedbackReport(adminId, oldClosed)).adminNote, "fixed");
+      for (const row of doomed) {
+        await assert.rejects(
+          getStorage(row.storageBackend).get(row.storageKey, row.contentType, "delivery"),
+          "the picture's bytes are gone"
+        );
+        if (row.thumbKey) {
+          await assert.rejects(getStorage(row.storageBackend).get(row.thumbKey, "image/webp", "delivery"));
+        }
+      }
+      for (const id of [oldOpen, youngClosed]) {
+        const [kept] = (await getFeedbackReport(adminId, id)).attachments;
+        assert.ok(kept, "an open report, or one closed within the period, keeps its picture");
+        const row = await prisma.feedbackAttachment.findUniqueOrThrow({ where: { id: kept.id } });
+        await getStorage(row.storageBackend).get(row.storageKey, row.contentType, "delivery");
+      }
+
+      await purgeClosedFeedbackPictures(now);
+      assert.equal(
+        await prisma.feedbackAttachment.count({ where: { feedbackReportId: { in: [oldClosed, oldDismissed] } } }),
+        0,
+        "a second pass finds nothing more of these"
+      );
     });
 
     it("serves a picture to an administrator only", async () => {

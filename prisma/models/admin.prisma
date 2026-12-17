@@ -67,7 +67,7 @@ model FeedbackReport {
 // from its bytes, with a thumbnail, in the shape of a sale's or a conversation entry's files — but
 // owned by no collection: a report comes from a visitor as often as from a collector, and outlives
 // both. Bytes under `feedback/<uuid>/`; the cascade from a report drops rows only, and nothing
-// deletes a report today.
+// deletes a report today. A closed report's pictures are deleted 90 days after it closed (#3365).
 model FeedbackAttachment {
   id               String   @id @default(cuid())
   feedbackReportId String

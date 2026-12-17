@@ -68,6 +68,11 @@ one to open it at full size in a new tab. There you set:
 - the **GitHub issue** it became, as a link;
 - a **note** of your own, never shown to the sender.
 
+A report you close — *Resolved* or *Dismissed* — **keeps its pictures for 90 days** and then loses
+them; the report, its status, link and note stay. The clock runs from the last change to the report,
+so editing its note or link later starts it again. A report that is *New* or *Triaged* keeps its
+pictures however old it is.
+
 An agent connected to the instance as an administrator can do the same through the admin tools
 `list_feedback`, `get_feedback`, `get_feedback_attachment` (one of a report's pictures, which the
 agent sees as a picture) and `update_feedback` ([Agent API](agent-api.md)).
