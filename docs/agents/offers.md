@@ -51,6 +51,11 @@ another auction, taking a lot out of its post, the post text kept on going up, t
 photos, a proposal made from a post — it asks through `groupPosts()` of
 `platform-module-registry.ts`, which `facebook-server-module.ts` answers with the same functions as
 before. Ask the registry before opening a transaction, and call the handler inside it.
+**Nor an Allegro or a Delcampe file** (#3313), but for the pure `allegro-sync-rules.ts`: the category
+backfill after a change of sets, the lesson on *Mark ready*, the listing card of the offer's screen
+and Allegro's section of the listing kit are asked of the registry
+(`backfillOfferListingCategories`, `learnOfferListingCategories`, `readOfferListingConfigs`,
+`readListingKitSection`), which asks Allegro and then Delcampe.
 
 Import a function from the file that holds it (`@/lib/offers/list`). There is no barrel, so a caller
 loads only what it uses. The pure rules stay beside the folder (`offer-rules.ts`, the state machine;

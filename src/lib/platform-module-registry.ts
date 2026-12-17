@@ -1,10 +1,13 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import type { AllegroListingSection, AllegroSectionContext } from "./allegro-listing-task";
+import type { AllegroOfferListingConfig } from "./allegro-offer-listing";
 import type { DbTransaction } from "./db";
+import type { DelcampeOfferListingConfig } from "./delcampe-offer-listing";
 import type { FacebookKitLot, FacebookOfferKit, FacebookOfferResolution } from "./facebook-auctions";
 import type { OfferListingType } from "./offer-rules";
 
-// The server-side registry of the platform modules (#3311, ADR-0093) — the half of
+// The server-side registry of the platform modules (#3311, #3313, ADR-0093) — the half of
 // `platform-modules.ts` that reaches the database.
 //
 // `platform-modules.ts` says which marketplace a `Platform` is, purely. This file says what a
@@ -14,7 +17,8 @@ import type { OfferListingType } from "./offer-rules";
 // core (layer 4), never the other way round, so the core names no platform's file.
 //
 // **How a marketplace registers.** It exports one `ServerPlatformModule` from a file of its own
-// (`facebook-server-module.ts`), and `platform-module-list.ts` lists it. The list is the registry's
+// (`allegro-server-module.ts`, `delcampe-server-module.ts`, `facebook-server-module.ts`), and
+// `platform-module-list.ts` lists it. The list is the registry's
 // content, a table read top to bottom like the job list in `instrumentation-node.ts` — nothing
 // registers itself as a side effect of being imported, because nothing guarantees a marketplace's
 // file was imported before the core runs.
@@ -117,6 +121,46 @@ export interface GroupPostHandlers {
   requeueStalledLotPhotos(only?: { offerId: string }): Promise<number>;
 }
 
+/**
+ * The listing card each marketplace draws on an offer's own screen, keyed by the module that draws
+ * it: what the offer is configured to be listed as there, or null on an offer of another platform.
+ * One field per marketplace, as on the offer's detail (`allegroListing`, `delcampeListing`): the
+ * two agree on nothing but the idea of a named profile.
+ */
+export interface OfferListingConfigs {
+  allegro: AllegroOfferListingConfig | null;
+  delcampe: DelcampeOfferListingConfig | null;
+}
+
+/**
+ * What the offers core asks of a marketplace with **a sale form of its own** — a category and a
+ * listing profile kept on the offer (Allegro #494, Delcampe #609). Every member is asked of every
+ * module that registers the group, in the list's order, whatever platform the offer is on: each
+ * answers for its own platform's offers and is a no-op, or null, for the rest. That is how the core
+ * called them by name until #3313 — one after the other, each gated inside on its platform's marker.
+ */
+export interface OfferListingHandlers {
+  /** Work out what the offer is listed as, while it has no category yet. A backfill, never a
+   *  refresh, and it never throws: a marketplace that is down costs a blank card, not the mutation
+   *  it hangs off. */
+  backfillCategory(ownerId: string, offerId: string): Promise<void>;
+
+  /** Remember the category of an offer that has just been marked ready — a decision, never a
+   *  draft. Never throws. */
+  learnCategoryFromReadyOffer(offerId: string): Promise<void>;
+
+  /** This module's own entry of {@link OfferListingConfigs}. */
+  readConfig(ownerId: string, offerId: string): Promise<Partial<OfferListingConfigs>>;
+
+  /** The module's own half of the listing kit's task (#493), for the module that has one: null when
+   *  the offer is not on its platform. */
+  readKitSection?(
+    ownerId: string,
+    collectionId: string,
+    context: AllegroSectionContext
+  ): Promise<AllegroListingSection | null>;
+}
+
 /** A marketplace module's server half: the handlers it registers. Every group of handlers is
  *  optional — a module registers the ones it has. */
 export interface ServerPlatformModule {
@@ -124,6 +168,8 @@ export interface ServerPlatformModule {
   readonly module: string;
   /** Offers sold as the lots of a post in a group. */
   readonly groupPosts?: GroupPostHandlers;
+  /** Offers listed through a sale form of the marketplace's own. */
+  readonly offerListing?: OfferListingHandlers;
 }
 
 /** Every registered module, in the list's order. */
@@ -142,4 +188,46 @@ export async function groupPosts(): Promise<GroupPostHandlers> {
     if (platformModule.groupPosts) return platformModule.groupPosts;
   }
   throw new Error("No platform module registers group posts.");
+}
+
+// ── Offers listed through a marketplace's own sale form (#3313) ──────────────────────────────────
+
+/** The listing handlers of every module that has them, in the list's order. */
+async function offerListings(): Promise<OfferListingHandlers[]> {
+  return (await serverPlatformModules()).flatMap((platformModule) =>
+    platformModule.offerListing ? [platformModule.offerListing] : []
+  );
+}
+
+/** Fill in the category of an offer that has none, on whichever marketplace it is listed through:
+ *  each module is asked in turn. Never throws for a marketplace's own reasons. */
+export async function backfillOfferListingCategories(ownerId: string, offerId: string): Promise<void> {
+  for (const listing of await offerListings()) await listing.backfillCategory(ownerId, offerId);
+}
+
+/** Let each marketplace's category register learn from an offer that has just been marked ready. */
+export async function learnOfferListingCategories(offerId: string): Promise<void> {
+  for (const listing of await offerListings()) await listing.learnCategoryFromReadyOffer(offerId);
+}
+
+/** Every marketplace's listing card for one offer: null for each the offer is not on. */
+export async function readOfferListingConfigs(ownerId: string, offerId: string): Promise<OfferListingConfigs> {
+  const configs: OfferListingConfigs = { allegro: null, delcampe: null };
+  for (const listing of await offerListings()) Object.assign(configs, await listing.readConfig(ownerId, offerId));
+  return configs;
+}
+
+/**
+ * The marketplace's own half of an offer's listing kit, asked of the module of the offer's platform:
+ * null on a platform with no module, and for a module that registers no section.
+ */
+export async function readListingKitSection(
+  platformModule: string | null,
+  ownerId: string,
+  collectionId: string,
+  context: AllegroSectionContext
+): Promise<AllegroListingSection | null> {
+  if (platformModule === null) return null;
+  const registered = (await serverPlatformModules()).find((candidate) => candidate.module === platformModule);
+  return (await registered?.offerListing?.readKitSection?.(ownerId, collectionId, context)) ?? null;
 }

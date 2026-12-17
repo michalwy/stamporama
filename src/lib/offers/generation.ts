@@ -2,10 +2,8 @@ import "server-only";
 import { prisma, type DbTransaction } from "../db";
 import { type OfferState, CLOSED_OFFER_STATES } from "../offer-rules";
 import { markListingContentChanged } from "../offer-listing-sync";
-import { groupPosts } from "../platform-module-registry";
+import { backfillOfferListingCategories, groupPosts } from "../platform-module-registry";
 import { FACEBOOK_PLATFORM_MODULE } from "../platform-modules";
-import { backfillAllegroCategory } from "../allegro-offer-listing";
-import { backfillDelcampeCategory } from "../delcampe-offer-listing";
 import type { PlanDrift } from "../offer-generator-rules";
 import { assertCollectionOwner, assertOfferOwner, assertPlatform } from "./access";
 import { assertNotInAnotherFacebookAuction, assertAddableCopies, assertNotCommittedElsewhere } from "./copy-guards";
@@ -207,8 +205,7 @@ export async function writeGeneratedOffers(
   }
   for (const { offerId } of additions) {
     await syncGeneratedTexts(ownerId, offerId); // #380/#365, as in addOfferSet
-    await backfillAllegroCategory(ownerId, offerId); // #494, as in addOfferSet
-    await backfillDelcampeCategory(offerId); // #609, as in addOfferSet
+    await backfillOfferListingCategories(ownerId, offerId); // #494 and #609, as in addOfferSet
   }
   return { createdOfferIds, changedOfferIds: additions.map((addition) => addition.offerId) };
 }
@@ -289,6 +286,5 @@ export async function addSetToOfferInTransaction(
   });
 
   await syncGeneratedTexts(ownerId, input.offerId); // #380/#365, as in addOfferSet
-  await backfillAllegroCategory(ownerId, input.offerId); // #494, as in addOfferSet
-  await backfillDelcampeCategory(input.offerId); // #609, as in addOfferSet
+  await backfillOfferListingCategories(ownerId, input.offerId); // #494 and #609, as in addOfferSet
 }

@@ -10,8 +10,7 @@ import {
 } from "../offer-rules";
 import { evaluateSoldElsewhereReadiness, isSetSoldElsewhere, soldElsewhereRemoval } from "../offer-needs-action-remedy";
 import { markListingContentChanged } from "../offer-listing-sync";
-import { backfillAllegroCategory } from "../allegro-offer-listing";
-import { backfillDelcampeCategory } from "../delcampe-offer-listing";
+import { backfillOfferListingCategories } from "../platform-module-registry";
 import { nextItemSortOrder } from "../offer-set-order";
 import { assertOfferOwner, assertOfferSetOwner, assertPlatform } from "./access";
 import { assertNotInAnotherFacebookAuction, assertAddableCopies, assertNotCommittedElsewhere } from "./copy-guards";
@@ -76,10 +75,9 @@ export async function addOfferSet(
   await markListingContentChanged(offerId);
   // …and, on an Allegro offer, work out what it is being listed as (#494). A backfill, never a
   // refresh: it writes only while the offer has no category, so a correction is never undone by
-  // adding a set. It cannot fail this mutation — see `backfillAllegroCategory`.
-  await backfillAllegroCategory(ownerId, offerId);
-  await backfillDelcampeCategory(offerId); // #609, as above — an offer is on one platform, so one of
-                                           // the two is always a no-op
+  // adding a set. It cannot fail this mutation — see `backfillAllegroCategory`. Then Delcampe's
+  // (#609), as above — an offer is on one platform, so one of the two is always a no-op.
+  await backfillOfferListingCategories(ownerId, offerId);
   return set.id;
 }
 
@@ -127,8 +125,7 @@ export async function addOfferSetsPerCopy(
   });
   await syncGeneratedTexts(ownerId, offerId); // #380/#365, as in addOfferSet
   await markListingContentChanged(offerId); // #542, as in addOfferSet
-  await backfillAllegroCategory(ownerId, offerId); // #494, as in addOfferSet
-  await backfillDelcampeCategory(offerId); // #609, as in addOfferSet
+  await backfillOfferListingCategories(ownerId, offerId); // #494 and #609, as in addOfferSet
   return ids;
 }
 
@@ -174,8 +171,7 @@ export async function addItemsToOfferSet(
   );
   await syncGeneratedTexts(ownerId, ref.offerId); // #380/#365, as in addOfferSet
   await markListingContentChanged(ref.offerId); // #542, as in addOfferSet
-  await backfillAllegroCategory(ownerId, ref.offerId); // #494, as in addOfferSet
-  await backfillDelcampeCategory(ref.offerId); // #609, as in addOfferSet
+  await backfillOfferListingCategories(ownerId, ref.offerId); // #494 and #609, as in addOfferSet
   return addable.length;
 }
 

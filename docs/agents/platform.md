@@ -47,9 +47,12 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
   **The offers and sales cores reach a marketplace through the server-side platform module
   registry** (#3311, [ADR-0093](../decisions/0093-server-side-platform-module-registry.md)):
   `platform-module-registry.ts` declares the handlers, each marketplace exports its own
-  (`facebook-server-module.ts`), `platform-module-list.ts` lists them, and the core calls
-  `groupPosts()` instead of importing a marketplace's file. A new call from a core into a marketplace
-  is a handler there, never an import.
+  (`allegro-server-module.ts`, `delcampe-server-module.ts`, `facebook-server-module.ts`),
+  `platform-module-list.ts` lists them **in the order the core asks them**, and the core calls the
+  registry (`groupPosts()` for Facebook's posts; `backfillOfferListingCategories`,
+  `learnOfferListingCategories`, `readOfferListingConfigs` and `readListingKitSection` for Allegro's
+  and Delcampe's listing, #3313) instead of importing a marketplace's file. A new call from a core
+  into a marketplace is a handler there, never an import. Colnect is not behind it yet.
 
 - A **server component must not import a value from a `"use client"` module**. Under RSC those exports arrive as *client references*, not as values, and nothing warns: `Math.min(MAX_CARDS, n)` where `MAX_CARDS` came from a client file is `NaN`, which is how the ref-card sheet (#565) printed one card for every count typed — silently, and only once a `count` was in the URL, because the no-count path returned its default before ever touching the constant. A constant both halves read belongs in a **pure `src/lib/` module** neither owns (`MAX_REF_CARDS` / `parseRefCardCount` in `location-ref.ts`, moved there by #569), and the parse belongs there too so a unit test can hold it. The reverse direction — a client component importing a pure module — is fine and is the idiom.
 

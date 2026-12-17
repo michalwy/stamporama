@@ -5,10 +5,8 @@ import { getHoldingsValuationByGroup } from "../holdings/value-summaries";
 import { getOrFetchRate } from "../exchange-rates";
 import { hasPrice, isAuctionListing, normalizeListingType } from "../offer-rules";
 import { normalizeDescriptionFormat } from "../description-format";
-import { backfillAllegroCategory } from "../allegro-offer-listing";
-import { backfillDelcampeCategory } from "../delcampe-offer-listing";
 import { hasManualItemOrder } from "../offer-set-order";
-import { groupPosts } from "../platform-module-registry";
+import { backfillOfferListingCategories, groupPosts } from "../platform-module-registry";
 import type { FacebookOfferResolution } from "../facebook-auctions";
 import { facebookDefaultStartingPrice } from "../facebook-post-rules";
 import {
@@ -317,8 +315,8 @@ export async function finishOfferCreation(
   // An offer created **with** copies never passes through `addOfferSet`, so the category backfill
   // (#494) is repeated here for the same reason the texts are: the composition exists from the first
   // moment and the offer would otherwise sit with a blank Allegro card until something was added.
-  await backfillAllegroCategory(ownerId, offerId);
-  await backfillDelcampeCategory(offerId); // #609, the same question on the marketplace next door
+  // Allegro's (#494), then Delcampe's (#609), the same question on the marketplace next door.
+  await backfillOfferListingCategories(ownerId, offerId);
   // A new Facebook offer is in a post from the moment it is made (#2116): its post of one lot, unless
   // the write that made it already put it in a post (Generate offers' *In a new post*, #2030).
   await placeInOneLotFacebookPost(offerId);
