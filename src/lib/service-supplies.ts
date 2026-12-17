@@ -1,5 +1,5 @@
 // A carrier service's usual packing supplies, applied to a sale (#1899, ADR-0068 §8; on the service
-// since #1909, ADR-0069). Pure — the writes are `sales.ts`'s, which call this whenever a sale's
+// since #1909, ADR-0069). Pure — the writes are `sales/sale-core.ts`'s, which call this whenever a sale's
 // shipping option is chosen or changed, with the lists of the services the options are linked to.
 //
 // The rule, as #1899 states it: **choosing an option fills in its service's supply lines**, which

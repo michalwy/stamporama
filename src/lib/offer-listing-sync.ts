@@ -8,7 +8,7 @@ import { LISTED_OFFER_STATES } from "./offer-listing-drift";
 // They lived inside `offers.ts`, private, while every change that could cause drift was an offer
 // mutation. #700 is the one that is not: **selling** part of an offer changes what the listing should
 // say — a set leaves what is sellable, and #315 drops it from the photo plan — and that write belongs
-// to `sales.ts`, which has no business importing the offers domain to make it. So the pair moved
+// to `sales/sale-core.ts`, which has no business importing the offers domain to make it. So the pair moved
 // here, where both can reach one definition of the rule rather than two spellings of it, and the
 // judgement itself stays in the pure `offer-listing-drift.ts`.
 //

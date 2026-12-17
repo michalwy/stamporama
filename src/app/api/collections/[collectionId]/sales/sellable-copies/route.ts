@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listSellableCopies } from "@/lib/sales";
+import { listSellableCopies } from "@/lib/sales/sale-line-pickers";
 
 // Enriched copies across a platform's sellable offers, for the add-sold-sets picker's expandable
 // set details (ADR-0013).

@@ -9,7 +9,7 @@ import {
   DialogDestructiveButton,
   LabelWithError,
 } from "@/app/dialog-shell";
-import type { SaleShareState } from "@/lib/sales";
+import type { SaleShareState } from "@/lib/sales/sale-core";
 import type { ShareAddressRefusal } from "@/lib/share-address";
 import {
   createSaleShareLinkAction,

@@ -1,49 +1,32 @@
+// The sales core (#3306, ADR-0092): a sale's writes and its single-sale reads — the header, its
+// lines, copy sets and free extras, status, shipping, cancelling, merging and moving lines, deleting —
+// with the checks and money helpers they share, and `getSaleDetail`. The list read models (the Sales
+// list, the line pickers, profit and proceeds) are in the files beside this one and import it;
+// nothing here imports them.
+
 import "server-only";
-import { COPY_PICKER_BOUND, type CopyPickerServerSearch } from "./copy-picker-search";
-import { colnectMessageTarget, type ColnectMessageTarget } from "./colnect-buyer-message-rules";
-import type { BuyerInvitationTemplates } from "./buyer-invitation-rules";
-import { buyerMaterialLanguage } from "./languages";
-import { searchTextFilter } from "./search-fields";
-import { catalogVendorWhere } from "./catalog-search-scope";
-import { lotCostInputs } from "./cost-basis";
-import { loadCostEstimates } from "./cost-estimates";
-import type { CostEstimate } from "./purchase-allocation";
+import { colnectMessageTarget, type ColnectMessageTarget } from "../colnect-buyer-message-rules";
+import type { BuyerInvitationTemplates } from "../buyer-invitation-rules";
+import { buyerMaterialLanguage } from "../languages";
+import { lotCostInputs } from "../cost-basis";
+import { loadCostEstimates } from "../cost-estimates";
+import type { CostEstimate } from "../purchase-allocation";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
-import { packedFromPlaces, takeOffLocationTx } from "./location-moves";
-import { getOrFetchRate } from "./exchange-rates";
-import { type OfferState, isOfferState, OPEN_OFFER_STATES } from "./offer-rules";
-import { OPEN_TRADE_STATUSES } from "./contact-page-rules";
-import { OPEN_PROPOSAL_STATUSES } from "./proposal-rules";
-import {
-  freeExtrasBreakASet,
-  fromCents,
-  orderValueCents,
-  rankFreeExtraCandidates,
-  rankFreeExtraSeries,
-  splitFreeExtraPool,
-  toCents,
-  type FreeExtraCandidate,
-  type FreeExtraPoolCopy,
-  type FreeExtraSeriesCandidate,
-} from "./free-extra-rules";
-import {
-  freeExtraFiltersNarrow,
-  freeExtraYearFacets,
-  freeExtraYearSelects,
-  NO_FREE_EXTRA_FILTERS,
-  type FreeExtraFilters,
-  type FreeExtraYearFacet,
-} from "./free-extra-filters";
-import { orderedPoolChecklists } from "./lot-builder";
-import { loadVariantChains } from "./checklist-variant-rollup";
-import type { LotChecklist } from "./lot-builder-rules";
-import { issueLineTitle } from "./offer-generator-rules";
-import { copiesAsLabelSet, makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";
-import { offerDisplayLabel } from "./offer-set-rules";
-import { offerSetOrdinal, saleLineName, type SaleLineName } from "./sale-line-name";
-import { offerSaleRefusal, SELLABLE_OFFER_STATES, SELLABLE_PREPARED_POST_LOT_STATES, shipmentGoingBy } from "./sale-rules";
-import { distributeSaleShared, type SaleLineInput, type SaleLineNet } from "./sale-allocation";
+import { prisma, type DbTransaction } from "../db";
+import { packedFromPlaces, takeOffLocationTx } from "../location-moves";
+import { getOrFetchRate } from "../exchange-rates";
+import { type OfferState, isOfferState, OPEN_OFFER_STATES } from "../offer-rules";
+import { OPEN_TRADE_STATUSES } from "../contact-page-rules";
+import { OPEN_PROPOSAL_STATUSES } from "../proposal-rules";
+import { freeExtrasBreakASet, type FreeExtraPoolCopy } from "../free-extra-rules";
+import { orderedPoolChecklists } from "../lot-builder";
+import { loadVariantChains } from "../checklist-variant-rollup";
+import type { LotChecklist } from "../lot-builder-rules";
+import { copiesAsLabelSet, makeOfferLabeller, STAMP_LABEL_SELECT } from "../offer-labels";
+import { offerDisplayLabel } from "../offer-set-rules";
+import { offerSetOrdinal, saleLineName, type SaleLineName } from "../sale-line-name";
+import { offerSaleRefusal } from "../sale-rules";
+import { distributeSaleShared, type SaleLineInput, type SaleLineNet } from "../sale-allocation";
 import {
   buyerPaidCurrencyOf,
   buyerPaidInBase,
@@ -51,51 +34,42 @@ import {
   buyerPaidInSaleCurrency,
   storedBuyerPaidCurrency,
   type BuyerPaidSale,
-} from "./sale-buyer-paid";
+} from "../sale-buyer-paid";
 import {
-  computeCopySaleProfit,
   computeSaleProfit,
   copiesNeedingWeights,
   saleRateMissing,
-  sumProfitFigures,
-  type CopySaleProfit,
   type EstimatedProfitFigures,
-  type ProfitFigures,
   type SaleProfit,
   type SaleProfitLine,
   type UnitProfit,
-} from "./sale-profit";
-import { dateRangeBounds, type DateRange } from "./profit-and-loss-rules";
-import { sortSetItems } from "./offer-set-order";
-import { allocateEntityNumber } from "./holdings/copies";
-import { buildItemFilterWhere, listItemsPaginated, type ItemListItem } from "./holdings/copy-list";
-import { valuateItemsByIds } from "./item-valuation";
-import { attributeLineToPurchase } from "./purchase-return";
-import { IN_HAND_DELIVERY_STATES } from "./delivery-state";
-import { NOT_TRADED_AWAY } from "./trade-exit";
-import { resolveShippingOptionForPlatform } from "./shipping-options";
-import { markListingContentChanged } from "./offer-listing-sync";
-import { LISTED_OFFER_STATES } from "./offer-listing-drift";
-import { DIRECT_PLATFORM_MODULE } from "./platform-modules";
-import { saleBuyerRatingDraft, type BuyerRatingDraft } from "./buyer-rating-rules";
-import { regenerateCleanedUpOfferPhotos } from "./offer-photo-generation";
-import { assertCarrierInCollection, assertCarrierServiceInCollection } from "./carriers";
-import { deleteConversationAttachmentBytes } from "./conversation-attachments";
-import { saleAttachmentRefs } from "./sale-attachments";
-import { buildTrackingUrl } from "./tracking-rules";
-import { keepConversationWithBuyer } from "./conversation-log";
-import { readShareAddress, type ShareAddress } from "./share-address";
-import { SALES_WAITING_STATUSES } from "./dashboard-sales-rules";
-import type { SaleToDo } from "./phone-sales-rules";
-import { settleSupplies } from "./supply-settlement";
+} from "../sale-profit";
+import { allocateEntityNumber } from "../holdings/copies";
+import { listItemsPaginated, type ItemListItem } from "../holdings/copy-list";
+import { valuateItemsByIds } from "../item-valuation";
+import { IN_HAND_DELIVERY_STATES } from "../delivery-state";
+import { NOT_TRADED_AWAY } from "../trade-exit";
+import { resolveShippingOptionForPlatform } from "../shipping-options";
+import { markListingContentChanged } from "../offer-listing-sync";
+import { LISTED_OFFER_STATES } from "../offer-listing-drift";
+import { DIRECT_PLATFORM_MODULE } from "../platform-modules";
+import { saleBuyerRatingDraft, type BuyerRatingDraft } from "../buyer-rating-rules";
+import { regenerateCleanedUpOfferPhotos } from "../offer-photo-generation";
+import { assertCarrierInCollection, assertCarrierServiceInCollection } from "../carriers";
+import { deleteConversationAttachmentBytes } from "../conversation-attachments";
+import { saleAttachmentRefs } from "../sale-attachments";
+import { buildTrackingUrl } from "../tracking-rules";
+import { keepConversationWithBuyer } from "../conversation-log";
+import { readShareAddress, type ShareAddress } from "../share-address";
+import { settleSupplies } from "../supply-settlement";
 import {
   SALE_SUPPLY_COST_SELECT,
   applyServiceSupplies,
   saleSupplyLineCostOf,
   saleSuppliesCostOf,
   type SaleSupplyCostRow,
-} from "./sale-supplies";
-import { suppliesCostIncomplete, type SuppliesCost } from "./supply-stock";
+} from "../sale-supplies";
+import { suppliesCostIncomplete, type SuppliesCost } from "../supply-stock";
 import {
   CONFIRMED_SALE_API_REVIEW,
   nextSaleApiReview,
@@ -103,7 +77,7 @@ import {
   saleCancelledAction,
   type SaleApiReviewMark,
   type SaleApiReviewWrite,
-} from "./sale-review";
+} from "../sale-review";
 import {
   mergedSaleAmounts,
   mergedSaleApiReview,
@@ -112,14 +86,30 @@ import {
   saleMergeRefusal,
   type SaleMergeChoices,
   type SaleMergeSide,
-} from "./sale-merge-rules";
-import { mergedSaleNote, normalizeSaleNote, saleNoteAction } from "./sale-note";
+} from "../sale-merge-rules";
+import { mergedSaleNote, normalizeSaleNote, saleNoteAction } from "../sale-note";
 import {
   saleMoveSourceRefusal,
   saleMoveTargetRefusal,
   saleSetsMovedAction,
   type SaleMoveSide,
-} from "./sale-move-rules";
+} from "../sale-move-rules";
+import {
+  canCancelSale,
+  isSaleCancelled,
+  isSaleSent,
+  isSaleStatus,
+  packingCounts,
+  SALE_CANCELLED,
+  UNSENT_SALE_STATUSES,
+  type SaleStatus,
+} from "../sale-status";
+import {
+  normalizeCancelReason,
+  resolveCancelOutcomes,
+  type CancelOfferOutcome,
+} from "../sale-cancel-rules";
+import { recordShareLinkWithdrawn } from "../share-link-visits";
 
 // Server-side domain logic for the **sale transaction flow** (ADR-0013, supersedes ADR-0012 §5;
 // §4/§6 carry over). A `Sale` records that one or more `Offer`s sold on a single platform, in a
@@ -206,33 +196,10 @@ export class SaleLinesGoneError extends SaleActionBlockedError {
   }
 }
 
-// ── Fulfillment status (#191) ────────────────────────────────────────────────
-// The token set / order / validator live in the pure `./sale-status` module (no `server-only`), so
-// client UI can share them; re-exported here for existing server-side importers.
-export { SALE_STATUS_ORDER, isSaleStatus, type SaleStatus } from "./sale-status";
-import {
-  canCancelSale,
-  isSaleCancelled,
-  isSaleSent,
-  isSaleStatus,
-  packingCounts,
-  SALE_CANCELLED,
-  UNSENT_SALE_STATUSES,
-  type SaleRecordStatus,
-  type SaleStatus,
-} from "./sale-status";
-import {
-  normalizeCancelReason,
-  resolveCancelOutcomes,
-  type CancelOfferOutcome,
-} from "./sale-cancel-rules";
-import { SALE_SEARCH_FIELD_KEYS, type SaleSearchField } from "./sale-search-fields";
-import { recordShareLinkWithdrawn } from "./share-link-visits";
-
 // ── Ownership helpers ───────────────────────────────────────────────────────
 
 /** Verify collection ownership and return its base currency (needed to freeze the FX rate). */
-async function assertCollectionOwner(
+export async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<{ baseCurrency: string }> {
@@ -299,24 +266,6 @@ async function assertBuyer(collectionId: string, buyerId: string | null): Promis
   }
 }
 
-// ── Labels ────────────────────────────────────────────────────────────────
-
-/** An offer set's copies in effective order (#306): hand-corrected positions first, then catalog
- * order. Shared by the sellable-offer expansion and the sale detail's set labels, so a set reads
- * the same here as it does on the offer screen. */
-function orderedSetItems<
-  T extends { itemId: string; sortOrder: number | null; item: { stamp: { primaryCatalogSortKey: string | null } } },
->(items: readonly T[]): T[] {
-  const byId = new Map(items.map((li) => [li.itemId, li]));
-  return sortSetItems(
-    items.map((li) => ({
-      itemId: li.itemId,
-      sortOrder: li.sortOrder,
-      catalogSortKey: li.item.stamp.primaryCatalogSortKey,
-    }))
-  ).map((r) => byId.get(r.itemId)!);
-}
-
 /** Item ids already retired on a sale line, from a candidate set (no-double-sale).
  *
  *  Exported since #700, for the listing kit: "which of these copies have gone" is one question, and
@@ -331,172 +280,11 @@ export async function soldItemIds(itemIds: string[]): Promise<Set<string>> {
   return new Set(rows.map((r) => r.itemId));
 }
 
-// ── Sellable-offer picker ───────────────────────────────────────────────────
-
-/** One whole sellable set inside an offer — it sells atomically (all its copies leave together, a
- * series never breaks apart). */
-export interface SaleSetOption {
-  /** The offer set id; becomes `SaleLine.offerSetId`. */
-  offerSetId: string;
-  label: string;
-  /** Every physical copy that leaves when this set sells (whole-set integrity). */
-  itemIds: string[];
-  itemLabels: string[];
-}
-
-export interface SellableOffer {
-  offerId: string;
-  platformId: string;
-  platformName: string;
-  /** The stored listing title (#209), or null while the offer has none. The row's **primary**
-   * label in the sale-line dialog, spelled `offerName ?? offerLabel` exactly as `offer-row.tsx` and
-   * every other offer surface spells that fallback (#1026). Spelled `offerName` rather than a bare
-   * `name` only because the sibling it pairs with is `offerLabel` and `platformName` already sits
-   * beside both; the shape is `ComposeTargetOffer`'s (#1023) and nothing about it is new. */
-  offerName: string | null;
-  /** The label derived from the offer's sets. The primary label while `offerName` is null, and the
-   * **secondary** line beneath it once there is one — a collector who recognises a listing by what
-   * is in it still can. Kept as its own field rather than flattened to `offerDisplayLabel`: #1024
-   * swept every naming site and left this one alone on purpose, because flattening would have been
-   * half of #1026 and the wrong half — the dialog would have gained the title and **lost** the
-   * ability to find a titled listing by its contents, since its search runs on this field. Two
-   * fields answer both: the title leads the row, this sits under it, and the box matches each. */
-  offerLabel: string;
-  /** Asking price + currency, used to pre-fill line prices when the sale is in that currency. */
-  price: string;
-  currency: string;
-  state: OfferState;
-  /** The sets still available to sell (fully-sold sets are dropped). Always ≥ 1. */
-  sets: SaleSetOption[];
-}
-
 /** Explicit set order (#306); `id` keeps equal positions stable. */
-const OFFER_SETS_ORDER_BY: Prisma.OfferSetOrderByWithRelationInput[] = [
+export const OFFER_SETS_ORDER_BY: Prisma.OfferSetOrderByWithRelationInput[] = [
   { sortOrder: "asc" },
   { id: "asc" },
 ];
-
-const SELLABLE_OFFER_SELECT = {
-  id: true,
-  // The stored listing title (#1026). One scalar on a row this read already loads: no join, no
-  // enrichment pass, and nothing else here widens.
-  name: true,
-  platformId: true,
-  price: true,
-  currency: true,
-  state: true,
-  createdAt: true,
-  platform: { select: { name: true } },
-  sets: {
-    orderBy: OFFER_SETS_ORDER_BY,
-    select: {
-      id: true,
-      title: true,
-      items: { select: { itemId: true, sortOrder: true, item: { select: STAMP_LABEL_SELECT } } },
-    },
-  },
-} as const;
-
-/** The offers a sale may take (`offerSaleRefusal`'s rule as a query): a listing that is up, and a lot
- *  of a Facebook post not yet up (#2560), which a buyer may pick from the post's preview. */
-const SELLABLE_OFFER_WHERE = {
-  OR: [
-    { state: { in: [...SELLABLE_OFFER_STATES] } },
-    { state: { in: [...SELLABLE_PREPARED_POST_LOT_STATES] }, facebookPostId: { not: null } },
-  ],
-} satisfies Prisma.OfferWhereInput;
-
-/**
- * Offers that can be recorded as sold (ADR-0013): `active` or `paused` offers in the collection,
- * optionally on one `platformId` — or just the one `offerId`, the phone's *Sell* (#2009) — each
- * expanded into its still-available sets. A set whose copies have already left on an earlier sale is
- * dropped, and an offer with no available set is omitted entirely. Newest offer first.
- *
- * `salePlatformId` asks what a sale on that platform can take (#2343): offers on **every** platform,
- * those on any other but the sale's left out while in active bidding there — the guard
- * `checkSaleLineDrafts` holds them to.
- */
-export async function listSellableOffers(
-  ownerId: string,
-  collectionId: string,
-  opts: { platformId?: string; offerId?: string; salePlatformId?: string } = {}
-): Promise<SellableOffer[]> {
-  await assertCollectionOwner(ownerId, collectionId);
-
-  const rows = await prisma.offer.findMany({
-    where: {
-      collectionId,
-      ...SELLABLE_OFFER_WHERE,
-      ...(opts.platformId ? { platformId: opts.platformId } : {}),
-      ...(opts.offerId ? { id: opts.offerId } : {}),
-      ...(opts.salePlatformId
-        ? { AND: [{ OR: [{ platformId: opts.salePlatformId }, { inActiveBidding: false }] }] }
-        : {}),
-    },
-    orderBy: { createdAt: "desc" },
-    select: SELLABLE_OFFER_SELECT,
-  });
-
-  // Batch the sold-copy lookup across every candidate copy in one query.
-  const allItemIds = rows.flatMap((r) => r.sets.flatMap((s) => s.items.map((li) => li.itemId)));
-  const sold = await soldItemIds([...new Set(allItemIds)]);
-
-  const labeller = await makeOfferLabeller(collectionId);
-  const offers: SellableOffer[] = [];
-  for (const r of rows) {
-    const sets: SaleSetOption[] = [];
-    for (const s of r.sets) {
-      // A set is available only when it holds ≥1 copy and none has already sold — a set is
-      // atomic, so a single already-sold copy retires the whole set.
-      if (s.items.length === 0 || s.items.some((li) => sold.has(li.itemId))) continue;
-      const items = orderedSetItems(s.items);
-      const itemLabels = items.map((li) => labeller.copy(li.item.stamp));
-      sets.push({
-        offerSetId: s.id,
-        label: labeller.set(s),
-        itemIds: items.map((li) => li.itemId),
-        itemLabels,
-      });
-    }
-    if (sets.length === 0) continue;
-
-    offers.push({
-      offerId: r.id,
-      platformId: r.platformId,
-      platformName: r.platform.name,
-      offerName: r.name,
-      offerLabel: labeller.offer(r.sets),
-      price: Number(r.price).toFixed(2),
-      currency: r.currency,
-      state: (isOfferState(r.state) ? r.state : "active") as OfferState,
-      sets,
-    });
-  }
-  return offers;
-}
-
-/** Every enriched copy across the platform's sellable offers, for the picker's expandable set
- * details (so the collector sees exactly what each set contains). Bounded by what's listed on the
- * platform; loaded in one query and grouped by set client-side. */
-export async function listSellableCopies(
-  ownerId: string,
-  collectionId: string,
-  opts: { platformId?: string } = {}
-): Promise<ItemListItem[]> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const offers = await prisma.offer.findMany({
-    where: {
-      collectionId,
-      ...SELLABLE_OFFER_WHERE,
-      ...(opts.platformId ? { platformId: opts.platformId } : {}),
-    },
-    select: { sets: { select: { items: { select: { itemId: true } } } } },
-  });
-  const ids = [...new Set(offers.flatMap((o) => o.sets.flatMap((s) => s.items.map((i) => i.itemId))))];
-  if (ids.length === 0) return [];
-  const { items } = await listItemsPaginated(ownerId, collectionId, { ids, pageSize: ids.length });
-  return items;
-}
 
 // ── Header create / update ────────────────────────────────────────────────
 
@@ -1709,53 +1497,6 @@ export interface SaleCopySetDraft {
   price: string;
 }
 
-/** How many copies the *Add copies* picker reads at most (#2960) — every server-searched picker's bound. */
-export const STOCK_COPIES_FOR_SALE_BOUND = COPY_PICKER_BOUND;
-
-/** The picker's search (#2960), read by the route as the Copies list's route reads its own
- *  (`readCopyPickerSearchParams`). */
-export type StockCopySearch = CopyPickerServerSearch;
-
-/**
- * The copies a set on no offer can be picked from (#2021): every copy in stock, optionally under some
- * areas, enriched as the Copies list draws them, up to {@link STOCK_COPIES_FOR_SALE_BOUND}.
- *
- * **The search is asked here, not in the browser** (#2960). The dialog used to read the whole stock
- * and filter it on the client, and a collection with more stock than the bound only ever searched its
- * oldest copies — `1244` found the Fi 1244 entered early and missed the tête-bêche entered later,
- * which the Copies list found. Narrowing through `buildItemWhere`'s own search makes the dialog find
- * what the Copies list finds, and the bound then cuts the matches rather than the stock. `truncated`
- * says when it still cut something, so the dialog can say so instead of looking complete.
- */
-export async function listStockCopiesForSale(
-  ownerId: string,
-  collectionId: string,
-  /** `notOnOpenOffer`: only the copies on no open offer, on any platform (#2338). `issueFormatIds`:
-   *  the stamps' issue formats (#2440), narrowed here like the area; empty is every one. */
-  filters: {
-    areaIds?: string[] | null;
-    notOnOpenOffer?: boolean;
-    issueFormatIds?: string[];
-  } & StockCopySearch = {}
-): Promise<{ items: ItemListItem[]; truncated: boolean }> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const { items, nextCursor } = await listItemsPaginated(ownerId, collectionId, {
-    areaIds: filters.areaIds ?? undefined,
-    issueFormatIds: filters.issueFormatIds,
-    notOnOpenOffer: filters.notOnOpenOffer || undefined,
-    search: filters.search,
-    searchExact: filters.searchExact,
-    catalogVendorId: filters.catalogVendorId,
-    catalogNumber: filters.catalogNumber,
-    catalogScope: filters.catalogScope,
-    deliveryStates: [...IN_HAND_DELIVERY_STATES],
-    excludeGone: true,
-    sortDir: "asc",
-    pageSize: STOCK_COPIES_FOR_SALE_BOUND,
-  });
-  return { items, truncated: nextCursor !== null };
-}
-
 /**
  * Add copies on no offer to a sale as **one set** with one price (#2021). Every copy must be the
  * collection's and in stock ({@link IN_STOCK_COPY_WHERE}); the DB-level unique on
@@ -1872,97 +1613,11 @@ async function writeSaleCopySet(
   return line.id;
 }
 
-// ── Free extras (#2408) ─────────────────────────────────────────────────────
-//
-// Copies put into the parcel for nothing, on top of what the buyer bought. The sale proposes them —
-// the cheapest first, an unlisted copy before a listed one of the same value, within a count and a
-// budget (`free-extra-rules.ts`) — and the collector confirms the ticked ones. They all go onto **one
-// line** of the sale (#2420), on no offer at price 0, marked `freeExtra` and named *Free extras*
-// (`sale-line-name.ts`); later additions join it. Each copy leaves the holdings as on any line and its
-// cost basis counts against the sale's profit. A listed copy given away leaves its offers as any
-// copy sold on no offer does (ADR-0013 §8): the derivation flags them.
-
-/** Free-extras terms as stored — a platform's (#2409) or a contact's (#2416). */
-interface FreeExtraTermsRow {
-  freeExtrasMinimumOrder: Prisma.Decimal | null;
-  freeExtrasBudgetPercent: Prisma.Decimal | null;
-  freeExtrasMaximumBudget: Prisma.Decimal | null;
-}
-
-/**
- * Free-extras terms in the sale's currency, from the currency `from` they are stated in. They are a
- * standing rule, not a figure of this sale's, so they are converted at today's rate, not the sale's
- * frozen one. Null where none is stated. Where no rate is known the amounts cannot be read in this
- * sale's currency, and the terms are left out whole: half a rule — a percentage with its cap or its
- * minimum missing — would propose more than the terms allow.
- */
-async function freeExtraTermsInSale(
-  collectionId: string,
-  saleCurrency: string,
-  from: string,
-  row: FreeExtraTermsRow
-): Promise<FreeExtraTermsData | null> {
-  const { freeExtrasMinimumOrder: min, freeExtrasBudgetPercent: pct, freeExtrasMaximumBudget: max } = row;
-  if (min == null && pct == null && max == null) return null;
-  const converts = (min != null || max != null) && from !== saleCurrency;
-  let rate = 1;
-  if (converts) {
-    let known: number;
-    try {
-      known = (await getOrFetchRate(collectionId, from, saleCurrency)).rate;
-    } catch {
-      return null;
-    }
-    if (!(known > 0)) return null;
-    rate = known;
-  }
-  const inSale = (d: Prisma.Decimal | null) => (d == null ? null : fromCents(toCents(Number(d) * rate)));
-  return {
-    minimumOrder: inSale(min),
-    budgetPercent: pct == null ? null : String(Number(pct)),
-    maximumBudget: inSale(max),
-    convertedFrom: converts ? from : null,
-  };
-}
-
-/** The platform's free-extras settings (#2409) in the sale's currency — stated in the platform's own
- *  currency, or the collection's base where the platform has none. */
-async function freeExtraPlatformDefaults(
-  collectionId: string,
-  saleCurrency: string,
-  baseCurrency: string,
-  platform: FreeExtraTermsRow & { name: string; platformCurrency: string | null }
-): Promise<FreeExtraPlatformDefaultsData | null> {
-  const terms = await freeExtraTermsInSale(
-    collectionId,
-    saleCurrency,
-    platform.platformCurrency ?? baseCurrency,
-    platform
-  );
-  return terms && { platformName: platform.name, ...terms };
-}
-
-/** The buyer's own free-extras terms (#2416) in the sale's currency — stated in the collection's
- *  base currency. Null for a sale with no buyer, or a buyer who states none. */
-async function freeExtraContactTerms(
-  collectionId: string,
-  saleCurrency: string,
-  baseCurrency: string,
-  buyer: (FreeExtraTermsRow & { name: string }) | null
-): Promise<FreeExtraContactTermsData | null> {
-  if (!buyer) return null;
-  const terms = await freeExtraTermsInSale(collectionId, saleCurrency, baseCurrency, buyer);
-  return terms && { contactName: buyer.name, ...terms };
-}
-
-/** How many candidates the dialog is sent, cheapest first — far more than a parcel takes. */
-export const FREE_EXTRA_CANDIDATE_LIMIT = 500;
-
 /** `Item` fragment: a copy that may be **proposed** as a free extra. In stock (in hand, not
  *  disposed of, sold or traded away); kept for sale or for trade — never a copy kept only in the
  *  collection (the collector's call, 2026-11-04); on no open trade, either side of a suggestion; on
  *  no open proposal's lot; and in no listing in active bidding, which a bid has already committed. */
-const FREE_EXTRA_CANDIDATE_WHERE: Prisma.ItemWhereInput = {
+export const FREE_EXTRA_CANDIDATE_WHERE: Prisma.ItemWhereInput = {
   ...IN_STOCK_COPY_WHERE,
   AND: [
     { OR: [{ forSale: true }, { forTrade: true }] },
@@ -1986,81 +1641,9 @@ const FREE_EXTRA_CANDIDATE_WHERE: Prisma.ItemWhereInput = {
   ],
 };
 
-/** One copy the dialog offers as a free extra, in the proposal's order. */
-export interface FreeExtraCandidateRow {
-  item: ItemListItem;
-  /** Its catalogue value in the sale's currency, 2 dp. */
-  value: string;
-  /** The value was converted into the sale's currency from the collection's base (#2388). */
-  converted: boolean;
-  /** On an open offer somewhere — ranked after an unlisted copy of the same value. */
-  listed: boolean;
-}
-
-/** A complete set of a series the dialog offers as one free extra (#2422): ticked, all its copies go. */
-export interface FreeExtraSeriesRow {
-  /** Stable within one read — the row's key and the proposal's tie-break. */
-  key: string;
-  checklistId: string;
-  /** `Issue · Checklist`, as a generated set offer is named (#2104). */
-  title: string;
-  /** Its copies' values summed, in the sale's currency, 2 dp. */
-  value: string;
-  /** Its copies, in the checklist's order. */
-  copies: FreeExtraCandidateRow[];
-}
-
-export interface FreeExtraCandidates {
-  currency: string;
-  /** The order's value: the sale's paid lines, without shipping and free extras, 2 dp. */
-  orderValue: string;
-  /** Complete sets that may go whole (#2422), ranked — proposed before any loose copy. At most
-   *  {@link FREE_EXTRA_CANDIDATE_LIMIT}. */
-  series: FreeExtraSeriesRow[];
-  /** Loose copies — only those above the complete sets (#2422) — ranked, at most
-   *  {@link FREE_EXTRA_CANDIDATE_LIMIT}. */
-  candidates: FreeExtraCandidateRow[];
-  /** Copies that could be given away but have no value, so are never proposed — nor is a series
-   *  holding one. */
-  unvaluedCount: number;
-  /** More candidates exist than were sent. */
-  truncated: boolean;
-  /** The rail's year facets (#2423): the candidates — loose copies and the copies of whole sets — that
-   *  every filter but the year leaves, counted by year of issue. */
-  yearFacets: FreeExtraYearFacet[];
-  /** The sale's platform's free-extras settings (#2409), in the sale's currency — null where the
-   *  platform states none. */
-  platformDefaults: FreeExtraPlatformDefaultsData | null;
-  /** The buyer's own free-extras terms (#2416), in the sale's currency — null for a sale with no
-   *  buyer, or a buyer who states none. The dialog combines them with the platform's
-   *  (`combineFreeExtraTerms`), each field the better for the buyer. */
-  contactTerms: FreeExtraContactTermsData | null;
-}
-
-/** Free-extras terms as the dialog reads them: the two amounts in the sale's currency, 2 dp, the
- *  percentage as stored. */
-export interface FreeExtraTermsData {
-  minimumOrder: string | null;
-  budgetPercent: string | null;
-  maximumBudget: string | null;
-  /** The two amounts were converted into the sale's currency from this one; null where they are
-   *  already in it. */
-  convertedFrom: string | null;
-}
-
-/** A platform's free-extras settings (#2409), as the dialog reads them. */
-export interface FreeExtraPlatformDefaultsData extends FreeExtraTermsData {
-  platformName: string;
-}
-
-/** The buyer's own free-extras terms (#2416), as the dialog reads them. */
-export interface FreeExtraContactTermsData extends FreeExtraTermsData {
-  contactName: string;
-}
-
 /** The copies a sale may give away, as the complete-set rule reads them (#2422), with the series
  *  they could complete in precedence order — the offer generator's read (#1287). */
-async function loadFreeExtraPool(
+export async function loadFreeExtraPool(
   collectionId: string,
   includeSpecialised: boolean
 ): Promise<{
@@ -2111,210 +1694,6 @@ async function loadFreeExtraPool(
     })),
     pool,
     checklists,
-  };
-}
-
-/**
- * The copies a sale may propose as free extras (#2408), ranked — the lowest value first, an unlisted
- * copy before a listed one of the same value. Values are the copies' catalogue valuations, converted
- * from the base currency into the sale's at the sale's frozen rate (or today's, where none was
- * frozen); a copy with no value cannot be ranked or counted against a budget and is left out.
- *
- * **No complete set is broken** (#2422): the complete sets come as series, each whole, and only the
- * copies above them as loose candidates. A set holding an unvalued copy is not offered, and its copies
- * stay in it. `includeSpecialised` is the screens' switch (#1617) over which checklists count.
- *
- * **`filters` narrow what is offered** (#2423) — area, year, condition, certificate and format, read
- * as the Copies list reads them — and are applied before the list is cut to its cheapest, so a buyer's
- * area is offered in full. Which copies form complete sets is still counted over the whole pool, so a
- * filter never makes a set look broken or whole; a set is offered when every copy of it is in the
- * filters.
- */
-export async function listFreeExtraCandidates(
-  ownerId: string,
-  saleId: string,
-  includeSpecialised = false,
-  filters: FreeExtraFilters = NO_FREE_EXTRA_FILTERS
-): Promise<FreeExtraCandidates> {
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
-    select: {
-      collectionId: true,
-      currency: true,
-      fxRateToBase: true,
-      collection: { select: { ownerId: true, baseCurrency: true } },
-      lines: { select: { price: true, freeExtra: true } },
-      platform: {
-        select: {
-          name: true,
-          platformCurrency: true,
-          freeExtrasMinimumOrder: true,
-          freeExtrasBudgetPercent: true,
-          freeExtrasMaximumBudget: true,
-        },
-      },
-      buyer: {
-        select: {
-          name: true,
-          freeExtrasMinimumOrder: true,
-          freeExtrasBudgetPercent: true,
-          freeExtrasMaximumBudget: true,
-        },
-      },
-    },
-  });
-  if (!sale || sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
-  }
-  const { collectionId, currency } = sale;
-  const platformDefaults = await freeExtraPlatformDefaults(
-    collectionId,
-    currency,
-    sale.collection.baseCurrency,
-    sale.platform
-  );
-  const contactTerms = await freeExtraContactTerms(
-    collectionId,
-    currency,
-    sale.collection.baseCurrency,
-    sale.buyer
-  );
-  const baseCurrency = sale.collection.baseCurrency;
-  let rate = 1;
-  if (currency !== baseCurrency) {
-    const known =
-      sale.fxRateToBase != null
-        ? Number(sale.fxRateToBase)
-        : (await getOrFetchRate(collectionId, currency, baseCurrency)).rate;
-    if (known == null || !(known > 0)) {
-      throw new SaleActionBlockedError(
-        "no-rate",
-        `No exchange rate from ${currency} to ${baseCurrency} is known, so copy values cannot be compared in this sale's currency.`
-      );
-    }
-    rate = known;
-  }
-
-  const { rows, pool, checklists } = await loadFreeExtraPool(collectionId, includeSpecialised);
-  // The filters (#2423): every axis but the year is the Copies list's own `where`, run over the pool;
-  // the year is the rail's reading of the stamp's year, held apart so the rail's facets can be
-  // counted over every other filter.
-  const yearOf = new Map(rows.map((r) => [r.id, r.issuedYear]));
-  const matchingOtherAxes = freeExtraFiltersNarrow({ ...filters, year: null })
-    ? new Set(
-        (
-          await prisma.item.findMany({
-            where: {
-              AND: [
-                { collectionId, ...FREE_EXTRA_CANDIDATE_WHERE },
-                await buildItemFilterWhere(collectionId, {
-                  areaIds: filters.areaIds ?? undefined,
-                  conditionIds: filters.conditionIds,
-                  certificateStatusIds: filters.certificateStatusIds,
-                  formatIds: filters.formatIds,
-                  issueFormatIds: filters.issueFormatIds,
-                }),
-              ],
-            },
-            select: { id: true },
-          })
-        ).map((r) => r.id)
-      )
-    : null;
-  const inOtherAxes = (id: string) => matchingOtherAxes === null || matchingOtherAxes.has(id);
-  const inFilters = (id: string) => inOtherAxes(id) && freeExtraYearSelects(filters, yearOf.get(id) ?? null);
-
-  // Only the copies within every filter but the year are valued (#2579): a loose copy outside them is
-  // never shown nor counted, and a set is shown — and counted in the year facets — only when all its
-  // copies are within them, so one with a copy outside them is dropped either way.
-  const valuations = await valuateItemsByIds(
-    collectionId,
-    rows.flatMap((r) => (inOtherAxes(r.id) ? [r.id] : []))
-  );
-  const candidateOf = new Map<string, FreeExtraCandidate>();
-  let unvaluedCount = 0;
-  for (const r of rows) {
-    const base = valuations.get(r.id)?.baseAmount ?? null;
-    if (base == null) {
-      if (inFilters(r.id)) unvaluedCount += 1;
-      continue;
-    }
-    candidateOf.set(r.id, {
-      itemId: r.id,
-      itemNo: r.itemNo,
-      valueCents: toCents(base / rate),
-      listed: r.listed,
-    });
-  }
-  const split = splitFreeExtraPool(pool, checklists);
-  const valuedLoose = split.looseItemIds.flatMap((id) => candidateOf.get(id) ?? []);
-  const valuedSeries: (FreeExtraSeriesCandidate & { checklistId: string })[] = split.sets.flatMap((set) => {
-    const copies = set.itemIds.map((id) => candidateOf.get(id));
-    if (copies.some((c) => c === undefined)) return [];
-    const valued = copies as FreeExtraCandidate[];
-    return [
-      {
-        key: `${set.checklistId}:${Math.min(...valued.map((c) => c.itemNo))}`,
-        checklistId: set.checklistId,
-        copies: valued,
-      },
-    ];
-  });
-  // A set goes whole, so it is offered when every copy of it is in the filters.
-  const seriesIn = (s: FreeExtraSeriesCandidate, test: (id: string) => boolean) =>
-    s.copies.every((c) => test(c.itemId));
-  const yearFacets = freeExtraYearFacets(
-    [
-      ...valuedLoose.filter((c) => inOtherAxes(c.itemId)),
-      ...valuedSeries.filter((s) => seriesIn(s, inOtherAxes)).flatMap((s) => s.copies),
-    ].map((c) => yearOf.get(c.itemId) ?? null)
-  );
-  const filteredLoose = valuedLoose.filter((c) => inFilters(c.itemId));
-  const filteredSeries = valuedSeries.filter((s) => seriesIn(s, inFilters));
-  const ranked = rankFreeExtraCandidates(filteredLoose).slice(0, FREE_EXTRA_CANDIDATE_LIMIT);
-  const rankedSeries = rankFreeExtraSeries(filteredSeries).slice(0, FREE_EXTRA_CANDIDATE_LIMIT);
-  const ids = [...ranked.map((c) => c.itemId), ...rankedSeries.flatMap((s) => s.copies.map((c) => c.itemId))];
-  const [{ items }, checklistRows] = await Promise.all([
-    ids.length > 0
-      ? listItemsPaginated(ownerId, collectionId, { ids, pageSize: ids.length })
-      : Promise.resolve({ items: [] as ItemListItem[] }),
-    rankedSeries.length > 0
-      ? prisma.checklist.findMany({
-          where: { id: { in: [...new Set(rankedSeries.map((s) => s.checklistId))] }, collectionId },
-          select: { id: true, name: true, issue: { select: { name: true } } },
-        })
-      : Promise.resolve([]),
-  ]);
-  const itemById = new Map(items.map((i) => [i.id, i]));
-  const checklistById = new Map(checklistRows.map((c) => [c.id, c]));
-  const converted = currency !== baseCurrency;
-  const rowOf = (c: FreeExtraCandidate): FreeExtraCandidateRow[] => {
-    const item = itemById.get(c.itemId);
-    return item ? [{ item, value: fromCents(c.valueCents), converted, listed: c.listed }] : [];
-  };
-  return {
-    currency,
-    orderValue: fromCents(orderValueCents(sale.lines.map((l) => ({ price: String(l.price), freeExtra: l.freeExtra })))),
-    series: rankedSeries.flatMap((s) => {
-      const copies = s.copies.flatMap(rowOf);
-      if (copies.length !== s.copies.length) return [];
-      const checklist = checklistById.get(s.checklistId);
-      return [
-        {
-          key: s.key,
-          checklistId: s.checklistId,
-          title: issueLineTitle(checklist?.issue?.name, checklist?.name),
-          value: fromCents(s.copies.reduce((sum, c) => sum + c.valueCents, 0)),
-          copies,
-        },
-      ];
-    }),
-    candidates: ranked.flatMap(rowOf),
-    unvaluedCount,
-    truncated: filteredLoose.length > ranked.length || filteredSeries.length > rankedSeries.length,
-    yearFacets,
-    platformDefaults,
-    contactTerms,
   };
 }
 
@@ -2519,147 +1898,6 @@ export async function updateSaleLinePrice(
     );
   }
   await prisma.saleLine.update({ where: { id: lineId }, data: { price } });
-}
-
-// ── Which set left (#697) ───────────────────────────────────────────────────
-//
-// **Which set went is not a fact about the order.** An offer listed at quantity 3 has three sets,
-// and a buyer who takes one has said *one of these*, not *this one*: the sets of one offer are the
-// same thing at the same price, which is why they are one listing. So the copy that leaves is the
-// seller's own fulfilment choice, made at the packing table — and it can change after the fact, when
-// a copy turns out to have a thin.
-//
-// Before this, `removeSaleLine` + `addSaleLines` was the only way to change it, and that path throws
-// away the line's price and its per-copy `packed` marks on the way. Both survive here: the price is
-// what the buyer paid, and swapping which copy goes does not change it.
-
-/** One of a line's swap candidates, and which of them the line names now. */
-export interface SaleLineSetChoice {
-  lineId: string;
-  /** The offer the line sold through — the whole choice is inside it. */
-  offerId: string;
-  /** What to call that offer: the stored listing title, else the label derived from its sets
-   * (`offerDisplayLabel`, #1024). One string, because the picker names the offer in a sentence
-   * above the sets rather than in a row of its own. It read the derived label alone until #1024, so
-   * a collector who had titled the listing was asked to pick a set inside an offer named by its
-   * contents — a name that appears nowhere else he had seen it. */
-  offerLabel: string;
-  /** The set the line names today, always present among `sets` so confirming it is one click. */
-  currentSetId: string;
-  /** True while nobody has chosen (#697) — what the picker's own wording turns on. */
-  setChoicePending: boolean;
-  /** The offer's sets that are still free to take, this line's own included, in the offer's explicit
-   *  order (#306). Never empty: the current set is always among them. */
-  sets: SaleSetOption[];
-  /** Every copy across those sets, enriched as the Copies list draws them — **with their scans**.
-   *  Choosing between interchangeable sets is choosing between physical pieces, and the difference
-   *  between two copies of one stamp is a thin, a corner, a cancel: things one can only see. A list
-   *  of catalogue labels would name three identical-looking rows and leave the actual comparison to
-   *  a second screen. Loaded here rather than through a second endpoint because the picker's whole
-   *  subject is one offer, which is a handful of copies. */
-  copies: ItemListItem[];
-}
-
-/**
- * The sets this line could have gone out as (#697) — every set of its **own offer** whose copies are
- * still free, plus the one it already names.
- *
- * Deliberately `SaleSetOption`'s shape, the one {@link listSellableOffers} serves the sale-creation
- * flow: the collector is choosing from the same list in the same words, and a second vocabulary for
- * one question is how two screens come to disagree about what a set is called.
- *
- * The offer's own **state** is not asked about, unlike the sellable picker's: an offer every set of
- * which has sold is `sold` (ADR-0013 §4) and is exactly the offer a quantity sale is being
- * re-allocated inside. What decides a set here is whether its copies have left, not whether the
- * listing is still up.
- *
- * Null when the line does not exist or is not the caller's; the caller's 404.
- */
-export async function listSaleLineSetOptions(
-  ownerId: string,
-  lineId: string,
-  // The copy rows are the collector's own — copy numbers, shelves, cost basis — and the buyer's page
-  // (#699) offers the same sets without them, so it says so here rather than fetching them to throw
-  // away. The default is the collector's picker, which is what this read exists for.
-  options: { withCopies?: boolean } = {}
-): Promise<SaleLineSetChoice | null> {
-  const line = await prisma.saleLine.findUnique({
-    where: { id: lineId },
-    select: {
-      offerId: true,
-      offerSetId: true,
-      setChoicePending: true,
-      sale: { select: { collectionId: true, collection: { select: { ownerId: true } } } },
-      offer: {
-        select: {
-          id: true,
-          // The stored listing title (#1024) — one scalar on a row this read already loads.
-          name: true,
-          sets: {
-            orderBy: OFFER_SETS_ORDER_BY,
-            select: {
-              id: true,
-              title: true,
-              items: {
-                select: { itemId: true, sortOrder: true, item: { select: STAMP_LABEL_SELECT } },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
-  if (!line || line.sale.collection.ownerId !== ownerId) return null;
-  // A line whose offer was deleted has no choice to offer: the sets it could swap among went with
-  // it, and the copies it holds are all the record still knows about. Nor has a set of copies on no
-  // offer (#2021): it is the copies the collector picked, and there is nothing beside it.
-  if (!line.offerId || !line.offer || !line.offerSetId) return null;
-  const currentSetId = line.offerSetId;
-
-  const allItemIds = line.offer.sets.flatMap((s) => s.items.map((li) => li.itemId));
-  // Every copy of this offer that has already left, and on which line — so this line's own copies
-  // are not read as an obstacle to itself.
-  const taken = await prisma.saleLineItem.findMany({
-    where: { itemId: { in: [...new Set(allItemIds)] } },
-    select: { itemId: true, saleLineId: true },
-  });
-  const takenElsewhere = new Set(
-    taken.filter((r) => r.saleLineId !== lineId).map((r) => r.itemId)
-  );
-
-  const labeller = await makeOfferLabeller(line.sale.collectionId);
-  const sets: SaleSetOption[] = [];
-  for (const set of line.offer.sets) {
-    // A set is atomic, so one copy gone elsewhere retires the whole set — the sellable picker's rule.
-    if (set.items.length === 0) continue;
-    if (set.id !== currentSetId && set.items.some((li) => takenElsewhere.has(li.itemId))) continue;
-    const items = orderedSetItems(set.items);
-    sets.push({
-      offerSetId: set.id,
-      label: labeller.set(set),
-      itemIds: items.map((li) => li.itemId),
-      itemLabels: items.map((li) => labeller.copy(li.item.stamp)),
-    });
-  }
-
-  const copyIds = [...new Set(sets.flatMap((s) => s.itemIds))];
-  const copies =
-    options.withCopies !== false && copyIds.length
-      ? (await listItemsPaginated(ownerId, line.sale.collectionId, {
-          ids: copyIds,
-          pageSize: copyIds.length,
-        })).items
-      : [];
-
-  return {
-    lineId,
-    offerId: line.offerId,
-    offerLabel: offerDisplayLabel(line.offer.name, line.offer.sets, labeller),
-    currentSetId,
-    setChoicePending: line.setChoicePending,
-    sets,
-    copies,
-  };
 }
 
 /**
@@ -2923,58 +2161,6 @@ async function releaseOfferAfterRemoval(tx: DbTransaction, offerId: string): Pro
   await markListingContentChanged(offerId, tx);
 }
 
-// ── List ──────────────────────────────────────────────────────────────────
-
-export interface SaleListItem {
-  id: string;
-  /** The short per-collection sale number (#432) — what the quick-jump box takes after `s`. */
-  saleNo: number;
-  platformId: string;
-  platformName: string;
-  /** The buyer's name, or null when unknown/anonymous. */
-  buyerName: string | null;
-  /** External system's transaction / order number, or null. */
-  externalRef: string | null;
-  /** Link to the transaction on the marketplace (#292), or null. */
-  transactionUrl: string | null;
-  /** Fulfillment status (#191): ordered | paid | packed | sent | received — or `cancelled` (#2500). */
-  status: string;
-  /** Why the sale was cancelled (#2500), or null. */
-  cancelReason: string | null;
-  soldAt: Date;
-  currency: string;
-  /** Sold sets — on a cancelled sale (#2500), the sets it had sold, kept as its record. */
-  lineCount: number;
-  itemCount: number;
-  /** How many of this sale's lines still name a set nobody has chosen (#697). A **flag shown on a
-   *  list is shown on the thing's own screen too**, and it is read off the very column the detail's
-   *  own per-line flag is, so the two can never disagree. Zero on every hand-recorded sale. */
-  pendingSetChoiceCount: number;
-  /** The collection base currency — `netProceeds` is expressed in it (#206). */
-  baseCurrency: string;
-  /** Sum of line sale prices (transaction currency) — on a cancelled sale (#2500), what the order it
-   *  recorded was worth. */
-  grossProceeds: string;
-  /** Base-currency net (#206): (gross + buyer handling − commission) converted to base, minus my
-   * shipping (already in base). For a single-currency collection this equals the old transaction-
-   * currency net. Zero on a cancelled sale (#2500), which counts nowhere. */
-  netProceeds: string;
-  /** The *to review* marker (#1948): what the agent API recorded on this sale since the collector
-   * last confirmed it, or null when nothing waits. The detail's {@link SaleDetail.apiReview} is read
-   * off the same columns — a flag shown on a list is shown on the thing's own screen too. */
-  apiReview: SaleApiReviewMark | null;
-  /** The collector's note (#2379), or null — the row's note icon, its text the icon's hint. */
-  note: string | null;
-  /** The parcel's tracking number (#491), or null — the row's tracking chip (#3001). */
-  trackingCode: string | null;
-  /** The carrier in force's name, or null — named in the tracking chip's hint. */
-  carrierName: string | null;
-  /** The tracking link (#491), off the same carrier in force the sale's own screen reads
-   *  ({@link parcelInForce}), or null when there is no number or no tracking address. */
-  trackingUrl: string | null;
-  createdAt: Date;
-}
-
 /** A carrier service as the sale's detail reads what its parcel is sent as (#1923). */
 const SENT_AS_SERVICE_SELECT = {
   id: true,
@@ -2983,7 +2169,7 @@ const SENT_AS_SERVICE_SELECT = {
 } as const;
 
 /** What {@link parcelInForce} reads off a sale. */
-const PARCEL_IN_FORCE_SELECT = {
+export const PARCEL_IN_FORCE_SELECT = {
   // The sale's own carrier, and the carrier of the service it is sent as for the fallback default
   // (#491, #1909, #1923). Only the *link* is derived from either — it is a way of looking the
   // parcel up, not a fact the sale freezes, so a carrier that moves its tracking site is corrected
@@ -2994,42 +2180,7 @@ const PARCEL_IN_FORCE_SELECT = {
   shippingOption: { select: { serviceId: true, service: { select: SENT_AS_SERVICE_SELECT } } },
 } as const;
 
-const SALE_LIST_SELECT = {
-  id: true,
-  saleNo: true,
-  platformId: true,
-  externalRef: true,
-  transactionUrl: true,
-  status: true,
-  soldAt: true,
-  currency: true,
-  fxRateToBase: true,
-  buyerHandling: true,
-  buyerPaidTotal: true,
-  buyerPaidCurrency: true,
-  buyerPaidFxRateToBase: true,
-  shippingCost: true,
-  shippingCurrency: true,
-  shippingFxRateToBase: true,
-  commission: true,
-  apiReviewAt: true,
-  apiReviewCreated: true,
-  apiReviewActions: true,
-  note: true,
-  createdAt: true,
-  platform: { select: { name: true } },
-  buyer: { select: { name: true } },
-  lines: {
-    select: { price: true, setChoicePending: true, _count: { select: { items: true } } },
-  },
-  supplyLines: SALE_SUPPLY_COST_SELECT,
-  cancelReason: true,
-  cancelledLines: { select: { price: true } },
-  trackingCode: true,
-  ...PARCEL_IN_FORCE_SELECT,
-} as const;
-
-function num(v: Prisma.Decimal | null): number {
+export function num(v: Prisma.Decimal | null): number {
   return v == null ? 0 : Number(v);
 }
 
@@ -3059,7 +2210,7 @@ function shippingToBase(
  * supplies the parcel used cost (`saleSuppliesCostOf`). A sale with no supply lines — every sale
  * recorded before them — is its postage alone, which is the amount it always had. Units without a
  * cost (short of stock, or from a batch with no rate) add nothing, and `supplies` says how many. */
-function myShipping(
+export function myShipping(
   sale: {
     shippingCost: Prisma.Decimal | null;
     shippingCurrency: string | null;
@@ -3077,21 +2228,6 @@ function myShipping(
   const supplies = saleSuppliesCostOf(sale.supplyLines, baseCurrency);
   return { postageBase, supplies, totalBase: postageBase + supplies.costBase };
 }
-
-/** The columns of a sale its line nets are resolved from. */
-const SALE_AMOUNTS_SELECT = {
-  currency: true,
-  fxRateToBase: true,
-  buyerHandling: true,
-  buyerPaidTotal: true,
-  buyerPaidCurrency: true,
-  buyerPaidFxRateToBase: true,
-  commission: true,
-  shippingCost: true,
-  shippingCurrency: true,
-  shippingFxRateToBase: true,
-  supplyLines: SALE_SUPPLY_COST_SELECT,
-} as const;
 
 interface SaleAmountsRow {
   currency: string;
@@ -3116,7 +2252,7 @@ interface SaleAmountsRow {
  * The shared amounts are distributed by line price, so a sale with nothing but zero-priced lines
  * cannot be allocated (#163): each line then stands at its own price until it can.
  */
-function resolveSaleNets(sale: SaleAmountsRow, baseCurrency: string) {
+export function resolveSaleNets(sale: SaleAmountsRow, baseCurrency: string) {
   const gross = sale.lines.reduce((s, l) => s + Number(l.price), 0);
   // Resolve the buyer-side anchor first: total-anchored handling is derived from gross (#205).
   const buyer = resolveBuyerHandling(sale, gross, baseCurrency);
@@ -3154,7 +2290,7 @@ function resolveSaleNets(sale: SaleAmountsRow, baseCurrency: string) {
 }
 
 /** A sold copy's cost-basis inputs, as every profit read loads them. */
-const SALE_PROFIT_COPY_SELECT = {
+export const SALE_PROFIT_COPY_SELECT = {
   itemId: true,
   item: { select: { costBasis: true, lotId: true, lot: { select: { status: true, price: true } } } },
 } as const;
@@ -3173,7 +2309,7 @@ interface SaleProfitSaleInput {
   lines: { id: string; netBase: number; items: SaleProfitCopyRow[] }[];
 }
 
-function toProfitLines(
+export function toProfitLines(
   sale: SaleProfitSaleInput,
   weightOf: (itemId: string) => number | null,
   estimateOf: (itemId: string) => number | null = () => null
@@ -3200,7 +2336,7 @@ function toProfitLines(
  * loss screen and the Overview leave it off and keep such a copy pending. `countWithoutCost` is the
  * same screen's other exception (#1875): a copy with no cost recorded is counted at none and listed,
  * where the other two leave it out. */
-async function profitOfSales(
+export async function profitOfSales(
   collectionId: string,
   sales: SaleProfitSaleInput[],
   {
@@ -3239,358 +2375,6 @@ async function profitOfSales(
       { countWithoutCost }
     )
   );
-}
-
-/** A cancelled sale's row (#2500): its record of what it had sold, and no proceeds — it counts
- *  nowhere, so its amounts are not netted into a figure that would read as money made or lost. */
-function toCancelledSaleListItem(
-  row: Parameters<typeof toSaleListItem>[0],
-  baseCurrency: string
-): SaleListItem {
-  return {
-    id: row.id,
-    saleNo: row.saleNo,
-    platformId: row.platformId,
-    platformName: row.platform.name,
-    buyerName: row.buyer?.name ?? null,
-    externalRef: row.externalRef,
-    transactionUrl: row.transactionUrl,
-    status: row.status,
-    cancelReason: row.cancelReason,
-    soldAt: row.soldAt,
-    currency: row.currency,
-    lineCount: row.cancelledLines.length,
-    itemCount: 0,
-    pendingSetChoiceCount: 0,
-    baseCurrency,
-    grossProceeds: row.cancelledLines.reduce((s, l) => s + Number(l.price), 0).toFixed(2),
-    netProceeds: "0.00",
-    apiReview: readSaleApiReviewMark(row),
-    note: row.note,
-    ...saleListTracking(row),
-    createdAt: row.createdAt,
-  };
-}
-
-/** The list row's parcel fields (#3001): the number, and the link the sale's own screen draws. */
-function saleListTracking(
-  row: { trackingCode: string | null } & Parameters<typeof parcelInForce>[0]
-): Pick<SaleListItem, "trackingCode" | "carrierName" | "trackingUrl"> {
-  const { carrier } = parcelInForce(row);
-  return {
-    trackingCode: row.trackingCode,
-    carrierName: carrier?.name ?? null,
-    trackingUrl: buildTrackingUrl(carrier?.trackingUrlTemplate, row.trackingCode),
-  };
-}
-
-function toSaleListItem(
-  row: {
-    id: string;
-    saleNo: number;
-    platformId: string;
-    externalRef: string | null;
-    transactionUrl: string | null;
-    status: string;
-    soldAt: Date;
-    currency: string;
-    fxRateToBase: Prisma.Decimal | null;
-    buyerHandling: Prisma.Decimal | null;
-    buyerPaidTotal: Prisma.Decimal | null;
-    buyerPaidCurrency: string | null;
-    buyerPaidFxRateToBase: Prisma.Decimal | null;
-    shippingCost: Prisma.Decimal | null;
-    shippingCurrency: string | null;
-    shippingFxRateToBase: Prisma.Decimal | null;
-    commission: Prisma.Decimal | null;
-    apiReviewAt: Date | null;
-    apiReviewCreated: boolean;
-    apiReviewActions: string[];
-    note: string | null;
-    createdAt: Date;
-    platform: { name: string };
-    buyer: { name: string } | null;
-    lines: { price: Prisma.Decimal; setChoicePending: boolean; _count: { items: number } }[];
-    supplyLines: SaleSupplyCostRow[];
-    cancelReason: string | null;
-    cancelledLines: { price: Prisma.Decimal }[];
-    trackingCode: string | null;
-  } & Parameters<typeof parcelInForce>[0],
-  baseCurrency: string
-): SaleListItem {
-  if (isSaleCancelled(row.status)) return toCancelledSaleListItem(row, baseCurrency);
-  const gross = row.lines.reduce((s, l) => s + Number(l.price), 0);
-  const { handling, shortfall } = resolveBuyerHandling(row, gross, baseCurrency);
-  // Buyer-side net (transaction ccy) → base, then my shipping (already base). Rate defaults to 1
-  // (base == transaction, or the rare unknown-rate window the detail flags separately).
-  const buyerNetTx = gross + handling - shortfall - num(row.commission);
-  const rate = row.fxRateToBase == null ? 1 : Number(row.fxRateToBase);
-  const netBase = buyerNetTx * rate - myShipping(row, baseCurrency).totalBase;
-  return {
-    id: row.id,
-    saleNo: row.saleNo,
-    platformId: row.platformId,
-    platformName: row.platform.name,
-    buyerName: row.buyer?.name ?? null,
-    externalRef: row.externalRef,
-    transactionUrl: row.transactionUrl,
-    status: row.status,
-    cancelReason: null,
-    soldAt: row.soldAt,
-    currency: row.currency,
-    lineCount: row.lines.length,
-    itemCount: row.lines.reduce((s, l) => s + l._count.items, 0),
-    pendingSetChoiceCount: row.lines.filter((l) => l.setChoicePending).length,
-    baseCurrency,
-    grossProceeds: gross.toFixed(2),
-    netProceeds: netBase.toFixed(2),
-    apiReview: readSaleApiReviewMark(row),
-    note: row.note,
-    ...saleListTracking(row),
-    createdAt: row.createdAt,
-  };
-}
-
-export interface SaleListFilters {
-  platformId?: string;
-  /** One buyer (#1708) — what a contact page's sales figures open the list on. */
-  buyerId?: string;
-  /** Fulfillment statuses (#191) to narrow to, for the list's status chips (#392). OR-matched;
-   * empty or absent means every status. The chips became mutually exclusive again in #972
-   * (reversing #475), but the filter stays a **set**: a link or a remembered value written while
-   * they were multi-select still reads back whole, on #735's reasoning for the offers list. */
-  statuses?: SaleRecordStatus[];
-  /** Free-text search over buyer name, platform name, external reference, and the stamp name /
-   * catalog numbers of the copies sold on the sale (#193). Case-insensitive substring match. */
-  search?: string;
-  /** The fields `search` matches (#2243) — absent is every field. Only the Sales list's own box sends
-   * it; the agent API's `list_sales` keeps searching them all. */
-  searchFields?: readonly SaleSearchField[];
-  /** {@link search} was typed in double quotes (#2545): a field must **equal** it rather than contain
-   * it, letter case aside. Only the list's own routes set it. */
-  searchExact?: boolean;
-  /** The catalogues a catalogue number is searched in (#2529) — the collector's one shared choice.
-   *  Absent is every one. */
-  catalogScope?: readonly string[];
-  /** Narrow to sales holding at least one line whose set nobody has chosen yet (#697). A **boolean
-   * rather than a chip among the statuses**: it is not a place in the fulfilment lifecycle but a
-   * decision outstanding *inside* a sale, and a sale can be waiting on it in any status. Absent is
-   * every sale, chosen or not — this never narrows the default view. */
-  setChoicePending?: boolean;
-  /** Only sales carrying the *to review* marker (#1948) — written through the agent API and not yet
-   * confirmed. A boolean on the `setChoicePending` reasoning: a sale can be waiting on it in any
-   * status, so it combines with the status chips rather than being one of them. */
-  toReview?: boolean;
-  /** Sold on or after this day / on or before this day, both inclusive (#1949, the agent API's
-   *  `list_sales`). Each is the start of its UTC day; the upper bound covers the whole of it. */
-  soldFrom?: Date;
-  soldTo?: Date;
-  /** One sale by its short number (#432) — what `s12` means in the quick-jump box. */
-  saleNo?: number;
-  offset?: number;
-  pageSize?: number;
-}
-
-export interface PaginatedSalesResult {
-  items: SaleListItem[];
-  nextCursor: string | null;
-}
-
-/** The `where` fragment for the sales-list free-text search (#193): buyer name, platform name, the
- * external reference, or any sold copy's stamp name / catalog number. Case-insensitive substring.
- * `fields` narrows it to the branches ticked beside the box (#2243); absent is every one. */
-function saleSearchWhere(
-  search: string,
-  fields: readonly SaleSearchField[] = SALE_SEARCH_FIELD_KEYS,
-  catalogScope?: readonly string[],
-  exact?: boolean
-): Prisma.SaleWhereInput {
-  const s = search.trim();
-  const ticked = new Set(fields);
-  // Contained in a field, or — typed in double quotes (#2545) — equal to it.
-  const contains = searchTextFilter(s, exact);
-  const stampMatch: Prisma.StampWhereInput[] = [
-    ...(ticked.has("stampName") ? [{ name: contains }] : []),
-    // In the ticked catalogues only (#2529).
-    ...(ticked.has("catalogNumber")
-      ? [{ catalogNumbers: { some: { number: contains, ...catalogVendorWhere(null, catalogScope) } } }]
-      : []),
-  ];
-  return {
-    OR: [
-      ...(ticked.has("orderNumber") ? [{ externalRef: contains }] : []),
-      ...(ticked.has("platform") ? [{ platform: { name: contains } }] : []),
-      ...(ticked.has("buyer") ? [{ buyer: { name: contains } }] : []),
-      ...(stampMatch.length
-        ? [{ lines: { some: { items: { some: { item: { stamp: { OR: stampMatch } } } } } } }]
-        : []),
-    ],
-  };
-}
-
-/** The Sales list's filters as a `where` — one place, so a read that names a set of sales the way the
- * list does (the Dashboard's status groups, #1809) is that list's set and cannot drift from it. */
-function saleListWhere(collectionId: string, filters: SaleListFilters): Prisma.SaleWhereInput {
-  return {
-    collectionId,
-    ...(filters.platformId ? { platformId: filters.platformId } : {}),
-    ...(filters.buyerId ? { buyerId: filters.buyerId } : {}),
-    ...(filters.statuses?.length ? { status: { in: filters.statuses } } : {}),
-    ...(filters.search ? saleSearchWhere(filters.search, filters.searchFields, filters.catalogScope, filters.searchExact)
-      : {}),
-    // One line is enough to put the sale on the list (#697): the collector is looking for parcels
-    // that cannot be packed yet, and one undecided line stops the parcel.
-    ...(filters.setChoicePending ? { lines: { some: { setChoicePending: true } } } : {}),
-    // `apiReviewAt` is null exactly when there is no marker (#1948).
-    ...(filters.toReview ? { apiReviewAt: { not: null } } : {}),
-    ...(filters.soldFrom || filters.soldTo
-      ? {
-          soldAt: {
-            ...(filters.soldFrom ? { gte: filters.soldFrom } : {}),
-            ...(filters.soldTo ? { lt: new Date(filters.soldTo.getTime() + 24 * 60 * 60 * 1000) } : {}),
-          },
-        }
-      : {}),
-    ...(filters.saleNo !== undefined ? { saleNo: filters.saleNo } : {}),
-  };
-}
-
-/** How many sales match the Sales list's filters — the agent API's `total` (#1949), counted over
- *  `saleListWhere` so it cannot disagree with the page it describes. */
-export async function countSales(
-  ownerId: string,
-  collectionId: string,
-  filters: SaleListFilters = {}
-): Promise<number> {
-  await assertCollectionOwner(ownerId, collectionId);
-  return prisma.sale.count({ where: saleListWhere(collectionId, filters) });
-}
-
-/**
- * Every sale still waiting on the collector — awaiting payment, to pack, to send — for the
- * Dashboard's Sales section (#1809; grouped by `dashboard-sales-rules.ts`) and the phone's sales to
- * do (#2007), which also reads what each sale's next step asks about: its parcel and its unpacked
- * copies, worked out as the sale screen works them out (`parcelInForce`, `shipmentGoingBy`).
- *
- * The set is the Sales list's own status filter (`saleListWhere`), so each group is exactly what its
- * link opens. Read whole rather than paged: these are the sales in flight, not the history, and a
- * group is sorted by how long each has sat in its status, which only the timeline knows.
- *
- * **When a sale entered its status** is the latest event *of that status* on its timeline (#191) —
- * every change appends one and a new sale starts with `ordered`'s — with the sale's creation as the
- * fallback for a timeline that has none.
- */
-export async function listSalesAwaitingFulfilment(
-  ownerId: string,
-  collectionId: string
-): Promise<SaleToDo[]> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.sale.findMany({
-    where: saleListWhere(collectionId, { statuses: [...SALES_WAITING_STATUSES] }),
-    select: {
-      id: true,
-      saleNo: true,
-      status: true,
-      currency: true,
-      buyerHandling: true,
-      buyerPaidTotal: true,
-      buyerPaidCurrency: true,
-      buyerPaidFxRateToBase: true,
-      createdAt: true,
-      platform: { select: { name: true } },
-      buyer: { select: { name: true } },
-      lines: { select: { price: true, items: { select: { packed: true, missingAt: true } } } },
-      trackingCode: true,
-      shippingOptionName: true,
-      ...PARCEL_IN_FORCE_SELECT,
-      // Only the waiting statuses' events: a sale in flight has a handful, and its own status's
-      // latest is picked below — "the latest event of all" is ambiguous when two share an instant.
-      statusEvents: {
-        where: { status: { in: [...SALES_WAITING_STATUSES] } },
-        select: { status: true, changedAt: true },
-      },
-    },
-  });
-  return rows.flatMap((row) => {
-    if (!isSaleStatus(row.status)) return [];
-    const gross = row.lines.reduce((s, l) => s + Number(l.price), 0);
-    // What the buyer pays: the total where that is the anchor (#205), else the lines plus handling.
-    const buyerTotal =
-      row.buyerPaidTotal != null ? Number(row.buyerPaidTotal) : gross + num(row.buyerHandling);
-    const entered = row.statusEvents
-      .filter((e) => e.status === row.status)
-      .reduce<Date | null>((max, e) => (max && max > e.changedAt ? max : e.changedAt), null);
-    const parcel = parcelInForce(row);
-    return [
-      {
-        id: row.id,
-        saleNo: row.saleNo,
-        status: row.status,
-        buyerName: row.buyer?.name ?? null,
-        platformName: row.platform.name,
-        buyerTotal: buyerTotal.toFixed(2),
-        // A total paid in another currency (#2888) is shown as it was paid.
-        currency: row.buyerPaidTotal != null ? buyerPaidCurrencyOf(row) : row.currency,
-        since: entered ?? row.createdAt,
-        trackingCode: row.trackingCode,
-        carrierId: parcel.carrier?.id ?? null,
-        goingBy: shipmentGoingBy({
-          sentAsDiffers: parcel.sentAsDiffers,
-          sentAsServiceName: parcel.sentAs?.name ?? null,
-          shippingOptionName: row.shippingOptionName,
-        }),
-        // A copy found missing is not one left to pack (#3162).
-        unpackedItemCount: packingCounts(
-          row.lines.flatMap((l) => l.items).map((i) => ({ packed: i.packed, missing: i.missingAt !== null }))
-        ).unpacked,
-      },
-    ];
-  });
-}
-
-/** Paginated sales list for the Sales screen (ADR-0013). Newest sale first; filters by platform.
- * Offset-paginated to feed the shared infinite scroll. */
-export async function listSalesPaginated(
-  ownerId: string,
-  collectionId: string,
-  filters: SaleListFilters = {}
-): Promise<PaginatedSalesResult> {
-  const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
-  const pageSize = filters.pageSize ?? 50;
-  const offset = filters.offset ?? 0;
-
-  const rows = await prisma.sale.findMany({
-    where: saleListWhere(collectionId, filters),
-    orderBy: [{ soldAt: "desc" }, { createdAt: "desc" }],
-    take: pageSize + 1,
-    skip: offset,
-    select: SALE_LIST_SELECT,
-  });
-
-  const hasMore = rows.length > pageSize;
-  const page = hasMore ? rows.slice(0, pageSize) : rows;
-  return {
-    items: page.map((row) => toSaleListItem(row, baseCurrency)),
-    nextCursor: hasMore ? String(offset + pageSize) : null,
-  };
-}
-
-/** Distinct platforms that currently have at least one sale, for the list-screen filter. Carries
- * each platform's locked currency (#196) as the offers list's own platform read does: the Record a
- * Sale dialog seeds its platform from the active filter (#464), and a pre-filled platform whose
- * currency is unknown falls back to an editable picker defaulting to the base currency. */
-export async function listSalePlatforms(
-  ownerId: string,
-  collectionId: string
-): Promise<{ id: string; name: string; platformCurrency: string | null }[]> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.sale.findMany({
-    where: { collectionId },
-    select: { platform: { select: { id: true, name: true, platformCurrency: true } } },
-    distinct: ["platformId"],
-    orderBy: { platform: { name: "asc" } },
-  });
-  return rows.map((r) => r.platform);
 }
 
 // ── Detail ──────────────────────────────────────────────────────────────────
@@ -3874,7 +2658,7 @@ interface ServiceInForce {
  * else its option's; the carrier the sale recorded, else that service's — the **default** (#491,
  * #1909). One reading for the sale screen and the phone (#2007).
  */
-function parcelInForce(sale: {
+export function parcelInForce(sale: {
   carrier: ServiceInForce["carrier"] | null;
   sentAsServiceId: string | null;
   sentAs: ServiceInForce | null;
@@ -4303,121 +3087,6 @@ export async function confirmSaleReview(ownerId: string, saleId: string): Promis
   return count > 0;
 }
 
-/** A sale waiting for review, as the Action items bell lists it (#1948). */
-export interface SaleToReview {
-  id: string;
-  saleNo: number;
-  platformName: string;
-  buyerName: string | null;
-  apiReview: SaleApiReviewMark;
-}
-
-/**
- * The sales carrying the *to review* marker, latest API write first, with how many there are — the
- * Action items bell's group (#1948). The set is the Sales list's own `toReview` filter
- * (`saleListWhere`), so the group's "see all" opens exactly the sales it counted.
- */
-export async function salesToReview(
-  ownerId: string,
-  collectionId: string,
-  limit: number
-): Promise<{ total: number; sales: SaleToReview[] }> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const where = saleListWhere(collectionId, { toReview: true });
-  const [total, rows] = await Promise.all([
-    prisma.sale.count({ where }),
-    prisma.sale.findMany({
-      where,
-      orderBy: [{ apiReviewAt: "desc" }, { id: "asc" }],
-      take: limit,
-      select: {
-        id: true,
-        saleNo: true,
-        apiReviewAt: true,
-        apiReviewCreated: true,
-        apiReviewActions: true,
-        platform: { select: { name: true } },
-        buyer: { select: { name: true } },
-      },
-    }),
-  ]);
-  return {
-    total,
-    sales: rows.flatMap((row) => {
-      const apiReview = readSaleApiReviewMark(row);
-      if (!apiReview) return [];
-      return [
-        {
-          id: row.id,
-          saleNo: row.saleNo,
-          platformName: row.platform.name,
-          buyerName: row.buyer?.name ?? null,
-          apiReview,
-        },
-      ];
-    }),
-  };
-}
-
-/** A sale whose buyer confirmed the copy choice (#2910), as the Action items bell lists it. */
-export interface SaleWithConfirmedChoice {
-  id: string;
-  saleNo: number;
-  platformName: string;
-  buyerName: string | null;
-  confirmedAt: string;
-}
-
-/**
- * The sales whose buyer marked the copy choice as final (#2910) and that are not packed yet — the
- * seller's cue that the parcel can be packed without waiting for the link's expiry. Latest first,
- * with how many there are. A sale leaves the set once it is packed (or later, or cancelled) or once
- * the seller reopens the choice, which clears the confirmation.
- */
-export async function salesWithConfirmedBuyerChoice(
-  ownerId: string,
-  collectionId: string,
-  limit: number
-): Promise<{ total: number; sales: SaleWithConfirmedChoice[] }> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const where = {
-    collectionId,
-    status: { in: ["ordered", "paid"] },
-    shareToken: { is: { choiceConfirmedAt: { not: null }, choiceLockedAt: { not: null } } },
-  } satisfies Prisma.SaleWhereInput;
-  const [total, rows] = await Promise.all([
-    prisma.sale.count({ where }),
-    prisma.sale.findMany({
-      where,
-      orderBy: [{ shareToken: { choiceConfirmedAt: "desc" } }, { id: "asc" }],
-      take: limit,
-      select: {
-        id: true,
-        saleNo: true,
-        platform: { select: { name: true } },
-        buyer: { select: { name: true } },
-        shareToken: { select: { choiceConfirmedAt: true } },
-      },
-    }),
-  ]);
-  return {
-    total,
-    sales: rows.flatMap((row) =>
-      row.shareToken?.choiceConfirmedAt
-        ? [
-            {
-              id: row.id,
-              saleNo: row.saleNo,
-              platformName: row.platform.name,
-              buyerName: row.buyer?.name ?? null,
-              confirmedAt: row.shareToken.choiceConfirmedAt.toISOString(),
-            },
-          ]
-        : []
-    ),
-  };
-}
-
 // ── Delete ──────────────────────────────────────────────────────────────────
 
 /** Delete a sale (ADR-0013). Cascades its lines + line items, so the copies become available
@@ -4659,16 +3328,6 @@ function refuseCancelledSale(status: string): void {
   if (isSaleCancelled(status)) {
     throw new SaleActionBlockedError("sale-cancelled", "This sale is cancelled and cannot be changed.");
   }
-}
-
-/** How many of a buyer's sales were cancelled (#2500) — the warning a new sale to them shows. */
-export async function countBuyerCancelledSales(
-  ownerId: string,
-  collectionId: string,
-  buyerId: string
-): Promise<number> {
-  await assertCollectionOwner(ownerId, collectionId);
-  return prisma.sale.count({ where: { collectionId, buyerId, status: SALE_CANCELLED } });
 }
 
 // ── Merge (#2041) ───────────────────────────────────────────────────────────
@@ -5350,319 +4009,4 @@ export async function saleCopySetOrder(
     }
   }
   return order;
-}
-
-// ── Realized proceeds, per copy ───────────────────────────────────────────────
-
-/** What a set of copies has fetched, net, in the base currency (#559). */
-export interface RealizedProceeds {
-  /** Σ base-currency net proceeds attributed to the asked-about copies, 2 dp. May be negative — a
-   * sale whose fees exceeded its price. */
-  total: number;
-  /** The asked-about copies that have sold and whose proceeds are inside {@link total}. It is a
-   * figure over the group, not per copy: a line carried whole (see below) never says what each of
-   * its copies fetched, and inventing a per-copy share would be a number nothing computed. */
-  resolved: Set<string>;
-  /** Copies that have sold but whose share of a mixed sale line could not be resolved (ADR-0012
-   * §6.3 blocked the split). They sold; what they fetched is unknown, which is not zero. */
-  unresolved: Set<string>;
-}
-
-/**
- * Net proceeds attributed to specific copies, across every sale they left on (#559).
- *
- * The allocation is the sale's own (`distributeSaleShared` → `allocateSaleLine`, ADR-0012 §6), run
- * over the **whole** sale rather than the asked-about copies: the shared amounts are distributed
- * across every line by price, so a figure derived from a subset of a sale's lines would not be the
- * one the sale screen shows. A line whose copies are *all* in the asked-about set takes its net
- * whole, without a per-copy split — see `attributeLineToPurchase`, which owns that rule.
- *
- * Ownership is the caller's to assert: this is a read model over ids it is handed.
- */
-export async function realizedProceedsForItems(
-  collectionId: string,
-  itemIds: string[]
-): Promise<RealizedProceeds> {
-  const byGroup = await realizedProceedsByGroup(
-    collectionId,
-    new Map(itemIds.map((id) => [id, ""]))
-  );
-  return byGroup.get("") ?? { total: 0, resolved: new Set(), unresolved: new Set() };
-}
-
-/**
- * {@link realizedProceedsForItems} attributed per group, in **one** allocation pass (#650): the
- * Overview's purchase-ROI tile asks the question of every purchase at once, and running the
- * per-items read per purchase would load every touched sale once per purchase — the N+1 the tile
- * rules forbid. `groupOf` maps each asked-about copy to its group key (the purchase id, for that
- * tile); the whole-line shortcut is judged **per group**, so a line made entirely of one group's
- * copies is carried whole exactly as the single-group read carries it, and a line mixing groups is
- * split by the same catalogue weights for each.
- *
- * Every group key in `groupOf` gets an entry, an untouched one the empty figure — a purchase
- * nothing has sold from is a zero, not an absence. Ownership is the caller's to assert.
- */
-export async function realizedProceedsByGroup(
-  collectionId: string,
-  groupOf: Map<string, string>
-): Promise<Map<string, RealizedProceeds>> {
-  const result = new Map<string, RealizedProceeds>();
-  const totalsCents = new Map<string, number>();
-  for (const group of groupOf.values()) {
-    if (!result.has(group)) {
-      result.set(group, { total: 0, resolved: new Set(), unresolved: new Set() });
-      totalsCents.set(group, 0);
-    }
-  }
-  const itemIds = [...groupOf.keys()];
-  if (itemIds.length === 0) return result;
-
-  const sales = await prisma.sale.findMany({
-    where: { collectionId, lines: { some: { items: { some: { itemId: { in: itemIds } } } } } },
-    select: {
-      ...SALE_AMOUNTS_SELECT,
-      collection: { select: { baseCurrency: true } },
-      lines: { select: { id: true, price: true, items: { select: { itemId: true } } } },
-    },
-  });
-  if (sales.length === 0) return result;
-
-  // Only a mixed line needs catalogue weights, but resolving them once for every copy on every
-  // touched sale is one query against N — the weights are the same rule the sale screen uses.
-  const valuations = await valuateItemsByIds(
-    collectionId,
-    [...new Set(sales.flatMap((s) => s.lines.flatMap((l) => l.items.map((i) => i.itemId))))]
-  );
-
-  // Accumulated in whole cents: a sum of 2-dp shares is exact there and drifts in floats.
-  for (const sale of sales) {
-    // The sale screen's own nets — a zero-priced sale's lines stand at their price, which is zero.
-    const { netBaseOf } = resolveSaleNets(sale, sale.collection.baseCurrency);
-
-    for (const line of sale.lines) {
-      const lineItems = line.items.map((i) => ({
-        id: i.itemId,
-        catalogPrice: valuations.get(i.itemId)?.baseAmount ?? null,
-      }));
-      // The groups this line touches — each gets its own attribution over the same line, so the
-      // carried-whole rule is judged against that group's copies alone.
-      const groups = new Set<string>();
-      for (const i of line.items) {
-        const group = groupOf.get(i.itemId);
-        if (group !== undefined) groups.add(group);
-      }
-      for (const group of groups) {
-        const attributed = attributeLineToPurchase(
-          netBaseOf(line),
-          lineItems,
-          (itemId) => groupOf.get(itemId) === group
-        );
-        const entry = result.get(group)!;
-        for (const id of attributed.unresolvedItemIds) entry.unresolved.add(id);
-        for (const id of attributed.resolvedItemIds) entry.resolved.add(id);
-        totalsCents.set(group, totalsCents.get(group)! + Math.round(attributed.proceeds * 100));
-      }
-    }
-  }
-  for (const [group, cents] of totalsCents) result.get(group)!.total = cents / 100;
-  return result;
-}
-
-// ── Realized profit (#168) ─────────────────────────────────────────────────────
-
-/**
- * Profit and loss over every sale in the collection — the Overview's realized figure. It is each
- * sale's own figure (the one its screen shows, `profitOfSales`) added up by `sumProfitFigures`, so
- * the tile and the sale screens agree by construction rather than by two calculations kept in step —
- * except that a sale screen counts a copy on a still-open lot at its estimate (#1814) and this keeps
- * it pending, and counts a copy with no cost recorded at none (#1875) where this leaves it out.
- *
- * Ownership is the caller's to assert.
- */
-export async function realizedProfit(
-  collectionId: string,
-  baseCurrency: string
-): Promise<ProfitFigures> {
-  const rows = await listSaleProfitRows(collectionId, baseCurrency);
-  return sumProfitFigures(rows.map((row) => row.profit));
-}
-
-/** One sale and its own profit figure — a row of the profit and loss screen (#1305). */
-export interface SaleProfitRow {
-  id: string;
-  saleNo: number;
-  soldAt: Date;
-  platformId: string;
-  platformName: string;
-  buyerName: string | null;
-  /** The figure the sale's own screen shows (`SaleDetail.profit`), by the same `profitOfSales` — less
-   * the open-lot estimates that screen counts (#1814), here pending, and the copies it counts with no
-   * cost recorded (#1875), here left out. */
-  profit: ProfitFigures;
-}
-
-/**
- * Every sale's own profit figure over a range of sale dates, newest first — the one read behind the
- * Overview's realized figure and the profit and loss screen (#1305), so the two cannot disagree over
- * the same scope. `page` narrows to one page of that order; catalogue weights are then loaded for
- * that page alone.
- *
- * Ownership is the caller's to assert.
- */
-export async function listSaleProfitRows(
-  collectionId: string,
-  baseCurrency: string,
-  range: DateRange = { from: null, to: null },
-  page?: { skip: number; take: number }
-): Promise<SaleProfitRow[]> {
-  const bounds = dateRangeBounds(range);
-  const sales = await prisma.sale.findMany({
-    // A cancelled sale counts nowhere (#2500): it is no row here, so in no profit figure either.
-    where: {
-      collectionId,
-      status: { not: SALE_CANCELLED },
-      ...(bounds.gte || bounds.lt ? { soldAt: bounds } : {}),
-    },
-    orderBy: [{ soldAt: "desc" }, { createdAt: "desc" }, { id: "asc" }],
-    ...(page ? { skip: page.skip, take: page.take } : {}),
-    select: {
-      id: true,
-      saleNo: true,
-      soldAt: true,
-      platformId: true,
-      platform: { select: { name: true } },
-      buyer: { select: { name: true } },
-      ...SALE_AMOUNTS_SELECT,
-      lines: { select: { id: true, price: true, items: { select: SALE_PROFIT_COPY_SELECT } } },
-    },
-  });
-  const profits = await profitOfSales(
-    collectionId,
-    sales.map((sale) => {
-      const resolved = resolveSaleNets(sale, baseCurrency);
-      return {
-        rateMissing: resolved.rateMissing,
-        lines: sale.lines.map((l) => ({ id: l.id, netBase: resolved.netBaseOf(l), items: l.items })),
-      };
-    })
-  );
-  return sales.map((sale, i) => {
-    // The sale's figure without its per-unit breakdown, which only the sale screen draws.
-    const { copyCount, countedCount, leftOut, proceeds, cost, profit } = profits[i];
-    return {
-      id: sale.id,
-      saleNo: sale.saleNo,
-      soldAt: sale.soldAt,
-      platformId: sale.platformId,
-      platformName: sale.platform.name,
-      buyerName: sale.buyer?.name ?? null,
-      profit: { copyCount, countedCount, leftOut, proceeds, cost, profit },
-    };
-  });
-}
-
-/** How one copy left the collection — the sale it went out on, from the copy's own side (#517). */
-export interface ItemSaleRecord {
-  saleId: string;
-  saleNo: number;
-  soldAt: Date;
-  status: string;
-  currency: string;
-  platformName: string;
-  buyerName: string | null;
-  /** The sale line's price, in the sale's transaction currency. A line can carry several copies,
-   *  so this is the *line's* price and never "what this copy fetched" — there is no such figure. */
-  linePrice: string;
-  /** How many copies left on that same line, so the price above can be read for what it is. */
-  lineItemCount: number;
-  /** Whether this individual copy has been packed (#192). */
-  packed: boolean;
-  /** The number of the offer the copy left through, or null when the offer is since deleted. */
-  offerNo: number | null;
-  offerId: string | null;
-  baseCurrency: string;
-  /** What this copy earned (#168): its share of the unit's net, its cost basis and the difference —
-   * each stated as missing, with why, rather than as zero. */
-  profit: CopySaleProfit;
-}
-
-/**
- * The sale a copy left on, or null while it is still held. `SaleLineItem` is `@@unique([itemId])`
- * — the no-double-sale invariant (ADR-0012) — so there is at most one, which is what lets the copy
- * detail screen (#517) show a *Sale* card rather than a list.
- */
-export async function getItemSaleRecord(
-  ownerId: string,
-  itemId: string
-): Promise<ItemSaleRecord | null> {
-  const row = await prisma.saleLineItem.findUnique({
-    where: { itemId },
-    select: {
-      packed: true,
-      saleLine: {
-        select: {
-          id: true,
-          price: true,
-          offerId: true,
-          offer: { select: { offerNo: true } },
-          _count: { select: { items: true } },
-          items: { select: SALE_PROFIT_COPY_SELECT },
-          sale: {
-            select: {
-              id: true,
-              saleNo: true,
-              soldAt: true,
-              status: true,
-              ...SALE_AMOUNTS_SELECT,
-              collectionId: true,
-              collection: { select: { ownerId: true, baseCurrency: true } },
-              platform: { select: { name: true } },
-              buyer: { select: { name: true } },
-              // Every line's price, since the shared amounts are apportioned across all of them.
-              lines: { select: { id: true, price: true } },
-            },
-          },
-        },
-      },
-    },
-  });
-  if (!row) return null;
-  const sale = row.saleLine.sale;
-  if (sale.collection.ownerId !== ownerId) {
-    throw new Error("Copy not found or access denied.");
-  }
-
-  const baseCurrency = sale.collection.baseCurrency;
-  const resolved = resolveSaleNets(sale, baseCurrency);
-  const line = row.saleLine;
-  // A unit of one takes its whole net; a unit of several is split by catalogue weight, whatever
-  // its copies' cost states, because the question here is what this one piece fetched.
-  const weights =
-    line.items.length > 1 && !resolved.rateMissing
-      ? await valuateItemsByIds(sale.collectionId, line.items.map((i) => i.itemId))
-      : new Map<string, { baseAmount: number | null }>();
-  const [profitLine] = toProfitLines(
-    {
-      rateMissing: resolved.rateMissing,
-      lines: [{ id: line.id, netBase: resolved.netBaseOf(line), items: line.items }],
-    },
-    (id) => weights.get(id)?.baseAmount ?? null
-  );
-
-  return {
-    saleId: sale.id,
-    saleNo: sale.saleNo,
-    soldAt: sale.soldAt,
-    status: sale.status,
-    currency: sale.currency,
-    platformName: sale.platform.name,
-    buyerName: sale.buyer?.name ?? null,
-    linePrice: row.saleLine.price.toFixed(2),
-    lineItemCount: row.saleLine._count.items,
-    packed: row.packed,
-    offerNo: row.saleLine.offer?.offerNo ?? null,
-    offerId: row.saleLine.offerId,
-    baseCurrency,
-    profit: computeCopySaleProfit(profitLine, itemId, resolved.rateMissing),
-  };
 }

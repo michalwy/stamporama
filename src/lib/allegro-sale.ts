@@ -8,7 +8,8 @@ import { getAllegroOrder, type AllegroOrder as AllegroApiOrder } from "./allegro
 import { allegroOrderPageUrl } from "./allegro-oauth";
 import { getShippingOptions } from "./shipping-options";
 import { offerNumberLabel } from "./offer-set-rules";
-import { listSellableOffers, createSale, addSaleLines, setSaleStatus } from "./sales";
+import { listSellableOffers } from "./sales/sale-line-pickers";
+import { createSale, addSaleLines, setSaleStatus } from "./sales/sale-core";
 import type { AllegroPaymentStatus } from "./allegro-sync-rules";
 import { matchShippingOption, type ShippingPrefill } from "./allegro-sale-rules";
 // The three an order-shaped sale needs whatever marketplace it came from (#612 moved them out of

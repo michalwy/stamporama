@@ -15,7 +15,7 @@ import {
 } from "../../src/lib/offers";
 import { applyPhotoChangeSet, stageUpload } from "../../src/lib/photos";
 import { attachOfferUpload } from "../../src/lib/offer-photo-attachments";
-import { addSaleLines, createSale, deleteSale, setSaleStatus } from "../../src/lib/sales";
+import { addSaleLines, createSale, deleteSale, setSaleStatus } from "../../src/lib/sales/sale-core";
 import {
   claimNextOfferPhotoGeneration,
   enqueueOfferPhotoGeneration,

@@ -10,7 +10,8 @@ import {
 } from "../../src/lib/offers";
 import { listOffersPaginated } from "../../src/lib/offers/list";
 import { getOfferDetail } from "../../src/lib/offers/detail";
-import { createSale, addSaleLines, listSellableOffers, SaleActionBlockedError } from "../../src/lib/sales";
+import { createSale, addSaleLines, SaleActionBlockedError } from "../../src/lib/sales/sale-core";
+import { listSellableOffers } from "../../src/lib/sales/sale-line-pickers";
 
 // Offer-owned composition + cross-platform coordination (ADR-0013, #198). An offer owns its sets;
 // the same physical copy can sit in sets across offers (the N:M thread), and each offer is tracked

@@ -24,7 +24,7 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
   (2026-09-15). It sits under Sales rather than a `/reports` tree, and is reached from the tile, not
   the sidebar. The agreement the rule above protects still holds, by construction rather than by a
   shared URL filter: the screen's default scope is every sale, and both it and the tile read
-  `listSaleProfitRows` (`sales.ts`).
+  `listSaleProfitRows` (`sales/sale-profit.ts`).
 
   **The holdings tile opens the collection structure screen** (#1401,
   [ADR-0056](../decisions/0056-collection-structure-screen.md)), `/inventory/structure` — the one
@@ -131,14 +131,14 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
     At the caption size it was hard to read on a large window. A wide table scrolls inside its own
     frame rather than shrinking the type back.
 
-- **One allocation pass, grouped** — `realizedProceedsByGroup` (`sales.ts`) exists for the
+- **One allocation pass, grouped** — `realizedProceedsByGroup` (`sales/sale-profit.ts`) exists for the
   purchase-ROI tile: the per-purchase question over every purchase at once, where calling
   `realizedProceedsForItems` per purchase would load every touched sale once per purchase (the
   N+1 #650 forbids; #174's shape). The single-item-set read now delegates to it, so the
   whole-line-carried rule (`attributeLineToPurchase`) is judged per group and cannot drift
   between the two.
 
-- **Realized profit is the sale screens added up** (#168). `realizedProfit` (`sales.ts`) runs
+- **Realized profit is the sale screens added up** (#168). `realizedProfit` (`sales/sale-profit.ts`) runs
   every sale through the same `profitOfSales` the sale screen reads and sums the figures with
   `sumProfitFigures` (`sale-profit.ts`), so the tile and the screens agree by construction — which is
   why the tile's figure moved when #168 landed. Before it, the tile took **every** sold copy's

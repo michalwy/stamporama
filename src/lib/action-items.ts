@@ -10,7 +10,7 @@ import {
   offersWithPlatformSale,
 } from "./offers/needs-action-lists";
 import { unseenFailedMail } from "./mail/messages";
-import { salesToReview, salesWithConfirmedBuyerChoice } from "./sales";
+import { salesToReview, salesWithConfirmedBuyerChoice } from "./sales/sale-list";
 import { failedScanPreparations } from "./scan-notices";
 
 /**

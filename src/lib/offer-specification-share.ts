@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { prisma } from "./db";
 import { readShareAddress, sealShareToken, type ShareAddress } from "./share-address";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
-import { soldItemIds } from "./sales";
+import { soldItemIds } from "./sales/sale-core";
 import {
   checkSpecificationLanguage,
   readOfferSpecification,

@@ -1,7 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createSale, getSaleDetail, listSalesPaginated, updateSaleNote } from "../../src/lib/sales";
+import { createSale, getSaleDetail, updateSaleNote } from "../../src/lib/sales/sale-core";
+import { listSalesPaginated } from "../../src/lib/sales/sale-list";
 
 // A sale's note (#2379), written from the sale's own screen: it is stored as written, line breaks
 // kept, cleared by a blank, read back by the sale screen and by the Sales list's row, and refused to

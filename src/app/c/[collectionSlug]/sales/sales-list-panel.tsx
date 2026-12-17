@@ -10,7 +10,7 @@ import {
   ListSearchBox,
   useDebouncedSearch,
 } from "@/app/c/[collectionSlug]/shared/list-search-box";
-import type { SaleListItem } from "@/lib/sales";
+import type { SaleListItem } from "@/lib/sales/sale-list";
 import {
   useSalesInfinite,
   useSalePlatforms,

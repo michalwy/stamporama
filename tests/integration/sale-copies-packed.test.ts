@@ -11,7 +11,7 @@ import {
   markSaleCopiesPacked,
   setSaleLineItemMissing,
   setSaleLineItemPacked,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
 
 // Marking a whole sale's copies packed (#973), and the count the question is asked with.
 //

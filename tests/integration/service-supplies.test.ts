@@ -10,7 +10,12 @@ import {
   updateCarrierService,
   CarrierServiceSuppliesError,
 } from "../../src/lib/carriers";
-import { createSale, getSaleDetail, updateSaleHeader, updateSaleShipping } from "../../src/lib/sales";
+import {
+  createSale,
+  getSaleDetail,
+  updateSaleHeader,
+  updateSaleShipping,
+} from "../../src/lib/sales/sale-core";
 import {
   createPackingSupply,
   createPurchaseSupplyLine,

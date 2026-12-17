@@ -15,7 +15,8 @@ import {
 } from "../../src/lib/facebook-posts";
 import { facebookPostStage, isFacebookLotLeftOut } from "../../src/lib/facebook-post-rules";
 import { buildFacebookPostPhotoArchive } from "../../src/lib/offer-photo-generation";
-import { addSaleLines, createSale, deleteSale, listSellableOffers } from "../../src/lib/sales";
+import { addSaleLines, createSale, deleteSale } from "../../src/lib/sales/sale-core";
+import { listSellableOffers } from "../../src/lib/sales/sale-line-pickers";
 
 // A lot of a Facebook post sold before the post goes up (#2560): a buyer picks lots from the post's
 // preview, and they are sold while the post is being prepared or Ready. The lot stays in the post,

@@ -5,7 +5,7 @@ import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
-import { addSaleLines, createSale } from "../../src/lib/sales";
+import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
 import { createSaleShareToken } from "../../src/lib/sale-share";
 import { getDirectPlatform, moveProposal } from "../../src/lib/proposals";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";

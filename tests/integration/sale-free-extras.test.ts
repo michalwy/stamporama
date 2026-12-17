@@ -13,7 +13,6 @@ import {
   addSaleFreeExtras,
   createSale,
   getSaleDetail,
-  listFreeExtraCandidates,
   listSaleCopies,
   mergeSales,
   moveSaleLines,
@@ -21,7 +20,8 @@ import {
   setSaleLineItemPacked,
   updateSaleLinePrice,
   SaleActionBlockedError,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
+import { listFreeExtraCandidates } from "../../src/lib/sales/sale-line-pickers";
 
 // Free extras on a sale (#2408), against a real database. The ranking and the proposal are pinned in
 // `tests/unit/free-extra-rules.test.ts`; what only a database can show is which copies the sale may

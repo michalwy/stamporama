@@ -16,7 +16,7 @@ import {
   updateSaleShipment,
   updateSaleShipping,
   type SaleShippingInput,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
 import { createPackingSupply, createPurchaseSupplyLine } from "../../src/lib/packing-supplies";
 import { updateSaleSupplyLine } from "../../src/lib/sale-supplies";
 

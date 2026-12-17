@@ -5,7 +5,7 @@ import { createItem } from "../../src/lib/holdings/copies";
 import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
 import { createOffer, addOfferSet, setOfferState } from "../../src/lib/offers";
 import { listComposableCopies } from "../../src/lib/offers/compose";
-import { listStockCopiesForSale } from "../../src/lib/sales";
+import { listStockCopiesForSale } from "../../src/lib/sales/sale-line-pickers";
 
 // *Not on any open offer* (#2338): the copies on no offer on any platform, open meaning any state but
 // sold or withdrawn — a Preparing offer counts. In a picker opened from an offer, a proposal or a

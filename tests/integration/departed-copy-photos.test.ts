@@ -9,7 +9,7 @@ import { prisma } from "../../src/lib/db";
 import { setCollectionDepartedCopyPhotoTtl } from "../../src/lib/holdings/departed-copy-photo-ttl-setting";
 import { createItem, disposeItem } from "../../src/lib/holdings/copies";
 import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
-import { addSaleLines, cancelSale, createSale } from "../../src/lib/sales";
+import { addSaleLines, cancelSale, createSale } from "../../src/lib/sales/sale-core";
 import { getCopyPhotosReducedAt, reduceDepartedCopyPhotos } from "../../src/lib/departed-copy-photos";
 import { REDUCED_MAX_EDGE, THUMB_MAX_EDGE } from "../../src/lib/photos/process";
 import { getActiveStorage, permanentPrefix, variantKey } from "../../src/lib/storage";

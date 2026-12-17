@@ -11,7 +11,7 @@ import {
   listOffersPaginated,
   type OfferListFilters,
 } from "../../src/lib/offers/list";
-import { addSaleLines, createSale, deleteSale } from "../../src/lib/sales";
+import { addSaleLines, createSale, deleteSale } from "../../src/lib/sales/sale-core";
 
 // The Dashboard's *Offers to handle* section (#1811). What earns a real database is the shared-source
 // rule: every group must hold exactly the offers its *see all* link opens on the offers list, and a

@@ -2,7 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createCarrier, getCarriers } from "../../src/lib/carriers";
-import { createSale, getSaleDetail, listSalesPaginated, updateSaleShipment } from "../../src/lib/sales";
+import { createSale, getSaleDetail, updateSaleShipment } from "../../src/lib/sales/sale-core";
+import { listSalesPaginated } from "../../src/lib/sales/sale-list";
 
 // The Sales list row's tracking chip (#3001): the row carries the parcel's tracking link off the same
 // carrier in force the sale's own screen reads (#491) — and nothing when no link can be built.

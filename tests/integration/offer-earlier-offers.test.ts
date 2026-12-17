@@ -4,7 +4,8 @@ import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer, setOfferState } from "../../src/lib/offers";
 import { getOfferDetail } from "../../src/lib/offers/detail";
-import { addSaleLines, createSale, listSellableOffers, type SaleHeaderInput } from "../../src/lib/sales";
+import { addSaleLines, createSale, type SaleHeaderInput } from "../../src/lib/sales/sale-core";
+import { listSellableOffers } from "../../src/lib/sales/sale-line-pickers";
 import { offerDetail } from "../../src/lib/agent-api/offer-reads";
 
 // An offer shows what the same stamps were offered and sold for before (#2521): the price table's two

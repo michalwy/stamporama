@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { SaleListItem } from "@/lib/sales";
+import type { SaleListItem } from "@/lib/sales/sale-list";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { EntityNoChip } from "@/app/c/[collectionSlug]/shared/entity-no-chip";

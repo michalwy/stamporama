@@ -5,7 +5,7 @@ import type { SearchField } from "./search-fields";
 // copies' stamp name and catalogue number are two fields, as on the Copies list. `saleSearchWhere`
 // reads them; only the Sales list sends them.
 //
-// Pure, and apart from `sales.ts`, so the client can name the fields without importing Prisma.
+// Pure, and apart from `sales/sale-list.ts`, so the client can name the fields without importing Prisma.
 
 export const SALE_SEARCH_FIELDS = [
   { key: "buyer", label: "Buyer" },

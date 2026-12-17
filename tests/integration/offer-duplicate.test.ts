@@ -10,7 +10,7 @@ import {
   setOfferState,
 } from "../../src/lib/offers";
 import { getOfferDetail } from "../../src/lib/offers/detail";
-import { createSale, addSaleLines } from "../../src/lib/sales";
+import { createSale, addSaleLines } from "../../src/lib/sales/sale-core";
 
 // Duplicate an offer onto another platform (#200, ADR-0013 §1). The clone is an independent
 // snapshot: same sets + item membership, on a new platform, as a fresh `preparing` draft. Copies

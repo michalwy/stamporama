@@ -18,7 +18,7 @@ import {
   publishOfferOrPost,
   type FacebookPostListItem,
 } from "../../src/lib/facebook-posts";
-import { addSaleLines, cancelSale, createSale } from "../../src/lib/sales";
+import { addSaleLines, cancelSale, createSale } from "../../src/lib/sales/sale-core";
 
 // Bytes go through the filesystem backend, pointed at a throwaway directory (the photo tests' rule).
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-fb-posts-figures-"));

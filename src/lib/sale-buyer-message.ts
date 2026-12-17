@@ -6,7 +6,7 @@ import { readFacebookDefaults, toCustomSettings, toPostingSettings } from "./fac
 import { effectiveFacebookGroupSettings } from "./facebook-group-rules";
 import { copiesAsLabelSet, makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";
 import { offerDisplayLabel } from "./offer-set-rules";
-import { resolveBuyerHandling } from "./sales";
+import { resolveBuyerHandling } from "./sales/sale-core";
 import { renderBuyerMessage, type BuyerMessageSale } from "./buyer-message-rules";
 
 // The message to a buyer after a sale (#1815): the platform's template, rendered for one sale.

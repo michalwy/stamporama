@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listFreeExtraCandidates, SaleActionBlockedError } from "@/lib/sales";
+import { listFreeExtraCandidates } from "@/lib/sales/sale-line-pickers";
+import { SaleActionBlockedError } from "@/lib/sales/sale-core";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 import { readFreeExtraFilterQuery } from "@/lib/free-extra-filters";
 

@@ -28,7 +28,12 @@ import { DIRECT_PLATFORM_MODULE } from "./platform-modules";
 import { ensureModulePlatforms } from "./platforms";
 import { parsePrice } from "./sale-rules";
 import { isSaleSent, UNSENT_SALE_STATUSES, type SaleStatus } from "./sale-status";
-import { markSaleWrittenByApi, recordProposalSaleLines, soldItemIds, type SaleLineDraft } from "./sales";
+import {
+  markSaleWrittenByApi,
+  recordProposalSaleLines,
+  soldItemIds,
+  type SaleLineDraft,
+} from "./sales/sale-core";
 import { saleLineAddedAction } from "./sale-review";
 import { hasFacebookPostGoneUp } from "./facebook-post-rules";
 import { readOpenPostProposal, syncPostProposalLots } from "./post-proposal-lots";

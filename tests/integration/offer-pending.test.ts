@@ -12,7 +12,8 @@ import {
 } from "../../src/lib/offers";
 import { listOffersPaginated } from "../../src/lib/offers/list";
 import { rejectOfferOrPost } from "../../src/lib/facebook-posts";
-import { addSaleLines, createSale, listSellableOffers } from "../../src/lib/sales";
+import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
+import { listSellableOffers } from "../../src/lib/sales/sale-line-pickers";
 
 // An offer **waiting for approval** (#1778): submitted to a platform or a Facebook group that holds
 // posts for an administrator, so it is neither Ready (it has gone out) nor Active (nobody can see it

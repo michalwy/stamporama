@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createSale, addSaleCopySet, listSaleCopies } from "../../src/lib/sales";
+import { createSale, addSaleCopySet, listSaleCopies } from "../../src/lib/sales/sale-core";
 import {
   copiesInLanguage,
   readOrderSummaryLanguage,

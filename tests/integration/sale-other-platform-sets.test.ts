@@ -13,12 +13,12 @@ import {
   addSaleLines,
   createSale,
   getSaleDetail,
-  listSellableOffers,
   recordSaleLinesThroughApi,
   removeSaleLine,
   type SaleHeaderInput,
   type SaleLineDraft,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
+import { listSellableOffers } from "../../src/lib/sales/sale-line-pickers";
 import { getActionItems } from "../../src/lib/action-items";
 import { getDirectPlatform } from "../../src/lib/proposals";
 

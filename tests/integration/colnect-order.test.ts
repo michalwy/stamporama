@@ -12,7 +12,7 @@ import {
   recordColnectBuyerUserId,
 } from "../../src/lib/colnect-order";
 import type { ColnectOrderInput } from "../../src/lib/colnect-order-rules";
-import { getSaleDetail } from "../../src/lib/sales";
+import { getSaleDetail } from "../../src/lib/sales/sale-core";
 
 // Recording a Colnect transaction from the screen the collector packs from (#698). What each row
 // *says* is asserted against page text in `tests/unit/colnect-order-rules.test.ts`; what needs a

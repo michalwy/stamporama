@@ -5,9 +5,9 @@ import { createItem } from "../../src/lib/holdings/copies";
 import {
   addSaleFreeExtras,
   createSale,
-  listFreeExtraCandidates,
   SaleActionBlockedError,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
+import { listFreeExtraCandidates } from "../../src/lib/sales/sale-line-pickers";
 
 // Free extras never break a complete set (#2422), against a real database: the series are the
 // collection's checklists, the copies the ones the sale may give away. The rule itself — the issue's

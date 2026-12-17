@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listSaleCopies } from "@/lib/sales";
+import { listSaleCopies } from "@/lib/sales/sale-core";
 
 // Every copy across a whole sale, for the packing view's "group by lot off" flat / by-issue
 // stream (ADR-0012, #166). Loaded only when that view is opened.

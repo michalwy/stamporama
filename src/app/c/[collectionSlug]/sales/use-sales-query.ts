@@ -2,13 +2,13 @@
 
 import { appendIssueFormatParam } from "@/lib/issue-format-filter";
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { SaleListItem } from "@/lib/sales/sale-list";
 import type {
-  SaleListItem,
   SellableOffer,
-  SaleCopyItem,
   SaleLineSetChoice,
   FreeExtraCandidates,
-} from "@/lib/sales";
+} from "@/lib/sales/sale-line-pickers";
+import type { SaleCopyItem } from "@/lib/sales/sale-core";
 import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { SaleRecordStatus } from "@/lib/sale-status";
 import type { SaleSearchField } from "@/lib/sale-search-fields";

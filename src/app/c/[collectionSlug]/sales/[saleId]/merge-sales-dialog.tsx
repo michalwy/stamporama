@@ -14,7 +14,7 @@ import { formControl } from "@/app/control-style";
 import { Icon } from "@/app/icons";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
-import type { SaleMergeCandidate } from "@/lib/sales";
+import type { SaleMergeCandidate } from "@/lib/sales/sale-core";
 import {
   mergedSalePreview,
   postageSumRefusal,

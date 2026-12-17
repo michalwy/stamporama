@@ -10,7 +10,7 @@ import {
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { listOffersPaginated } from "../../src/lib/offers/list";
 import { needsActionRemedy } from "../../src/lib/offer-needs-action-remedy";
-import { addSaleLines, createSale } from "../../src/lib/sales";
+import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
 
 // Update and close via the Assistant from the offers list (#1969), against a real database: a list
 // row's Close-or-Update is the one the offer's own screen highlights (#1804), read off the same sets —

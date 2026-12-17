@@ -7,7 +7,8 @@ import {
   fillContactColnectUserIdTx,
   findOrCreateContactTx,
 } from "./contacts/contact-writes";
-import { addSaleLines, createSale, deleteSale, listSellableOffers } from "./sales";
+import { addSaleLines, createSale, deleteSale } from "./sales/sale-core";
+import { listSellableOffers } from "./sales/sale-line-pickers";
 import { getShippingOptions } from "./shipping-options";
 import { offerNumberLabel } from "./offer-set-rules";
 import { matchShippingOption } from "./allegro-sale-rules";

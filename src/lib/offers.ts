@@ -1774,8 +1774,9 @@ const EDITED_FLAG: Record<OfferTextField, "nameEdited" | "descriptionEdited" | "
 
 // The two writes behind `Offer.listingContentChangedAt` live in `offer-listing-sync.ts` since #700:
 // **selling** part of an offer is the one change that causes drift from outside this module, and
-// `sales.ts` has no business importing the offers domain to make that write. Every call below is
-// unchanged; what moved is where the rule is written down, so there is one of it rather than two.
+// the sales module (`sales/`) has no business importing the offers domain to make that write. Every
+// call below is unchanged; what moved is where the rule is written down, so there is one of it
+// rather than two.
 
 /**
  * The live listing has been brought back into step with this record (#542).

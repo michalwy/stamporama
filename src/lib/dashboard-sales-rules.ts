@@ -6,7 +6,7 @@ import type { SaleStatus } from "./sale-status";
  * The Dashboard's **Sales** section (#1809): the sales the collector still has to move along.
  *
  * Pure, so the grouping and the rows are unit-tested without Prisma; the read is
- * `listSalesAwaitingFulfilment` in `sales.ts`, through the same filter the Sales list's status chips
+ * `listSalesAwaitingFulfilment` in `sales/sale-list.ts`, through the same filter the Sales list's status chips
  * apply, so a group and the list it links to are one set.
  *
  * - **A group is a fulfilment status** (#191), confirmed with the collector on 2026-10-11:

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer, addOfferSet, setOfferState } from "../../src/lib/offers";
-import { createSale, addSaleLines, listSalesPaginated, SaleActionBlockedError } from "../../src/lib/sales";
+import { createSale, addSaleLines, SaleActionBlockedError } from "../../src/lib/sales/sale-core";
+import { listSalesPaginated } from "../../src/lib/sales/sale-list";
 import { UNSENT_SALE_STATUSES } from "../../src/lib/sale-status";
 
 // The *Sell* dialog adds only to sales still open (#1950). A sale already *Sent* or *Delivered* takes

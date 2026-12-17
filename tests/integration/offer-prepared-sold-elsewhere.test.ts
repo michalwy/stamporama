@@ -13,7 +13,7 @@ import { offersNeedingAction } from "../../src/lib/offers/needs-action-lists";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { listOffersPaginated } from "../../src/lib/offers/list";
 import { OfferActionBlockedError } from "../../src/lib/offers/errors";
-import { addSaleLines, createSale } from "../../src/lib/sales";
+import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
 import { createFacebookGroup } from "../../src/lib/facebook-groups";
 import { FACEBOOK_GROUP_DEFAULTS } from "../../src/lib/facebook-group-rules";
 import { createFacebookPost, publishOfferOrPost } from "../../src/lib/facebook-posts";

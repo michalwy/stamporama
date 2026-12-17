@@ -4,7 +4,7 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getCarriers } from "@/lib/carriers";
-import { listSalesAwaitingFulfilment } from "@/lib/sales";
+import { listSalesAwaitingFulfilment } from "@/lib/sales/sale-list";
 import { listAttachmentsOfSales } from "@/lib/sale-attachments";
 import { phoneSaleGroups } from "@/lib/phone-sales-rules";
 import { PhoneScreen } from "@/app/phone-screen";

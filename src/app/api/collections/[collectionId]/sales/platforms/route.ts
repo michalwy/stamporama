@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listSalePlatforms } from "@/lib/sales";
+import { listSalePlatforms } from "@/lib/sales/sale-list";
 
 // Distinct platforms with at least one sale, for the Sales list filter dropdown (#166).
 export async function GET(

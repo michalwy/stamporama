@@ -15,7 +15,7 @@ import {
   SaleActionBlockedError,
   soldItemIds,
   updateSaleNote,
-} from "../../src/lib/sales";
+} from "../../src/lib/sales/sale-core";
 import { createPackingSupply, createPurchaseSupplyLine } from "../../src/lib/packing-supplies";
 import { createSaleSupplyLine } from "../../src/lib/sale-supplies";
 import type { SaleMergeChoices } from "../../src/lib/sale-merge-rules";

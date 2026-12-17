@@ -7,7 +7,7 @@ import { listIssueGroupCompleteness } from "./holdings/copy-list-groups";
 import type { HoldingsSummary } from "./valuation";
 import { offersSummary } from "./offers/summary";
 import { auctionLotExposure } from "./auctions";
-import { realizedProceedsByGroup, realizedProfit } from "./sales";
+import { realizedProceedsByGroup, realizedProfit } from "./sales/sale-profit";
 import type { ProfitFigures } from "./sale-profit";
 import { SALE_CANCELLED } from "./sale-status";
 import { summarizePurchaseReturn, type PurchaseReturnCopy } from "./purchase-return";

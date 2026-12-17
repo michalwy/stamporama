@@ -5,7 +5,7 @@ import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { addOfferSet, createOffer, setOfferState, type NewOfferInput } from "../../src/lib/offers";
-import { getSaleDetail } from "../../src/lib/sales";
+import { getSaleDetail } from "../../src/lib/sales/sale-core";
 import { createFacebookGroup } from "../../src/lib/facebook-groups";
 import { FACEBOOK_GROUP_DEFAULTS } from "../../src/lib/facebook-group-rules";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";

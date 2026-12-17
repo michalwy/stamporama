@@ -7,7 +7,7 @@ import sharp from "sharp";
 import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
-import { deleteSale, mergeSales } from "../../src/lib/sales";
+import { deleteSale, mergeSales } from "../../src/lib/sales/sale-core";
 import {
   SaleAttachmentError,
   addSaleAttachments,

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listSaleLineCopies } from "@/lib/sales";
+import { listSaleLineCopies } from "@/lib/sales/sale-core";
 
 // The physical copies that left on one sale line, enriched for the packing view (ADR-0012, #166).
 // Loaded lazily per sold unit so a large sale never enriches every copy up front.
