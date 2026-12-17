@@ -13,8 +13,8 @@ import {
   setStampTags,
   TagNameTakenError,
 } from "../../src/lib/tags";
-import { getStampListItem } from "../../src/lib/stamps";
-import { getIssueListItem, listIssueMembers } from "../../src/lib/issues";
+import { getStampListItem } from "../../src/lib/shell/stamp-reads";
+import { getIssueListItem, listIssueMembers } from "../../src/lib/shell/issue-reads";
 import { getItemListItem } from "../../src/lib/holdings/copy-list";
 import { bulkUpdateLotItems, createLot, intakeStamps } from "../../src/lib/lots";
 import { createPurchase, setPurchaseStatus } from "../../src/lib/purchases";

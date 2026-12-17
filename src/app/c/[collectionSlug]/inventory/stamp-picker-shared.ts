@@ -1,5 +1,5 @@
 import type { StampSearchItem } from "@/lib/stamps";
-import type { StampNodeData } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import type { AreaCatalogEntry } from "@/lib/areas";
 import { catalogChipLabels, type CatalogChipLabel } from "@/lib/area-vendor";
 

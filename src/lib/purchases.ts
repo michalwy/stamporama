@@ -5,7 +5,7 @@ import { prisma } from "./db";
 import { getOrFetchRate } from "./exchange-rates";
 import { resolvePurchaseContact } from "./contacts";
 import { resolvePlatform } from "./platforms";
-import { allocateEntityNumber } from "./holdings/copies";
+import { allocateEntityNumber } from "./platform/entity-numbers";
 import { realizedProceedsForItems } from "./sales/sale-profit";
 import { loadCostEstimates } from "./cost-estimates";
 import { summarizePurchaseReturn, type PurchaseReturn, type ReturnBasis } from "./purchase-return";

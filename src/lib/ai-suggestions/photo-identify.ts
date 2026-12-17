@@ -1,7 +1,7 @@
 import "server-only";
 import sharp from "sharp";
 import { prisma } from "../db";
-import { getStampListItem } from "../stamps";
+import { getStampListItem } from "../shell/stamp-reads";
 import { makeCatalogLabeller } from "../collection-search";
 import { loadStampThumbs } from "../photos/stamp-thumbs";
 import { OPEN_OFFER_STATES } from "../offer-rules";

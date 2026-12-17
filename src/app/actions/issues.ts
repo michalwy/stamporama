@@ -23,22 +23,22 @@ import {
   mergeIssues,
   previewIssueMerge,
   listIssueReferencedVendors,
-  getChecklistPriceDetails,
   getIssueAreaId,
   getIssueRangeSuggestions,
   setIssueCatalogRange,
   setIssueStillValidForPostage,
   ISSUE_TRANSLATION_FIELDS,
 } from "@/lib/issues";
+import { getChecklistPriceDetails } from "@/lib/shell/issue-reads";
 import type {
   AutoCreateStampsInput,
   IssueDeletionPreview,
   IssueMergePreview,
-  ChecklistPriceDetails,
   IssueReferencedVendor,
-  IssueRangeSuggestion,
   IssueCatalogPrefixInput,
 } from "@/lib/issues";
+import type { ChecklistPriceDetails } from "@/lib/shell/issue-reads";
+import type { IssueRangeSuggestion } from "@/lib/catalog-number";
 import { getChecklistMarketValue } from "@/lib/market-values";
 import type { ChecklistMarketValue } from "@/lib/market-values";
 import { getChecklistEstimatedValue } from "@/lib/estimated-values";

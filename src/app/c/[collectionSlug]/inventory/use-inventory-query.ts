@@ -21,7 +21,7 @@ import type { CopyGroupAxes } from "@/lib/copy-groups";
 import type { LocationGroupBy } from "@/lib/location-groups";
 import type { HoldingsSummary } from "@/lib/valuation";
 import type { ContactData } from "@/lib/contacts";
-import type { StampNodeData } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import type { StampSearchItem } from "@/lib/stamps";
 import type { StampHoldings } from "@/lib/stamp-holdings";
 import type { HoldingCounts, HoldingState } from "@/lib/copy-card-states";

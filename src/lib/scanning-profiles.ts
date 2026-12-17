@@ -12,7 +12,7 @@ import {
   type CalibrationStretches,
   type ScanningSetup,
 } from "./scanning-profile";
-import { sizeProfileAfterWrite, type StampSizeFields } from "./stamp-size";
+import { ScanningProfileError } from "./catalog/stamp-size-profile";
 
 // Scanning profiles (#1443) — the reads and writes. The arithmetic is `scanning-profile.ts`.
 //
@@ -20,8 +20,6 @@ import { sizeProfileAfterWrite, type StampSizeFields } from "./stamp-size";
 // every existing collection one at its old `scanDpi`. **A profile in use cannot be deleted**
 // (collector's call, 2026-09-28) — the default, one a scan was taken with, one a stamp's size was
 // measured with, one a photo was given as its scale (#2061) — and the refusal says which, so the collector knows what to change first.
-
-export class ScanningProfileError extends Error {}
 
 /** What a new collection's first profile is called. The resolution is printed beside the name
  * wherever a profile is named, so the name needs no figure in it. */
@@ -285,20 +283,6 @@ export async function resolveScanProfileId(
   return collection.defaultScanningProfileId;
 }
 
-/** Whether a profile id is one of this collection's — for a write that records what a size was
- * measured with, which must never record another collection's scanner. */
-export async function assertCollectionProfile(
-  client: DbTransaction | typeof prisma,
-  collectionId: string,
-  profileId: string
-): Promise<void> {
-  const profile = await client.scanningProfile.findFirst({
-    where: { id: profileId, collectionId },
-    select: { id: true },
-  });
-  if (!profile) throw new ScanningProfileError("That scanning profile is not one of this collection's.");
-}
-
 async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
@@ -325,40 +309,4 @@ async function assertProfileOwner(
     throw new ScanningProfileError("Scanning profile not found.");
   }
   return profile;
-}
-
-/**
- * The `sizeScanningProfileId` a stamp write sets (#1443), for the writes that take a size from the
- * stamp form — or nothing, when the write does not touch the size at all.
- *
- * `stampId` is null for a stamp being created, which has nothing recorded yet. The profile a
- * measurement names must be this collection's; the rule for when it is recorded, kept or cleared is
- * `sizeProfileAfterWrite`.
- */
-export async function stampSizeProfileWrite(
-  tx: DbTransaction,
-  collectionId: string,
-  stampId: string | null,
-  data: Partial<StampSizeFields> & { sizeMeasuredWith?: string | null }
-): Promise<{ sizeScanningProfileId?: string | null }> {
-  const measuredWith = data.sizeMeasuredWith ?? null;
-  if (data.widthMm === undefined && data.heightMm === undefined && !measuredWith) return {};
-  if (measuredWith) await assertCollectionProfile(tx, collectionId, measuredWith);
-  const current = stampId
-    ? await tx.stamp.findUniqueOrThrow({
-        where: { id: stampId },
-        select: { widthMm: true, heightMm: true, sizeScanningProfileId: true },
-      })
-    : null;
-  return {
-    sizeScanningProfileId: sizeProfileAfterWrite(
-      {
-        widthMm: current?.widthMm?.toNumber() ?? null,
-        heightMm: current?.heightMm?.toNumber() ?? null,
-        profileId: current?.sizeScanningProfileId ?? null,
-      },
-      { widthMm: data.widthMm, heightMm: data.heightMm },
-      measuredWith
-    ),
-  };
 }

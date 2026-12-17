@@ -5,9 +5,9 @@ import {
   addStampToIssue,
   addVariantRangeToStamp,
   addVariantTreeToStamp,
-  listIssueMembers,
   reparentStampNode,
 } from "../../src/lib/issues";
+import { listIssueMembers } from "../../src/lib/shell/issue-reads";
 import { updateStampWithCatalog } from "../../src/lib/stamps";
 import { UmbrellaPricesUnanswered } from "../../src/lib/umbrella-prices";
 

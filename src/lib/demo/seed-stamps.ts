@@ -1,7 +1,7 @@
 import "server-only";
 import type { DbTransaction } from "@/lib/db";
 import { seedDefaultConditions } from "../conditions";
-import { allocateEntityNumber } from "../holdings/copies";
+import { allocateEntityNumber } from "../platform/entity-numbers";
 import type { DemoCatalog } from "./seed-catalog";
 import type { DemoAreas } from "./seed-areas";
 import { demoStampAttributes, type DemoAttributes } from "./seed-attributes";

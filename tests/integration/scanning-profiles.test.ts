@@ -15,10 +15,10 @@ import {
   createScanningProfile,
   deleteScanningProfile,
   listScanningProfiles,
-  ScanningProfileError,
   setDefaultScanningProfile,
   updateScanningProfile,
 } from "../../src/lib/scanning-profiles";
+import { ScanningProfileError } from "../../src/lib/catalog/stamp-size-profile";
 import {
   StampMeasuredSizeError,
   writeMeasuredStampSize,

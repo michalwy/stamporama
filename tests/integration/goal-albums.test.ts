@@ -15,9 +15,9 @@ import { DEFAULT_ALBUM_PRESET } from "../../src/lib/album-template-rules";
 import { createCollectingGoal, type CollectingGoalInput } from "../../src/lib/collecting-goals";
 import { getGoalBoard } from "../../src/lib/collecting-goal-reads";
 import { getGoalAlbums, getGoalAlbumSheets } from "../../src/lib/goal-albums";
-import { countIssues } from "../../src/lib/issues";
+import { countIssues } from "../../src/lib/shell/issue-reads";
 import { filterItemIds } from "../../src/lib/holdings/copy-list";
-import { countStamps, listStampsPaginated } from "../../src/lib/stamps";
+import { countStamps, listStampsPaginated } from "../../src/lib/shell/stamp-reads";
 
 // The goal page's Albums card (#3263): the albums made from a goal, what each is waiting for, and
 // the goal's stamps in none of them.

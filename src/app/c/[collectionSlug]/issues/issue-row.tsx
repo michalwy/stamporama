@@ -6,7 +6,8 @@ import { useIssueMembers, useInvalidateIssues, issueKeys } from "./use-issues-qu
 import { getIssueChecklistHeadlinesAction } from "@/app/actions/checklists";
 import { useInvalidateStampsAndIssues } from "@/app/c/[collectionSlug]/shared/use-invalidate-stamps-and-issues";
 import { RecomputeRangeDialog } from "./recompute-range-dialog";
-import type { IssueListItem, StampNodeData } from "@/lib/issues";
+import type { IssueListItem } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import type { AreaCatalogEntry, CollectionAreaData } from "@/lib/areas";
 import { CREATE_LINK_STYLE } from "@/app/c/[collectionSlug]/shared/chip-styles";
 import { CatalogValueChip } from "./catalog-value-chip";

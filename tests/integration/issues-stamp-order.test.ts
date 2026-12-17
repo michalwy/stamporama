@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import {
   addStampToIssue,
-  listIssueMembers,
   mergeIssues,
   moveStampNode,
   reorderIssueMembers,
 } from "../../src/lib/issues";
+import { listIssueMembers } from "../../src/lib/shell/issue-reads";
 
 // Manual ordering of an issue's stamp tree (#549): the default is the order added, a reorder moves
 // one sibling group and only that group, and everything arriving from elsewhere lands at the end.

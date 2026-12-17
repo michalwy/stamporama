@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-scope";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listIssueYearFacets } from "@/lib/issues";
+import { listIssueYearFacets } from "@/lib/shell/issue-reads";
 import { readGoalFilterParams } from "@/lib/collecting-goal-mark-rules";
 import { tagFilterFromParams } from "@/lib/tag-filter";
 import { ISSUE_FORMAT_FILTER_PARAM, parseIssueFormatIds } from "@/lib/issue-format-filter";

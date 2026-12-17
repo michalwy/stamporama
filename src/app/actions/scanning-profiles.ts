@@ -8,10 +8,10 @@ import {
   calibrateScanningProfile,
   createScanningProfile,
   deleteScanningProfile,
-  ScanningProfileError,
   setDefaultScanningProfile,
   updateScanningProfile,
 } from "@/lib/scanning-profiles";
+import { ScanningProfileError } from "@/lib/catalog/stamp-size-profile";
 import { readCalibrationStretches, type CalibrationStretches } from "@/lib/scanning-profile";
 
 // Settings → Scanners (#1443): the collection's scanning profiles. Every write here is a Settings

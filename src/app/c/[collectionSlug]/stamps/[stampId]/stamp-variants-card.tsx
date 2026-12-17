@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { IssueListItem } from "@/lib/issues";
-import type { StampListItem, StampRelatives } from "@/lib/stamps";
+import type { StampListItem } from "@/lib/stamps";
+import type { StampRelatives } from "@/lib/shell/stamp-reads";
 import { moveInOrder } from "@/lib/issue-member-order";
 import { DetailCard, EmptyNote, DETAIL_BUTTON } from "@/app/c/[collectionSlug]/shared/detail-page";
 import { StampIdentity } from "@/app/c/[collectionSlug]/shared/stamp-identity";

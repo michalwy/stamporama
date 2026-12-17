@@ -2,8 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createTag, listTags, setIssueTags, setItemTags, setStampTags } from "../../src/lib/tags";
-import { listIssuesPaginated, listIssueYearFacets } from "../../src/lib/issues";
-import { listStampsPaginated } from "../../src/lib/stamps";
+import { listIssuesPaginated, listIssueYearFacets } from "../../src/lib/shell/issue-reads";
+import { listStampsPaginated } from "../../src/lib/shell/stamp-reads";
 import { createItem } from "../../src/lib/holdings/copies";
 import { getHoldingsValuation } from "../../src/lib/holdings/value-summaries";
 import {

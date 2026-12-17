@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { createPortal } from "react-dom";
 import { DialogShell, PICKER_DIALOG_HEIGHT } from "@/app/dialog-shell";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { StampNodeData } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import {
   effectiveVendorsForArea,
   effectivePrimaryVendorId,

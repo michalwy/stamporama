@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { StampNodeData } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import {
   StampTitle,
   StampDetailLine,

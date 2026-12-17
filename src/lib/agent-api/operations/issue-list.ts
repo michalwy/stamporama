@@ -4,7 +4,8 @@ import { areaSubtreeIds } from "../../areas";
 import { parseCatalogSearch } from "../../catalog-number";
 import { getStampConditions } from "../../conditions";
 import { countCopiesByStampAndCondition, stampConditionKey } from "../../copy-counts";
-import { countIssues, listIssuesPaginated, type IssueListFilterOpts } from "../../issues";
+import { countIssues, listIssuesPaginated } from "../../shell/issue-reads";
+import { type IssueListFilterOpts } from "../../issues";
 import {
   checkIssueListNarrowing,
   heldByCondition,

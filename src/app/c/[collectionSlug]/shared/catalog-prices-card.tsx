@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { StampPriceDetails } from "@/lib/stamps";
-import type { ChecklistPriceDetails } from "@/lib/issues";
+import type { ChecklistPriceDetails } from "@/lib/shell/issue-reads";
 import { DetailCard, DETAIL_BUTTON } from "./detail-page";
 import { PriceDetailsDialog, type PriceDetailsTarget } from "./price-details-dialog";
 import { Tooltip } from "./tooltip";

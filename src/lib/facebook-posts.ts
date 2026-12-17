@@ -47,7 +47,7 @@ import {
   type FacebookPostListFigures,
 } from "./facebook-post-list-figures";
 import { POST_LIST_LOT_FIGURES_SELECT, readPostListLotFigures } from "./facebook-post-list-reads";
-import { allocateEntityNumber } from "./holdings/copies";
+import { allocateEntityNumber } from "./platform/entity-numbers";
 import { readOpenPostProposal, syncPostProposalLots } from "./post-proposal-lots";
 import { isProposalOpen, proposalStatusOf, type ProposalStatus } from "./proposal-rules";
 import {

@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useState, useTransition } from "react";
-import type { StampNodeData } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import { moveInOrder } from "@/lib/issue-member-order";
 import {
   DragGrip,

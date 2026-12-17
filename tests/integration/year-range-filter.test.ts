@@ -1,8 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { listIssueAreaFacets, listIssuesPaginated } from "../../src/lib/issues";
-import { listStampAreaFacets, listStampsPaginated } from "../../src/lib/stamps";
+import { listIssueAreaFacets, listIssuesPaginated } from "../../src/lib/shell/issue-reads";
+import { listStampAreaFacets, listStampsPaginated } from "../../src/lib/shell/stamp-reads";
 import { readYearFilter } from "../../src/lib/list-area-year-filter";
 
 // #2258: the Year column selects a span of years as well as one. Every list route reads the rail's

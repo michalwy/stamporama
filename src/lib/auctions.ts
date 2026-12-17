@@ -46,7 +46,8 @@ import { buildAreaVendorMaps, formatStampCN } from "./area-vendor";
 import { loadIssuePrefixMap } from "./issue-prefix";
 import { getOrFetchRate, getOrFetchRates } from "./exchange-rates";
 import type { BaseCurrency } from "./currencies";
-import { allocateEntityNumber, allocateItemNumbers } from "./holdings/copies";
+import { allocateEntityNumber } from "./platform/entity-numbers";
+import { allocateItemNumbers } from "./holdings/copies";
 import { createLeadingEntriesTx } from "./item-stamps";
 import { ENTITY_NO_PREFIX, parseEntityNoSearch } from "./quick-jump";
 import {

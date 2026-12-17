@@ -28,7 +28,7 @@ import {
 } from "@/app/actions/checklists";
 import { DEFAULT_CHECKLIST_KIND, type ChecklistKind } from "@/lib/checklist-kind";
 import type { ChecklistData } from "@/lib/checklists";
-import type { StampNodeData } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import type { TranslationValueMap } from "@/lib/translations";
 import {
   moveInOrder,

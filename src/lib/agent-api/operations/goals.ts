@@ -9,7 +9,7 @@ import { getGoalToCertifyList } from "../../collecting-goal-worklists";
 import { generatedAmount, roundAmount } from "../../decimal-input";
 import { formatItemNo } from "../../item-number";
 import { listItemsPaginated } from "../../holdings/copy-list";
-import { countStamps, listStampsPaginated } from "../../stamps";
+import { countStamps, listStampsPaginated } from "../../shell/stamp-reads";
 import type { StampListFilterOpts } from "../../stamps";
 import { holding } from "../collection-reads";
 import { invalidRequest, notFound } from "../errors";

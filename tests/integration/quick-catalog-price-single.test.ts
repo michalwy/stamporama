@@ -1,7 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { getQuickCatalogPriceContext, quickSetCatalogPrices } from "../../src/lib/stamps";
+import { getQuickCatalogPriceContext } from "../../src/lib/shell/stamp-reads";
+import { quickSetCatalogPrices } from "../../src/lib/stamps";
 import { createFormatFactor } from "../../src/lib/format-factors";
 
 // The quick catalog-value dialog prices the **single**, wherever it is opened from (#343 revisited).

@@ -35,7 +35,8 @@ import type { CollectionAreaData } from "@/lib/areas";
 import { formatsToIdentifyAs } from "@/lib/piece-valuation";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
 import type { StampConditionData } from "@/lib/conditions";
-import type { IssueListItem, StampNodeData } from "@/lib/issues";
+import type { IssueListItem } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import type { LocationData } from "@/lib/locations";
 import { perforationMatches } from "@/lib/perforation";
 import {

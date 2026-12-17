@@ -5,7 +5,8 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "./db";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { asScanUploadStatus, queueAhead, type ScanUploadCard } from "./scan-upload-status-rules";
-import { resolveScanProfileId, ScanningProfileError } from "./scanning-profiles";
+import { resolveScanProfileId } from "./scanning-profiles";
+import { ScanningProfileError } from "./catalog/stamp-size-profile";
 import {
   getActiveStorage,
   getStorage,

@@ -26,7 +26,8 @@ import {
   runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
 import { makeCopiesCollage, type CopiesCollageRequest } from "../../src/lib/copies-collage";
-import { deleteScanningProfile, ScanningProfileError } from "../../src/lib/scanning-profiles";
+import { deleteScanningProfile } from "../../src/lib/scanning-profiles";
+import { ScanningProfileError } from "../../src/lib/catalog/stamp-size-profile";
 import { commitCut, uploadSheet } from "../../src/lib/scan-sheets";
 import type { PhotoScaleInput } from "../../src/lib/photo-scale";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { DialogShell, DialogBody, DialogActions } from "@/app/dialog-shell";
-import type { IssueRangeSuggestion } from "@/lib/issues";
+import type { IssueRangeSuggestion } from "@/lib/catalog-number";
 
 /** Format a declared range for display, e.g. "Mi 100–105" or "Mi 100". */
 function rangeLabel(prefix: string, first: string, last: string | null): string {

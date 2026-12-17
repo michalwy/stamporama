@@ -2,8 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createCollectingGoal, setCollectingGoalPaused } from "../../src/lib/collecting-goals";
-import { listStampYearFacets } from "../../src/lib/stamps";
-import { listIssueYearFacets } from "../../src/lib/issues";
+import { listStampYearFacets } from "../../src/lib/shell/stamp-reads";
+import { listIssueYearFacets } from "../../src/lib/shell/issue-reads";
 import { createItem } from "../../src/lib/holdings/copies";
 import { listItemYearFacets } from "../../src/lib/holdings/copy-list";
 

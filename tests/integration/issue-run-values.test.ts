@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { getVariantPriceGrid, getVariantSubtrees } from "../../src/lib/variant-prices";
 import { getRunCatalogValues } from "../../src/lib/issue-run-values";
-import { getQuickCatalogPriceContext } from "../../src/lib/stamps";
+import { getQuickCatalogPriceContext } from "../../src/lib/shell/stamp-reads";
 import { canUseValueOnFile, splitValuesOnFile } from "../../src/lib/intake-catalog-value";
 import { catalogPriceMarkInput } from "../../src/lib/catalog-price-mark";
 

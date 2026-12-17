@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import type { IssueListItem, StampNodeData } from "@/lib/issues";
+import type { IssueListItem } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import { StampFormDialog } from "@/app/c/[collectionSlug]/shared/stamp-form-dialog";
 import { AddVariantRangeDialog } from "@/app/c/[collectionSlug]/shared/add-variant-range-dialog";
 import { AddVariantTreeDialog } from "@/app/c/[collectionSlug]/shared/add-variant-tree-dialog";

@@ -12,7 +12,7 @@ import {
 import { buildStampTree, type StampTreeNodeData } from "@/app/c/[collectionSlug]/shared/issue-view";
 import { stampNodeLabel } from "@/app/c/[collectionSlug]/inventory/stamp-picker-shared";
 import { useIssueMembers } from "./use-issues-query";
-import type { StampNodeData } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import { formControl } from "@/app/control-style";
 
 // Where a stamp hangs in its issue's tree (#656), corrected — the finer-grained neighbour of #54's

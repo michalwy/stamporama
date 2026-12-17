@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { DialogShell, DialogBody, DialogActions } from "@/app/dialog-shell";
 import { getIssueRangeSuggestionsAction, applyIssueRangeSuggestionAction } from "@/app/actions/issues";
-import type { IssueRangeSuggestion } from "@/lib/issues";
+import type { IssueRangeSuggestion } from "@/lib/catalog-number";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { formControl } from "@/app/control-style";
 

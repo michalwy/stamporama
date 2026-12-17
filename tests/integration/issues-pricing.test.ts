@@ -5,7 +5,7 @@ import {
   listIssuesPaginated,
   listIssueMembers,
   getChecklistPriceDetails,
-} from "../../src/lib/issues";
+} from "../../src/lib/shell/issue-reads";
 
 /** Put a stamp on the issue's set (#531) — the checklist a `requiredForCompleteness: true`
  *  membership became. Creates the issue's checklist on first use, exactly as the migration and the

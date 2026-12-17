@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listIssuesPaginated, type IssueSortBy } from "@/lib/issues";
+import { listIssuesPaginated } from "@/lib/shell/issue-reads";
+import { type IssueSortBy } from "@/lib/issues";
 import { readIssueListScopeParams } from "@/lib/issue-list-params";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 

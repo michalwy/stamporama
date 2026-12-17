@@ -5,7 +5,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { prisma } from "./db";
 import { dataDir } from "./storage";
-import { assertCollectionProfile, ScanningProfileError } from "./scanning-profiles";
+import { assertCollectionProfile, ScanningProfileError } from "./catalog/stamp-size-profile";
 import { isAcceptedMime, MAX_UPLOAD_BYTES } from "./photos/process";
 import { uploadTtlMs } from "./photos";
 import {

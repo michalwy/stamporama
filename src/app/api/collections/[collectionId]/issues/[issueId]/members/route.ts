@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listIssueMembers } from "@/lib/issues";
+import { listIssueMembers } from "@/lib/shell/issue-reads";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 
 export async function GET(

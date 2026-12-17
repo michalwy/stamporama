@@ -5,8 +5,8 @@ import { createCollection } from "../../src/lib/shell/collection-setup";
 import { buildItemFilterWhere, listItemsPaginated } from "../../src/lib/holdings/copy-list";
 import { createItem } from "../../src/lib/holdings/copies";
 import { setItemStamps } from "../../src/lib/item-stamps";
-import { listStampsPaginated } from "../../src/lib/stamps";
-import { listIssuesPaginated } from "../../src/lib/issues";
+import { listStampsPaginated } from "../../src/lib/shell/stamp-reads";
+import { listIssuesPaginated } from "../../src/lib/shell/issue-reads";
 import { ORDINARY_STAMP_ISSUE_FORMAT } from "../../src/lib/issue-format-filter";
 
 // The issue-format filter (#2440) against the real `where` builders: the Copies list and every copy

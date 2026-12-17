@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createChecklist, setChecklistStamps } from "../../src/lib/checklists";
-import { getIssueListItem } from "../../src/lib/issues";
+import { getIssueListItem } from "../../src/lib/shell/issue-reads";
 
 // An issue's one catalogue value (#2659): the stamps on its checklists, each counted once — the
 // same union the completeness count reads, by the same switch for specialised checklists (#1617) —
