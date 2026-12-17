@@ -13,7 +13,8 @@ import {
   runFacebookLotPhoto,
 } from "./facebook-lot-photos";
 import { settleReadyAfterPhotos } from "./offers";
-import { queueWorker } from "./platform/jobs";
+import { queueWorker, type JobOutcome } from "./platform/jobs";
+import { prisma } from "./db";
 
 /**
  * In-process worker draining the offer photo generation queue (#311).
@@ -48,14 +49,16 @@ async function claimNext(): Promise<Claimed | null> {
   return lotOfferId ? { kind: "lot", offerId: lotOfferId } : null;
 }
 
-/** Run one claimed job. Never throws: a failing job is recorded on its row. */
-async function runClaimed({ kind, offerId }: Claimed): Promise<void> {
+/** Run one claimed job. Never throws: a failing job is recorded on its row, and said to the job's
+ * timing (#3315). */
+async function runClaimed({ kind, offerId }: Claimed): Promise<JobOutcome> {
   if (kind === "lot") {
     try {
       await runFacebookLotPhoto(offerId);
     } catch (err) {
       console.error(`[offer-photos] the Facebook lot photo of offer ${offerId} failed`, err);
       await failFacebookLotPhoto(offerId, err);
+      return { failed: `Facebook lot photo: ${err instanceof Error ? err.message : String(err)}` };
     }
     return;
   }
@@ -64,8 +67,9 @@ async function runClaimed({ kind, offerId }: Claimed): Promise<void> {
   } catch (err) {
     console.error(`[offer-photos] generation failed for offer ${offerId}`, err);
     await failOfferPhotoGeneration(offerId, err);
-    await settleReady(offerId, err instanceof Error ? err.message : String(err));
-    return;
+    const message = err instanceof Error ? err.message : String(err);
+    await settleReady(offerId, message);
+    return { failed: message };
   }
   await settleReady(offerId, null);
   try {
@@ -101,6 +105,13 @@ export const offerPhotoWorker = queueWorker<Claimed>({
   },
   claim: claimNext,
   run: runClaimed,
+  async queueDepth() {
+    const [offers, lots] = await Promise.all([
+      prisma.offerPhotoGeneration.count({ where: { status: "queued" } }),
+      prisma.facebookLotPhoto.count({ where: { status: "queued" } }),
+    ]);
+    return offers + lots;
+  },
 });
 
 /** Nudge the worker after enqueuing, so Generate starts rendering now instead of on the next poll.

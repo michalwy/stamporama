@@ -160,3 +160,38 @@ model MailMessage {
   @@index([collectionId, status])
   @@map("mail_message")
 }
+
+// One run of one background job (#3315): what the job registry (`src/lib/platform/jobs.ts`) hands
+// its recorder once a periodic pass, a queue job or a boot job ends. `job` is the job's registry id,
+// `kind` its shape (`periodic` | `queue` | `boot`). `outcome` is `ok` or `failed`; `error` is the
+// failure's message, cut to `JOB_ERROR_MAX` characters. Instance-wide, not a collection's: the
+// administrator's panel and the admin MCP tools read it. Kept for 30 days, pruned by the
+// `job-timing-cleanup` job.
+model BackgroundJobRun {
+  id         String   @id @default(cuid())
+  job        String
+  kind       String
+  startedAt  DateTime
+  durationMs Int
+  outcome    String
+  error      String?
+
+  @@index([job, startedAt])
+  @@index([startedAt])
+  @@map("background_job_run")
+}
+
+// How long the server's event loop was blocked during one sampling window (#3315), from Node's
+// `monitorEventLoopDelay`: the longest delay, the 99th percentile and the mean, in milliseconds.
+// A long block is time no request was answered. Kept for 30 days with the job runs.
+model EventLoopSample {
+  id        String   @id @default(cuid())
+  sampledAt DateTime
+  windowMs  Int
+  maxMs     Float
+  p99Ms     Float
+  meanMs    Float
+
+  @@index([sampledAt])
+  @@map("event_loop_sample")
+}

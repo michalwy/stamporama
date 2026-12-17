@@ -6,9 +6,12 @@ import {
   bootJob,
   periodicJob,
   queueWorker,
+  setJobRunRecorder,
   startBackgroundJobs,
   stopBackgroundJobsForTests,
+  type JobRunRecord,
 } from "../../src/lib/platform/jobs";
+import { clipJobError, formatJobDuration, JOB_ERROR_MAX } from "../../src/lib/platform/job-timing-rules";
 
 // The background job registry (#3314): the three shapes every job in `instrumentation-node.ts` uses,
 // and the one setting that turns them all off in a process.
@@ -342,5 +345,107 @@ describe("startBackgroundJobs", () => {
   it("refuses two jobs with one id", async () => {
     const job = () => bootJob({ id: "same", tag: "t", failure: "f", wait: true, run: async () => {} });
     await assert.rejects(startBackgroundJobs([job(), job()]), /share the id "same"/);
+  });
+});
+
+describe("job timing (#3315)", () => {
+  it("hands every run of every shape to the recorder, with its outcome", async () => {
+    mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const runs: JobRunRecord[] = [];
+    setJobRunRecorder(async (run) => {
+      runs.push(run);
+    });
+    const queue = ["ok", "said-failed", "threw"];
+    const worker = queueWorker<string>({
+      id: "timed-queue",
+      tag: "test",
+      pollEveryMs: 60_000,
+      requeueStalled: async () => {},
+      claim: async () => queue.shift() ?? null,
+      run: async (job) => {
+        if (job === "said-failed") return { failed: "recorded on its row" };
+        if (job === "threw") throw new Error("boom");
+      },
+      queueDepth: async () => queue.length,
+    });
+    const periodic = periodicJob({
+      id: "timed-periodic",
+      tag: "test",
+      firstRunAfterMs: 0,
+      everyMs: 60_000,
+      failure: "pass failed",
+      run: async () => {},
+    });
+    const boot = bootJob({ id: "timed-boot", tag: "test", failure: "f", wait: true, run: async () => {} });
+    await startBackgroundJobs([boot, periodic, worker]);
+    mock.timers.tick(0);
+    await settle();
+
+    const by = (job: string) => runs.filter((run) => run.job === job);
+    assert.deepEqual(by("timed-boot").map((run) => [run.kind, run.outcome]), [["boot", "ok"]]);
+    assert.deepEqual(by("timed-periodic").map((run) => [run.kind, run.outcome]), [["periodic", "ok"]]);
+    assert.deepEqual(
+      by("timed-queue").map((run) => [run.kind, run.outcome, run.error]),
+      [
+        ["queue", "ok", null],
+        ["queue", "failed", "recorded on its row"],
+        ["queue", "failed", "boom"],
+      ]
+    );
+    for (const run of runs) {
+      assert.ok(run.startedAt instanceof Date);
+      assert.ok(Number.isInteger(run.durationMs) && run.durationMs >= 0);
+    }
+    assert.equal(await worker.queueDepth(), 0);
+  });
+
+  it("keeps the job running when recording fails, and times nothing without a recorder", async () => {
+    const error = mock.method(console, "error", () => {});
+    let ran = 0;
+    setJobRunRecorder(async () => {
+      throw new Error("database down");
+    });
+    await bootJob({ id: "recorder-fails", tag: "test", failure: "f", wait: true, run: async () => {
+      ran += 1;
+    } }).start();
+    assert.equal(ran, 1);
+    assert.match(String(error.mock.calls[0]?.arguments[0]), /recording a run of recorder-fails failed/);
+
+    setJobRunRecorder(null);
+    await bootJob({ id: "no-recorder", tag: "test", failure: "f", wait: true, run: async () => {
+      ran += 1;
+    } }).start();
+    assert.equal(ran, 2);
+    assert.equal(error.mock.calls.length, 1);
+  });
+
+  it("answers null for the depth of a worker that cannot say", async () => {
+    const worker = queueWorker<string>({
+      id: "no-depth",
+      tag: "test",
+      pollEveryMs: 1_000,
+      requeueStalled: async () => {},
+      claim: async () => null,
+      run: async () => {},
+    });
+    assert.equal(await worker.queueDepth(), null);
+  });
+
+  it("clips an error and writes a duration as a person reads it", () => {
+    assert.equal(clipJobError(null), null);
+    assert.equal(clipJobError("  "), null);
+    assert.equal(clipJobError(" boom "), "boom");
+    const long = clipJobError("x".repeat(JOB_ERROR_MAX + 50));
+    assert.equal(long?.length, JOB_ERROR_MAX);
+    assert.ok(long?.endsWith("…"));
+
+    assert.equal(formatJobDuration(null), "—");
+    assert.equal(formatJobDuration(850), "850 ms");
+    assert.equal(formatJobDuration(4_240), "4.2 s");
+    assert.equal(formatJobDuration(42_000), "42 s");
+    assert.equal(formatJobDuration(185_000), "3 min 5 s");
+    assert.equal(formatJobDuration(120_000), "2 min");
+    assert.equal(formatJobDuration(3_720_000), "1 h 2 min");
+    assert.equal(formatJobDuration(7_200_000), "2 h");
   });
 });

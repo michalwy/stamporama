@@ -7,6 +7,7 @@ import {
 } from "./scan-uploads";
 import { DuplicateScanError } from "./scan-sheets";
 import { queueWorker } from "./platform/jobs";
+import { prisma } from "./db";
 
 /**
  * In-process worker preparing uploaded card scans (#1567; ADR-0018).
@@ -35,7 +36,8 @@ export const scanUploadWorker = queueWorker<string>({
     }
   },
   claim: () => claimNextScanUpload(),
-  /** Never throws: a failing scan is recorded on its row, with the reason the card shows. */
+  /** Never throws: a failing scan is recorded on its row, with the reason the card shows, and said
+   * to the job's timing (#3315). */
   async run(uploadId) {
     try {
       await prepareScanUpload(uploadId);
@@ -47,8 +49,10 @@ export const scanUploadWorker = queueWorker<string>({
       }
       console.error(`[scan-uploads] preparing scan ${uploadId} failed`, err);
       await failScanUpload(uploadId, err);
+      return { failed: err instanceof Error ? err.message : String(err) };
     }
   },
+  queueDepth: () => prisma.scanUpload.count({ where: { status: "queued" } }),
 });
 
 /** Nudge the worker after a scan joins the queue. Fire-and-forget. */
