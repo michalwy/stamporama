@@ -13,13 +13,12 @@ import {
   applyEstimatedPrices,
   createOffer,
   GenerationChangedError,
-  offersTextStatus,
   setOfferState,
   withdrawOpenOffersTx,
   writeGeneratedOffers,
   type NewOfferInput,
-  type OfferTextStatus,
 } from "./offers";
+import { offersTextStatus, type OfferTextStatus } from "./offers/listing-texts";
 import { OfferActionBlockedError } from "./offers/errors";
 import { readPrepareOffers, type PrepareOffer } from "./offers/prepare";
 import { readKitLots } from "./facebook-auctions";

@@ -17,11 +17,13 @@ file goes in that folder. The files stand on each other in one direction only, l
 
 - `errors.ts` (refusal reasons, `OfferActionBlockedError`), then `access.ts` (the owner checks, what
   a platform gives its offers) and `set-rows.ts` (the set selects and their order);
-- `needs-action.ts` (the derivation), `collisions.ts`, `listing-texts.ts`;
+- `needs-action.ts` (the derivation), `collisions.ts`, `listing-texts.ts` (listing text generation
+  and its previews);
 - the reads: `list.ts`, `summary.ts`, `listing-match.ts`, `ready-blockers.ts`, `listing-workspace.ts`,
-  `detail.ts`, `prepare.ts`, `compose.ts`;
-- `offers.ts` itself, above all of them, until its last sections move out (#3302, #3303). **Nothing
-  in `offers/` imports `offers.ts`.**
+  `detail.ts`, `prepare.ts`, `compose.ts`, and `needs-action-lists.ts` (the flagged offers as the
+  bell and the Dashboard list them);
+- `offers.ts` itself, above all of them: the writes, until they move out too (#3303). **Nothing in
+  `offers/` imports `offers.ts`.**
 
 Import a function from the file that holds it (`@/lib/offers/list`). There is no barrel, so a caller
 loads only what it uses.

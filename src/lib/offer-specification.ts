@@ -6,7 +6,7 @@ import { makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";
 import { soldItemIds } from "./sales";
 import { normalizeLanguage } from "./languages";
 import { getCollectionLanguageChoices } from "./contacts";
-import { offerTitlesInLanguage } from "./offers";
+import { offerTitlesInLanguage } from "./offers/listing-texts";
 import { isTerminalState, type OfferState } from "./offer-rules";
 import {
   specificationCopyOrder,

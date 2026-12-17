@@ -34,12 +34,6 @@ import {
   reorderOfferSets,
   reorderOfferSetItems,
   resetOfferSetItemOrder,
-  previewOfferTitle,
-  previewNewOfferTitle,
-  previewCopyEstimates,
-  previewCopyChecklistSlots,
-  offerTranslationGaps,
-  type OfferTitlePreview,
   type OfferInput,
   type NewOfferInput,
   repostOffer,
@@ -47,6 +41,14 @@ import {
   applyFigurePrices,
   clearOfferPrices,
 } from "@/lib/offers";
+import {
+  previewOfferTitle,
+  previewNewOfferTitle,
+  previewCopyEstimates,
+  previewCopyChecklistSlots,
+  offerTranslationGaps,
+  type OfferTitlePreview,
+} from "@/lib/offers/listing-texts";
 import type { OfferTextField } from "@/lib/offers/listing-texts";
 import { OfferActionBlockedError } from "@/lib/offers/errors";
 import type { TitleFallback } from "@/lib/offer-title-template";

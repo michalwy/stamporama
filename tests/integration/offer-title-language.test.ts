@@ -7,8 +7,8 @@ import {
   addOfferSet,
   addOfferSetsPerCopy,
   regenerateOfferText,
-  previewOfferTitle,
 } from "../../src/lib/offers";
+import { previewOfferTitle } from "../../src/lib/offers/listing-texts";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // Per-offer title language (#297) and fallback reporting (#298), end to end over real translation

@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { prisma } from "./db";
 import { buyerMaterialLanguage, isLanguageCode, languageLabel, normalizeLanguage } from "./languages";
 import { getCollectionLanguageChoices, setContactLanguage } from "./contacts";
-import { offerTitlesInLanguage } from "./offers";
+import { offerTitlesInLanguage } from "./offers/listing-texts";
 import { readShareAddress, sealShareToken, type ShareAddress } from "./share-address";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
 import { zip, type ZipEntry } from "./zip";

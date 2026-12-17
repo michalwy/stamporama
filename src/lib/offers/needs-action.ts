@@ -9,8 +9,8 @@ import { claimCovers, type AllegroPaymentStatus } from "../allegro-sync-rules";
 // The derived **"needs action"** overlay (ADR-0013 §4): which offers hold a copy that has sold
 // elsewhere or is under the hammer, which live listings no longer match their record, and which
 // have sold on a connected platform with no sale recorded here. The derivation only — the offers
-// list reads it for its rows and filters; the lists of the bell and the Dashboard, which read it
-// too, are still in `offers.ts`. Split out of `offers.ts` (#3301).
+// list reads it for its rows and filters, and `needs-action-lists.ts` for the bell and the
+// Dashboard. Split out of `offers.ts` (#3301).
 
 /** One flagged offer: how many of its copies are dead, and the platform it is listed on (so the
  *  filter facets can group without a second pass).

@@ -43,7 +43,7 @@ import {
   type OfferNeedsActionReason,
   type WaitingOffer,
   offersDueForPriceReviewForDashboard,
-} from "./offers";
+} from "./offers/needs-action-lists";
 import { formatEntityNo } from "./quick-jump";
 
 /**

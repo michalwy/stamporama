@@ -2,7 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, addOfferSet, previewOfferTitle, offerTranslationGaps } from "../../src/lib/offers";
+import { createOffer, addOfferSet } from "../../src/lib/offers";
+import { previewOfferTitle, offerTranslationGaps } from "../../src/lib/offers/listing-texts";
 import { saveEntityTranslation } from "../../src/lib/entity-translations";
 
 // Filling a missing translation from where the generated title needs it (#299/#300): the gaps the

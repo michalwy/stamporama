@@ -39,7 +39,7 @@ operational dashboard*; read the ADR before changing what the screen is.
   approval* (`?state=pending`), *Needs action* (`?needsAction=1`), *Quick buys to refresh*
   (`?needsRefresh=1`), *Auctions ended, no result* (`?endedAuction=1`). A row is
   `#<offerNo> <title>`, the platform, and its age; it opens the offer.
-  - The three list-only groups read `offersWaiting` (`offers.ts`), which hands the list's own
+  - The three list-only groups read `offersWaiting` (`offers/needs-action-lists.ts`), which hands the list's own
     `resolveOfferOverlays` + `offerListWhere` the group's filter — the set and count are what *see
     all* opens; only the order (oldest first) is the dashboard's.
   - *Needs action* is the bell's four offer groups put back together as the list's one filter (#542):

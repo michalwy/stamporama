@@ -65,7 +65,6 @@ import type { OfferPickerContents } from "./offer-picker-contents-rules";
 import { OfferActionBlockedError } from "./offers/errors";
 import {
   createOffer,
-  offersTextStatus,
   publishOffer,
   readOwnOfferState,
   readOfferPostTitles,
@@ -75,9 +74,8 @@ import {
   syncGeneratedTexts,
   takeFacebookOfferBackToReady,
   type NewOfferInput,
-  type OfferTextStatus,
 } from "./offers";
-import { offersPrintedTextGaps } from "./offers/listing-texts";
+import { offersPrintedTextGaps, offersTextStatus, type OfferTextStatus } from "./offers/listing-texts";
 import { readPrepareOffers, type PrepareOffer } from "./offers/prepare";
 import { readPublishPhotoHold } from "./offers/ready-blockers";
 import { titleFallbackKey, type TitleFallback } from "./offer-title-template";

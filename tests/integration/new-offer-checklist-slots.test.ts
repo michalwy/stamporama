@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { previewCopyChecklistSlots } from "../../src/lib/offers";
+import { previewCopyChecklistSlots } from "../../src/lib/offers/listing-texts";
 
 // The *New offer* dialog's series order (#1869) reads each copy's checklist slots. The ordering is
 // unit-tested (`new-offer-copies.test.ts`); what is exercised here is the read: the slot's place in
