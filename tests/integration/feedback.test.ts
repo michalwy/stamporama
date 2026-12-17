@@ -37,7 +37,7 @@ import { createSale } from "../../src/lib/sales/sale-core";
 import { createSaleShareToken } from "../../src/lib/sale-share";
 import { createTrade } from "../../src/lib/trades";
 import { createTradeShareToken } from "../../src/lib/trade-share";
-import { createOffer } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
 import { createOfferSpecificationShareToken } from "../../src/lib/offer-specification-share";
 
 // The filesystem backend under a throwaway directory, as the photo tests do (#2727's pictures).
