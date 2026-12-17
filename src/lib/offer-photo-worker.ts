@@ -5,14 +5,8 @@ import {
   requeueStalledOfferPhotoGenerations,
   runOfferPhotoGeneration,
 } from "./offer-photo-generation";
-import {
-  claimNextFacebookLotPhoto,
-  failFacebookLotPhoto,
-  refreshFacebookLotPhotosForOffer,
-  requeueStalledFacebookLotPhotos,
-  runFacebookLotPhoto,
-} from "./facebook-lot-photos";
 import { settleReadyAfterPhotos } from "./offers/lifecycle";
+import { groupPosts } from "./platform-module-registry";
 import { queueWorker, type JobOutcome } from "./platform/jobs";
 import { prisma } from "./db";
 
@@ -39,25 +33,26 @@ import { prisma } from "./db";
  * lot photos in line, which queues them.
  */
 
-type Claimed = { kind: "offer" | "lot"; offerId: string };
+export type OfferPhotoJob = { kind: "offer" | "lot"; offerId: string };
 
-/** The offer queue first, then the lot photos behind it. */
-async function claimNext(): Promise<Claimed | null> {
-  const offerId = await claimNextOfferPhotoGeneration();
+/** The offer queue first, then the lot photos behind it. `only` narrows both to one offer, for tests
+ * sharing one database. */
+export async function claimNextOfferPhotoJob(only?: { offerId: string }): Promise<OfferPhotoJob | null> {
+  const offerId = await claimNextOfferPhotoGeneration(only);
   if (offerId) return { kind: "offer", offerId };
-  const lotOfferId = await claimNextFacebookLotPhoto();
+  const lotOfferId = await (await groupPosts()).claimNextLotPhoto(only);
   return lotOfferId ? { kind: "lot", offerId: lotOfferId } : null;
 }
 
 /** Run one claimed job. Never throws: a failing job is recorded on its row, and said to the job's
  * timing (#3315). */
-async function runClaimed({ kind, offerId }: Claimed): Promise<JobOutcome> {
+export async function runOfferPhotoJob({ kind, offerId }: OfferPhotoJob): Promise<JobOutcome> {
   if (kind === "lot") {
     try {
-      await runFacebookLotPhoto(offerId);
+      await (await groupPosts()).runLotPhoto(offerId);
     } catch (err) {
       console.error(`[offer-photos] the Facebook lot photo of offer ${offerId} failed`, err);
-      await failFacebookLotPhoto(offerId, err);
+      await (await groupPosts()).failLotPhoto(offerId, err);
       return { failed: `Facebook lot photo: ${err instanceof Error ? err.message : String(err)}` };
     }
     return;
@@ -73,7 +68,7 @@ async function runClaimed({ kind, offerId }: Claimed): Promise<JobOutcome> {
   }
   await settleReady(offerId, null);
   try {
-    await refreshFacebookLotPhotosForOffer(offerId);
+    await (await groupPosts()).refreshLotPhotosForOffer(offerId);
   } catch (err) {
     console.error(`[offer-photos] queueing the lot photo of offer ${offerId} failed`, err);
   }
@@ -89,22 +84,33 @@ async function settleReady(offerId: string, failure: string | null): Promise<voi
   }
 }
 
-export const offerPhotoWorker = queueWorker<Claimed>({
+/** Put back in both queues what a restart left running, and say how many of each. `only` narrows
+ * both to one offer, for tests sharing one database. */
+export async function requeueStalledOfferPhotoJobs(only?: {
+  offerId: string;
+}): Promise<{ offers: number; lots: number }> {
+  const offers = await requeueStalledOfferPhotoGenerations(only);
+  if (offers > 0) {
+    console.log(`[offer-photos] requeued ${offers} generation(s) left running by a restart`);
+  }
+  const lots = await (await groupPosts()).requeueStalledLotPhotos(only);
+  if (lots > 0) {
+    console.log(`[offer-photos] requeued ${lots} Facebook lot photo(s) left running by a restart`);
+  }
+  return { offers, lots };
+}
+
+export const offerPhotoWorker = queueWorker<OfferPhotoJob>({
   id: "offer-photo-worker",
   tag: "offer-photos",
   pollEveryMs: 5_000,
   async requeueStalled() {
-    const requeued = await requeueStalledOfferPhotoGenerations();
-    if (requeued > 0) {
-      console.log(`[offer-photos] requeued ${requeued} generation(s) left running by a restart`);
-    }
-    const lots = await requeueStalledFacebookLotPhotos();
-    if (lots > 0) {
-      console.log(`[offer-photos] requeued ${lots} Facebook lot photo(s) left running by a restart`);
-    }
+    await requeueStalledOfferPhotoJobs();
   },
-  claim: claimNext,
-  run: runClaimed,
+  // Not the function itself: the registry hands a claim how many jobs are in flight, which is not
+  // the offer this one narrows to.
+  claim: () => claimNextOfferPhotoJob(),
+  run: runOfferPhotoJob,
   async queueDepth() {
     const [offers, lots] = await Promise.all([
       prisma.offerPhotoGeneration.count({ where: { status: "queued" } }),

@@ -158,7 +158,10 @@ agent-api). Files are not moved in bulk: new files split out of a big file go in
 `src/lib/<module>/`. `tests/unit/module-boundary.test.ts` (#3299) checks the imports against the
 map: no runtime import cycle under `src/`, no new import of the database client outside `src/lib`,
 and no new import from a lower module to a higher one that is not a shared contract. Today's
-exceptions are a checked-in baseline that may only shrink.
+exceptions are a checked-in baseline that may only shrink. The offers and sales cores reach a
+marketplace through the server-side platform module registry (`src/lib/platform-module-registry.ts`,
+[ADR-0093](../decisions/0093-server-side-platform-module-registry.md), #3311) instead of importing
+its files.
 
 ## Domain Model
 

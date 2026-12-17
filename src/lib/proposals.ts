@@ -27,7 +27,6 @@ import type { NewOfferInput } from "./offers/input";
 import { offersTextStatus, type OfferTextStatus } from "./offers/listing-texts";
 import { OfferActionBlockedError } from "./offers/errors";
 import { readPrepareOffers, type PrepareOffer } from "./offers/prepare";
-import { readKitLots } from "./facebook-auctions";
 import { deleteVariants } from "./offer-photo-generation";
 import { readLotCopyPhotos, readLotGroupTitles, readLotSales, type LotGroupTitles } from "./offer-lot-groups";
 import { DIRECT_PLATFORM_MODULE } from "./platform-modules";
@@ -42,7 +41,7 @@ import {
 } from "./sales/sale-core";
 import { saleLineAddedAction } from "./sale-review";
 import { hasFacebookPostGoneUp } from "./facebook-post-rules";
-import { readOpenPostProposal, syncPostProposalLots } from "./post-proposal-lots";
+import { groupPosts } from "./platform-module-registry";
 import {
   postProposalRefusal,
   proposalConversionRefusal,
@@ -183,13 +182,14 @@ export async function createProposalFromPost(
   if (!contact) throw new Error("That contact is not in this collection.");
   // Made now, as for any proposal: the message the buyer is sent is Direct's template.
   await getDirectPlatform(post.collectionId);
+  const posts = await groupPosts();
   return prisma.$transaction(async (tx) => {
     // Asked inside the write, so a proposal made from the post meanwhile still refuses.
     const refusal = postProposalRefusal({
       postNo: post.postNo,
       up: hasFacebookPostGoneUp(post.lots),
       lotCount: post.lots.length,
-      openProposal: await readOpenPostProposal(tx, postId),
+      openProposal: await posts.readOpenProposal(tx, postId),
     });
     if (refusal) throw new OfferActionBlockedError("not-eligible", refusal);
     const proposalNo = await allocateEntityNumber(tx, post.collectionId, "proposal");
@@ -197,7 +197,7 @@ export async function createProposalFromPost(
       data: { collectionId: post.collectionId, contactId, proposalNo, facebookPostId: postId },
       select: { id: true },
     });
-    await syncPostProposalLots(tx, postId);
+    await posts.syncProposalLots(tx, postId);
     return { proposalId: created.id, proposalNo };
   });
 }
@@ -486,7 +486,9 @@ async function readScreenLots(
 ): Promise<ProposalLot[]> {
   const ids = rows.map((r) => r.id);
   const [kitLots, copyPhotos] = await Promise.all([
-    editable ? readKitLots(collectionId, { id: { in: ids } }) : Promise.resolve([]),
+    editable
+      ? groupPosts().then((posts) => posts.readKitLots(collectionId, { id: { in: ids } }))
+      : Promise.resolve([]),
     readLotCopyPhotos(collectionId, ids),
   ]);
   const sortKeys = new Map(kitLots.map((l) => [l.offerId, l.catalogSortKey]));

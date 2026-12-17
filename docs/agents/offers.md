@@ -34,14 +34,23 @@ only, lowest first, and `tests/unit/module-boundary.test.ts` fails on a cycle:
   `marketplace-writes.ts` (a marketplace's own columns of an offer, and the bidding it saw) and
   `sale-writes.ts` (sold out, opened again, a proposal's lots).
 
-**Only the offers module writes `Offer` rows** (#3310, ADR-0092). A marketplace, a sale or a
+**Only the offers module writes `Offer` rows** (#3310, #3311, ADR-0092). A marketplace, a sale or a
 proposal decides *what* changes on an offer and calls an exported function of this module to write
 it: a marketplace `writeColnectOfferColumns` / `writeAllegroOfferColumns` /
-`writeDelcampeOfferColumns` (each typed to its own columns only) and `recordObservedBidding`; a sale
-or a proposal the `…Tx` functions of `sale-writes.ts` and `withdrawOpenOffersTx`, inside its own
-transaction. A new write from outside gets a function there, never an inline `offer.update`.
-`tests/unit/offer-table-writers.test.ts` fails on an `Offer` write spelled outside the module; the
-three Facebook files are its baseline until #3311, and the list only shrinks.
+`writeDelcampeOfferColumns` (each typed to its own columns only) and `recordObservedBidding`;
+Facebook the post functions beside them (`placeOfferInFacebookPostTx`, `setFacebookLotNoTx`,
+`setFacebookPostSnapshot`, `setOffersClosingTime`, `linkFacebookPostLots`, …); a sale or a proposal
+the `…Tx` functions of `sale-writes.ts` and `withdrawOpenOffersTx`, inside its own transaction. A
+new write from outside gets a function there, never an inline `offer.update`.
+`tests/unit/offer-table-writers.test.ts` fails on an `Offer` write spelled outside the module; its
+baseline has been empty since #3311.
+
+**The offers core imports no Facebook file that reaches the database** (#3311, ADR-0093). What it
+asks of Facebook for an offer that is a lot of a post — the group half of an offer, the copy held by
+another auction, taking a lot out of its post, the post text kept on going up, the kit, the lot
+photos, a proposal made from a post — it asks through `groupPosts()` of
+`platform-module-registry.ts`, which `facebook-server-module.ts` answers with the same functions as
+before. Ask the registry before opening a transaction, and call the handler inside it.
 
 Import a function from the file that holds it (`@/lib/offers/list`). There is no barrel, so a caller
 loads only what it uses. The pure rules stay beside the folder (`offer-rules.ts`, the state machine;

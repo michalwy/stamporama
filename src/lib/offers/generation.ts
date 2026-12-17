@@ -2,10 +2,10 @@ import "server-only";
 import { prisma, type DbTransaction } from "../db";
 import { type OfferState, CLOSED_OFFER_STATES } from "../offer-rules";
 import { markListingContentChanged } from "../offer-listing-sync";
+import { groupPosts } from "../platform-module-registry";
 import { FACEBOOK_PLATFORM_MODULE } from "../platform-modules";
 import { backfillAllegroCategory } from "../allegro-offer-listing";
 import { backfillDelcampeCategory } from "../delcampe-offer-listing";
-import { resolveFacebookOffer } from "../facebook-auctions";
 import type { PlanDrift } from "../offer-generator-rules";
 import { assertCollectionOwner, assertOfferOwner, assertPlatform } from "./access";
 import { assertNotInAnotherFacebookAuction, assertAddableCopies, assertNotCommittedElsewhere } from "./copy-guards";
@@ -34,7 +34,7 @@ export async function quickOfferCreationBlock(
   const platform = await assertPlatform(collectionId, platformId);
   // On Facebook the offers are in the group picked beside the button (#1663), sold as it says (#1671)
   // and priced from it.
-  const facebook = await resolveFacebookOffer(
+  const facebook = await (await groupPosts()).resolveOffer(
     collectionId,
     { id: platformId, platformModule: platform.platformModule },
     { facebookGroupId },
