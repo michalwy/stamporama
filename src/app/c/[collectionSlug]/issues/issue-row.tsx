@@ -85,11 +85,8 @@ import {
   ChecklistChips,
   type ChecklistChipData,
 } from "@/app/c/[collectionSlug]/shared/checklist-chip";
-import {
-  ChecklistBranch,
-  ChecklistBranchMenu,
-  type ChecklistBranchContext,
-} from "./checklist-branch";
+import { ChecklistBranch } from "./checklist-branch";
+import { ChecklistBranchMenu, type ChecklistBranchContext } from "./checklist-branch-menu";
 import type { ChecklistDisplayMode } from "./checklist-display-switcher";
 
 // ── Stamp tree ──────────────────────────────────────────────────────────────

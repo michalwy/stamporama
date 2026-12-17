@@ -10,7 +10,8 @@ import { openViewerAt, viewerTitle, type ViewerAt } from "@/lib/sale-share-viewe
 import { CopyViewer } from "./copy-viewer";
 import { ChoiceViewer, type ViewerChoice } from "./choice-viewer";
 import { useChoiceProgress } from "./confirm-choice";
-import { MissingPill, SetPieces, UnknownVariant } from "./copy-pieces";
+import { SetPieces } from "./copy-pieces";
+import { MissingPill, UnknownVariant } from "./copy-pills";
 
 // **Which of these copies would you like?** (#699) — the buyer's half, and the only client code on
 // this page.

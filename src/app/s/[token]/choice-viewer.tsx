@@ -20,7 +20,7 @@ import {
 import { viewerWords } from "@/lib/viewer-words";
 import { TileZoomView } from "@/app/c/[collectionSlug]/shared/tile-zoom-view";
 import { useFinePointer, useLocalScanning, zoomSides } from "./copy-viewer";
-import { MissingPill, UnknownVariant } from "./copy-pieces";
+import { MissingPill, UnknownVariant } from "./copy-pills";
 
 // **One viewer for a whole line** (#3150; the owner, 2026-12-13). Clicking any picture of a choice
 // opens it here, and from here the buyer goes through every choice of the line without closing

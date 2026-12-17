@@ -7,6 +7,7 @@ import type { SaleShareLabels } from "@/lib/sale-share-labels";
 import { openViewerAt, type ViewerAt } from "@/lib/sale-share-viewer";
 import { SharePhotos } from "@/app/share/share-photos";
 import { ChoiceViewer } from "./choice-viewer";
+import { MissingPill, UnknownVariant } from "./copy-pills";
 
 // **Every copy of a set, side by side** (#3120; the owner, 2026-12-13). A lot of a series is the whole
 // run, and a buyer choosing between two runs has to see every stamp of each — not the first copy's
@@ -56,18 +57,6 @@ export function SetPieces({
       ))}
     </div>
   );
-}
-
-/** *Variant not determined* (#3120): a dashed pill, quieter than a warning — it is a fact about the
- *  copy, not a fault. */
-export function UnknownVariant({ labels }: { labels: SaleShareLabels }) {
-  return <span className="ss-unk">? {labels.unknownVariant}</span>;
-}
-
-/** *Not found* (#3162): the copy was not found at the packing table. Solid, in the error colours —
- *  louder than *Variant not determined*, because it is about what the buyer will receive. */
-export function MissingPill({ labels }: { labels: SaleShareLabels }) {
-  return <span className="ss-miss">✕ {labels.missingPill}</span>;
 }
 
 /** A line with nothing to choose (#3120): its copies to look at, in the line's viewer (#3150) — the
