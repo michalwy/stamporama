@@ -1,4 +1,5 @@
 import "server-only";
+import { VisitorError } from "./visitor-error";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { prisma } from "./db";
 import { buyerMaterialLanguage, isLanguageCode, languageLabel, normalizeLanguage } from "./languages";
@@ -661,21 +662,21 @@ export async function saveProposalBuyerPick(
   picked: boolean,
   now: Date = new Date()
 ): Promise<{ picked: number[] }> {
-  if (!access.proposalId) throw new Error(OFFER_CLOSED);
+  if (!access.proposalId) throw new VisitorError(OFFER_CLOSED);
   const proposalId = access.proposalId;
   return prisma.$transaction(async (tx) => {
     const proposal = await tx.proposal.findFirst({
       where: { id: proposalId, collectionId: access.collectionId },
       select: { status: true },
     });
-    if (!proposal) throw new Error(OFFER_CLOSED);
+    if (!proposal) throw new VisitorError(OFFER_CLOSED);
     const lot = await tx.offer.findFirst({
       where: { proposalId, proposalLotNo: lotNo },
       select: { id: true, state: true, proposalPickedAt: true },
     });
-    if (!lot) throw new Error("There is no such lot in this offer.");
+    if (!lot) throw new VisitorError("There is no such lot in this offer.");
     const refusal = proposalBuyerPickRefusal(proposalStatusOf(proposal.status), lot.state as OfferState, picked);
-    if (refusal) throw new Error(refusal);
+    if (refusal) throw new VisitorError(refusal);
     await tx.offer.update({
       where: { id: lot.id },
       data: { proposalPickedAt: picked ? (lot.proposalPickedAt ?? now) : null },

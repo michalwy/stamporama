@@ -1,4 +1,5 @@
 import "server-only";
+import { VisitorError } from "./visitor-error";
 import { prisma } from "./db";
 import { listSaleLineSetOptions } from "./sales/sale-line-pickers";
 import { swapSaleLineSet } from "./sales/sale-core";
@@ -642,7 +643,7 @@ export async function saveBuyerSetChoice(
   offerSetId: string
 ): Promise<{ offerSetId: string }> {
   if (!isSaleChoiceOpen(access.status, access.choiceLocked, access.expired)) {
-    throw new Error(
+    throw new VisitorError(
       describeSaleChoiceClosed(
         access.status,
         "en",
@@ -664,7 +665,7 @@ export async function saveBuyerSetChoice(
     select: { id: true },
   });
   if (!line) {
-    throw new Error("That copy is not one this order is asking about any more.");
+    throw new VisitorError("That copy is not one this order is asking about any more.");
   }
 
   await swapSaleLineSet(access.ownerId, lineId, offerSetId, { byBuyer: true });
@@ -688,7 +689,7 @@ export async function saveBuyerSetChoice(
  */
 export async function confirmBuyerChoice(access: SaleShareAccess): Promise<{ confirmedAt: string }> {
   if (!isSaleChoiceOpen(access.status, access.choiceLocked, access.expired)) {
-    throw new Error(
+    throw new VisitorError(
       describeSaleChoiceClosed(
         access.status,
         "en",
@@ -704,7 +705,7 @@ export async function confirmBuyerChoice(access: SaleShareAccess): Promise<{ con
     data: { choiceLockedAt: now, choiceConfirmedAt: now },
   });
   if (written.count === 0) {
-    throw new Error(describeSaleChoiceClosed(access.status, "en", true, access.expired));
+    throw new VisitorError(describeSaleChoiceClosed(access.status, "en", true, access.expired));
   }
   return { confirmedAt: now.toISOString() };
 }

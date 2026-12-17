@@ -92,6 +92,7 @@ export const MODULES: readonly ModuleDefinition[] = [
       "app-url",
       "background-run",
       "bounded-body",
+      "visitor-error",
       "decimal-input",
       "description-format",
       "fold-for-search",

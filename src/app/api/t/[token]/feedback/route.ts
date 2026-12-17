@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { VISITOR_FALLBACK_MESSAGE, visitorMessage } from "@/lib/visitor-error";
 import { clientAddress, rateLimit } from "@/lib/rate-limit";
 import { verifyTradeShareToken } from "@/lib/trade-share";
 import { savePartnerTradeFeedback } from "@/lib/trade-feedback";
@@ -70,9 +71,10 @@ export async function POST(
   } catch (error) {
     // Stated rather than swallowed: the reasons this refuses are all things the partner can act on —
     // the exchange has finished, the note is too long, the line is not on this list.
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "That could not be saved." },
-      { status: 400 }
-    );
+    // Only a sentence written for the visitor is shown as it is (#3343); anything else could carry a
+    // database's or the runtime's own wording, so it is logged and answered with a fixed sentence.
+    const message = visitorMessage(error);
+    if (message === null) console.error("[trade-share feedback] could not save", error);
+    return NextResponse.json({ error: message ?? VISITOR_FALLBACK_MESSAGE }, { status: message === null ? 500 : 400 });
   }
 }

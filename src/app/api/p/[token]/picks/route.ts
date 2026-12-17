@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { VISITOR_FALLBACK_MESSAGE, visitorMessage } from "@/lib/visitor-error";
 import { clientAddress, rateLimit } from "@/lib/rate-limit";
 import { saveProposalBuyerPick, verifyProposalShareToken } from "@/lib/proposal-handout";
 
@@ -44,9 +45,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json(await saveProposalBuyerPick(access, lotNo, picked));
   } catch (error) {
     // Stated: every refusal is something the buyer can read — the offer closed, the lot gone.
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "That could not be saved." },
-      { status: 400 }
-    );
+    // Only a sentence written for the visitor is shown as it is (#3343); anything else could carry a
+    // database's or the runtime's own wording, so it is logged and answered with a fixed sentence.
+    const message = visitorMessage(error);
+    if (message === null) console.error("[proposal-share picks] could not save", error);
+    return NextResponse.json({ error: message ?? VISITOR_FALLBACK_MESSAGE }, { status: message === null ? 500 : 400 });
   }
 }
