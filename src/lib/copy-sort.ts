@@ -1,4 +1,4 @@
-import type { ItemListItem } from "./items";
+import type { ItemListItem } from "./holdings/copy-list";
 
 // Copy-list sorting shared by the purchase-order lot view (#157), the sale-lot composition
 // view (#164), and the server-side lot-intake pagination (#172) so every path orders copies

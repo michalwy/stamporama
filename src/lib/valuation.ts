@@ -29,7 +29,7 @@ import type {
 } from "./piece-valuation";
 
 // Pure copy-valuation domain logic (ADR-0007 §7). No Prisma / server-only, so it is
-// unit-testable in isolation; the server assembles the inputs in `items.ts`.
+// unit-testable in isolation; the server assembles the inputs in `holdings/value-summaries.ts`.
 //
 // A physical copy (`Item`) is valued from the catalog at the copy's own condition,
 // certificate status **and physical format** (#343), using the stamp's area primary catalog name

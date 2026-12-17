@@ -10,7 +10,7 @@ import {
   DialogError,
 } from "@/app/dialog-shell";
 import { useOfferCopies } from "../use-offers-query";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import { formatBytes } from "@/lib/format-bytes";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { Icon } from "@/app/icons";

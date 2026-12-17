@@ -16,7 +16,7 @@ import { createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import { commitCut, uploadSheet } from "../../src/lib/scan-sheets";
 import type { Box } from "../../src/lib/scan-boxes";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { saveAiApiKey } from "../../src/lib/ai-suggestions/settings";
 import { pollAiBatches } from "../../src/lib/ai-suggestions/batches";
 import {

@@ -67,13 +67,9 @@ import {
 } from "./sale-profit";
 import { dateRangeBounds, type DateRange } from "./profit-and-loss-rules";
 import { sortSetItems } from "./offer-set-order";
-import {
-  allocateEntityNumber,
-  buildItemFilterWhere,
-  listItemsPaginated,
-  valuateItemsByIds,
-  type ItemListItem,
-} from "./items";
+import { allocateEntityNumber } from "./holdings/copies";
+import { buildItemFilterWhere, listItemsPaginated, type ItemListItem } from "./holdings/copy-list";
+import { valuateItemsByIds } from "./item-valuation";
 import { attributeLineToPurchase } from "./purchase-return";
 import { IN_HAND_DELIVERY_STATES } from "./delivery-state";
 import { NOT_TRADED_AWAY } from "./trade-exit";

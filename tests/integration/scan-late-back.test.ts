@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
-import { deleteItem } from "../../src/lib/items";
+import { deleteItem } from "../../src/lib/holdings/copies";
 import { createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import {

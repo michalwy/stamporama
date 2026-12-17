@@ -6,7 +6,7 @@ import {
   extractObservationDatapoints,
   type MarketLotInput,
 } from "./market-value";
-import { valuateItemRows, type ValuationRow } from "./items";
+import { valuateItemRows, type ValuationRow } from "./item-valuation";
 import { buildEffectivePrimaryCatalogMap, getCollectionBaseCurrency } from "./pricing";
 import {
   groupTrendLabel,
@@ -52,7 +52,7 @@ import { cachedRealizationRatios } from "./realization-ratio-cache";
 // is to price a stamp that has no evidence of its own. So the query is the collection's closed
 // lots, once, and the resolver it returns answers a whole page of lines off that one load.
 //
-// Catalogue values come from `valuateItemRows` (`items.ts`) exactly as `market-values.ts` takes
+// Catalogue values come from `valuateItemRows` (`item-valuation.ts`) exactly as `market-values.ts` takes
 // them: the area's primary catalogue at its latest edition, format factors per ADR-0020, the
 // unknown-variant rollup per #238, in the collection's base currency. The market side of the ratio
 // is in the base currency too, so the ratio is unitless and applies to a catalogue value in any

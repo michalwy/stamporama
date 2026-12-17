@@ -1,6 +1,6 @@
 "use client";
 
-import type { ItemVariantHistoryData } from "@/lib/items";
+import type { ItemVariantHistoryData } from "@/lib/holdings/copies";
 
 const MUTED: React.CSSProperties = {
   fontSize: "0.8125rem",

@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer, addOfferSet, addOfferSetsPerCopy, getOfferDetail } from "../../src/lib/offers";
 
 // `{areaSymbol}` end to end (#1740): the symbol stored on an area reaches an offer's generated title

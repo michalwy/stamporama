@@ -2,7 +2,7 @@
 //
 // **Pure, and structurally typed on purpose** (`agent-api.md`, *The module layout is the Prisma-free
 // split*). Everything here is a function of plain rows and returns plain objects — no Prisma, no
-// `server-only`, and deliberately no `import type` from `items.ts` or `stamps.ts` either. The
+// `server-only`, and deliberately no `import type` from `holdings/copy-list.ts` or `stamps.ts` either. The
 // precedent is `src/lib/issue-stamp-match.ts`, which states structural types *"so it unit-tests
 // without Prisma"*: the read models on the other side of that line carry sixty fields apiece, and a
 // projection that named them would be unreadable as a statement of what an agent is actually told.

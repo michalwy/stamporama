@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
-import { updateItem, type ItemUpdateInput } from "./items";
+import { updateItem, type ItemUpdateInput } from "./holdings/copies";
 import { applyItemTagChanges } from "./tags";
 import { nextApiReview } from "./auction-review";
 import { LIVE_OFFER_STATES } from "./offer-rules";

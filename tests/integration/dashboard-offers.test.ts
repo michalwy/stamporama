@@ -4,7 +4,7 @@ import { prisma } from "../../src/lib/db";
 import { getActionItems } from "../../src/lib/action-items";
 import { getDashboardSection } from "../../src/lib/dashboard";
 import type { DashboardGroup } from "../../src/lib/dashboard-rules";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   countOffers,

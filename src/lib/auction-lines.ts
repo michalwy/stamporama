@@ -12,7 +12,7 @@ import {
   type LotLineValue,
 } from "./auction-lot";
 import { getOrFetchRate } from "./exchange-rates";
-import { valuateItemRows, type ValuationRow } from "./items";
+import { valuateItemRows, type ValuationRow } from "./item-valuation";
 import type { PhotoSummary } from "./photos";
 import { getCollectionBaseCurrency } from "./pricing";
 import { readCollectionAreas } from "./areas";
@@ -46,7 +46,7 @@ import {
 //   - Quantity multiplies and nothing else does. A multiple is never decomposed (ADR-0020), so two
 //     blocks of four are two blocks' worth of the block's price.
 //
-// All three come free from `valuateItemRows` (`items.ts`), which values a copy by the same rules: a
+// All three come free from `valuateItemRows` (`item-valuation.ts`), which values a copy by the same rules: a
 // line is that shape at a null certificate. It is **batched over every line of every lot** the
 // caller is drawing, so the format-factor table and the area tree are loaded once rather than per
 // row — the same reason `makeFormatFactorLookup` exists at all.

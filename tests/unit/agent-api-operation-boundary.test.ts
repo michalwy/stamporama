@@ -607,11 +607,11 @@ describe("the agent API's operation modules (#2612)", () => {
  * editor's `bulkUpdateLotItems` is already on the purchase map above.
  */
 const COPY_WRITERS = new Map<string, { module: string; why: string }>([
-  ["updateItem", { module: "items", why: "is the copy form's whole write, with no review marker of its own" }],
-  ["createItem", { module: "items", why: "creates a copy" }],
-  ["deleteItem", { module: "items", why: "deletes a copy" }],
-  ["disposeItem", { module: "items", why: "writes a copy off" }],
-  ["restoreItem", { module: "items", why: "restores a written-off copy" }],
+  ["updateItem", { module: "holdings/copies", why: "is the copy form's whole write, with no review marker of its own" }],
+  ["createItem", { module: "holdings/copies", why: "creates a copy" }],
+  ["deleteItem", { module: "holdings/copies", why: "deletes a copy" }],
+  ["disposeItem", { module: "holdings/copies", why: "writes a copy off" }],
+  ["restoreItem", { module: "holdings/copies", why: "restores a written-off copy" }],
   ["setItemTagEntries", { module: "tags", why: "replaces a copy's tags, and creates tags from names" }],
   ["setItemTags", { module: "tags", why: "replaces a copy's tags" }],
   ["applyItemTagChanges", { module: "tags", why: "changes copies' tags with no review marker" }],

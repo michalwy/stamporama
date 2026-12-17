@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
-import { listItemsPaginated, type ItemListItem } from "./items";
+import { listItemsPaginated, type ItemListItem } from "./holdings/copy-list";
 import { OPEN_OFFER_STATES } from "./offer-rules";
 import { LISTABLE_DELIVERY_STATES } from "./delivery-state";
 import { NOT_TRADED_AWAY } from "./trade-exit";

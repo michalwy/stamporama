@@ -1,7 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { countItemsByCondition, createItem, listItemsPaginated, updateItem } from "../../src/lib/items";
+import { countItemsByCondition, listItemsPaginated } from "../../src/lib/holdings/copy-list";
+import { createItem, updateItem } from "../../src/lib/holdings/copies";
 import { setItemStamps } from "../../src/lib/item-stamps";
 import { ConditionRequiredError } from "../../src/lib/item-condition";
 import { updateStampFormat } from "../../src/lib/stamp-formats";

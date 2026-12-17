@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { getDashboardSection } from "../../src/lib/dashboard";
 import { getActionItems } from "../../src/lib/action-items";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
 import {
   createSale,

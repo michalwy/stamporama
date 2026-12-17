@@ -6,7 +6,7 @@ import type { BaseCurrency } from "./currencies";
 import { isHeld } from "./disposal";
 import { getOrFetchRates } from "./exchange-rates";
 import type { PostListLotFigures } from "./facebook-post-list-figures";
-import { getHoldingsValuationByGroup } from "./items";
+import { getHoldingsValuationByGroup } from "./holdings/value-summaries";
 import { holdingsCostParts, notHeldCounts, offerSetCost } from "./offer-cost";
 import { offerPriceFigures } from "./offer-price-table";
 import { isAuctionListing, normalizeListingType } from "./offer-rules";

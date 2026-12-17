@@ -1,11 +1,9 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import {
-  createItem,
-  listItemDuplicateGroups,
-  listItemsPaginated,
-} from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { listItemDuplicateGroups } from "../../src/lib/holdings/copy-list-groups";
+import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
 import { createOffer } from "../../src/lib/offers";
 
 // Duplicate grouping on the Copies list (#372). What is worth pinning down is the *key*: the fixed

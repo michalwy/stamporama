@@ -7,7 +7,7 @@ import {
   DialogActions,
   LabelWithError,
 } from "@/app/dialog-shell";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import {
   DISPOSAL_REASONS,
   DISPOSAL_REASON_META,

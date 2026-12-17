@@ -3,14 +3,16 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import {
   countItems,
-  createItem,
-  getHoldingsValuation,
+  listItemsPaginated,
+  type ItemListFiltersPaginated,
+} from "../../src/lib/holdings/copy-list";
+import { createItem } from "../../src/lib/holdings/copies";
+import { getHoldingsValuation } from "../../src/lib/holdings/value-summaries";
+import {
   listIssueGroupCompleteness,
   listItemDuplicateGroups,
   listItemLocationGroups,
-  listItemsPaginated,
-  type ItemListFiltersPaginated,
-} from "../../src/lib/items";
+} from "../../src/lib/holdings/copy-list-groups";
 import { setItemStamps } from "../../src/lib/item-stamps";
 import type { CopyGroupAxes } from "../../src/lib/copy-groups";
 import type { HeldFilter } from "../../src/lib/held-filter";

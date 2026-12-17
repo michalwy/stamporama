@@ -1,7 +1,9 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem, listItemIssueGroups, listItemsPaginated } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { listItemIssueGroups } from "../../src/lib/holdings/copy-list-groups";
+import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
 import { NO_ISSUE } from "../../src/lib/issue-groups";
 
 // Grouping the Copies list by issue (#424). What is worth pinning down here is what the pure half

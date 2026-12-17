@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listIssueGroupCompleteness } from "@/lib/items";
+import { listIssueGroupCompleteness } from "@/lib/holdings/copy-list-groups";
 import { readItemFilters } from "../../item-filters";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { stageUpload, applyPhotoChangeSet } from "../../src/lib/photos";
 import { createOffer, listPreparingOffers, patchOffer, setOfferState } from "../../src/lib/offers";
 import { createFacebookGroup } from "../../src/lib/facebook-groups";

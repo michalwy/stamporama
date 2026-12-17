@@ -4,7 +4,8 @@ import { prisma } from "../../src/lib/db";
 import { createCollectingGoal, setCollectingGoalPaused } from "../../src/lib/collecting-goals";
 import { listStampYearFacets } from "../../src/lib/stamps";
 import { listIssueYearFacets } from "../../src/lib/issues";
-import { createItem, listItemYearFacets } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { listItemYearFacets } from "../../src/lib/holdings/copy-list";
 
 // The year facets' goal figures (#3169): of each year's rows, how many lie inside a speaking goal's
 // scope — the same rule as `stampInScope` (lines over area subtrees, the list's year semantics, an

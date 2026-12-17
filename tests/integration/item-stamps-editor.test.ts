@@ -1,7 +1,12 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem, getItemStamps, getItemVariantHistory, updateItem } from "../../src/lib/items";
+import {
+  createItem,
+  getItemStamps,
+  getItemVariantHistory,
+  updateItem,
+} from "../../src/lib/holdings/copies";
 import { listItemStamps } from "../../src/lib/item-stamps";
 
 // **Editing the stamps a copy carries** (#746, ADR-0044) — the path the copy dialog takes: one save

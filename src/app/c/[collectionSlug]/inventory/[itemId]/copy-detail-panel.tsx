@@ -6,7 +6,7 @@ import { CopyApiReviewChip } from "@/app/c/[collectionSlug]/shared/copy-api-revi
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { ItemSaleRecord } from "@/lib/sales";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";

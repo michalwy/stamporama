@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
-import { getHoldingsValuationByAreaSubtree } from "./items";
+import { getHoldingsValuationByAreaSubtree } from "./holdings/value-summaries";
 import { offersSummary } from "./offers";
 import { auctionLotExposure } from "./auctions";
 import { readSnapshot as readRateSnapshot } from "./exchange-rates";

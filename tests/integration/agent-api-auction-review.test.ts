@@ -5,7 +5,7 @@ import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { createCollectingGoal } from "../../src/lib/collecting-goals";
 import { createConditionPreset } from "../../src/lib/condition-presets";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { quickSetCatalogPrices } from "../../src/lib/stamps";
 import { forgetRealizationRatios } from "../../src/lib/realization-ratio-cache";
 import { ALLEGRO_PLATFORM_MODULE, PHILASEARCH_PLATFORM_MODULE } from "../../src/lib/platform-modules";

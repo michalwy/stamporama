@@ -1,4 +1,4 @@
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import { conditioned } from "@/lib/piece-condition";
 import type { TradeReceiveLineData } from "@/lib/trade-lines";
 import type { QuickPriceSubject } from "@/app/c/[collectionSlug]/shared/quick-price-dialog";

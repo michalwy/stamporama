@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
-import { createItem, updateItem } from "../../src/lib/items";
+import { createItem, updateItem } from "../../src/lib/holdings/copies";
 import {
   applyPhotoChangeSet,
   applyPhotoPromotions,

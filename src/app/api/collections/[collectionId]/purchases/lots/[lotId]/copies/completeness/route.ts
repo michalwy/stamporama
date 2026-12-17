@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { getIntakeIssueIds } from "@/lib/items";
+import { getIntakeIssueIds } from "@/lib/intake/intake-copies";
 import { getLotSetCompleteness } from "@/lib/lot-set-completeness";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 

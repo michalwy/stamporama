@@ -35,7 +35,7 @@ import type { PriceBasis } from "./price-observation";
 // database — find the lots, resolve the catalogue values the split and the ratio are built on, and
 // name the condition, certificate and format a key is made of.
 //
-// **Catalogue values are reused, never re-derived.** They come from `valuateItemRows` (`items.ts`),
+// **Catalogue values are reused, never re-derived.** They come from `valuateItemRows` (`item-valuation.ts`),
 // which is what values a copy: the area's primary catalogue at its latest edition, format factors
 // per ADR-0020, the unknown-variant rollup per #238, all in the collection's base currency. An
 // auction line is that shape already — `auction-lines.ts` values a lot's composition the same way —

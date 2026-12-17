@@ -86,7 +86,7 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
     same translation the panel's filter memo makes; the route hands the list routes' own
     `readItemFilters` to `getCollectionStructure` (`collection-structure.ts`), since `src/lib` does not
     import from `src/app`.
-  - **One scan, counted in memory** (`listItemStructureFacts`, `items.ts`, through `buildItemWhere`),
+  - **One scan, counted in memory** (`listItemStructureFacts`, `holdings/value-summaries.ts`, through `buildItemWhere`),
     the facets' reason: area, year and subtype live on the stamp and tags on a join table, and a copy
     counts in several segments of the overlapping dimensions. The arithmetic is pure in
     `collection-structure-rules.ts`: `structureSegments` builds each dimension's segments, each with a

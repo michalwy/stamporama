@@ -1,7 +1,12 @@
 import "server-only";
 import { prisma } from "./db";
 import { candidateIdsOf } from "./candidate-set-rules";
-import { buildItemFilterWhere, listItemsPaginated, type ItemListFiltersPaginated, type ItemListItem } from "./items";
+import {
+  buildItemFilterWhere,
+  listItemsPaginated,
+  type ItemListFiltersPaginated,
+  type ItemListItem,
+} from "./holdings/copy-list";
 import { listableOnPlatformFilters, orderedPoolChecklists } from "./lot-builder";
 import { loadVariantChains } from "./checklist-variant-rollup";
 import { makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";

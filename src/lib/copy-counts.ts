@@ -10,7 +10,7 @@ import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
 import { mergeCopyLines, type StampCopyLine } from "./copy-breakdown";
 
 // How many copies of a stamp you hold (#348), for the badge the catalog screens show beside a
-// stamp — the Issues list stamp tree and the flat Stamps list. Kept out of `items.ts` because
+// stamp — the Issues list stamp tree and the flat Stamps list. Kept out of `holdings/copy-list.ts` because
 // both readers (`issues.ts`, `stamps.ts`) only want the counts, not the copy read model.
 
 /** Copies held of one stamp. `total` is the whole; the disposition figures are **markers**, not

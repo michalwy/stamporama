@@ -1,6 +1,6 @@
 import { inCollectionForDelivery } from "@/lib/delivery-state";
 import type { IntakeGroupAxis, IntakeGroupNode } from "@/lib/intake-groups";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { IntakeWriteTouched, LotCopyRowFields } from "@/lib/lots";
 import type {
   IntakeFilterParams,

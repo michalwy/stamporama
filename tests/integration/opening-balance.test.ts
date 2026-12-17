@@ -16,7 +16,7 @@ import {
   setPurchaseStatus,
   updatePurchase,
 } from "../../src/lib/purchases";
-import { getLotIntakePage } from "../../src/lib/items";
+import { getLotIntakePage } from "../../src/lib/intake/intake-copies";
 import { resolveCostBasis } from "../../src/lib/cost-basis";
 
 // The opening balance (#1323, ADR-0054): a purchase-order type that brings copies in without buying

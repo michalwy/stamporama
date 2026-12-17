@@ -1,7 +1,7 @@
 "use client";
 
 import { DialogShell, DialogBody, DialogSecondaryButton } from "@/app/dialog-shell";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import { useItemVariantHistory } from "./use-inventory-query";
 import { VariantHistoryList } from "./variant-history-list";
 

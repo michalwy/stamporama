@@ -16,7 +16,8 @@ import {
   getGoalScopeCounters,
   readGoal,
 } from "../../src/lib/collecting-goal-reads";
-import { createItem, filterItemIds } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { filterItemIds } from "../../src/lib/holdings/copy-list";
 import { countStamps } from "../../src/lib/stamps";
 import { deleteStampFormat, FormatInUseError } from "../../src/lib/stamp-formats";
 

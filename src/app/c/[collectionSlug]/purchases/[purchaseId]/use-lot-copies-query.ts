@@ -8,13 +8,13 @@ import {
 } from "@tanstack/react-query";
 import type {
   CopyDispositionFilter,
-  ItemListItem,
   LotCopySort,
   LotCopyFilter,
   LotIntakeSummary,
   LotStateFilter,
   PurchaseIntakeSummary,
-} from "@/lib/items";
+} from "@/lib/intake/intake-copies";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { SetCompletenessByIssue } from "@/lib/lot-set-completeness";
 import type { PurchaseReturn } from "@/lib/purchase-return";
 import type { CopyContainer } from "@/lib/lot-selection";

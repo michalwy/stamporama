@@ -7,7 +7,7 @@
 // a template that wants a padded number asks for it with `:N` (#2097, `template-amount.ts`).
 //
 // Pure (no React / Prisma): the list rows, the copy dialog and the search parsing all format and
-// parse it identically. Allocation lives in `items.ts`, which needs the database.
+// parse it identically. Allocation lives in `holdings/copies.ts`, which needs the database.
 
 /** The `#` the app's own surfaces prefix the number with, so a bare integer on a busy row reads as
  * an identifier rather than a count or a price. Templates do **not** get it: a template is literal

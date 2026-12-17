@@ -18,7 +18,7 @@ import {
 } from "@/app/dialog-shell";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { AttachableCopiesPage, AttachableCopy } from "@/lib/lots";
 import {
   ATTACH_DISPOSITIONS,

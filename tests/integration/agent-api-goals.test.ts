@@ -6,7 +6,7 @@ import { createAssistantToken } from "../../src/lib/api-tokens";
 import { createCollectingGoal, setItemKeepThisOne } from "../../src/lib/collecting-goals";
 import { getGoalBoard } from "../../src/lib/collecting-goal-reads";
 import { createConditionPreset } from "../../src/lib/condition-presets";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { quickSetCatalogPrices } from "../../src/lib/stamps";
 import { isApiError } from "../../src/lib/agent-api/errors";
 import { buildToolList } from "../../src/lib/agent-api/mcp";

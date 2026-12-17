@@ -8,7 +8,7 @@ process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 import { prisma } from "../../src/lib/db";
 import { saveAiApiKey } from "../../src/lib/ai-suggestions/settings";
 import { acceptCertificateRead, readCertificate } from "../../src/lib/ai-suggestions/certificate-read";
-import { createItem, getCopyCertificate, updateItem } from "../../src/lib/items";
+import { createItem, getCopyCertificate, updateItem } from "../../src/lib/holdings/copies";
 
 // **Read certificate** (#3270; ADR-0089 §14): a photo is sent as one image with a schema-forced
 // answer, a PDF as a document with citations and a five-line answer; either comes back as a proposal

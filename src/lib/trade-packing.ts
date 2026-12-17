@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
-import { listItemsPaginated } from "./items";
+import { listItemsPaginated } from "./holdings/copy-list";
 import { packedFromPlaces } from "./location-moves";
 import type { PackingCopy, PackingLine } from "./packing-list";
 import { readTradeBalance } from "./trade-valuation";

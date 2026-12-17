@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import { InventoryItemRow } from "@/app/c/[collectionSlug]/inventory/inventory-item-row";
 import { useCollectionLocations } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";

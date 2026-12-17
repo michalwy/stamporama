@@ -20,7 +20,7 @@ import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vend
 import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { formatAmountInput } from "@/lib/decimal-input";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { Conditioned } from "@/lib/piece-condition";
 import type { BulkQuickPriceCatalog, BulkQuickPriceRow } from "@/lib/stamps";
 

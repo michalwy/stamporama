@@ -2,10 +2,8 @@
 
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
-import type {
-  IssueGroupChecklistCompleteness,
-  IssueGroupRow as IssueGroupRowData,
-} from "@/lib/items";
+import type { IssueGroupChecklistCompleteness } from "@/lib/holdings/copy-list";
+import type { IssueGroupRow as IssueGroupRowData } from "@/lib/holdings/copy-list-groups";
 import { NO_ISSUE } from "@/lib/issue-groups";
 import { hasCompletenessChips } from "@/lib/completeness-filter";
 import { Icon } from "@/app/icons";

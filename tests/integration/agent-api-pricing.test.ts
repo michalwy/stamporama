@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { addOfferSet, createOffer, listOffersPaginated } from "../../src/lib/offers";
 import { setColnectConditionMapping } from "../../src/lib/colnect";

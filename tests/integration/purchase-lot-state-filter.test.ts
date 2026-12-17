@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { closeLot, createLot, intakeStamps } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
-import { getPurchaseIntakePage, getPurchaseIntakeSummary } from "../../src/lib/items";
+import {
+  getPurchaseIntakePage,
+  getPurchaseIntakeSummary,
+} from "../../src/lib/intake/intake-copies";
 
 // A purchase order's copies narrowed to open or to closed lots (#1394), through the two order-level
 // reads the flat and grouped views page and head their lists with. What is pinned: the paged read

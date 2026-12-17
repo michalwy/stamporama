@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "../../db";
 import { areaSubtreeIds } from "../../areas";
-import { countItems, listItemsPaginated } from "../../items";
+import { countItems, listItemsPaginated } from "../../holdings/copy-list";
 import { copyMarketMedian, marketStampIdsOf } from "../../market-value";
 import { readMarketMedians } from "../../market-values";
 import { reduceForFaults } from "../../valuation";
@@ -94,7 +94,7 @@ import type { Operation, OperationContext, ParameterSpec, ParsedParams } from ".
 // **Nothing here computes a figure or decides a rule.** Every refusal below is a domain guard's,
 // every price rule is `offers.ts`'s, and every text is the template engine's. `agent-api.md` states
 // it as *if you find yourself writing domain logic in an operation, stop*, and the two things this
-// file did add — `countOffers` and the catalog-value band — went into `offers.ts` and `items.ts`
+// file did add — `countOffers` and the catalog-value band — went into `offers.ts` and `holdings/copy-list.ts`
 // beside the reads they belong with.
 
 // ── Refusals ─────────────────────────────────────────────────────────────────

@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import {
   countItems,
-  createItem,
-  listIssueGroupCompleteness,
-  listItemIssueGroups,
   listItemsPaginated,
   listItemYearFacets,
   type ItemListFiltersPaginated,
-} from "../../src/lib/items";
+} from "../../src/lib/holdings/copy-list";
+import { createItem } from "../../src/lib/holdings/copies";
+import {
+  listIssueGroupCompleteness,
+  listItemIssueGroups,
+} from "../../src/lib/holdings/copy-list-groups";
 import { issueMatchesCompleteness, type CompletenessFilter } from "../../src/lib/completeness-filter";
 
 // The Copies list's *Complete* filter (#1884): the issue group header's chips (#594/#1859) as a

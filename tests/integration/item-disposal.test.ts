@@ -1,13 +1,9 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import {
-  createItem,
-  disposeItem,
-  restoreItem,
-  listItemsPaginated,
-  getHoldingsValuation,
-} from "../../src/lib/items";
+import { createItem, disposeItem, restoreItem } from "../../src/lib/holdings/copies";
+import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
+import { getHoldingsValuation } from "../../src/lib/holdings/value-summaries";
 import { countCopiesByStamp } from "../../src/lib/copy-counts";
 
 // The disposal axis (#394) and what it takes out of the books (#396). See the ADR-0009 addendum:

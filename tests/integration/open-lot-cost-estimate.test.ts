@@ -3,13 +3,9 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { closeLot, createLot, getPurchaseDetail, intakeStamps } from "../../src/lib/lots";
 import { createPurchase, getLotReturn, getPurchaseReturn } from "../../src/lib/purchases";
-import {
-  getHoldingsValuation,
-  getItemListItem,
-  getLotIntakeSummary,
-  getPurchaseIntakeSummary,
-  listItemsPaginated,
-} from "../../src/lib/items";
+import { getHoldingsValuation } from "../../src/lib/holdings/value-summaries";
+import { getItemListItem, listItemsPaginated } from "../../src/lib/holdings/copy-list";
+import { getLotIntakeSummary, getPurchaseIntakeSummary } from "../../src/lib/intake/intake-copies";
 import { getStampPurchaseCosts } from "../../src/lib/purchase-costs";
 import { estimateCopyCost } from "../../src/lib/purchase-allocation";
 import { addOfferSet, createOffer, getOfferDetail } from "../../src/lib/offers";

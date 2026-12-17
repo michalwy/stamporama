@@ -5,7 +5,7 @@ import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { createCollectingGoal, listCollectingGoals } from "../../src/lib/collecting-goals";
 import { getGoalBoard } from "../../src/lib/collecting-goal-reads";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { quickSetCatalogPrices } from "../../src/lib/stamps";
 import { isApiError } from "../../src/lib/agent-api/errors";
 import { readCollectionVocabulary } from "../../src/lib/agent-api/operations/vocabulary";

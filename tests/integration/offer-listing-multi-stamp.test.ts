@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem, updateItem } from "../../src/lib/items";
+import { createItem, updateItem } from "../../src/lib/holdings/copies";
 import { setItemStamps } from "../../src/lib/item-stamps";
 import { createOffer, getOfferDetail, regenerateOfferText } from "../../src/lib/offers";
 

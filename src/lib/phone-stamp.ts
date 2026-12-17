@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "./db";
 import { getStampListItem, getStampPriceDetails, type StampListItem } from "./stamps";
-import { listItemsPaginated, type ItemListItem } from "./items";
+import { listItemsPaginated, type ItemListItem } from "./holdings/copy-list";
 import { getLocations } from "./locations";
 import { getStampConditions } from "./conditions";
 import { getCertificateStatuses } from "./certificate-statuses";

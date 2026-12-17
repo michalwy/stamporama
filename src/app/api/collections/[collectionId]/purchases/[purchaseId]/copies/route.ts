@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import {
-  getPurchaseIntakePage,
-  type LotCopySort,
-} from "@/lib/items";
+import { getPurchaseIntakePage, type LotCopySort } from "@/lib/intake/intake-copies";
 import {
   parseDispositionFilter,
   parseLotCopyFilter,

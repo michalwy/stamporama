@@ -13,11 +13,8 @@ import {
 } from "@/app/dialog-shell";
 import { Icon } from "@/app/icons";
 import type { CollectionAreaData } from "@/lib/areas";
-import type {
-  CopyDispositionFilter,
-  ItemListItem,
-  LotStateFilter,
-} from "@/lib/items";
+import type { CopyDispositionFilter, LotStateFilter } from "@/lib/intake/intake-copies";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { LocationData } from "@/lib/locations";
 import {
   LocationTreeSelect,

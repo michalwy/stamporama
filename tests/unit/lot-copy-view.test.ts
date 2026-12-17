@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { ItemListItem } from "../../src/lib/items";
+import type { ItemListItem } from "../../src/lib/holdings/copy-list";
 import type { CollectionAreaData, AreaCatalogEntry } from "../../src/lib/areas";
 import { sortCopies } from "../../src/lib/copy-sort";
 import {

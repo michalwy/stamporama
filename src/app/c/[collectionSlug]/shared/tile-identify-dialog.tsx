@@ -49,7 +49,7 @@ import {
 import type { CollectionAreaData } from "@/lib/areas";
 import { catalogChipLabels, type CatalogChipLabel } from "@/lib/area-vendor";
 import { formatItemNo } from "@/lib/item-number";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { ScanTileData } from "@/lib/scan-sheets";
 import type { TileSideView } from "@/lib/scan-tile-view";
 import {

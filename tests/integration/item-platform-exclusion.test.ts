@@ -1,12 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import {
-  createItem,
-  listItemsPaginated,
-  setItemPlatformExclusion,
-  updateItem,
-} from "../../src/lib/items";
+import { createItem, setItemPlatformExclusion, updateItem } from "../../src/lib/holdings/copies";
+import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
 
 // #506 — a copy the collector has decided never to list on one platform.
 //

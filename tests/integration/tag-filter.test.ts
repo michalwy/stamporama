@@ -4,13 +4,13 @@ import { prisma } from "../../src/lib/db";
 import { createTag, listTags, setIssueTags, setItemTags, setStampTags } from "../../src/lib/tags";
 import { listIssuesPaginated, listIssueYearFacets } from "../../src/lib/issues";
 import { listStampsPaginated } from "../../src/lib/stamps";
+import { createItem } from "../../src/lib/holdings/copies";
+import { getHoldingsValuation } from "../../src/lib/holdings/value-summaries";
 import {
-  createItem,
-  getHoldingsValuation,
   listItemAreaFacets,
   listItemsPaginated,
   listItemYearFacets,
-} from "../../src/lib/items";
+} from "../../src/lib/holdings/copy-list";
 import { costBasisCopyCount } from "../../src/lib/valuation";
 import {
   readAreaFacetFilters,

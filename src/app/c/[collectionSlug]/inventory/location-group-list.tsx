@@ -2,7 +2,7 @@
 
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
-import type { LocationGroupRow as LocationGroupRowData } from "@/lib/items";
+import type { LocationGroupRow as LocationGroupRowData } from "@/lib/holdings/copy-list-groups";
 import type { LocationGroupBy } from "@/lib/location-groups";
 import { InfiniteScrollSentinel } from "@/app/c/[collectionSlug]/shared/infinite-scroll-sentinel";
 import { LocationGroupRow } from "./location-group-row";

@@ -1,7 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem, listItemsPaginated, listItemYearFacets } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { listItemsPaginated, listItemYearFacets } from "../../src/lib/holdings/copy-list";
 
 // The Copies list's subtype filter (#1002; ADR-0049 §7). Subtype is the one axis of the multi-value
 // filters that lives on the linked **stamp** rather than on the copy, and like format and certificate

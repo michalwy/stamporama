@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { getItemVariantHistory } from "@/lib/items";
+import { getItemVariantHistory } from "@/lib/holdings/copies";
 
 export async function GET(
   _request: Request,

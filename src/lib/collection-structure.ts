@@ -14,7 +14,8 @@ import {
   type StructureVocabulary,
 } from "./collection-structure-rules";
 import { copiesListQueryParams } from "./copies-list-url";
-import { listItemStructureFacts, type ItemListFiltersPaginated } from "./items";
+import { listItemStructureFacts } from "./holdings/value-summaries";
+import { type ItemListFiltersPaginated } from "./holdings/copy-list";
 import { getLocations } from "./locations";
 import { getStampFormats } from "./stamp-formats";
 import { getStampSubtypes } from "./subtypes";

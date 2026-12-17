@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
-import { getItemStamps, type ItemStampSummary } from "./items";
+import { getItemStamps, type ItemStampSummary } from "./holdings/copies";
 import {
   COPY_VALUATION_SELECT,
   copyValuationOf,

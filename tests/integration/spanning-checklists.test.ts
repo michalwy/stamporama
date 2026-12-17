@@ -9,7 +9,7 @@ import {
   reorderChecklists,
 } from "../../src/lib/checklists";
 import { getSpanningChecklistOverview } from "../../src/lib/spanning-checklists";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { createAlbum, addAlbumEntry } from "../../src/lib/albums";
 
 // Checklists that span issues (#1416).

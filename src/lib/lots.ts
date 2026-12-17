@@ -5,20 +5,22 @@ import { settleCopyConditionsTx } from "./item-condition";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
+import { allocateItemNumbers } from "./holdings/copies";
 import {
-  allocateItemNumbers,
   buildItemFilterWhere,
-  dispositionFilterWhere,
   getItemListItems,
   readItemListKeys,
+  type ItemListItem,
+} from "./holdings/copy-list";
+import {
+  dispositionFilterWhere,
   listUnpricedItemIds,
   lotCopyFilterWhere,
-  valuateItemsByIds,
   type CopyDispositionFilter,
-  type ItemListItem,
   type LotCopyFilter,
   type LotStateFilter,
-} from "./items";
+} from "./intake/intake-copies";
+import { valuateItemsByIds } from "./item-valuation";
 import { applyItemTagChanges, hasItemTagChanges } from "./tags";
 import { applyItemFaultChanges, hasItemFaultChanges } from "./faults";
 import { isFaultReduction, type ValueModifier } from "./valuation";
@@ -576,7 +578,7 @@ async function stampLineage(collectionId: string, stampIds: string[]): Promise<s
   return [...seen];
 }
 
-// The enriched per-copy rows for a lot come from `listLotCopies` (items.ts), which reuses
+// The enriched per-copy rows for a lot come from `listLotCopies` (`intake/intake-copies.ts`), which reuses
 // the same valuation pipeline as the Copies screen so lot rows render identically.
 
 // ---------------------------------------------------------------------------
@@ -2019,7 +2021,7 @@ function hasVariantChange(changes: LotBulkChanges): boolean {
 /** Every dictionary row a bulk change names has to belong to the collection being written (#723).
  * Unlike a location this is not about what the row *can* hold — the axes are plain lookups — but a
  * foreign id would file the copies against another collection's grade, which no read would ever
- * show back. Mirrors the copy form's own assertions (`items.ts`). */
+ * show back. Mirrors the copy form's own assertions (`holdings/copies.ts`). */
 async function assertVariantDictionaries(
   collectionId: string,
   changes: LotBulkChanges

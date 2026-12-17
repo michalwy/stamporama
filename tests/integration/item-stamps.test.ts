@@ -7,7 +7,7 @@ import {
   removeItemStamp,
   setItemStamps,
 } from "../../src/lib/item-stamps";
-import { createItem, resolveItemVariant, updateItem } from "../../src/lib/items";
+import { createItem, resolveItemVariant, updateItem } from "../../src/lib/holdings/copies";
 import { deleteStamp } from "../../src/lib/stamps";
 
 // The stamps a copy carries (#744, ADR-0044) — the schema, and the one module allowed to write it.

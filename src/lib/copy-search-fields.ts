@@ -4,7 +4,7 @@ import type { SearchField } from "./search-fields";
 // it could be narrowed, named as the collector knows them. `buildItemWhere` reads them; only the
 // Copies list sends them, so the agent API, the pickers and quick-jump keep searching every field.
 //
-// Pure, and apart from `items.ts`, so the client can name the fields without importing Prisma.
+// Pure, and apart from `holdings/copy-list.ts`, so the client can name the fields without importing Prisma.
 
 export const COPY_SEARCH_FIELDS = [
   { key: "stampName", label: "Stamp name" },

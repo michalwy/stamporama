@@ -1,7 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { countItems, createItem } from "../../src/lib/items";
+import { countItems } from "../../src/lib/holdings/copy-list";
+import { createItem } from "../../src/lib/holdings/copies";
 import { setItemStamps } from "../../src/lib/item-stamps";
 import { getOverviewHoldings } from "../../src/lib/overview";
 import { HOLDINGS_FIGURES, holdingsFigureParams } from "../../src/lib/overview-rules";

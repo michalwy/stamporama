@@ -7,7 +7,8 @@ import {
   getStampMarketValueByStamp,
   getChecklistMarketValue,
 } from "../../src/lib/market-values";
-import { createItem, getHoldingsValuation } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { getHoldingsValuation } from "../../src/lib/holdings/value-summaries";
 
 // Market valuation from recorded auction results (#456; ADR-0022 §7).
 //

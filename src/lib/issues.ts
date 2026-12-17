@@ -56,7 +56,7 @@ import {
   type StampCopyCountMaps,
   type StampCopyCounts,
 } from "./copy-counts";
-import { allocateEntityNumber } from "./items";
+import { allocateEntityNumber } from "./holdings/copies";
 import {
   assertIssueChecklist,
   ensureIssueChecklist,

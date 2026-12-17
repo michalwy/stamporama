@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "./db";
 import { intakeStamps } from "./lots";
-import { updateItem, type ItemUpdateInput } from "./items";
+import { updateItem, type ItemUpdateInput } from "./holdings/copies";
 import { hasPurchaseArrived } from "./purchase-status";
 import { CONFIRMED_API_REVIEW, nextApiReview } from "./auction-review";
 import type { CopyReviewField } from "./copy-review";

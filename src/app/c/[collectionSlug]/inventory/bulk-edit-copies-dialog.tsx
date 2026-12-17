@@ -12,7 +12,7 @@ import {
 } from "@/app/dialog-shell";
 import { LocationTreeSelect, buildLocationTree } from "@/app/location-tree-select";
 import type { LocationData } from "@/lib/locations";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { StampConditionData } from "@/lib/conditions";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
 import type { StampFormatData } from "@/lib/stamp-formats";

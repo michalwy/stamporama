@@ -9,7 +9,7 @@ import type {
   SaleLineSetChoice,
   FreeExtraCandidates,
 } from "@/lib/sales";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { SaleRecordStatus } from "@/lib/sale-status";
 import type { SaleSearchField } from "@/lib/sale-search-fields";
 import { SEARCH_FIELDS_PARAM } from "@/lib/search-fields";

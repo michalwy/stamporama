@@ -1,5 +1,5 @@
 import type { CollectionAreaData, AreaCatalogEntry } from "./areas";
-import type { ItemListItem } from "./items";
+import type { ItemListItem } from "./holdings/copy-list";
 import { primaryCatalogNumber } from "./copy-sort";
 import { formatCatalogNumber, type ResolvedCatalogPrefix } from "./catalog-number";
 

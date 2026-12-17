@@ -1,7 +1,8 @@
 import "server-only";
 import { prisma } from "../../db";
 import { areaSubtreeIds } from "../../areas";
-import { countItems, countItemsByCondition, getHoldingsValuation, listItemsPaginated } from "../../items";
+import { countItems, countItemsByCondition, listItemsPaginated } from "../../holdings/copy-list";
+import { getHoldingsValuation } from "../../holdings/value-summaries";
 import { conditionCounts, holding, valuationSummary } from "../collection-reads";
 import { notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
@@ -24,7 +25,7 @@ import { goalNamesOf, loadGoalSayings } from "./goals";
 // the copies a scope matches and `summarize_valuation` values the same scope; they resolve the same
 // parameters through the same code, and the domain functions behind them — `listItemsPaginated`,
 // `countItems`, `countItemsByCondition`, `getHoldingsValuation` — already narrow through one private
-// `buildItemWhere` in `items.ts` for exactly this reason: *a count that disagrees with the rows under
+// `buildItemWhere` in `holdings/copy-list.ts` for exactly this reason: *a count that disagrees with the rows under
 // it is worse than no count.* Resolving the scope twice, in two files, is how that guarantee would be
 // lost one refactor later.
 //
@@ -113,7 +114,7 @@ const SCOPE_PARAMETERS: readonly ParameterSpec[] = [
   issueFormatFilterParameter("copies whose stamp — or any stamp the copy carries — is"),
 ];
 
-/** The scope as `items.ts` takes it. */
+/** The scope as `holdings/copy-list.ts` takes it. */
 interface HoldingScope {
   readonly issueId?: string;
   readonly stampId?: string;
@@ -126,7 +127,7 @@ interface HoldingScope {
 }
 
 /**
- * Turn what the agent sent into what `items.ts` takes.
+ * Turn what the agent sent into what `holdings/copy-list.ts` takes.
  *
  * **A named scope that matches nothing is a refusal rather than an empty answer**, which is the one
  * judgement in this function. An agent handed `[]` cannot tell *you hold none of these* from *that id
@@ -203,7 +204,7 @@ async function resolveScope(
       parameter: "area",
     });
     // The area **plus every area nested under it**, which is what a collector means by "Poland":
-    // `areaIds` is documented as the resolved subtree and `items.ts` does not walk the tree itself.
+    // `areaIds` is documented as the resolved subtree and `holdings/copy-list.ts` does not walk the tree itself.
     // `areaSubtreeIds` keeps the root, exactly as the bulk-lot builder needs it to (#759).
     return { ...scope, areaIds: await areaSubtreeIds(context.collectionId, areaId) };
   }

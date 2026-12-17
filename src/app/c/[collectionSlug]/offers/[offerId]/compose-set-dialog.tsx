@@ -32,7 +32,7 @@ import {
 } from "@/app/c/[collectionSlug]/shared/translation-gaps";
 import { languageLabel, normalizeLanguage } from "@/lib/languages";
 import type { OfferTitlePreview } from "@/lib/offers";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import { useComposableCopies, useListedElsewhere, useOfferCollisions } from "../use-offers-query";
 import { ListedElsewherePickSummary, ListedElsewhereTwinChip } from "../listed-elsewhere-note";
 import { Icon } from "@/app/icons";

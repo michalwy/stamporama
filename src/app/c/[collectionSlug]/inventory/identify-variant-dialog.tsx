@@ -10,7 +10,7 @@ import {
   FORM_DIALOG_COLUMNS_WIDTH,
   LabelWithError,
 } from "@/app/dialog-shell";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import { buildTree, type TreeNode } from "@/app/tree-picker-utils";
 import { useIssueMembers, useItemVariantHistory } from "./use-inventory-query";
 import { VariantHistoryList } from "./variant-history-list";

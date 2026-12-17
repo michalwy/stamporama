@@ -2,7 +2,7 @@ import { describe, it, before, beforeEach, after } from "node:test";
 import { forgetRealizationRatios } from "@/lib/realization-ratio-cache";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer, addOfferSet, getOfferDetail } from "../../src/lib/offers";
 
 // What each set of an offer is worth and what it cost (#378). The aggregation itself is the holdings

@@ -39,7 +39,7 @@ import {
   setTradeCopyBlock,
 } from "../../src/lib/trade-candidates";
 import { NO_CANDIDATES } from "../../src/lib/trade-candidate-rules";
-import { createItem, disposeItem } from "../../src/lib/items";
+import { createItem, disposeItem } from "../../src/lib/holdings/copies";
 import { resolveQuickJump } from "../../src/lib/quick-jump-server";
 
 // The trade model and its lifecycle (#646; ADR-0039). What is checked here is what only a database

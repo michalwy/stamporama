@@ -38,12 +38,11 @@ import {
 } from "@/lib/intake-filter-params";
 import type {
   CopyDispositionFilter,
-  ItemListItem,
-  ItemScanOrigin,
   LotCopyFilter,
   LotCopySort,
   LotStateFilter,
-} from "@/lib/items";
+} from "@/lib/intake/intake-copies";
+import type { ItemListItem, ItemScanOrigin } from "@/lib/holdings/copy-list";
 import type { IssueHeader } from "@/lib/issues";
 import type {
   ChecklistSetCompleteness,

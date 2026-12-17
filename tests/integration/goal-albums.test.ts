@@ -16,7 +16,7 @@ import { createCollectingGoal, type CollectingGoalInput } from "../../src/lib/co
 import { getGoalBoard } from "../../src/lib/collecting-goal-reads";
 import { getGoalAlbums, getGoalAlbumSheets } from "../../src/lib/goal-albums";
 import { countIssues } from "../../src/lib/issues";
-import { filterItemIds } from "../../src/lib/items";
+import { filterItemIds } from "../../src/lib/holdings/copy-list";
 import { countStamps, listStampsPaginated } from "../../src/lib/stamps";
 
 // The goal page's Albums card (#3263): the albums made from a goal, what each is waiting for, and

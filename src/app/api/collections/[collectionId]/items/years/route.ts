@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { withCompletenessSwitch } from "@/lib/specialised-checklists-preference";
-import { listItemYearFacets } from "@/lib/items";
+import { listItemYearFacets } from "@/lib/holdings/copy-list";
 import { readYearFacetFilters } from "../item-filters";
 
 /** The year rail's counts (#142) — the list's own filters less the year, read through the list's

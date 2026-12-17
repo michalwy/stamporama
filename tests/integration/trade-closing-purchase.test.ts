@@ -1,7 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem, listItemsPaginated } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
 import { attachItemsToLot, closeLot, createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import { createTrade, setTradeStatus } from "../../src/lib/trades";

@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { addStampToIssue } from "../../src/lib/issues";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
 import { DELETE, POST } from "../../src/app/api/v1/[...path]/route";
 import { buildOpenApiDocument } from "../../src/lib/agent-api/openapi";

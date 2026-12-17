@@ -9,7 +9,7 @@ import {
 } from "./collecting-goal-reads";
 import type { GoalStandard } from "./collecting-goal-judging-rules";
 import { certifyReading, positionSuggestions, rankedBest } from "./collecting-goal-suggestion-rules";
-import { updateItem } from "./items";
+import { updateItem } from "./holdings/copies";
 import { getCollectionBaseCurrency } from "./pricing";
 import { REPLACING_DISPOSITION } from "./replacement-rules";
 import {

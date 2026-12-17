@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { ItemIssueRef, ItemListItem } from "@/lib/items";
+import type { ItemIssueRef, ItemListItem } from "@/lib/holdings/copy-list";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
 import { InfiniteScrollSentinel } from "@/app/c/[collectionSlug]/shared/infinite-scroll-sentinel";

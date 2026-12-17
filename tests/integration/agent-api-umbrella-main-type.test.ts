@@ -7,7 +7,7 @@ import { DELETE, GET, PATCH, POST } from "../../src/app/api/v1/[...path]/route";
 import type { AgentPriceWrite } from "../../src/lib/agent-api/catalog-prices";
 import type { AgentCatalogPriceRow } from "../../src/lib/agent-api/operations/catalog-prices";
 import type { AgentCopyDetail, AgentStampDetail } from "../../src/lib/agent-api/collection-reads";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 
 // **An umbrella that can also be the main type, through the agent API (#2873)** — the owner asked
 // that the MCP server cover all of it: the umbrella's option and its unsettled price read and set,
