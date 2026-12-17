@@ -16,7 +16,16 @@
 // does not run them all at once.
 
 import { raiseDefaultMaxListeners } from "@/lib/max-listeners-rules";
-import { bootJob, periodicJob, startBackgroundJobs, type BackgroundJob } from "@/lib/platform/jobs";
+import {
+  bootJob,
+  periodicJob,
+  setJobRunRecorder,
+  startBackgroundJobs,
+  type BackgroundJob,
+} from "@/lib/platform/jobs";
+import { pruneJobTiming, recordEventLoopReading, recordJobRun } from "@/lib/platform/job-runs";
+import { takeEventLoopReading } from "@/lib/platform/event-loop";
+import { EVENT_LOOP_SAMPLE_EVERY_MS, JOB_TIMING_RETENTION_DAYS } from "@/lib/platform/job-timing-rules";
 import { gcStaleUploads } from "@/lib/photos";
 import { gcStaleScanUploads } from "@/lib/scan-uploads";
 import { formatBytes } from "@/lib/format-bytes";
@@ -346,6 +355,38 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
   valueSnapshotSweep,
   auctionReminderSweep,
 
+  // How long the event loop was blocked (#3315): the first pass starts Node's delay monitor, every
+  // later one writes what the window saw and starts the next. Quiet: the figures are on the
+  // administrator's panel.
+  periodicJob({
+    id: "event-loop-sample",
+    tag: "jobs",
+    firstRunAfterMs: 5_000,
+    everyMs: EVENT_LOOP_SAMPLE_EVERY_MS,
+    failure: "event loop sample failed",
+    async run() {
+      const reading = takeEventLoopReading();
+      if (reading) await recordEventLoopReading(reading);
+    },
+  }),
+
+  // The job timing prune (#3315): runs and event-loop samples older than the retention period, and
+  // nothing else.
+  periodicJob({
+    id: "job-timing-cleanup",
+    tag: "jobs",
+    firstRunAfterMs: 165_000,
+    everyMs: DAILY_MS,
+    failure: "job timing prune failed",
+    announce: () => `job timing is kept for ${JOB_TIMING_RETENTION_DAYS} days`,
+    async run() {
+      const pruned = await pruneJobTiming();
+      if (pruned.runs + pruned.samples > 0) {
+        console.log(`[jobs] pruned ${pruned.runs} job run(s) and ${pruned.samples} event loop sample(s)`);
+      }
+    },
+  }),
+
   // ── Queue workers ──
 
   // Offer photo generation (#311), then the Facebook lot photos behind it (#1861): Generate only
@@ -377,5 +418,7 @@ export async function start(): Promise<void> {
   await logStorageStartup();
   console.log(`[mail] ${describeMailConfig(readMailConfig())}`);
 
+  // Every run of every job is written down (#3315): the registry times it, this records it.
+  setJobRunRecorder(recordJobRun);
   await startBackgroundJobs(BACKGROUND_JOBS);
 }

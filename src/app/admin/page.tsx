@@ -9,6 +9,8 @@ import SignOutButton from "../collections/sign-out-button";
 import { listFeedbackReports } from "@/lib/feedback";
 import { AdminPanel } from "./admin-panel";
 import { FeedbackSection } from "./feedback-section";
+import { JobTimingSection } from "./job-timing-section";
+import { getJobTimingSummary } from "@/lib/admin-job-timing";
 
 export const metadata = { title: "Admin" };
 
@@ -29,6 +31,8 @@ export default async function AdminPage() {
   // The newest reports, every status (#2720). The panel narrows them itself; an agent that wants
   // the rest pages through `list_feedback`.
   const feedback = await listFeedbackReports(session.user.id, { limit: FEEDBACK_SHOWN, offset: 0 });
+  // Background job timing (#3315): the database's figures, read when the page is opened.
+  const jobTiming = await getJobTimingSummary(session.user.id);
 
   return (
     <div
@@ -84,6 +88,7 @@ export default async function AdminPage() {
               updatedAt: report.updatedAt.toISOString(),
             }))}
           />
+          <JobTimingSection summary={jobTiming} />
         </AdminPanel>
       </main>
     </div>

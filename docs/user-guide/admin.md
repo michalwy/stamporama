@@ -71,3 +71,21 @@ one to open it at full size in a new tab. There you set:
 An agent connected to the instance as an administrator can do the same through the admin tools
 `list_feedback`, `get_feedback`, `get_feedback_attachment` (one of a report's pictures, which the
 agent sees as a picture) and `update_feedback` ([Agent API](agent-api.md)).
+
+## Background jobs
+
+At the bottom of the panel is a table of the work the server does by itself — photo generation,
+mail, card scan preparation, AI suggestions, the hourly sweeps, the Allegro and Delcampe passes. One
+row per job:
+
+- **Last run** and its **duration**, marked *failed* when it failed;
+- **Runs 24 h**, **Average** and **Longest** — the runs of the last 24 hours;
+- **Failures** in the last 24 hours and the **last error**;
+- **Queued** — how many jobs wait, for a job that works through a queue.
+
+Above the table, **Event loop** says how long the server was at most unable to answer anyone in the
+last five-minute sample, and the longest such pause in the last 24 hours. A long pause while a job
+ran is that job slowing the app for everyone.
+
+Every run is kept for 30 days and then removed. The figures are read when the page is opened. Times
+are UTC.

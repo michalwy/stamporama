@@ -103,7 +103,9 @@ adds: a periodic pass never overlaps itself (before, only the value snapshots an
 auction reminder guarded against it), and `STAMPORAMA_BACKGROUND_JOBS=off` starts no job
 in a process and makes every `kick` a no-op — the switch a separate worker process would
 need, though none exists (the owner, 2026-12-17). Every run passes through one wrapper,
-which is where job timing is recorded (#3315).
+which is where job timing is recorded (#3315): one `background_job_run` row per run, plus
+a five-minute sample of how long the event loop was blocked, kept 30 days and shown on the
+administrator's panel — the number that decides whether a separate worker is ever needed.
 
 ## Consequences
 

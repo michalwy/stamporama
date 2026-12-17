@@ -14,8 +14,9 @@
 //
 // `src/instrumentation-node.ts` lists the jobs and hands the list to `startBackgroundJobs`. A job's
 // own module defines the job when other code needs a handle on it (a worker's `kick`); otherwise the
-// list defines it inline. Every run of every job passes through `runGuarded` below, which is where
-// job timing is recorded (#3315).
+// list defines it inline. Every run of every job passes through `runGuarded` below, which times it
+// and hands the run to the recorder `setJobRunRecorder` installed (#3315): the process sets one that
+// writes `background_job_run`; with none set (the unit suite) nothing is recorded.
 //
 // **One setting turns background work off in a process**: `STAMPORAMA_BACKGROUND_JOBS=off` starts
 // nothing and makes every `kick` a no-op, so a process that only serves requests leaves the queues
@@ -49,6 +50,8 @@ export interface QueueWorker extends JobBase {
   readonly concurrency: number;
   /** Drain now rather than on the next poll. Fire-and-forget; does nothing with background work off. */
   kick(): void;
+  /** How many jobs wait in its queue now (#3315), or null when the worker cannot say. */
+  queueDepth(): Promise<number | null>;
 }
 
 export interface BootJob extends JobBase {
@@ -58,6 +61,39 @@ export interface BootJob extends JobBase {
 }
 
 export type BackgroundJob = PeriodicJob | QueueWorker | BootJob;
+
+/**
+ * What a run may answer besides returning or throwing (#3315): a queue job that records its own
+ * failure on its row and returns, rather than throw, says here that it failed, so its timing counts
+ * the run as failed. Returning nothing is success.
+ */
+export type JobOutcome = { failed: string } | void;
+
+// ── Timing (#3315) ──
+
+/** One run of one job, as the registry hands it to the recorder. */
+export interface JobRunRecord {
+  job: string;
+  kind: BackgroundJob["kind"];
+  startedAt: Date;
+  durationMs: number;
+  outcome: "ok" | "failed";
+  /** The error's message, or what the run said when it answered `{ failed }`; null when it went well. */
+  error: string | null;
+}
+
+export type JobRunRecorder = (run: JobRunRecord) => Promise<void>;
+
+const globalForRecorder = globalThis as unknown as { backgroundJobRecorder?: JobRunRecorder | null };
+
+/** Install what records each run, or null for nothing. The process installs one before its jobs start. */
+export function setJobRunRecorder(recorder: JobRunRecorder | null): void {
+  globalForRecorder.backgroundJobRecorder = recorder;
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message || err.name : String(err);
+}
 
 // ── The setting ──
 
@@ -110,13 +146,39 @@ function unref<T extends ReturnType<typeof setTimeout>>(timer: T): T {
 
 /**
  * Run one unit of a job's work and log a failure under its tag. Never rejects. The one place every
- * run passes through, so it is where the job's timing (last run, duration, error) goes (#3315).
+ * run passes through, so it is where the job's timing (start, duration, outcome, error) goes
+ * (#3315): a run of a job — `timed` names it — is handed to the recorder once it ends. The work
+ * around a job (a worker's requeue at start, its poll) is not a run and is not timed. A recorder
+ * that fails is logged and the job carries on: timing must never stop the work it measures.
  */
-async function runGuarded(tag: string, failure: string, work: () => Promise<unknown>): Promise<void> {
+async function runGuarded(
+  tag: string,
+  failure: string,
+  work: () => Promise<JobOutcome | unknown>,
+  timed?: { id: string; kind: BackgroundJob["kind"] }
+): Promise<void> {
+  const startedAt = new Date();
+  const started = performance.now();
+  let outcome: "ok" | "failed" = "ok";
+  let error: string | null = null;
   try {
-    await work();
+    const answer = await work();
+    if (answer && typeof answer === "object" && "failed" in answer && typeof answer.failed === "string") {
+      outcome = "failed";
+      error = answer.failed;
+    }
   } catch (err) {
+    outcome = "failed";
+    error = errorText(err);
     console.error(`[${tag}] ${failure}`, err);
+  }
+  const recorder = globalForRecorder.backgroundJobRecorder;
+  if (!timed || !recorder) return;
+  const durationMs = Math.max(0, Math.round(performance.now() - started));
+  try {
+    await recorder({ job: timed.id, kind: timed.kind, startedAt, durationMs, outcome, error });
+  } catch (err) {
+    console.error(`[jobs] recording a run of ${timed.id} failed`, err);
   }
 }
 
@@ -131,14 +193,14 @@ export function periodicJob(spec: {
   failure: string;
   /** A line said once when the job starts, e.g. the retention period it works to. */
   announce?: () => string;
-  run: () => Promise<void>;
+  run: () => Promise<JobOutcome>;
 }): PeriodicJob {
   const tick = async () => {
     const state = stateOf(spec.id);
     if (state.running > 0) return;
     state.running = 1;
     try {
-      await runGuarded(spec.tag, spec.failure, spec.run);
+      await runGuarded(spec.tag, spec.failure, spec.run, { id: spec.id, kind: "periodic" });
     } finally {
       state.running = 0;
     }
@@ -177,8 +239,13 @@ export function queueWorker<T>(spec: {
    * worker's jobs are in flight, so a worker can keep a slot for one kind of job.
    */
   claim: (running: number) => Promise<T | null>;
-  /** Do one claimed job and record its outcome. A throw is logged, and the worker carries on. */
-  run: (job: T) => Promise<void>;
+  /**
+   * Do one claimed job and record its outcome. A throw is logged, and the worker carries on. A job
+   * that records its own failure answers `{ failed }` so its timing counts it (#3315).
+   */
+  run: (job: T) => Promise<JobOutcome>;
+  /** How many jobs wait in the queue now, for the timing table (#3315). */
+  queueDepth?: () => Promise<number>;
   /** Called on every poll before the queue is drained (not on a kick): work the poll also owns. */
   onPoll?: () => Promise<void>;
   /** Called once at start, after the requeue and before the first poll. */
@@ -206,7 +273,7 @@ export function queueWorker<T>(spec: {
         return;
       }
       const claimed = job;
-      void runGuarded(spec.tag, "job failed", () => spec.run(claimed)).finally(() => {
+      void runGuarded(spec.tag, "job failed", () => spec.run(claimed), { id: spec.id, kind: "queue" }).finally(() => {
         state.running -= 1;
         void drain();
       });
@@ -226,6 +293,9 @@ export function queueWorker<T>(spec: {
     concurrency,
     kick() {
       if (backgroundJobsEnabled()) void drain();
+    },
+    async queueDepth() {
+      return spec.queueDepth ? spec.queueDepth() : null;
     },
     async start() {
       const state = stateOf(spec.id);
@@ -248,7 +318,7 @@ export function bootJob(spec: {
   failure: string;
   /** Whether boot waits for it; a job that reads pictures does not hold boot up. */
   wait: boolean;
-  run: () => Promise<void>;
+  run: () => Promise<JobOutcome>;
 }): BootJob {
   return {
     kind: "boot",
@@ -259,7 +329,7 @@ export function bootJob(spec: {
       const state = stateOf(spec.id);
       if (state.started) return;
       state.started = true;
-      const done = runGuarded(spec.tag, spec.failure, spec.run);
+      const done = runGuarded(spec.tag, spec.failure, spec.run, { id: spec.id, kind: "boot" });
       if (spec.wait) await done;
     },
   };
@@ -296,4 +366,5 @@ export function stopBackgroundJobsForTests(): void {
     for (const timer of state.timers) clearTimeout(timer);
   }
   globalForJobs.backgroundJobs = new Map();
+  globalForRecorder.backgroundJobRecorder = null;
 }

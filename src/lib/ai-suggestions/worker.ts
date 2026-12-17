@@ -323,8 +323,10 @@ export const aiSuggestionWorker = queueWorker<ClaimedRow>({
     } catch (err) {
       console.error(`[ai-suggestions] tile ${claimed.tileId} failed`, err);
       await finish(claimed.tileId, { status: "failed", error: "The AI read failed." }).catch(() => {});
+      return { failed: err instanceof Error ? err.message : String(err) };
     }
   },
+  queueDepth: () => prisma.scanTileSuggestion.count({ where: { status: "queued" } }),
   onPoll: poll,
   // A tile queued by a cut or a press of *Suggest* starts now; before the worker starts, and in
   // tests, the kick does nothing.

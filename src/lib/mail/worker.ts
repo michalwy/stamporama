@@ -1,4 +1,5 @@
 import "server-only";
+import { prisma } from "../db";
 import { queueWorker } from "../platform/jobs";
 import type { MailProvider } from "./provider";
 import { activeMailProvider, attemptMail, claimNextDueMail, enqueueMail, requeueStalledMail } from "./messages";
@@ -28,10 +29,16 @@ export const mailWorker = queueWorker<{ id: string; provider: MailProvider }>({
     const id = await claimNextDueMail();
     return id ? { id, provider } : null;
   },
+  // An attempt that did not send counts as a failed run in the job's timing (#3315).
   async run({ id, provider }) {
     const outcome = await attemptMail(id, provider);
-    if (outcome === "failed") console.error(`[mail] message ${id} could not be delivered; giving up`);
+    if (outcome === "failed") {
+      console.error(`[mail] message ${id} could not be delivered; giving up`);
+      return { failed: "Not delivered; the retries ran out." };
+    }
+    if (outcome === "retry") return { failed: "Not delivered; will try again." };
   },
+  queueDepth: () => prisma.mailMessage.count({ where: { status: "queued" } }),
 });
 
 /** Nudge the worker after queuing, so a message goes now rather than on the next poll. */
