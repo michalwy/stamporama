@@ -450,3 +450,8 @@ export const findMissingCataloguePricesOperation: Operation = {
   },
   handler: async (context, params) => findMissing(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const missingCatalogPricesOperations: readonly Operation[] = [
+  findMissingCataloguePricesOperation,
+];

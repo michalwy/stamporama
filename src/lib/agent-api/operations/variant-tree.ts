@@ -423,3 +423,10 @@ export async function deleteImportedStamps(context: OperationContext, stampIds: 
   const deepestFirst = [...stamps].sort((a, b) => depth(b.id) - depth(a.id));
   for (const stamp of deepestFirst) await deleteStamp(context.ownerId, stamp.id, "reparent");
 }
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const variantTreeOperations: readonly Operation[] = [
+  moveStampVariantOperation,
+  deleteStampVariantOperation,
+  deleteStampOperation,
+];

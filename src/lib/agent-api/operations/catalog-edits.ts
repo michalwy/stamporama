@@ -1757,3 +1757,14 @@ export const createIssuesOperation: Operation = {
   },
   handler: async (context, params) => createIssuesFromParams(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const catalogEditsOperations: readonly Operation[] = [
+  createIssueOperation,
+  createIssuesOperation,
+  addIssueStampsOperation,
+  addStampVariantsOperation,
+  updateIssueOperation,
+  updateStampOperation,
+  updateStampsOperation,
+];

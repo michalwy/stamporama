@@ -224,3 +224,10 @@ export const setIssueFormatOrderOperation: Operation = {
   },
   handler: async (context, params) => setIssueFormatOrder(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const issueFormatsOperations: readonly Operation[] = [
+  createIssueFormatOperation,
+  updateIssueFormatOperation,
+  setIssueFormatOrderOperation,
+];

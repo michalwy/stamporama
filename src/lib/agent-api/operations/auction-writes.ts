@@ -892,3 +892,13 @@ export const updateAuctionSaleOperation: Operation = {
   },
   handler: async (context, params) => updateAuctionSale(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const auctionWritesOperations: readonly Operation[] = [
+  addAuctionLotOperation,
+  updateAuctionLotOperation,
+  setAuctionLotLinesOperation,
+  setAuctionLotCeilingOperation,
+  recordAuctionLotOutcomeOperation,
+  updateAuctionSaleOperation,
+];

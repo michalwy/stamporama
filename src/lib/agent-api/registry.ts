@@ -20,11 +20,18 @@
 // operations, three of which write, taking it to eighty-four; #1651 added `set_copy_stamp`, taking it
 // to eighty-five; #1910 added the fifteen shipping and packing operations, eleven of which write,
 // taking it to one hundred; #1949 added the five sale operations, three of which write, taking it
-// to **one hundred and five**. Each one is an entry here
-// and nowhere else. The OpenAPI document at `/api/v1/openapi.json` and #709's MCP tool list are both
-// generated from this array.
+// to **one hundred and five**. The OpenAPI document at `/api/v1/openapi.json` and #709's MCP tool
+// list are both generated from `OPERATIONS`.
 //
-// **The order is the order an agent meets them in**, which is the only thing this array decides
+// **Each operation is an entry in its own operation module's list, and this file is a list of those
+// lists** (#3304). Every MCP issue used to edit the one array here, so parallel threads collided in
+// it; now an operation is added in its module's list and only a new module adds a line here. Each
+// list keeps its operations in the order below, and a module whose operations sit in more than one
+// place in that order exports one list per place (`attention.ts`, `offers.ts`, `proposals.ts`,
+// `checklists.ts`, `purchases.ts`), so the flattened `OPERATIONS` is the same array, in the same
+// order, as before the split.
+//
+// **The order is the order an agent meets them in**, which is the only thing this list decides
 // beyond membership: the vocabulary first because a session starts by fetching it, then what is
 // waiting on the collector (#2982), the question a day starts with, then the two
 // operations that turn what an agent was handed into ids — the search over free text, and #1037's
@@ -90,470 +97,126 @@
 // `path-template.ts`, `params.ts`, `list.ts` — and every one of those is reachable without this
 // file. The integration suite is where a real operation gets exercised end to end.
 
-import { getCollectionVocabularyOperation } from "./operations/vocabulary";
-import { searchCollectionOperation } from "./operations/search";
-import { resolveCatalogNumbersOperation } from "./operations/catalog";
-import { getCopyOperation, getIssueOperation, getStampOperation } from "./operations/records";
-import { listHoldingsOperation, summarizeValuationOperation } from "./operations/holdings";
-import {
-  draftOfferOperation,
-  findUnlistedCopiesOperation,
-  getOfferOperation,
-  listOffersOperation,
-  setOfferPriceOperation,
-  setOfferTextOperation,
-  withdrawOfferOperation,
-} from "./operations/offers";
-import {
-  cancelSaleOperation,
-  findOrCreateBuyerOperation,
-  getSaleOperation,
-  listSalesOperation,
-  moveSaleSetsOperation,
-  sellOfferOperation,
-  sellOfferSetOperation,
-  sellCopiesOperation,
-  findFreeExtrasOperation,
-  addFreeExtrasOperation,
-  setSaleNoteOperation,
-  showSalesToHandleOperation,
-} from "./operations/sales";
-import { addSaleAttachmentsOperation, listSaleAttachmentsOperation } from "./operations/sale-attachments";
-import {
-  addProposalLotsOperation,
-  convertProposalToSaleOperation,
-  createProposalFromPostOperation,
-  createProposalOperation,
-  deleteProposalOperation,
-  getProposalOperation,
-  getProposalSaleOptionsOperation,
-  showProposalOperation,
-  listProposalsOperation,
-  makeProposalLotsOperation,
-  previewProposalDeleteOperation,
-  removeProposalLotOperation,
-  setProposalLotPriceOperation,
-} from "./operations/proposals";
-import { getFacebookPostOperation } from "./operations/facebook-posts";
-import {
-  createContactOperation,
-  deleteContactOperation,
-  findContactsOperation,
-  getContactOperation,
-  mergeContactsOperation,
-  previewContactMergeOperation,
-  updateContactOperation,
-} from "./operations/contacts";
-import {
-  addConversationEntriesOperation,
-  attachConversationFilesOperation,
-  deleteConversationEntryOperation,
-  listConversationEntriesOperation,
-  moveConversationEntryOperation,
-  removeConversationAttachmentOperation,
-  updateConversationEntryOperation,
-} from "./operations/conversation-log";
-import { listAlbumsOperation } from "./operations/albums";
-import {
-  listGoalPositionsOperation,
-  listGoalToCertifyOperation,
-  matchGoalsOperation,
-} from "./operations/goals";
-import {
-  createCertificateRequirementsOperation,
-  createCollectingGoalOperation,
-  createConditionPriorityOperation,
-  orderCertificateRequirementsOperation,
-  orderCollectingGoalsOperation,
-  orderConditionPrioritiesOperation,
-  updateCertificateRequirementsOperation,
-  updateCollectingGoalOperation,
-  updateConditionPriorityOperation,
-} from "./operations/goal-writes";
-import {
-  getActionItemsOperation,
-  getCompletenessReportOperation,
-  getProfitAndLossOperation,
-} from "./operations/attention";
-import { recommendBidOperation } from "./operations/bids";
-import { reviewAuctionListingsOperation } from "./operations/auction-review";
-import {
-  findTrackedAuctionLotsOperation,
-  listAuctionWatchlistOperation,
-  summarizeAuctionExposureOperation,
-} from "./operations/auctions";
-import {
-  addAuctionLotOperation,
-  recordAuctionLotOutcomeOperation,
-  setAuctionLotCeilingOperation,
-  setAuctionLotLinesOperation,
-  updateAuctionLotOperation,
-  updateAuctionSaleOperation,
-} from "./operations/auction-writes";
-import {
-  addTradeGiveLinesOperation,
-  addTradeReceiveLinesOperation,
-  createTradeOperation,
-  getTradeBalanceOperation,
-  getTradeOperation,
-  listTradeLinesOperation,
-  listTradesOperation,
-  removeTradeLineOperation,
-  serveTradeRequirementOperation,
-} from "./operations/trades";
-import {
-  addPurchaseExpenseOperation,
-  addPurchaseLotOperation,
-  addPurchaseSupplyLineOperation,
-  createPurchaseOperation,
-  createSellerOperation,
-  getPurchaseOperation,
-  listPurchasesOperation,
-  removePurchaseExpenseOperation,
-  removePurchaseLotOperation,
-  updatePurchaseExpenseOperation,
-  updatePurchaseLotOperation,
-  updatePurchaseOperation,
-} from "./operations/purchases";
-import {
-  addPurchaseLotCopiesOperation,
-  removePurchaseLotCopyOperation,
-  updatePurchaseLotCopyOperation,
-} from "./operations/lot-copies";
-import {
-  addIssueStampsOperation,
-  addStampVariantsOperation,
-  createIssueOperation,
-  createIssuesOperation,
-  updateIssueOperation,
-  updateStampOperation,
-  updateStampsOperation,
-} from "./operations/catalog-edits";
-import { createSubtypeOperation, updateSubtypeOperation } from "./operations/subtypes";
-import {
-  createIssueFormatOperation,
-  setIssueFormatOrderOperation,
-  updateIssueFormatOperation,
-} from "./operations/issue-formats";
-import { listStampsOperation } from "./operations/stamp-list";
-import { deleteStampOperation, deleteStampVariantOperation, moveStampVariantOperation } from "./operations/variant-tree";
-import { deleteIssueOperation, moveStampToIssueOperation } from "./operations/issue-tree";
-import {
-  matchColnectIdsOperation,
-  moveColnectIdOperation,
-  setStampColnectIdOperation,
-  setStampColnectIdsOperation,
-} from "./operations/colnect-ids";
-import {
-  deletePriceObservationOperation,
-  listPriceObservationsOperation,
-  recordPriceObservationsOperation,
-  updatePriceObservationOperation,
-} from "./operations/price-observations";
-import {
-  clearCatalogPricesOperation,
-  getCatalogPricesOperation,
-  listCatalogEditionsOperation,
-  setCatalogPricesOperation,
-} from "./operations/catalog-prices";
-import { findMissingCataloguePricesOperation } from "./operations/missing-catalog-prices";
-import { showIssueSheetOperation } from "./operations/issue-sheet";
-import { listIssuesOperation } from "./operations/issue-list";
-import {
-  addChecklistStampsOperation,
-  createChecklistOperation,
-  deleteChecklistOperation,
-  findChecklistGapsOperation,
-  followIssueOrderOperation,
-  listChecklistsOperation,
-  listChecklistStampsOperation,
-  orderChecklistsOperation,
-  removeChecklistStampsOperation,
-  setChecklistOrderOperation,
-  updateChecklistOperation,
-  updateChecklistsOperation,
-} from "./operations/checklists";
-import { exportCatalogueOperation } from "./operations/catalogue-export";
-import { applyImportOperation, createImportOperation, previewImportOperation, revertImportOperation } from "./operations/imports";
-import {
-  applyStampSizeOperation,
-  createSizePresetOperation,
-  getStampSizeOperation,
-  listSizePresetsOperation,
-  previewStampSizeApplyOperation,
-  setStampSizeOperation,
-  updateSizePresetOperation,
-} from "./operations/sizes";
-import { findMissingTranslationsOperation, setTranslationsOperation } from "./operations/translations";
-import {
-  createAreaOperation,
-  listAreasOperation,
-  moveAreaOperation,
-  moveIssueToAreaOperation,
-  setAreaOrderOperation,
-  updateAreaOperation,
-} from "./operations/areas";
-import { setCopyStampOperation, setCopyValuationOperation } from "./operations/copies";
-import { getLocationRefsOperation, updateCopiesOperation, updateCopyOperation } from "./operations/copy-edits";
-import {
-  addTileCandidatesOperation,
-  checkTileShortlistsOperation,
-  getScanTileImageOperation,
-  getStampImagesOperation,
-  listScanTilesOperation,
-  removeTileCandidatesOperation,
-} from "./operations/scan-tiles";
-import {
-  getValuationMethodsOperation,
-  setValuationMethodRoleOperation,
-} from "./operations/valuation-methods";
-import {
-  addCarrierServiceOperation,
-  createCarrierOperation,
-  createPackingSupplyOperation,
-  createShippingOptionOperation,
-  getPackingSupplyHistoryOperation,
-  listCarriersOperation,
-  listPackingSuppliesOperation,
-  listShippingOptionsOperation,
-  recordSupplyUseOperation,
-  updateCarrierOperation,
-  updateCarrierServiceOperation,
-  updatePackingSupplyOperation,
-  updateShippingOptionOperation,
-  updateSupplyUseOperation,
-} from "./operations/shipping";
-import {
-  applyPricingStrategyOperation,
-  createPricingStrategyOperation,
-  listPricingStrategiesOperation,
-  previewOfferPricingOperation,
-  updatePricingStrategyOperation,
-} from "./operations/pricing";
+import { vocabularyOperations } from "./operations/vocabulary";
+import { actionItemsOperations, completenessReportOperations, profitAndLossOperations } from "./operations/attention";
+import { searchOperations } from "./operations/search";
+import { catalogOperations } from "./operations/catalog";
+import { recordsOperations } from "./operations/records";
+import { copiesOperations } from "./operations/copies";
+import { copyEditsOperations } from "./operations/copy-edits";
+import { scanTilesOperations } from "./operations/scan-tiles";
+import { valuationMethodsOperations } from "./operations/valuation-methods";
+import { holdingsOperations } from "./operations/holdings";
+import { offerTextAndWithdrawOperations, offersOperations } from "./operations/offers";
+import { pricingOperations } from "./operations/pricing";
+import { salesOperations } from "./operations/sales";
+import { saleAttachmentsOperations } from "./operations/sale-attachments";
+import { proposalBuildingOperations, proposalsOperations } from "./operations/proposals";
+import { facebookPostsOperations } from "./operations/facebook-posts";
+import { contactsOperations } from "./operations/contacts";
+import { conversationLogOperations } from "./operations/conversation-log";
+import { checklistGapsOperations, checklistsOperations } from "./operations/checklists";
+import { goalsOperations } from "./operations/goals";
+import { albumsOperations } from "./operations/albums";
+import { goalWritesOperations } from "./operations/goal-writes";
+import { tradesOperations } from "./operations/trades";
+import { auctionsOperations } from "./operations/auctions";
+import { auctionWritesOperations } from "./operations/auction-writes";
+import { priceObservationsOperations } from "./operations/price-observations";
+import { purchaseCostsOperations, purchasesOperations } from "./operations/purchases";
+import { lotCopiesOperations } from "./operations/lot-copies";
+import { shippingOperations } from "./operations/shipping";
+import { catalogEditsOperations } from "./operations/catalog-edits";
+import { subtypesOperations } from "./operations/subtypes";
+import { issueFormatsOperations } from "./operations/issue-formats";
+import { stampListOperations } from "./operations/stamp-list";
+import { variantTreeOperations } from "./operations/variant-tree";
+import { issueTreeOperations } from "./operations/issue-tree";
+import { colnectIdsOperations } from "./operations/colnect-ids";
+import { catalogPricesOperations } from "./operations/catalog-prices";
+import { missingCatalogPricesOperations } from "./operations/missing-catalog-prices";
+import { issueSheetOperations } from "./operations/issue-sheet";
+import { issueListOperations } from "./operations/issue-list";
+import { areasOperations } from "./operations/areas";
+import { catalogueExportOperations } from "./operations/catalogue-export";
+import { importsOperations } from "./operations/imports";
+import { sizesOperations } from "./operations/sizes";
+import { translationsOperations } from "./operations/translations";
+import { bidsOperations } from "./operations/bids";
+import { auctionReviewOperations } from "./operations/auction-review";
 import { matchPathTemplate, parsePathTemplate, templateSpecificity } from "./path-template";
 import type { HttpMethod, Operation } from "./types";
 import type { PathTemplate } from "./path-template";
 
-export const OPERATIONS: readonly Operation[] = [
-  getCollectionVocabularyOperation,
-  getActionItemsOperation,
-  searchCollectionOperation,
-  resolveCatalogNumbersOperation,
-  getStampOperation,
-  getIssueOperation,
-  getCopyOperation,
-  setCopyStampOperation,
-  setCopyValuationOperation,
+const OPERATION_LISTS: readonly (readonly Operation[])[] = [
+  vocabularyOperations,
+  actionItemsOperations,
+  searchOperations,
+  catalogOperations,
+  recordsOperations,
+  copiesOperations,
   // A copy's condition, notes, flags, tags and filing (#2985).
-  updateCopyOperation,
-  updateCopiesOperation,
-  getLocationRefsOperation,
+  copyEditsOperations,
   // Card-scan tiles: read with their pictures, and a shortlist suggested — never an identification
   // (#3158).
-  listScanTilesOperation,
-  getScanTileImageOperation,
-  getStampImagesOperation,
-  addTileCandidatesOperation,
-  removeTileCandidatesOperation,
-  checkTileShortlistsOperation,
-  getValuationMethodsOperation,
-  setValuationMethodRoleOperation,
-  listHoldingsOperation,
-  summarizeValuationOperation,
-  findUnlistedCopiesOperation,
-  listOffersOperation,
-  getOfferOperation,
-  draftOfferOperation,
-  setOfferPriceOperation,
-  listPricingStrategiesOperation,
-  createPricingStrategyOperation,
-  updatePricingStrategyOperation,
-  previewOfferPricingOperation,
-  applyPricingStrategyOperation,
-  setOfferTextOperation,
-  withdrawOfferOperation,
-  listSalesOperation,
-  getSaleOperation,
-  // The sales views (#3240): the open sales and their next steps, and a proposal as a card.
-  showSalesToHandleOperation,
-  findOrCreateBuyerOperation,
-  sellOfferOperation,
-  sellOfferSetOperation,
-  sellCopiesOperation,
-  findFreeExtrasOperation,
-  addFreeExtrasOperation,
-  moveSaleSetsOperation,
-  setSaleNoteOperation,
-  cancelSaleOperation,
-  listSaleAttachmentsOperation,
-  addSaleAttachmentsOperation,
-  getProfitAndLossOperation,
-  listProposalsOperation,
-  getProposalOperation,
-  showProposalOperation,
-  createProposalOperation,
-  getFacebookPostOperation,
-  createProposalFromPostOperation,
-  addProposalLotsOperation,
-  makeProposalLotsOperation,
-  setProposalLotPriceOperation,
-  removeProposalLotOperation,
-  getProposalSaleOptionsOperation,
-  convertProposalToSaleOperation,
-  previewProposalDeleteOperation,
-  deleteProposalOperation,
-  findContactsOperation,
-  getContactOperation,
-  createContactOperation,
-  updateContactOperation,
-  previewContactMergeOperation,
-  mergeContactsOperation,
-  deleteContactOperation,
-  listConversationEntriesOperation,
-  addConversationEntriesOperation,
-  updateConversationEntryOperation,
-  moveConversationEntryOperation,
-  deleteConversationEntryOperation,
-  attachConversationFilesOperation,
-  removeConversationAttachmentOperation,
-  findChecklistGapsOperation,
-  getCompletenessReportOperation,
+  scanTilesOperations,
+  valuationMethodsOperations,
+  holdingsOperations,
+  offersOperations,
+  pricingOperations,
+  offerTextAndWithdrawOperations,
+  salesOperations,
+  saleAttachmentsOperations,
+  profitAndLossOperations,
+  proposalsOperations,
+  facebookPostsOperations,
+  proposalBuildingOperations,
+  contactsOperations,
+  conversationLogOperations,
+  checklistGapsOperations,
+  completenessReportOperations,
   // The collecting goals, read (#3132).
-  listGoalPositionsOperation,
-  listGoalToCertifyOperation,
-  matchGoalsOperation,
+  goalsOperations,
   // The albums, read (#3264): which albums a goal has, their chapters, what each waits for.
-  listAlbumsOperation,
+  albumsOperations,
   // The collecting goals, written (#3177; the owner, 2026-12-13): goals, presets and sets, no delete.
-  createCollectingGoalOperation,
-  updateCollectingGoalOperation,
-  orderCollectingGoalsOperation,
-  createConditionPriorityOperation,
-  updateConditionPriorityOperation,
-  orderConditionPrioritiesOperation,
-  createCertificateRequirementsOperation,
-  updateCertificateRequirementsOperation,
-  orderCertificateRequirementsOperation,
-  listTradesOperation,
-  createTradeOperation,
-  getTradeOperation,
-  listTradeLinesOperation,
-  getTradeBalanceOperation,
-  addTradeGiveLinesOperation,
-  serveTradeRequirementOperation,
-  addTradeReceiveLinesOperation,
-  removeTradeLineOperation,
-  listAuctionWatchlistOperation,
-  summarizeAuctionExposureOperation,
-  findTrackedAuctionLotsOperation,
-  addAuctionLotOperation,
-  updateAuctionLotOperation,
-  setAuctionLotLinesOperation,
-  setAuctionLotCeilingOperation,
-  recordAuctionLotOutcomeOperation,
-  updateAuctionSaleOperation,
-  listPriceObservationsOperation,
-  recordPriceObservationsOperation,
-  updatePriceObservationOperation,
-  deletePriceObservationOperation,
-  listPurchasesOperation,
-  getPurchaseOperation,
-  createSellerOperation,
-  createPurchaseOperation,
-  updatePurchaseOperation,
-  addPurchaseLotOperation,
-  updatePurchaseLotOperation,
-  removePurchaseLotOperation,
-  addPurchaseLotCopiesOperation,
-  updatePurchaseLotCopyOperation,
-  removePurchaseLotCopyOperation,
-  addPurchaseExpenseOperation,
-  updatePurchaseExpenseOperation,
-  removePurchaseExpenseOperation,
-  addPurchaseSupplyLineOperation,
-  listCarriersOperation,
-  createCarrierOperation,
-  updateCarrierOperation,
-  addCarrierServiceOperation,
-  updateCarrierServiceOperation,
-  listShippingOptionsOperation,
-  createShippingOptionOperation,
-  updateShippingOptionOperation,
-  listPackingSuppliesOperation,
-  getPackingSupplyHistoryOperation,
-  createPackingSupplyOperation,
-  updatePackingSupplyOperation,
-  recordSupplyUseOperation,
-  updateSupplyUseOperation,
-  createIssueOperation,
-  createIssuesOperation,
-  addIssueStampsOperation,
-  addStampVariantsOperation,
-  updateIssueOperation,
-  updateStampOperation,
-  updateStampsOperation,
-  createSubtypeOperation,
-  updateSubtypeOperation,
+  goalWritesOperations,
+  tradesOperations,
+  auctionsOperations,
+  auctionWritesOperations,
+  priceObservationsOperations,
+  purchasesOperations,
+  lotCopiesOperations,
+  purchaseCostsOperations,
+  shippingOperations,
+  catalogEditsOperations,
+  subtypesOperations,
   // The issue-format dictionary and the stamp list (#2445).
-  createIssueFormatOperation,
-  updateIssueFormatOperation,
-  setIssueFormatOrderOperation,
-  listStampsOperation,
-  moveStampVariantOperation,
-  deleteStampVariantOperation,
-  deleteStampOperation,
-  moveStampToIssueOperation,
-  deleteIssueOperation,
-  setStampColnectIdOperation,
-  setStampColnectIdsOperation,
-  matchColnectIdsOperation,
-  moveColnectIdOperation,
-  listCatalogEditionsOperation,
-  getCatalogPricesOperation,
-  setCatalogPricesOperation,
-  clearCatalogPricesOperation,
-  findMissingCataloguePricesOperation,
+  issueFormatsOperations,
+  stampListOperations,
+  variantTreeOperations,
+  issueTreeOperations,
+  colnectIdsOperations,
+  catalogPricesOperations,
+  missingCatalogPricesOperations,
   // One issue as a sheet, drawn by the issue sheet view (#3239).
-  showIssueSheetOperation,
-  listIssuesOperation,
-  listAreasOperation,
-  createAreaOperation,
-  updateAreaOperation,
-  moveAreaOperation,
-  setAreaOrderOperation,
-  moveIssueToAreaOperation,
-  listChecklistsOperation,
-  listChecklistStampsOperation,
-  createChecklistOperation,
-  updateChecklistOperation,
-  addChecklistStampsOperation,
-  removeChecklistStampsOperation,
-  setChecklistOrderOperation,
-  followIssueOrderOperation,
-  orderChecklistsOperation,
-  updateChecklistsOperation,
-  deleteChecklistOperation,
+  issueSheetOperations,
+  issueListOperations,
+  areasOperations,
+  checklistsOperations,
   // A part of the catalogue as a file behind a one-time link (#3107).
-  exportCatalogueOperation,
+  catalogueExportOperations,
   // Thousands of changes sent as a file, previewed and then applied (#3108).
-  createImportOperation,
-  previewImportOperation,
-  applyImportOperation,
-  revertImportOperation,
-  listSizePresetsOperation,
-  getStampSizeOperation,
-  createSizePresetOperation,
-  updateSizePresetOperation,
-  setStampSizeOperation,
-  previewStampSizeApplyOperation,
-  applyStampSizeOperation,
-  findMissingTranslationsOperation,
-  setTranslationsOperation,
-  recommendBidOperation,
+  importsOperations,
+  sizesOperations,
+  translationsOperations,
+  bidsOperations,
   // The auction review (#3238): the listings the assistant found, judged in one call and drawn in
   // the `auction-review` view.
-  reviewAuctionListingsOperation,
+  auctionReviewOperations,
 ];
+
+export const OPERATIONS: readonly Operation[] = OPERATION_LISTS.flat();
 
 interface Bound {
   readonly operation: Operation;

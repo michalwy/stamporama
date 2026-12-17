@@ -1210,3 +1210,20 @@ export const cancelSaleOperation: Operation = {
   },
   handler: async (context, params) => cancelSaleThroughAgent(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const salesOperations: readonly Operation[] = [
+  listSalesOperation,
+  getSaleOperation,
+  // The sales views (#3240): the open sales and their next steps, and a proposal as a card.
+  showSalesToHandleOperation,
+  findOrCreateBuyerOperation,
+  sellOfferOperation,
+  sellOfferSetOperation,
+  sellCopiesOperation,
+  findFreeExtrasOperation,
+  addFreeExtrasOperation,
+  moveSaleSetsOperation,
+  setSaleNoteOperation,
+  cancelSaleOperation,
+];

@@ -630,3 +630,11 @@ export const deletePriceObservationOperation: Operation = {
   result: { kind: "object", description: "`deleted`, the observation's id, and `stampId`, the stamp it was recorded on." },
   handler: async (context, params) => removeObservation(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const priceObservationsOperations: readonly Operation[] = [
+  listPriceObservationsOperation,
+  recordPriceObservationsOperation,
+  updatePriceObservationOperation,
+  deletePriceObservationOperation,
+];

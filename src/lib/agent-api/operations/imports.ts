@@ -2126,3 +2126,11 @@ export const revertImportOperation: Operation = {
   },
   handler: async (context, params) => revertImportRows(context, requiredString(params, "import_id")),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const importsOperations: readonly Operation[] = [
+  createImportOperation,
+  previewImportOperation,
+  applyImportOperation,
+  revertImportOperation,
+];

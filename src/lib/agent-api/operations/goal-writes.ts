@@ -823,3 +823,16 @@ export const orderCertificateRequirementsOperation: Operation = {
       (ids) => reorderCertificatePresets(context.ownerId, context.collectionId, ids)
     ),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const goalWritesOperations: readonly Operation[] = [
+  createCollectingGoalOperation,
+  updateCollectingGoalOperation,
+  orderCollectingGoalsOperation,
+  createConditionPriorityOperation,
+  updateConditionPriorityOperation,
+  orderConditionPrioritiesOperation,
+  createCertificateRequirementsOperation,
+  updateCertificateRequirementsOperation,
+  orderCertificateRequirementsOperation,
+];

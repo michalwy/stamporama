@@ -500,3 +500,11 @@ export const moveColnectIdOperation: Operation = {
   },
   handler: async (context, params) => moveColnectId(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const colnectIdsOperations: readonly Operation[] = [
+  setStampColnectIdOperation,
+  setStampColnectIdsOperation,
+  matchColnectIdsOperation,
+  moveColnectIdOperation,
+];

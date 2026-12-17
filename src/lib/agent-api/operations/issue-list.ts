@@ -273,3 +273,8 @@ export const listIssuesOperation: Operation = {
   },
   handler: async (context, params) => listIssues(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const issueListOperations: readonly Operation[] = [
+  listIssuesOperation,
+];

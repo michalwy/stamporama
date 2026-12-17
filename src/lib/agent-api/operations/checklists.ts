@@ -1297,3 +1297,33 @@ export const findChecklistGapsOperation: Operation = {
   },
   handler: async (context, params) => readChecklistGaps(context, params),
 };
+
+/**
+ * What a set is still missing: the first step of the exchange workflow.
+ *
+ * This module's operations sit in more than one place in the registry's order, so it exports one
+ * list per place (#3304).
+ */
+export const checklistGapsOperations: readonly Operation[] = [
+  findChecklistGapsOperation,
+];
+
+/**
+ * The checklists themselves: after the areas.
+ *
+ * This module's operations sit in more than one place in the registry's order, so it exports one
+ * list per place (#3304).
+ */
+export const checklistsOperations: readonly Operation[] = [
+  listChecklistsOperation,
+  listChecklistStampsOperation,
+  createChecklistOperation,
+  updateChecklistOperation,
+  addChecklistStampsOperation,
+  removeChecklistStampsOperation,
+  setChecklistOrderOperation,
+  followIssueOrderOperation,
+  orderChecklistsOperation,
+  updateChecklistsOperation,
+  deleteChecklistOperation,
+];

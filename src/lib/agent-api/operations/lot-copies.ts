@@ -426,3 +426,10 @@ export const removePurchaseLotCopyOperation: Operation = {
   },
   handler: async (context, params) => removeLotCopy(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const lotCopiesOperations: readonly Operation[] = [
+  addPurchaseLotCopiesOperation,
+  updatePurchaseLotCopyOperation,
+  removePurchaseLotCopyOperation,
+];

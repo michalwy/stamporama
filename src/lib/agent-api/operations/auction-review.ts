@@ -492,3 +492,8 @@ export const reviewAuctionListingsOperation: Operation = {
   },
   handler: async (context, params) => reviewAuctionListings(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const auctionReviewOperations: readonly Operation[] = [
+  reviewAuctionListingsOperation,
+];

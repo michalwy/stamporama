@@ -215,3 +215,8 @@ export const showIssueSheetOperation: Operation = {
   },
   handler: async (context, params) => readIssueSheet(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const issueSheetOperations: readonly Operation[] = [
+  showIssueSheetOperation,
+];

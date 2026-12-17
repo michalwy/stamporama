@@ -349,3 +349,8 @@ export const resolveCatalogNumbersOperation: Operation = {
   },
   handler: async (context, params) => readCatalogResolutions(context, params),
 };
+
+/** This module's operations, in the order the registry lists them (#3304). */
+export const catalogOperations: readonly Operation[] = [
+  resolveCatalogNumbersOperation,
+];
