@@ -88,4 +88,5 @@ last five-minute sample, and the longest such pause in the last 24 hours. A long
 ran is that job slowing the app for everyone.
 
 Every run is kept for 30 days and then removed. The figures are read when the page is opened. Times
-are UTC.
+are UTC. An assistant connected as an administrator reads the same figures, and every run, with the
+admin tools `get_job_timing` and `list_job_runs` ([Agent API](agent-api.md)).
