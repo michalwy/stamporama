@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted, implemented in #3311 for the marketplace that sells lots of a post in a group (Facebook).
-#3313 adds the other marketplaces' handlers to the same registry. It builds on ADR-0092: the owner
+Accepted, implemented in #3311 for the marketplace that sells lots of a post in a group (Facebook)
+and in #3313 for the two with a sale form of their own (Allegro, Delcampe; the amendment below).
+Colnect's reads are not behind the registry yet. It builds on ADR-0092: the owner
 decided on 2026-12-17 that Facebook is a marketplace module like Colnect, Allegro and Delcampe, so
 the offers core names no platform, and that the way there is a server-side registry beside the pure
 one in `platform-modules.ts`. How the registry is built was decided in the thread of #3311, without
@@ -75,8 +76,8 @@ those calls by what they do. Each is the function the core imported until #3311,
 arguments and the same answer, and every guard the core had before the call is still before it.
 Nothing about what is posted or when changed.
 
-A second marketplace with posts would register the same group. Listing checks, the listing kit and
-the order import of the other marketplaces become groups of their own in #3313.
+A second marketplace with posts would register the same group. What the marketplaces with a sale
+form of their own share is a group of its own (the amendment below).
 
 ### 5. What still names Facebook in the cores
 
@@ -106,6 +107,34 @@ the order import of the other marketplaces become groups of their own in #3313.
   marketplace's file from the core.
 - A test that calls the offers core loads the marketplaces through the registry on the first call
   that needs one. Nothing is set up for it.
+
+## Amendment: listing handlers for Allegro and Delcampe (#3313)
+
+Allegro and Delcampe each keep a category and a listing profile on the offer, and the offers core
+called both by name at the same three moments: when an offer gains copies (work out its category
+while it has none), when it is marked ready (the category register learns from it), and when its
+screen is read (the listing card). `OfferListingHandlers` is that group, and both modules register
+it.
+
+- **Every module that registers the group is asked, in the list's order**, whatever platform the
+  offer is on. That is what the core did: Allegro's function, then Delcampe's, each gated inside on
+  its own platform's marker and a no-op for any other offer. The core calls
+  `backfillOfferListingCategories`, `learnOfferListingCategories` and `readOfferListingConfigs`, and
+  the list's order (Allegro, Delcampe, Facebook) is the order of the old calls.
+- **The listing card stays one field per marketplace.** `OfferListingConfigs` has `allegro` and
+  `delcampe`, as the offer's detail has `allegroListing` and `delcampeListing`: the two agree on
+  nothing but the idea of a named profile, so there is no shared shape to return.
+- **The listing kit's marketplace section is asked of the module of the offer's platform**
+  (`readListingKitSection`). Allegro is the one module with a section; the kit's field is still
+  named `allegro`, since the Assistant reads it by that name.
+- 11 entries left `MARKETPLACE_NAMED_FROM_CORE`. One Allegro entry remains,
+  `offers/needs-action.ts → allegro-sync-rules.ts`, a pure rule read synchronously.
+
+**Left for later**: Colnect. The cores import its files 18 times. Eleven are imports of pure rule
+files (grades, links, collisions, market headlines, the buyer message target); seven reach the
+database: `colnect.ts` (the condition map, `loadColnectConditionMap`, in five core files) and
+`colnect-market.ts` (two). They are read models inside list queries, not calls at a moment of the
+lifecycle, and want a group designed for them.
 
 ## Alternatives considered
 

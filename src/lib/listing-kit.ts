@@ -17,16 +17,13 @@ import {
   type ListingBlocker,
   type ListingMode,
 } from "./listing-preconditions";
+import { readListingKitSection } from "./platform-module-registry";
 import {
-  ALLEGRO_PLATFORM_MODULE,
   COLNECT_PLATFORM_MODULE,
   usesPlatformCatalogue,
   usesPlatformConditions,
 } from "./platform-modules";
-import {
-  readAllegroListingSection,
-  type AllegroListingSection,
-} from "./allegro-listing-task";
+import type { AllegroListingSection } from "./allegro-listing-task";
 import {
   listedVariantKey,
   loadOfferListedVariants,
@@ -425,21 +422,19 @@ export async function getOfferListingKit(
     items: sets.find((s) => s.copies.length > 0)?.copies ?? [],
     photos,
     blockers,
-    allegro:
-      platformModule === ALLEGRO_PLATFORM_MODULE
-        ? await readAllegroListingSection(ownerId, collectionId, {
-            offerId: offer.id,
-            state: offer.state as OfferState,
-            title,
-            price: offer.price.toFixed(2),
-            quantity,
-            photosReady: photos.status === "ready",
-            photoCount: photos.images.length,
-            // Both read off the evaluation already made over this very kit, never computed twice.
-            setsInterchangeable: !blockers.some((b) => b.code === "mixed-sets"),
-            differingSetLabels: blockers.find((b) => b.code === "mixed-sets")?.subjects ?? [],
-          })
-        : null,
+    // Asked of the module of the offer's platform (#3313): Allegro's is the one with a section.
+    allegro: await readListingKitSection(platformModule, ownerId, collectionId, {
+      offerId: offer.id,
+      state: offer.state as OfferState,
+      title,
+      price: offer.price.toFixed(2),
+      quantity,
+      photosReady: photos.status === "ready",
+      photoCount: photos.images.length,
+      // Both read off the evaluation already made over this very kit, never computed twice.
+      setsInterchangeable: !blockers.some((b) => b.code === "mixed-sets"),
+      differingSetLabels: blockers.find((b) => b.code === "mixed-sets")?.subjects ?? [],
+    }),
   };
 }
 

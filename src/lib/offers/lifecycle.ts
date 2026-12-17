@@ -12,13 +12,11 @@ import {
   isAuctionListing,
 } from "../offer-rules";
 import { approvalStamp } from "../offer-refresh-rules";
-import { learnAllegroCategoryFromReadyOffer } from "../allegro-offer-listing";
-import { learnDelcampeCategoryFromReadyOffer } from "../delcampe-offer-listing";
 import { isPhotoReadinessBlocker } from "../offer-photo-readiness";
 import { deleteOfferPhotoBytes, enqueueOfferPhotoGeneration } from "../offer-photo-generation";
 import { readOfferCommitments } from "../trade-reservations";
 import { describeCommittedCopies } from "../trade-reservation-rules";
-import { groupPosts } from "../platform-module-registry";
+import { groupPosts, learnOfferListingCategories } from "../platform-module-registry";
 import { assertOfferOwner } from "./access";
 import { assertNotInAnotherFacebookAuction, offerItemIds } from "./copy-guards";
 import { OfferActionBlockedError, transitionVerb } from "./errors";
@@ -358,11 +356,11 @@ async function transitionOffer(
   // the API publish (#477), the Assistant's write-back (#412) and a URL pasted in by hand all reach
   // their state through here, and a lesson recorded per path is one a new path forgets.
   if (to === "ready") {
-    await learnAllegroCategoryFromReadyOffer(offerId);
-    // The same moment on Delcampe (#609), and the reasoning above applies to it with more force:
-    // a Delcampe listing goes up as a CSV uploaded days after the offer was described, so a register
-    // that learned at publication would answer the question long after it stopped mattering.
-    await learnDelcampeCategoryFromReadyOffer(offerId);
+    // Allegro's register, then — the same moment on Delcampe (#609), and the reasoning above applies
+    // to it with more force: a Delcampe listing goes up as a CSV uploaded days after the offer was
+    // described, so a register that learned at publication would answer the question long after it
+    // stopped mattering.
+    await learnOfferListingCategories(offerId);
   }
   return "ready";
 }

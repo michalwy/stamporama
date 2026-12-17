@@ -41,10 +41,10 @@ import type { ResolvedCatalogItemId } from "../listing-catalog-ids";
 import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "../variant-classification";
 import { quickBuyRefreshDue } from "../offer-refresh-rules";
 import { readRefreshThresholds, refreshThresholdFor } from "../offer-refresh";
-import { groupPosts } from "../platform-module-registry";
+import { groupPosts, readOfferListingConfigs } from "../platform-module-registry";
 import { COLNECT_PLATFORM_MODULE } from "../platform-modules";
-import { getAllegroOfferListingConfig, type AllegroOfferListingConfig } from "../allegro-offer-listing";
-import { getDelcampeOfferListingConfig, type DelcampeOfferListingConfig } from "../delcampe-offer-listing";
+import type { AllegroOfferListingConfig } from "../allegro-offer-listing";
+import type { DelcampeOfferListingConfig } from "../delcampe-offer-listing";
 import type { ListingCardBlocker, ReadyBlocker } from "../offer-photo-readiness";
 import { hasManualItemOrder } from "../offer-set-order";
 import { offerPhotoConfigFromRow, type OfferPhotoConfigInput, type PlatformPhotoLimits } from "../offer-photo-config";
@@ -1152,10 +1152,9 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
         : null,
     // Null for every platform that is not Allegro, and cheap for one that is: the read is gated
     // inside `getAllegroOfferListingConfig` on the platform's own module marker, so a Colnect offer
-    // pays nothing for a card it will never draw.
-    allegroListing: await getAllegroOfferListingConfig(ownerId, offerId),
-    // Gated the same way, on the platform's own marker, so only a Delcampe offer pays for it.
-    delcampeListing: await getDelcampeOfferListingConfig(ownerId, offerId),
+    // pays nothing for a card it will never draw. Delcampe's is gated the same way, on the
+    // platform's own marker, so only a Delcampe offer pays for it.
+    ...(await readListingCards(ownerId, offerId)),
     // A Facebook auction's card (#1544), read only for an offer naming a group.
     facebook: offer.facebookGroupId ? await (await groupPosts()).readOfferKit(offerId) : null,
     createdAt: offer.createdAt,
@@ -1398,4 +1397,14 @@ export async function listOfferCopies(ownerId: string, offerId: string): Promise
   if (ids.length === 0) return [];
   const { items } = await listItemsPaginated(ownerId, offer.collectionId, { ids, pageSize: ids.length });
   return items;
+}
+
+/** Each marketplace's listing card of an offer (#494, #608), asked of the platform module registry
+ *  (#3313): Allegro's, then Delcampe's, as the detail's own two fields. */
+async function readListingCards(
+  ownerId: string,
+  offerId: string
+): Promise<Pick<OfferDetail, "allegroListing" | "delcampeListing">> {
+  const configs = await readOfferListingConfigs(ownerId, offerId);
+  return { allegroListing: configs.allegro, delcampeListing: configs.delcampe };
 }

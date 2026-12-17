@@ -469,14 +469,15 @@ export const SHARED_CONTRACTS: readonly string[] = [
  *
  * #3311 took out every import into a Facebook file that reaches the database (16 entries): those
  * calls go through the platform module registry (ADR-0093). The Facebook entries left are pure rule
- * files read synchronously, and the sales core's reads of Facebook groups and buyers.
+ * files read synchronously, and the sales core's reads of Facebook groups and buyers. #3313 took out
+ * Allegro's and Delcampe's the same way (11 entries); `allegro-sync-rules.ts` is a pure rule. Colnect
+ * is not behind the registry yet.
  */
 export const MARKETPLACE_NAMED_FROM_CORE: readonly (readonly [
   from: string,
   to: string,
 ])[] = [
   ["listing-catalog-ids.ts", "colnect-parent-item.ts"],
-  ["listing-kit.ts", "allegro-listing-task.ts"],
   ["listing-kit.ts", "colnect-conditions.ts"],
   ["listing-kit.ts", "colnect.ts"],
   ["lot-group-summary-rules.ts", "facebook-post-price-totals.ts"],
@@ -486,19 +487,11 @@ export const MARKETPLACE_NAMED_FROM_CORE: readonly (readonly [
   // the eleven `offers.ts → marketplace file` entries re-keyed to the file that code moved to: the
   // import moved with the code, word for word, and none names a marketplace file `offers.ts` did
   // not name. One old entry became one entry per file that holds a caller.
-  ["offers/create.ts", "allegro-offer-listing.ts"],
-  ["offers/create.ts", "delcampe-offer-listing.ts"],
-  ["offers/detail.ts", "allegro-offer-listing.ts"],
   ["offers/detail.ts", "colnect-conditions.ts"],
   ["offers/detail.ts", "colnect-link.ts"],
   ["offers/detail.ts", "colnect-market.ts"],
   ["offers/detail.ts", "colnect.ts"],
-  ["offers/detail.ts", "delcampe-offer-listing.ts"],
-  ["offers/generation.ts", "allegro-offer-listing.ts"],
-  ["offers/generation.ts", "delcampe-offer-listing.ts"],
   ["offers/input.ts", "colnect-link.ts"],
-  ["offers/lifecycle.ts", "allegro-offer-listing.ts"],
-  ["offers/lifecycle.ts", "delcampe-offer-listing.ts"],
   ["offers/listing-workspace.ts", "colnect.ts"],
   ["offers/merge.ts", "colnect-offer-collisions.ts"],
   ["offers/needs-action.ts", "allegro-sync-rules.ts"],
@@ -507,8 +500,6 @@ export const MARKETPLACE_NAMED_FROM_CORE: readonly (readonly [
   ["offers/prepare.ts", "listing-colnect-filter.ts"],
   ["offers/ready-blockers.ts", "colnect-offer-collisions.ts"],
   ["offers/ready-blockers.ts", "colnect.ts"],
-  ["offers/sets.ts", "allegro-offer-listing.ts"],
-  ["offers/sets.ts", "delcampe-offer-listing.ts"],
   ["pricing-facts.ts", "colnect-market-rules.ts"],
   ["pricing-strategies.ts", "colnect-market-rules.ts"],
   ["sale-buyer-message.ts", "facebook-group-rules.ts"],
