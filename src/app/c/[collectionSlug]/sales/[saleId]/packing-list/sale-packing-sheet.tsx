@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import {
   FREE_EXTRAS_KEY,
+  packingSameRefSpots,
   parsePackingRowOrder,
   sortPackingList,
   type PackingFormatSummary,
@@ -13,8 +14,11 @@ import {
 import {
   PACKING_COLUMN,
   PackingSheet,
+  TD,
+  TH,
   type PackingColumnSpec,
 } from "@/app/c/[collectionSlug]/shared/packing-sheet";
+import { Icon } from "@/app/icons";
 import { Segmented } from "@/app/c/[collectionSlug]/shared/segmented";
 import { usePersistentString } from "@/app/c/[collectionSlug]/shared/lot-view-prefs";
 
@@ -74,10 +78,13 @@ const ISSUE_FORMAT_KEY = "stamporama:packingList:issueFormat:v1";
 
 // The *By issue format* box's switch (#2571), on by default and remembered the same way.
 const FORMAT_SUMMARY_KEY = "stamporama:packingList:formatSummary:v1";
-type GroupBy = "location" | "set" | "none";
+// `setFlat` (#3368) is the sheet by set without the set headings, which take a printout's room: the
+// sets follow one another, a heavier rule between them.
+type GroupBy = "location" | "set" | "setFlat" | "none";
 const GROUP_BY_OPTIONS: { value: GroupBy; label: string }[] = [
   { value: "location", label: "Location" },
   { value: "set", label: "Set" },
+  { value: "setFlat", label: "Set, no headings" },
   { value: "none", label: "None" },
 ];
 
@@ -123,13 +130,16 @@ export function SalePackingSheet({
 }) {
   const [stored, setGroupBy] = usePersistentString(GROUP_BY_KEY, "location");
   const groupBy: GroupBy = GROUP_BY_OPTIONS.find((o) => o.value === stored)?.value ?? "location";
-  const set = groupBy === "set";
+  const flat = groupBy === "setFlat";
+  const set = groupBy === "set" || flat;
   const shelf = groupBy === "location";
   const [storedSort, setSortBy] = usePersistentString(SORT_BY_KEY, "ref");
   const sortBy = parsePackingRowOrder(storedSort);
 
   const source = set ? bySet : shelf ? byLocation : undivided;
   const list = useMemo(() => sortPackingList(source, sortBy), [source, sortBy]);
+  // The same spots whatever the division, so read off the one sheet every mode has (#3368).
+  const crowded = useMemo(() => packingSameRefSpots(undivided), [undivided]);
 
   const optionRows = [
     {
@@ -137,7 +147,11 @@ export function SalePackingSheet({
       content: (
         <>
           <Segmented inline value={groupBy} onChange={setGroupBy} options={GROUP_BY_OPTIONS} />
-          <SheetHint>Free extras always print as their own section at the end.</SheetHint>
+          <SheetHint>
+            {flat
+              ? "Sets follow one another, a heavier line between them; free extras come last."
+              : "Free extras always print as their own section at the end."}
+          </SheetHint>
         </>
       ),
     },
@@ -171,6 +185,9 @@ export function SalePackingSheet({
       issueFormatKey={ISSUE_FORMAT_KEY}
       formatSummary={{ summary: formatSummary, key: FORMAT_SUMMARY_KEY }}
       empty="Nothing to pack — this sale has no copies on it yet."
+      headings={!flat}
+      sameRefWarning
+      notice={crowded.length > 0 ? <SameRefNotice spots={crowded} /> : null}
       groupIcon={set ? "offers" : shelf ? "location" : "list"}
       tickTitle={(row) => (row.packed ? "Packed" : "Not packed")}
       groupNote={set ? setNote : packedNote}
@@ -182,4 +199,54 @@ export function SalePackingSheet({
 
 function SheetHint({ children }: { children: React.ReactNode }) {
   return <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>{children}</span>;
+}
+
+/**
+ * The spots that hold more than one stamp to pack (#3368), boxed above the first division: each spot,
+ * the catalogue numbers to tell apart there, and how many copies come off it. Black and white only —
+ * a heavy border and a drawn sign — so it reads the same on paper.
+ */
+function SameRefNotice({ spots }: { spots: ReturnType<typeof packingSameRefSpots> }) {
+  const cell: React.CSSProperties = { ...TD, padding: "0.2rem 0.5rem" };
+  return (
+    <section
+      aria-label="Check these refs"
+      className="print-unbroken"
+      style={{
+        display: "inline-block",
+        verticalAlign: "top",
+        margin: "1rem 0 0 1rem",
+        padding: "0.5rem 0.75rem",
+        border: "2px solid var(--color-text-primary)",
+        borderRadius: "0.375rem",
+      }}
+    >
+      <h2
+        style={{
+          ...TH,
+          color: "var(--color-text-primary)",
+          borderBottom: "none",
+          padding: "0 0.5rem 0.25rem",
+          margin: 0,
+        }}
+      >
+        <Icon name="warning" size="sm" /> More than one stamp on one ref — check each before packing
+      </h2>
+      <table style={{ borderCollapse: "collapse" }}>
+        <tbody>
+          {spots.map((spot) => (
+            <tr key={`${spot.location ?? ""}|${spot.ref}`}>
+              <td style={{ ...cell, fontWeight: 700, whiteSpace: "nowrap" }}>
+                {spot.location ? `${spot.location} · ${spot.ref}` : spot.ref}
+              </td>
+              <td style={cell}>{spot.catalogs.join(", ")}</td>
+              <td style={{ ...cell, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                {spot.copies} {spot.copies === 1 ? "copy" : "copies"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
 }

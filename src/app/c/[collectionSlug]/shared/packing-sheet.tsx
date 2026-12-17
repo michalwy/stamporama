@@ -39,6 +39,14 @@ export interface PackingCellContext {
   /** The sheet's *Issue format* switch (#2444): print each row's issue format beside its catalogue
    *  number. */
   issueFormat: boolean;
+  /** Mark the lines whose spot holds more than one stamp to pack (#3368) — a sale's packing list. */
+  sameRefWarning?: boolean;
+}
+
+/** A line whose location and ref hold more than one stamp of the sheet (#3368), where the sheet marks
+ *  them. */
+function crowdedSpot(row: PackingListRow, ctx: PackingCellContext): boolean {
+  return (ctx.sameRefWarning ?? false) && row.sameRefStamps > 1;
 }
 
 export interface PackingColumnSpec {
@@ -108,7 +116,26 @@ export const PACKING_COLUMN = {
     defaultOn: true,
     nowrap: true,
     numeric: true,
-    render: (row) => row.locationRef ?? MUTED_DASH,
+    // A spot shared with another stamp (#3368) prints its ref boxed and bold, in black and white, so
+    // it reads as "check here" on paper as well as on screen.
+    render: (row, ctx) =>
+      row.locationRef == null ? (
+        MUTED_DASH
+      ) : crowdedSpot(row, ctx) ? (
+        <span
+          title={`${row.sameRefStamps} different stamps on this ref`}
+          style={{
+            fontWeight: 700,
+            padding: "0 0.25rem",
+            border: "1.5px solid var(--color-text-primary)",
+            borderRadius: "0.25rem",
+          }}
+        >
+          {row.locationRef}
+        </span>
+      ) : (
+        row.locationRef
+      ),
   },
   location: {
     key: "location",
@@ -413,6 +440,13 @@ export interface PackingSheetProps {
   groupSubline?: (group: PackingListGroup) => string | null;
   /** Drawn under a row, spanning the table — a verdict's reason, a remark. */
   rowNote?: (row: PackingListRow) => string | null;
+  /** Print the divisions' headings (the default). Off (#3368), the divisions follow one another in
+   *  one table under one column header, each after the first opening with a heavier rule. */
+  headings?: boolean;
+  /** Mark every line whose location and ref hold more than one stamp of the sheet (#3368). */
+  sameRefWarning?: boolean;
+  /** Drawn beside the format summary, above the first division — a warning the whole sheet carries. */
+  notice?: React.ReactNode;
 }
 
 export function PackingSheet({
@@ -437,6 +471,9 @@ export function PackingSheet({
   groupAside,
   groupSubline,
   rowNote,
+  headings = true,
+  sameRefWarning = false,
+  notice,
 }: PackingSheetProps) {
   const [raw, setRaw] = usePersistentString(prefKey, defaultPackingColumns(columns));
   const [issueFormat, setIssueFormat] = usePersistentToggle(issueFormatKey, false);
@@ -500,11 +537,25 @@ export function PackingSheet({
       </div>
 
       {formatSummary && byFormat && <FormatSummaryBox summary={formatSummary.summary} />}
+      {notice}
 
-      {list.groups.map((group) => (
+      {!headings && (
+        <FlatSheet
+          ctx={{ collectionId, issueFormat, sameRefWarning }}
+          groups={list.groups}
+          columns={enabled}
+          ticks={ticks}
+          tickTitle={tickTitle}
+          onTick={onTick}
+          rowActions={rowActions}
+          busyKey={busyKey}
+          rowNote={rowNote}
+        />
+      )}
+      {headings && list.groups.map((group) => (
         <PackingSection
           key={group.key}
-          ctx={{ collectionId, issueFormat }}
+          ctx={{ collectionId, issueFormat, sameRefWarning }}
           icon={sectionIcon?.(group) ?? groupIcon}
           group={group}
           columns={sectionColumns ? sectionColumns(group, enabled) : enabled}
@@ -609,23 +660,56 @@ function PackingSection({ ctx, icon, group, columns, groupNote, groupAside, grou
         subline: groupSubline?.(group) ?? null,
       }}
       columns={columns.length + (rest.rowActions ? 2 : 1)}
-      columnHeader={
-        <tr>
-          {/* The tick box is the point of the sheet, so it is never optional. */}
-          <th style={TH} aria-label="Ticked" />
-          {columns.map((c) => (
-            <th key={c.key} style={{ ...TH, textAlign: c.align ?? "left", whiteSpace: "nowrap" }}>
-              {c.header}
-            </th>
-          ))}
-          {rest.rowActions && <th className="no-print" style={TH} aria-label="Row actions" />}
-        </tr>
-      }
+      columnHeader={<ColumnHeader columns={columns} rowActions={!!rest.rowActions} />}
     >
       {group.rows.map((r) => (
         <CopyRow key={r.key} ctx={ctx} row={r} columns={columns} {...rest} />
       ))}
     </PrintGroup>
+  );
+}
+
+function ColumnHeader({ columns, rowActions }: { columns: readonly PackingColumnSpec[]; rowActions: boolean }) {
+  return (
+    <tr>
+      {/* The tick box is the point of the sheet, so it is never optional. */}
+      <th style={TH} aria-label="Ticked" />
+      {columns.map((c) => (
+        <th key={c.key} style={{ ...TH, textAlign: c.align ?? "left", whiteSpace: "nowrap" }}>
+          {c.header}
+        </th>
+      ))}
+      {rowActions && <th className="no-print" style={TH} aria-label="Row actions" />}
+    </tr>
+  );
+}
+
+/**
+ * The sheet without division headings (#3368): one table, its column header repeated on every page
+ * by the browser as any `<thead>` is, and the divisions in their order — each after the first opening
+ * with a heavier rule, so a parcel's sets still read apart without a heading's height between them.
+ */
+function FlatSheet({
+  groups,
+  ...rest
+}: Omit<SectionProps, "group" | "icon" | "groupNote" | "groupAside" | "groupSubline"> & {
+  groups: readonly PackingListGroup[];
+}) {
+  return (
+    <section style={{ marginTop: "1.25rem" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse" }}>
+        <thead>
+          <ColumnHeader columns={rest.columns} rowActions={!!rest.rowActions} />
+        </thead>
+        <tbody>
+          {groups.flatMap((group, g) =>
+            group.rows.map((r, i) => (
+              <CopyRow key={`${group.key}|${r.key}`} row={r} divider={g > 0 && i === 0} {...rest} />
+            ))
+          )}
+        </tbody>
+      </table>
+    </section>
   );
 }
 
@@ -639,8 +723,17 @@ function CopyRow({
   rowActions,
   busyKey,
   rowNote,
-}: Omit<SectionProps, "group" | "icon" | "groupNote" | "groupAside" | "groupSubline"> & { row: PackingListRow }) {
+  divider = false,
+}: Omit<SectionProps, "group" | "icon" | "groupNote" | "groupAside" | "groupSubline"> & {
+  row: PackingListRow;
+  /** The first line of a division on a sheet without headings (#3368): a heavier rule above it. */
+  divider?: boolean;
+}) {
   const checked = ticks === "source" && row.packed;
+  const crowded = crowdedSpot(row, ctx);
+  // Borders print where background tints do not, so the division's rule and the crowded spot's bar
+  // are both drawn as borders (#3368).
+  const cell: React.CSSProperties = divider ? { ...TD, borderTop: "2px solid var(--color-text-primary)" } : TD;
   const busy = busyKey === row.key;
   const actions = rowActions?.(row) ?? null;
   const note = rowNote?.(row) ?? null;
@@ -648,7 +741,15 @@ function CopyRow({
   return (
     <>
       <tr>
-        <td style={{ ...TD, textAlign: "center" }} title={tickTitle?.(row)}>
+        <td
+          style={{
+            ...cell,
+            textAlign: "center",
+            whiteSpace: "nowrap",
+            borderLeft: crowded ? "3px solid var(--color-text-primary)" : undefined,
+          }}
+          title={crowded ? `${row.sameRefStamps} different stamps on this ref — check before packing` : tickTitle?.(row)}
+        >
           {/* A drawn box rather than a real checkbox: this is paper, and a box prints reliably
               where form controls and background tints do not. On screen the same box is the
               **fastest gesture on the sheet** where the caller gives it something to write —
@@ -673,12 +774,19 @@ function CopyRow({
           ) : (
             <span style={BOX}>{checked && <Icon name="check" size="xs" />}</span>
           )}
+          {/* A drawn sign, not a colour, so it survives a black-and-white print (#3368). */}
+          {crowded && (
+            <>
+              {" "}
+              <Icon name="warning" size="sm" title={`${row.sameRefStamps} different stamps on this ref`} />
+            </>
+          )}
         </td>
         {columns.map((c) => (
           <td
             key={c.key}
             style={{
-              ...TD,
+              ...cell,
               textAlign: c.align ?? "left",
               fontVariantNumeric: c.numeric ? "tabular-nums" : undefined,
               fontWeight: c.strong ? 600 : undefined,
@@ -690,7 +798,7 @@ function CopyRow({
           </td>
         ))}
         {actions && (
-          <td className="no-print" style={{ ...TD, textAlign: "right" }}>
+          <td className="no-print" style={{ ...cell, textAlign: "right" }}>
             {actions.length > 0 && <RowActionsMenu actions={actions} ariaLabel="Line actions" />}
           </td>
         )}
