@@ -55,7 +55,10 @@ deliberately, which is half the point of writing it down:
 - `deletion`, `non_fast_forward`, `required_linear_history` — no deleting, no force-pushing, no
   merge commits.
 - `pull_request` — `allowed_merge_methods: ["rebase"]`, and `required_approving_review_count: 0`.
-- `required_status_checks` — the required contexts by name, and
+- `required_status_checks` — the required contexts by name, **each pinned to GitHub Actions**
+  (`integration_id: 15368`, #3345): a commit status of the same name posted by anything else does
+  not satisfy it. A check that moves to another workflow file keeps working, since the pin is the
+  app, not the file. Beside them,
   `strict_required_status_checks_policy: false`: the checks must pass on the pull request's own
   head, but the branch does not have to be up to date with `main` to merge (#1791). With several
   issues in flight, `true` made every merge put every other pull request behind and pay a full CI
