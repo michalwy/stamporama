@@ -1015,7 +1015,7 @@ The options above the sheet sit in one panel, a row each: **Group by**, **Sort b
 **Columns**. The panel never prints.
 
 **Group by** chooses the sections: **Location** (one per shelf, the default), **Set** (one per sold
-set, below) or **None** — one **Sold copies** section holding every copy, with each line's
+set, below), **Set, no headings** (the same order without the set headings, [below](#sets-without-headings)) or **None** — one **Sold copies** section holding every copy, with each line's
 **Location** and **Ref** printed and kept on, as on a sheet by set. Whatever you pick, the
 [free extras](#free-extras) print as their own **Free extras** section at the end; on a sheet by
 location that section prints each line's **Location** beside its **Ref**, since its heading names
@@ -1053,6 +1053,30 @@ the sheet into **one section per sold set** instead:
   its **Ref**, and both stay on while the sheet is by set — your own choice for **Ref** comes back
   when you switch to *Location*.
 - Each copy of a set is its own line, as on the sheet by shelf.
+
+#### Sets without headings
+
+A set's heading and its own column header take room, and a parcel of many small sets prints pages of
+them. **Group by → Set, no headings** keeps the copies in exactly the order of the sheet by set — each
+set's copies together, the sets in the sale's order — but in **one table under one column header**:
+a **thick line** opens each set after the first, and nothing else is printed between them. The set's
+title, numbers and price are not printed; the **Offer no.** column, if you keep it on, says which
+listing a line came from. **Location** and **Ref** stay on, as on the sheet by set, and the free
+extras are the last block.
+
+### More than one stamp on one ref
+
+When one spot — a location and a ref — holds **more than one different stamp** of this sale, the
+sheet warns you to check which piece you pull. A stamp's [variant](collections.md) counts as a
+different stamp; several copies of the same stamp on one ref do not, since any of them is the right
+one to pack. Every line of such a spot is marked, whatever the grouping:
+
+- a **⚠** beside its tick box and a **thick bar** at its left edge;
+- its **ref** printed bold in a box, while the **Ref** column is on.
+
+A box above the first section, beside **By issue format**, lists every such spot — `S1.AA · 12 —
+Mi·PL 528, Mi·PL 528a — 2 copies` — so you know before you start where to slow down. Copies with no
+ref are never warned about. All of it is black and white, so it prints as it looks on screen.
 
 ### Location codes and the legend
 
