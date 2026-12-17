@@ -9,8 +9,8 @@ import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer } from "../../src/lib/offers/create";
-import { setOfferState } from "../../src/lib/offers/lifecycle";
-import { updateOfferPhotoConfig } from "../../src/lib/offers/update";
+import { deleteOffer, setOfferState } from "../../src/lib/offers/lifecycle";
+import { updateOffer, updateOfferPhotoConfig } from "../../src/lib/offers/update";
 import { stageUpload, applyPhotoChangeSet } from "../../src/lib/photos";
 import { createFacebookGroup, updateFacebookGroup } from "../../src/lib/facebook-groups";
 import { FACEBOOK_GROUP_DEFAULTS, type FacebookGroupValues } from "../../src/lib/facebook-group-rules";
@@ -29,6 +29,7 @@ import {
 } from "../../src/lib/facebook-post-rules";
 import {
   claimNextOfferPhotoGeneration,
+  deleteVariants,
   enqueueOfferPhotoGeneration,
   purgeClosedOfferPhotos,
   readOfferUploadPlan,
@@ -44,6 +45,11 @@ import {
   type FacebookPostLotPhoto,
 } from "../../src/lib/facebook-lot-photos";
 import { removeFacebookLot } from "../../src/lib/facebook-posts";
+import {
+  claimNextOfferPhotoJob,
+  requeueStalledOfferPhotoJobs,
+  runOfferPhotoJob,
+} from "../../src/lib/offer-photo-worker";
 import { getStorage, variantKey } from "../../src/lib/storage";
 
 // Bytes go through the filesystem backend, pointed at a throwaway directory (the photo tests' rule).
@@ -187,7 +193,8 @@ describe("a captioned Facebook post (#1841)", () => {
     };
   }
 
-  async function generate(offerId: string, photoSides: "front" | "both") {
+  /** Set how an offer's images are drawn and queue their run, for whoever claims it. */
+  async function queueGeneration(offerId: string, photoSides: "front" | "both") {
     await updateOfferPhotoConfig(userId, offerId, {
       photoSides,
       preferSingles: false,
@@ -204,6 +211,10 @@ describe("a captioned Facebook post (#1841)", () => {
       },
     });
     await enqueueOfferPhotoGeneration(userId, offerId);
+  }
+
+  async function generate(offerId: string, photoSides: "front" | "both") {
+    await queueGeneration(offerId, photoSides);
     assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
     await runOfferPhotoGeneration(offerId);
   }
@@ -486,5 +497,110 @@ describe("a captioned Facebook post (#1841)", () => {
     await prisma.offer.update({ where: { id: a }, data: { state: "withdrawn", closedAt: new Date(0) } });
     await purgeClosedOfferPhotos(new Date(), { offerId: a });
     assert.equal(await prisma.photo.count({ where: { id: posted.photoId } }), 0);
+  });
+
+  /** The stored photo row of a lot whose photo is ready. */
+  async function readyPhoto(postId: string, offerId: string) {
+    const state = byOffer(await readFacebookPostLotPhotos(userId, postId), offerId).state;
+    assert.equal(state.status, "ready");
+    if (state.status !== "ready") throw new Error("unreachable");
+    return prisma.photo.findUniqueOrThrow({ where: { id: state.photoId } });
+  }
+
+  async function assertLotPhotoGone(offerId: string, photo: { id: string; storageKey: string; mime: string }) {
+    assert.equal(await prisma.facebookLotPhoto.count({ where: { offerId } }), 0);
+    assert.equal(await prisma.photo.count({ where: { id: photo.id } }), 0);
+    assert.equal(await bytesExist(photo.storageKey, photo.mime), false);
+  }
+
+  it("drops a lot's photo when its offer moves off Facebook or is deleted, and the last lot's of a post left with one (#3311)", async () => {
+    await updateFacebookGroup(userId, groupId, groupValues());
+    const a = await offer();
+    const b = await offer();
+    const c = await offer();
+    const d = await offer();
+    const e = await offer();
+    const first = (await createFacebookPost(userId, collectionId, [a, b, c], "Three lots")).postId;
+    const second = (await createFacebookPost(userId, collectionId, [d, e], "Two lots")).postId;
+    for (const id of [a, b, c, d, e]) await generate(id, "front");
+    await readFacebookPostLotPhotos(userId, first);
+    await readFacebookPostLotPhotos(userId, second);
+    await drawLotPhotos(a, b, c, d, e);
+    const photoA = await readyPhoto(first, a);
+    const photoB = await readyPhoto(first, b);
+    const photoC = await readyPhoto(first, c);
+    const photoD = await readyPhoto(second, d);
+
+    // Moved to another platform by the offer's own form, it is no lot any more: its photo goes, rows
+    // and bytes, and the two lots left keep theirs — the post is still captioned.
+    const elsewhere = (
+      await prisma.platform.create({ data: { collectionId, name: "Elsewhere", platformCurrency: "PLN" } })
+    ).id;
+    const moved = {
+      platformId: elsewhere,
+      url: null,
+      price: "0.00",
+      startingPrice: "3.00",
+      currency: "PLN",
+      listingDate: null,
+      state: "ready",
+      listingType: "auction",
+    } as const;
+    await updateOffer(userId, c, moved);
+    await assertLotPhotoGone(c, photoC);
+    assert.equal((await readyPhoto(first, a)).id, photoA.id, "a lot still in the post keeps its photo");
+
+    // The next one to move leaves a post of one lot, which is laid out as text: the last lot's goes too.
+    await updateOffer(userId, b, moved);
+    await assertLotPhotoGone(b, photoB);
+    await assertLotPhotoGone(a, photoA);
+
+    // Deleted, a lot leaves its post the same way.
+    await deleteOffer(userId, e);
+    await assertLotPhotoGone(d, photoD);
+    assert.deepEqual(await readFacebookPostLotPhotos(userId, second), []);
+  });
+
+  it("drains the lot photos behind the offers' own runs, as the worker does (#3311)", async () => {
+    await updateFacebookGroup(userId, groupId, groupValues());
+    const a = await offer();
+    const b = await offer();
+    const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Test post");
+    const only = { offerId: a };
+
+    // The offer's own run goes first; done, it brings its post in line, which queues its lot photo.
+    await queueGeneration(a, "both");
+    const run = await claimNextOfferPhotoJob(only);
+    assert.deepEqual(run, { kind: "offer", offerId: a });
+    assert.equal(await runOfferPhotoJob(run!), undefined);
+    assert.equal((await prisma.facebookLotPhoto.findUniqueOrThrow({ where: { offerId: a } })).status, "queued");
+
+    // Claimed and then left running by a restart, it is put back in the queue and claimed again.
+    const lot = await claimNextOfferPhotoJob(only);
+    assert.deepEqual(lot, { kind: "lot", offerId: a });
+    assert.equal(await claimNextOfferPhotoJob(only), null, "nothing else waits for this offer");
+    assert.deepEqual(await requeueStalledOfferPhotoJobs(only), { offers: 0, lots: 1 });
+    assert.deepEqual(await claimNextOfferPhotoJob(only), lot);
+    assert.equal(await runOfferPhotoJob(lot!), undefined);
+    const drawn = await readyPhoto(postId, a);
+
+    // New images make the photo stale, so it is queued again behind them — and a run that cannot read
+    // them is recorded as failed, said to the job's timing, and leaves the photo it had.
+    await queueGeneration(a, "front");
+    await runOfferPhotoJob((await claimNextOfferPhotoJob(only))!);
+    const images = await prisma.photo.findMany({
+      where: { offerId: a, kind: "generated", facebookLotPhoto: null },
+      select: { storageBackend: true, storageKey: true, mime: true },
+    });
+    assert.ok(images.length > 0);
+    for (const image of images) await deleteVariants(image.storageBackend, image.storageKey, image.mime);
+    const again = await claimNextOfferPhotoJob(only);
+    assert.deepEqual(again, lot);
+    const outcome = await runOfferPhotoJob(again!);
+    assert.match((outcome as { failed: string }).failed, /^Facebook lot photo: /);
+    const failed = await prisma.facebookLotPhoto.findUniqueOrThrow({ where: { offerId: a } });
+    assert.equal(failed.status, "failed");
+    assert.ok(failed.error);
+    assert.equal(failed.photoId, drawn.id, "the photo it had stays");
   });
 });
