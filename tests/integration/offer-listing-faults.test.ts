@@ -2,7 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, addOfferSet, offerTranslationGaps } from "../../src/lib/offers";
+import { createOffer, addOfferSet } from "../../src/lib/offers";
+import { offerTranslationGaps } from "../../src/lib/offers/listing-texts";
 import { saveEntityTranslation } from "../../src/lib/entity-translations";
 
 // **An offer's description names the faults of its copies, in the offer's language (#1559)**, driven

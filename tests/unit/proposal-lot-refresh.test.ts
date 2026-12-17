@@ -4,7 +4,7 @@ import { withProposalLot, withProposalLotPhotos } from "../../src/lib/proposal-l
 import { lotGroupName, parseLotGroup } from "../../src/lib/offer-lot-group-rules";
 import type { ProposalLot, ProposalLotUpdate, ProposalScreen } from "../../src/lib/proposals";
 import type { ProposalLotPhotos } from "../../src/lib/proposal-handout";
-import type { OfferTextStatus } from "../../src/lib/offers";
+import type { OfferTextStatus } from "../../src/lib/offers/listing-texts";
 
 // One lot of a proposal's screen refreshed in place (#2313): what a saved price, title or state writes
 // into the screen the browser already holds, instead of reading every lot again — and the group a lot

@@ -10,8 +10,8 @@ import {
   addItemsToOfferSet,
   regenerateOfferText,
   patchOffer,
-  previewNewOfferTitle,
 } from "../../src/lib/offers";
+import { previewNewOfferTitle } from "../../src/lib/offers/listing-texts";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // The offer's generated description (#266) and seller-only private note (#267): produced at creation

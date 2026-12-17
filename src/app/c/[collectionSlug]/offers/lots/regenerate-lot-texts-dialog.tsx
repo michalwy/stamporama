@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { DialogShell, DialogBody, DialogActions } from "@/app/dialog-shell";
 import type { GroupLotLabel } from "@/lib/offer-lot-group-rules";
-import type { OfferTextStatus } from "@/lib/offers";
+import type { OfferTextStatus } from "@/lib/offers/listing-texts";
 import { EntityNoChip } from "@/app/c/[collectionSlug]/shared/entity-no-chip";
 
 const ROW: React.CSSProperties = {

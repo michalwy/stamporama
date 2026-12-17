@@ -6,10 +6,10 @@ import { getActionItems } from "../../src/lib/action-items";
 import {
   addOfferSet,
   createOffer,
-  offersNeedingAction,
   removeOfferSetsSoldElsewhere,
   setOfferState,
 } from "../../src/lib/offers";
+import { offersNeedingAction } from "../../src/lib/offers/needs-action-lists";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { listOffersPaginated } from "../../src/lib/offers/list";
 import { OfferActionBlockedError } from "../../src/lib/offers/errors";

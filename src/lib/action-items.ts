@@ -8,7 +8,7 @@ import {
   offersWithEndedAuction,
   offersWithObservedBidding,
   offersWithPlatformSale,
-} from "./offers";
+} from "./offers/needs-action-lists";
 import { unseenFailedMail } from "./mail/messages";
 import { salesToReview, salesWithConfirmedBuyerChoice } from "./sales";
 import { failedScanPreparations } from "./scan-notices";

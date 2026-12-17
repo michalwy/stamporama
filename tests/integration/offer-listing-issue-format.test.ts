@@ -2,7 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, addOfferSet, offerTranslationGaps } from "../../src/lib/offers";
+import { createOffer, addOfferSet } from "../../src/lib/offers";
+import { offerTranslationGaps } from "../../src/lib/offers/listing-texts";
 import { saveEntityTranslation } from "../../src/lib/entity-translations";
 
 // **A listing text names the stamp's issue format, in the listing's language (#2442)**, driven

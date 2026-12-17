@@ -3,13 +3,11 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { giveCataloguePrice } from "./fixtures/catalogue-price";
+import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
 import {
-  addOfferSet,
-  createOffer,
   offersNeedingAction,
   offersWithPlatformSale,
-  setOfferState,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/needs-action-lists";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import {
   listOffersPaginated,
