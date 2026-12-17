@@ -27,7 +27,7 @@ import ts from "typescript";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
-const CARD = path.join(ROOT, "src/app/c/[collectionSlug]/shared/scans-card.tsx");
+const CARD = path.join(ROOT, "src/app/c/[collectionSlug]/scans/scans-card.tsx");
 
 /** The state the section's caret toggles. */
 const SECTION_OPEN = "open";

@@ -32,8 +32,8 @@ import {
   type ViewportSize,
 } from "@/lib/scan-viewport";
 import { Icon } from "@/app/icons";
-import { ScanToolButton, scanToolButtonStyle } from "./scan-tool-button";
-import { useSheetRegion } from "./use-sheet-region";
+import { ScanToolButton, scanToolButtonStyle } from "../shared/scan-tool-button";
+import { useSheetRegion } from "../shared/use-sheet-region";
 import type { CutBox } from "@/lib/scan-sheets";
 import { freePositions } from "@/lib/scan-recut";
 import {

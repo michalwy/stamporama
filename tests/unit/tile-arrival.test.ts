@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { tileArrival } from "../../src/app/c/[collectionSlug]/shared/tile-arrival";
+import { tileArrival } from "../../src/app/c/[collectionSlug]/scans/tile-arrival";
 
 /**
  * What a copy's scan marker opens the scans card on (#1924): the tile's batch, and what has to

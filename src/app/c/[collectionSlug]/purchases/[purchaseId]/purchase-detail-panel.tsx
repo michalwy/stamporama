@@ -143,11 +143,11 @@ import { PurchasePhotosCard } from "./purchase-photos-card";
 import type { NotedStamp } from "@/lib/phone-purchase-rules";
 import { PurchaseSuppliesCard } from "./purchase-supplies-card";
 import type { PackingSupplyData } from "@/lib/packing-supplies";
-import { ScansCard } from "@/app/c/[collectionSlug]/shared/scans-card";
+import { ScansCard } from "@/app/c/[collectionSlug]/scans/scans-card";
 import {
   TileIdentifyChainDialogs,
   useTileIdentifyChain,
-} from "@/app/c/[collectionSlug]/shared/tile-identify-chain";
+} from "@/app/c/[collectionSlug]/identify/tile-identify-chain";
 import { useInvalidateScans } from "@/app/c/[collectionSlug]/shared/use-scans-query";
 import { useInvalidateStampsAndIssues } from "@/app/c/[collectionSlug]/shared/use-invalidate-stamps-and-issues";
 import { useInvalidatePurchases } from "../use-purchases-query";
@@ -190,7 +190,7 @@ import {
 } from "@/app/c/[collectionSlug]/shared/purchase-ui-state";
 import { ORDER_GROUP_SCOPE } from "@/lib/purchase-ui-state";
 import { scanBatchName, scanTileNumber } from "@/lib/scan-batch-label";
-import { TILE_ARRIVAL_PARAM } from "@/app/c/[collectionSlug]/shared/tile-arrival";
+import { TILE_ARRIVAL_PARAM } from "@/app/c/[collectionSlug]/scans/tile-arrival";
 import {
   INTAKE_GROUP_AXES,
   NO_GROUP_KEY,

@@ -67,7 +67,7 @@ import {
   ReferenceCompareDialog,
   piecePictures,
   type ReferenceSubject,
-} from "./reference-compare-dialog";
+} from "../shared/reference-compare-dialog";
 import { orderedCatalogLabels } from "@/app/c/[collectionSlug]/inventory/stamp-picker-shared";
 import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { EntityNoChip } from "@/app/c/[collectionSlug]/shared/entity-no-chip";
@@ -87,20 +87,20 @@ import type {
   IdentifyHistoryEntry,
 } from "@/lib/tile-identify-history";
 import { IdentifyHistory } from "./identify-history";
-import { MeasuredMark, MeasuredNarrowing } from "./measured-marks";
+import { MeasuredMark, MeasuredNarrowing } from "../shared/measured-marks";
 import {
   IDENTIFY_PIECE_MIN_WIDTH,
   IDENTIFY_SIDE_COLUMN_WIDTH,
   IdentifiedPieceAside,
   type IdentifiedPiece,
-} from "./tile-zoom-view";
+} from "../shared/tile-zoom-view";
 import {
   usePurchaseCopiesInfinite,
   type LotCopiesParams,
 } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/use-lot-copies-query";
-import { TextArea, TextInput } from "./text-input";
-import { CatalogNumberChips } from "./catalog-number-chips";
-import { ConditionChip } from "./dictionary-chip";
+import { TextArea, TextInput } from "../shared/text-input";
+import { CatalogNumberChips } from "../shared/catalog-number-chips";
+import { ConditionChip } from "../shared/dictionary-chip";
 
 /**
  * A tile — or a **run of them** — and what can become of it (#567) — three ends, and since #597 one

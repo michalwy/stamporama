@@ -19,20 +19,20 @@ import type { FaultSummary } from "@/lib/faults";
 import type { TagSummary } from "@/lib/tags";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
 import type { StampConditionData } from "@/lib/conditions";
-import { CertificateStatusChip, ConditionChip } from "./dictionary-chip";
+import { CertificateStatusChip, ConditionChip } from "../shared/dictionary-chip";
 import {
   FILTER_MENU_HEADING_STYLE,
   FILTER_MENU_Z_INDEX,
   filterMenuStyle,
   useFilterPopover,
-} from "./filter-popover";
-import { useCollectionCertificateStatuses } from "./use-certificate-statuses";
-import { useCollectionConditions } from "./use-display-condition";
-import { Tooltip } from "./tooltip";
+} from "../shared/filter-popover";
+import { useCollectionCertificateStatuses } from "../shared/use-certificate-statuses";
+import { useCollectionConditions } from "../shared/use-display-condition";
+import { Tooltip } from "../shared/tooltip";
 import { tagColorTokens } from "@/lib/tag-colors";
-import { ROW_CHIP } from "./chip-styles";
-import { useCollectionFaults } from "./use-faults";
-import { useCollectionTags } from "./use-tags";
+import { ROW_CHIP } from "../shared/chip-styles";
+import { useCollectionFaults } from "../shared/use-faults";
+import { useCollectionTags } from "../shared/use-tags";
 import { Icon } from "@/app/icons";
 
 /**

@@ -139,7 +139,7 @@ import {
 } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/intake-goal-hints";
 import { ReplacesButton } from "@/app/c/[collectionSlug]/inventory/replacements/replaces-field";
 import { REPLACING_DISPOSITION } from "@/lib/replacement-rules";
-import { CREATE_LINK_STYLE, ROW_CHIP } from "./chip-styles";
+import { CREATE_LINK_STYLE, ROW_CHIP } from "../shared/chip-styles";
 import {
   markFaultIds,
   markTagIds,
@@ -149,39 +149,39 @@ import {
 import type { FaultEntry } from "@/lib/fault-entry";
 import { moreDetailsSummary } from "@/lib/more-details";
 import { tagEntryKey, type TagEntry } from "@/lib/tag-entry";
-import { FaultEntryField } from "./fault-entry-field";
-import { TagEntryField } from "./tag-entry-field";
-import { FoldLine } from "./fold-line";
-import { useCollectionFaults } from "./use-faults";
-import { useCollectionTags } from "./use-tags";
-import { CatalogNumberChips } from "./catalog-number-chips";
+import { FaultEntryField } from "../shared/fault-entry-field";
+import { TagEntryField } from "../shared/tag-entry-field";
+import { FoldLine } from "../shared/fold-line";
+import { useCollectionFaults } from "../shared/use-faults";
+import { useCollectionTags } from "../shared/use-tags";
+import { CatalogNumberChips } from "../shared/catalog-number-chips";
 import {
   CertificateStatusChip,
   ConditionCertificateChips,
   ConditionChip,
-} from "./dictionary-chip";
-import { NumericInput } from "./numeric-input";
-import { StampDetailLine, StampTitle } from "./issue-view";
-import { StampFormDialog } from "./stamp-form-dialog";
-import { TileStampPhotoField, pieceFrontPhotoId } from "./tile-stamp-photo-field";
+} from "../shared/dictionary-chip";
+import { NumericInput } from "../shared/numeric-input";
+import { StampDetailLine, StampTitle } from "../shared/issue-view";
+import { StampFormDialog } from "../shared/stamp-form-dialog";
+import { TileStampPhotoField, pieceFrontPhotoId } from "../shared/tile-stamp-photo-field";
 import {
   ValueModifierFields,
   ValueModifierResult,
   valueModifierDraftSummary,
-} from "./value-modifier-fields";
-import { useEditPickedStamp } from "./use-edit-picked-stamp";
-import { Tooltip } from "./tooltip";
-import { useAreaVendorMaps } from "./use-area-vendor-maps";
-import { useInvalidateStampsAndIssues } from "./use-invalidate-stamps-and-issues";
+} from "../shared/value-modifier-fields";
+import { useEditPickedStamp } from "../shared/use-edit-picked-stamp";
+import { Tooltip } from "../shared/tooltip";
+import { useAreaVendorMaps } from "../shared/use-area-vendor-maps";
+import { useInvalidateStampsAndIssues } from "../shared/use-invalidate-stamps-and-issues";
 import {
   DispositionChips,
   INPUT_STYLE,
   THREE_COLUMNS,
   type IntakeConditionDialogProps,
   SeedOriginNote,
-} from "./intake-condition-dialog";
-import { MeasuredMark, MeasuredNarrowing } from "./measured-marks";
-import { TileZoomView, type IdentifiedPiece } from "./tile-zoom-view";
+} from "../shared/intake-condition-dialog";
+import { MeasuredMark, MeasuredNarrowing } from "../shared/measured-marks";
+import { TileZoomView, type IdentifiedPiece } from "../shared/tile-zoom-view";
 import {
   readLast,
   writeLast,
@@ -190,14 +190,14 @@ import {
   LS_LAST_DISPOSITION,
   LS_LAST_LOCATION,
   LS_LAST_SCAN_LOT,
-} from "./add-copy-defaults";
-import { TextInput } from "./text-input";
-import { usePersistedFlag } from "./use-persisted-flag";
+} from "../shared/add-copy-defaults";
+import { TextInput } from "../shared/text-input";
+import { usePersistedFlag } from "../shared/use-persisted-flag";
 import {
   useUmbrellaPricesQuestion,
   withUmbrellaAnswer,
 } from "@/app/c/[collectionSlug]/shared/umbrella-prices-question";
-import { useVariantPriceGrid } from "./use-variant-price-grid";
+import { useVariantPriceGrid } from "../shared/use-variant-price-grid";
 import {
   CaretCell,
   CARET_GLYPH_WIDTH,

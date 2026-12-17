@@ -12,7 +12,7 @@ import {
 } from "../../src/lib/scan-tile-filter";
 import { batchBoxState, selectedInView, toggleBatch } from "../../src/lib/scan-tile-selection";
 import { fillableTiles } from "../../src/lib/tile-mark-fill";
-import { tileArrival } from "../../src/app/c/[collectionSlug]/shared/tile-arrival";
+import { tileArrival } from "../../src/app/c/[collectionSlug]/scans/tile-arrival";
 
 /**
  * The Marks filter on the card scans (#3004): every card's strip narrowed to the tiles still to be

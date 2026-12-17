@@ -17,7 +17,7 @@ import {
   ItemStampsField,
   type ItemStampRow,
 } from "@/app/c/[collectionSlug]/inventory/item-stamps-field";
-import { IdentifiedPieceAside, type IdentifiedPiece } from "./tile-zoom-view";
+import { IdentifiedPieceAside, type IdentifiedPiece } from "../shared/tile-zoom-view";
 
 /**
  * **The stamps on the piece being identified** (#750, ADR-0044) — a scan tile identified as a cover,
