@@ -5,7 +5,7 @@
 // exactly one module, every module sits on one layer, a short list of pure files may be imported
 // by any module whatever its layer, and the exceptions the owner wants removed are listed.
 // `tests/unit/module-map.test.ts` proves that no file is left without a module; the boundary
-// ratchet test (#3299) reads the same map to check imports.
+// ratchet test (`tests/unit/module-boundary.test.ts`, #3299) reads the same map to check imports.
 //
 // **Nothing moves because of this file.** Code moves into `src/lib/<module>/` folders gradually,
 // as big files are split, and a file in such a folder belongs to that module by its folder alone.
@@ -59,7 +59,7 @@ export type ModuleDefinition = {
 /**
  * The layers, lowest first (`layerOf` counts from 1). A module may import its own layer and the
  * layers below it. Within a layer the modules are peers: an import between two of them is neither
- * up nor down, and the ratchet test (#3299) decides how strict to be about peers.
+ * up nor down, and the ratchet test (#3299) allows it.
  */
 export const LAYERS: readonly (readonly ModuleName[])[] = [
   ["platform", "photos"],

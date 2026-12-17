@@ -155,7 +155,10 @@ split along the same modules (`prisma/models/<module>.prisma`, #3305). Layers, l
 platform and photos; catalog; valuation, holdings and goals; intake, offers, sales, trades,
 auctions, contacts and albums; the marketplaces; the composition modules (shell, phone, admin, ai,
 agent-api). Files are not moved in bulk: new files split out of a big file go into
-`src/lib/<module>/`.
+`src/lib/<module>/`. `tests/unit/module-boundary.test.ts` (#3299) checks the imports against the
+map: no runtime import cycle under `src/`, no new import of the database client outside `src/lib`,
+and no new import from a lower module to a higher one that is not a shared contract. Today's
+exceptions are a checked-in baseline that may only shrink.
 
 ## Domain Model
 
