@@ -15,6 +15,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   DialogShell,
   DialogBody,
@@ -134,7 +135,7 @@ import { useToast } from "@/app/toast-provider";
 import { AttachCopiesDialog } from "./attach-copies-dialog";
 import { MoveToLotDialog, type MoveLotOption, type MoveLotRefusal } from "./move-to-lot-dialog";
 import { RemoveFromLotDialog } from "./remove-from-lot-dialog";
-import { SortModeDialog } from "./sort-mode-dialog";
+import { SortModeDialog, sortQueueKeyPrefix } from "./sort-mode-dialog";
 import { MoveCopiesToDocumentDialog } from "./move-copies-to-document-dialog";
 import { PurchaseExpensesCard } from "./purchase-expenses-card";
 import { PurchaseNoteCard } from "./purchase-note-card";
@@ -400,6 +401,7 @@ export function PurchaseDetailPanel({
   photoIds,
 }: PurchaseDetailPanelProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   // Storage locations, re-read client-side rather than taken from the server render (#624). Filing
   // a parcel is exactly when a collector realises a new location is needed, and they add it in
   // another tab: the picker here has to reflect that without a reload, which a prop from the RSC
@@ -774,6 +776,9 @@ export function PurchaseDetailPanel({
         // The Stamps list and the Issues tree for the same reason, and because the stamp edit
         // reached from a purchase row is one of the writes that comes through here (#918).
         void invalidateStampsAndIssues(collectionId);
+        // Sort mode's queue (#3370): a copy or its stamp edited from Sort mode shows there at once.
+        // Not read at all while Sort mode is closed.
+        void queryClient.invalidateQueries({ queryKey: sortQueueKeyPrefix(collectionId) });
         onDone?.(result);
       } else if (result.status === "error") {
         setError(result.message);
@@ -2111,6 +2116,9 @@ export function PurchaseDetailPanel({
           isPending={isPending}
           error={sortModeError}
           onClose={() => setSortMode(false)}
+          // The purchase screen's own dialogs, opened over Sort mode (#3370).
+          onEditCopy={selectionEditing.setEditCopyItem}
+          onEditStamp={selectionEditing.setEditStampItem}
           onStore={(itemIds, { locationId, locationRef }, onStored) => {
             setSortModeError(undefined);
             run(

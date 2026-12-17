@@ -3476,6 +3476,13 @@ at the end of the round, when *Go through the skipped* takes you through them. *
 undoes the last *Placed* or *Skip* and shows that copy again. In the pile, the **×** takes a copy off
 it (it comes up again in its turn), and clicking a copy brings it back on screen.
 
+When the large picture shows that a copy was recorded wrong — the condition, a fault, a note — press
+**Edit copy** (or **E**) on its line: the same *Edit copy* window as the row's menu on the order opens
+over Sort mode. **Edit stamp** beside it opens the stamp's own window (name, catalogue numbers,
+prices). Once you save, the copy's line shows the change and the copy stays where it was in the
+round; a copy you edit out of the round (no longer *to sort*, or no longer kept for what the filter
+shows) drops out of it.
+
 When the strip is full, press **Store**. It writes the location, the ref and **delivered** to exactly
 the copies in the pile, and leaves what they are kept for alone — the filter already chose that.
 The ref then moves on to the **next ref**, a new strip, which you can still change.
