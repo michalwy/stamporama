@@ -32,7 +32,18 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
 
 - Keep domain logic out of UI components. Keep authorization server-side.
 
-- Explicit module boundaries under `src/`.
+- Explicit module boundaries under `src/`. **The module map is `src/lib/modules.ts`** (#3297,
+  [ADR-0092](../decisions/0092-module-map-of-src-lib.md)): every file under `src/lib` belongs to
+  exactly one module (by its folder, the `FILES` exception list, or the longest matching name
+  pattern), and the modules sit on six layers, lowest first: platform, photos; catalog; valuation,
+  holdings, goals; intake, offers, sales, trades, auctions, contacts, albums; the marketplaces
+  (colnect, allegro, delcampe, facebook, marketplace-shared); composition (shell, phone, admin, ai,
+  agent-api). A module imports its own layer and below, plus the pure `SHARED_CONTRACTS`. A new
+  `src/lib` file needs a module, or `tests/unit/module-map.test.ts` fails: give it a pattern or a
+  `FILES` entry, never a catch-all. A new file split out of a big file goes into
+  `src/lib/<module>/`, added to `FOLDERS`; nothing is moved in bulk. Offers and sales are two
+  modules, and Facebook is a marketplace: the offers core's direct imports of a named marketplace
+  are recorded in `MARKETPLACE_NAMED_FROM_CORE` and may only shrink (the owner, 2026-12-17).
 
 - A **server component must not import a value from a `"use client"` module**. Under RSC those exports arrive as *client references*, not as values, and nothing warns: `Math.min(MAX_CARDS, n)` where `MAX_CARDS` came from a client file is `NaN`, which is how the ref-card sheet (#565) printed one card for every count typed — silently, and only once a `count` was in the URL, because the no-count path returned its default before ever touching the constant. A constant both halves read belongs in a **pure `src/lib/` module** neither owns (`MAX_REF_CARDS` / `parseRefCardCount` in `location-ref.ts`, moved there by #569), and the parse belongs there too so a unit test can hold it. The reverse direction — a client component importing a pure module — is fine and is the idiom.
 

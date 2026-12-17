@@ -146,6 +146,16 @@ Stamporama uses [Prisma](https://www.prisma.io/) with the `@prisma/adapter-pg` d
 
 **Client singleton:** `src/lib/db.ts` — exports `prisma`, a `PrismaClient` instance initialized with the `PrismaPg` adapter and **extended** with one `query` extension over `$allModels` that removes the whitespace around every string a write carries (#1357, ADR-0055). Uses `globalThis` caching to avoid exhausting connections during Next.js hot-reload. Because the client is extended, `PrismaClient` and `Prisma.TransactionClient` no longer name its type: the file also exports **`Db`** and **`DbTransaction`**, which is what a helper taking a client or a transaction declares.
 
+## Module map
+
+`src/lib` is mostly one flat folder; its modules and their layers are written down in
+`src/lib/modules.ts` ([ADR-0092](../decisions/0092-module-map-of-src-lib.md), #3297), and
+`tests/unit/module-map.test.ts` holds every file to exactly one module. Layers, lowest first:
+platform and photos; catalog; valuation, holdings and goals; intake, offers, sales, trades,
+auctions, contacts and albums; the marketplaces; the composition modules (shell, phone, admin, ai,
+agent-api). Files are not moved in bulk: new files split out of a big file go into
+`src/lib/<module>/`.
+
 ## Domain Model
 
 ### Collection
