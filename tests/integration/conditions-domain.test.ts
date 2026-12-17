@@ -10,7 +10,7 @@ import {
   seedDefaultConditions,
   DEFAULT_CONDITIONS,
 } from "../../src/lib/conditions";
-import { createCollection } from "../../src/lib/collections";
+import { createCollection } from "../../src/lib/shell/collection-setup";
 
 async function createTestUser(suffix: string) {
   return prisma.user.create({

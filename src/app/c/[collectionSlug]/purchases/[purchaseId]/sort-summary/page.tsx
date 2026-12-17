@@ -3,7 +3,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getLocations } from "@/lib/locations";
 import { getPurchaseDetail } from "@/lib/lots";
 import { intakeDocumentName } from "@/lib/purchase-kind";

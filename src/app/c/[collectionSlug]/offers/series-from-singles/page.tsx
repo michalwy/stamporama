@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { listPlatforms } from "@/lib/platforms";
 import { getStampConditions } from "@/lib/conditions";
 import { getCertificateStatuses } from "@/lib/certificate-statuses";

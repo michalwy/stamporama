@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug, getCollectionsByOwner } from "@/lib/collections";
+import { getCollectionBySlug, getCollectionsByOwner } from "@/lib/shell/collection-access";
 import { searchCollection } from "@/lib/collection-search";
 import { loadPhoneStampThumbs } from "@/lib/phone-stamp-thumbs";
 import { getPhoneGoalMarks } from "@/lib/phone-goals";

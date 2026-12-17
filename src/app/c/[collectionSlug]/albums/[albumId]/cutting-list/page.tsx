@@ -4,7 +4,7 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getAlbumCuttingList } from "@/lib/album-cutting";
 import { hawidStripLabel } from "@/lib/hawid";
 import { formatSizeMm } from "@/lib/stamp-size";

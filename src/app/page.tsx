@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { getCollectionsByOwner } from "@/lib/collections";
+import { getCollectionsByOwner } from "@/lib/shell/collection-access";
 import { getDeskCollectionId } from "@/lib/desk-collection-server";
 import { deskStartPath } from "@/lib/desk-collection";
 

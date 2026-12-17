@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { findProposalId } from "@/lib/proposals";
 import { parseProposalNo } from "@/lib/proposal-rules";
 import { readProposalDocument } from "@/lib/proposal-handout";

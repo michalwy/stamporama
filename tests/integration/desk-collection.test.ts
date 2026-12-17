@@ -4,7 +4,7 @@ import { prisma } from "../../src/lib/db";
 import { getDeskCollectionId, rememberDeskCollection } from "../../src/lib/desk-collection-server";
 import { deskStartPath } from "../../src/lib/desk-collection";
 import { getPhoneCollectionId, rememberPhoneCollection } from "../../src/lib/phone-collection";
-import { getCollectionsByOwner } from "../../src/lib/collections";
+import { getCollectionsByOwner } from "../../src/lib/shell/collection-access";
 
 // The collection signing in opens (#2765): remembered for the account when a desk screen of it is
 // opened, never for someone else's collection, kept apart from the phone's (#2574), and forgotten

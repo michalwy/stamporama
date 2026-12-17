@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createCollection } from "../../src/lib/collections";
+import { createCollection } from "../../src/lib/shell/collection-setup";
 import { getIssueCompleteness } from "../../src/lib/checklist-completeness";
 import { getChecklistsForIssue, getRunChecklist, listChecklistIdsByStamp } from "../../src/lib/checklists";
 import { DEFAULT_CHECKLIST } from "../../src/lib/checklist-vocabulary";

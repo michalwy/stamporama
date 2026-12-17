@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { getPhoneCollectionId, rememberPhoneCollection } from "../../src/lib/phone-collection";
 import { phoneStart } from "../../src/lib/phone";
-import { getCollectionsByOwner } from "../../src/lib/collections";
+import { getCollectionsByOwner } from "../../src/lib/shell/collection-access";
 
 // The collection the phone opens on its next start (#2574): remembered for the account when a phone
 // screen of it is opened, never for someone else's collection, and forgotten once it is deleted — so

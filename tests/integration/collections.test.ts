@@ -1,10 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import {
-  createCollection,
-  getCollectionsByOwner,
-  getCollectionBySlug,
-} from "../../src/lib/collections";
+import { createCollection } from "../../src/lib/shell/collection-setup";
+import { getCollectionsByOwner, getCollectionBySlug } from "../../src/lib/shell/collection-access";
 import { wipeDemoData } from "../../src/lib/demo/index";
 import { prisma } from "../../src/lib/db";
 

@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createCollection } from "../../src/lib/collections";
+import { createCollection } from "../../src/lib/shell/collection-setup";
 import { buildItemFilterWhere, createItem, listItemsPaginated } from "../../src/lib/items";
 import { setItemStamps } from "../../src/lib/item-stamps";
 import { listStampsPaginated } from "../../src/lib/stamps";

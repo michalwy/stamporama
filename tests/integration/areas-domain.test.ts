@@ -10,7 +10,7 @@ import {
   syncAreaVendors,
 } from "../../src/lib/areas";
 import { getCollectionTitleLanguages } from "../../src/lib/contacts";
-import { setCollectionDefaultLanguage } from "../../src/lib/collections";
+import { setCollectionDefaultLanguage } from "../../src/lib/catalog/default-language-setting";
 import { createAlbum, deleteAlbum, updateAlbum } from "../../src/lib/albums";
 
 async function createTestUser(suffix: string) {

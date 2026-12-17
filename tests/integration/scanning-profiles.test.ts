@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
-import { createCollection, getCollectionBySlug } from "../../src/lib/collections";
+import { createCollection } from "../../src/lib/shell/collection-setup";
+import { getCollectionBySlug } from "../../src/lib/shell/collection-access";
 import { createPurchase } from "../../src/lib/purchases";
 import { ScanValidationError, uploadSheet } from "../../src/lib/scan-sheets";
 import {

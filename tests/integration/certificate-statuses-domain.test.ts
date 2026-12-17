@@ -9,7 +9,7 @@ import {
   reorderCertificateStatuses,
   CertificateStatusInUseError,
 } from "../../src/lib/certificate-statuses";
-import { createCollection } from "../../src/lib/collections";
+import { createCollection } from "../../src/lib/shell/collection-setup";
 
 async function createTestUser(suffix: string) {
   return prisma.user.create({

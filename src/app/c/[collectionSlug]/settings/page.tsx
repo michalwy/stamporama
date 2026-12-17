@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug, getCollectionsByOwner } from "@/lib/collections";
+import { getCollectionBySlug, getCollectionsByOwner } from "@/lib/shell/collection-access";
 import { getCollectionAreas } from "@/lib/areas";
 import { getCatalogSettingsTree } from "@/lib/catalog";
 import { getStampConditions } from "@/lib/conditions";

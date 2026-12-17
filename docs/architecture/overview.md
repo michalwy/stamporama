@@ -187,7 +187,7 @@ model Collection {
 - Slugs are auto-generated from the collection name (lowercase, hyphens); collisions within a user's collections get a numeric suffix (`-2`, `-3`, …).
 - Authorization uses `getCollectionBySlug(ownerId, slug)` — a lookup by the compound unique key. A slug that belongs to a different user returns `null`, producing a 404 rather than a 403 to avoid leaking slug existence.
 
-**Domain layer:** `src/lib/collections.ts` — `createCollection`, `getCollectionsByOwner`, `getCollectionBySlug`. Imports `"server-only"` to prevent accidental bundling into client code. Pure slug utilities live separately in `src/lib/slug.ts` (no `"server-only"`, unit-testable).
+**Domain layer** (split by module in #3300): `src/lib/shell/collection-access.ts` — `getCollectionBySlug`, `getCollectionsByOwner`, the read every collection route makes, which loads only the database client and the scanning-profile shape; `src/lib/shell/collection-setup.ts` — `createCollection` and `generateUniqueSlug`, with the default seeds and demo data. Each collection setting's setter lives in the module that owns the setting (`catalog/default-language-setting.ts`, `valuation/home-market-setting.ts`, `offers/closed-offer-photo-ttl-setting.ts`, `intake/scan-sheet-ttl-setting.ts`, `holdings/departed-copy-photo-ttl-setting.ts`, `auctions/bid-percent-settings.ts`). All import `"server-only"` to prevent accidental bundling into client code. Pure slug utilities live separately in `src/lib/slug.ts` (no `"server-only"`, unit-testable).
 
 **Collection routes:** `/c/[collectionSlug]/` — the layout validates the slug and authorizes the session user as owner before rendering.
 

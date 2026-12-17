@@ -4,7 +4,7 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getCollectionAreas } from "@/lib/areas";
 import { getStampListItem, getStampRelatives } from "@/lib/stamps";
 import { getIssueListItem } from "@/lib/issues";

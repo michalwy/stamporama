@@ -11,7 +11,7 @@ delete process.env.STAMPORAMA_STORAGE_BACKEND;
 delete process.env.STAMPORAMA_GCS_BUCKET;
 
 import { prisma } from "../../src/lib/db";
-import { createCollection } from "../../src/lib/collections";
+import { createCollection } from "../../src/lib/shell/collection-setup";
 import { getActiveStorage } from "../../src/lib/storage";
 import {
   AdminError,

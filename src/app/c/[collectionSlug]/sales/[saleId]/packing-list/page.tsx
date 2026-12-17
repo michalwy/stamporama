@@ -4,7 +4,7 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getSaleDetail, listSaleCopies } from "@/lib/sales";
 import { getCollectionAreas } from "@/lib/areas";
 import { getLocations } from "@/lib/locations";

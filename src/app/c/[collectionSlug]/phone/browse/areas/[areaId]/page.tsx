@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getPhoneBrowseLevel } from "@/lib/phone-browse";
 import { AREA_FILTER_PARAM } from "@/lib/list-area-year-filter";
 import { PhoneScreen } from "@/app/phone-screen";

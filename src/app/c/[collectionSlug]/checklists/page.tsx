@@ -3,7 +3,7 @@ import Link from "next/link";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getCollectionAreas } from "@/lib/areas";
 import { getAlbums } from "@/lib/albums";
 import { getSpanningChecklistOverview } from "@/lib/spanning-checklists";

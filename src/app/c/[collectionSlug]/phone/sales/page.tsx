@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { getCollectionBySlug } from "@/lib/collections";
+import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getCarriers } from "@/lib/carriers";
 import { listSalesAwaitingFulfilment } from "@/lib/sales";
 import { listAttachmentsOfSales } from "@/lib/sale-attachments";

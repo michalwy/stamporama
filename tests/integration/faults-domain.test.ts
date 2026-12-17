@@ -16,7 +16,7 @@ import {
   setItemFaults,
   updateFault,
 } from "../../src/lib/faults";
-import { createCollection } from "../../src/lib/collections";
+import { createCollection } from "../../src/lib/shell/collection-setup";
 import { countItems, getItemListItem } from "../../src/lib/items";
 import { bulkUpdateLotItems, createLot, intakeStamps } from "../../src/lib/lots";
 import { createPurchase, setPurchaseStatus } from "../../src/lib/purchases";
