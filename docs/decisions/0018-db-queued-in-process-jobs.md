@@ -91,6 +91,20 @@ serialize two concurrent renders, and the only place the outcome could be record
 the same row this ADR introduces anyway — at which point the queue is already built,
 minus the crash safety.
 
+### 6. One registry writes the shapes once (#3314)
+
+By #3314 the pattern had been copied four times (offer photos, mail, card scans, AI
+suggestions) and nine periodic timers were written inline in `instrumentation-node.ts`.
+`src/lib/platform/jobs.ts` now writes each shape once — `periodicJob`, `queueWorker`
+(claim, run, requeue at start, `kick`, a concurrency of one by default) and `bootJob` for
+the once-at-boot backfills — and `instrumentation-node.ts` is the list of jobs. Intervals,
+concurrency, retries and the requeue at start did not change. Two things the registry
+adds: a periodic pass never overlaps itself (before, only the value snapshots and the
+auction reminder guarded against it), and `STAMPORAMA_BACKGROUND_JOBS=off` starts no job
+in a process and makes every `kick` a no-op — the switch a separate worker process would
+need, though none exists (the owner, 2026-12-17). Every run passes through one wrapper,
+which is where job timing is recorded (#3315).
+
 ## Consequences
 
 - No new service, image, or credential; the installer and `docker-compose.prod.yml` are
