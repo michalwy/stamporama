@@ -1,4 +1,4 @@
-import type { ItemListFiltersPaginated } from "@/lib/items";
+import type { ItemListFiltersPaginated } from "@/lib/holdings/copy-list";
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-scope";
 import { isDeliveryState } from "@/lib/delivery-state";
 import { tagFilterFromParams } from "@/lib/tag-filter";

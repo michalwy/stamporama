@@ -20,7 +20,7 @@ export type LocationGroupBy = "location" | "ref";
 
 /** The `locationId` filter value standing for the copies filed **nowhere**. Null is a value on this
  * axis exactly as it is for format and certificate, and an absent filter means "any location", which
- * is the opposite of what the unfiled group asks for. Lives here rather than in `items.ts` so the
+ * is the opposite of what the unfiled group asks for. Lives here rather than in `holdings/copy-list-groups.ts` so the
  * client rows that address a group's members can name it without importing a server module. */
 export const NO_LOCATION = "none";
 

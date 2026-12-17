@@ -21,7 +21,7 @@ import {
 // It is an estimate and stays one: nothing here is stored, nothing here is a cost basis, and a
 // total that counts cost bases keeps counting these copies as pending (#1696).
 //
-// Kept out of `items.ts`, which reads through it, so the two never import each other.
+// Kept out of `holdings/copy-list.ts`, which reads through it, so the two never import each other.
 
 /** A copy as the estimate needs it: its cost-basis inputs, which say whether it is pending. */
 export interface CostEstimateCopy extends CostBasisInput {

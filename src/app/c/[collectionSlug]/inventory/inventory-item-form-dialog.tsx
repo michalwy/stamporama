@@ -21,7 +21,7 @@ import {
   type CopyCertificateDetails,
 } from "@/lib/certificate-details";
 import { useCollectionFormats, useItemStamps } from "./use-inventory-query";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import { formatItemNo } from "@/lib/item-number";
 import { DELIVERY_STATES, deliveryStateLabel } from "@/lib/delivery-state";
 import { describeDisposal } from "@/lib/disposal";
@@ -35,7 +35,7 @@ import { StampSelect } from "./stamp-select";
 import { CandidateStampsPicker, pickedSetLabel } from "./candidate-stamps-picker";
 import { ItemStampsField, type ItemStampRow } from "./item-stamps-field";
 import { issueLabel, orderedCatalogLabels, type PickedStamp } from "./stamp-picker-shared";
-import type { ItemStampSummary } from "@/lib/items";
+import type { ItemStampSummary } from "@/lib/holdings/copies";
 import type { IssuePickerContext } from "./issue-stamp-picker-dialog";
 import { LocationTreeSelect, buildLocationTree } from "@/app/location-tree-select";
 import { defaultTreeSelectButtonClassName } from "@/app/tree-select";

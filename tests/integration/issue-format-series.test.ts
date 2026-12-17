@@ -7,7 +7,7 @@ import { getChecklistsForIssue, getRunChecklist, listChecklistIdsByStamp } from 
 import { DEFAULT_CHECKLIST } from "../../src/lib/checklist-vocabulary";
 import { getChecklistEstimatedValue } from "../../src/lib/estimated-values";
 import { addStampToIssue, createIssue, getChecklistPriceDetails, getIssueHeadersByIds } from "../../src/lib/issues";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { loadPoolChecklists } from "../../src/lib/lot-builder";
 import { getChecklistMarketValue } from "../../src/lib/market-values";
 import {

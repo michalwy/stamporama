@@ -5,7 +5,7 @@ import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { setCopyStamp } from "./item-candidates";
 import { getRunChecklist } from "./checklists";
 import { formatItemNo } from "./item-number";
-import { updateItem } from "./items";
+import { updateItem } from "./holdings/copies";
 import type { ItemStampEntryInput } from "./item-stamps";
 import { intakeStamps } from "./lots";
 import { autoSeedStampMainFromFront, makeCopyPhotoStampMain } from "./photos";

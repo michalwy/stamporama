@@ -1,7 +1,7 @@
 "use client";
 
 import { formatIssuedDate } from "@/app/stamp-display";
-import type { CopyGroupRow } from "@/lib/items";
+import type { CopyGroupRow } from "@/lib/holdings/copy-list-groups";
 import type { CopyGroupAxes } from "@/lib/copy-groups";
 import type { AreaCatalogEntry, CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";

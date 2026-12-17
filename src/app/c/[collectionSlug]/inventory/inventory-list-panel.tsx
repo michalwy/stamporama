@@ -9,7 +9,7 @@ import type { StampConditionData } from "@/lib/conditions";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
 import type { StampFormatData } from "@/lib/stamp-formats";
 import type { StampSubtypeData } from "@/lib/subtypes";
-import type { ItemIssueRef, ItemListItem, ItemSortBy } from "@/lib/items";
+import type { ItemIssueRef, ItemListItem, ItemSortBy } from "@/lib/holdings/copy-list";
 import { ISSUE_FILTER_PARAM, showIssueCopiesUpdate } from "@/lib/copy-issue-filter";
 import { issueGroupLabel } from "@/lib/issue-groups";
 import type { CopyGroupAxes } from "@/lib/copy-groups";

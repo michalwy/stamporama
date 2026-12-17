@@ -3,7 +3,7 @@ import { prisma } from "../../db";
 import { readCollectionAreas } from "../../areas";
 import type { ResolvedCatalogPrefix } from "../../catalog-number";
 import { getIssueListItem } from "../../issues";
-import { listItemsPaginated } from "../../items";
+import { listItemsPaginated } from "../../holdings/copy-list";
 import { getStampListItem } from "../../stamps";
 import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "../../variant-classification";
 import { issueCatalogues } from "../area-reads";

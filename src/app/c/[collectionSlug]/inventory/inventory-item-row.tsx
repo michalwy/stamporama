@@ -11,7 +11,12 @@ import {
   moneySecondaryText,
   type MoneyLike,
 } from "@/app/stamp-display";
-import type { CandidateStamp, CarriedStamp, ItemIssueRef, ItemListItem } from "@/lib/items";
+import type {
+  CandidateStamp,
+  CarriedStamp,
+  ItemIssueRef,
+  ItemListItem,
+} from "@/lib/holdings/copy-list";
 import { copyIssues } from "@/lib/copy-issue-filter";
 import { issueGroupLabel } from "@/lib/issue-groups";
 import type { CopyValuation } from "@/lib/valuation";

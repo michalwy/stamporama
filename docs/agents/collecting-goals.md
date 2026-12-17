@@ -241,7 +241,7 @@ construction**. Do not compute a status anywhere else.
   absent while the collection has no goal.
   - **Resolved inside each read, never by a route**: `collecting-goal-filter.ts` turns the filter
     into stamp ids — `withGoalStamps` in `stamps.ts` and `issues.ts`, `withGoalFilter` (first of
-    `withDerivedFilters`) in `items.ts` — so rows, counts, facets and select-all narrow
+    `withDerivedFilters`) in `holdings/copy-list.ts` — so rows, counts, facets and select-all narrow
     identically. It loads
     `collecting-goal-reads.ts` **on demand** (`await import`): that module reads through
     `stamps.ts`, `pricing.ts` and `replacements.ts`, and a static import from the lists' modules

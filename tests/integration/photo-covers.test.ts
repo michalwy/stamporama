@@ -7,7 +7,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
 import { ensureModulePlatforms } from "../../src/lib/platforms";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,

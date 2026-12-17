@@ -7,7 +7,7 @@ import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer, setOfferState, updateOfferPhotoConfig } from "../../src/lib/offers";
 import { stageUpload, applyPhotoChangeSet } from "../../src/lib/photos";
 import { createFacebookGroup, updateFacebookGroup } from "../../src/lib/facebook-groups";

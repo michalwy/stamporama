@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { CarriedStamp } from "@/lib/items";
+import type { CarriedStamp } from "@/lib/holdings/copy-list";
 import { formatStampCN } from "@/lib/area-vendor";
 import { countShown, holdingStateChips, type HoldingState } from "@/lib/copy-card-states";
 import { otherCopiesFilters } from "@/lib/other-copies-rules";

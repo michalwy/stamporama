@@ -1,7 +1,7 @@
 import { describe, it, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { addOfferSet, createOffer, getOfferDetail } from "../../src/lib/offers";
 import { forgetRealizationRatios } from "@/lib/realization-ratio-cache";
 

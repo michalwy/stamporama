@@ -3,14 +3,16 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import {
   countItems,
-  createItem,
+  listItemsPaginated,
+  listItemYearFacets,
+} from "../../src/lib/holdings/copy-list";
+import { createItem } from "../../src/lib/holdings/copies";
+import {
   listIssueGroupCompleteness,
   listItemDuplicateGroups,
   listItemIssueGroups,
   listItemLocationGroups,
-  listItemsPaginated,
-  listItemYearFacets,
-} from "../../src/lib/items";
+} from "../../src/lib/holdings/copy-list-groups";
 import { setItemStamps } from "../../src/lib/item-stamps";
 import { MULTI_STAMP_GROUP_KEY } from "../../src/lib/multi-stamp";
 

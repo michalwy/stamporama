@@ -62,7 +62,8 @@ import {
 import { getChecklistMissingStamps, getCompletenessReport } from "../../src/lib/completeness-screen";
 import { getOverviewProgress } from "../../src/lib/overview";
 import { conditionRecordUses } from "../../src/lib/conditions";
-import { createItem, disposeItem, filterItemIds } from "../../src/lib/items";
+import { createItem, disposeItem } from "../../src/lib/holdings/copies";
+import { filterItemIds } from "../../src/lib/holdings/copy-list";
 import { countIssues, listIssueIds } from "../../src/lib/issues";
 import { listReplaceableCopies, recordReplacement } from "../../src/lib/replacements";
 import {

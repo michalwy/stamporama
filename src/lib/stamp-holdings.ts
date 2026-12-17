@@ -134,7 +134,7 @@ export async function listHeldCopyPictures(
       faults: orderFaultSummaries(row.faults),
       tags: orderTagSummaries(row.tags),
       location: compareLocation(buildLocationPath(locations, row.locationId), row.locationRef),
-      // Narrowed as the copy list narrows them (`items.ts`): a copy's reserved slots are front and back.
+      // Narrowed as the copy list narrows them (`holdings/copy-list.ts`): a copy's reserved slots are front and back.
       photos: row.photos
         .map((p): HeldCopyPhoto => {
           const role = p.role === "front" || p.role === "back" ? p.role : null;

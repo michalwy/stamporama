@@ -7,7 +7,7 @@
 // lets the agent decide whether the rest is worth its context.
 //
 // The cursor is the next **offset**, as a decimal string. That is this project's existing spelling
-// (`sales.ts`, `items.ts` and their neighbours all return `nextCursor: hasMore ? String(offset
+// (`sales.ts`, `holdings/copy-list.ts` and their neighbours all return `nextCursor: hasMore ? String(offset
 // + pageSize) : null`), so the domain layer's own paging drops straight in and no operation has to
 // translate between two schemes. It is opaque to the agent by contract — the sentence on the `cursor`
 // parameter says to send back what the last response gave — which leaves it free to become something

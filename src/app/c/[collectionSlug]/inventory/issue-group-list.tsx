@@ -2,10 +2,8 @@
 
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
-import type {
-  IssueGroupCompleteness,
-  IssueGroupRow as IssueGroupRowData,
-} from "@/lib/items";
+import type { IssueGroupCompleteness } from "@/lib/holdings/copy-list";
+import type { IssueGroupRow as IssueGroupRowData } from "@/lib/holdings/copy-list-groups";
 import { InfiniteScrollSentinel } from "@/app/c/[collectionSlug]/shared/infinite-scroll-sentinel";
 import { IssueGroupRow } from "./issue-group-row";
 import { MultiStampGroupRow } from "./multi-stamp-group-row";

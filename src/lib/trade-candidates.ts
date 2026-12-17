@@ -5,7 +5,7 @@ import { assertTradeOwner, assertLineOwner } from "./trade-access";
 // promised" a second time here is the one way the two could come to disagree — and a pool that
 // offered a copy the picker refuses would be a pool the collector cannot act on.
 import { committedItemIds } from "./trade-lines";
-import { filterItemIds, listItemsPaginated, type ItemListItem } from "./items";
+import { filterItemIds, listItemsPaginated, type ItemListItem } from "./holdings/copy-list";
 import { IN_HAND_DELIVERY_STATES } from "./delivery-state";
 import {
   describeBlockedPromise,

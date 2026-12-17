@@ -2,7 +2,7 @@
 
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
-import type { LocationGroupRow as LocationGroupRowData } from "@/lib/items";
+import type { LocationGroupRow as LocationGroupRowData } from "@/lib/holdings/copy-list-groups";
 import {
   NO_LOCATION,
   NO_LOCATION_REF,

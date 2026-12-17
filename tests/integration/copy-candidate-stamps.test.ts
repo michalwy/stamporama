@@ -2,14 +2,10 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
-import {
-  createItem,
-  listItemIssueGroups,
-  listItemsPaginated,
-  resolveItemVariant,
-  updateItem,
-  valuateItemsByIds,
-} from "../../src/lib/items";
+import { createItem, resolveItemVariant, updateItem } from "../../src/lib/holdings/copies";
+import { listItemIssueGroups } from "../../src/lib/holdings/copy-list-groups";
+import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
+import { valuateItemsByIds } from "../../src/lib/item-valuation";
 import { setCopyStamp } from "../../src/lib/item-candidates";
 import { setItemStamps } from "../../src/lib/item-stamps";
 import { countCopiesByStamp, loadStampCopyCounts } from "../../src/lib/copy-counts";

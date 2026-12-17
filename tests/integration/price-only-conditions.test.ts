@@ -10,7 +10,7 @@ import {
   getStampConditions,
   updateStampCondition,
 } from "../../src/lib/conditions";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { getColnectConditionMappings, setColnectConditionMapping } from "../../src/lib/colnect";
 import type { AgentPriceWrite } from "../../src/lib/agent-api/catalog-prices";
 import type { CollectionVocabulary } from "../../src/lib/agent-api/vocabulary";

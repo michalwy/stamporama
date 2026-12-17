@@ -6,15 +6,16 @@ import { CATALOG_SCOPE_PARAM } from "@/lib/catalog-search-scope";
 import { useCatalogSearchScope } from "@/app/c/[collectionSlug]/shared/catalog-search-scope";
 import type {
   CopyGroupRow,
-  IssueGroupCompleteness,
   LocationGroupRow,
   IssueGroupRow,
+} from "@/lib/holdings/copy-list-groups";
+import type {
+  IssueGroupCompleteness,
   ItemListItem,
   ItemSortBy,
-  ItemStampsRead,
-  ItemVariantHistoryData,
   ItemYearFacet,
-} from "@/lib/items";
+} from "@/lib/holdings/copy-list";
+import type { ItemStampsRead, ItemVariantHistoryData } from "@/lib/holdings/copies";
 import type { AreaFacet } from "@/lib/area-facets";
 import type { CopyGroupAxes } from "@/lib/copy-groups";
 import type { LocationGroupBy } from "@/lib/location-groups";

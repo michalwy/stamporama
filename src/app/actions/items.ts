@@ -12,15 +12,15 @@ import {
   disposeItem,
   restoreItem,
   resolveItemVariant,
-  getItemListItem,
-  getItemListItems,
   getItemStamps,
   getCopyCertificate,
   setItemPlatformExclusion,
-} from "@/lib/items";
+} from "@/lib/holdings/copies";
+import { getItemListItem, getItemListItems } from "@/lib/holdings/copy-list";
 import { setCopyStamp } from "@/lib/item-candidates";
 import { setItemKeepThisOne } from "@/lib/collecting-goals";
-import type { ItemListItem, ItemStampsRead } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
+import type { ItemStampsRead } from "@/lib/holdings/copies";
 import type { ItemStampEntryInput } from "@/lib/item-stamps";
 import { parseItemStampEntries } from "@/lib/item-stamp-entries";
 import {

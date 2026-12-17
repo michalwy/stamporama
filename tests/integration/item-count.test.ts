@@ -1,13 +1,9 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import {
-  countItems,
-  createItem,
-  disposeItem,
-  getHoldingsValuation,
-  listItemsPaginated,
-} from "../../src/lib/items";
+import { countItems, listItemsPaginated } from "../../src/lib/holdings/copy-list";
+import { createItem, disposeItem } from "../../src/lib/holdings/copies";
+import { getHoldingsValuation } from "../../src/lib/holdings/value-summaries";
 
 // How many copies the current filter holds (#845) — the figure the Copies summary bar states.
 //

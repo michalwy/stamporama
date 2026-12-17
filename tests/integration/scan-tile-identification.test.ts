@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
-import { createItem, freePhotoSlotsWhere, getPurchaseIntakePage } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { freePhotoSlotsWhere, getPurchaseIntakePage } from "../../src/lib/intake/intake-copies";
 import { listReplaceableCopies, listReplacements, recordReplacement } from "../../src/lib/replacements";
 import {
   canTakeTileRoles,

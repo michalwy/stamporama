@@ -1,7 +1,7 @@
 import "server-only";
 import sharp from "sharp";
 import { prisma } from "../db";
-import { updateItem } from "../items";
+import { updateItem } from "../holdings/copies";
 import {
   CERTIFICATE_PHOTO_EDGE,
   CERTIFICATE_SCHEMA,

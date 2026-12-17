@@ -1,7 +1,10 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { listItemsPaginated, type ItemListFiltersPaginated } from "../../src/lib/items";
+import {
+  listItemsPaginated,
+  type ItemListFiltersPaginated,
+} from "../../src/lib/holdings/copy-list";
 import { createPurchase } from "../../src/lib/purchases";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
 import type { CopyListSortKey } from "../../src/lib/copy-list-sort";

@@ -8,7 +8,7 @@ import { albumTranslationGaps } from "../../src/lib/album-editor";
 import { albumPlanOverview, planAlbum } from "../../src/lib/album-plan";
 import { getAlbumPrintedReport, markAlbumPagesPrinted } from "../../src/lib/album-printing";
 import { DEFAULT_ALBUM_PRESET } from "../../src/lib/album-template-rules";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer, previewOfferTitle } from "../../src/lib/offers";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
 import { translationKey, translationTarget } from "../../src/lib/agent-api/translations";

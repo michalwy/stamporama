@@ -1,6 +1,6 @@
 "use client";
 
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import { copyCostFigure, type CopyCostFigure } from "@/lib/offer-cost";
 import { Tooltip } from "./tooltip";
 import { COST_ESTIMATE_HINT, COST_ESTIMATE_STYLE, costPendingHint } from "./cost-estimate-text";

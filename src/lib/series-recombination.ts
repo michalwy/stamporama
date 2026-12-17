@@ -1,7 +1,7 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { prisma } from "./db";
-import { buildItemFilterWhere, type ItemListFiltersPaginated } from "./items";
+import { buildItemFilterWhere, type ItemListFiltersPaginated } from "./holdings/copy-list";
 import { listableOnPlatformFilters, loadPoolChecklists } from "./lot-builder";
 import { loadVariantChains } from "./checklist-variant-rollup";
 import { compareCatalogSortKeys } from "./catalog-sort-key";

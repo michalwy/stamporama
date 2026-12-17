@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
-import type { ItemIssueRef, ItemListItem } from "@/lib/items";
+import type { ItemIssueRef, ItemListItem } from "@/lib/holdings/copy-list";
 import { formatCatalogNumber } from "@/lib/catalog-number";
 import type { IssueHeader } from "@/lib/issues";
 import type { OfferDetailSet, OfferSetsTotals } from "@/lib/offers";

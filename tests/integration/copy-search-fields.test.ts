@@ -1,7 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem, listItemsPaginated } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
 import type { CopySearchField } from "../../src/lib/copy-search-fields";
 
 // #2238: the Copies list's search box matches only the fields ticked beside it. `A038` is made to

@@ -8,13 +8,8 @@ import { assertSectionOwner, assertTradeOwner, assertContentEditable } from "./t
 // The per-line guard lives a level down (`trade-access.ts`) since #642: the realisation half asks the
 // identical question and cannot ask this module for it without closing a loop through `trades.ts`.
 import { assertLineOwner } from "./trade-access";
-import {
-  filterItemIds,
-  listItemsPaginated,
-  valuateItemRows,
-  type ItemListItem,
-  type ValuationRow,
-} from "./items";
+import { filterItemIds, listItemsPaginated, type ItemListItem } from "./holdings/copy-list";
+import { valuateItemRows, type ValuationRow } from "./item-valuation";
 import {
   arrangeByGroups,
   type TradeGroupContext,

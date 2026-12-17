@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "./db";
-import { stampLabel } from "./items";
+import { stampLabel } from "./holdings/copies";
 import { formatItemNo } from "./item-number";
 import { buildLocationPath } from "./location-path";
 import { setMoveSourceTx } from "./location-moves";

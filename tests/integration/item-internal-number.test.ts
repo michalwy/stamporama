@@ -1,7 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem, deleteItem, listItemsPaginated } from "../../src/lib/items";
+import { createItem, deleteItem } from "../../src/lib/holdings/copies";
+import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
 
 // Internal copy number (#268): a per-collection sequence assigned at creation. The guarantees that
 // matter to a collector who has written the number on a physical piece — it starts at 1, never

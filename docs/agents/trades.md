@@ -41,7 +41,7 @@ you are about to change one of these rules, or one of them looks wrong.
 - **Totals are piece counts, never netted or valued** on the card; whole-trade totals sum the sections' counts, not the filtered columns'.
 - **Each `(section, side)` is its own server-paged list** (`listTradeLinePage`, one API route, own search and filters). **No hand ordering** — `position` is entry order; sections are not dragged either (`reorderTradeSections` stays unsurfaced).
 - **Arrangement is grouping**: area › year › issue › condition+cert, each level independently switchable, fixed nesting order, flat by default; computed on the server in pure `src/lib/trade-grouping.ts`; levels are the **screen's**, not per column. `listTradeLinePage` order: load → filter → arrange → count → slice → enrich (only the slice is enriched).
-- **Give-side filters are the Copies list's own** via `filterItemIds` in `items.ts`; *no photos* is give-only; *no catalogue value* is per line (ADR-0020), not a `where`.
+- **Give-side filters are the Copies list's own** via `filterItemIds` in `holdings/copy-list.ts`; *no photos* is give-only; *no catalogue value* is per line (ADR-0020), not a `where`.
 - **The page scrolls, not the column.** One pinned band per card; group headings pin one under another (z-index `10 - depth`), offsets measured with `useStuck` / `useMeasuredHeight` in `shared/sticky-header.ts` (shared with the PO screen). Card is `overflow: clip`, never `hidden`.
 
 ## The give side: offerable copies, candidate pool, requirements

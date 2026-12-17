@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { IntakeGroupNode } from "../../src/lib/intake-groups";
-import type { ItemListItem } from "../../src/lib/items";
+import type { ItemListItem } from "../../src/lib/holdings/copy-list";
 import {
   copyRowPatch,
   copyRowUndo,

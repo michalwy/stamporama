@@ -15,7 +15,7 @@ import {
 // two open statuses — one lock, asked once. The balancing engine (`trade-valuation.ts`) needs them
 // too, and `trades.ts` in turn needs the engine's gate before it will let a trade leave `preparing`.
 // A module below both is what keeps that from being an import cycle, exactly as `item-valuation.ts`
-// sits below `items.ts` and `market-values.ts` for the same reason.
+// sits below `holdings/copy-list.ts` and `market-values.ts` for the same reason.
 //
 // `trades.ts` re-exports them, so nothing that already called them there had to change.
 //

@@ -69,6 +69,11 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["copies-collage.ts", "offers.ts"],
     ["copy-edits-api.ts", "auction-review.ts"],
     ["copy-review.ts", "auction-review.ts"],
+    // Moved with the code out of `items.ts` when it was split (#3307): the same imports, from the file
+    // the Copies list row now lives in. Not new leaks.
+    ["holdings/copy-list.ts", "purchase-kind.ts"],
+    ["holdings/copy-list.ts", "trade-realisation-rules.ts"],
+    ["holdings/copy-list.ts", "trade-rules.ts"],
     ["issue-list-params.ts", "collecting-goal-mark-rules.ts"],
     ["issue-run.ts", "intake-catalog-value.ts"],
     ["issues.ts", "certificate-statuses.ts"],
@@ -77,14 +82,11 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["issues.ts", "conditions.ts"],
     ["issues.ts", "copy-counts.ts"],
     ["issues.ts", "format-pricing.ts"],
+    // Was `issues.ts → items.ts` (`allocateEntityNumber`), moved with the split (#3307).
+    ["issues.ts", "holdings/copies.ts"],
     ["issues.ts", "item-candidates.ts"],
-    ["issues.ts", "items.ts"],
     ["issues.ts", "scanning-profiles.ts"],
     ["item-valuation.ts", "carrier-value.ts"],
-    ["items.ts", "intake-groups.ts"],
-    ["items.ts", "purchase-kind.ts"],
-    ["items.ts", "trade-realisation-rules.ts"],
-    ["items.ts", "trade-rules.ts"],
     ["location-moves.ts", "purchase-kind.ts"],
     ["market-values.ts", "auction-line-condition.ts"],
     ["offer-generator.ts", "listed-elsewhere.ts"],

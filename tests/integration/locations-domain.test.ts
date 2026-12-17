@@ -7,7 +7,8 @@ import {
   updateLocation,
   deleteLocation,
 } from "../../src/lib/locations";
-import { createItem, listItemsPaginated } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
 
 async function createTestUser(suffix: string) {
   return prisma.user.create({

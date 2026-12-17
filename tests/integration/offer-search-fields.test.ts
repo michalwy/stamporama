@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer, listOffersPaginated, offerFilterCounts } from "../../src/lib/offers";
 import type { OfferSearchField } from "../../src/lib/offer-search-fields";
 

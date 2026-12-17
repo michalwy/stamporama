@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { createSale, listFreeExtraCandidates } from "../../src/lib/sales";
 import { NO_FREE_EXTRA_FILTERS, type FreeExtraFilters } from "../../src/lib/free-extra-filters";
 

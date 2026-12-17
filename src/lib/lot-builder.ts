@@ -12,12 +12,11 @@ import { COPY_VALUATION_SELECT, copyValuationOf } from "./item-valuation";
 import type { CopyValuation } from "./valuation";
 import {
   buildItemFilterWhere,
-  valuateItemRows,
   listItemsPaginated,
   type ItemListFiltersPaginated,
   type ItemListItem,
-  type ValuationRow,
-} from "./items";
+} from "./holdings/copy-list";
+import { valuateItemRows, type ValuationRow } from "./item-valuation";
 import {
   capBoundedCapacity,
   checklistCoverage,

@@ -4,12 +4,12 @@ import { prisma } from "../../src/lib/db";
 import {
   createItem,
   getItem,
-  listItems,
   updateItem,
   deleteItem,
   getItemVariantHistory,
   resolveItemVariant,
-} from "../../src/lib/items";
+} from "../../src/lib/holdings/copies";
+import { listItems } from "../../src/lib/holdings/copy-list";
 
 async function createTestUser(suffix: string) {
   return prisma.user.create({

@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer, listOffersPaginated, offerFilterCounts } from "../../src/lib/offers";
 
 // The offers list's search box (#465): finding one listing among hundreds by whatever the collector

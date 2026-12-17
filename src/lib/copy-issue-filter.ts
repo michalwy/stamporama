@@ -1,4 +1,4 @@
-import type { ItemIssueRef, ItemListItem } from "@/lib/items";
+import type { ItemIssueRef, ItemListItem } from "@/lib/holdings/copy-list";
 
 /**
  * The Copies list's issue filter (#2308): a copy's row shows every copy of its issue, so the rest of

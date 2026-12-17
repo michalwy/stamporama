@@ -2,7 +2,7 @@
 
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
-import type { CopyGroupRow } from "@/lib/items";
+import type { CopyGroupRow } from "@/lib/holdings/copy-list-groups";
 import type { CopyGroupAxes } from "@/lib/copy-groups";
 import { InfiniteScrollSentinel } from "@/app/c/[collectionSlug]/shared/infinite-scroll-sentinel";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";

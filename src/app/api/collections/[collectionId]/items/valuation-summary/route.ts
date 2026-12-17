@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { withCompletenessSwitch } from "@/lib/specialised-checklists-preference";
-import { getHoldingsValuation } from "@/lib/items";
+import { getHoldingsValuation } from "@/lib/holdings/value-summaries";
 import { readItemFilters } from "../item-filters";
 
 /** Holdings valuation total over every copy matching the current filters (whole set, not one

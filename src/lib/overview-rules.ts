@@ -8,7 +8,7 @@
  */
 
 import { DELIVERY_STATE_META, type DeliveryState } from "./delivery-state";
-import type { ItemListFiltersPaginated } from "./items";
+import type { ItemListFiltersPaginated } from "./holdings/copy-list";
 
 // ── Growth ────────────────────────────────────────────────────────────────────
 

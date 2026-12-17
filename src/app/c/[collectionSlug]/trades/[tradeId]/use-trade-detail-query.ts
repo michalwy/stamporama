@@ -6,7 +6,7 @@ import {
   keepRowsAcrossTreeChange,
   type AreaSelection,
 } from "@/app/c/[collectionSlug]/shared/area-scope-placeholder";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { TradeData } from "@/lib/trades";
 import type { TradeReservationRead } from "@/lib/trade-reservations";
 import type { TradeFeedbackRead } from "@/lib/trade-feedback";

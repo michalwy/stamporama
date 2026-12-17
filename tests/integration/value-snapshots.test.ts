@@ -1,7 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem, getHoldingsValuation } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { getHoldingsValuation } from "../../src/lib/holdings/value-summaries";
 import { recordValueSnapshots } from "../../src/lib/value-snapshots";
 
 // Daily collection value snapshots (#652; ADR-0053). The day key, the stored shape and the subtree

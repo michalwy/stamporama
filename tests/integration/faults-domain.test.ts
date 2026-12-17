@@ -17,7 +17,7 @@ import {
   updateFault,
 } from "../../src/lib/faults";
 import { createCollection } from "../../src/lib/shell/collection-setup";
-import { countItems, getItemListItem } from "../../src/lib/items";
+import { countItems, getItemListItem } from "../../src/lib/holdings/copy-list";
 import { bulkUpdateLotItems, createLot, intakeStamps } from "../../src/lib/lots";
 import { createPurchase, setPurchaseStatus } from "../../src/lib/purchases";
 import { NO_FAULTS } from "../../src/lib/fault-filter";

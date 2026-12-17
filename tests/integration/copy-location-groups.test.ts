@@ -1,7 +1,9 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem, listItemLocationGroups, listItemsPaginated } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
+import { listItemLocationGroups } from "../../src/lib/holdings/copy-list-groups";
+import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
 import { NO_LOCATION, NO_LOCATION_REF } from "../../src/lib/location-groups";
 
 // Grouping the Copies list by where its copies are filed (#421). What is worth pinning down here is

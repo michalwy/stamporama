@@ -11,14 +11,12 @@ import type { Decimal } from "@prisma/client/runtime/client";
 import { prisma, type DbTransaction } from "./db";
 import { candidateIdsOf } from "./candidate-set-rules";
 import type { OwnOffers } from "./copy-open-offers";
+import { allocateEntityNumber, allocateOfferNumber } from "./holdings/copies";
 import {
-  allocateEntityNumber,
-  allocateOfferNumber,
   getHoldingsValuationByGroup,
   getHoldingsValuationForItems,
-  listItemsPaginated,
-  type ItemListItem,
-} from "./items";
+} from "./holdings/value-summaries";
+import { listItemsPaginated, type ItemListItem } from "./holdings/copy-list";
 import { copiesWithoutCataloguePrice, estimateCopiesByGroup } from "./copy-estimates";
 import { marketTrendCopiesByGroup } from "./copy-market-trends";
 import {

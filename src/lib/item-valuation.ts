@@ -57,9 +57,9 @@ import { roundAmount } from "./decimal-input";
 import type { TypedPiecePrice } from "./piece-price-entry";
 import type { StillValidRule } from "./still-valid-postage";
 
-// Split out of `items.ts` so that **market** valuation can reuse it without the two modules
+// Split out of the old `items.ts` so that **market** valuation can reuse it without the two modules
 // importing each other: `market-values.ts` values a lot's lines with the very same rule a copy is
-// valued by (#456), and `items.ts` in turn needs the market medians for its holdings total (#458).
+// valued by (#456), and `holdings/value-summaries.ts` in turn needs the market medians for its holdings total (#458).
 // One shared module below both is what keeps that from being a cycle.
 // ── Copy valuation (ADR-0007 §7) ────────────────────────────────────────────
 // Assembles the inputs the pure `valuateCopy` needs (area primary catalog, own +

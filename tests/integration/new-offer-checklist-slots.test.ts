@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { previewCopyChecklistSlots } from "../../src/lib/offers";
 
 // The *New offer* dialog's series order (#1869) reads each copy's checklist slots. The ordering is

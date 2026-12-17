@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { closeLot, createLot, getPurchaseDetail, intakeStamps } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
-import { getLotIntakeSummary, getPurchaseIntakeSummary } from "../../src/lib/items";
+import { getLotIntakeSummary, getPurchaseIntakeSummary } from "../../src/lib/intake/intake-copies";
 import {
   costPercent,
   formatCostPercent,

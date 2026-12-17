@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { countItemsByHoldingState, listItemsPaginated } from "../../src/lib/items";
+import { countItemsByHoldingState, listItemsPaginated } from "../../src/lib/holdings/copy-list";
 import { readItemFilters } from "../../src/app/api/collections/[collectionId]/items/item-filters";
 
 // The Copies card's state chips on a stamp's and an issue's page (#2281): a count per holding state,

@@ -5,7 +5,7 @@ import { NO_CONDITION } from "@/lib/piece-condition";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { LocationData } from "@/lib/locations";
 import {
   NO_NEW_OFFER_COPY_FILTERS,

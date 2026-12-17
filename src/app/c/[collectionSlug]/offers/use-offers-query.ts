@@ -49,7 +49,7 @@ import {
 } from "@/lib/facebook-post-lot-refresh";
 import type { FacebookPostPhotos } from "@/lib/facebook-lot-photos";
 import type { FacebookPostStage } from "@/lib/facebook-post-rules";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { OfferPhotoPlanState } from "@/lib/offer-photo-generation";
 import type { TitleFallback } from "@/lib/offer-title-template";
 // (offer copies for the rich sets view)

@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "./db";
 import { searchStampsForPicker } from "./stamps";
 import { searchIssues } from "./issues";
-import { listItemsPaginated } from "./items";
+import { listItemsPaginated } from "./holdings/copy-list";
 import { STAMP_ISSUE_FORMAT_DISPLAY_SELECT, stampIssueFormatLabel } from "./stamp-issue-formats";
 import type { StampIssueFormatLabel } from "./stamp-issue-format-defaults";
 import { loadStampCopyCounts } from "./copy-counts";

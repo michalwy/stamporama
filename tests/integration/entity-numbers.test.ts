@@ -254,7 +254,7 @@ describe("entity short numbers + quick jump (#431/#432)", () => {
     const condition = await prisma.stampCondition.create({
       data: { collectionId, name: "Used", abbreviation: "U", sortOrder: 0 },
     });
-    const { createItem } = await import("../../src/lib/items");
+    const { createItem } = await import("../../src/lib/holdings/copies");
     const { createOffer } = await import("../../src/lib/offers");
     const item = await createItem(userId, collectionId, {
       stampId: stamp.id,

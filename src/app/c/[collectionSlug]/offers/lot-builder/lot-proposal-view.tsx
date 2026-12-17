@@ -3,7 +3,7 @@
 import { conditioned } from "@/lib/piece-condition";
 import { useMemo, useState, useTransition } from "react";
 import type { CollectionAreaData } from "@/lib/areas";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { LocationData } from "@/lib/locations";
 import type { LotProposal } from "@/lib/lot-builder";
 import type { LotPick } from "@/lib/lot-builder-rules";

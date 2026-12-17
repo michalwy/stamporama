@@ -20,7 +20,7 @@ import { COPY_CONDITION_WHERE } from "./condition-price-only";
 // out of step with the rows it is read from, and nothing would say so.
 //
 // What this module deliberately does **not** do is decide anything about a copy. It never creates or
-// deletes an `Item`, and never touches a disposition, a location or a cost: `items.ts` and `lots.ts`
+// deletes an `Item`, and never touches a disposition, a location or a cost: `holdings/copies.ts` and `lots.ts`
 // own the copy and call in here for the one thing they must not write themselves.
 
 /** One stamp on a copy, as read back. */

@@ -7,7 +7,7 @@ import {
   moveStampNode,
   reparentStampNode,
 } from "../../src/lib/issues";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 
 // Reassigning a stamp to a different parent (#656) — the correction beside #54's move-to-another-
 // issue, one level down. What matters here is that only the tree edge changes: the stamp keeps

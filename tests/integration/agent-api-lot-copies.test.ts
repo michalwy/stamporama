@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
-import { getLotIntakePage, getLotIntakeSummary } from "../../src/lib/items";
+import { getLotIntakePage, getLotIntakeSummary } from "../../src/lib/intake/intake-copies";
 import { markPurchaseArrived } from "../../src/lib/lots";
 import { confirmCopyApiReviews } from "../../src/lib/lot-copies-api";
 import { DELETE, GET, PATCH, POST } from "../../src/app/api/v1/[...path]/route";

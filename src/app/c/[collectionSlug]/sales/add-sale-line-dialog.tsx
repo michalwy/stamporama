@@ -11,7 +11,7 @@ import {
 } from "@/app/dialog-shell";
 import type { SellableOffer } from "@/lib/sales";
 import type { SaleLineRaw } from "@/app/actions/sales";
-import type { ItemListItem } from "@/lib/items";
+import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
 import { catalogMatchKey, catalogKeyMatches } from "@/lib/catalog-number";

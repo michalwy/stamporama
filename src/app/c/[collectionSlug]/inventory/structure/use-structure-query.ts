@@ -3,7 +3,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { CollectionStructure } from "@/lib/collection-structure";
 import type { AreaFacet } from "@/lib/area-facets";
-import type { ItemYearFacet } from "@/lib/items";
+import type { ItemYearFacet } from "@/lib/holdings/copy-list";
 
 /**
  * The collection structure screen's reads (#1401). Each takes a query string the panel has already

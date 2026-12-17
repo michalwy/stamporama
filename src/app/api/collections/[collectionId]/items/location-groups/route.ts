@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { withCompletenessSwitch } from "@/lib/specialised-checklists-preference";
-import { listItemLocationGroups } from "@/lib/items";
+import { listItemLocationGroups } from "@/lib/holdings/copy-list-groups";
 import { readItemFilters } from "../item-filters";
 
 /**

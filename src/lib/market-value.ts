@@ -92,7 +92,7 @@ export function marketStampIdsOf(
 /** One line of a lot, with its catalogue value **already resolved** by the caller — the area's
  * primary catalogue at its latest edition, format factors per ADR-0020, unknown-variant rollup per
  * #238 — and expressed in the collection's base currency. Resolving it here would be a second copy
- * of rules `items.ts` already owns. */
+ * of rules `item-valuation.ts` already owns. */
 export interface MarketLotLineInput {
   /** The `AuctionLotLine` row, carried through onto the datapoint so the evidence list can point
    * back at what produced a figure. */

@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { listItemsPaginated } from "../../src/lib/items";
+import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
 import { readItemFilters } from "../../src/app/api/collections/[collectionId]/items/item-filters";
 
 // A copy's row says it is in an open offer (#2337): the list read carries every open offer the copy

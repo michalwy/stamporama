@@ -1,4 +1,4 @@
-import type { CopyDispositionFilter, LotCopyFilter, LotStateFilter } from "./items";
+import type { CopyDispositionFilter, LotCopyFilter, LotStateFilter } from "./intake/intake-copies";
 
 /**
  * *Which copies the intake screen's action bar is about* (#571).

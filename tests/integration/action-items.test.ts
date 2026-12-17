@@ -7,7 +7,7 @@ import {
   SEVERITY_ORDER,
   type ActionItemGroupId,
 } from "../../src/lib/action-items";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
   createOffer,

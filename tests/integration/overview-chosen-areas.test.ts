@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createItem } from "../../src/lib/items";
+import { createItem } from "../../src/lib/holdings/copies";
 import { getOverviewValueHistory } from "../../src/lib/overview";
 import { getOverviewAreaIds, saveOverviewAreaIds } from "../../src/lib/overview-areas";
 import { recordValueSnapshots } from "../../src/lib/value-snapshots";

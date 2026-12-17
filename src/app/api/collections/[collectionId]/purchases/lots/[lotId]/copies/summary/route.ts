@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { getLotIntakeSummary } from "@/lib/items";
+import { getLotIntakeSummary } from "@/lib/intake/intake-copies";
 import { parseDispositionFilter, parseLotCopyFilter } from "@/lib/intake-filter-params";
 import { parseIntakeGroupAxes } from "@/lib/intake-groups";
 

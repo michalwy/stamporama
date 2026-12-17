@@ -11,7 +11,8 @@ import {
   resolveTradeLineStamps,
   type GiveLineRefusal,
 } from "./trade-lines";
-import { filterItemIds, stampLabel } from "./items";
+import { filterItemIds } from "./holdings/copy-list";
+import { stampLabel } from "./holdings/copies";
 import { IN_HAND_DELIVERY_STATES } from "./delivery-state";
 import {
   resolveGiveRequirements,

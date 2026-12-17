@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { withCompletenessSwitch } from "@/lib/specialised-checklists-preference";
-import { listItemAreaFacets } from "@/lib/items";
+import { listItemAreaFacets } from "@/lib/holdings/copy-list";
 import { readAreaFacetFilters } from "../item-filters";
 
 /** The area rail's counts (#843) — the mirror of `../years`: the list's own filters, except that
