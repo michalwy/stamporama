@@ -8,6 +8,7 @@ import { clearReadProgress, setReadProgress } from "./progress";
 import { ASKED_PRIORITY, setAiSuggestionKick } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
 import { applySuggestion } from "./apply-suggestion";
+import { queueWorker } from "../platform/jobs";
 
 export { applySuggestion };
 import {
@@ -22,8 +23,8 @@ import {
 /**
  * In-process worker reading queued tiles with the collection's AI model (#3181; ADR-0089, ADR-0018).
  *
- * The scan upload worker's shape: a table-queue (`scan_tile_suggestion`), a timer in the app
- * process started from `instrumentation-node.ts`, and a `kick` so a card's tiles start the moment
+ * The scan upload worker's shape: a table-queue (`scan_tile_suggestion`), a queue worker of the job
+ * registry (`platform/jobs.ts`) listed in `instrumentation-node.ts`, and a `kick` so a card's tiles start the moment
  * they are queued. **Four tiles at once**: a read is mostly waiting on the provider, not work here,
  * and four keeps a card of forty to a minute or two without asking the provider for more than an
  * ordinary account allows. **And one more, kept for a tile the collector asked about** (#3191): a
@@ -40,20 +41,18 @@ const CONCURRENCY = 4;
 /** Slots beyond those, taken only by a tile the collector asked about (#3191). */
 const ASKED_SLOTS = 1;
 
-interface WorkerState {
-  running: number;
+interface PollState {
   lastResumeAt: number;
   /** When open batches (#3265) were last looked at, and whether a look is still going. */
   lastBatchPollAt?: number;
   pollingBatches?: boolean;
-  timer?: ReturnType<typeof setInterval>;
 }
 
-const globalForWorker = globalThis as unknown as { aiSuggestionWorker?: WorkerState };
+const globalForWorker = globalThis as unknown as { aiSuggestionPoll?: PollState };
 
-function state(): WorkerState {
-  if (!globalForWorker.aiSuggestionWorker) globalForWorker.aiSuggestionWorker = { running: 0, lastResumeAt: 0 };
-  return globalForWorker.aiSuggestionWorker;
+function pollState(): PollState {
+  if (!globalForWorker.aiSuggestionPoll) globalForWorker.aiSuggestionPoll = { lastResumeAt: 0 };
+  return globalForWorker.aiSuggestionPoll;
 }
 
 interface ClaimedRow {
@@ -303,43 +302,38 @@ export async function requeueStalledSuggestions(): Promise<number> {
 }
 
 /**
- * Fill the free slots with claimed tiles; each slot takes the next tile when its own is read. The
- * ordinary slots take any tile, the highest priority first; the one past them takes only a tile the
- * collector asked about (#3191), so a card of forty being read never keeps a press of *Suggest*
- * waiting for a slot.
+ * The worker. Each slot takes the next tile when its own is read. The ordinary slots take any tile,
+ * the highest priority first; the one past them takes only a tile the collector asked about (#3191),
+ * so a card of forty being read never keeps a press of *Suggest* waiting for a slot.
  */
-async function drain(): Promise<void> {
-  const s = state();
-  while (s.running < CONCURRENCY + ASKED_SLOTS) {
-    const askedOnly = s.running >= CONCURRENCY;
-    let row: ClaimedRow | null;
-    s.running += 1;
+export const aiSuggestionWorker = queueWorker<ClaimedRow>({
+  id: "ai-suggestion-worker",
+  tag: "ai-suggestions",
+  pollEveryMs: POLL_INTERVAL_MS,
+  concurrency: CONCURRENCY + ASKED_SLOTS,
+  async requeueStalled() {
+    const requeued = await requeueStalledSuggestions();
+    if (requeued > 0) console.log(`[ai-suggestions] requeued ${requeued} tile(s) left mid-read by a restart`);
+  },
+  claim: (running) =>
+    claimNextSuggestion(new Date(), undefined, running >= CONCURRENCY ? ASKED_PRIORITY : undefined),
+  async run(claimed) {
     try {
-      row = await claimNextSuggestion(new Date(), undefined, askedOnly ? ASKED_PRIORITY : undefined);
+      await runSuggestion(claimed);
     } catch (err) {
-      s.running -= 1;
-      console.error("[ai-suggestions] claiming the next tile failed", err);
-      return;
+      console.error(`[ai-suggestions] tile ${claimed.tileId} failed`, err);
+      await finish(claimed.tileId, { status: "failed", error: "The AI read failed." }).catch(() => {});
     }
-    if (!row) {
-      s.running -= 1;
-      return;
-    }
-    const claimed = row;
-    void runSuggestion(claimed)
-      .catch(async (err) => {
-        console.error(`[ai-suggestions] tile ${claimed.tileId} failed`, err);
-        await finish(claimed.tileId, { status: "failed", error: "The AI read failed." }).catch(() => {});
-      })
-      .finally(() => {
-        s.running -= 1;
-        void drain();
-      });
-  }
-}
+  },
+  onPoll: poll,
+  // A tile queued by a cut or a press of *Suggest* starts now; before the worker starts, and in
+  // tests, the kick does nothing.
+  onStart: (worker) => setAiSuggestionKick(() => worker.kick()),
+});
 
+/** What the poll does besides draining: paused tiles, and batches nobody waits for. */
 async function poll(): Promise<void> {
-  const s = state();
+  const s = pollState();
   if (Date.now() - s.lastResumeAt >= RESUME_INTERVAL_MS) {
     s.lastResumeAt = Date.now();
     try {
@@ -362,21 +356,4 @@ async function poll(): Promise<void> {
         s.pollingBatches = false;
       });
   }
-  await drain();
-}
-
-/** Start the worker: requeue what a restart left mid-read, then poll. Idempotent. */
-export async function startAiSuggestionWorker(): Promise<void> {
-  const s = state();
-  if (s.timer) return;
-  try {
-    const requeued = await requeueStalledSuggestions();
-    if (requeued > 0) console.log(`[ai-suggestions] requeued ${requeued} tile(s) left mid-read by a restart`);
-  } catch (err) {
-    console.error("[ai-suggestions] requeue of stalled reads failed", err);
-  }
-  setAiSuggestionKick(() => void drain());
-  s.timer = setInterval(() => void poll(), POLL_INTERVAL_MS);
-  s.timer.unref?.();
-  void poll();
 }
