@@ -931,7 +931,7 @@ keep. `find_unlisted_copies` is `listItemsPaginated` with `notOfferedPlatformId`
 worklist; `draft_offer` is `createOffer`; `set_offer_price` is `patchOffer`; `set_offer_text` is
 `patchOffer` or `regenerateOfferText`; the price suggestions are `getOfferDetail`'s own figures.
 Two things were added, both **beside the reads they belong with** rather than inside an operation:
-`countOffers` in `offers.ts`, and the catalogue-value band in `items.ts`.
+`countOffers` in `offers/list.ts`, and the catalogue-value band in `items.ts`.
 
 ### The boundary is absence, and since #711 it is checked
 

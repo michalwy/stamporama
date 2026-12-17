@@ -24,7 +24,7 @@ import { LIVE_OFFER_STATES } from "./offer-rules";
 // record of a sale rather than a boolean on the copy — one place for the truth, so there is never a
 // second place for it to be wrong in.
 //
-// It sits **below** `offers.ts` and `trades.ts` and imports neither, which is what lets both call it:
+// It sits **below** `offers/` and `trades.ts` and imports neither, which is what lets both call it:
 // the offer refuses to go live because a trade holds the copy, and the trade refuses to be agreed
 // because an offer holds it, and a module that reached back into either would make that a cycle.
 // The same move `trade-access.ts` made for the trade domain's two halves (ADR-0039, #638).

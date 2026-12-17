@@ -63,18 +63,17 @@ import { deleteVariants } from "./offer-photo-generation";
 import { readOfferPickerContents } from "./offer-picker-contents";
 import type { OfferPickerContents } from "./offer-picker-contents-rules";
 import { OfferActionBlockedError } from "./offers/errors";
+import { createOffer } from "./offers/create";
+import { publishOffer } from "./offers/listing-actions";
 import {
-  createOffer,
-  publishOffer,
   readOwnOfferState,
-  readOfferPostTitles,
-  readSoldElsewhereRefusal,
-  writePostOfOne,
   setOfferState,
-  syncGeneratedTexts,
   takeFacebookOfferBackToReady,
-  type NewOfferInput,
-} from "./offers";
+} from "./offers/lifecycle";
+import { readOfferPostTitles, writePostOfOne } from "./offers/one-lot-post";
+import { readSoldElsewhereRefusal } from "./offers/sets";
+import { syncGeneratedTexts } from "./offers/text-writes";
+import type { NewOfferInput } from "./offers/input";
 import { offersPrintedTextGaps, offersTextStatus, type OfferTextStatus } from "./offers/listing-texts";
 import { readPrepareOffers, type PrepareOffer } from "./offers/prepare";
 import { readPublishPhotoHold } from "./offers/ready-blockers";
@@ -94,12 +93,12 @@ import {
 // closing time for its auctions, numbered in the order they were put in, and one activation that
 // takes all of them live. The post's link is each lot's own listing link (#1668), given once when any lot is
 // activated. Every Facebook offer is in a post from the moment it is made (#2116; #1989 made it at
-// publishing): an offer meant to go up alone is a post of one lot, made with it (`offers.ts`), which
+// publishing): an offer meant to go up alone is a post of one lot, made with it (`offers/one-lot-post.ts`), which
 // reads and renders as an offer posted alone always did and differs from a post of several only in
 // its templates. Joining another post takes an offer out of its post of one, which goes.
 //
-// This module sits on the far side of `offers.ts` (it goes through `setOfferState`, so every gate an
-// activation asks is asked of each lot); `facebook-auctions.ts` is the half `offers.ts` imports.
+// This module sits on the far side of `offers/` (it goes through `setOfferState`, so every gate an
+// activation asks is asked of each lot); `facebook-auctions.ts` is the half `offers/` imports.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
   const collection = await prisma.collection.findFirst({

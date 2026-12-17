@@ -1,5 +1,5 @@
 // Pure, Prisma-free ordering rules for offer sets and the copies inside them (#306). Kept out of
-// `offers.ts` so they can be unit-tested without a database and reused verbatim wherever a set's
+// `offers/` so they can be unit-tested without a database and reused verbatim wherever a set's
 // composition is enumerated (detail read model, listing-text generation, duplication, sale flow,
 // and the offer photo plan). No side effects.
 //

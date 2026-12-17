@@ -8,12 +8,12 @@ import {
   type ActionItemGroupId,
 } from "../../src/lib/action-items";
 import { createItem } from "../../src/lib/holdings/copies";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
 import {
-  addOfferSet,
-  createOffer,
   setOfferInActiveBidding,
   setOfferState,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/lifecycle";
 import { offersNeedingAction } from "../../src/lib/offers/needs-action-lists";
 import { listOffersPaginated } from "../../src/lib/offers/list";
 import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";

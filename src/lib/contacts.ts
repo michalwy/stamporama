@@ -242,7 +242,7 @@ type ContactRow = Omit<
 };
 
 /** Money leaves this module as a 2-dp string, the convention the rest of the domain layer follows
- * (`offers.ts`, `valuation.ts`) — a `Decimal` does not survive the server/client boundary. */
+ * (`offers/`, `valuation.ts`) — a `Decimal` does not survive the server/client boundary. */
 function toContactData({ facebookProfiles, ...row }: ContactRow): ContactData {
   return {
     ...row,

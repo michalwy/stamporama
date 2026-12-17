@@ -18,7 +18,9 @@ import {
   setCollectionPhotoScales,
   setCopyPhotoScales,
 } from "../../src/lib/photo-scales";
-import { addOfferSet, createOffer, updateOfferPhotoConfig } from "../../src/lib/offers";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
+import { updateOfferPhotoConfig } from "../../src/lib/offers/update";
 import {
   claimNextOfferPhotoGeneration,
   enqueueOfferPhotoGeneration,

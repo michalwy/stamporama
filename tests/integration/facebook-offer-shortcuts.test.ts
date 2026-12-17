@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
+import { createOffer } from "../../src/lib/offers/create";
 import {
-  createOffer,
   quickOfferCreationBlock,
   writeGeneratedOffers,
-  type NewOfferInput,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/generation";
+import type { NewOfferInput } from "../../src/lib/offers/input";
 import { commitLotProposal } from "../../src/lib/lot-builder";
 import type { LotBuilderRequest } from "../../src/lib/lot-builder-criteria";
 import { createFacebookGroup } from "../../src/lib/facebook-groups";

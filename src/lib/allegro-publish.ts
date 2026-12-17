@@ -32,7 +32,7 @@ import {
 import { getOfferListingKit } from "./listing-kit";
 import { STAMP_LABEL_SELECT } from "./offer-labels";
 import { normalizeListingType, type OfferListingType } from "./offer-rules";
-import { publishOffer } from "./offers";
+import { publishOffer } from "./offers/listing-actions";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 
 // Publishing an offer to Allegro through the API (#477; ADR-0027) — the I/O half. Every judgement it

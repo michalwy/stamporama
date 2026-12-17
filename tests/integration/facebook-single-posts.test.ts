@@ -4,16 +4,13 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
+import { createOffer, duplicateOffer } from "../../src/lib/offers/create";
+import { deleteOffer, setOfferState } from "../../src/lib/offers/lifecycle";
+import { patchOffer, updateOffer } from "../../src/lib/offers/update";
 import {
-  createOffer,
-  deleteOffer,
-  duplicateOffer,
-  patchOffer,
   readOfferPostTitles,
-  setOfferState,
   syncFollowingPostTitles,
-  updateOffer,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/one-lot-post";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { createFacebookGroup } from "../../src/lib/facebook-groups";
 import { FACEBOOK_GROUP_DEFAULTS } from "../../src/lib/facebook-group-rules";

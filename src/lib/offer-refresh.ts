@@ -8,7 +8,7 @@ import { refreshCutoff } from "./offer-refresh-rules";
 // Each platform's refresh threshold for quick buys (#1718), read once per request, and the `where`
 // that finds the offers past theirs. The rules themselves are `offer-refresh-rules.ts`.
 //
-// Deliberately imports nothing of `offers.ts` (which imports this): lib cycles throw at module-init.
+// Deliberately imports nothing of `offers/` (which imports this): lib cycles throw at module-init.
 
 /** The thresholds a collection states: per platform off Facebook, per group on it. A platform or
  *  group missing from its map has none. */

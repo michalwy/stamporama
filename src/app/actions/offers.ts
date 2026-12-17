@@ -7,40 +7,46 @@ import { auth } from "@/lib/auth";
 import { recordColnectMarketRead, setColnectMarketVerdict } from "@/lib/colnect-market";
 import type { MarketVerdict, OfferColnectMarket } from "@/lib/colnect-market-rules";
 import { readListingRowColnectMarket } from "@/lib/offers/prepare";
+import { createOffer, duplicateOffer } from "@/lib/offers/create";
 import {
-  createOffer,
-  duplicateOffer,
   updateOffer,
+  markOfferListingSynced,
+  markOfferListingClosed,
+  patchOffer,
+  updateOfferPhotoConfig,
+} from "@/lib/offers/update";
+import {
   setOfferState,
   markOfferReady,
   readOwnOfferState,
   acknowledgeOfferBiddingNotice,
-  markOfferListingSynced,
-  markOfferListingClosed,
   setOfferInActiveBidding,
   deleteOffer,
-  patchOffer,
-  regenerateOfferText,
-  updateOfferPhotoConfig,
+} from "@/lib/offers/lifecycle";
+import { regenerateOfferText } from "@/lib/offers/text-writes";
+import {
   addOfferSet,
   addOfferSetsPerCopy,
   addItemsToOfferSet,
   updateOfferSet,
   removeOfferSet,
-  listColnectMergeGroup,
-  mergeOffersInto,
-  type ColnectMergeCandidate,
   removeOfferSetsSoldElsewhere,
   reorderOfferSets,
   reorderOfferSetItems,
   resetOfferSetItemOrder,
-  type OfferInput,
-  type NewOfferInput,
+} from "@/lib/offers/sets";
+import {
+  listColnectMergeGroup,
+  mergeOffersInto,
+  type ColnectMergeCandidate,
+} from "@/lib/offers/merge";
+import type { OfferInput, NewOfferInput } from "@/lib/offers/input";
+import {
   repostOffer,
   applyEstimatedPrices,
   applyFigurePrices,
   clearOfferPrices,
-} from "@/lib/offers";
+} from "@/lib/offers/listing-actions";
 import {
   previewOfferTitle,
   previewNewOfferTitle,

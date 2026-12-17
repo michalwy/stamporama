@@ -2,12 +2,12 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
+import { createOffer } from "../../src/lib/offers/create";
+import { addOfferSet } from "../../src/lib/offers/sets";
 import {
-  createOffer,
-  addOfferSet,
   setOfferState,
   setOfferInActiveBidding,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/lifecycle";
 import { listOffersPaginated } from "../../src/lib/offers/list";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { createSale, addSaleLines, SaleActionBlockedError } from "../../src/lib/sales/sale-core";

@@ -4,7 +4,7 @@ import { prisma } from "../db";
 import { candidateIdsOf } from "../candidate-set-rules";
 import { collidingItemIdsByOffer, type CollisionCopy, type OfferMemberCopy } from "../offer-collision-rules";
 import { loadVariantChains } from "../checklist-variant-rollup";
-import { type OfferState, isOfferState } from "../offer-rules";
+import { type OfferState, isOfferState, LIVE_OFFER_STATES } from "../offer-rules";
 import { makeOfferLabeller } from "../offer-labels";
 import { offerDisplayLabel } from "../offer-set-rules";
 import {
@@ -18,9 +18,77 @@ import { usesPlatformCatalogue } from "../platform-modules";
 import { assertCollectionOwner } from "./access";
 import { OFFER_SETS_ORDER_BY, OFFER_SETS_SELECT } from "./set-rows";
 
-// The non-blocking stamp × condition collision warning (#513, #732, #1347): live offers that would
-// list the same stamps in the same conditions twice. Split out of `offers.ts` (#3301); the lookup of
-// offers already holding a copy (ADR-0013) is still there, with the writes that call it.
+// The non-blocking collision warnings: live offers that already list one of the copies being added
+// (ADR-0013), and live offers that would list the same stamps in the same conditions twice (#513,
+// #732, #1347). Split out of `offers.ts` (#3301, #3303).
+
+// ── Collision lookup (non-blocking warning) ─────────────────────────────────
+
+export interface OfferCollision {
+  offerId: string;
+  /** What to call the offer the warning is about: the stored listing title, else the label derived
+   * from its sets (`offerDisplayLabel`). One string, because the warning is a sentence naming the
+   * listings inline rather than a row with two lines to give them — so it makes the fallback rather
+   * than handing both fields over. It read the derived label alone until #1024, which is how the
+   * selection bar's *Add to #3008 instead* could name a listing by its title while this warning
+   * named the same listing by its contents. */
+  offerLabel: string;
+  platformName: string;
+  /** How many of the candidate copies this active offer also lists. */
+  sharedCount: number;
+}
+
+/**
+ * **Live** offers on the same platform whose sets already list one of `itemIds` (ADR-0013 —
+ * you normally keep at most one active listing of a copy per platform). Live is `active` or
+ * `pending` (#1778): a listing waiting for approval goes up the moment it is approved. A *warning*
+ * the compose dialog surfaces; nothing is blocked. `excludeOfferId` skips the offer being composed.
+ */
+export async function findOfferCollisions(
+  ownerId: string,
+  collectionId: string,
+  itemIds: string[],
+  platformId: string,
+  excludeOfferId?: string
+): Promise<OfferCollision[]> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const targets = new Set(itemIds);
+  if (targets.size === 0) return [];
+
+  const offers = await prisma.offer.findMany({
+    where: {
+      collectionId,
+      platformId,
+      state: { in: [...LIVE_OFFER_STATES] },
+      ...(excludeOfferId ? { id: { not: excludeOfferId } } : {}),
+      sets: { some: { items: { some: { itemId: { in: itemIds } } } } },
+    },
+    select: {
+      id: true,
+      // The stored listing title (#1024) — one scalar on a row this read already loads, so the
+      // warning names a listing the way every other offer surface names it.
+      name: true,
+      platform: { select: { name: true } },
+      sets: { select: OFFER_SETS_SELECT, orderBy: OFFER_SETS_ORDER_BY },
+    },
+  });
+
+  const labeller = await makeOfferLabeller(collectionId);
+  const collisions: OfferCollision[] = [];
+  for (const offer of offers) {
+    const items = new Set(offer.sets.flatMap((s) => s.items.map((li) => li.itemId)));
+    const shared = [...targets].filter((id) => items.has(id)).length;
+    if (shared > 0) {
+      collisions.push({
+        offerId: offer.id,
+        offerLabel: offerDisplayLabel(offer.name, offer.sets, labeller),
+        platformName: offer.platform.name,
+        sharedCount: shared,
+      });
+    }
+  }
+  return collisions;
+}
 
 // ── Stamp × condition collisions (#513) ─────────────────────────────────────
 

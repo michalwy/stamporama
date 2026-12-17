@@ -10,10 +10,12 @@ about to change one of these rules, or one of them looks wrong.
 
 ## Where the code is
 
-`src/lib/offers.ts` is being split into **`src/lib/offers/`** (#3301 to #3303; the folder is the
-`offers` module in `src/lib/modules.ts`), statement by statement and word for word. A new offers
-file goes in that folder. The files stand on each other in one direction only, lowest first, and
-`tests/unit/module-boundary.test.ts` fails on a cycle:
+The offers server code is **`src/lib/offers/`** (the `offers` module in `src/lib/modules.ts`). It
+was one file, `src/lib/offers.ts`, split statement by statement and word for word (#3301 to #3303).
+An `Offer` is a listing on one platform that **owns its composition directly** (ADR-0013): it holds
+N `OfferSet`s, each an atomic sellable unit, and nothing is shared between offers. All access is
+owner-scoped. A new offers file goes in that folder. The files stand on each other in one direction
+only, lowest first, and `tests/unit/module-boundary.test.ts` fails on a cycle:
 
 - `errors.ts` (refusal reasons, `OfferActionBlockedError`), then `access.ts` (the owner checks, what
   a platform gives its offers) and `set-rows.ts` (the set selects and their order);
@@ -22,11 +24,16 @@ file goes in that folder. The files stand on each other in one direction only, l
 - the reads: `list.ts`, `summary.ts`, `listing-match.ts`, `ready-blockers.ts`, `listing-workspace.ts`,
   `detail.ts`, `prepare.ts`, `compose.ts`, and `needs-action-lists.ts` (the flagged offers as the
   bell and the Dashboard list them);
-- `offers.ts` itself, above all of them: the writes, until they move out too (#3303). **Nothing in
-  `offers/` imports `offers.ts`.**
+- what the writes share: `input.ts` (the header as it is typed, and the price rules),
+  `copy-guards.ts` (which copies may join an offer), `one-lot-post.ts` (the Facebook post of one
+  lot), `text-writes.ts` (storing generated texts);
+- the writes: `sets.ts`, `create.ts`, `update.ts`, `lifecycle.ts` (every state move goes through
+  `transitionOffer`), then `merge.ts`, `listing-actions.ts` (the Prepare screen's price and publish
+  actions) and `generation.ts` (generating offers in bulk).
 
 Import a function from the file that holds it (`@/lib/offers/list`). There is no barrel, so a caller
-loads only what it uses.
+loads only what it uses. The pure rules stay beside the folder (`offer-rules.ts`, the state machine;
+`offer-set-rules.ts`, the labels).
 
 ## Platforms and their defaults
 

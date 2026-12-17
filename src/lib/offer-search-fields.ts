@@ -4,7 +4,7 @@ import type { SearchField } from "./search-fields";
 // it could be narrowed (#465), named as the collector knows them. `offerSearchWhere` reads them;
 // only the Offers list sends them, so every other way into the search keeps matching every field.
 //
-// Pure, and apart from `offers.ts`, so the client can name the fields without importing Prisma.
+// Pure, and apart from `offers/`, so the client can name the fields without importing Prisma.
 
 export const OFFER_SEARCH_FIELDS = [
   { key: "title", label: "Title" },

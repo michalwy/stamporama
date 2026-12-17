@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { PrepareOffer } from "@/lib/offers/prepare";
-import type { PriceFigureSource } from "@/lib/offers";
+import type { PriceFigureSource } from "@/lib/offers/listing-actions";
 import {
   colnectReadable,
   estimatedPriceTarget,

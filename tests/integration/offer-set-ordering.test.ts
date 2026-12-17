@@ -2,16 +2,15 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
+import { createOffer, duplicateOffer } from "../../src/lib/offers/create";
 import {
-  createOffer,
   addOfferSet,
   addOfferSetsPerCopy,
   addItemsToOfferSet,
   reorderOfferSets,
   reorderOfferSetItems,
   resetOfferSetItemOrder,
-  duplicateOffer,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/sets";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { OfferActionBlockedError } from "../../src/lib/offers/errors";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";

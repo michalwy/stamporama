@@ -255,7 +255,7 @@ describe("entity short numbers + quick jump (#431/#432)", () => {
       data: { collectionId, name: "Used", abbreviation: "U", sortOrder: 0 },
     });
     const { createItem } = await import("../../src/lib/holdings/copies");
-    const { createOffer } = await import("../../src/lib/offers");
+    const { createOffer } = await import("../../src/lib/offers/create");
     const item = await createItem(userId, collectionId, {
       stampId: stamp.id,
       conditionId: condition.id,

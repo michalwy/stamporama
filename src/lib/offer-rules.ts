@@ -1,7 +1,7 @@
 // Pure, Prisma-free rules for the per-platform offer lifecycle (ADR-0012, #165). A `Lot` is
 // listed on one platform as an `Offer`; this module owns the offer's state machine and the
 // small validation helpers, so they can be unit-tested without a DB and reused verbatim by the
-// server domain module (`offers.ts`). No side effects.
+// server domain module (`offers/`). No side effects.
 
 import { normalizeDecimalInput, roundAmount } from "./decimal-input";
 

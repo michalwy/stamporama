@@ -2,7 +2,8 @@ import "server-only";
 import { prisma } from "./db";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { getModulePlatform } from "./module-platform";
-import { publishOffer, patchOffer } from "./offers";
+import { publishOffer } from "./offers/listing-actions";
+import { patchOffer } from "./offers/update";
 import { isOfferState, type OfferState } from "./offer-rules";
 import {
   delcampeBidWriteFor,

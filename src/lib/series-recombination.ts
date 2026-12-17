@@ -13,10 +13,10 @@ import type { CommittingTrade } from "./trade-reservation-rules";
 import { checklistSlots } from "./lot-builder-rules";
 import {
   addSetToOfferInTransaction,
-  createOffer,
   GenerationChangedError,
-  syncGeneratedTexts,
-} from "./offers";
+} from "./offers/generation";
+import { createOffer } from "./offers/create";
+import { syncGeneratedTexts } from "./offers/text-writes";
 import {
   collisionStampIds,
   loadCollisionCandidates,

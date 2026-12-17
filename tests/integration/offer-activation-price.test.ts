@@ -2,14 +2,10 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import {
-  createOffer,
-  addOfferSet,
-  setOfferState,
-  patchOffer,
-  updateOffer,
-  duplicateOffer,
-} from "../../src/lib/offers";
+import { createOffer, duplicateOffer } from "../../src/lib/offers/create";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
+import { patchOffer, updateOffer } from "../../src/lib/offers/update";
 
 // Being prepared or live requires an asking price (#336). The `price` column is a non-null Decimal,
 // so an offer with no price yet carries 0 — which used to sail straight through `preparing → ready

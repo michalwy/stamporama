@@ -2,13 +2,10 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import {
-  addOfferSet,
-  createOffer,
-  patchOffer,
-  setOfferState,
-  updateOffer,
-} from "../../src/lib/offers";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
+import { patchOffer, updateOffer } from "../../src/lib/offers/update";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // An offer is sold either as a quick buy or by auction (#449). The distinction is about the

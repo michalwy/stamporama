@@ -8,7 +8,8 @@ import { getItemListItem, listItemsPaginated } from "../../src/lib/holdings/copy
 import { getLotIntakeSummary, getPurchaseIntakeSummary } from "../../src/lib/intake/intake-copies";
 import { getStampPurchaseCosts } from "../../src/lib/purchase-costs";
 import { estimateCopyCost } from "../../src/lib/purchase-allocation";
-import { addOfferSet, createOffer } from "../../src/lib/offers";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { buildLotProposal } from "../../src/lib/lot-builder";
 

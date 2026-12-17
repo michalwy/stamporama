@@ -22,7 +22,7 @@ import {
   GenerationChangedError,
   quickOfferCreationBlock,
   writeGeneratedOffers,
-} from "./offers";
+} from "./offers/generation";
 import { collisionStampIds, loadCollisionMembers } from "./offers/collisions";
 import { OfferActionBlockedError } from "./offers/errors";
 import type { LotChecklist } from "./lot-builder-rules";

@@ -4,7 +4,7 @@ import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { listItemDuplicateGroups } from "../../src/lib/holdings/copy-list-groups";
 import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
-import { createOffer } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
 
 // Duplicate grouping on the Copies list (#372). What is worth pinning down is the *key*: the fixed
 // stamp, and the three optional axes — condition (off by default since #1537, which is when the

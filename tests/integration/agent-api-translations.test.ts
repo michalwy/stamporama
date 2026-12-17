@@ -9,7 +9,7 @@ import { albumPlanOverview, planAlbum } from "../../src/lib/album-plan";
 import { getAlbumPrintedReport, markAlbumPagesPrinted } from "../../src/lib/album-printing";
 import { DEFAULT_ALBUM_PRESET } from "../../src/lib/album-template-rules";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
 import { previewOfferTitle } from "../../src/lib/offers/listing-texts";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
 import { translationKey, translationTarget } from "../../src/lib/agent-api/translations";

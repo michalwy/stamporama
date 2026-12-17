@@ -1,7 +1,7 @@
 // Pure, Prisma-free rules for offer composition (ADR-0013). An offer owns N `OfferSet`s; a set is
 // the atomic sellable unit — one or more copies that leave together (a series / komplet never
 // breaks apart). There is no unit/quantity discriminator. These label + validation helpers are
-// unit-tested without a DB and reused verbatim by the server domain module (`offers.ts`). No side
+// unit-tested without a DB and reused verbatim by the server domain module (`offers/`). No side
 // effects.
 
 import {
@@ -93,7 +93,7 @@ export const UNTITLED_OFFER_LABEL = "Untitled listing";
 
 /**
  * The offer's stored title, else the label derived from its sets, else {@link UNTITLED_OFFER_LABEL}
- * — the fallback #1024 made single, and the one `offers.ts:960` has always claimed *every offer
+ * — the fallback #1024 made single, and the one `offers/needs-action-lists.ts` has always claimed *every offer
  * surface makes*.
  *
  * `labeller` is **nullable on purpose** and the derivation happens **inside**, which is the whole

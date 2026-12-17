@@ -12,7 +12,7 @@ import {
   requeueStalledFacebookLotPhotos,
   runFacebookLotPhoto,
 } from "./facebook-lot-photos";
-import { settleReadyAfterPhotos } from "./offers";
+import { settleReadyAfterPhotos } from "./offers/lifecycle";
 import { queueWorker, type JobOutcome } from "./platform/jobs";
 import { prisma } from "./db";
 

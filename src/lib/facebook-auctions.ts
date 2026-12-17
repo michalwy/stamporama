@@ -34,11 +34,11 @@ import { DEFAULT_CURRENCY_STYLE } from "./template-amount";
 // An offer on Facebook is **in one group**: it names the group (`Offer.facebookGroupId`), takes the
 // group's defaults when it is created and owns them from then on. It is an auction or, since #1671, a
 // quick buy — the group says which a new one starts as, and the offer can change it. This module answers what
-// `offers.ts` has to ask while it creates, edits and composes one — which group, which currency, which
+// `offers/` has to ask while it creates, edits and composes one — which group, which currency, which
 // figures, and whether a copy is already in another Facebook auction — and reads the card the offer's
 // own screen draws its kit from.
 //
-// It imports nothing from `offers.ts`, which imports it; the writes that go through the offer
+// It imports nothing from `offers/`, which imports it; the writes that go through the offer
 // lifecycle (posting, activating) are `facebook-posts.ts`, on the far side of that edge.
 
 /**

@@ -26,7 +26,7 @@ import { isAcrossTrees } from "./candidate-set-predicates";
 
 // Shared server-side normalisation from an inventory `Item` row to the pure `TitleTemplateCopy`
 // shape the title-template engine (#210) consumes. Used both when generating offer / set titles
-// (`offers.ts`) and when previewing a template against a sample copy (`title-samples.ts`). Keeping
+// (`offers/listing-texts.ts`) and when previewing a template against a sample copy (`title-samples.ts`). Keeping
 // the Prisma `select`, the per-area catalog resolution, and the mapping in one place means the two
 // paths resolve every token — including the parameterised `{catalog}` — identically.
 

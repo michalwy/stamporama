@@ -12,13 +12,15 @@ import {
 import {
   addItemsToOfferSet,
   addOfferSet,
-  createOffer,
+  removeOfferSet,
+} from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
+import {
   markOfferListingSynced,
   patchOffer,
-  removeOfferSet,
-  setOfferState,
   updateOffer,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/update";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import {
   listOffersPaginated,

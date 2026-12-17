@@ -2,7 +2,9 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, addOfferSet, setOfferState } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
 
 // Publishing stamps the listing date (#320). `ready → active` is the moment a listing actually goes
 // live on the platform, so it is the one transition that writes the date — and the only one. What

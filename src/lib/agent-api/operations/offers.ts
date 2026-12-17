@@ -8,7 +8,9 @@ import { reduceForFaults } from "../../valuation";
 import { withdrawOfferOrPost } from "../../facebook-posts";
 import { OfferActionBlockedError } from "../../offers/errors";
 import { countOffers, listOffersPaginated } from "../../offers/list";
-import { createOffer, patchOffer, regenerateOfferText } from "../../offers";
+import { createOffer } from "../../offers/create";
+import { patchOffer } from "../../offers/update";
+import { regenerateOfferText } from "../../offers/text-writes";
 import { getOfferDetail } from "../../offers/detail";
 import { OFFER_STATES, isAuctionListing, normalizeListingType } from "../../offer-rules";
 import { readOfferColnectReads } from "../../pricing-strategies";
@@ -87,7 +89,7 @@ import type { Operation, OperationContext, ParameterSpec, ParsedParams } from ".
 // offer drafted in the same session.
 //
 // **Nothing here computes a figure or decides a rule.** Every refusal below is a domain guard's,
-// every price rule is `offers.ts`'s, and every text is the template engine's. `agent-api.md` states
+// every price rule is `src/lib/offers/`'s, and every text is the template engine's. `agent-api.md` states
 // it as *if you find yourself writing domain logic in an operation, stop*, and the two things this
 // file did add — `countOffers` and the catalog-value band — went into `offers/list.ts` and `holdings/copy-list.ts`
 // beside the reads they belong with.

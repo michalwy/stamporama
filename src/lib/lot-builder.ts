@@ -35,7 +35,8 @@ import {
 } from "./lot-builder-criteria";
 import { findCommittedCopies } from "./trade-reservations";
 import type { CommittedCopy } from "./trade-reservation-rules";
-import { createOffer, syncGeneratedTexts } from "./offers";
+import { createOffer } from "./offers/create";
+import { syncGeneratedTexts } from "./offers/text-writes";
 import { readFacebookCreateChoice, type FacebookCreateChoice } from "./facebook-post-rules";
 import { shownChecklistWhere } from "./checklist-kind";
 import { copiesCost, type OfferSetCost } from "./offer-cost";

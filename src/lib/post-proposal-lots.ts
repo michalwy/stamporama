@@ -14,7 +14,7 @@ import {
 // `syncPostProposalLots` in its own transaction, so the proposal follows the post while it is being
 // prepared — and a post whose proposal has been sent refuses the change, rolling the caller back.
 //
-// It imports only the database and pure rules: `facebook-auctions.ts`, which `offers.ts` imports,
+// It imports only the database and pure rules: `facebook-auctions.ts`, which `offers/` imports,
 // calls it when a lot leaves its post.
 
 /** A change to a post's lots refused because the proposal made from it has been sent. Its message is
