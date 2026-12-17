@@ -1,11 +1,24 @@
 import "server-only";
 import { catalogNumberTest } from "./catalog-search-scope";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
-import { settleCopyConditionsTx } from "./item-condition";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { allocateItemNumbers } from "./holdings/copies";
+import {
+  applyCopyBulkChangesTx,
+  clearLotCostBasesTx,
+  createLotCopiesTx,
+  createLotCopyTx,
+  deleteLotCopiesByIdTx,
+  deleteLotCopiesTx,
+  deleteLotCopyTx,
+  freezeCopyCostBasesTx,
+  hasVariantChange,
+  markPurchaseCopiesArrivedTx,
+  setCopiesLotTx,
+  type CopyBulkChanges,
+} from "./holdings/lot-copy-writes";
 import {
   buildItemFilterWhere,
   getItemListItems,
@@ -21,10 +34,8 @@ import {
   type LotStateFilter,
 } from "./intake/intake-copies";
 import { valuateItemsByIds } from "./item-valuation";
-import { applyItemTagChanges, hasItemTagChanges } from "./tags";
-import { applyItemFaultChanges, hasItemFaultChanges } from "./faults";
-import { isFaultReduction, type ValueModifier } from "./valuation";
-import { assertValueModifier, valueModifierColumns } from "./value-modifier";
+import { hasItemTagChanges } from "./tags";
+import { hasItemFaultChanges } from "./faults";
 import {
   createLeadingEntriesTx,
   setItemStampsTx,
@@ -33,7 +44,7 @@ import {
 } from "./item-stamps";
 import { parseDispositionFilter } from "./intake-filter-params";
 import { applyPhotoChangeSet, type PhotoChangeSet } from "./photos";
-import { inCollectionForDelivery, isDeliveryState } from "./delivery-state";
+import { isDeliveryState } from "./delivery-state";
 import { hasPurchaseArrived } from "./purchase-status";
 import type { ArrivingCopy } from "./arriving-copy";
 import {
@@ -86,7 +97,8 @@ import { setMoveSourceTx, type MoveSource } from "./location-moves";
 //   - the purchase-detail read model that the intake screen renders.
 // Item intake itself (`intakeStamps`) bulk-creates the `Item`s linked to a lot, marked
 // `ordered` and not yet in the collection (a purchased copy is a holding only once it
-// arrives). All access is collection-owner-scoped.
+// arrives). All access is collection-owner-scoped. The copy rows themselves are written by the
+// copies module (`holdings/lot-copy-writes.ts`, #3312): this file decides, that one writes.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
   const col = await prisma.collection.findUnique({
@@ -686,7 +698,7 @@ export async function deleteLot(ownerId: string, lotId: string): Promise<void> {
   // already become a copy on this lot keeps its record and its `itemId` goes null through #567's
   // `SetNull`, which is the case the strip already draws in words as *copy deleted*.
   await prisma.$transaction(async (tx) => {
-    await tx.item.deleteMany({ where: { lotId, collectionId } });
+    await deleteLotCopiesTx(tx, collectionId, lotId);
     await tx.purchaseLot.delete({ where: { id: lotId } });
   });
 }
@@ -717,7 +729,7 @@ export async function removeLotItem(ownerId: string, itemId: string): Promise<vo
   });
   if (!item) throw new Error("Copy not found.");
   await assertCollectionOwner(ownerId, item.collectionId);
-  await prisma.item.delete({ where: { id: itemId } });
+  await deleteLotCopyTx(prisma, itemId);
 }
 
 /**
@@ -788,7 +800,7 @@ export async function removeLotItems(
     }
 
     if (toRemove.length > 0) {
-      await tx.item.deleteMany({ where: { id: { in: toRemove }, collectionId } });
+      await deleteLotCopiesByIdTx(tx, collectionId, toRemove);
     }
     return { removed: toRemove.length, refused, lotIds: [...lots] };
   });
@@ -1138,13 +1150,10 @@ export async function attachItemsToLot(
   }
 
   if (toAttach.length > 0) {
-    await prisma.item.updateMany({
-      where: { id: { in: toAttach }, collectionId },
-      // The cost basis is written when the lot closes, so a copy joining an open lot has a
-      // pending one. A copy coming off another *open* lot has one already pending; setting it
-      // explicitly keeps the invariant true whichever way the copy arrived.
-      data: { lotId, costBasis: null },
-    });
+    // The cost basis is written when the lot closes, so a copy joining an open lot has a
+    // pending one. A copy coming off another *open* lot has one already pending; setting it
+    // explicitly keeps the invariant true whichever way the copy arrived.
+    await setCopiesLotTx(prisma, collectionId, { itemIds: toAttach }, lotId);
   }
   return { attached: toAttach.length, refused };
 }
@@ -1242,12 +1251,9 @@ export async function moveItemsToLot(
   }
 
   if (toMove.length > 0) {
-    await prisma.item.updateMany({
-      where: { id: { in: toMove }, collectionId },
-      // Both ends are open, so the basis was pending and stays so — set explicitly for
-      // `attachItemsToLot`'s reason: the invariant holds whichever way the copy arrived.
-      data: { lotId, costBasis: null },
-    });
+    // Both ends are open, so the basis was pending and stays so — set explicitly for
+    // `attachItemsToLot`'s reason: the invariant holds whichever way the copy arrived.
+    await setCopiesLotTx(prisma, collectionId, { itemIds: toMove }, lotId);
   }
   return {
     moved: toMove.length,
@@ -1437,12 +1443,9 @@ export async function moveCopiesToDocument(
     if (stillOpen !== fromLotIds.length) {
       throw new Error("A lot was closed meanwhile. Reopen it before moving its copies.");
     }
-    const { count } = await tx.item.updateMany({
-      where: { lotId: { in: fromLotIds }, collectionId },
-      // Both ends are open, so the basis was pending and stays so — set explicitly for
-      // `attachItemsToLot`'s reason: the invariant holds whichever way the copy arrived.
-      data: { lotId, costBasis: null },
-    });
+    // Both ends are open, so the basis was pending and stays so — set explicitly for
+    // `attachItemsToLot`'s reason: the invariant holds whichever way the copy arrived.
+    const count = await setCopiesLotTx(tx, collectionId, { fromLotIds }, lotId);
     return { moved: count, fromLotIds, lotId, purchaseId };
   });
 }
@@ -1676,10 +1679,7 @@ export async function intakeStamps(
   if (singleStamp && stampIds.length === 1 && input.photoChangeSet) {
     const item = await prisma.$transaction(async (tx) => {
       await setMoveSourceTx(tx, move);
-      const row = await tx.item.create({
-        data: copyData(stampIds[0], itemNos[0]),
-        select: { id: true, itemNo: true, stampId: true },
-      });
+      const row = await createLotCopyTx(tx, copyData(stampIds[0], itemNos[0]));
       // The whole list where the piece carries several (#750), else the one leading entry — either
       // way through `item-stamps.ts`, which settles the condition once the stamps are known (#2383).
       if (stamps) await setItemStampsTx(tx, row.id, stamps);
@@ -1691,10 +1691,10 @@ export async function intakeStamps(
   } else {
     const rows = await prisma.$transaction(async (tx) => {
       await setMoveSourceTx(tx, move);
-      const made = await tx.item.createManyAndReturn({
-        data: stampIds.map((stampId, i) => copyData(stampId, itemNos[i])),
-        select: { id: true, itemNo: true, stampId: true },
-      });
+      const made = await createLotCopiesTx(
+        tx,
+        stampIds.map((stampId, i) => copyData(stampId, itemNos[i]))
+      );
       // A piece identified as carrying several stamps (#750) is written as one in the same
       // transaction as the copy, through the one module allowed to write the entries — so no copy
       // is ever visible as a loose stamp on its way to becoming a cover, where a count could
@@ -1848,19 +1848,12 @@ export async function closeLot(ownerId: string, lotId: string): Promise<CloseLot
         if (ids) ids.push(snap.itemId);
         else idsByBasis.set(key, [snap.itemId]);
       }
-      for (const [basis, ids] of idsByBasis) {
-        await tx.item.updateMany({
-          where: { id: { in: ids } },
-          data: { costBasis: money(Number(basis)) },
-        });
-      }
       // Not-delivered copies stay attached but keep a pending (null) cost-basis.
-      if (allocation.notDeliveredItemIds.length > 0) {
-        await tx.item.updateMany({
-          where: { id: { in: allocation.notDeliveredItemIds } },
-          data: { costBasis: null },
-        });
-      }
+      await freezeCopyCostBasesTx(
+        tx,
+        [...idsByBasis].map(([basis, itemIds]) => ({ costBasis: money(Number(basis)), itemIds })),
+        allocation.notDeliveredItemIds
+      );
       await tx.purchaseLot.update({ where: { id: lotId }, data: { status: "closed" } });
 
       return { ok: true, snapshotCount: unvalued ? 0 : allocation.snapshots.length };
@@ -1879,10 +1872,7 @@ export async function reopenLot(ownerId: string, lotId: string): Promise<void> {
   const { collectionId, status } = await assertLotOwner(ownerId, lotId);
   if (status === "open") return;
   await prisma.$transaction(async (tx) => {
-    await tx.item.updateMany({
-      where: { lotId, collectionId },
-      data: { costBasis: null },
-    });
+    await clearLotCostBasesTx(tx, collectionId, lotId);
     await tx.purchaseLot.update({ where: { id: lotId }, data: { status: "open" } });
   });
 }
@@ -1934,89 +1924,14 @@ export async function markPurchaseArrived(
       where: { id: purchaseId, NOT: { status: "arrived" } },
       data: { status: "arrived", statusChangedAt: new Date() },
     });
-    const moved = await tx.item.updateMany({
-      where: { collectionId, lot: { purchaseId }, deliveryState: "ordered" },
-      data: { deliveryState: "to_sort" },
-    });
-    if (locationId) {
-      await tx.item.updateMany({
-        where: {
-          collectionId,
-          lot: { purchaseId },
-          deliveryState: { in: ["ordered", "to_sort"] },
-        },
-        data: { locationId },
-      });
-    }
-    return { toSortCount: moved.count };
+    const toSortCount = await markPurchaseCopiesArrivedTx(tx, collectionId, purchaseId, locationId);
+    return { toSortCount };
   });
 }
 
-export interface LotBulkChanges {
-  locationId?: string | null;
-  /** The in-location ref written on the filed copies (#565) — the ref card the transport card
-   * carries. Only meaningful alongside a `locationId`, since a ref identifies a place *within* a
-   * location; sending one without is refused rather than silently dropped. Empty/blank clears it,
-   * and clearing the location clears the ref with it (a ref means nothing on an unfiled copy). */
-  locationRef?: string | null;
-  deliveryState?: string;
-  inCollection?: boolean;
-  forSale?: boolean;
-  forTrade?: boolean;
-  markSorted?: boolean;
-  /** Mark-sorted only (#274): leave every copy's disposition exactly as it is, instead of
-   * writing the given flags or falling back to `inCollection`. The location and the
-   * `delivered` transition still apply — this is the disposition's "leave as is", mirroring
-   * the one the location picker already offers. Ignored when any flag is given. */
-  keepDisposition?: boolean;
-  /**
-   * The grade every targeted copy is re-stated to (#723). No null: a copy is always in some
-   * condition (`Item.conditionId` is not nullable), so this axis has a *leave alone* and a value,
-   * and never a third "none".
-   */
-  conditionId?: string;
-  /** The certificate status written on the copies (#723). Present-but-`null` is *no certificate* —
-   * a value on this axis rather than the absence of an answer (ADR-0006 §2), which is exactly why
-   * it is `null` and not `undefined`: absent still means leave it alone. */
-  certificateStatusId?: string | null;
-  /** The physical format written on the copies (#723). Present-but-`null` is *single* (ADR-0020),
-   * the same distinction the certificate above draws. */
-  formatId?: string | null;
-  /**
-   * Tags put **on** every targeted copy (#1181), and tags taken **off** them. Deliberately two
-   * lists rather than one set: the tags this pass does not name are left exactly as they are on
-   * each copy, which is the *leave as is* rule every other field here already follows. A set would
-   * flatten a mixed drawer onto whatever the dialog happened to be showing, and unlike a condition
-   * or a location a copy carries any number of these — there is no single value to state.
-   *
-   * Written through `applyItemTagChanges` in `tags.ts`, inside this module's own transaction, so a
-   * bulk edit remains **one** act: a failure half way leaves neither the fields nor the labels
-   * written. Ids that are not the collection's own are dropped there rather than refused.
-   */
-  addTagIds?: string[];
-  removeTagIds?: string[];
-  /** Faults put on and taken off every targeted copy (#1557) — the tags' two lists exactly, written
-   *  through `applyItemFaultChanges` in `faults.ts` inside the same transaction. */
-  addFaultIds?: string[];
-  removeFaultIds?: string[];
-  /** The value reduction for faults written on every targeted copy (#1560): a whole percentage from
-   *  1 to 100, or present-but-`null` to clear it — a value on this axis, like the certificate's. */
-  faultReductionPercent?: number | null;
-  /** The value modifier written on every targeted copy (#2357), or present-but-`null` to clear it —
-   *  a value on this axis, like the fault reduction. */
-  valueModifier?: ValueModifier | null;
-}
-
-/** The three identity axes a bulk change can re-state (#723), as a group: they are validated
- * together, written together, and are together the reason a bulk change can be more than a filing.
- * True when `changes` names any of them. */
-function hasVariantChange(changes: LotBulkChanges): boolean {
-  return (
-    changes.conditionId !== undefined ||
-    changes.certificateStatusId !== undefined ||
-    changes.formatId !== undefined
-  );
-}
+/** A bulk change to lot copies (#121) — the copies module's {@link CopyBulkChanges}, which it
+ *  writes; this module validates it and names the copies. */
+export type LotBulkChanges = CopyBulkChanges;
 
 /** Every dictionary row a bulk change names has to belong to the collection being written (#723).
  * Unlike a location this is not about what the row *can* hold — the axes are plain lookups — but a
@@ -2078,119 +1993,17 @@ function isNoopBulk(changes: LotBulkChanges): boolean {
 
 /** Apply the bulk `changes` to every copy matching `baseWhere`, in one transaction. The
  * `baseWhere` is trusted to already scope to owner copies in a single collection (the callers
- * assert that). Shared by the id-list and server-scoped bulk entry points (#121/#172). */
+ * assert that). Shared by the id-list and server-scoped bulk entry points (#121/#172); the copies
+ * module writes them (#3312). */
 async function applyLotBulkChanges(
   collectionId: string,
   baseWhere: Prisma.ItemWhereInput,
   changes: LotBulkChanges,
   move: MoveSource
 ): Promise<void> {
-  const hasDisposition =
-    changes.inCollection !== undefined ||
-    changes.forSale !== undefined ||
-    changes.forTrade !== undefined;
-  await prisma.$transaction(async (tx) => {
-    if (changes.locationId !== undefined) {
-      await setMoveSourceTx(tx, move);
-      await tx.item.updateMany({
-        where: baseWhere,
-        data: changes.locationId
-          ? {
-              locationId: changes.locationId,
-              // The ref rides with the location it belongs to, so filing a batch onto one card is
-              // a single write (#565). Absent means "leave whatever each copy carries" — the plain
-              // move action still has no ref to say anything about.
-              ...(changes.locationRef !== undefined
-                ? { locationRef: changes.locationRef?.trim() || null }
-                : {}),
-            }
-          : { locationId: null, locationRef: null },
-      });
-    }
-    if (hasVariantChange(changes)) {
-      // The three identity axes in **one** write (#723): they are the same act — a batch relabelled
-      // as a better grade is routinely the batch whose certificate has just come back — and a
-      // separate `updateMany` each would be three passes over the same rows for one decision.
-      // A `null` here is a value (no certificate, single), which is why presence and not
-      // truthiness decides what is written.
-      await tx.item.updateMany({
-        where: baseWhere,
-        data: {
-          ...(changes.conditionId ? { conditionId: changes.conditionId } : {}),
-          ...(changes.certificateStatusId !== undefined
-            ? { certificateStatusId: changes.certificateStatusId }
-            : {}),
-          ...(changes.formatId !== undefined ? { formatId: changes.formatId } : {}),
-        },
-      });
-      // A piece keeps no condition the batch was given, and a batch moved off a format with a kind
-      // must have been given one in the same change (#2383).
-      const touched = await tx.item.findMany({ where: baseWhere, select: { id: true } });
-      await settleCopyConditionsTx(
-        tx,
-        touched.map((row) => row.id)
-      );
-    }
-    if (changes.faultReductionPercent !== undefined) {
-      if (changes.faultReductionPercent !== null && !isFaultReduction(changes.faultReductionPercent)) {
-        throw new Error("The value reduction must be a whole percentage from 1 to 100.");
-      }
-      await tx.item.updateMany({
-        where: baseWhere,
-        data: { faultReductionPercent: changes.faultReductionPercent },
-      });
-    }
-    if (changes.valueModifier !== undefined) {
-      assertValueModifier(changes.valueModifier);
-      await tx.item.updateMany({
-        where: baseWhere,
-        data: valueModifierColumns(changes.valueModifier),
-      });
-    }
-    if (hasItemTagChanges(changes) || hasItemFaultChanges(changes)) {
-      // The changes here that cannot be an `updateMany`: a tag or a fault is a row in a join table,
-      // so the targeted copies have to be named. Resolved **inside** the transaction and only when
-      // the pass actually carries tags or faults, so the scoped write (#172) pays for the extra read
-      // exactly when it is asked for them and never otherwise.
-      const targeted = (
-        await tx.item.findMany({ where: baseWhere, select: { id: true } })
-      ).map((r) => r.id);
-      await applyItemTagChanges(tx, collectionId, targeted, changes);
-      await applyItemFaultChanges(tx, collectionId, targeted, changes);
-    }
-    if (changes.deliveryState) {
-      const inCollection = inCollectionForDelivery(changes.deliveryState);
-      await tx.item.updateMany({
-        where: baseWhere,
-        data: {
-          deliveryState: changes.deliveryState,
-          ...(inCollection !== undefined ? { inCollection } : {}),
-        },
-      });
-    }
-    const dispositionData = {
-      ...(changes.inCollection !== undefined ? { inCollection: changes.inCollection } : {}),
-      ...(changes.forSale !== undefined ? { forSale: changes.forSale } : {}),
-      ...(changes.forTrade !== undefined ? { forTrade: changes.forTrade } : {}),
-    };
-    if (changes.markSorted) {
-      // Mark-sorted transitions only the not-yet-sorted copies to `delivered`, and files them
-      // with the chosen disposition — or `inCollection` by default when none was given, unless
-      // `keepDisposition` asks for each copy's own to be left standing (#274). The disposition
-      // rides along here (same filtered set) rather than in the block below.
-      const sortedDisposition = hasDisposition
-        ? dispositionData
-        : changes.keepDisposition
-          ? {}
-          : { inCollection: true };
-      await tx.item.updateMany({
-        where: { AND: [baseWhere, { deliveryState: { in: ["ordered", "to_sort", "in_transit"] } }] },
-        data: { deliveryState: "delivered", ...sortedDisposition },
-      });
-    } else if (hasDisposition) {
-      await tx.item.updateMany({ where: baseWhere, data: dispositionData });
-    }
-  });
+  await prisma.$transaction((tx) =>
+    applyCopyBulkChangesTx(tx, collectionId, baseWhere, changes, move)
+  );
 }
 
 /** Apply a bulk change to a set of lot copies during sorting (#121). `itemIds` is assembled
