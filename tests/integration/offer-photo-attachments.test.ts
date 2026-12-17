@@ -7,7 +7,9 @@ import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, addOfferSet, updateOfferPhotoConfig } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { updateOfferPhotoConfig } from "../../src/lib/offers/update";
 import { stageUpload, applyPhotoChangeSet } from "../../src/lib/photos";
 import {
   attachOfferCopyPhoto,

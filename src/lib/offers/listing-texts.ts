@@ -35,8 +35,8 @@ import { normalizeLanguage } from "../languages";
 
 // Listing text generation (#209/#210, #266, #267): the title and the texts a platform's templates
 // render over an offer's composition, their previews, and the translation gaps and the drift behind
-// texts already generated. Reads only; the writes that store a generated text are still in
-// `offers.ts`, with the other writes. Split out of `offers.ts` (#3301, #3302).
+// texts already generated. Reads only; the writes that store a generated text are in
+// `text-writes.ts`. Split out of `offers.ts` (#3301, #3302).
 
 /**
  * Generate a listing / set title from a platform's `template` over the copies `itemIds` (#209/#210),

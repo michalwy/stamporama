@@ -4,10 +4,10 @@ import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import {
   addOfferSet,
-  createOffer,
   removeOfferSetsSoldElsewhere,
-  setOfferState,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { OfferActionBlockedError } from "../../src/lib/offers/errors";
 import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";

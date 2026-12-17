@@ -5,7 +5,9 @@ import { getActionItems } from "../../src/lib/action-items";
 import { getDashboardSection } from "../../src/lib/dashboard";
 import type { DashboardGroup } from "../../src/lib/dashboard-rules";
 import { createItem } from "../../src/lib/holdings/copies";
-import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
 import {
   countOffers,
   listOffersPaginated,

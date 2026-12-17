@@ -2,7 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, setOfferState } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
 
 // A platform's default starting price (#362, narrowed to auctions in #449) is the server's *last*
 // fallback: a new auction takes it only when nothing was submitted (which is the whole rule here —

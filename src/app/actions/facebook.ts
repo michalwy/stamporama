@@ -39,7 +39,7 @@ import { refreshFacebookGroupLotPhotos, refreshFacebookLotPhotos } from "@/lib/f
 import { kickOfferPhotoWorker } from "@/lib/offer-photo-worker";
 import { lookupFacebookBuyer, type FacebookBuyerLookup } from "@/lib/facebook-sales";
 import { createFacebookPostPreviewToken, revokeFacebookPostPreviewToken } from "@/lib/facebook-post-preview";
-import { patchOffer } from "@/lib/offers";
+import { patchOffer } from "@/lib/offers/update";
 import { withdrawPhonePostLots } from "@/lib/phone-post-close";
 import { assertCollectionOwner } from "@/lib/platform-category";
 

@@ -67,7 +67,7 @@ import { OFFER_SETS_ORDER_BY, orderedItems } from "./set-rows";
 
 // The Prepare (Listing) screen's reads (#1894, #2811): its rows a page at a time, with the price
 // table's figures, the ready gate and the Colnect state of each, and the tabs' counts. Reads only;
-// the screen's price and publish actions are with the other writes. Split out of `offers.ts` (#3301).
+// the screen's price and publish actions are in `listing-actions.ts`. Split out of `offers.ts` (#3301).
 
 /** One picture on a Prepare row (#1894): a generated listing image once the offer has any, and until
  *  then each copy's own first photo — the stamps the price is being set for. */

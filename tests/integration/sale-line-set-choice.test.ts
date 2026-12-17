@@ -2,7 +2,10 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { addOfferSet, createOffer, patchOffer, setOfferState } from "../../src/lib/offers";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
+import { patchOffer } from "../../src/lib/offers/update";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
 import {
   addSaleLines,
   createSale,

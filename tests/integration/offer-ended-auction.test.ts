@@ -2,7 +2,9 @@ import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { addOfferSet, createOffer, setOfferState } from "../../src/lib/offers";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
 import {
   offersWithEndedAuction,
 } from "../../src/lib/offers/needs-action-lists";
@@ -159,7 +161,7 @@ describe("ended auctions with a bid (#490)", () => {
 
   it("drops the closing time when the listing stops being an auction", async () => {
     const offerId = await auction({ price: "42.00", endsAt: ended, name: "Turned quick buy" });
-    const { updateOffer } = await import("../../src/lib/offers");
+    const { updateOffer } = await import("../../src/lib/offers/update");
     await updateOffer(userId, offerId, {
       platformId,
       url: null,

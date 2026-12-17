@@ -2,16 +2,11 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import {
-  addOfferSet,
-  createOffer,
-  deleteOffer,
-  patchOffer,
-  setOfferState,
-  updateOffer,
-  type OfferInput,
-  type NewOfferInput,
-} from "../../src/lib/offers";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
+import { deleteOffer, setOfferState } from "../../src/lib/offers/lifecycle";
+import { patchOffer, updateOffer } from "../../src/lib/offers/update";
+import type { OfferInput, NewOfferInput } from "../../src/lib/offers/input";
 import {
   createFacebookGroup,
   setFacebookGroupArchived,

@@ -266,7 +266,7 @@ type PlatformRow = Omit<
 };
 
 /** Money leaves this module as a 2-dp string, the convention the rest of the domain layer follows
- * (`offers.ts`, `valuation.ts`) — a `Decimal` does not survive the server/client boundary. */
+ * (`offers/`, `valuation.ts`) — a `Decimal` does not survive the server/client boundary. */
 function toPlatformData({ proposalMessages, ...row }: PlatformRow): PlatformData {
   return {
     ...row,

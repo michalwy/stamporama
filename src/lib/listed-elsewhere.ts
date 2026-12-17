@@ -7,7 +7,7 @@ import { LISTABLE_DELIVERY_STATES } from "./delivery-state";
 import { NOT_TRADED_AWAY } from "./trade-exit";
 import { assertCollectionOwner } from "./platform-category";
 import { markListingContentChanged } from "./offer-listing-sync";
-import { syncGeneratedTexts } from "./offers";
+import { syncGeneratedTexts } from "./offers/text-writes";
 import { isProposalOpen, proposalStatusOf } from "./proposal-rules";
 import { formatItemNo } from "./item-number";
 import {

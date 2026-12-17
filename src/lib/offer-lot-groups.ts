@@ -24,13 +24,12 @@ import {
   OfferActionBlockedError,
   type OfferBlockReason,
 } from "./offers/errors";
+import { patchOffer, updateOfferPhotoConfig } from "./offers/update";
 import {
-  patchOffer,
   regenerateOfferText,
   regenerateOfferTitleAndDescription,
   syncGeneratedTexts,
-  updateOfferPhotoConfig,
-} from "./offers";
+} from "./offers/text-writes";
 import { DIRECT_PLATFORM_MODULE } from "./platform-modules";
 import { postProposalSentRefusal, proposalLotsRefusal, proposalStatusOf } from "./proposal-rules";
 import { readOpenPostProposal, syncPostProposalLots } from "./post-proposal-lots";

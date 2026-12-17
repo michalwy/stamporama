@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
-import { markOfferListingSynced } from "@/lib/offers";
+import { markOfferListingSynced } from "@/lib/offers/update";
 import { OfferActionBlockedError } from "@/lib/offers/errors";
 
 // A live listing was updated in place by the Assistant (#462) and saved on its platform, and no

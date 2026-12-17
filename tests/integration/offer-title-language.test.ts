@@ -2,12 +2,9 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import {
-  createOffer,
-  addOfferSet,
-  addOfferSetsPerCopy,
-  regenerateOfferText,
-} from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
+import { addOfferSet, addOfferSetsPerCopy } from "../../src/lib/offers/sets";
+import { regenerateOfferText } from "../../src/lib/offers/text-writes";
 import { previewOfferTitle } from "../../src/lib/offers/listing-texts";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 

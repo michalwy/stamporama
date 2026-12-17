@@ -8,13 +8,11 @@ import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
 import { ensureModulePlatforms } from "../../src/lib/platforms";
 import { createItem } from "../../src/lib/holdings/copies";
-import {
-  addOfferSet,
-  createOffer,
-  publishOffer,
-  setOfferState,
-  updateOfferPhotoConfig,
-} from "../../src/lib/offers";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
+import { publishOffer } from "../../src/lib/offers/listing-actions";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
+import { updateOfferPhotoConfig } from "../../src/lib/offers/update";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { readPublishPhotoHold } from "../../src/lib/offers/ready-blockers";
 import { applyPhotoChangeSet, stageUpload } from "../../src/lib/photos";

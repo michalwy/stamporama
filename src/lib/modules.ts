@@ -17,7 +17,7 @@
 //    whose name points at another module or at none (`lots.ts` is a purchase lot);
 // 3. otherwise the **longest** matching pattern in `MODULES[].patterns` decides. A pattern is a
 //    file name without its extension; a trailing `*` makes it a prefix (`offer*` matches
-//    `offers.ts` and `offer-rules.ts`). Two patterns of the same length that match one file and
+//    `offer-rules.ts` and `offer-labels.ts`). Two patterns of the same length that match one file and
 //    name different modules are an error, and the test says so.
 //
 // Pure on purpose: no imports, so the unit suite and any script may read it.
@@ -477,15 +477,14 @@ export const MARKETPLACE_NAMED_FROM_CORE: readonly (readonly [
   ["offer-lot-groups.ts", "post-proposal-lots.ts"],
   ["offer-photo-worker.ts", "facebook-lot-photos.ts"],
   ["offer-refresh.ts", "facebook-group-rules.ts"],
-  ["offers.ts", "allegro-offer-listing.ts"],
-  ["offers.ts", "colnect-link.ts"],
-  ["offers.ts", "colnect-offer-collisions.ts"],
-  ["offers.ts", "delcampe-offer-listing.ts"],
-  ["offers.ts", "facebook-auctions.ts"],
-  ["offers.ts", "facebook-lot-photos.ts"],
-  // `offers.ts` is being split into `src/lib/offers/` (#3301 to #3303). Each entry below is
-  // `offers.ts → the same file` re-keyed to the file that code moved to: the import moved with
-  // the code, word for word, and none names a marketplace file `offers.ts` did not name.
+  // `offers.ts` was split into `src/lib/offers/` (#3301 to #3303). Each `offers/` entry is one of
+  // the eleven `offers.ts → marketplace file` entries re-keyed to the file that code moved to: the
+  // import moved with the code, word for word, and none names a marketplace file `offers.ts` did
+  // not name. One old entry became one entry per file that holds a caller.
+  ["offers/copy-guards.ts", "facebook-auctions.ts"],
+  ["offers/create.ts", "allegro-offer-listing.ts"],
+  ["offers/create.ts", "delcampe-offer-listing.ts"],
+  ["offers/create.ts", "facebook-auctions.ts"],
   ["offers/detail.ts", "allegro-offer-listing.ts"],
   ["offers/detail.ts", "colnect-conditions.ts"],
   ["offers/detail.ts", "colnect-link.ts"],
@@ -493,13 +492,27 @@ export const MARKETPLACE_NAMED_FROM_CORE: readonly (readonly [
   ["offers/detail.ts", "colnect.ts"],
   ["offers/detail.ts", "delcampe-offer-listing.ts"],
   ["offers/detail.ts", "facebook-auctions.ts"],
+  ["offers/generation.ts", "allegro-offer-listing.ts"],
+  ["offers/generation.ts", "delcampe-offer-listing.ts"],
+  ["offers/generation.ts", "facebook-auctions.ts"],
+  ["offers/input.ts", "colnect-link.ts"],
+  ["offers/lifecycle.ts", "allegro-offer-listing.ts"],
+  ["offers/lifecycle.ts", "delcampe-offer-listing.ts"],
+  ["offers/lifecycle.ts", "facebook-auctions.ts"],
+  ["offers/lifecycle.ts", "facebook-lot-photos.ts"],
+  ["offers/listing-actions.ts", "facebook-auctions.ts"],
   ["offers/listing-workspace.ts", "colnect.ts"],
+  ["offers/merge.ts", "colnect-offer-collisions.ts"],
   ["offers/needs-action.ts", "allegro-sync-rules.ts"],
   ["offers/prepare.ts", "colnect-market.ts"],
   ["offers/prepare.ts", "colnect.ts"],
   ["offers/prepare.ts", "listing-colnect-filter.ts"],
   ["offers/ready-blockers.ts", "colnect-offer-collisions.ts"],
   ["offers/ready-blockers.ts", "colnect.ts"],
+  ["offers/sets.ts", "allegro-offer-listing.ts"],
+  ["offers/sets.ts", "delcampe-offer-listing.ts"],
+  ["offers/update.ts", "facebook-auctions.ts"],
+  ["offers/update.ts", "facebook-lot-photos.ts"],
   ["pricing-facts.ts", "colnect-market-rules.ts"],
   ["pricing-strategies.ts", "colnect-market-rules.ts"],
   ["proposals.ts", "facebook-auctions.ts"],
@@ -544,7 +557,7 @@ export function patternMatches(
 }
 
 /**
- * The module a file belongs to, by its path below `src/lib` (`offers.ts`,
+ * The module a file belongs to, by its path below `src/lib` (`offer-rules.ts`,
  * `agent-api/registry.ts`), or `null` when nothing assigns it.
  */
 export function moduleOf(libPath: string): ModuleName | null {

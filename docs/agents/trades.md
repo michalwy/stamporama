@@ -69,7 +69,7 @@ you are about to change one of these rules, or one of them looks wrong.
 
 ## Reservation against marketplace offers
 
-- **Reservation is read off the trade, never written down** (#639): no table, no `Item` flag — a copy is committed because a give line on an **agreed** trade names it. Pure `trade-reservation-rules.ts`; database `trade-reservations.ts` sits **below** `offers.ts` and `trades.ts` and imports neither.
+- **Reservation is read off the trade, never written down** (#639): no table, no `Item` flag — a copy is committed because a give line on an **agreed** trade names it. Pure `trade-reservation-rules.ts`; database `trade-reservations.ts` sits **below** `offers/` and `trades.ts` and imports neither.
 - **Committed means `agreed` and nothing weaker**; `closed`/`cancelled` release. Narrower than `LIVE_TRADE_STATUSES` (which answers "already named, don't offer twice") — keep both.
 - **Symmetric gate on both transitions**: no `agreed` while a give copy is live on a marketplace; no offer to `active` (nor composition onto an already-active offer) while a copy is committed. Both refuse **by name** (`nameFew`, #418) and re-run every attempt.
 - **The reverse is a warning, never a block**: a promised copy sold or disposed of elsewhere, raised for any **live** trade, told apart as *sold* vs *no longer held*. Resolved by a withdrawal (#642).

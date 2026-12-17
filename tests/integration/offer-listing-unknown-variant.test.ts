@@ -2,7 +2,8 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, addOfferSet } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
+import { addOfferSet } from "../../src/lib/offers/sets";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 
 // A listing text saying that a piece was **not identified down to its variant** (#619). The rendering

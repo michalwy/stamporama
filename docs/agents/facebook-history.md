@@ -253,10 +253,10 @@ read together, and #1671 (ADR-0061 §8) adds quick buys beside the auctions.
 - **Every Facebook offer that goes up is in a post** (#1989, decided with the collector on
   2026-10-16, amending ADR-0061 §2): an offer posted alone is a post of one lot. #1989 made it **when
   it was published**; #2116 (next bullet) makes it when the offer is made, and what is left of #1989
-  is the safety net and the reading. `placeInOneLotFacebookPost` (`offers.ts`, exported since #2116)
+  is the safety net and the reading. `placeInOneLotFacebookPost` (`offers/one-lot-post.ts`, exported since #2116)
   still runs in `setOfferState` on any move into Pending/Active **before** `freezeFacebookPostText`, a
   no-op for an offer in a post, so nothing ever goes up in no post. **A post of one is titled with its
-  offer's title** (#2068, decided with the collector on 2026-10-18): `readOfferPostTitles` (`offers.ts`
+  offer's title** (#2068, decided with the collector on 2026-10-18): `readOfferPostTitles` (`offers/one-lot-post.ts`
   — the offer's display title, its `name` else the label derived from its sets, as `readKitLots` names
   the lot; an offer with neither is left out rather than given the *Untitled listing* stand-in,
   #1692). #2068 copied it once at publishing and let *Publish…* type another; since #2116 the post
@@ -288,7 +288,7 @@ read together, and #1671 (ADR-0061 §8) adds quick buys beside the auctions.
   makes the post first, leaves the placement a no-op and burns no post numbers on throwaway posts of
   one. `updateOffer` places an offer moved onto Facebook in any state, and a post of one **not yet up**
   follows its offer into another group (a lot of several is still refused, and so is a post of one
-  that is up). `writePostOfOne` (`offers.ts`, inside a transaction) is the one writer of the row.
+  that is up). `writePostOfOne` (`offers/one-lot-post.ts`, inside a transaction) is the one writer of the row.
   **Joining another post** — `writeFacebookPost` (*Post together…*, Generate offers' *In a new
   post*) and `addFacebookLots` (*Add to post…*, *Add lots…*) — first takes each joining offer out of
   its post of one through `leavePostsOfOne`, which deletes it; its number is never given again
@@ -307,7 +307,7 @@ read together, and #1671 (ADR-0061 §8) adds quick buys beside the auctions.
   `FacebookPost.titleFollowsOffer`, true on a post of one from `writePostOfOne`, false for good once
   `setFacebookPostTitle` renames it by hand or `addFacebookLots` gives it a second lot (a post left with
   one lot by a take-out never starts following; the #1998 split copies the flag). The one writer of a
-  following title is `syncFollowingPostTitles(offerIds?)` (`offers.ts`), run after `patchOffer` writes
+  following title is `syncFollowingPostTitles(offerIds?)` (`offers/one-lot-post.ts`), run after `patchOffer` writes
   a `name`, at the end of `syncGeneratedTexts` (which every composition change runs) and of
   `regenerateOfferText` for the title, and at boot over every following post (`instrumentation-node.ts`)
   for what moves out of sight — an area renamed under a derived label — and for the posts the
@@ -626,8 +626,8 @@ read together, and #1671 (ADR-0061 §8) adds quick buys beside the auctions.
   title) before anything is written, then makes the post **inside the pass's transaction** through
   `writeGeneratedOffers`' `inTransaction` hook — so a refused post rolls the offers back.
   `writeFacebookPost` (`facebook-posts.ts`) is `createFacebookPost`'s write half, split out for this,
-  reading the offers and asking `facebookPostRefusal` in the caller's transaction; `offers.ts` cannot
-  import it (`facebook-posts.ts` imports `offers.ts`), hence the hook. **Only the created offers** are
+  reading the offers and asking `facebookPostRefusal` in the caller's transaction; `offers/` cannot
+  import it (`facebook-posts.ts` imports `offers/`), hence the hook. **Only the created offers** are
   lots, in the preview's line order (the dialog shows *· lot N*); an addition to an existing offer
   stays where it is. The toast links to the post's screen. The integration test is
   `tests/integration/offer-generator-facebook-post.test.ts`.
@@ -690,7 +690,7 @@ read together, and #1671 (ADR-0061 §8) adds quick buys beside the auctions.
   is up, its text frozen (#1800) — is `facebookPostTranslations`: per lot, the template it is written
   from in the post's layout (`facebookLayoutLotTemplate`), which of its offer's texts that prints
   (`facebookLotPrintedTexts`, pure: `{title}` the name, `{description}` the description; nothing else
-  a post or caption prints is translatable), then `offersPrintedTextGaps` (`offers.ts`). That one is
+  a post or caption prints is translatable), then `offersPrintedTextGaps` (`offers/listing-texts.ts`). That one is
   **not** `offerTranslationGaps`: it reads a field only while it **follows** its template (not
   `*Edited`, not null) and off the template ↻ would use (`effectiveTemplate`, the offer's own first),
   so it names what is actually in the words and exactly what `syncGeneratedTexts` would rewrite; one
@@ -711,7 +711,7 @@ read together, and #1671 (ADR-0061 §8) adds quick buys beside the auctions.
 
 - **A post's screen regenerates its lots' texts at once** (#1983, raised on 2026-10-16; the marks'
   meaning decided with the collector that day). `FacebookPostScreen.lotTexts` — null once any lot is up
-  (#1800), like `translations` — is `offersTextStatus` (`offers.ts`, writes nothing) per lot:
+  (#1800), like `translations` — is `offersTextStatus` (`offers/listing-texts.ts`, writes nothing) per lot:
   `handWritten` is either `*Edited` flag; `outOfDate` is **exactly what `syncGeneratedTexts` would
   rewrite** — a field following its template (not `*Edited`) whose fresh, non-empty render differs from
   what is stored, never on a terminal offer. **A hand-written text is never out of date** (the
@@ -836,7 +836,7 @@ read together, and #1671 (ADR-0061 §8) adds quick buys beside the auctions.
   settled with the collector on 2026-10-18; the issue's *to be confirmed* points implemented as
   written). One of the four issues #2030–#2033 making the post the one workspace from generating the
   offers to publishing them. **The rows are Prepare rows by construction**: `getFacebookPostLotsPrepare`
-  (`facebook-posts.ts`) reads the post's lots through `readPrepareOffers` (`offers.ts`, now exported
+  (`facebook-posts.ts`) reads the post's lots through `readPrepareOffers` (`offers/prepare.ts`, now exported
   and given the states to read — `preparing` and `ready` here, since a Ready lot is still repriced) and
   so through `buildPrepareOffers`, keyed by offer id; null once any lot is up (#1800). It is a read of
   its own — `GET …/facebook-posts/[postId]/prepare`, `offerKeys.facebookPostPrepare`, the lots waiting for
@@ -996,7 +996,7 @@ read together, and #1671 (ADR-0061 §8) adds quick buys beside the auctions.
 - **Activate takes the whole post live** (#1668). `publishOfferAction` goes through
   `publishOfferOrPost` (`facebook-posts.ts`): an offer in no post is the ordinary `publishOffer`, a lot
   is `publishFacebookPost`, which goes through `setOfferState` per lot (`facebook-posts.ts` imports
-  `offers.ts`; `facebook-auctions.ts` is the half `offers.ts` imports — keep it that way, lib cycles
+  `offers/`; `facebook-auctions.ts` is the half `offers/` imports — keep it that way, lib cycles
   throw at module-init). Every lot must be `ready` or already `active` before anything moves; ready
   lots are activated one by one, then the link is written into **every lot with no `url` of its own**
   — a lot carrying its own photo's link keeps it — so a refusal halfway through is finished by
@@ -1138,7 +1138,7 @@ read together, and #1671 (ADR-0061 §8) adds quick buys beside the auctions.
   (`BackToReadyDialog`, `offers/back-to-ready-dialog.tsx`, names the lots that stay and the bids
   cleared). `active | paused → ready` is **not** a manual transition — every other platform's listing
   that went up stays one, and `menuTransitions` must not offer it — so it is
-  `takeFacebookOfferBackToReady` (`offers.ts`), `transitionOffer` with `takeDown`: a Facebook offer that
+  `takeFacebookOfferBackToReady` (`offers/lifecycle.ts`), `transitionOffer` with `takeDown`: a Facebook offer that
   is up only, no ready gate (a rejection's reason: it was ready when it went up), and on top of the
   move's own unfreezing it clears `url`/`colnectSaleId` as a rejection does, `listingDate` and
   `lastPostedAt` (publishing again is a first Publish, `approvalStamp` included), and an auction's bid

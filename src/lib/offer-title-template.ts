@@ -1,7 +1,7 @@
 // Pure, Prisma-free title-template engine (#210). A platform carries a free-text template with
 // `{tokens}`; rendering it against the copies of an offer (or one set) produces the default listing
 // title (#209) or set/lot title. No side effects, so it is unit-tested without a DB and reused
-// verbatim by the server domain (`offers.ts`, offer name generation) and the client (compose-set
+// verbatim by the server domain (`offers/listing-texts.ts`, offer name generation) and the client (compose-set
 // dialog title pre-fill).
 //
 // A token resolves across *all* the copies in scope: distinct non-empty values in first-seen order,

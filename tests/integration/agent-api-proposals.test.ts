@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createAssistantToken } from "../../src/lib/api-tokens";
-import { createOffer } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
 import { getDirectPlatform, getProposalScreen, moveProposal } from "../../src/lib/proposals";
 import { createProposalShareToken, saveProposalBuyerPick, verifyProposalShareToken } from "../../src/lib/proposal-handout";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";

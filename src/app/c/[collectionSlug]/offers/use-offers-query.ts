@@ -18,10 +18,10 @@ import type {
   OfferLookupTarget,
   OfferListNeighbours,
 } from "@/lib/offers/list";
-import type { OfferCollision } from "@/lib/offers";
 import type {
   StampConditionCollision,
   OfferListingDuplicate,
+  OfferCollision,
 } from "@/lib/offers/collisions";
 import type { OfferDetail } from "@/lib/offers/detail";
 import type { ComposeTargets } from "@/lib/offers/compose";

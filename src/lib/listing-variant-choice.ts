@@ -9,7 +9,7 @@ import {
   resolveListingCatalogItemIds,
   type ResolvedCatalogItemId,
 } from "./listing-catalog-ids";
-import { syncGeneratedTexts } from "./offers";
+import { syncGeneratedTexts } from "./offers/text-writes";
 import { templateUsesListedAs } from "./offer-title-template";
 
 // Choosing by hand which variant an offer lists an unknown-variant umbrella under — the read behind

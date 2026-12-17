@@ -5,12 +5,12 @@ import { createItem } from "../../src/lib/holdings/copies";
 import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
 import { createLocation } from "../../src/lib/locations";
 import { searchStampsForPicker } from "../../src/lib/stamps";
+import { createOffer } from "../../src/lib/offers/create";
+import { addOfferSet } from "../../src/lib/offers/sets";
 import {
-  createOffer,
-  addOfferSet,
   setOfferState,
   setOfferInActiveBidding,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/lifecycle";
 
 // Two inventory-read behaviours that share `buildItemWhere`:
 //

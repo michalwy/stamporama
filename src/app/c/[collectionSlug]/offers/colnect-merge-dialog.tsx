@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import type { ColnectMergeCandidate } from "@/lib/offers";
+import type { ColnectMergeCandidate } from "@/lib/offers/merge";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { DialogActions, DialogShell } from "@/app/dialog-shell";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";

@@ -9,15 +9,14 @@ import { formatItemNo } from "./item-number";
 import { readOfferPickerContents } from "./offer-picker-contents";
 import type { OfferPickerContents } from "./offer-picker-contents-rules";
 import { describeCostGaps, describeCostMarks } from "./offer-cost";
+import { applyEstimatedPrices } from "./offers/listing-actions";
+import { createOffer } from "./offers/create";
 import {
-  applyEstimatedPrices,
-  createOffer,
   GenerationChangedError,
-  setOfferState,
-  withdrawOpenOffersTx,
   writeGeneratedOffers,
-  type NewOfferInput,
-} from "./offers";
+} from "./offers/generation";
+import { setOfferState, withdrawOpenOffersTx } from "./offers/lifecycle";
+import type { NewOfferInput } from "./offers/input";
 import { offersTextStatus, type OfferTextStatus } from "./offers/listing-texts";
 import { OfferActionBlockedError } from "./offers/errors";
 import { readPrepareOffers, type PrepareOffer } from "./offers/prepare";

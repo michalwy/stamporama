@@ -8,7 +8,7 @@ import { facebookOfferSaleCurrency } from "./facebook-sales";
 import { facebookLotSalePrice } from "./facebook-post-rules";
 import { planOfferSale, saleTargetOf, type SaleCandidate } from "./offer-sale-plan";
 import { isTerminalState, type OfferListingType, type OfferState } from "./offer-rules";
-import { setOfferState } from "./offers";
+import { setOfferState } from "./offers/lifecycle";
 import { isPhoneClosingLot } from "./phone-post-close-rules";
 
 /**

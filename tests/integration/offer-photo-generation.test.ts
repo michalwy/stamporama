@@ -7,7 +7,10 @@ import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer, addOfferSet, deleteOffer, updateOfferPhotoConfig } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
+import { addOfferSet } from "../../src/lib/offers/sets";
+import { deleteOffer } from "../../src/lib/offers/lifecycle";
+import { updateOfferPhotoConfig } from "../../src/lib/offers/update";
 import { stageUpload, applyPhotoChangeSet } from "../../src/lib/photos";
 import { FULL_MAX_EDGE } from "../../src/lib/photos/process";
 import {

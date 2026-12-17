@@ -3,12 +3,9 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem, disposeItem } from "../../src/lib/holdings/copies";
 import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
-import {
-  addItemsToOfferSet,
-  addOfferSet,
-  createOffer,
-  setOfferState,
-} from "../../src/lib/offers";
+import { addItemsToOfferSet, addOfferSet } from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { createTrade, setTradeStatus } from "../../src/lib/trades";
 import { addTradeGiveLines } from "../../src/lib/trade-lines";

@@ -10,7 +10,7 @@ import { EXTENSION_ID, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps
 import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { createItem } from "../../src/lib/holdings/copies";
-import { createOffer } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
 import { applyPhotoChangeSet, applyStampPhotoChangeSet, stageUpload } from "../../src/lib/photos";
 import { ADMIN_OPERATIONS } from "../../src/lib/agent-api/admin-registry";
 import { JSON_RPC, MCP_META, MCP_PROTOCOL_VERSION, buildCallerToolList } from "../../src/lib/agent-api/mcp";

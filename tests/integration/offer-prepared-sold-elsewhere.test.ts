@@ -5,10 +5,10 @@ import { createItem } from "../../src/lib/holdings/copies";
 import { getActionItems } from "../../src/lib/action-items";
 import {
   addOfferSet,
-  createOffer,
   removeOfferSetsSoldElsewhere,
-  setOfferState,
-} from "../../src/lib/offers";
+} from "../../src/lib/offers/sets";
+import { createOffer } from "../../src/lib/offers/create";
+import { setOfferState } from "../../src/lib/offers/lifecycle";
 import { offersNeedingAction } from "../../src/lib/offers/needs-action-lists";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { listOffersPaginated } from "../../src/lib/offers/list";

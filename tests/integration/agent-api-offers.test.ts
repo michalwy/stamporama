@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createAssistantToken } from "../../src/lib/api-tokens";
-import { createOffer } from "../../src/lib/offers";
+import { createOffer } from "../../src/lib/offers/create";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
 import { buildOpenApiDocument } from "../../src/lib/agent-api/openapi";
 import { buildToolList } from "../../src/lib/agent-api/mcp";
