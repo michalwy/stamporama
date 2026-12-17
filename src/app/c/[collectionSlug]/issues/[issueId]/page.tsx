@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getCollectionAreas } from "@/lib/areas";
-import { getIssueListItem, listIssueMembers } from "@/lib/issues";
+import { getIssueListItem, listIssueMembers } from "@/lib/shell/issue-reads";
 import { getIssueCompleteness } from "@/lib/checklist-completeness";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";

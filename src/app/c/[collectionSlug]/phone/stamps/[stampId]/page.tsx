@@ -12,7 +12,7 @@ import { stampGoalSections } from "@/lib/goals/stamp-goal-words";
 import { GOAL_STATUS_CHIP } from "@/lib/collecting-goal-mark-rules";
 import { generatedAmount, roundAmount } from "@/lib/decimal-input";
 import { formatItemNo } from "@/lib/item-number";
-import { getStampListItem } from "@/lib/stamps";
+import { getStampListItem } from "@/lib/shell/stamp-reads";
 import { formatEntityNo } from "@/lib/quick-jump";
 import {
   phoneCopiesSummary,

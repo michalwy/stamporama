@@ -3,7 +3,7 @@ import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-sco
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { readYearFilter } from "@/lib/list-area-year-filter";
-import { listIssueAreaFacets } from "@/lib/issues";
+import { listIssueAreaFacets } from "@/lib/shell/issue-reads";
 import { readGoalFilterParams } from "@/lib/collecting-goal-mark-rules";
 import { tagFilterFromParams } from "@/lib/tag-filter";
 import { ISSUE_FORMAT_FILTER_PARAM, parseIssueFormatIds } from "@/lib/issue-format-filter";

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { buildEffectiveAreaCatalogMap, buildVendorCatalogMap } from "../../src/lib/pricing";
 import { getVariantPriceGrid } from "../../src/lib/variant-prices";
-import { getQuickCatalogPriceContext } from "../../src/lib/stamps";
+import { getQuickCatalogPriceContext } from "../../src/lib/shell/stamp-reads";
 
 // **Price-source books inherit down the area tree** (#675).
 //

@@ -7,11 +7,9 @@ import {
   moneyPrimaryText,
   moneySecondaryText,
 } from "@/app/stamp-display";
-import type {
-  StampNodeData,
-  IssueRangeSuggestion,
-  IssueChecklistTotals,
-} from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
+import type { IssueRangeSuggestion } from "@/lib/catalog-number";
+import type { IssueChecklistTotals } from "@/lib/issues";
 import type { AreaCatalogEntry } from "@/lib/areas";
 import { formatStampCN } from "@/lib/area-vendor";
 import type { TagColorTokens } from "@/lib/tag-colors";

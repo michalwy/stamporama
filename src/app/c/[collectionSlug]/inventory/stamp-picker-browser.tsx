@@ -18,12 +18,8 @@ import {
   matchedStampsInIssue,
   needsInnerStampMatch,
 } from "@/lib/issue-stamp-match";
-import type {
-  IssueListItem,
-  IssueChecklistSummary,
-  IssueSortBy,
-  StampNodeData,
-} from "@/lib/issues";
+import type { IssueListItem, IssueChecklistSummary, IssueSortBy } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import type { SpanningChecklistSummary } from "@/lib/checklists";
 import { checklistColorMap } from "@/lib/checklist-colors";
 import {

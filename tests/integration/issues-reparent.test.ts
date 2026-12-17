@@ -1,12 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import {
-  addStampToIssue,
-  listIssueMembers,
-  moveStampNode,
-  reparentStampNode,
-} from "../../src/lib/issues";
+import { addStampToIssue, moveStampNode, reparentStampNode } from "../../src/lib/issues";
+import { listIssueMembers } from "../../src/lib/shell/issue-reads";
 import { createItem } from "../../src/lib/holdings/copies";
 
 // Reassigning a stamp to a different parent (#656) — the correction beside #54's move-to-another-

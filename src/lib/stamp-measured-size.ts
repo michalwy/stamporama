@@ -16,12 +16,8 @@ import {
   type StampSize,
   type StampSizeFields,
 } from "./stamp-size";
-import {
-  assertCollectionProfile,
-  SCANNING_SETUP_SELECT,
-  ScanningProfileError,
-  toScanningSetup,
-} from "./scanning-profiles";
+import { assertCollectionProfile, ScanningProfileError } from "./catalog/stamp-size-profile";
+import { SCANNING_SETUP_SELECT, toScanningSetup } from "./scanning-profiles";
 import type { ScanningSetup } from "./scanning-profile";
 import { photoMeasureStampId, type MeasureFrame } from "./photo-measure-frame";
 

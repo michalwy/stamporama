@@ -7,7 +7,7 @@ import { DIALOG_FOOTER_LEADING } from "@/app/dialog-footer-style";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { THUMB_OBJECT_FIT, photoThumbUrl } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { useIssuesMembers } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
-import type { StampNodeData } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import type { PhotoSummary } from "@/lib/photos";
 import type { TileSideView } from "@/lib/scan-tile-view";
 import { ZOOM_STEP, toSheetPoint } from "@/lib/scan-viewport";

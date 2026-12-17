@@ -240,9 +240,9 @@ construction**. Do not compute a status anywhere else.
   panel (`goals/goal-filter-control.tsx`, `ListFilterSidebar`'s `goalFilterCollectionId`) and is
   absent while the collection has no goal.
   - **Resolved inside each read, never by a route**: `collecting-goal-filter.ts` turns the filter
-    into stamp ids — `withGoalStamps` in `stamps.ts` and `issues.ts`, `withGoalFilter` (first of
-    `withDerivedFilters`) in `holdings/copy-list.ts` — so rows, counts, facets and select-all narrow
-    identically. It loads
+    into stamp ids — `withGoalStamps` in `shell/stamp-reads.ts` and `shell/issue-reads.ts`,
+    `withGoalFilter` (first of `withDerivedFilters`) in `holdings/copy-list.ts` — so rows, counts,
+    facets and select-all narrow identically. It loads
     `collecting-goal-reads.ts` **on demand** (`await import`): that module reads through
     `stamps.ts`, `pricing.ts` and `replacements.ts`, and a static import from the lists' modules
     would close the circle at module load.

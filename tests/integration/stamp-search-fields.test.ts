@@ -2,7 +2,11 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import type { Prisma } from "../../src/generated/prisma/client";
-import { listStampAreaFacets, listStampsPaginated, listStampYearFacets } from "../../src/lib/stamps";
+import {
+  listStampAreaFacets,
+  listStampsPaginated,
+  listStampYearFacets,
+} from "../../src/lib/shell/stamp-reads";
 import type { StampSearchField } from "../../src/lib/stamp-search-fields";
 
 // #2240: the Stamps list's search box matches only the fields ticked beside it. `A038` is made to

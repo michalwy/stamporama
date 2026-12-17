@@ -44,7 +44,7 @@ import {
   type SaleProfitLine,
   type UnitProfit,
 } from "../sale-profit";
-import { allocateEntityNumber } from "../holdings/copies";
+import { allocateEntityNumber } from "../platform/entity-numbers";
 import { listItemsPaginated, type ItemListItem } from "../holdings/copy-list";
 import { valuateItemsByIds } from "../item-valuation";
 import { IN_HAND_DELIVERY_STATES } from "../delivery-state";

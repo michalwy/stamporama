@@ -2,8 +2,10 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createCollection } from "../../src/lib/shell/collection-setup";
-import { addStampToIssue, createIssue, listIssueMembers } from "../../src/lib/issues";
-import { listStampsPaginated, updateStampWithCatalog } from "../../src/lib/stamps";
+import { addStampToIssue, createIssue } from "../../src/lib/issues";
+import { listIssueMembers } from "../../src/lib/shell/issue-reads";
+import { listStampsPaginated } from "../../src/lib/shell/stamp-reads";
+import { updateStampWithCatalog } from "../../src/lib/stamps";
 import { getStampAttributeValues } from "../../src/lib/stamp-attributes";
 import {
   createStampIssueFormat,

@@ -6,7 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
-import { getIssueListItem } from "@/lib/issues";
+import { getIssueListItem } from "@/lib/shell/issue-reads";
 import { getPhoneBrowseIssue } from "@/lib/phone-browse";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { loadStampThumbs } from "@/lib/photos/stamp-thumbs";

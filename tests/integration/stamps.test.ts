@@ -8,7 +8,6 @@ import {
   deleteStamp,
   getStamp,
   listStamps,
-  listStampsPaginated,
   getStampChildCount,
   upsertStampCatalogNumber,
   deleteStampCatalogNumber,
@@ -16,6 +15,7 @@ import {
   getStampCatalogPrices,
   findStaleCatalogPrices,
 } from "../../src/lib/stamps";
+import { listStampsPaginated } from "../../src/lib/shell/stamp-reads";
 import { deleteStampCondition, ConditionInUseError } from "../../src/lib/conditions";
 import { valuateItemRows, type ValuationRow } from "../../src/lib/item-valuation";
 

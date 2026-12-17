@@ -3,7 +3,7 @@ import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-sco
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { readYearFilter } from "@/lib/list-area-year-filter";
-import { listStampAreaFacets } from "@/lib/stamps";
+import { listStampAreaFacets } from "@/lib/shell/stamp-reads";
 import { stampAttributeFiltersFromParams } from "@/lib/stamp-attribute-kinds";
 import { readGoalFilterParams } from "@/lib/collecting-goal-mark-rules";
 import { tagFilterFromParams } from "@/lib/tag-filter";

@@ -1,7 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { createIssue, listIssuesPaginated, setIssueCatalogRange } from "../../src/lib/issues";
+import { createIssue, setIssueCatalogRange } from "../../src/lib/issues";
+import { listIssuesPaginated } from "../../src/lib/shell/issue-reads";
 import { updateCollectionArea } from "../../src/lib/areas";
 
 // End-to-end coverage of the denormalized catalog sort key (#181; ADR-0014): that mutations

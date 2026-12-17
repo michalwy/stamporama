@@ -3,7 +3,8 @@
 import { appendGoalFilterParams, type GoalFilter } from "@/lib/collecting-goal-mark-rules";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { CATALOG_SCOPE_PARAM } from "@/lib/catalog-search-scope";
-import type { StampListItem, StampSortBy, StampYearFacet } from "@/lib/stamps";
+import type { StampListItem, StampSortBy } from "@/lib/stamps";
+import type { StampYearFacet } from "@/lib/shell/stamp-reads";
 import type { IssueSearchItem } from "@/lib/issues";
 import { SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
 import type { StampSearchField } from "@/lib/stamp-search-fields";

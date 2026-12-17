@@ -1,6 +1,6 @@
 "use client";
 
-import type { IssueRangeSuggestion } from "@/lib/issues";
+import type { IssueRangeSuggestion } from "@/lib/catalog-number";
 import { Icon } from "@/app/icons";
 
 /** Format a declared range for display, e.g. "Mi 100–105" or "Mi 100". */

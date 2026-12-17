@@ -331,7 +331,8 @@ export const MODULES: readonly ModuleDefinition[] = [
   {
     name: "shell",
     holds:
-      "collections, dashboard, overview, action items, quick jump, sidebar, search",
+      "collections, dashboard, overview, action items, quick jump, sidebar, search, " +
+      "the stamp and issue list read models",
     patterns: [
       "dashboard*",
       "overview*",

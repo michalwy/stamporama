@@ -7,7 +7,8 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 import { CATALOG_SCOPE_PARAM } from "@/lib/catalog-search-scope";
-import type { IssueListItem, IssueSortBy, StampNodeData, YearFacet } from "@/lib/issues";
+import type { IssueListItem, IssueSortBy, YearFacet } from "@/lib/issues";
+import type { StampNodeData } from "@/lib/shell/issue-reads";
 import type { AreaFacet } from "@/lib/area-facets";
 import { appendTagFilterParams, type TagFilterOpts } from "@/lib/tag-filter";
 import { appendGoalFilterParams, type GoalFilter } from "@/lib/collecting-goal-mark-rules";

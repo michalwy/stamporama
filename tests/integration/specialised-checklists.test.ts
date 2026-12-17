@@ -14,13 +14,13 @@ import {
   setChecklistStamps,
   setStampChecklistsForIssue,
 } from "../../src/lib/checklists";
-import { getIssueListItem, listIssueMembers } from "../../src/lib/issues";
+import { getIssueListItem, listIssueMembers } from "../../src/lib/shell/issue-reads";
 import { getIssueCompleteness } from "../../src/lib/checklist-completeness";
 import { getSpanningChecklistOverview } from "../../src/lib/spanning-checklists";
 import { getIssueChecklistGaps } from "../../src/lib/checklist-gaps";
 import { createAlbum, gatherAlbumEntries, getAlbumEntries } from "../../src/lib/albums";
 import { loadPoolChecklists } from "../../src/lib/lot-builder";
-import { getStampListItem } from "../../src/lib/stamps";
+import { getStampListItem } from "../../src/lib/shell/stamp-reads";
 
 // Standard and specialised checklists (#1617, ADR-0031 §11) — the domain half.
 //

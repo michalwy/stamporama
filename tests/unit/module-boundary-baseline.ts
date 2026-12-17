@@ -31,8 +31,9 @@ export const DATABASE_CLIENT_OUTSIDE_LIB: readonly string[] = [
  * marketplace, which `MARKETPLACE_NAMED_FROM_CORE` in `modules.ts` records.
  *
  * On 2026-12-17: 104 entries, of which 51 import a file that reaches database code and 53 a pure
- * file. Most of the 51 are list read models inside a low module's core file (`issues.ts` and
- * `stamps.ts` reading copies, goals and values), which the hub splits address. A pure file here
+ * file. Most of the 51 were list read models inside a low module's core file (`issues.ts` and
+ * `stamps.ts` reading copies, goals and values), which the hub splits address; those two moved to
+ * `shell/issue-reads.ts` and `shell/stamp-reads.ts` (#3308). A pure file here
  * that many low modules need is a candidate for `SHARED_CONTRACTS` instead — a decision for the
  * module map, made in its own issue.
  */
@@ -77,16 +78,7 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["holdings/copy-list.ts", "trade-rules.ts"],
     ["issue-list-params.ts", "collecting-goal-mark-rules.ts"],
     ["issue-run.ts", "intake-catalog-value.ts"],
-    ["issues.ts", "certificate-statuses.ts"],
-    ["issues.ts", "collecting-goal-facet-where.ts"],
-    ["issues.ts", "collecting-goal-filter.ts"],
-    ["issues.ts", "conditions.ts"],
-    ["issues.ts", "copy-counts.ts"],
-    ["issues.ts", "format-pricing.ts"],
-    // Was `issues.ts → items.ts` (`allocateEntityNumber`), moved with the split (#3307).
-    ["issues.ts", "holdings/copies.ts"],
     ["issues.ts", "item-candidates.ts"],
-    ["issues.ts", "scanning-profiles.ts"],
     ["item-valuation.ts", "carrier-value.ts"],
     ["location-moves.ts", "purchase-kind.ts"],
     ["market-values.ts", "auction-line-condition.ts"],
@@ -129,12 +121,7 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["stamp-issue-formats.ts", "colnect-attributes.ts"],
     ["stamp-measured-size.ts", "scanning-profiles.ts"],
     ["stamp-selection.ts", "platform-category.ts"],
-    ["stamps.ts", "collecting-goal-facet-where.ts"],
-    ["stamps.ts", "collecting-goal-filter.ts"],
-    ["stamps.ts", "copy-counts.ts"],
-    ["stamps.ts", "format-pricing.ts"],
     ["stamps.ts", "item-candidates.ts"],
-    ["stamps.ts", "scanning-profiles.ts"],
     ["subtypes.ts", "item-candidates.ts"],
     ["tile-candidates.ts", "ai-suggestions/tile-ai.ts"],
     ["value-snapshots.ts", "auctions.ts"],

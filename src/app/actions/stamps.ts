@@ -20,12 +20,11 @@ import {
   getStampCatalogPrices,
   getStampPriceDetails,
   getBulkQuickCatalogPriceContext,
-  getQuickCatalogPriceContext,
   quickSetCatalogPrices,
   getStampTranslations,
-  getStampListItem,
   STAMP_TRANSLATION_FIELDS,
 } from "@/lib/stamps";
+import { getQuickCatalogPriceContext, getStampListItem } from "@/lib/shell/stamp-reads";
 import { getCollectionAreas, type AreaCatalogEntry } from "@/lib/areas";
 import { getIssueCatalogPrefixes } from "@/lib/issue-prefix";
 import {

@@ -3,7 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { resolvePurchaseContact } from "./contacts";
-import { allocateEntityNumber } from "./holdings/copies";
+import { allocateEntityNumber } from "./platform/entity-numbers";
 import {
   agreedAtOnTransition,
   canTransitionTrade,

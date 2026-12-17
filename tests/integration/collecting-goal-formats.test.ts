@@ -18,7 +18,7 @@ import {
 } from "../../src/lib/collecting-goal-reads";
 import { createItem } from "../../src/lib/holdings/copies";
 import { filterItemIds } from "../../src/lib/holdings/copy-list";
-import { countStamps } from "../../src/lib/stamps";
+import { countStamps } from "../../src/lib/shell/stamp-reads";
 import { deleteStampFormat, FormatInUseError } from "../../src/lib/stamp-formats";
 
 // Formats as a second axis of a collecting goal (#3173; ADR-0087): a goal's format rows, each a

@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
-import { listStampsPaginated, searchStampsForPicker } from "../../src/lib/stamps";
-import { listIssuesPaginated } from "../../src/lib/issues";
+import { listStampsPaginated } from "../../src/lib/shell/stamp-reads";
+import { searchStampsForPicker } from "../../src/lib/stamps";
+import { listIssuesPaginated } from "../../src/lib/shell/issue-reads";
 
 // #2529: a catalogue-number search looks only in the catalogues ticked beside it. With Michel and
 // Fischer ticked, `200` finds the Mi 200 and the Fi 200 and not the Scott 200 — on the Stamps list,

@@ -6,7 +6,7 @@ import { ConfirmDialog, DialogShell } from "@/app/dialog-shell";
 import { Tooltip } from "./tooltip";
 import { Segmented } from "./segmented";
 import type { StampPriceDetails } from "@/lib/stamps";
-import type { ChecklistPriceDetails } from "@/lib/issues";
+import type { ChecklistPriceDetails } from "@/lib/shell/issue-reads";
 import type { CollectionAreaData } from "@/lib/areas";
 import { CollapsibleSection } from "./collapsible-section";
 import { CarrierValueSections } from "./carrier-value-sections";

@@ -16,8 +16,8 @@ import type {
   IssueCatalogNumberData,
   IssueCatalogPrefixData,
   DuplicateIssueMatch,
-  IssueRangeSuggestion,
 } from "@/lib/issues";
+import type { IssueRangeSuggestion } from "@/lib/catalog-number";
 import { IssueRangeWarning } from "@/app/c/[collectionSlug]/shared/issue-range-warning";
 import { advanceToLastOnSeparator } from "@/app/c/[collectionSlug]/shared/catalog-range-focus";
 import type { CollectionAreaData, AreaCatalogEntry } from "@/lib/areas";

@@ -2,7 +2,7 @@ import "server-only";
 import { lotCostInputs } from "./cost-basis";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
-import { allocateEntityNumber } from "./holdings/copies";
+import { allocateEntityNumber } from "./platform/entity-numbers";
 import { LABEL_STAMP_SELECT, loadTradeLineLabeller } from "./trade-line-label";
 import {
   carryOverPool,

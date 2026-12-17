@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "./db";
 import { markContactBuyerTx } from "./contacts/contact-writes";
-import { allocateEntityNumber } from "./holdings/copies";
+import { allocateEntityNumber } from "./platform/entity-numbers";
 import { OPEN_OFFER_STATES, type OfferListingType, type OfferState } from "./offer-rules";
 import { offerNumberLabel } from "./offer-set-rules";
 import { formatItemNo } from "./item-number";

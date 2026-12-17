@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import { listIssuesPaginated, listIssueYearFacets } from "../../src/lib/issues";
+import { listIssuesPaginated, listIssueYearFacets } from "../../src/lib/shell/issue-reads";
 import type { IssueSearchField } from "../../src/lib/issue-search-fields";
 
 // #2239: the Issues list's search box matches only the fields ticked beside it. `738` is made to

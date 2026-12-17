@@ -64,14 +64,14 @@ import { getOverviewProgress } from "../../src/lib/overview";
 import { conditionRecordUses } from "../../src/lib/conditions";
 import { createItem, disposeItem } from "../../src/lib/holdings/copies";
 import { filterItemIds } from "../../src/lib/holdings/copy-list";
-import { countIssues, listIssueIds } from "../../src/lib/issues";
+import { countIssues, listIssueIds } from "../../src/lib/shell/issue-reads";
 import { listReplaceableCopies, recordReplacement } from "../../src/lib/replacements";
 import {
   countStamps,
   getQuickCatalogPriceContext,
   listStampsPaginated,
-  quickSetCatalogPrices,
-} from "../../src/lib/stamps";
+} from "../../src/lib/shell/stamp-reads";
+import { quickSetCatalogPrices } from "../../src/lib/stamps";
 import type { GoalFilterStatus } from "../../src/lib/collecting-goal-mark-rules";
 import { getPhoneGoalMarks, getPhoneStampGoals } from "../../src/lib/phone-goals";
 import { loadSearchStampGoals } from "../../src/lib/collection-search-goals";

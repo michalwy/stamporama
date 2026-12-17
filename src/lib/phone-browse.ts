@@ -5,10 +5,9 @@ import {
   listIssueMembers,
   listIssuesPaginated,
   listIssueYearFacets,
-  type IssueListItem,
   type StampNodeData,
-  type YearFacet,
-} from "./issues";
+} from "./shell/issue-reads";
+import { type IssueListItem, type YearFacet } from "./issues";
 import { makeCatalogLabeller } from "./collection-search";
 import { readIncludeSpecialised } from "./specialised-checklists-preference";
 import { phoneAreaAncestors, phoneAreaChildren, type PhoneBrowseAreaRow, type PhoneBrowseAreaSource } from "./phone-browse-view";

@@ -4,7 +4,8 @@ import { CatalogPriceMarkText } from "@/app/c/[collectionSlug]/shared/catalog-pr
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { StampIssueMembership, StampListItem, StampRelatives } from "@/lib/stamps";
+import type { StampIssueMembership, StampListItem } from "@/lib/stamps";
+import type { StampRelatives } from "@/lib/shell/stamp-reads";
 import type { IssueListItem } from "@/lib/issues";
 import type { CollectionAreaData } from "@/lib/areas";
 import { formatIssuedDate, moneyPrimaryText, moneySecondaryText } from "@/app/stamp-display";
