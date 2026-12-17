@@ -2,7 +2,11 @@ import "server-only";
 import { prisma } from "./db";
 import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
 import { getModulePlatform } from "./module-platform";
-import { resolvePurchaseContact } from "./contacts";
+import {
+  fillContactBlanksTx,
+  fillContactColnectUserIdTx,
+  findOrCreateContactTx,
+} from "./contacts/contact-writes";
 import { addSaleLines, createSale, deleteSale, listSellableOffers } from "./sales";
 import { getShippingOptions } from "./shipping-options";
 import { offerNumberLabel } from "./offer-set-rules";
@@ -133,10 +137,7 @@ async function fillBuyerColnectUserId(
   colnectUserId: string | null
 ): Promise<void> {
   if (!colnectUserId) return;
-  await prisma.contact.updateMany({
-    where: { id: contactId, collectionId, colnectUserId: null },
-    data: { colnectUserId },
-  });
+  await fillContactColnectUserIdTx(prisma, collectionId, contactId, colnectUserId);
 }
 
 /** How many transactions one lookup may ask about. The transaction list shows a page of them, never
@@ -350,7 +351,7 @@ export async function importColnectOrder(
   // what a buyer is filed under here, and filing them under the printed legal name would quietly
   // make a second contact for somebody who is already in the book.
   const buyerId = plan.buyer.name
-    ? await resolvePurchaseContact(collectionId, { name: plan.buyer.name, role: "buyer" })
+    ? ((await findOrCreateContactTx(prisma, collectionId, { name: plan.buyer.name, role: "buyer" }))?.contactId ?? null)
     : null;
 
   // How it went, as Colnect printed it (#468). Matched against the platform's own shipping options
@@ -396,16 +397,7 @@ export async function importColnectOrder(
   // Only where the contact has no legal name of its own: an empty field gains what Colnect printed,
   // and a name the collector wrote is never overwritten by a marketplace.
   if (buyerId && plan.buyer.fullName) {
-    const buyer = await prisma.contact.findFirst({
-      where: { id: buyerId, collectionId },
-      select: { fullName: true },
-    });
-    if (buyer && !buyer.fullName) {
-      await prisma.contact.update({
-        where: { id: buyerId },
-        data: { fullName: plan.buyer.fullName },
-      });
-    }
+    await fillContactBlanksTx(prisma, collectionId, buyerId, { fullName: plan.buyer.fullName });
   }
 
   // The buyer's Colnect user id (#2918), off the page's own "send message" link: what Colnect's

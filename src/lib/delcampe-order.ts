@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "./db";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { getModulePlatform } from "./module-platform";
-import { resolvePurchaseContact } from "./contacts";
+import { fillContactBlanksTx, findOrCreateContactTx } from "./contacts/contact-writes";
 import { addSaleLines, createSale, deleteSale, listSellableOffers } from "./sales";
 import { offerNoFromPersonalReference } from "./delcampe-import-rules";
 import { offerNumberLabel } from "./offer-set-rules";
@@ -223,7 +223,7 @@ export async function importDelcampeOrder(
   // what a buyer is filed under here, and filing them under the printed legal name would quietly
   // make a second contact for somebody who is already in the book.
   const buyerId = plan.buyer.name
-    ? await resolvePurchaseContact(collectionId, { name: plan.buyer.name, role: "buyer" })
+    ? ((await findOrCreateContactTx(prisma, collectionId, { name: plan.buyer.name, role: "buyer" }))?.contactId ?? null)
     : null;
 
   const saleId = await createSale(ownerId, collectionId, {
@@ -259,13 +259,7 @@ export async function importDelcampeOrder(
   // what this flow adds to a contact — Allegro's counterpart also fills an e-mail, and there is no
   // e-mail here worth keeping.
   if (buyerId && plan.buyer.fullName) {
-    const buyer = await prisma.contact.findFirst({
-      where: { id: buyerId, collectionId },
-      select: { fullName: true },
-    });
-    if (buyer && !buyer.fullName) {
-      await prisma.contact.update({ where: { id: buyerId }, data: { fullName: plan.buyer.fullName } });
-    }
+    await fillContactBlanksTx(prisma, collectionId, buyerId, { fullName: plan.buyer.fullName });
   }
 
   const sale = await prisma.sale.findUnique({

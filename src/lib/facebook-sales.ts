@@ -3,6 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 import { normalizeFacebookProfileUrl } from "./facebook-profile-rules";
+import { findOrCreateContactTx } from "./contacts/contact-writes";
 
 // What a Facebook offer's sale adds to the ordinary one (#1777, carrying over #1545; ADR-0061 §4).
 //
@@ -148,29 +149,25 @@ export async function findOrCreateBuyer(
 
   const { contact, conflict } = await findFacebookBuyer(collectionId, name, profile.value);
   if (conflict) return { ok: false, message: conflict };
-  if (contact) {
-    await prisma.contact.update({
-      where: { id: contact.id },
-      data: {
-        buyer: true,
-        ...(profile.value && contact.facebookProfileUrls.length === 0
-          ? { facebookProfiles: { create: { collectionId, url: profile.value } } }
-          : {}),
-      },
-    });
-    return { ok: true, buyerId: contact.id, created: false, matchedBy: contact.matchedBy };
+  if (!contact && !name) {
+    return { ok: false, message: "Nobody has that profile yet — name the buyer as their profile shows it." };
   }
-  if (!name) return { ok: false, message: "Nobody has that profile yet — name the buyer as their profile shows it." };
-  const created = await prisma.contact.create({
-    data: {
-      collectionId,
-      name,
-      buyer: true,
-      ...(profile.value ? { facebookProfiles: { create: { collectionId, url: profile.value } } } : {}),
-    },
-    select: { id: true },
+  // Facebook's rule (#1777), kept as it is (#3309): whom the profile-then-name lookup found, who then
+  // takes the buyer role and, where they have no profile yet, this link — or a new buyer with both.
+  const resolved = await findOrCreateContactTx(prisma, collectionId, {
+    name,
+    role: "buyer",
+    matched: contact?.id ?? null,
+    roleOnFound: true,
+    facebookProfileUrl: profile.value,
   });
-  return { ok: true, buyerId: created.id, created: true, matchedBy: null };
+  if (!resolved) return { ok: false, message: "Nobody has that profile yet — name the buyer as their profile shows it." };
+  return {
+    ok: true,
+    buyerId: resolved.contactId,
+    created: resolved.created,
+    matchedBy: resolved.created ? null : (contact?.matchedBy ?? "name"),
+  };
 }
 
 /**

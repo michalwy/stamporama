@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "./db";
+import { markContactBuyerTx } from "./contacts/contact-writes";
 import { allocateEntityNumber } from "./items";
 import { OPEN_OFFER_STATES, type OfferListingType, type OfferState } from "./offer-rules";
 import { offerNumberLabel } from "./offer-set-rules";
@@ -1328,7 +1329,7 @@ async function sellProposalLots(
     if (targetRefusal) throw new OfferActionBlockedError("not-eligible", targetRefusal);
   } else {
     // Whoever a proposal is sold to is a buyer from now on, as a Facebook buyer becomes one.
-    await prisma.contact.update({ where: { id: proposal.contactId }, data: { buyer: true } });
+    await markContactBuyerTx(prisma, proposal.contactId);
   }
 
   const salePlatform = await newSalePlatform(collectionId, postId);
