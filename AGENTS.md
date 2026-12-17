@@ -166,7 +166,8 @@ there before working against one.
 
 - `collectionId` scopes all collection data; authorization is **server-side**, never in the client.
   Collection URLs are `/c/[collectionSlug]/...`, the slug resolving to an internal `collectionId`.
-- Keep domain logic out of UI components. Respect the module boundaries under `src/`.
+- Keep domain logic out of UI components. Respect the module boundaries under `src/`: every
+  `src/lib` file belongs to one module on one layer, as `src/lib/modules.ts` says (ADR-0092).
 - Prisma schema changes are product decisions. Migration SQL is written **by hand**.
 - **Never edit a migration that has been written — correct it with a new one**, even one written
   minutes ago in the same session.
