@@ -62,6 +62,11 @@ tells the thread to file it. Once the issue exists, set `issue_url`. A product o
 report raises (a catalogue standard, a condition scale, pricing, marketplace behaviour) is the
 owner's: say so, do not settle it in the draft.
 
+**An issue drafted from a report sent without signing in carries the `from-anonymous-report`
+label** (#3340), alongside the usual ones. Backlog review does not start it until the owner says so
+([`backlog-review.md`](backlog-review.md) § *Which issues are ready*): its brief began as a
+stranger's words. A report from the signed-in owner needs no label.
+
 ## What never leaves the report
 
 **The repository and its issues are public.** Into an issue, a comment or a pull request goes the
