@@ -4,6 +4,12 @@ import { prisma, type DbTransaction } from "./db";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 import { syncPostProposalLots } from "./post-proposal-lots";
 import {
+  clearFacebookPostSnapshots,
+  setFacebookLotNoTx,
+  setFacebookPostSnapshot,
+  takeOfferOutOfFacebookPostTx,
+} from "./offers/marketplace-writes";
+import {
   effectiveFacebookGroupSettings,
   toFacebookMultiLotLayout,
   type FacebookEffectiveSettings,
@@ -333,10 +339,7 @@ export async function detachFacebookLot(tx: DbTransaction, offerId: string): Pro
   });
   const postId = offer?.facebookPostId;
   if (!postId) return;
-  await tx.offer.update({
-    where: { id: offerId },
-    data: { facebookPostId: null, facebookLotNo: null },
-  });
+  await takeOfferOutOfFacebookPostTx(tx, offerId);
   const rest = await tx.offer.findMany({
     where: { facebookPostId: postId },
     orderBy: { facebookLotNo: "asc" },
@@ -351,10 +354,10 @@ export async function detachFacebookLot(tx: DbTransaction, offerId: string): Pro
   // Renumbered in two passes: the unique (post, lot) index would refuse a lot moved onto a number
   // the next one has not left yet.
   for (const [index, lot] of rest.entries()) {
-    await tx.offer.update({ where: { id: lot.id }, data: { facebookLotNo: -1 - index } });
+    await setFacebookLotNoTx(tx, lot.id, -1 - index);
   }
   for (const [index, lot] of rest.entries()) {
-    await tx.offer.update({ where: { id: lot.id }, data: { facebookLotNo: index + 1 } });
+    await setFacebookLotNoTx(tx, lot.id, index + 1);
   }
   // A proposal made from the post loses the lot and renumbers with the post (#2602).
   await syncPostProposalLots(tx, postId);
@@ -686,10 +689,7 @@ export async function freezeFacebookPostText(
         postTitle: target.facebookPost?.title ?? "",
         currencyStyle: DEFAULT_CURRENCY_STYLE,
       };
-      await prisma.offer.update({
-        where: { id: lot.offerId },
-        data: { facebookPostSnapshot: snapshot as unknown as Prisma.InputJsonObject },
-      });
+      await setFacebookPostSnapshot(lot.offerId, snapshot as unknown as Prisma.InputJsonObject);
       frozen += 1;
     }
   }
@@ -700,10 +700,7 @@ export async function freezeFacebookPostText(
  *  anew, with whatever the template says by then. */
 export async function thawFacebookPostText(offerIds: readonly string[]): Promise<void> {
   if (offerIds.length === 0) return;
-  await prisma.offer.updateMany({
-    where: { id: { in: [...offerIds] }, facebookPostSnapshot: { not: Prisma.DbNull } },
-    data: { facebookPostSnapshot: Prisma.DbNull },
-  });
+  await clearFacebookPostSnapshots(offerIds);
 }
 
 /**
@@ -721,10 +718,7 @@ export async function setFrozenFacebookClosing(offerIds: readonly string[], ends
     const frozen = readFacebookFrozenLot(row.facebookPostSnapshot);
     if (!frozen) continue;
     const next: FacebookFrozenLot = { ...frozen, endsAt: endsAt?.toISOString() ?? null };
-    await prisma.offer.update({
-      where: { id: row.id },
-      data: { facebookPostSnapshot: next as unknown as Prisma.InputJsonObject },
-    });
+    await setFacebookPostSnapshot(row.id, next as unknown as Prisma.InputJsonObject);
   }
 }
 

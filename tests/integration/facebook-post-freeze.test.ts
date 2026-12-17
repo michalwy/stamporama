@@ -9,7 +9,11 @@ import { setOfferState } from "../../src/lib/offers/lifecycle";
 import type { NewOfferInput } from "../../src/lib/offers/input";
 import { createFacebookGroup, updateFacebookGroup } from "../../src/lib/facebook-groups";
 import { FACEBOOK_GROUP_DEFAULTS, type FacebookGroupValues } from "../../src/lib/facebook-group-rules";
-import { freezeUnfrozenFacebookPosts, getFacebookOfferKit } from "../../src/lib/facebook-auctions";
+import {
+  freezeUnfrozenFacebookPosts,
+  getFacebookOfferKit,
+  thawFacebookPostText,
+} from "../../src/lib/facebook-auctions";
 import { createFacebookPost, publishOfferOrPost, rejectOfferOrPost } from "../../src/lib/facebook-posts";
 import { facebookPostSource, readFacebookFrozenLot, renderFacebookPostText } from "../../src/lib/facebook-post-rules";
 
@@ -219,5 +223,22 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
     assert.equal(await snapshot(notPosted), null);
     await editTemplates({ postTemplate: "AFTER {title}" });
     assert.equal(await postText(up), shown, "frozen with the text it showed");
+  });
+
+  it("thaws the offers it is given, which follow the template again, and no other (#3311)", async () => {
+    await editTemplates({});
+    const thawed = await offer();
+    const kept = await offer();
+    await publishOfferOrPost(userId, thawed, "https://www.facebook.com/groups/180000/posts/9");
+    await publishOfferOrPost(userId, kept, "https://www.facebook.com/groups/180000/posts/10");
+    const asPosted = await postText(kept);
+
+    await thawFacebookPostText([]);
+    assert.notEqual(await snapshot(thawed), null, "none given, none thawed");
+    await thawFacebookPostText([thawed]);
+    assert.equal(await snapshot(thawed), null);
+    await editTemplates({ postTemplate: "THAWED {title}" });
+    assert.match(await postText(thawed), /^THAWED /);
+    assert.equal(await postText(kept), asPosted, "an offer it was not given stays as posted");
   });
 });

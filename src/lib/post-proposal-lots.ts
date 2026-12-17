@@ -3,6 +3,11 @@ import type { DbTransaction } from "./db";
 import { hasFacebookPostGoneUp } from "./facebook-post-rules";
 import type { OfferState } from "./offer-rules";
 import {
+  detachOffersFromProposalTx,
+  placeOfferInProposalTx,
+  setProposalLotNoTx,
+} from "./offers/sale-writes";
+import {
   OPEN_PROPOSAL_STATUSES,
   isPostProposalLotPlanEmpty,
   postProposalLotPlan,
@@ -82,25 +87,17 @@ export async function syncPostProposalLots(tx: DbTransaction, postId: string): P
     throw new PostProposalFixedError(postProposalSentRefusal(proposal));
   }
   if (plan.leave.length > 0) {
-    await tx.offer.updateMany({
-      where: { id: { in: plan.leave } },
-      data: { proposalId: null, proposalLotNo: null, proposalPickedAt: null },
-    });
+    await detachOffersFromProposalTx(tx, plan.leave);
   }
   const joining = new Set(plan.join);
   // Two passes through negatives, as every renumbering does: the unique (proposal, lot) index is
   // checked row by row.
   for (const [index, lot] of plan.renumber.entries()) {
-    await tx.offer.update({
-      where: { id: lot.offerId },
-      data: {
-        proposalLotNo: -1 - index,
-        // A pick is the buyer's of this proposal (#2601): none follows a lot in from an earlier one.
-        ...(joining.has(lot.offerId) ? { proposalId: proposal.id, proposalPickedAt: null } : {}),
-      },
-    });
+    // A pick is the buyer's of this proposal (#2601): none follows a lot in from an earlier one.
+    if (joining.has(lot.offerId)) await placeOfferInProposalTx(tx, lot.offerId, proposal.id, -1 - index);
+    else await setProposalLotNoTx(tx, lot.offerId, -1 - index);
   }
   for (const lot of plan.renumber) {
-    await tx.offer.update({ where: { id: lot.offerId }, data: { proposalLotNo: lot.lotNo } });
+    await setProposalLotNoTx(tx, lot.offerId, lot.lotNo);
   }
 }
