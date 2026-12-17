@@ -33,9 +33,10 @@ export const DATABASE_CLIENT_OUTSIDE_LIB: readonly string[] = [
  * On 2026-12-17: 104 entries, of which 51 import a file that reaches database code and 53 a pure
  * file. Most of the 51 were list read models inside a low module's core file (`issues.ts` and
  * `stamps.ts` reading copies, goals and values), which the hub splits address; those two moved to
- * `shell/issue-reads.ts` and `shell/stamp-reads.ts` (#3308). A pure file here
- * that many low modules need is a candidate for `SHARED_CONTRACTS` instead — a decision for the
- * module map, made in its own issue.
+ * `shell/issue-reads.ts` and `shell/stamp-reads.ts`, and the stamp-tree writes that refresh
+ * candidate copies to `shell/issue-tree-writes.ts` and `shell/stamp-tree-writes.ts` (#3308). A pure
+ * file here that many low modules need is a candidate for `SHARED_CONTRACTS` instead — a decision
+ * for the module map, made in its own issue.
  */
 export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
   [
@@ -78,7 +79,6 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["holdings/copy-list.ts", "trade-rules.ts"],
     ["issue-list-params.ts", "collecting-goal-mark-rules.ts"],
     ["issue-run.ts", "intake-catalog-value.ts"],
-    ["issues.ts", "item-candidates.ts"],
     ["item-valuation.ts", "carrier-value.ts"],
     ["location-moves.ts", "purchase-kind.ts"],
     ["market-values.ts", "auction-line-condition.ts"],
@@ -121,7 +121,6 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["stamp-issue-formats.ts", "colnect-attributes.ts"],
     ["stamp-measured-size.ts", "scanning-profiles.ts"],
     ["stamp-selection.ts", "platform-category.ts"],
-    ["stamps.ts", "item-candidates.ts"],
     ["subtypes.ts", "item-candidates.ts"],
     ["tile-candidates.ts", "ai-suggestions/tile-ai.ts"],
     ["value-snapshots.ts", "auctions.ts"],

@@ -5,7 +5,7 @@ import { createCollection } from "../../src/lib/shell/collection-setup";
 import { addStampToIssue, createIssue } from "../../src/lib/issues";
 import { listIssueMembers } from "../../src/lib/shell/issue-reads";
 import { listStampsPaginated } from "../../src/lib/shell/stamp-reads";
-import { updateStampWithCatalog } from "../../src/lib/stamps";
+import { updateStampWithCatalog } from "../../src/lib/shell/stamp-tree-writes";
 import { getStampAttributeValues } from "../../src/lib/stamp-attributes";
 import {
   createStampIssueFormat,

@@ -10,7 +10,7 @@ import { setCopyStamp } from "../../src/lib/item-candidates";
 import { setItemStamps } from "../../src/lib/item-stamps";
 import { countCopiesByStamp, loadStampCopyCounts } from "../../src/lib/copy-counts";
 import { setSubtypeActsAsVariant } from "../../src/lib/subtypes";
-import { deleteStamp } from "../../src/lib/stamps";
+import { deleteStamp } from "../../src/lib/shell/stamp-tree-writes";
 import { recomputeStampSortKeys } from "../../src/lib/catalog-sort-key-recompute";
 import { resolveListedStampIds } from "../../src/lib/listing-catalog-ids";
 import { createAssistantToken } from "../../src/lib/api-tokens";

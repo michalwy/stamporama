@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { createItem, resolveItemVariant, updateItem } from "../../src/lib/holdings/copies";
 import { listItemsPaginated } from "../../src/lib/holdings/copy-list";
-import { updateStampWithCatalog } from "../../src/lib/stamps";
+import { updateStampWithCatalog } from "../../src/lib/shell/stamp-tree-writes";
 import { valuateItemsByIds } from "../../src/lib/item-valuation";
 import {
   getVariantPriceGrid,

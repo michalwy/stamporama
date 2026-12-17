@@ -9,7 +9,8 @@ import {
   type ListingCatalogCopy,
 } from "../../src/lib/listing-catalog-ids";
 import { makeOfferLabeller } from "../../src/lib/offer-labels";
-import { setVariantsColnectAsParent, updateStampWithCatalog } from "../../src/lib/stamps";
+import { setVariantsColnectAsParent } from "../../src/lib/stamps";
+import { updateStampWithCatalog } from "../../src/lib/shell/stamp-tree-writes";
 import { recomputeStampSortKeys } from "../../src/lib/catalog-sort-key-recompute";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { GET, PATCH } from "../../src/app/api/v1/[...path]/route";

@@ -12,7 +12,7 @@ import {
 } from "../../src/lib/price-observations";
 import { getStampMarketValue } from "../../src/lib/market-values";
 import { loadRealizationRatios } from "../../src/lib/realization-ratios";
-import { deleteStamp } from "../../src/lib/stamps";
+import { deleteStamp } from "../../src/lib/shell/stamp-tree-writes";
 
 // Realised prices from other people's auctions (#1633; ADR-0063). The arithmetic is unit-tested in
 // `price-observation.test.ts`; what earns a database here is that an observation is written with

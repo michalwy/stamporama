@@ -4,7 +4,7 @@ import { prisma } from "../../src/lib/db";
 import { addStampToIssue, createIssue } from "../../src/lib/issues";
 import { listIssueMembers } from "../../src/lib/shell/issue-reads";
 import { listStampsPaginated } from "../../src/lib/shell/stamp-reads";
-import { updateStampWithCatalog } from "../../src/lib/stamps";
+import { updateStampWithCatalog } from "../../src/lib/shell/stamp-tree-writes";
 import {
   createStampAttribute,
   getStampAttributeValues,

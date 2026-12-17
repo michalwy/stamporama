@@ -8,9 +8,7 @@ import {
   createStamp,
   createVariant,
   updateStamp,
-  updateStampWithCatalog,
   getStampMainTypeOption,
-  deleteStamp,
   getStampChildCount,
   getStampSubtypeAssignment,
   setVariantsColnectAsParent,
@@ -24,6 +22,7 @@ import {
   getStampTranslations,
   STAMP_TRANSLATION_FIELDS,
 } from "@/lib/stamps";
+import { updateStampWithCatalog, deleteStamp } from "@/lib/shell/stamp-tree-writes";
 import { getQuickCatalogPriceContext, getStampListItem } from "@/lib/shell/stamp-reads";
 import { getCollectionAreas, type AreaCatalogEntry } from "@/lib/areas";
 import { getIssueCatalogPrefixes } from "@/lib/issue-prefix";
