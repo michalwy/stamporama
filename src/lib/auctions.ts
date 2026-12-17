@@ -55,6 +55,7 @@ import {
 } from "./auction-sale-search-fields";
 import type { AuctionLotSearchField } from "./auction-lot-search-fields";
 import { resolvePurchaseContact } from "./contacts";
+import { rememberSellerAuctionPlatformTx } from "./contacts/contact-writes";
 import { getModulePlatform } from "./module-platform";
 import { ALLEGRO_PLATFORM_MODULE, captureModuleRules } from "./platform-modules";
 import {
@@ -2092,15 +2093,7 @@ export async function getAuctionSellerDefaults(
  */
 async function rememberSellerPlatform(sellerId: string, platformId: string): Promise<void> {
   try {
-    await prisma.contact.updateMany({
-      where: {
-        id: sellerId,
-        // The null branch is not redundant: `<> 'x'` is NULL — not true — for a NULL column, so a
-        // seller who has never been tracked would never match the inequality alone.
-        OR: [{ defaultAuctionPlatformId: null }, { defaultAuctionPlatformId: { not: platformId } }],
-      },
-      data: { defaultAuctionPlatformId: platformId },
-    });
+    await rememberSellerAuctionPlatformTx(prisma, sellerId, platformId);
   } catch {
     // ignore
   }

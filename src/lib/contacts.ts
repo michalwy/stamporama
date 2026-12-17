@@ -8,6 +8,7 @@ import { FACEBOOK_PROFILES_SELECT } from "./facebook-sales";
 import { normalizeMarketCode } from "./market-anchoring";
 import { mergedContactDetails } from "./contact-merge-rules";
 import { conversationAttachmentRefs, deleteConversationAttachmentBytes } from "./conversation-attachments";
+import { findOrCreateContactTx } from "./contacts/contact-writes";
 
 // Server-side domain logic for the per-collection Contact address book (ADR-0008,
 // #107). A Contact is a person or firm the collector deals with — sellers, buyers, exchange
@@ -448,41 +449,9 @@ export async function resolvePurchaseContact(
   collectionId: string,
   input: { id?: string | null; name?: string | null; role?: keyof ContactRoles }
 ): Promise<string | null> {
-  const id = input.id?.trim();
-  if (id) {
-    const existing = await prisma.contact.findFirst({
-      where: { id, collectionId },
-      select: { id: true },
-    });
-    if (existing) return existing.id;
-  }
-
-  const name = input.name?.trim();
-  if (!name) return null;
-
-  const byName = await prisma.contact.findFirst({
-    where: { collectionId, name: { equals: name, mode: "insensitive" } },
-    select: { id: true },
-  });
-  if (byName) return byName.id;
-
-  try {
-    const created = await prisma.contact.create({
-      data: { collectionId, name, ...(input.role ? { [input.role]: true } : {}) },
-      select: { id: true },
-    });
-    return created.id;
-  } catch (err) {
-    // Lost a race (or an exact-case duplicate slipped past the insensitive match): re-read.
-    if (isUniqueViolation(err)) {
-      const again = await prisma.contact.findFirst({
-        where: { collectionId, name: { equals: name, mode: "insensitive" } },
-        select: { id: true },
-      });
-      if (again) return again.id;
-    }
-    throw err;
-  }
+  // The name rule of the one find-or-create path (#3309), outside any transaction.
+  const resolved = await findOrCreateContactTx(prisma, collectionId, input);
+  return resolved?.contactId ?? null;
 }
 
 /** Create a contact. `name` is required; roles are optional and independent, so a

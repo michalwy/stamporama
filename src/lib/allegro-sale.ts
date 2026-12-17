@@ -20,6 +20,7 @@ import {
   type LineSkipReason,
 } from "./order-sale-rules";
 import type { ResolvedSaleHeader } from "./sale-header-input";
+import { fillContactBlanksTx } from "./contacts/contact-writes";
 
 /**
  * An Allegro order becoming a `Sale` (#463) — the write half of the worklist (#467).
@@ -497,14 +498,5 @@ export async function fillBuyerDetailsFromOrder(
   details: { email: string | null; fullName: string | null }
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const contact = await prisma.contact.findFirst({
-    where: { id: buyerId, collectionId },
-    select: { id: true, email: true, fullName: true },
-  });
-  if (!contact) return;
-  const data: { email?: string; fullName?: string } = {};
-  if (details.email && !contact.email) data.email = details.email;
-  if (details.fullName && !contact.fullName) data.fullName = details.fullName;
-  if (Object.keys(data).length === 0) return;
-  await prisma.contact.update({ where: { id: contact.id }, data });
+  await fillContactBlanksTx(prisma, collectionId, buyerId, details);
 }
