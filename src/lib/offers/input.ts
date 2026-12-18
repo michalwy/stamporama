@@ -8,8 +8,8 @@ import {
   normalizeListingType,
   pricingReadyFor,
 } from "../offer-rules";
-import { colnectSaleCode } from "../colnect-link";
 import type { FacebookOfferResolution } from "../facebook-auctions";
+import { catalogueMarket } from "../platform-module-registry";
 import { OfferActionBlockedError } from "./errors";
 
 // An offer's header as it is typed: the input every create and edit takes, and the rules that settle
@@ -39,7 +39,7 @@ export async function resolveColnectSaleId(
   offerId: string | null,
   url: string | null
 ): Promise<string | null> {
-  const code = colnectSaleCode(url);
+  const code = (await catalogueMarket()).saleCode(url);
   if (!code) return null;
   const claimed = await prisma.offer.findFirst({
     where: {

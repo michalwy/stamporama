@@ -1,9 +1,8 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
+import { groupPosts } from "./platform-module-registry";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
-import { readFacebookDefaults, toCustomSettings, toPostingSettings } from "./facebook-groups";
-import { effectiveFacebookGroupSettings } from "./facebook-group-rules";
 import { copiesAsLabelSet, makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";
 import { offerDisplayLabel } from "./offer-set-rules";
 import { resolveBuyerHandling } from "./sales/sale-core";
@@ -15,7 +14,9 @@ import { renderBuyerMessage, type BuyerMessageSale } from "./buyer-message-rules
 // the post templates (#1661): Facebook's defaults, and a group's own where it holds one. A sale has no
 // group — its offers do — so a sale whose offers are all from **one** group takes that group's (its
 // own or the default it follows), and any other sale — offers from several groups, or none naming one
-// — takes Facebook's default (decided with the collector, 2026-10-11).
+// — takes Facebook's default (decided with the collector, 2026-10-11). Which of the two is the
+// marketplace's own read (`readFacebookBuyerMessageTemplate`), asked through the platform module
+// registry (#3313).
 //
 // A blank template is **no message**: the sale offers none, and nothing stands in for it (#1692).
 
@@ -69,32 +70,6 @@ const MESSAGE_SALE_SELECT = {
   },
 } satisfies Prisma.SaleSelect;
 
-/** The template a Facebook sale is written from, and whose it is. */
-async function facebookTemplate(
-  platformId: string,
-  groupIds: readonly (string | null)[]
-): Promise<{ template: string; source: string }> {
-  const defaults = await readFacebookDefaults(platformId);
-  const named = new Set(groupIds.filter((id): id is string => id !== null));
-  // Every line's offer from the one group: that group's. A line with no group (an offer since moved
-  // off Facebook, or gone) makes the sale not one group's.
-  if (named.size === 1 && groupIds.every((id) => id !== null)) {
-    const [groupId] = named;
-    const group = await prisma.facebookGroup.findUnique({ where: { id: groupId } });
-    if (group) {
-      const settings = effectiveFacebookGroupSettings(
-        { ...toPostingSettings(group), currency: group.currency, custom: toCustomSettings(group.customSettings) },
-        defaults
-      );
-      return {
-        template: settings.buyerMessageTemplate,
-        source: group.customSettings.includes("buyerMessageTemplate") ? group.name : "Facebook",
-      };
-    }
-  }
-  return { template: defaults.buyerMessageTemplate, source: "Facebook" };
-}
-
 /**
  * The buyer message for a sale, or null when its platform has no template for it. Read on every render
  * of the sale's screen, so it is always the sale as it stands: a shipping option chosen a moment ago is
@@ -106,7 +81,7 @@ export async function readSaleBuyerMessage(ownerId: string, saleId: string): Pro
 
   const { template, source } =
     sale.platform.platformModule === FACEBOOK_PLATFORM_MODULE
-      ? await facebookTemplate(
+      ? await (await groupPosts()).readBuyerMessageTemplate(
           sale.platform.id,
           sale.lines.map((l) => l.offer?.facebookGroupId ?? null)
         )

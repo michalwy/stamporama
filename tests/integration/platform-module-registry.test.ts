@@ -1,12 +1,33 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readAllegroListingSection } from "../../src/lib/allegro-listing-task";
+import { readUnrecordedAllegroSales } from "../../src/lib/allegro-worklist";
 import {
   backfillAllegroCategory,
   getAllegroOfferListingConfig,
   learnAllegroCategoryFromReadyOffer,
   setAllegroOfferCategory,
 } from "../../src/lib/allegro-offer-listing";
+import { loadColnectConditionMap } from "../../src/lib/colnect";
+import { colnectMessageTarget } from "../../src/lib/colnect-buyer-message-rules";
+import { colnectGradeFor } from "../../src/lib/colnect-conditions";
+import {
+  colnectMarketUrl,
+  colnectSaleCode,
+  colnectSearchUrl,
+  colnectStampUrl,
+} from "../../src/lib/colnect-link";
+import {
+  buildOfferColnectMarket,
+  getOfferColnectMarket,
+  loadConditionNamesByGrade,
+  needsConditionNames,
+} from "../../src/lib/colnect-market";
+import {
+  colnectEntryPeers,
+  POSTED_STATES,
+} from "../../src/lib/colnect-offer-collisions";
+import { loadColnectParentItems } from "../../src/lib/colnect/parent-items";
 import { prisma } from "../../src/lib/db";
 import {
   getDelcampeOfferListingConfig,
@@ -31,11 +52,17 @@ import {
   runFacebookLotPhoto,
   syncFacebookPostLotPhotos,
 } from "../../src/lib/facebook-lot-photos";
+import {
+  readFacebookBuyerMessageTemplate,
+  readFacebookGroupRefreshThresholds,
+} from "../../src/lib/facebook-groups";
 import { writeFacebookPost } from "../../src/lib/facebook-posts";
+import { resolveFacebookBuyer } from "../../src/lib/facebook-sales";
 import { createItem } from "../../src/lib/holdings/copies";
 import { getOfferListingKit } from "../../src/lib/listing-kit";
 import { createOffer } from "../../src/lib/offers/create";
 import { getOfferDetail } from "../../src/lib/offers/detail";
+import { unrecordedPlatformSales } from "../../src/lib/offers/needs-action";
 import {
   addSetToOfferInTransaction,
   writeGeneratedOffers,
@@ -48,12 +75,16 @@ import {
 import { listPlatformCategoryLessons } from "../../src/lib/platform-category";
 import {
   backfillOfferListingCategories,
+  catalogueMarket,
   groupPosts,
   learnOfferListingCategories,
   readListingKitSection,
   readOfferListingConfigs,
+  readUnrecordedPlatformSales,
   serverPlatformModules,
+  type CatalogueMarketHandlers,
   type GroupPostHandlers,
+  type SyncedOrderHandlers,
 } from "../../src/lib/platform-module-registry";
 import {
   ALLEGRO_PLATFORM_MODULE,
@@ -73,7 +104,8 @@ import {
 // those cannot say is that **each handler is the function it replaced**: several take one id and
 // answer nothing, so two of them swapped would still type-check. This says it, handler by handler.
 
-/** Every handler of the group, beside the Facebook function the core called by name until #3311. */
+/** Every handler of the group, beside the Facebook function the cores called by name until #3311,
+ *  or that holds what a core read itself until #3313 (the groups' settings). */
 const WIRING: { [K in keyof GroupPostHandlers]: unknown } = {
   resolveOffer: resolveFacebookOffer,
   auctionRefusal: facebookAuctionRefusal,
@@ -85,6 +117,9 @@ const WIRING: { [K in keyof GroupPostHandlers]: unknown } = {
   readKitLots,
   readOpenProposal: readOpenPostProposal,
   syncProposalLots: syncPostProposalLots,
+  readRefreshThresholds: readFacebookGroupRefreshThresholds,
+  readBuyerMessageTemplate: readFacebookBuyerMessageTemplate,
+  resolveBuyer: resolveFacebookBuyer,
   syncLotPhotos: syncFacebookPostLotPhotos,
   pruneLotPhotos: pruneFacebookLotPhotos,
   refreshLotPhotosForOffer: refreshFacebookLotPhotosForOffer,
@@ -92,6 +127,30 @@ const WIRING: { [K in keyof GroupPostHandlers]: unknown } = {
   runLotPhoto: runFacebookLotPhoto,
   failLotPhoto: failFacebookLotPhoto,
   requeueStalledLotPhotos: requeueStalledFacebookLotPhotos,
+};
+
+/** Every member of Colnect's group (#3313), beside what the cores imported by name until then. The
+ *  pure ones are here like the rest: a link builder swapped for another still type-checks. */
+const CATALOGUE_WIRING: { [K in keyof CatalogueMarketHandlers]: unknown } = {
+  loadConditionMap: loadColnectConditionMap,
+  gradeFor: colnectGradeFor,
+  itemUrl: colnectStampUrl,
+  searchUrl: colnectSearchUrl,
+  marketUrl: colnectMarketUrl,
+  saleCode: colnectSaleCode,
+  loadParentItems: loadColnectParentItems,
+  entryPeers: colnectEntryPeers,
+  postedStates: POSTED_STATES,
+  readOfferMarket: getOfferColnectMarket,
+  needsConditionNames,
+  loadConditionNamesByGrade,
+  buildOfferMarket: buildOfferColnectMarket,
+  messageTarget: colnectMessageTarget,
+};
+
+/** Allegro's read of the orders its sync keeps (#3313), which the offers core held itself. */
+const SYNCED_ORDER_WIRING: { [K in keyof SyncedOrderHandlers]: unknown } = {
+  readUnrecordedSales: readUnrecordedAllegroSales,
 };
 
 describe("the server-side platform module registry (#3311)", () => {
@@ -137,6 +196,59 @@ describe("the server-side platform module registry (#3311)", () => {
 
   it("hands out the same list on every call, loaded once", async () => {
     assert.equal(await serverPlatformModules(), await serverPlatformModules());
+  });
+
+  it("has one module that is a catalogue with a market on it: Colnect (#3313)", async () => {
+    const withMarket = (await serverPlatformModules()).filter(
+      (m) => m.catalogueMarket,
+    );
+    assert.deepEqual(
+      withMarket.map((m) => m.module),
+      [COLNECT_PLATFORM_MODULE],
+    );
+    assert.equal(await catalogueMarket(), withMarket[0].catalogueMarket);
+  });
+
+  it("answers every catalogue market handler with what the cores used to import", async () => {
+    const handlers = await catalogueMarket();
+    assert.deepEqual(
+      Object.keys(handlers).sort(),
+      Object.keys(CATALOGUE_WIRING).sort(),
+      "a handler is registered that this test does not know, or one is missing",
+    );
+    for (const name of Object.keys(
+      CATALOGUE_WIRING,
+    ) as (keyof CatalogueMarketHandlers)[]) {
+      assert.equal(
+        handlers[name],
+        CATALOGUE_WIRING[name],
+        `${name} is not what it stands for`,
+      );
+    }
+  });
+
+  it("has one module whose sync keeps the marketplace's orders: Allegro (#3313)", async () => {
+    const withOrders = (await serverPlatformModules()).filter(
+      (m) => m.syncedOrders,
+    );
+    assert.deepEqual(
+      withOrders.map((m) => m.module),
+      [ALLEGRO_PLATFORM_MODULE],
+    );
+    const handlers = withOrders[0].syncedOrders!;
+    assert.deepEqual(
+      Object.keys(handlers).sort(),
+      Object.keys(SYNCED_ORDER_WIRING).sort(),
+    );
+    for (const name of Object.keys(
+      SYNCED_ORDER_WIRING,
+    ) as (keyof SyncedOrderHandlers)[]) {
+      assert.equal(
+        handlers[name],
+        SYNCED_ORDER_WIRING[name],
+        `${name} is not the function it stands for`,
+      );
+    }
   });
 });
 
@@ -366,6 +478,60 @@ describe("the registry's listing handlers (#3313)", () => {
       (await getOfferListingKit(userId, collectionId, onDelcampe))!.allegro,
       null,
     );
+  });
+
+  it("reads the offers sold on a marketplace with no sale recorded from the module that keeps its orders", async () => {
+    const sold = await offerOn(allegroId, "Poland 1954 A", 1954);
+    const unsold = await offerOn(allegroId, "Poland 1954 B", 1954);
+    const orderId = `pmregistry-${Date.now()}`;
+    const boughtAt = new Date("2026-12-01T10:00:00Z");
+    const order = await prisma.allegroOrder.create({
+      data: {
+        collectionId,
+        orderId,
+        status: "BOUGHT",
+        paymentStatus: "paid",
+        boughtAt,
+        currency: "PLN",
+        observedAt: new Date(),
+      },
+    });
+    await prisma.allegroOrderLine.create({
+      data: {
+        collectionId,
+        allegroOrderId: order.id,
+        lineItemId: `${orderId}-1`,
+        platformOfferId: `1000${orderId}`,
+        title: "Listing",
+        quantity: 1,
+        unitPrice: "10.00",
+        currency: "PLN",
+        boughtAt,
+        offerId: sold,
+        matchedBy: "external",
+        observedAt: new Date(),
+      },
+    });
+
+    // Allegro's own read, which the offers core held itself until #3313.
+    const fromAllegro = await readUnrecordedAllegroSales(collectionId);
+    assert.deepEqual(
+      [...fromAllegro],
+      [[sold, { orderId, paymentStatus: "paid", boughtAt }]],
+    );
+    // The registry answers with it, and the core's reader asks the registry.
+    assert.deepEqual(await readUnrecordedPlatformSales(collectionId), fromAllegro);
+    assert.deepEqual(await unrecordedPlatformSales(collectionId), fromAllegro);
+    // Narrowed to the offers asked about, as the offer's own screen asks.
+    assert.deepEqual(
+      await readUnrecordedPlatformSales(collectionId, [sold]),
+      fromAllegro,
+    );
+    assert.deepEqual(
+      await readUnrecordedPlatformSales(collectionId, [unsold]),
+      new Map(),
+    );
+    assert.deepEqual(await unrecordedPlatformSales(collectionId, []), new Map());
   });
 
   it("lets each marketplace's register learn from its own ready offer, and from no other", async () => {

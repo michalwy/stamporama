@@ -42,17 +42,23 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
   `src/lib` file needs a module, or `tests/unit/module-map.test.ts` fails: give it a pattern or a
   `FILES` entry, never a catch-all. A new file split out of a big file goes into
   `src/lib/<module>/`, added to `FOLDERS`; nothing is moved in bulk. Offers and sales are two
-  modules, and Facebook is a marketplace: the offers core's direct imports of a named marketplace
-  are recorded in `MARKETPLACE_NAMED_FROM_CORE` and may only shrink (the owner, 2026-12-17). The imports are checked against the map (*Module boundaries* below).
+  modules, and Facebook is a marketplace: the offers and sales cores import no file of a named
+  marketplace (the owner, 2026-12-17). `MARKETPLACE_NAMED_FROM_CORE`, the list of the exceptions to
+  that, has been empty since #3313 and takes no new entry. The imports are checked against the map (*Module boundaries* below).
   **The offers and sales cores reach a marketplace through the server-side platform module
   registry** (#3311, [ADR-0093](../decisions/0093-server-side-platform-module-registry.md)):
   `platform-module-registry.ts` declares the handlers, each marketplace exports its own
-  (`allegro-server-module.ts`, `delcampe-server-module.ts`, `facebook-server-module.ts`),
-  `platform-module-list.ts` lists them **in the order the core asks them**, and the core calls the
-  registry (`groupPosts()` for Facebook's posts; `backfillOfferListingCategories`,
-  `learnOfferListingCategories`, `readOfferListingConfigs` and `readListingKitSection` for Allegro's
-  and Delcampe's listing, #3313) instead of importing a marketplace's file. A new call from a core
-  into a marketplace is a handler there, never an import. Colnect is not behind it yet.
+  (`allegro-server-module.ts`, `colnect-server-module.ts`, `delcampe-server-module.ts`,
+  `facebook-server-module.ts`), `platform-module-list.ts` lists them **in the order the core asks
+  them**, and the core calls the registry (`groupPosts()` for Facebook's posts, groups and buyers;
+  `backfillOfferListingCategories`, `learnOfferListingCategories`, `readOfferListingConfigs` and
+  `readListingKitSection` for Allegro's and Delcampe's listing; `catalogueMarket()` for Colnect's
+  grades, links, item-IDs and market reads; `readUnrecordedPlatformSales` for the orders Allegro's
+  sync keeps, #3313) instead of importing a marketplace's file. A new call from a core into a
+  marketplace is a handler there, never an import, **a pure rule included**: ask for the group once
+  in the `async` caller, before its queries, and hand a helper that is not `async` the handlers it
+  needs. The one marketplace rule file a core imports is the shared contract
+  `colnect-market-rules.ts`, which the pure `pricing-facts.ts` reads in the browser too.
 
 - A **server component must not import a value from a `"use client"` module**. Under RSC those exports arrive as *client references*, not as values, and nothing warns: `Math.min(MAX_CARDS, n)` where `MAX_CARDS` came from a client file is `NaN`, which is how the ref-card sheet (#565) printed one card for every count typed — silently, and only once a `count` was in the URL, because the no-count path returned its default before ever touching the constant. A constant both halves read belongs in a **pure `src/lib/` module** neither owns (`MAX_REF_CARDS` / `parseRefCardCount` in `location-ref.ts`, moved there by #569), and the parse belongs there too so a unit test can hold it. The reverse direction — a client component importing a pure module — is fine and is the idiom.
 

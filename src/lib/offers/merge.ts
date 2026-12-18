@@ -4,7 +4,7 @@ import { normalizeRole, sortPhotos } from "../photos";
 import { type OfferState, isTerminalState } from "../offer-rules";
 import { makeOfferLabeller, STAMP_LABEL_SELECT } from "../offer-labels";
 import { markListingContentChanged } from "../offer-listing-sync";
-import { POSTED_STATES } from "../colnect-offer-collisions";
+import { catalogueMarket } from "../platform-module-registry";
 import { assertOfferOwner } from "./access";
 import { assertNotCommittedElsewhere } from "./copy-guards";
 import { OfferActionBlockedError } from "./errors";
@@ -115,6 +115,7 @@ export async function listColnectMergeGroup(ownerId: string, offerId: string): P
   const peers = await loadColnectEntryPeersOf(ref.collectionId, offerId);
   if (peers.length === 0) return [];
   const ids = [offerId, ...peers.map((p) => p.offerId)];
+  const { postedStates } = await catalogueMarket();
   const [rows, labeller] = await Promise.all([
     prisma.offer.findMany({
       where: { id: { in: ids }, collectionId: ref.collectionId },
@@ -165,7 +166,7 @@ export async function listColnectMergeGroup(ownerId: string, offerId: string): P
         offerNo: row.offerNo,
         title: row.name?.trim() || labeller.offer(row.sets),
         state: row.state as OfferState,
-        posted: POSTED_STATES.has(row.state),
+        posted: postedStates.has(row.state),
         price: row.price.toFixed(2),
         currency: row.currency,
         items: items.map((li) => labeller.copyOf(li.item)),
@@ -189,10 +190,11 @@ export async function mergeOffersInto(
 ): Promise<{ merged: number; skippedPosted: number[] }> {
   let merged = 0;
   const skippedPosted: number[] = [];
+  const { postedStates } = await catalogueMarket();
   for (const otherId of otherIds) {
     if (otherId === keepId) continue;
     const other = await assertOfferOwner(ownerId, otherId);
-    if (POSTED_STATES.has(other.state)) {
+    if (postedStates.has(other.state)) {
       const { offerNo } = await prisma.offer.findUniqueOrThrow({ where: { id: otherId }, select: { offerNo: true } });
       skippedPosted.push(offerNo);
       continue;

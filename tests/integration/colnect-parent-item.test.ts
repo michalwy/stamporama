@@ -213,6 +213,13 @@ describe("a variant on Colnect as its parent item (#3053)", () => {
       const resolved = await resolve(await copyOf("600", { unknownVariant: true }));
       assert.equal(resolved.catalogItemId, null);
       assert.equal(resolved.gap?.kind, "unmatched-variant");
+      // The derived variant's own parent item is read too (#3313 moved that read to Colnect's
+      // module): without it the gap would name 600a, where no item-ID is ever recorded.
+      assert.equal(resolved.gap && "stampId" in resolved.gap ? resolved.gap.stampId : null, s["600"]);
+      assert.deepEqual(
+        resolved.parentItem && { stampId: resolved.parentItem.stampId, flaggedStampId: resolved.parentItem.flaggedStampId },
+        { stampId: s["600"], flaggedStampId: s["600a"] }
+      );
     });
 
     it("treats two flagged variants of one parent as one listing for the duplicate reads", async () => {

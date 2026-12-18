@@ -4,6 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
 import { getModulePlatform } from "./module-platform";
 import { OPEN_OFFER_STATES } from "./offer-rules";
+import type { UnrecordedPlatformSale } from "./offers/needs-action";
 import { offerNumberLabel } from "./offer-set-rules";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 import {
@@ -623,4 +624,85 @@ export async function linkAllegroOrderToSale(
   }
 
   await prisma.sale.update({ where: { id: saleId }, data: { externalRef: orderId } });
+}
+
+/**
+ * Which offers have sold on Allegro without the sale having been recorded here (#499).
+ *
+ * The observation is the sync's (#467) and the definition of *recorded* is the worklist's — shared
+ * through `claimCovers`, so this flag and that screen can never disagree about what is outstanding.
+ * What is added here is only where it is **shown**: the offer list is the screen the collector works
+ * from, and until now a listing that had sold went on reading *Active* there with its copies still
+ * in every other listing they are in.
+ *
+ * Deliberately scoped to **live** offers. Orders accumulate without bound — in time there are more
+ * of them than there are listings — while what can still be flagged is bounded by what is up for
+ * sale, so the read is bounded by the smaller of the two. A `sold` offer is the sale recorded, which
+ * is the thing this is waiting for; a withdrawn one is a decision already taken.
+ *
+ * Where an offer has more than one outstanding order against it — a quantity listing bought by two
+ * people — the **earliest** is reported: it is the one that has been waiting longest, and the row
+ * has space for one.
+ *
+ * `offerIds` narrows the read to a known set — what an offer's **own screen** asks for (#505),
+ * where the answer is about one listing and the collection-wide scan is the whole cost of it.
+ *
+ * The offers core's `unrecordedPlatformSales` was this function until #3313. It reads Allegro's
+ * order tables, so it lives with them; the core asks for it through the platform module registry
+ * (ADR-0093, `allegro-server-module.ts`).
+ */
+export async function readUnrecordedAllegroSales(
+  collectionId: string,
+  offerIds?: string[]
+): Promise<Map<string, UnrecordedPlatformSale>> {
+  if (offerIds?.length === 0) return new Map();
+  const lines = await prisma.allegroOrderLine.findMany({
+    where: {
+      collectionId,
+      offerId: offerIds ? { in: offerIds } : { not: null },
+      offer: { state: { in: [...OPEN_OFFER_STATES] } },
+      allegroOrder: {
+        // A cancelled order is not a sale (`lineAwaitsSale`), and one a merged order has taken over
+        // (#495) is asked for on the order that absorbed it, never twice.
+        paymentStatus: { not: "cancelled" },
+        supersededByOrderId: null,
+      },
+    },
+    orderBy: { boughtAt: "asc" },
+    select: {
+      offerId: true,
+      allegroOrder: { select: { orderId: true, paymentStatus: true, boughtAt: true } },
+    },
+  });
+  if (lines.length === 0) return new Map();
+
+  const claims = await prisma.sale.findMany({
+    where: { collectionId, externalRef: { in: [...new Set(lines.map((l) => l.allegroOrder.orderId))] } },
+    select: {
+      externalRef: true,
+      status: true,
+      lines: { select: { offerId: true } },
+      cancelledLines: { select: { offerId: true } },
+    },
+  });
+  // A cancelled sale (#2500) accounts for what it had sold: its order is no unrecorded sale.
+  const claimByOrder = new Map(
+    claims.flatMap((sale) =>
+      sale.externalRef ? [[sale.externalRef, claimedSaleLines(sale).map((line) => line.offerId)] as const] : []
+    )
+  );
+
+  const out = new Map<string, UnrecordedPlatformSale>();
+  for (const line of lines) {
+    const { orderId, paymentStatus, boughtAt } = line.allegroOrder;
+    if (claimCovers(claimByOrder.get(orderId) ?? null, line.offerId)) continue;
+    // Earliest first from the query, so the first one seen for an offer is the one to report.
+    if (!line.offerId || out.has(line.offerId)) continue;
+    out.set(line.offerId, {
+      orderId,
+      paymentStatus: paymentStatus === "paid" ? "paid" : "unpaid",
+      boughtAt,
+    });
+  }
+  return out;
 }

@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
+import { setColnectConditionMapping } from "../../src/lib/colnect";
 import { createItem } from "../../src/lib/holdings/copies";
 import { addOfferSet } from "../../src/lib/offers/sets";
 import { createOffer } from "../../src/lib/offers/create";
@@ -94,8 +95,12 @@ describe("Same Colnect ID · N offers (#3055/#3073)", () => {
     await prisma.user.deleteMany({ where: { id: userId } });
   });
 
-  async function offerOf(stampKey: string, platformId = colnectId): Promise<{ offerId: string; itemId: string }> {
-    const itemId = (await createItem(userId, collectionId, { stampId: s[stampKey], conditionId: mnhId, forSale: true })).id;
+  async function offerOf(
+    stampKey: string,
+    platformId = colnectId,
+    conditionId = mnhId
+  ): Promise<{ offerId: string; itemId: string }> {
+    const itemId = (await createItem(userId, collectionId, { stampId: s[stampKey], conditionId, forSale: true })).id;
     const offerId = await createOffer(userId, collectionId, {
       platformId,
       url: null,
@@ -185,5 +190,30 @@ describe("Same Colnect ID · N offers (#3055/#3073)", () => {
     const hand = await offerOf("a", handId);
     await assert.rejects(() => joinOfferInto(userId, hand.offerId, a.offerId), /same platform/);
     await assert.rejects(() => joinOfferInto(userId, a.offerId, a.offerId), /itself/);
+  });
+
+  // Last in the file: it maps conditions to Colnect grades, which the cases above do without.
+  it("takes two of our conditions that are one Colnect grade as the same entry, and another grade as its own", async () => {
+    // The entry is Colnect's item and **Colnect's** grade, read off the collection's condition
+    // mapping, so two of our conditions mapped to one grade head for the same entry.
+    const condition = async (name: string, abbreviation: string, sortOrder: number, grade: string) => {
+      const { id } = await prisma.stampCondition.create({ data: { collectionId, name, abbreviation, sortOrder } });
+      await setColnectConditionMapping(userId, id, grade);
+      return id;
+    };
+    const usedId = await condition("Used", "U", 1, "4");
+    const lightId = await condition("Used, light cancel", "UL", 2, "4");
+    const hingedId = await condition("Mint Hinged", "MH", 3, "2");
+    s.q = (await prisma.stamp.create({ data: { collectionId, name: "Mi 710", colnectId: "7100" } })).id;
+    const used = await offerOf("q", colnectId, usedId);
+    const light = await offerOf("q", colnectId, lightId);
+    const hinged = await offerOf("q", colnectId, hingedId);
+
+    const peers = await loadColnectEntryPeers(collectionId);
+    assert.deepEqual(peerIds(peers.get(used.offerId)), [light.offerId]);
+    assert.deepEqual(peerIds(peers.get(light.offerId)), [used.offerId]);
+    assert.equal(peers.get(hinged.offerId), undefined, "another grade of the same item is another entry");
+    assert.equal((await sharedOn(used.offerId))?.title, "Same Colnect ID · 2 offers");
+    assert.equal(await sharedOn(hinged.offerId), undefined);
   });
 });

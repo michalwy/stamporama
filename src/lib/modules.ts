@@ -387,6 +387,7 @@ export const FOLDERS: Readonly<Record<string, ModuleName>> = {
   "ai-suggestions": "ai",
   auctions: "auctions",
   catalog: "catalog",
+  colnect: "colnect",
   contacts: "contacts",
   demo: "admin",
   goals: "goals",
@@ -415,7 +416,6 @@ export const FILES: Readonly<Record<string, ModuleName>> = {
   "condition-price-fill.ts": "catalog",
   "pricing.ts": "catalog",
   "link-all-walk.ts": "colnect",
-  "listing-colnect-filter.ts": "colnect",
   "trade-colnect-lists.ts": "colnect",
   "generator-post-title.ts": "facebook",
   "post-proposal-lots.ts": "facebook",
@@ -424,6 +424,11 @@ export const FILES: Readonly<Record<string, ModuleName>> = {
   "lot-selection.ts": "intake",
   "lot-set-completeness.ts": "intake",
   "lots.ts": "intake",
+  // Named after Facebook's posts, where they began, but the offers core's by content (#3313): the
+  // price totals and the photo settings of any group of lots, a proposal's as much as a post's. Both
+  // import offers files only and Facebook imports them, which is the direction the layers allow.
+  "facebook-post-photo-settings-rules.ts": "offers",
+  "facebook-post-price-totals.ts": "offers",
   "lot-photo-wait.ts": "offers",
   "item-valuation.ts": "valuation",
 };
@@ -439,6 +444,11 @@ export const FILES: Readonly<Record<string, ModuleName>> = {
  * `platform-module-registry.ts` is the one entry that is not a small fact (#3311, ADR-0093): it is
  * what the offers and sales cores call instead of importing a marketplace. It imports nothing at
  * run time and loads the marketplaces' list on demand.
+ *
+ * `colnect-market-rules.ts` is the one marketplace rule file here beside `facebook-post-rules.ts`
+ * (#3313): what a kept Colnect market read says. A pricing strategy reads it through
+ * `pricing-facts.ts`, which is pure and runs in the browser too, where no registry reaches; server
+ * code in the cores asks the registry for everything else of Colnect's.
  */
 export const SHARED_CONTRACTS: readonly string[] = [
   "quick-jump.ts",
@@ -446,6 +456,7 @@ export const SHARED_CONTRACTS: readonly string[] = [
   "proposal-rules.ts",
   "trade-exit.ts",
   "facebook-post-rules.ts",
+  "colnect-market-rules.ts",
   "platform-modules.ts",
   "platform-module-registry.ts",
   "platform-offer-url.ts",
@@ -460,54 +471,24 @@ export const SHARED_CONTRACTS: readonly string[] = [
 ];
 
 /**
- * **Offers and sales naming a marketplace**, recorded as exceptions to be removed (the owner,
- * 2026-12-17): Facebook is a marketplace module like Colnect, Allegro and Delcampe, so the offers
- * core names no platform. These are today's runtime imports from the offers and sales modules into
- * a named marketplace's files, as `[importing file, imported file]`. They point upward (layer 4 to
- * layer 5); the ratchet test (#3299) takes them as its starting baseline and only lets the list
- * shrink. `facebook-post-rules.ts` is not here: it is a shared contract.
+ * **Offers and sales naming a marketplace**: the runtime imports from the offers and sales modules
+ * into a named marketplace's files, as `[importing file, imported file]`. They point upward (layer 4
+ * to layer 5), and the owner decided on 2026-12-17 that the cores name no platform: Facebook is a
+ * marketplace module like Colnect, Allegro and Delcampe.
  *
- * #3311 took out every import into a Facebook file that reaches the database (16 entries): those
- * calls go through the platform module registry (ADR-0093). The Facebook entries left are pure rule
- * files read synchronously, and the sales core's reads of Facebook groups and buyers. #3313 took out
- * Allegro's and Delcampe's the same way (11 entries); `allegro-sync-rules.ts` is a pure rule. Colnect
- * is not behind the registry yet.
+ * **The list is empty and stays empty** (#3313). It began as the exceptions recorded in #3297, which
+ * the ratchet test (#3299) only let shrink: #3311 took out Facebook's database calls, #3313 Allegro's
+ * and Delcampe's and then the rest. Every call from a core into a marketplace is a handler of the
+ * platform module registry now (ADR-0093), a pure rule as much as a database read. Two files named
+ * after Facebook's posts turned out to be the offers core's own and are placed there in `FILES`,
+ * `listing-colnect-filter.ts` is the offers module's by its name's pattern, and
+ * `colnect-market-rules.ts` is a shared contract. A new import of this kind fails the ratchet test
+ * as a new upward import; it is never recorded here.
  */
 export const MARKETPLACE_NAMED_FROM_CORE: readonly (readonly [
   from: string,
   to: string,
-])[] = [
-  ["listing-catalog-ids.ts", "colnect-parent-item.ts"],
-  ["listing-kit.ts", "colnect-conditions.ts"],
-  ["listing-kit.ts", "colnect.ts"],
-  ["lot-group-summary-rules.ts", "facebook-post-price-totals.ts"],
-  ["offer-lot-groups.ts", "facebook-post-photo-settings-rules.ts"],
-  ["offer-refresh.ts", "facebook-group-rules.ts"],
-  // `offers.ts` was split into `src/lib/offers/` (#3301 to #3303). Each `offers/` entry is one of
-  // the eleven `offers.ts → marketplace file` entries re-keyed to the file that code moved to: the
-  // import moved with the code, word for word, and none names a marketplace file `offers.ts` did
-  // not name. One old entry became one entry per file that holds a caller.
-  ["offers/detail.ts", "colnect-conditions.ts"],
-  ["offers/detail.ts", "colnect-link.ts"],
-  ["offers/detail.ts", "colnect-market.ts"],
-  ["offers/detail.ts", "colnect.ts"],
-  ["offers/input.ts", "colnect-link.ts"],
-  ["offers/listing-workspace.ts", "colnect.ts"],
-  ["offers/merge.ts", "colnect-offer-collisions.ts"],
-  ["offers/needs-action.ts", "allegro-sync-rules.ts"],
-  ["offers/prepare.ts", "colnect-market.ts"],
-  ["offers/prepare.ts", "colnect.ts"],
-  ["offers/prepare.ts", "listing-colnect-filter.ts"],
-  ["offers/ready-blockers.ts", "colnect-offer-collisions.ts"],
-  ["offers/ready-blockers.ts", "colnect.ts"],
-  ["pricing-facts.ts", "colnect-market-rules.ts"],
-  ["pricing-strategies.ts", "colnect-market-rules.ts"],
-  ["sale-buyer-message.ts", "facebook-group-rules.ts"],
-  ["sale-buyer-message.ts", "facebook-groups.ts"],
-  ["sale-header-input.ts", "facebook-sales.ts"],
-  // Was `sales.ts`, moved with the split (#3306).
-  ["sales/sale-core.ts", "colnect-buyer-message-rules.ts"],
-];
+])[] = [];
 
 /** A module's layer, 1 being the lowest. */
 export function layerOf(name: ModuleName): number {

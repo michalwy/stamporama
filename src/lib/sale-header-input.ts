@@ -1,7 +1,7 @@
 import "server-only";
 import { resolvePurchaseContact } from "./contacts";
 import { resolvePlatform } from "./platforms";
-import { resolveFacebookBuyer } from "./facebook-sales";
+import { groupPosts } from "./platform-module-registry";
 import { parseAmount, parseSaleDate, CUSTOM_SHIPPING_OPTION } from "./sale-rules";
 // The sale's transaction link (#292) follows the offer link's rule exactly — trim, blank clears —
 // so it reuses that normaliser rather than restating it.
@@ -140,7 +140,7 @@ export async function resolveSaleHeader(
   // buyer may be named by their profile instead (#1777), found by its link before its name.
   let buyerId: string | null;
   if (raw.buyerFacebookProfileUrl !== undefined) {
-    const buyer = await resolveFacebookBuyer(collectionId, platformId, {
+    const buyer = await (await groupPosts()).resolveBuyer(collectionId, platformId, {
       name: raw.buyerName ?? "",
       profileUrl: raw.buyerFacebookProfileUrl,
     });

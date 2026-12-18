@@ -144,6 +144,14 @@ describe("the module map of src/lib", () => {
     }
   });
 
+  it("names no marketplace from the offers and sales cores (#3313)", () => {
+    assert.deepEqual(
+      MARKETPLACE_NAMED_FROM_CORE,
+      [],
+      "a core reaches a marketplace through the platform module registry (ADR-0093); the list of exceptions is empty and takes no new entry",
+    );
+  });
+
   it("records only offers and sales files naming a marketplace's files", () => {
     for (const [from, to] of MARKETPLACE_NAMED_FROM_CORE) {
       assert.ok(existsSync(path.join(LIB, from)), `${from} is not in src/lib`);

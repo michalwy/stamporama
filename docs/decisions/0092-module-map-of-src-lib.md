@@ -92,7 +92,9 @@ reads Colnect market rules; sales reads Facebook groups and Facebook sales). The
 by file, in `MARKETPLACE_NAMED_FROM_CORE`, as exceptions **to be removed later** (the marketplace
 registry steps of the review: offer state changes through the offers module, then a server-side
 registry beside the pure one in `platform-modules.ts`). The ratchet test takes the list as its
-starting baseline and only lets it shrink.
+starting baseline and only lets it shrink. **The list has been empty since #3313**
+([ADR-0093](0093-server-side-platform-module-registry.md)) and takes no new entry: the cores ask the
+registry.
 
 ### 4. Shared contracts
 
@@ -106,6 +108,9 @@ ratchet test checks it. Layer-1 files are not listed, since every module may imp
 
 `facebook-post-rules.ts` is a shared contract and not an exception: it is the pure rule of what a
 post is, which offers and sales read to group offers, and it names no call into Facebook.
+`colnect-market-rules.ts` joined it in #3313 for the same reason: the pure rule of what a kept
+Colnect market read says, which the pricing facts read in the browser too (ADR-0093, second
+amendment).
 
 ### 5. No big-bang move; folders come with the splits (the owner, 2026-12-17)
 
@@ -144,7 +149,8 @@ These numbers are for orientation only; the ratchet test's baseline is the autho
 - *Respect the module boundaries under `src/`* (`AGENTS.md`) now has a definition, and since #3299
   `tests/unit/module-boundary.test.ts` checks imports against it (`platform.md`, *Module
   boundaries*).
-- The `MARKETPLACE_NAMED_FROM_CORE` list shows how far the offers core is from naming no platform.
+- The `MARKETPLACE_NAMED_FROM_CORE` list shows how far the offers core is from naming no platform
+  (empty since #3313).
 
 ## Amendment: the Prisma schema follows the map (#3305)
 

@@ -5,7 +5,6 @@ import { candidateIdsOf } from "../candidate-set-rules";
 import { copiesWithoutCataloguePrice } from "../copy-estimates";
 import type { OfferState } from "../offer-rules";
 import { makeOfferLabeller, STAMP_LABEL_SELECT, type OfferLabeller } from "../offer-labels";
-import { loadColnectConditionMap } from "../colnect";
 import {
   listedVariantKey,
   loadOfferListedVariants,
@@ -19,7 +18,8 @@ import {
   type ListingBlocker,
   type ListingMode,
 } from "../listing-preconditions";
-import { colnectEntryPeers, type ColnectEntryPeer } from "../colnect-offer-collisions";
+import type { ColnectEntryPeer } from "../colnect-offer-collisions";
+import { catalogueMarket } from "../platform-module-registry";
 import {
   COLNECT_PLATFORM_MODULE,
   hasListingModule,
@@ -261,9 +261,10 @@ export async function loadColnectEntryPeers(
     },
   });
   if (offers.length < 2) return new Map();
+  const catalogue = await catalogueMarket();
   const [labeller, conditionMap] = await Promise.all([
     makeOfferLabeller(collectionId),
-    loadColnectConditionMap(collectionId),
+    catalogue.loadConditionMap(collectionId),
   ]);
   const catalogIds = await resolveSetCatalogItemIds(
     collectionId,
@@ -271,7 +272,7 @@ export async function loadColnectEntryPeers(
     COLNECT_PLATFORM_MODULE,
     labeller
   );
-  return colnectEntryPeers(
+  return catalogue.entryPeers(
     offers.map((o) => ({
       offerId: o.id,
       offerNo: o.offerNo,
@@ -411,11 +412,10 @@ export async function readReadyBlockers(collectionId: string, offerId: string): 
   const [preconditions, photos] = await Promise.all([
     (async (): Promise<ListingBlocker[]> => {
       if (!hasListingModule(platformModule)) return [];
+      const graded = usesPlatformConditions(platformModule) ? await catalogueMarket() : null;
       const [labeller, conditionMap] = await Promise.all([
         makeOfferLabeller(collectionId),
-        usesPlatformConditions(platformModule)
-          ? loadColnectConditionMap(collectionId)
-          : new Map<string, string>(),
+        graded ? graded.loadConditionMap(collectionId) : new Map<string, string>(),
       ]);
       const catalogIds = await resolveSetCatalogItemIds(
         collectionId,

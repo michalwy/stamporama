@@ -196,6 +196,31 @@ describe("marking an offer ready (#418)", () => {
     assert.deepEqual((await getOfferListingKit(userId, collectionId, offerId))?.blockers, []);
   });
 
+  it("offers a Preparing offer on Ready for listing only where its condition has a grade on the platform (#2822)", async () => {
+    // Priced and matched, both: what tells them apart is the platform's grade for the condition,
+    // read off the collection's mapping for every offer the tab holds.
+    const graded = (
+      await prisma.stampCondition.create({
+        data: { collectionId, name: "Mint Hinged", abbreviation: "MH", sortOrder: 7 },
+      })
+    ).id;
+    const ungraded = (
+      await prisma.stampCondition.create({
+        data: { collectionId, name: "Mint, toned gum", abbreviation: "MT", sortOrder: 8 },
+      })
+    ).id;
+    await setColnectConditionMapping(userId, graded, "2");
+    const withGrade = await preparingOffer([[await copy(await stamp("PL graded", "29101"), graded)]]);
+    const without = await preparingOffer([[await copy(await stamp("PL ungraded", "29102"), ungraded)]]);
+
+    const listable = (
+      await listPreparingOffers(userId, collectionId, { platformId, listable: true, pageSize: 500 })
+    ).items.map((r) => r.id);
+    assert.equal(await stateOf(withGrade), "preparing");
+    assert.equal(listable.includes(withGrade), true, "nothing stands between it and its listing");
+    assert.equal(listable.includes(without), false, "its condition has no Colnect grade");
+  });
+
   it("refuses a text over the platform's cap — on a platform with no Assistant at all (#636)", async () => {
     // The caps are the platform's, not a module's: an over-long title is refused where the listing
     // preconditions ask nothing, which is the case Delcampe's uploaded file made matter.
