@@ -162,8 +162,11 @@ jobs:
           gh api -X POST "$R/releases" -f tag_name="v$VERSION" -f name="v$VERSION" \
             -F body=@"$RUNNER_TEMP/notes.md" -f make_latest=true --jq .html_url
 
-      # Step 7: `latest` is a lightweight tag on the commit itself.
+      # Step 7: `latest` is a lightweight tag on the commit itself. It is deleted and created anew,
+      # never updated: `GITHUB_TOKEN` cannot move an existing ref to a commit that changes workflow
+      # files (HTTP 403, v1.50.0, #3375), but it can create a ref at one.
       - name: Move latest
         run: |
           set -euo pipefail
-          gh api -X PATCH "$R/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true --jq .object.sha
+          gh api -X DELETE "$R/git/refs/tags/latest" 2>/dev/null || true
+          gh api -X POST "$R/git/refs" -f ref="refs/tags/latest" -f sha="$GITHUB_SHA" --jq .object.sha
