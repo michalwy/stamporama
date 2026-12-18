@@ -2119,6 +2119,45 @@ export function PurchaseDetailPanel({
           // The purchase screen's own dialogs, opened over Sort mode (#3370).
           onEditCopy={selectionEditing.setEditCopyItem}
           onEditStamp={selectionEditing.setEditStampItem}
+          // A copy found damaged on its way to the strip (#3385, the owner, 2026-12-18): marked
+          // *Damaged* (the row's own delivery status, which takes it out of the to-sort round), or
+          // removed from its lot (the row menu's *Remove from lot*, which deletes it).
+          onDiscard={(item, how, onDiscarded) => {
+            setSortModeError(undefined);
+            run(
+              async () => {
+                const fd = new FormData();
+                fd.set("itemIds", item.id);
+                if (how === "remove") {
+                  const { removeLotItemsAction } = await import("@/app/actions/purchases");
+                  const r = await removeLotItemsAction(purchase.id, fd);
+                  if (r.status === "error") {
+                    setSortModeError(r.message);
+                    return r;
+                  }
+                  if (r.refusals.length > 0) {
+                    const message = r.refusals.map((x) => `${x.copy}: ${x.reason}`).join(" ");
+                    setSortModeError(message);
+                    return { status: "error", message };
+                  }
+                  void invalidateScans(collectionId);
+                  return {
+                    status: "success",
+                    refresh: { lotIds: r.lotIds, orderChanged: true },
+                  };
+                }
+                fd.set("purchaseId", purchase.id);
+                appendBulkChanges(fd, { deliveryState: "damaged" });
+                const { bulkUpdateLotItemsAction } = await import("@/app/actions/purchases");
+                const r = await bulkUpdateLotItemsAction(fd);
+                if (r.status === "error") setSortModeError(r.message);
+                return withTouchedLots(r);
+              },
+              (result) => {
+                if (result.status === "success") onDiscarded();
+              }
+            );
+          }}
           onStore={(itemIds, { locationId, locationRef }, onStored) => {
             setSortModeError(undefined);
             run(

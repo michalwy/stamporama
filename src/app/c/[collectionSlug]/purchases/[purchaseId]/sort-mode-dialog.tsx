@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  DialogBody,
+  DialogDestructiveButton,
+  DialogFooter,
   DialogShell,
   DialogPrimaryButton,
   DialogSecondaryButton,
@@ -18,6 +21,7 @@ import type {
   LotStateFilter,
 } from "@/lib/intake/intake-copies";
 import type { ItemListItem } from "@/lib/holdings/copy-list";
+import { formatItemNo } from "@/lib/item-number";
 import type { LocationData } from "@/lib/locations";
 import {
   LocationTreeSelect,
@@ -98,6 +102,9 @@ function sortQueueKey(
   ] as const;
 }
 
+/** The two ways Sort mode discards a copy (#3385, the owner, 2026-12-18). */
+export type SortDiscard = "damaged" | "remove";
+
 /** Labels for the filters the round walks, as the toolbar names them. */
 const DISPOSITION_LABEL: Record<CopyDispositionFilter, string> = {
   "in-collection": "In collection",
@@ -122,6 +129,12 @@ const DISPOSITION_LABEL: Record<CopyDispositionFilter, string> = {
  * The copy on screen can be corrected without leaving (#3370, the owner, 2026-12-17): *Edit copy*
  * (key E) and *Edit stamp* open the purchase screen's own dialogs over this one, and the queue is
  * read again once they save (`sortQueueKeyPrefix`).
+ *
+ * A copy found damaged on the way to its strip is **discarded** from here (#3385, the owner,
+ * 2026-12-18), with one question and two answers: *Mark damaged* writes the delivery status
+ * *Damaged* — the delivery axis's own "found broken while sorting" (ADR-0009 §5) — and keeps the
+ * copy on its lot with its cost (*Edit copy* sets it back); *Remove from lot* is the purchase
+ * screen's own removal, which deletes the copy. Either way it leaves the round.
  */
 export function SortModeDialog({
   collectionId,
@@ -136,6 +149,7 @@ export function SortModeDialog({
   onStore,
   onEditCopy,
   onEditStamp,
+  onDiscard,
   onClose,
 }: {
   collectionId: string;
@@ -160,6 +174,14 @@ export function SortModeDialog({
   onEditCopy: (item: ItemListItem) => void;
   /** Open the purchase screen's *Edit stamp* dialog for the copy's stamp (#3370). */
   onEditStamp: (item: ItemListItem) => void;
+  /** Discard the copy (#3385): `damaged` writes its delivery status *Damaged* and keeps it,
+   *  `remove` is the purchase screen's *Remove from lot*, which deletes it. `onDiscarded` runs only
+   *  once the write has landed. */
+  onDiscard: (
+    item: ItemListItem,
+    how: SortDiscard,
+    onDiscarded: () => void,
+  ) => void;
   onClose: () => void;
 }) {
   const params = useParams<{ collectionSlug: string }>();
@@ -222,8 +244,9 @@ export function SortModeDialog({
       ),
     [queue.data, order, purchaseId],
   );
-  /** Copies a Store has filed, kept out of the round until the queue is read again — or they would
-   *  come back on screen, as still to sort, for the moment between the write and the re-read. */
+  /** Copies a Store has filed, or a Discard has marked damaged (#3385), kept out of the round until
+   *  the queue is read again — or they would come back on screen, as still to sort, for the moment
+   *  between the write and the re-read. */
   const [justStored, setJustStored] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -317,6 +340,18 @@ export function SortModeDialog({
     });
   }
 
+  // ── Discard (#3385): one question — mark damaged and keep, or remove from the lot ────────────
+  const [discarding, setDiscarding] = useState<ItemListItem | null>(null);
+  function confirmDiscard(how: SortDiscard) {
+    if (!discarding || isPending) return;
+    const id = discarding.id;
+    onDiscard(discarding, how, () => {
+      setJustStored((prev) => new Set([...prev, id]));
+      setDiscarding(null);
+      void queryClient.invalidateQueries({ queryKey: queueKey });
+    });
+  }
+
   // ── The session summary (#3026): on demand, and on its own once the round is through ──────────
   const [view, setView] = useState<"auto" | "sort" | "summary">("auto");
   const [withThumbnails, setWithThumbnails] = useState(false);
@@ -332,7 +367,7 @@ export function SortModeDialog({
     setView("sort");
   };
 
-  // ── Keys: Enter places, S skips, Backspace goes back, E edits the copy ─────────────────────────
+  // ── Keys: Enter places, S skips, Backspace goes back, E edits the copy, D discards it ─────────────────────────
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (showSummary) return;
@@ -361,6 +396,9 @@ export function SortModeDialog({
       } else if ((e.key === "e" || e.key === "E") && current) {
         e.preventDefault();
         onEditCopy(current);
+      } else if ((e.key === "d" || e.key === "D") && current) {
+        e.preventDefault();
+        setDiscarding(current);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -374,6 +412,7 @@ export function SortModeDialog({
   );
 
   return (
+    <>
     <DialogShell
       title="Sort mode"
       onClose={onClose}
@@ -552,6 +591,7 @@ export function SortModeDialog({
                   baseCurrency={baseCurrency}
                   onEditCopy={() => onEditCopy(current)}
                   onEditStamp={() => onEditStamp(current)}
+                  onDiscard={() => setDiscarding(current)}
                 />
               </>
             ) : (
@@ -846,6 +886,83 @@ export function SortModeDialog({
         </div>
       )}
     </DialogShell>
+    {/* After Sort mode in the page, so it stacks over it and Sort mode's keys stand down. */}
+    {discarding && (
+      <DiscardCopyDialog
+        item={discarding}
+        isPending={isPending}
+        error={error}
+        onDiscard={confirmDiscard}
+        onClose={() => {
+          if (!isPending) setDiscarding(null);
+        }}
+      />
+    )}
+    </>
+  );
+}
+
+/** *Discard* (#3385): what to do with a copy found damaged — the owner's two answers, 2026-12-18.
+ *  *Mark damaged* is the default (it loses nothing), *Remove from lot* deletes the copy. */
+function DiscardCopyDialog({
+  item,
+  isPending,
+  error,
+  onDiscard,
+  onClose,
+}: {
+  item: ItemListItem;
+  isPending: boolean;
+  error?: string;
+  onDiscard: (how: SortDiscard) => void;
+  onClose: () => void;
+}) {
+  const no = formatItemNo(item.itemNo);
+  return (
+    <DialogShell title={`Discard ${no}?`} onClose={onClose} maxWidth="34rem">
+      <DialogBody>
+        <p style={{ margin: "0 0 0.75rem", fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
+          {item.stampName ?? "This copy"}
+        </p>
+        <ul
+          style={{
+            margin: 0,
+            paddingLeft: "1.25rem",
+            fontSize: "0.875rem",
+            lineHeight: 1.6,
+            color: "var(--color-text-primary)",
+          }}
+        >
+          <li>
+            <strong>Mark damaged</strong> — the copy is kept on its lot with its cost, marked
+            Damaged (delivery status). Edit copy can set it back.
+          </li>
+          <li>
+            <strong>Remove from lot</strong> — the copy is deleted, as the purchase screen&apos;s
+            Remove from lot does. This cannot be undone.
+          </li>
+        </ul>
+        <p style={{ margin: "0.75rem 0 0", fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
+          Either way it leaves this round and the next copy comes up.
+        </p>
+      </DialogBody>
+      <DialogFooter error={error}>
+        <DialogSecondaryButton disabled={isPending} onClick={onClose}>
+          Cancel
+        </DialogSecondaryButton>
+        <DialogDestructiveButton disabled={isPending} onClick={() => onDiscard("remove")}>
+          Remove from lot
+        </DialogDestructiveButton>
+        <DialogPrimaryButton
+          type="button"
+          data-autofocus
+          disabled={isPending}
+          onClick={() => onDiscard("damaged")}
+        >
+          {isPending ? "Saving…" : "Mark damaged"}
+        </DialogPrimaryButton>
+      </DialogFooter>
+    </DialogShell>
   );
 }
 
@@ -1014,7 +1131,8 @@ function SideButton({
 
 /** The copy's own row, read-only — the catalogue numbers, the issue and the condition the sort
  *  screen shows, so the stamp on screen reads exactly as its row does — with *Edit copy* and *Edit
- *  stamp* beside it (#3370): what the large picture shows wrong is put right here. */
+ *  stamp* beside it (#3370): what the large picture shows wrong is put right here; and *Discard*
+ *  (#3385) for a copy that turns out damaged. The value is centred on the buttons' line (#3385). */
 function SortCopyLine({
   collectionId,
   item,
@@ -1023,6 +1141,7 @@ function SortCopyLine({
   baseCurrency,
   onEditCopy,
   onEditStamp,
+  onDiscard,
 }: {
   collectionId: string;
   item: ItemListItem;
@@ -1031,6 +1150,7 @@ function SortCopyLine({
   baseCurrency: string;
   onEditCopy: () => void;
   onEditStamp: () => void;
+  onDiscard: () => void;
 }) {
   const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(
     areas,
@@ -1060,6 +1180,7 @@ function SortCopyLine({
         readOnly
         hideDeliveryState
         showCostBasis={false}
+        valueAlign="center"
         // Beside the value, on the catalogue line: the two ways to put the copy right (#3370).
         valueAside={
           <span
@@ -1078,6 +1199,11 @@ function SortCopyLine({
               <DialogSecondaryButton onClick={onEditStamp}>
                 Edit stamp
               </DialogSecondaryButton>
+            </Tooltip>
+            <Tooltip content="Found damaged? Mark it Damaged or remove it from the lot — asks first">
+              <DialogDestructiveButton onClick={onDiscard}>
+                <Icon name="delete" size="sm" /> Discard <KeyHint>D</KeyHint>
+              </DialogDestructiveButton>
             </Tooltip>
           </span>
         }

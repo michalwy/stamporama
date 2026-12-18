@@ -3483,6 +3483,11 @@ prices). Once you save, the copy's line shows the change and the copy stays wher
 round; a copy you edit out of the round (no longer *to sort*, or no longer kept for what the filter
 shows) drops out of it.
 
+When you notice only now that a stamp is damaged, press **Discard** (or **D**) on its line. It asks
+what to do with the copy: **Mark damaged** keeps it on its lot with its cost and sets its delivery
+status to *Damaged* (Edit copy can set it back), while **Remove from lot** deletes the copy, as the
+order's own *Remove from lot* does. Either way it leaves the round and the next copy comes up.
+
 When the strip is full, press **Store**. It writes the location, the ref and **delivered** to exactly
 the copies in the pile, and leaves what they are kept for alone — the filter already chose that.
 The ref then moves on to the **next ref**, a new strip, which you can still change.
