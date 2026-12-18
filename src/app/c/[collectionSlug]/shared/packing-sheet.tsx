@@ -445,8 +445,10 @@ export interface PackingSheetProps {
   headings?: boolean;
   /** Mark every line whose location and ref hold more than one stamp of the sheet (#3368). */
   sameRefWarning?: boolean;
-  /** Drawn beside the format summary, above the first division — a warning the whole sheet carries. */
-  notice?: React.ReactNode;
+  /** Drawn beside the format summary, above the first division — a warning the whole sheet carries —
+   *  with its own chip under *Show* (#3379), labelled `label` and remembered under `key`, on until the
+   *  collector turns it off. The chip is drawn only while there is something to show. */
+  notice?: { content: React.ReactNode | null; label: string; key: string };
 }
 
 export function PackingSheet({
@@ -480,6 +482,8 @@ export function PackingSheet({
   // The key is only a fallback's: a hook cannot be called conditionally, and a sheet without the box
   // never reads the value.
   const [byFormat, setByFormat] = usePersistentToggle(formatSummary?.key ?? `${issueFormatKey}:byFormat`, true);
+  // As above: a fallback key for a sheet that has no notice.
+  const [showNotice, setShowNotice] = usePersistentToggle(notice?.key ?? `${issueFormatKey}:notice`, true);
   const selected = new Set(raw.split(",").filter(Boolean));
   const pinned = new Set(pinnedColumns);
   const enabled = columns.filter((c) => selected.has(c.key) || pinned.has(c.key));
@@ -519,6 +523,11 @@ export function PackingSheet({
               {byFormat && <Icon name="check" size="xs" />} Format summary
             </SheetChip>
           )}
+          {notice?.content != null && (
+            <SheetChip on={showNotice} onClick={() => setShowNotice(!showNotice)}>
+              {showNotice && <Icon name="check" size="xs" />} {notice.label}
+            </SheetChip>
+          )}
           <SheetChip on={issueFormat} onClick={() => setIssueFormat(!issueFormat)}>
             {issueFormat && <Icon name="check" size="xs" />} Issue format beside catalog no.
           </SheetChip>
@@ -537,7 +546,7 @@ export function PackingSheet({
       </div>
 
       {formatSummary && byFormat && <FormatSummaryBox summary={formatSummary.summary} />}
-      {notice}
+      {notice != null && showNotice && notice.content}
 
       {!headings && (
         <FlatSheet

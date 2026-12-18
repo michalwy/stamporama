@@ -1078,6 +1078,10 @@ A box above the first section, beside **By issue format**, lists every such spot
 Mi·PL 528, Mi·PL 528a — 2 copies` — so you know before you start where to slow down. Copies with no
 ref are never warned about. All of it is black and white, so it prints as it looks on screen.
 
+The box can be turned off with the **Same-ref check** switch under **Show**, drawn while the sale has
+such a spot. It starts **on** and is remembered once, for every sale, like **Format summary**. It
+hides the box only: the marks on the lines stay.
+
 ### Location codes and the legend
 
 The sheet goes into the parcel, so it never prints your storage names: wherever it says where a copy

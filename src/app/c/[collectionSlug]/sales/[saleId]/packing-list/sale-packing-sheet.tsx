@@ -78,6 +78,10 @@ const ISSUE_FORMAT_KEY = "stamporama:packingList:issueFormat:v1";
 
 // The *By issue format* box's switch (#2571), on by default and remembered the same way.
 const FORMAT_SUMMARY_KEY = "stamporama:packingList:formatSummary:v1";
+
+// The *Same-ref check* box's switch (#3379), on by default and remembered the same way. It hides the
+// box only: the marks on the lines themselves stay, being part of the line.
+const SAME_REF_NOTICE_KEY = "stamporama:packingList:sameRefNotice:v1";
 // `setFlat` (#3368) is the sheet by set without the set headings, which take a printout's room: the
 // sets follow one another, a heavier rule between them.
 type GroupBy = "location" | "set" | "setFlat" | "none";
@@ -187,7 +191,11 @@ export function SalePackingSheet({
       empty="Nothing to pack — this sale has no copies on it yet."
       headings={!flat}
       sameRefWarning
-      notice={crowded.length > 0 ? <SameRefNotice spots={crowded} /> : null}
+      notice={{
+        content: crowded.length > 0 ? <SameRefNotice spots={crowded} /> : null,
+        label: "Same-ref check",
+        key: SAME_REF_NOTICE_KEY,
+      }}
       groupIcon={set ? "offers" : shelf ? "location" : "list"}
       tickTitle={(row) => (row.packed ? "Packed" : "Not packed")}
       groupNote={set ? setNote : packedNote}
