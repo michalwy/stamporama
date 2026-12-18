@@ -1,0 +1,47 @@
+name: Move latest
+
+# Repairs the lightweight `latest` tag after a release whose `Move latest` step failed (#3375).
+# Dispatched by hand on main with the version of the newest published release:
+#
+#   gh api -X POST repos/michalwy/stamporama/actions/workflows/move-latest.yml/dispatches \
+#     -f ref=main -f 'inputs[version]=X.Y.Z'
+#
+# It refuses anything but the newest published release, so it can never move `latest` backwards.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Newest published release, X.Y.Z (no leading v)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  move:
+    name: Point latest at the newest release
+    if: github.repository == 'michalwy/stamporama' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: repos/${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Recreate latest on the release commit
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must be X.Y.Z"; exit 1; }
+          newest=$(gh api "$R/releases/latest" --jq .tag_name)
+          [ "$newest" = "v$VERSION" ] || { echo "::error::v$VERSION is not the newest published release ($newest)"; exit 1; }
+          sha=$(gh api "$R/commits/v$VERSION" --jq .sha)
+          gh api -X DELETE "$R/git/refs/tags/latest" 2>/dev/null || true
+          gh api -X POST "$R/git/refs" -f ref="refs/tags/latest" -f sha="$sha" --jq .object.sha
