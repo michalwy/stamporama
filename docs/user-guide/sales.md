@@ -1064,19 +1064,21 @@ title, numbers and price are not printed; the **Offer no.** column, if you keep 
 listing a line came from. **Location** and **Ref** stay on, as on the sheet by set, and the free
 extras are the last block.
 
-### More than one stamp on one ref
+### Another copy of the same stamp on one ref
 
-When one spot — a location and a ref — holds **more than one different stamp** of this sale, the
-sheet warns you to check which piece you pull. A stamp's [variant](collections.md) counts as a
-different stamp; several copies of the same stamp on one ref do not, since any of them is the right
-one to pack. Every line of such a spot is marked, whatever the grouping:
+When the copy you are packing shares its spot — a location and a ref — with **another copy of the
+same stamp** that is not going into this parcel, the sheet warns you to check the copy number, so
+you pull the copy the buyer chose and not its twin. A stamp's [variant](collections.md) counts as the
+same stamp here, since the two are easy to mix up. Different stamps on one ref are no warning: a
+stockbook strip normally holds a whole set. Every such line is marked, whatever the grouping:
 
 - a **⚠** beside its tick box and a **grey bar** at its left edge;
 - its **ref** printed bold in a box, while the **Ref** column is on.
 
-A box above the first section, beside **By issue format**, lists every such spot — `S1.AA · 12 —
-Mi·PL 528, Mi·PL 528a — 2 copies` — so you know before you start where to slow down. Copies with no
-ref are never warned about. All of it is black and white, so it prints as it looks on screen.
+A box above the first section, beside **By issue format**, lists every such line — the spot, the
+stamp, the copy to **pack** and the copies to **leave** (`S1.AA · 12 — Mi·PL 528 — pack #789 — leave
+#456`) — so you know before you start where to slow down. Copies with no ref are never warned about.
+All of it is black and white, so it prints as it looks on screen.
 
 The box can be turned off with the **Same-ref check** switch under **Show**, drawn while the sale has
 such a spot. It starts **on** and is remembered once, for every sale, like **Format summary**. It

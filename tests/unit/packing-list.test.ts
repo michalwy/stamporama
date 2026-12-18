@@ -13,7 +13,7 @@ import {
   NO_LOCATION_LABEL,
   packingFormatSummary,
   packingLocationLegend,
-  packingSameRefSpots,
+  packingLookAlikeLines,
   packingSetOrder,
   parsePackingRowOrder,
   salePackingCopiesLabel,
@@ -58,7 +58,7 @@ let seq = 0;
  *  projection rather than `SaleCopyItem`, so this fixture is also the assertion that a sale's copies
  *  still satisfy it. `line` is the trade's half, absent on a sale. */
 function copy(
-  over: Partial<SaleCopyItem> & { line?: PackingLine; set?: PackingSet | null }
+  over: Partial<SaleCopyItem> & { line?: PackingLine; set?: PackingSet | null; lookAlikes?: readonly number[] }
 ): PackingCopy {
   seq += 1;
   return {
@@ -929,92 +929,41 @@ describe("salePackingCopiesLabel", () => {
   });
 });
 
-// ── More than one stamp on one ref (#3368) ───────────────────────────────────
+// ── Other copies of the same stamp on one ref (#3383) ────────────────────────
 
-describe("buildPackingList — stamps sharing a ref (#3368)", () => {
+describe("buildPackingList — look-alike copies on a ref (#3383)", () => {
   const rowsOf = (list: ReturnType<typeof buildPackingList>) => list.groups.flatMap((g) => g.rows);
 
-  it("counts distinct stamps on a location and ref, a variant apart from its parent", () => {
+  it("carries each copy's look-alikes onto its row, none where it has none", () => {
     const list = buildPackingList(
-      [
-        copy({ stampId: "s200", locationRef: "A10" }),
-        copy({ stampId: "s200a", locationRef: "A10", catalogNumbers: [{ catalogVendorId: "mi", number: "200a" }] }),
-        copy({ stampId: "s201", locationRef: "A11", catalogNumbers: [{ catalogVendorId: "mi", number: "201" }] }),
-      ],
+      [copy({ itemNo: 789, lookAlikes: [456] }), copy({ itemNo: 790 })],
       AREAS,
       LOCATIONS,
       MAPS
     );
     assert.deepEqual(
-      rowsOf(list).map((r) => [r.catalog, r.sameRefStamps]),
+      rowsOf(list).map((r) => [r.itemNo, r.lookAlikes]),
       [
-        ["Mi·PL 200", 2],
-        ["Mi·PL 200a", 2],
-        ["Mi·PL 201", 1],
+        [789, [456]],
+        [790, []],
       ]
     );
   });
 
-  it("does not count more copies of the same stamp", () => {
-    const list = buildPackingList([copy({}), copy({}), copy({})], AREAS, LOCATIONS, MAPS);
-    assert.deepEqual(rowsOf(list).map((r) => r.sameRefStamps), [1, 1, 1]);
-    assert.deepEqual(packingSameRefSpots(list), []);
-  });
-
-  it("keeps the same ref in two locations apart, and trims refs", () => {
+  it("lists the marked lines in sheet order: spot, stamp, the copy to pack and the copies to leave", () => {
     const list = buildPackingList(
       [
-        copy({ stampId: "a", locationId: "klaser", locationRef: "5" }),
-        copy({ stampId: "b", locationId: "pudlo", locationRef: "5" }),
-        copy({ stampId: "c", locationId: "pudlo", locationRef: " 5 " }),
-      ],
-      AREAS,
-      LOCATIONS,
-      MAPS
-    );
-    const byLocation = new Map(list.groups.map((g) => [g.location, g.rows.map((r) => r.sameRefStamps)]));
-    assert.deepEqual(byLocation.get("Szafa 1 › Klaser A"), [1]);
-    assert.deepEqual(byLocation.get("Pudło 2"), [2, 2]);
-  });
-
-  it("never warns about a copy with no ref", () => {
-    const list = buildPackingList(
-      [copy({ stampId: "a", locationRef: null }), copy({ stampId: "b", locationRef: "  " })],
-      AREAS,
-      LOCATIONS,
-      MAPS
-    );
-    assert.deepEqual(rowsOf(list).map((r) => r.sameRefStamps), [0, 0]);
-  });
-
-  it("counts across sets and free extras, whatever divides the sheet", () => {
-    const setA = { id: "a", title: "A", numbers: null, onNoOffer: false, freeExtra: false, price: "1", position: 0 };
-    const setB = { id: "b", title: "B", numbers: null, onNoOffer: false, freeExtra: false, price: "1", position: 1 };
-    const list = buildPackingList(
-      [copy({ stampId: "a", set: setA }), copy({ stampId: "b", set: setB }), copy({ stampId: "c", freeExtra: true })],
-      AREAS,
-      LOCATIONS,
-      MAPS,
-      { grouping: "set", freeExtrasApart: true, locationLabel: "code" }
-    );
-    assert.deepEqual(rowsOf(list).map((r) => r.sameRefStamps), [3, 3, 3]);
-  });
-
-  it("lists each crowded spot once, with its stamps' numbers and its copies", () => {
-    const list = buildPackingList(
-      [
-        copy({ stampId: "s200" }),
-        copy({ stampId: "s200" }),
-        copy({ stampId: "s200a", catalogNumbers: [{ catalogVendorId: "mi", number: "200a" }] }),
-        copy({ stampId: "s201", locationRef: "A11", catalogNumbers: [{ catalogVendorId: "mi", number: "201" }] }),
+        copy({ itemNo: 789, lookAlikes: [456, 457] }),
+        copy({ itemNo: 790, catalogNumbers: [{ catalogVendorId: "mi", number: "201" }] }),
+        copy({ itemNo: 791, locationRef: null, lookAlikes: [1] }),
       ],
       AREAS,
       LOCATIONS,
       MAPS,
       { locationLabel: "code" }
     );
-    assert.deepEqual(packingSameRefSpots(list), [
-      { location: "S1.AA", ref: "A10", catalogs: ["Mi·PL 200", "Mi·PL 200a"], copies: 3 },
+    assert.deepEqual(packingLookAlikeLines(list), [
+      { location: "S1.AA", ref: "A10", catalog: "Mi·PL 200", itemNo: 789, lookAlikes: [456, 457] },
     ]);
   });
 });

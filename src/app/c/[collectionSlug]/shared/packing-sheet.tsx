@@ -39,14 +39,22 @@ export interface PackingCellContext {
   /** The sheet's *Issue format* switch (#2444): print each row's issue format beside its catalogue
    *  number. */
   issueFormat: boolean;
-  /** Mark the lines whose spot holds more than one stamp to pack (#3368) — a sale's packing list. */
+  /** Mark the lines whose spot also holds other copies of their stamp (#3368, #3383) — a sale's
+   *  packing list. */
   sameRefWarning?: boolean;
 }
 
-/** A line whose location and ref hold more than one stamp of the sheet (#3368), where the sheet marks
+/** A line whose location and ref also hold other copies of its stamp (#3383), where the sheet marks
  *  them. */
 function crowdedSpot(row: PackingListRow, ctx: PackingCellContext): boolean {
-  return (ctx.sameRefWarning ?? false) && row.sameRefStamps > 1;
+  return (ctx.sameRefWarning ?? false) && row.lookAlikes.length > 0;
+}
+
+/** What a marked line says on hover: which copies of the same stamp stay in the spot (#3383). */
+function lookAlikeTitle(row: PackingListRow): string {
+  return `Also on this ref: ${row.lookAlikes.map(formatItemNo).join(", ")} — same stamp, leave ${
+    row.lookAlikes.length === 1 ? "it" : "them"
+  }`;
 }
 
 export interface PackingColumnSpec {
@@ -116,14 +124,14 @@ export const PACKING_COLUMN = {
     defaultOn: true,
     nowrap: true,
     numeric: true,
-    // A spot shared with another stamp (#3368) prints its ref boxed and bold, in black and white, so
+    // A spot shared with another copy of the stamp (#3383) prints its ref boxed and bold, in black and white, so
     // it reads as "check here" on paper as well as on screen.
     render: (row, ctx) =>
       row.locationRef == null ? (
         MUTED_DASH
       ) : crowdedSpot(row, ctx) ? (
         <span
-          title={`${row.sameRefStamps} different stamps on this ref`}
+          title={lookAlikeTitle(row)}
           style={{
             fontWeight: 700,
             padding: "0 0.25rem",
@@ -758,7 +766,7 @@ function CopyRow({
             whiteSpace: "nowrap",
             borderLeft: crowded ? "2px solid var(--color-border-strong)" : undefined,
           }}
-          title={crowded ? `${row.sameRefStamps} different stamps on this ref — check before packing` : tickTitle?.(row)}
+          title={crowded ? `Check the copy number — ${lookAlikeTitle(row)}` : tickTitle?.(row)}
         >
           {/* A drawn box rather than a real checkbox: this is paper, and a box prints reliably
               where form controls and background tints do not. On screen the same box is the
@@ -788,7 +796,7 @@ function CopyRow({
           {crowded && (
             <>
               {" "}
-              <Icon name="warning" size="sm" title={`${row.sameRefStamps} different stamps on this ref`} />
+              <Icon name="warning" size="sm" title={lookAlikeTitle(row)} />
             </>
           )}
         </td>
