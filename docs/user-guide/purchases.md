@@ -2977,6 +2977,31 @@ exist only to populate the lot, removing one **deletes** it. To remove several a
 be deleted. A copy that is on a sale or a trade is not removed; the dialog names it and why, and
 the rest are deleted.
 
+### What each copy would change in your goals
+
+When a [collecting goal](collecting-goals.md) covers a copy's stamp, the copy's row on the order
+shows **where the goal stands now → where it would stand with this copy**, in the goal mark's
+colours: *Missing → Fine* when the copy fills a gap, *Below line → Fine* when it lifts a copy you
+hold above the goal's line, *No cert. → Fine* when it has the certificate the goal asks for at its
+value. The second chip is ringed when the goal gets better.
+
+- When the status stays the same there is one chip with a grey note: **better copy** when this copy
+  still ranks above the one you hold (a finer condition that is still below the line), **no change**
+  when the copy you hold is as good or better, or when the copy's condition is not on the goal's
+  condition priorities.
+- **Now** never counts this copy, so the chip keeps saying what the copy does after you mark it
+  *In collection*. Other copies of the same order count once they are marked *In collection*; until
+  then each copy is compared with your collection only.
+- A copy kept **for sale** or **for trade** shows the same reading, dimmed: what it would do if you
+  kept it.
+- Before a condition is set, the chip reads *now → ?*.
+- With several goals the chip shows the goal this copy improves most, with `+1` for each further
+  goal. Hover it for each goal: the copy you hold, what this copy would make of the goal, and what
+  the goal's certificate rule asks at this copy's value.
+
+It is information only: it moves no copy and changes no figure. A copy of several stamps, or one
+not yet settled between variants, keeps the ordinary [goal mark](collecting-goals.md#the-goal-mark).
+
 ### Grouping, filtering and sorting the copies
 
 **The lots toolbar.** One row above the lots carries everything about how they are shown and how

@@ -104,6 +104,7 @@ import {
 import type { PurchaseActionState } from "@/app/actions/purchases";
 import { InfiniteScrollSentinel } from "@/app/c/[collectionSlug]/shared/infinite-scroll-sentinel";
 import { InventoryItemRow } from "@/app/c/[collectionSlug]/inventory/inventory-item-row";
+import { GoalChangeMark } from "@/app/c/[collectionSlug]/goals/goal-change-mark";
 import { SELECT_STRIP } from "@/app/c/[collectionSlug]/inventory/inventory-copy-list";
 import {
   DELIVERY_STATES,
@@ -2958,6 +2959,25 @@ function CopyRow({
       hideDispositions
       // The intake screen's own delivery control lives in `trailingChips` below (#272).
       hideDeliveryState
+      // What this copy would change in its collecting goals, not where the stamp stands (#3391).
+      goalMark={
+        <GoalChangeMark
+          collectionId={collectionId}
+          purchaseId={item.purchase?.id ?? null}
+          copy={{
+            itemId: item.id,
+            stampId: item.stampId,
+            conditionId: item.conditionId,
+            certificateStatusId: item.certificateStatusId,
+            formatId: item.formatId,
+            keepThisOne: item.keepThisOne,
+            inCollection: item.inCollection,
+            forSale: item.forSale,
+            forTrade: item.forTrade,
+            noPosition: item.multiStamp || item.candidateTrees >= 2,
+          }}
+        />
+      }
       trailingChips={
         <LotCopyChips
           item={item}

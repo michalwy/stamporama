@@ -202,6 +202,9 @@ volumes, and may count **checklist kinds of its own**.
   of the condition step: whether the stamp is missing, whether the piece is better than what you hold, and
   whether its value calls for a certificate. See *What your goals say* in
   [Purchases](purchases.md).
+- **On the copies of an order** — each copy's row reads *now → with this copy*, such as *Below
+  line → Fine*: what keeping the copy would do to the goal. See *What each copy would change in
+  your goals* in [Purchases](purchases.md).
 - **On Inventory → Replacements** — *Suggested* (a better copy outside the collection, or a stamp
   of a goal held only outside it), *To certify* (copies in the collection whose value calls for a
   certificate they lack) and a hint on the stacks of the duplicate review. See *What your goals
@@ -308,7 +311,8 @@ year column has no marks.
 A stamp or copy that a goal covers carries a **goal mark**: *Fine*, *Below
 line*, *No cert.* or *Missing* — the worst of its goals when several cover it, with `+1` for each
 further goal. It appears on the Stamps list, in the issue tree, on the Copies list and on the
-stamp's and the copy's pages. A stamp no goal has a position for carries no mark, and a collection
+stamp's and the copy's pages. The copies of a purchase show what each copy would change instead
+(*now → with this copy*, see [Purchases](purchases.md)). A stamp no goal has a position for carries no mark, and a collection
 without goals shows none anywhere.
 
 Hover it for each goal's say: the copy that serves the goal, the tier it holds in the goal's

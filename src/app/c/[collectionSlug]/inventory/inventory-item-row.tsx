@@ -567,6 +567,9 @@ interface InventoryItemRowProps {
   /** Extra chips appended to the last (condition/disposition) line — e.g. the lot
    * delivery state and cost-basis on the intake screen (#121). */
   trailingChips?: ReactNode;
+  /** Drawn instead of the stamp's goal mark — the purchase screen's *now → with this copy* chip
+   *  (#3391). */
+  goalMark?: ReactNode;
   /** A figure drawn just before the catalogue value, at the right of the catalog line — the Lot
    *  builder's per-copy cost (#1746), which is read against that value. */
   valueAside?: ReactNode;
@@ -672,6 +675,7 @@ export function InventoryItemRow({
   onSetLocation,
   hideDispositions = false,
   hideDeliveryState = false,
+  goalMark,
   showCostBasis = false,
   onEdit,
   onEditStamp,
@@ -1095,8 +1099,13 @@ export function InventoryItemRow({
               />
               <SubtypeChip subtype={item.subtype} />
               {/* Where the stamp stands in the collecting goals, ringed when **this copy** is the
-                  one a goal reads (#3128). */}
-              <GoalMark collectionId={collectionId} stampId={item.stampId} itemId={item.id} formatId={item.formatId} />
+                  one a goal reads (#3128) — or what the copy would change, where a screen says so
+                  (#3391). */}
+              {goalMark !== undefined ? (
+                goalMark
+              ) : (
+                <GoalMark collectionId={collectionId} stampId={item.stampId} itemId={item.id} formatId={item.formatId} />
+              )}
               {!hasCatalog && !item.stampName && (
                 <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>(stamp)</span>
               )}

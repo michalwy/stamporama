@@ -4,9 +4,9 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Icon } from "@/app/icons";
 import type { GoalMarkOtherFormat, GoalMarks, StampGoalMark } from "@/lib/collecting-goal-reads";
-import type { PositionStatus } from "@/lib/collecting-goal-judging-rules";
 import { POSITION_STATUS_LABEL } from "@/lib/collecting-goal-judging-rules";
 import { GOAL_STATUS_CHIP, goalListHref, goalMarkRowSuffix, worstStatus } from "@/lib/collecting-goal-mark-rules";
+import { GOAL_STATUS_SHORT_LABEL } from "@/lib/collecting-goal-change-rules";
 import { generatedAmount, roundAmount } from "@/lib/decimal-input";
 import { formatItemNo } from "@/lib/item-number";
 import { STAMP_SECONDARY_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
@@ -123,12 +123,7 @@ export function useGoalMarks(collectionId: string, stampId: string | null | unde
 export const GOAL_STATUS_TONE = GOAL_STATUS_CHIP;
 
 /** What the chip itself says — short, the panel spells it out. */
-const SHORT_LABEL: Record<PositionStatus, string> = {
-  fine: "Fine",
-  below_line: "Below line",
-  without_certificate: "No cert.",
-  missing: "Missing",
-};
+const SHORT_LABEL = GOAL_STATUS_SHORT_LABEL;
 
 const HEADING: React.CSSProperties = {
   fontSize: "0.6875rem",

@@ -3,7 +3,7 @@ import { prisma } from "./db";
 import { getIntakeGoalHints, type IntakeGoalHints } from "./collecting-goal-reads";
 
 // What the collecting goals say about the lines of an auction sale and of the receive side of a
-// trade (#3130) — the reads. **One batched read per page, keyed by stamp**, as the lines' wants
+// trade (#3130), and about the copies of a purchase (#3391) — the reads. **One batched read per page, keyed by stamp**, as the lines' wants
 // are: the page's distinct stamps go through `getIntakeGoalHints` (#3126) once, and each row works
 // its own answer out of that with the pure `goalLineReadings` (`collecting-goal-line-rules.ts`).
 //
@@ -53,4 +53,24 @@ export async function getTradeReceiveLineGoals(
   const stampIds = rows.flatMap((row) => (row.stampId ? [row.stampId] : []));
   if (stampIds.length === 0) return EMPTY;
   return getIntakeGoalHints(ownerId, collectionId, stampIds);
+}
+
+/** The goals' say for every stamp of the purchase's copies (#3391): the copy rows of the purchase
+ *  screen work out what each copy would change (`collecting-goal-change-rules.ts`) from this. */
+export async function getPurchaseCopyGoals(
+  ownerId: string,
+  collectionId: string,
+  purchaseId: string
+): Promise<IntakeGoalHints> {
+  const rows = await prisma.item.findMany({
+    where: { collectionId, lot: { purchase: { id: purchaseId, collectionId, collection: { ownerId } } } },
+    select: { stampId: true },
+    distinct: ["stampId"],
+  });
+  if (rows.length === 0) return EMPTY;
+  return getIntakeGoalHints(
+    ownerId,
+    collectionId,
+    rows.map((row) => row.stampId)
+  );
 }
