@@ -75,6 +75,7 @@ import {
 } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { useLotSelectionRefs } from "./use-lot-copies-query";
 import { SortSummaryPanel, sortModeNamespace } from "./sort-summary";
+import { SortModeStartDialog } from "./sort-mode-start-dialog";
 
 interface SortQueueResponse {
   items: ItemListItem[];
@@ -135,6 +136,10 @@ const DISPOSITION_LABEL: Record<CopyDispositionFilter, string> = {
  * *Damaged* — the delivery axis's own "found broken while sorting" (ADR-0009 §5) — and keeps the
  * copy on its lot with its cost (*Edit copy* sets it back); *Remove from lot* is the purchase
  * screen's own removal, which deletes the copy. Either way it leaves the round.
+ *
+ * Every opening starts with **where do you start sorting?** (#3387, the owner, 2026-12-18): the
+ * location and the ref — the next strip by default — chosen on purpose rather than inherited, so
+ * the first pile does not land on the previous strip.
  */
 export function SortModeDialog({
   collectionId,
@@ -339,6 +344,9 @@ export function SortModeDialog({
       });
     });
   }
+
+  // ── The start question (#3387): asked once per opening, before the first copy is placed ───────
+  const [started, setStarted] = useState(false);
 
   // ── Discard (#3385): one question — mark damaged and keep, or remove from the lot ────────────
   const [discarding, setDiscarding] = useState<ItemListItem | null>(null);
@@ -886,7 +894,20 @@ export function SortModeDialog({
         </div>
       )}
     </DialogShell>
-    {/* After Sort mode in the page, so it stacks over it and Sort mode's keys stand down. */}
+    {/* After Sort mode in the page, so they stack over it and Sort mode's keys stand down. */}
+    {!started && !showSummary && !!queue.data && (!!currentId || pile.length > 0) && (
+      <SortModeStartDialog
+        collectionId={collectionId}
+        locations={locations}
+        initialLocationId={locationId}
+        onClose={onClose}
+        onStart={(target) => {
+          setLocationId(target.locationId);
+          setTypedRef(target.ref);
+          setStarted(true);
+        }}
+      />
+    )}
     {discarding && (
       <DiscardCopyDialog
         item={discarding}
