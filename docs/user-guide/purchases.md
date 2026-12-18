@@ -3521,8 +3521,8 @@ click one to see it large and go through the others with ← →.
 
 **Print** opens the same list as a sheet with an empty **Counted** box per ref, for the pen; tick
 **With thumbnails** to print the pictures under each ref too. **Back to sorting** goes on with the
-round. **Finish session** empties the list once you have counted — it changes nothing in the
-collection — and the next Store starts a new session. Until then the list is kept in the browser
+round. **Finish session** empties the list once you have counted and closes Sort mode — it changes
+nothing in the collection — and the next Store starts a new session. Until then the list is kept in the browser
 with the rest of Sort mode, so you can count tomorrow what you sorted tonight.
 
 ### Closing a lot

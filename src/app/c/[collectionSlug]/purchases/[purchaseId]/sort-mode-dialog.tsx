@@ -370,9 +370,11 @@ export function SortModeDialog({
     session.skipped.length === 0;
   const showSummary =
     view === "summary" || (view === "auto" && roundDone && summary.count > 0);
+  // Finish session empties the log and closes Sort mode (#3389): the counting is done.
   const finishSession = () => {
     save({ log: [] });
     setView("sort");
+    onClose();
   };
 
   // ── Keys: Enter places, S skips, Backspace goes back, E edits the copy, D discards it ─────────────────────────
@@ -834,7 +836,7 @@ export function SortModeDialog({
           >
             <Icon name="print" size="sm" /> Print
           </DialogSecondaryButton>
-          <Tooltip content="Empties this list; nothing in the collection changes. The next Store starts a new session.">
+          <Tooltip content="Empties this list and closes Sort mode; nothing in the collection changes. The next Store starts a new session.">
             <DialogPrimaryButton
               type="button"
               disabled={summary.count === 0}
