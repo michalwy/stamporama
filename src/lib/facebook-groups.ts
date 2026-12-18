@@ -5,6 +5,8 @@ import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 import {
   cleanFacebookDefaults,
   cleanFacebookGroupValues,
+  effectiveFacebookGroupSettings,
+  effectiveRefreshQuickBuysAfterDays,
   FACEBOOK_BLANK_SETTINGS,
   isFacebookGroupSetting,
   toFacebookListingType,
@@ -144,6 +146,70 @@ export async function readFacebookDefaults(
 ): Promise<FacebookPostingSettings> {
   const row = await db.facebookDefaults.findUnique({ where: { platformId } });
   return row ? toPostingSettings(row) : { ...FACEBOOK_BLANK_SETTINGS };
+}
+
+// ── What the offers and sales cores read of the groups (#3313) ───────────────────────────────────
+//
+// The cores read both of these themselves until #3313: the *Needs refresh* filter read the groups'
+// thresholds in `offer-refresh.ts`, and a sale's buyer message its group's template in
+// `sale-buyer-message.ts`. They are Facebook's reads, asked through the platform module registry
+// (ADR-0093) and listed in `facebook-server-module.ts`.
+
+/**
+ * Each group's refresh threshold for quick buys (#1718), by group id. The Facebook platform's own
+ * lives in its defaults row (#1661), and each group follows it unless it holds its own — the
+ * contact's column is not read for Facebook. A group stating none is not in the answer.
+ */
+export async function readFacebookGroupRefreshThresholds(collectionId: string): Promise<Map<string, number>> {
+  const groups = await prisma.facebookGroup.findMany({
+    where: { collectionId, platform: { platformModule: FACEBOOK_PLATFORM_MODULE } },
+    select: {
+      id: true,
+      customSettings: true,
+      refreshQuickBuysAfterDays: true,
+      platform: { select: { facebookDefaults: { select: { refreshQuickBuysAfterDays: true } } } },
+    },
+  });
+  const thresholds = new Map<string, number>();
+  for (const group of groups) {
+    const days = effectiveRefreshQuickBuysAfterDays(
+      { custom: group.customSettings, refreshQuickBuysAfterDays: group.refreshQuickBuysAfterDays },
+      { refreshQuickBuysAfterDays: group.platform.facebookDefaults?.refreshQuickBuysAfterDays ?? null }
+    );
+    if (days !== null) thresholds.set(group.id, days);
+  }
+  return thresholds;
+}
+
+/**
+ * The template a Facebook sale's buyer message is written from (#1815), and whose it is. A sale has
+ * no group — its offers do — so `groupIds` is the group of each line's offer, null for a line whose
+ * offer names none: a sale whose offers are all from **one** group takes that group's (its own, or
+ * the default it follows), and any other sale takes Facebook's default.
+ */
+export async function readFacebookBuyerMessageTemplate(
+  platformId: string,
+  groupIds: readonly (string | null)[]
+): Promise<{ template: string; source: string }> {
+  const defaults = await readFacebookDefaults(platformId);
+  const named = new Set(groupIds.filter((id): id is string => id !== null));
+  // Every line's offer from the one group: that group's. A line with no group (an offer since moved
+  // off Facebook, or gone) makes the sale not one group's.
+  if (named.size === 1 && groupIds.every((id) => id !== null)) {
+    const [groupId] = named;
+    const group = await prisma.facebookGroup.findUnique({ where: { id: groupId } });
+    if (group) {
+      const settings = effectiveFacebookGroupSettings(
+        { ...toPostingSettings(group), currency: group.currency, custom: toCustomSettings(group.customSettings) },
+        defaults
+      );
+      return {
+        template: settings.buyerMessageTemplate,
+        source: group.customSettings.includes("buyerMessageTemplate") ? group.name : "Facebook",
+      };
+    }
+  }
+  return { template: defaults.buyerMessageTemplate, source: "Facebook" };
 }
 
 const GROUP_SELECT = {

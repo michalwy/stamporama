@@ -3,12 +3,8 @@ import { prisma } from "./db";
 import { valuateItemRows, type ValuationRow } from "./item-valuation";
 import { makeOfferLabeller, STAMP_LABEL_SELECT, type OfferLabeller } from "./offer-labels";
 import type { CatalogRollupGap } from "./listing-preconditions";
-import {
-  colnectParentItemOf,
-  parentWalkFrontier,
-  type ColnectParentItem,
-  type ParentWalkStamp,
-} from "./colnect-parent-item";
+import type { ColnectParentItem } from "./colnect-parent-item";
+import { catalogueMarket } from "./platform-module-registry";
 
 // Which catalogue entry a copy is **listed under** on the platform (#616, part of #155).
 //
@@ -177,49 +173,6 @@ export interface ResolveListingOptions {
 }
 
 /**
- * Which ancestor's Colnect item each of these stamps is listed under as its parent item (#3053),
- * for the flagged ones only — a stamp absent from the answer is not flagged, has an item-ID of its
- * own, or has no parent.
- *
- * One query for the stamps themselves, which answers the common case — nothing flagged — at once, and
- * then one per level of the variant tree that the walk actually climbs.
- */
-export async function loadColnectParentItems(
-  collectionId: string,
-  stampIds: Iterable<string>
-): Promise<Map<string, ColnectParentItem>> {
-  const ids = [...new Set(stampIds)];
-  if (ids.length === 0) return new Map();
-  const select = { id: true, colnectId: true, colnectAsParent: true, parentId: true } as const;
-  const toWalk = (r: { id: string; colnectId: string | null; colnectAsParent: boolean; parentId: string | null }): ParentWalkStamp => ({
-    id: r.id,
-    colnectId: r.colnectId?.trim() || null,
-    colnectAsParent: r.colnectAsParent,
-    parentId: r.parentId,
-  });
-  const flagged = await prisma.stamp.findMany({
-    where: { id: { in: ids }, collectionId, colnectAsParent: true, parentId: { not: null } },
-    select,
-  });
-  const out = new Map<string, ColnectParentItem>();
-  if (flagged.length === 0) return out;
-  const byId = new Map<string, ParentWalkStamp>(flagged.map((r) => [r.id, toWalk(r)]));
-  // The variant tree is shallow; the bound only guards against a loop the tree never holds.
-  for (let depth = 0; depth < 32; depth++) {
-    const frontier = parentWalkFrontier(byId);
-    if (frontier.length === 0) break;
-    const rows = await prisma.stamp.findMany({ where: { id: { in: frontier }, collectionId }, select });
-    if (rows.length === 0) break;
-    for (const r of rows) byId.set(r.id, toWalk(r));
-  }
-  for (const stamp of flagged) {
-    const item = colnectParentItemOf(stamp.id, byId);
-    if (item) out.set(stamp.id, item);
-  }
-  return out;
-}
-
-/**
  * Resolve every copy's catalogue item-ID, deriving an unknown-variant umbrella's from its cheapest
  * variant (#616).
  *
@@ -258,7 +211,7 @@ export async function resolveListingCatalogItemIds(
   // choice made for it is not asked. The pointer of a candidate set (#1651) is not the copy's stamp
   // and is never read for it.
   const ownParent = parentItems
-    ? await loadColnectParentItems(
+    ? await (await catalogueMarket()).loadParentItems(
         collectionId,
         copies.filter((c) => c.candidateStampIds === null && !c.ownCatalogItemId).map((c) => c.stampId)
       )
@@ -343,7 +296,7 @@ export async function resolveListingCatalogItemIds(
     if (id) sourceIds.add(id);
   }
   const sourceParent = parentItems
-    ? await loadColnectParentItems(
+    ? await (await catalogueMarket()).loadParentItems(
         collectionId,
         [...sourceIds].filter((id) => namedById.has(id) && !namedById.get(id)!.colnectId?.trim())
       )

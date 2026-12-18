@@ -31,17 +31,19 @@ import { offerDisplayLabel } from "../offer-set-rules";
 import { evaluateSoldElsewhereReadiness, isSetSoldElsewhere } from "../offer-needs-action-remedy";
 import { isListedState } from "../offer-listing-drift";
 import { normalizeDescriptionFormat, type DescriptionFormat } from "../description-format";
-import { loadColnectConditionMap } from "../colnect";
-import { colnectGradeFor } from "../colnect-conditions";
 import { catalogSearchValueFromLabel } from "../catalog-number";
 import { readEarlierOffers } from "../earlier-offers";
 import type { EarlierOffers } from "../earlier-offers-rules";
-import { colnectMarketUrl, colnectSearchUrl, colnectStampUrl } from "../colnect-link";
 import type { ResolvedCatalogItemId } from "../listing-catalog-ids";
 import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "../variant-classification";
 import { quickBuyRefreshDue } from "../offer-refresh-rules";
 import { readRefreshThresholds, refreshThresholdFor } from "../offer-refresh";
-import { groupPosts, readOfferListingConfigs } from "../platform-module-registry";
+import {
+  catalogueMarket,
+  groupPosts,
+  readOfferListingConfigs,
+  type CatalogueMarketHandlers,
+} from "../platform-module-registry";
 import { COLNECT_PLATFORM_MODULE } from "../platform-modules";
 import type { AllegroOfferListingConfig } from "../allegro-offer-listing";
 import type { DelcampeOfferListingConfig } from "../delcampe-offer-listing";
@@ -52,7 +54,6 @@ import { evaluateListingTextLimits, type PlatformTextLimits } from "../listing-t
 import { findCommittedCopies } from "../trade-reservations";
 import type { CommittedCopy } from "../trade-reservation-rules";
 import type { FacebookOfferKit } from "../facebook-auctions";
-import { getOfferColnectMarket } from "../colnect-market";
 import type { OfferColnectMarket } from "../colnect-market-rules";
 import { transitionVerb } from "./errors";
 import { biddingLive, type OfferProposalRef } from "./list";
@@ -750,7 +751,10 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
   // The condition map is read on **every** platform here, unlike in the batch read: the item list
   // (#669) is now drawn whatever the offer is being sold on, and the grade is what its market link
   // asks the question at. One small per-collection read for a screen that draws it either way.
+  // It, the links of the item list and the market card are the catalogue marketplace's, asked
+  // through the platform module registry (#3313).
   const platformModule = offer.platform.platformModule;
+  const catalogue = await catalogueMarket();
   // The copies whose cost is still pending (#1736) — held, on an open lot: exactly the ones the
   // holdings summary counts as `cost.pendingCount` plus `openingValue.pendingCount`, an opening balance
   // that is still open included (#2437) — and their estimates.
@@ -770,7 +774,7 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
   const [labeller, holdingsBySet, conditionMap, costEstimates, estimatesBySet, trendsBySet] = await Promise.all([
     makeOfferLabeller(offer.collectionId),
     getHoldingsValuationByGroup(offer.collectionId, setGroups),
-    loadColnectConditionMap(offer.collectionId),
+    catalogue.loadConditionMap(offer.collectionId),
     loadCostEstimates(offer.collectionId, pendingCopies),
     // Estimated value, the price table's suggestion (#1829) — a second read of the copies, because
     // the holdings summary stays measurement-only (#602) and has no ratio to multiply by.
@@ -953,13 +957,13 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
   const platformSale =
     (await unrecordedPlatformSales(offer.collectionId, [offerId])).get(offerId) ?? null;
 
-  const platformItems = platformItemsFor(offer.sets, labeller, conditionMap, catalogIds);
+  const platformItems = platformItemsFor(offer.sets, labeller, conditionMap, catalogIds, catalogue);
   // The parent line of the Items window (#3058), on an offer on Colnect only.
-  if (platformModule === COLNECT_PLATFORM_MODULE) await attachColnectParents(platformItems, labeller);
+  if (platformModule === COLNECT_PLATFORM_MODULE) await attachColnectParents(platformItems, labeller, catalogue);
   // The Colnect market card (#2454), on an offer on Colnect only.
   const colnectMarket =
     platformModule === COLNECT_PLATFORM_MODULE
-      ? await getOfferColnectMarket(offer.collectionId, {
+      ? await catalogue.readOfferMarket(offer.collectionId, {
           platformItems,
           read: offer.colnectMarketRead,
           readAt: offer.colnectMarketReadAt,
@@ -1179,13 +1183,17 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
  * gets noticed.
  *
  * Reads nothing of its own: the item-IDs come off the same set select the screen already loads, and
- * the grades off the condition map already read once for the whole offer (#404).
+ * the grades off the condition map already read once for the whole offer (#404). What a grade is
+ * and where an item's pages are is the catalogue marketplace's to say (#3313): the caller asks the
+ * platform module registry for it once (`catalogueMarket()`) and hands it in, since this function
+ * does not wait for anything.
  */
 export function platformItemsFor(
   sets: readonly ListingSetRow[],
   labeller: OfferLabeller,
   conditionMap: Map<string, string>,
-  catalogIds: Map<string, ResolvedCatalogItemId>
+  catalogIds: Map<string, ResolvedCatalogItemId>,
+  catalogue: Pick<CatalogueMarketHandlers, "gradeFor" | "itemUrl" | "searchUrl" | "marketUrl">
 ): OfferPlatformItem[] {
   const rows = new Map<string, OfferPlatformItem>();
   for (const set of sets) {
@@ -1214,7 +1222,7 @@ export function platformItemsFor(
       const variantLabel =
         resolved?.sourceLabel ??
         (resolved?.gap?.kind === "unmatched-variant" && !parentItem ? resolved.gap.label : null);
-      const grade = colnectGradeFor((item.conditionId && conditionMap.get(item.conditionId)) || "");
+      const grade = catalogue.gradeFor((item.conditionId && conditionMap.get(item.conditionId)) || "");
       const catalogNumbers = labeller.catalogNumbers(item.stamp);
       // A search is run on the number an item-ID would be **recorded against** — the variant's where
       // there is one. Searching the umbrella's number would take the collector to a page they must
@@ -1234,13 +1242,13 @@ export function platformItemsFor(
         stampName: item.stamp.name?.trim() || null,
         conditionName: item.condition?.name ?? null,
         conditionAbbreviation: item.condition?.abbreviation ?? null,
-        catalogUrl: colnectStampUrl(colnectId),
+        catalogUrl: catalogue.itemUrl(colnectId),
         // Only for a stamp with no page of its own: searching for one already matched would offer
         // the long way round to a link that is right there.
         searchUrl: colnectId
           ? null
-          : colnectSearchUrl(searchLabel ? catalogSearchValueFromLabel(searchLabel) : null),
-        marketUrl: colnectMarketUrl(colnectId, grade?.marketSlug ?? null),
+          : catalogue.searchUrl(searchLabel ? catalogSearchValueFromLabel(searchLabel) : null),
+        marketUrl: catalogue.marketUrl(colnectId, grade?.marketSlug ?? null),
         catalogItemVariant: variantLabel,
         catalogItemVariantChosen: resolved?.sourceChosen ?? false,
         colnectParentItem: parentItem?.label ?? null,
@@ -1282,7 +1290,11 @@ export function platformItemsFor(
  * have a parent and no item-ID of their own. Rows standing under a variant (#616) and pieces get none
  * — the line would be about a stamp other than the one the row's links act on.
  */
-async function attachColnectParents(items: OfferPlatformItem[], labeller: OfferLabeller): Promise<void> {
+async function attachColnectParents(
+  items: OfferPlatformItem[],
+  labeller: OfferLabeller,
+  catalogue: Pick<CatalogueMarketHandlers, "itemUrl" | "searchUrl">
+): Promise<void> {
   const eligible = items.filter((i) => i.conditionId !== null && !i.catalogItemVariant);
   const ids = [...new Set(eligible.map((i) => i.stampId))];
   if (ids.length === 0) return;
@@ -1305,8 +1317,8 @@ async function attachColnectParents(items: OfferPlatformItem[], labeller: OfferL
       stampId: stamp.parent.id,
       label,
       colnectId: parentId,
-      catalogUrl: colnectStampUrl(parentId),
-      searchUrl: parentId ? null : colnectSearchUrl(catalogSearchValueFromLabel(label)),
+      catalogUrl: catalogue.itemUrl(parentId),
+      searchUrl: parentId ? null : catalogue.searchUrl(catalogSearchValueFromLabel(label)),
       flagged: stamp.colnectAsParent,
     };
   }

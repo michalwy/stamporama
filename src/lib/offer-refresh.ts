@@ -1,14 +1,15 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
+import { groupPosts } from "./platform-module-registry";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
-import { effectiveRefreshQuickBuysAfterDays } from "./facebook-group-rules";
 import { refreshCutoff } from "./offer-refresh-rules";
 
 // Each platform's refresh threshold for quick buys (#1718), read once per request, and the `where`
 // that finds the offers past theirs. The rules themselves are `offer-refresh-rules.ts`.
 //
 // Deliberately imports nothing of `offers/` (which imports this): lib cycles throw at module-init.
+// The registry it asks imports nothing at run time (ADR-0093).
 
 /** The thresholds a collection states: per platform off Facebook, per group on it. A platform or
  *  group missing from its map has none. */
@@ -20,10 +21,12 @@ export interface RefreshThresholds {
 /**
  * Every threshold in the collection. A non-Facebook platform states its own on the contact; the
  * Facebook platform's lives in its defaults row (#1661), and each group follows it unless it holds
- * its own — the contact's column is not read for Facebook.
+ * its own — the contact's column is not read for Facebook. The groups' are the marketplace's own
+ * read, asked through the platform module registry (#3313).
  */
 export async function readRefreshThresholds(collectionId: string): Promise<RefreshThresholds> {
-  const [platforms, groups] = await Promise.all([
+  const posts = await groupPosts();
+  const [platforms, facebookGroups] = await Promise.all([
     prisma.platform.findMany({
       where: {
         collectionId,
@@ -32,24 +35,8 @@ export async function readRefreshThresholds(collectionId: string): Promise<Refre
       },
       select: { id: true, refreshQuickBuysAfterDays: true },
     }),
-    prisma.facebookGroup.findMany({
-      where: { collectionId, platform: { platformModule: FACEBOOK_PLATFORM_MODULE } },
-      select: {
-        id: true,
-        customSettings: true,
-        refreshQuickBuysAfterDays: true,
-        platform: { select: { facebookDefaults: { select: { refreshQuickBuysAfterDays: true } } } },
-      },
-    }),
+    posts.readRefreshThresholds(collectionId),
   ]);
-  const facebookGroups = new Map<string, number>();
-  for (const group of groups) {
-    const days = effectiveRefreshQuickBuysAfterDays(
-      { custom: group.customSettings, refreshQuickBuysAfterDays: group.refreshQuickBuysAfterDays },
-      { refreshQuickBuysAfterDays: group.platform.facebookDefaults?.refreshQuickBuysAfterDays ?? null }
-    );
-    if (days !== null) facebookGroups.set(group.id, days);
-  }
   return {
     platforms: new Map(platforms.map((p) => [p.id, p.refreshQuickBuysAfterDays!])),
     facebookGroups,

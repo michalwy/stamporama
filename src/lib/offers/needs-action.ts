@@ -1,10 +1,10 @@
 import "server-only";
-import { claimedSaleLines } from "../sale-cancel-rules";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "../db";
-import { type OfferState, OPEN_OFFER_STATES } from "../offer-rules";
+import type { OfferState } from "../offer-rules";
 import { LISTED_OFFER_STATES } from "../offer-listing-drift";
-import { claimCovers, type AllegroPaymentStatus } from "../allegro-sync-rules";
+import type { AllegroPaymentStatus } from "../allegro-sync-rules";
+import { readUnrecordedPlatformSales } from "../platform-module-registry";
 
 // The derived **"needs action"** overlay (ADR-0013 §4): which offers hold a copy that has sold
 // elsewhere or is under the hammer, which live listings no longer match their record, and which
@@ -222,22 +222,15 @@ export interface UnrecordedPlatformSale {
 }
 
 /**
- * Which offers have sold on Allegro without the sale having been recorded here (#499).
+ * Which offers have sold on a connected marketplace without the sale having been recorded here
+ * (#499) — the offer list's own flag, on the screen the collector works from: until it was shown
+ * there, a listing that had sold went on reading *Active* with its copies still in every other
+ * listing they are in.
  *
- * The observation is the sync's (#467) and the definition of *recorded* is the worklist's — shared
- * through `claimCovers`, so this flag and that screen can never disagree about what is outstanding.
- * What is added here is only where it is **shown**: the offer list is the screen the collector works
- * from, and until now a listing that had sold went on reading *Active* there with its copies still
- * in every other listing they are in.
- *
- * Deliberately scoped to **live** offers. Orders accumulate without bound — in time there are more
- * of them than there are listings — while what can still be flagged is bounded by what is up for
- * sale, so the read is bounded by the smaller of the two. A `sold` offer is the sale recorded, which
- * is the thing this is waiting for; a withdrawn one is a decision already taken.
- *
- * Where an offer has more than one outstanding order against it — a quantity listing bought by two
- * people — the **earliest** is reported: it is the one that has been waiting longest, and the row
- * has space for one.
+ * The read is the marketplace's own: its orders are its sync's, and so is what counts as
+ * *recorded*. Every module whose orders are synced here is asked through the platform module
+ * registry (#3313, ADR-0093) — today Allegro's `readUnrecordedAllegroSales`, which this function
+ * was until then.
  *
  * `offerIds` narrows the read to a known set — what an offer's **own screen** asks for (#505),
  * where the answer is about one listing and the collection-wide scan is the whole cost of it.
@@ -246,54 +239,5 @@ export async function unrecordedPlatformSales(
   collectionId: string,
   offerIds?: string[]
 ): Promise<Map<string, UnrecordedPlatformSale>> {
-  if (offerIds?.length === 0) return new Map();
-  const lines = await prisma.allegroOrderLine.findMany({
-    where: {
-      collectionId,
-      offerId: offerIds ? { in: offerIds } : { not: null },
-      offer: { state: { in: [...OPEN_OFFER_STATES] } },
-      allegroOrder: {
-        // A cancelled order is not a sale (`lineAwaitsSale`), and one a merged order has taken over
-        // (#495) is asked for on the order that absorbed it, never twice.
-        paymentStatus: { not: "cancelled" },
-        supersededByOrderId: null,
-      },
-    },
-    orderBy: { boughtAt: "asc" },
-    select: {
-      offerId: true,
-      allegroOrder: { select: { orderId: true, paymentStatus: true, boughtAt: true } },
-    },
-  });
-  if (lines.length === 0) return new Map();
-
-  const claims = await prisma.sale.findMany({
-    where: { collectionId, externalRef: { in: [...new Set(lines.map((l) => l.allegroOrder.orderId))] } },
-    select: {
-      externalRef: true,
-      status: true,
-      lines: { select: { offerId: true } },
-      cancelledLines: { select: { offerId: true } },
-    },
-  });
-  // A cancelled sale (#2500) accounts for what it had sold: its order is no unrecorded sale.
-  const claimByOrder = new Map(
-    claims.flatMap((sale) =>
-      sale.externalRef ? [[sale.externalRef, claimedSaleLines(sale).map((line) => line.offerId)] as const] : []
-    )
-  );
-
-  const out = new Map<string, UnrecordedPlatformSale>();
-  for (const line of lines) {
-    const { orderId, paymentStatus, boughtAt } = line.allegroOrder;
-    if (claimCovers(claimByOrder.get(orderId) ?? null, line.offerId)) continue;
-    // Earliest first from the query, so the first one seen for an offer is the one to report.
-    if (!line.offerId || out.has(line.offerId)) continue;
-    out.set(line.offerId, {
-      orderId,
-      paymentStatus: paymentStatus === "paid" ? "paid" : "unpaid",
-      boughtAt,
-    });
-  }
-  return out;
+  return readUnrecordedPlatformSales(collectionId, offerIds);
 }

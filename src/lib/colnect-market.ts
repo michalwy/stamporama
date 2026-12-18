@@ -39,7 +39,8 @@ export async function loadConditionNamesByGrade(collectionId: string): Promise<M
   return names;
 }
 
-interface OfferColnectMarketInput {
+/** What the market card of one offer is built from: its items, its stored read, the step. */
+export interface OfferColnectMarketInput {
   platformItems: readonly MarketItemSource[];
   read: Prisma.JsonValue | null;
   readAt: Date | null;

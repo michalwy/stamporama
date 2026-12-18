@@ -24,7 +24,6 @@ import {
 import { makeOfferLabeller, STAMP_LABEL_SELECT } from "../offer-labels";
 import { evaluateSoldElsewhereReadiness, isSetSoldElsewhere } from "../offer-needs-action-remedy";
 import { isListedState } from "../offer-listing-drift";
-import { loadColnectConditionMap } from "../colnect";
 import { offersDueForPriceReview } from "../price-review-store";
 import {
   PRICE_REVIEW_STATES,
@@ -44,11 +43,11 @@ import { isPhotoReadinessBlocker, type ReadyBlocker } from "../offer-photo-readi
 import type { TitleFallback } from "../offer-title-template";
 import { evaluateListingTextLimits } from "../listing-text-limits";
 import { readOfferPhotoReadinessMany, type OfferPhotoCoverState } from "../offer-photo-generation";
-import { buildOfferColnectMarket, loadConditionNamesByGrade, needsConditionNames } from "../colnect-market";
 import type { OfferColnectMarket } from "../colnect-market-rules";
 import { colnectPricingFacts } from "../pricing-facts";
 import { outlyingStamps, setLikeStamps } from "../pricing-strategy";
 import { offersInColnectState, type ListingColnectFacts, type ListingColnectFilter } from "../listing-colnect-filter";
+import { catalogueMarket } from "../platform-module-registry";
 import { assertCollectionOwner } from "./access";
 import { platformItemsFor } from "./detail";
 import { transitionVerb } from "./errors";
@@ -529,9 +528,10 @@ async function offersMissingCatalogIds(collectionId: string, where: Prisma.Offer
   });
   const listed = offers.filter((o) => usesPlatformCatalogue(o.platform.platformModule));
   if (listed.length === 0) return new Set();
+  const catalogue = await catalogueMarket();
   const [labeller, conditionMap] = await Promise.all([
     makeOfferLabeller(collectionId),
-    loadColnectConditionMap(collectionId),
+    catalogue.loadConditionMap(collectionId),
   ]);
   const missing = new Set<string>();
   const byModule = new Map<string | null, typeof listed>();
@@ -578,9 +578,10 @@ async function offersColnectStates(
   });
   const states = new Map<string, ListingColnectFacts>();
   if (offers.length === 0) return states;
+  const catalogue = await catalogueMarket();
   const [labeller, conditionMap] = await Promise.all([
     makeOfferLabeller(collectionId),
-    loadColnectConditionMap(collectionId),
+    catalogue.loadConditionMap(collectionId),
   ]);
   const catalogIds = await resolveSetCatalogItemIds(
     collectionId,
@@ -591,19 +592,19 @@ async function offersColnectStates(
   const inputs = offers.map((offer) => ({
     offer,
     input: {
-      platformItems: platformItemsFor(offer.sets, labeller, conditionMap, catalogIds),
+      platformItems: platformItemsFor(offer.sets, labeller, conditionMap, catalogIds, catalogue),
       read: offer.colnectMarketRead,
       readAt: offer.colnectMarketReadAt,
       step: offer.platform.marketPriceStep?.toFixed(2) ?? null,
       currency: offer.currency,
     },
   }));
-  const names = inputs.some(({ input }) => needsConditionNames(input))
-    ? await loadConditionNamesByGrade(collectionId)
+  const names = inputs.some(({ input }) => catalogue.needsConditionNames(input))
+    ? await catalogue.loadConditionNamesByGrade(collectionId)
     : new Map<string, string[]>();
   for (const { offer, input } of inputs) {
     const blockers = listingBlockersFor(offer.sets, COLNECT_PLATFORM_MODULE, labeller, conditionMap, catalogIds, "ready");
-    const facts = colnectPricingFacts(buildOfferColnectMarket(input, names), blockers);
+    const facts = colnectPricingFacts(catalogue.buildOfferMarket(input, names), blockers);
     // The row's *lowest is an outlier* chip (#3039), at its default threshold, and its *may be a set*
     // chip (#3085) — each only while the collector has not settled it.
     states.set(offer.id, {
@@ -683,11 +684,10 @@ async function offersListableNow(collectionId: string, where: Prisma.OfferWhereI
   );
   if (offers.length === 0) return new Set();
   const itemIds = offers.flatMap((o) => o.sets.flatMap((s) => s.items.map((li) => li.itemId)));
+  const graded = offers.some((o) => usesPlatformConditions(o.platform.platformModule)) ? await catalogueMarket() : null;
   const [labeller, conditionMap, readiness, soldRows] = await Promise.all([
     makeOfferLabeller(collectionId),
-    offers.some((o) => usesPlatformConditions(o.platform.platformModule))
-      ? loadColnectConditionMap(collectionId)
-      : Promise.resolve(new Map<string, string>()),
+    graded ? graded.loadConditionMap(collectionId) : Promise.resolve(new Map<string, string>()),
     readOfferPhotoReadinessMany(offers.map((o) => o.id)),
     itemIds.length > 0
       ? prisma.saleLineItem.findMany({
@@ -817,6 +817,7 @@ async function buildPrepareOffers(
   );
   const setGroups = allSets.map((s) => ({ key: s.id, itemIds: s.items.map((li) => li.itemId) }));
   const anyConditions = rows.some((row) => usesPlatformConditions(row.platform.platformModule));
+  const catalogue = await catalogueMarket();
   const [labeller, holdingsBySet, costEstimates, estimatesBySet, trendsBySet, conditionMap, soldRows, titleGaps] =
     await Promise.all([
     makeOfferLabeller(collectionId),
@@ -825,7 +826,7 @@ async function buildPrepareOffers(
     estimateCopiesByGroup(collectionId, setGroups),
     // Market trend (#2461): the copies' results brought to today by their stamps' price trend.
     marketTrendCopiesByGroup(collectionId, setGroups),
-    anyConditions ? loadColnectConditionMap(collectionId) : Promise.resolve(new Map<string, string>()),
+    anyConditions ? catalogue.loadConditionMap(collectionId) : Promise.resolve(new Map<string, string>()),
     // Which copies sold, and through which set (#1876).
     allIds.length > 0
       ? prisma.saleLineItem.findMany({
@@ -899,7 +900,7 @@ async function buildPrepareOffers(
   const platformItemsByRow = new Map(
     rows
       .filter((row) => hasListingModule(row.platform.platformModule))
-      .map((row) => [row.id, platformItemsFor(row.sets, labeller, conditionMap, catalogIds)])
+      .map((row) => [row.id, platformItemsFor(row.sets, labeller, conditionMap, catalogIds, catalogue)])
   );
   const marketInputs = new Map(
     rows
@@ -915,8 +916,8 @@ async function buildPrepareOffers(
         },
       ])
   );
-  const marketNames = [...marketInputs.values()].some(needsConditionNames)
-    ? await loadConditionNamesByGrade(collectionId)
+  const marketNames = [...marketInputs.values()].some((input) => catalogue.needsConditionNames(input))
+    ? await catalogue.loadConditionNamesByGrade(collectionId)
     : new Map<string, string[]>();
 
   return rows.map((row) => {
@@ -1032,7 +1033,7 @@ async function buildPrepareOffers(
       itemIds: sets.flatMap((s) => s.items.map((li) => li.itemId)),
       conditions: offerConditionCounts(sets.flatMap((s) => s.items.map((li) => li.item))),
       titleTranslations: titleGaps.get(row.id) ?? { language: null, gaps: [] },
-      colnectMarket: marketInputs.has(row.id) ? buildOfferColnectMarket(marketInputs.get(row.id)!, marketNames) : null,
+      colnectMarket: marketInputs.has(row.id) ? catalogue.buildOfferMarket(marketInputs.get(row.id)!, marketNames) : null,
       colnectMarketUrl:
         row.platform.platformModule === COLNECT_PLATFORM_MODULE
           ? (platformItemsByRow.get(row.id)?.find((i) => i.marketUrl)?.marketUrl ?? null)

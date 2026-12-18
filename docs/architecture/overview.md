@@ -160,8 +160,8 @@ map: no runtime import cycle under `src/`, no new import of the database client 
 and no new import from a lower module to a higher one that is not a shared contract. Today's
 exceptions are a checked-in baseline that may only shrink. The offers and sales cores reach a
 marketplace through the server-side platform module registry (`src/lib/platform-module-registry.ts`,
-[ADR-0093](../decisions/0093-server-side-platform-module-registry.md), #3311) instead of importing
-its files.
+[ADR-0093](../decisions/0093-server-side-platform-module-registry.md), #3311, #3313) instead of
+importing its files.
 
 ## Domain Model
 

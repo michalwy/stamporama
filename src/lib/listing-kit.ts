@@ -4,9 +4,7 @@ import { prisma } from "./db";
 import { candidateIdsOf } from "./candidate-set-rules";
 import { makeOfferLabeller, orderedLabelItems, STAMP_LABEL_SELECT } from "./offer-labels";
 import { offerDisplayLabel } from "./offer-set-rules";
-import { loadColnectConditionMap } from "./colnect";
 import { soldItemIds } from "./sales/sale-core";
-import { colnectGradeFor } from "./colnect-conditions";
 import {
   getOfferPhotoPlanState,
   type OfferPhotoGenerationStatus,
@@ -17,7 +15,7 @@ import {
   type ListingBlocker,
   type ListingMode,
 } from "./listing-preconditions";
-import { readListingKitSection } from "./platform-module-registry";
+import { catalogueMarket, readListingKitSection } from "./platform-module-registry";
 import {
   COLNECT_PLATFORM_MODULE,
   usesPlatformCatalogue,
@@ -250,10 +248,13 @@ export async function getOfferListingKit(
   // Both lookups are per collection and loaded **once per offer** (#404): a komplet is dozens of
   // copies over a handful of conditions, and the labeller's area tree is one read for the whole kit.
   const platformModule = offer.platform.platformModule;
+  // The marketplace with a catalogue and grades of its own answers for both through the platform
+  // module registry (#3313): its condition map here, each grade's label below.
+  const catalogue = await catalogueMarket();
   const [labeller, conditionMap] = await Promise.all([
     makeOfferLabeller(collectionId),
     usesPlatformConditions(platformModule)
-      ? loadColnectConditionMap(collectionId)
+      ? catalogue.loadConditionMap(collectionId)
       : new Map<string, string>(),
   ]);
   const catalogued = usesPlatformCatalogue(platformModule);
@@ -348,7 +349,7 @@ export async function getOfferListingKit(
                 name: item.condition.name,
                 abbreviation: item.condition.abbreviation,
                 platformValue,
-                platformLabel: platformValue ? (colnectGradeFor(platformValue)?.label ?? null) : null,
+                platformLabel: platformValue ? (catalogue.gradeFor(platformValue)?.label ?? null) : null,
               }
             : null,
         };

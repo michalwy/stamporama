@@ -1,5 +1,9 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { catalogSearchValueFromLabel } from "../../src/lib/catalog-number";
+import { setColnectConditionMapping } from "../../src/lib/colnect";
+import { colnectGradeFor } from "../../src/lib/colnect-conditions";
+import { colnectMarketUrl, colnectSearchUrl, colnectStampUrl } from "../../src/lib/colnect-link";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { addOfferSet } from "../../src/lib/offers/sets";
@@ -120,6 +124,9 @@ describe("the Items window's parent line (#3058)", () => {
     assert.equal(parent.stampId, s.p);
     assert.equal(parent.colnectId, null);
     assert.equal(parent.catalogUrl, null);
+    // The search is Colnect's own, for the parent's number: not a page of an item, which it has not.
+    assert.ok(parent.searchUrl);
+    assert.equal(parent.searchUrl, colnectSearchUrl(catalogSearchValueFromLabel(parent.label)));
     assert.equal(parent.flagged, false);
   });
 
@@ -145,6 +152,9 @@ describe("the Items window's parent line (#3058)", () => {
     assert.equal(parent.flagged, true);
     assert.equal(parent.colnectId, "8000");
     assert.match(parent.catalogUrl ?? "", /8000/);
+    // The parent's own page on Colnect, and no search once it has one.
+    assert.equal(parent.catalogUrl, colnectStampUrl("8000"));
+    assert.equal(parent.searchUrl, null);
     // Every Colnect offer of 800a or 800b now heads for item 8000 in MNH: all of them say so.
     const blocker = await taken(second);
     assert.ok(blocker, "blocked once both are listed as the parent item");
@@ -153,5 +163,19 @@ describe("the Items window's parent line (#3058)", () => {
 
     await setStampColnectAsParent(userId, s.b, false);
     assert.equal(await taken(second), undefined);
+  });
+
+  // Last in the file: it maps the condition to a Colnect grade, which the cases above do without.
+  it("links a matched item to its own page on Colnect and to the market in its grade", async () => {
+    await prisma.stamp.update({ where: { id: s.top }, data: { colnectId: "9000" } });
+    await setColnectConditionMapping(userId, mnhId, "1");
+    const detail = await getOfferDetail(userId, await offerOf("top"));
+    assert.ok(detail);
+    const [item] = detail.platformItems;
+    assert.equal(item.catalogUrl, colnectStampUrl("9000"));
+    assert.equal(item.searchUrl, null, "no search for a stamp that has its page");
+    assert.ok(item.marketUrl);
+    assert.equal(item.marketUrl, colnectMarketUrl("9000", colnectGradeFor("1")!.marketSlug));
+    assert.notEqual(item.marketUrl, item.catalogUrl);
   });
 });

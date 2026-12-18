@@ -5,7 +5,7 @@
 // nothing here imports them.
 
 import "server-only";
-import { colnectMessageTarget, type ColnectMessageTarget } from "../colnect-buyer-message-rules";
+import type { ColnectMessageTarget } from "../colnect-buyer-message-rules";
 import type { BuyerInvitationTemplates } from "../buyer-invitation-rules";
 import { buyerMaterialLanguage } from "../languages";
 import { lotCostInputs } from "../cost-basis";
@@ -54,6 +54,7 @@ import { markListingContentChanged } from "../offer-listing-sync";
 import { markOfferSoldTx, reopenSoldOffersTx, withdrawSoldOffersTx } from "../offers/sale-writes";
 import { LISTED_OFFER_STATES } from "../offer-listing-drift";
 import { DIRECT_PLATFORM_MODULE } from "../platform-modules";
+import { catalogueMarket } from "../platform-module-registry";
 import { saleBuyerRatingDraft, type BuyerRatingDraft } from "../buyer-rating-rules";
 import { regenerateCleanedUpOfferPhotos } from "../offer-photo-generation";
 import { assertCarrierInCollection, assertCarrierServiceInCollection } from "../carriers";
@@ -2874,6 +2875,10 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
   const unpackedItemCount = packing.unpacked;
   const missingItemCount = packing.missing;
 
+  // Where *Write on Colnect* goes (#2919), asked of the platform module
+  // registry (#3313): the sales core imports no marketplace.
+  const catalogue = await catalogueMarket();
+
   return {
     id: sale.id,
     saleNo: sale.saleNo,
@@ -2893,7 +2898,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
       status: sale.status,
       buyerRating: sale.buyerRating,
     }),
-    colnectMessage: colnectMessageTarget({
+    colnectMessage: catalogue.messageTarget({
       platformModule: sale.platform.platformModule,
       externalRef: sale.externalRef,
       transactionUrl: sale.transactionUrl,

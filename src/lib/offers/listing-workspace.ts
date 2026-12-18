@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "../db";
 import { makeOfferLabeller } from "../offer-labels";
-import { loadColnectConditionMap } from "../colnect";
+import { catalogueMarket } from "../platform-module-registry";
 import { usesPlatformConditions } from "../platform-modules";
 import type { ListingCardBlocker } from "../offer-photo-readiness";
 import { evaluateListingTextLimits, type PlatformTextLimits } from "../listing-text-limits";
@@ -115,10 +115,11 @@ export async function listReadyOffersForListing(
   // Both lookups are loaded **once for the whole batch** (#404): a posting session is dozens of
   // offers over one collection's areas and a handful of conditions. The condition map is not read at
   // all where no module asks for it.
+  const catalogue = await catalogueMarket();
   const [labeller, conditionMap] = await Promise.all([
     makeOfferLabeller(collectionId),
     usesPlatformConditions(platformModule)
-      ? loadColnectConditionMap(collectionId)
+      ? catalogue.loadConditionMap(collectionId)
       : new Map<string, string>(),
   ]);
   // …and so is the item-ID derivation (#616): one pass over every copy of the batch, rather than one
