@@ -19,7 +19,10 @@
 set -euo pipefail
 
 REPO="michalwy/stamporama"
-BRANCH="latest"
+# The files are fetched at the newest published release (#3375): there is no moving git tag. Pin
+# another ref with STAMPORAMA_REF=vX.Y.Z (or a branch).
+BRANCH="${STAMPORAMA_REF:-$(curl -fsSIL -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest" | sed 's|.*/||')}"
+case "$BRANCH" in ""|latest) echo "Could not find the newest release of ${REPO}; set STAMPORAMA_REF=vX.Y.Z." >&2; exit 1;; esac
 RAW_BASE="https://raw.githubusercontent.com/${REPO}/${BRANCH}"
 ENV_EXAMPLE=".env.prod.example"
 APP_TITLE="Stamporama installer"

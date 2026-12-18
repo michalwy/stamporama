@@ -118,9 +118,9 @@ and every one of them comes back clean.
       `Detect changes`**: `scripts/detect-changes.sh` matches `refs/tags/*` before it looks at the
       diff, so this one run exercises the exact tree being released, all four suites, and the image
       and the extension are published on top of them. If the run is red, or the image was not
-      published, the workflow **deletes the tag and stops**: no Release and no `latest`;
+      published, the workflow **deletes the tag and stops**: no Release;
    5. publishes the GitHub Release with your notes, `make_latest=true`;
-   6. recreates `latest` as an annotated tag on the commit (deleted and created, never updated or a bare ref: `GITHUB_TOKEN` gets 403 for both when the commit changes workflow files, #3375). If that step failed, `move-latest.yml` repairs it for the newest release.
+   (There is no moving `latest` git tag since #3375, the owner, 2026-12-18: `install.sh`/`update.sh` and the README one-liners resolve the newest published Release. The container image tag `latest` is set by the tag's CI run.)
 
    **The published Release is where the release ends** (#3016); what deploys it happens outside
    this repository. After the Release is published, trigger the deployment as the project
@@ -137,7 +137,7 @@ and every one of them comes back clean.
    ```
 
    A failed release run says which step stopped it in its job log; if it failed after the tag run
-   was green (publishing or `latest`), report it rather than dispatching again — the tag
+   was green (publishing), report it rather than dispatching again — the tag
    exists now, so a second dispatch is refused at its first step. **`Publish extension (Chrome Web
    Store)` is the one tag-run job whose conclusion does not say what it did**: read its notice — see
    [*Publishing the extension*](#publishing-the-extension).

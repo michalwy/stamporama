@@ -1,6 +1,6 @@
 name: Release
 
-# Cuts a release: tag, the tag's own CI run, GitHub Release, `latest` (#2704). The release is
+# Cuts a release: tag, the tag's own CI run, GitHub Release (#2704). The release is
 # finished when the Release is published; deployment happens outside this repository (#3016).
 #
 # Why a workflow: a cloud thread's proxy refuses `POST /git/tags` and every write to `/releases`
@@ -21,7 +21,7 @@ name: Release
 # release before it creates anything.
 #
 # **Nothing is published unless the tag's run is green.** A red tag run deletes the tag and fails
-# this job, so no Release and no `latest` follow it.
+# this job, so no Release follows it.
 #
 # Every value reaches a script through `env:`, never `${{ }}` inside `run:`: the notes are free text.
 
@@ -58,7 +58,7 @@ jobs:
     timeout-minutes: 150
 
     permissions:
-      # The tag, the Release and `latest`.
+      # The tag and the Release.
       contents: write
       # Dispatching `ci.yml` and reading its runs.
       actions: write
@@ -161,14 +161,3 @@ jobs:
           printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
           gh api -X POST "$R/releases" -f tag_name="v$VERSION" -f name="v$VERSION" \
             -F body=@"$RUNNER_TEMP/notes.md" -f make_latest=true --jq .html_url
-
-      # Step 7: `latest` is an annotated tag on the commit, like the version tags. It is deleted and created
-      # anew, never updated, and never a bare ref at the commit: `GITHUB_TOKEN` gets HTTP 403 for
-      # both when the commit changes workflow files (v1.50.0, #3375); a ref at a tag object works.
-      - name: Move latest
-        run: |
-          set -euo pipefail
-          gh api -X DELETE "$R/git/refs/tags/latest" 2>/dev/null || true
-          tag_sha=$(gh api -X POST "$R/git/tags" -f tag=latest -f message=latest \
-            -f object="$GITHUB_SHA" -f type=commit --jq .sha)
-          gh api -X POST "$R/git/refs" -f ref="refs/tags/latest" -f sha="$tag_sha" --jq .ref
