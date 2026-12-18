@@ -570,6 +570,10 @@ interface InventoryItemRowProps {
   /** A figure drawn just before the catalogue value, at the right of the catalog line — the Lot
    *  builder's per-copy cost (#1746), which is read against that value. */
   valueAside?: ReactNode;
+  /** How the value and `valueAside` sit on the catalogue line: on one text baseline (the default,
+   *  for a figure beside the value), or centred — for buttons beside it, where the baseline puts
+   *  the value at the top of the line (Sort mode, #3385). */
+  valueAlign?: "baseline" | "center";
   /** Tint the row background to flag it (e.g. a copy blocking a lot close, #121). */
   highlight?: boolean;
   /** Which tone the tint takes. `error` is the original and stays the default — a copy blocking a
@@ -661,6 +665,7 @@ export function InventoryItemRow({
   promote,
   trailingChips,
   valueAside,
+  valueAlign = "baseline",
   highlight = false,
   highlightTone = "error",
   onSetCatalogPrice,
@@ -1099,7 +1104,7 @@ export function InventoryItemRow({
             </>
           )}
           <span
-            style={{ marginLeft: "auto", display: "inline-flex", alignItems: "baseline", gap: "0.75rem" }}
+            style={{ marginLeft: "auto", display: "inline-flex", alignItems: valueAlign, gap: "0.75rem" }}
           >
             {valueAside}
             {/* A piece's value is not one catalogue price (#2359), so clicking it opens the piece's
