@@ -13,6 +13,7 @@ import { LocationTreeSelect, buildLocationTree } from "@/app/location-tree-selec
 import type { LocationData } from "@/lib/locations";
 import { sortStartChoices, type SortStartRef } from "@/lib/sort-mode";
 import { useLocationRefUsage } from "@/app/c/[collectionSlug]/shared/location-ref-field";
+import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 
 type Pick = "next" | "last" | "other";
 
@@ -147,8 +148,7 @@ export function SortModeStartDialog({
                       onChange={() => setPicked("other")}
                     />
                     <span>Other ref</span>
-                    <input
-                      type="text"
+                    <TextInput
                       value={other}
                       placeholder="blank = no ref"
                       onFocus={() => setPicked("other")}
