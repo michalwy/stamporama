@@ -252,6 +252,7 @@ loads only what it uses. The pure rules stay beside the folder (`offer-rules.ts`
 - **One proposal per combination of condition, certificate and format, unless an axis is mixed** (#1265, `SeriesMixing`); filters go into both pools via `criteriaFilters`.
 - **Composing re-reads the pool and refuses a stale pick by name; it never repairs** (#1211, `composeSeriesOffer` in `series-recombination.ts`), in one transaction (`inTransaction` hook); a live offer that lost a set is flagged (`markListingContentChanged`). **An emptied listed offer is not withdrawn; the collector withdraws it** (#1277, `isEmptiedListing`, *No sets left* chip; only a never-listed one is withdrawn). **Composing adds the series to the offer already listing similar sets** (#1369, `composeTargets`; never one in active bidding, #334).
 - **The compose dialog** states a shared consequence once and lists singles as a table (#2472); identical candidates collapse into one line and each shows its photo (#1266; nothing pre-selected); *Choose one of each* fills unchosen slots by a fixed rule — available copy first, lowest `itemNo` (#1375).
+- **Compose all** (#3392) composes every listed series after one confirmation, each as its card would with the defaults taken (`planSeriesComposition`: card picks kept, open slots by *Choose one of each*, the card's proposed target); each series is re-read just before its commit and planned again, a series gone is skipped, a refusal named and the rest go on. Card picks live in the panel, keyed by series.
 
 ## Copies offered elsewhere, and twins
 

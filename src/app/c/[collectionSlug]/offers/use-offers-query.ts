@@ -927,16 +927,24 @@ export function useLotProposal(collectionId: string, request: LotBuilderRequest)
  *  offers namespace, so anything that changes an offer or a copy's availability re-asks it.
  *  `criteriaQuery` is the screen's filters and mixing switches (#1265), already a query string —
  *  `seriesCriteriaParams`' output — so the key and the request cannot spell them differently. */
-export function useSeriesFromSingles(collectionId: string, platformId: string, criteriaQuery: string) {
-  return useQuery<SeriesRecombinationResult>({
+/** The series read's key and fetch, shared by the screen's query and *Compose all*'s re-read of each
+ *  series just before its commit (#3392). */
+export function seriesFromSinglesQuery(collectionId: string, platformId: string, criteriaQuery: string) {
+  return {
     queryKey: ["offers", collectionId, "series-from-singles", platformId, criteriaQuery] as const,
-    queryFn: async () => {
+    queryFn: async (): Promise<SeriesRecombinationResult> => {
       const res = await fetch(
         `/api/collections/${collectionId}/offers/series-from-singles?platformId=${encodeURIComponent(platformId)}${criteriaQuery ? `&${criteriaQuery}` : ""}`
       );
       if (!res.ok) throw new Error("Failed to read the series");
       return res.json();
     },
+  };
+}
+
+export function useSeriesFromSingles(collectionId: string, platformId: string, criteriaQuery: string) {
+  return useQuery<SeriesRecombinationResult>({
+    ...seriesFromSinglesQuery(collectionId, platformId, criteriaQuery),
     enabled: !!platformId,
     // Offers and copies move while the screen sits open in another tab.
     refetchOnWindowFocus: true,
